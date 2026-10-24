@@ -1,0 +1,11 @@
+// Error module metadata (JSONC)
+{
+  "title": "error",
+  "oneLiner": "Typed BackendError enum with Axum HTTP status mapping.",
+  "paragraph": "Defines structured error variants using thiserror with full context fields.",
+  "spec": [
+    "Uses thiserror for all error variants",
+    "Maps ScopeApprovalRequired to HTTP 409"
+  ],
+  "status": "approved"
+}

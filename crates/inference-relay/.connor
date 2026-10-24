@@ -1,0 +1,12 @@
+// Inference relay crate metadata (JSONC)
+{
+  "title": "inference-relay",
+  "oneLiner": "Single streaming HTTP send with Retry-After header parsing.",
+  "paragraph": "Public crate copied from ai-proxy. Performs one approved HTTP request and streams byte chunks to a sink without retry or database state.",
+  "spec": [
+    "Exposes send_once and start_relay",
+    "Parses Retry-After seconds and HTTP dates",
+    "No database or credential storage dependencies"
+  ],
+  "status": "approved"
+}

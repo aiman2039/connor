@@ -1,0 +1,178 @@
+export interface ToggleDef {
+  id: string;
+  label: string;
+  desc: string;
+  prompt: string;
+  defaultOn: boolean;
+}
+
+export const RULES: ToggleDef[] = [
+  { id: 'one-by-one', label: 'One-by-one / bisect review', desc: 'Presents items one at a time in a staged queue until you submit all.', prompt: 'Break decisions and plans into discrete items for one-by-one review. Never dump bulk lists without structured items.', defaultOn: true },
+  { id: 'brief', label: 'Brief & concise first', desc: 'One-liner first. Paragraph/spec only on expand.', prompt: 'Respond brief-first: one-liner, then paragraph, then spec only on demand. Never dump a long plan.', defaultOn: true },
+  { id: 'reuse', label: 'Check existing packages first', desc: 'Adds a reuse-check node before building anything new.', prompt: 'Before building, check for a well-established existing package/library and prefer it over building from scratch.', defaultOn: true },
+  { id: 'no-deps', label: 'No new deps without asking', desc: 'Flags dependency decisions for approval.', prompt: 'Do not add a new dependency without flagging it for human approval.', defaultOn: true },
+  { id: 'small-steps', label: 'Smallest verifiable step', desc: 'Each node must be independently checkable.', prompt: 'Break work into the smallest independently verifiable steps.', defaultOn: false },
+];
+
+export const SKILLS: ToggleDef[] = [
+  { id: 'archify', label: 'archify / evidence graph', desc: 'Keep the folder graph as truth; inferred edges must cite file:line.', prompt: 'SKILL archify: express the plan and architecture as a folder-scoped graph; every inferred edge must cite file:line evidence.', defaultOn: true },
+  { id: 'pkg-search', label: 'package-search', desc: 'Search npm/crates/PyPI before writing code.', prompt: 'SKILL package-search: search package registries before implementing anything from scratch.', defaultOn: true },
+  { id: 'security', label: 'security-audit', desc: 'Adds a risk review node.', prompt: 'SKILL security-audit: include a risk/threat review node ranked by severity.', defaultOn: false },
+];
+
+export const HOOKS: ToggleDef[] = [
+  { id: 'write-scope', label: 'write-scope: gate out-of-scope writes', desc: 'Free reads anywhere; writes outside the scoped folder pause for approval.', prompt: 'HOOK write-scope: you may read any file in the repo, but writes outside the active scope folder require explicit user approval.', defaultOn: true },
+  { id: 'pre-install', label: 'pre-install: require reuse check', desc: 'Blocks install until the reuse node is approved.', prompt: 'HOOK pre-install: no package install until a reuse-check node exists and is approved.', defaultOn: true },
+  { id: 'post-gen', label: 'post-generation: enforce depth <= 2', desc: 'Server validates output depth (one-liner/paragraph/spec).', prompt: 'HOOK post-generation: output depth must not exceed spec level (one-liner/paragraph/spec).', defaultOn: true },
+  { id: 'on-comment', label: 'on-comment: mark downstream stale', desc: 'Commenting flags downstream nodes for review.', prompt: 'HOOK on-comment: when a node is revised from a comment, flag its downstream nodes as stale.', defaultOn: true },
+];
+
+export interface HarnessConfig {
+  rules: string[];
+  skills: string[];
+  hooks: string[];
+  source: 'opencode' | 'mock';
+  model?: string;
+}
+
+export const defaultConfig = (): HarnessConfig => ({
+  rules: RULES.filter((r) => r.defaultOn).map((r) => r.id),
+  skills: SKILLS.filter((s) => s.defaultOn).map((s) => s.id),
+  hooks: HOOKS.filter((h) => h.defaultOn).map((h) => h.id),
+  source: 'opencode',
+  model: 'openai/gpt-5',
+});
+
+export type NodeStatus = 'draft' | 'approved' | 'locked';
+
+export interface FlowNode {
+  id: string;
+  slug: string;
+  folder: string;
+  parent: string | null;
+  title: string;
+  oneLiner: string;
+  paragraph: string;
+  spec: string[];
+  hasAgentsMd: boolean;
+  hasConnorFile: boolean;
+  stale: boolean;
+  x: number;
+  y: number;
+  kind?: NodeKind;
+  line?: number | null;
+  language?: string | null;
+  childCount?: number;
+}
+
+export type NodeKind = 'folder' | 'file' | string;
+
+export interface ExploredLevel {
+  path: string;
+  kind: 'folder' | 'file';
+  nodes: FlowNode[];
+  edges: FlowEdge[];
+  truncated: boolean;
+}
+
+export interface FlowEdge {
+  from: string;
+  to: string;
+  kind?: string;
+  label?: string | null;
+  evidence?: string | null;
+  inferred?: boolean;
+}
+
+export interface GraphResponse {
+  workspaceRoot: string;
+  nodes: FlowNode[];
+  edges: FlowEdge[];
+  source: string;
+  warning?: string;
+}
+
+export type ReviewItemStatus = 'unanswered' | 'answered' | 'edited' | 'locked';
+
+export interface ReviewItem {
+  id: string;
+  title: string;
+  prompt: string;
+  options: string[];
+  draftAnswer: string;
+  comments: string[];
+  status: ReviewItemStatus;
+  expandedDetail?: string | null;
+  targetFiles?: string[];
+}
+
+export interface ThreadMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'system_note';
+  text: string;
+  scopeFolder: string;
+}
+
+export interface PendingWriteApproval {
+  id: string;
+  targetPath: string;
+  activeScope: string;
+  reason: string;
+}
+
+export interface ScopedThread {
+  id: string;
+  title: string;
+  scopeFolder: string;
+  goal: string;
+  messages: ThreadMessage[];
+  reviewQueue: ReviewItem[];
+  activeItemIndex: number;
+  pendingWriteApproval?: PendingWriteApproval | null;
+}
+
+export interface ConnectedProvider {
+  id: string;
+  provider: string;
+  endpoint: string;
+  authKind: string;
+  accountId?: string | null;
+  status: string;
+}
+
+export interface PendingBrowserOAuth {
+  sessionId: string;
+  provider: string;
+  state: string;
+  authorizeUrl: string;
+}
+
+export interface PendingDeviceOAuth {
+  sessionId: string;
+  provider: string;
+  deviceAuthId: string;
+  userCode: string;
+  verificationUri: string;
+  interval: number;
+}
+
+export interface ModelDescriptor {
+  id: string;
+  provider: string;
+  name: string;
+  supportsResponses: boolean;
+  contextWindow: number;
+}
+
+export interface UsageLogEntry {
+  id: string;
+  timestampMs: number;
+  model: string;
+  source: string;
+  scopeFolder: string;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  injectedAgentsFiles: string[];
+  compiledSystemPrompt: string;
+}

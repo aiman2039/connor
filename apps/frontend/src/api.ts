@@ -1,0 +1,84 @@
+import type {
+  ConnectedProvider,
+  ExploredLevel,
+  FlowNode,
+  GraphResponse,
+  HarnessConfig,
+  ModelDescriptor,
+  PendingBrowserOAuth,
+  PendingDeviceOAuth,
+  ScopedThread,
+  UsageLogEntry,
+} from './types.js';
+
+async function post<T>(url: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: body ? JSON.stringify(body) : '{}',
+  });
+  if (!res.ok) throw new Error(`${url} failed (${res.status}): ${await res.text()}`);
+  return res.json() as Promise<T>;
+}
+
+async function get<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url} failed (${res.status})`);
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  health: () =>
+    get<{ ok: boolean; workspaceRoot: string; opencode: { ok: boolean; detail: string } }>('/api/health'),
+  graph: () => get<GraphResponse>('/api/graph'),
+  explore: (path: string) =>
+    get<ExploredLevel>(`/api/explore?path=${encodeURIComponent(path)}`),
+  compile: (goal: string, scopeFolder: string, config: HarnessConfig) =>
+    post<{ prompt: string; injectedAgentsFiles: string[] }>('/api/compile', { goal, scopeFolder, config }),
+  generate: (goal: string, scopeFolder: string, config: HarnessConfig) =>
+    post<GraphResponse>('/api/generate', { goal, scopeFolder, config }),
+  expand: (goal: string, config: HarnessConfig, node: FlowNode) =>
+    post<{ nodes: FlowNode[]; source: string; warning?: string }>('/api/expand', { goal, config, node }),
+  revise: (goal: string, config: HarnessConfig, node: FlowNode, comments: string[]) =>
+    post<{ node: Pick<FlowNode, 'title' | 'oneLiner' | 'paragraph' | 'spec'>; source: string; warning?: string }>(
+      '/api/revise',
+      { goal, config, node, comments },
+    ),
+  threads: () => get<ScopedThread[]>('/api/threads'),
+  createThread: (title: string, scopeFolder: string, goal: string) =>
+    post<ScopedThread>('/api/threads', { title, scopeFolder, goal }),
+  chatTurn: (threadId: string, message: string, config: HarnessConfig, targetWritePath?: string) =>
+    post<ScopedThread>(`/api/threads/${threadId}/chat`, { message, config, targetWritePath }),
+  approveWrite: (threadId: string, decision: 'allow_once' | 'widen_scope' | 'deny') =>
+    post<ScopedThread>(`/api/threads/${threadId}/approve-write`, { decision }),
+  stageBisect: (
+    threadId: string,
+    payload: {
+      itemId: string;
+      draftAnswer?: string;
+      comment?: string;
+      locked?: boolean;
+      activeItemIndex?: number;
+    },
+  ) => post<ScopedThread>(`/api/threads/${threadId}/bisect/stage`, payload),
+  expandBisect: (threadId: string, itemId: string, config: HarnessConfig, question?: string) =>
+    post<ScopedThread>(`/api/threads/${threadId}/bisect/expand`, { itemId, config, question }),
+  submitBisect: (threadId: string) => post<ScopedThread>(`/api/threads/${threadId}/bisect/submit`),
+  providers: () => get<ConnectedProvider[]>('/api/providers'),
+  connectApiKey: (provider: string, apiKey: string, endpoint?: string) =>
+    post<ConnectedProvider>('/api/providers/api-key', { provider, apiKey, endpoint }),
+  startBrowserOAuth: (provider: string) =>
+    post<PendingBrowserOAuth>('/api/providers/oauth/browser/start', { provider }),
+  completeBrowserOAuth: (sessionId: string, code: string, clientId?: string) =>
+    post<ConnectedProvider>('/api/providers/oauth/browser/complete', { sessionId, code, clientId }),
+  startDeviceOAuth: (provider: string) =>
+    post<PendingDeviceOAuth>('/api/providers/oauth/device/start', { provider }),
+  pollDeviceOAuth: (sessionId: string) =>
+    post<{ status: 'pending' | 'authorized'; connection?: ConnectedProvider }>(
+      '/api/providers/oauth/device/poll',
+      { sessionId },
+    ),
+  models: () => get<{ models: ModelDescriptor[] }>('/api/models'),
+  usage: () =>
+    get<{ totals: Record<string, number>; logs: UsageLogEntry[] }>('/api/usage'),
+};

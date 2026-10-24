@@ -1,0 +1,92 @@
+import { Handle, Position, type NodeProps } from '@xyflow/react';
+
+export interface BriefNodeData {
+  title: string;
+  folder: string;
+  oneLiner: string;
+  kind: string;
+  line: number | null;
+  language: string | null;
+  status: 'draft' | 'approved' | 'locked';
+  hasAgentsMd: boolean;
+  hasConnorFile: boolean;
+  childCount: number;
+  commentCount: number;
+  impacted: boolean;
+  direction: 'DOWN' | 'RIGHT';
+  onDrillIn?: () => void;
+  [key: string]: unknown;
+}
+
+const GLYPHS: Record<string, string> = {
+  folder: '▸',
+  file: '▤',
+  fn: 'ƒ',
+  struct: '◆',
+  enum: '◇',
+  trait: '◇',
+  impl: '⟡',
+  type: '⌗',
+  const: '∎',
+  static: '∎',
+  macro: '§',
+  mod: '▸',
+  class: '◆',
+  method: 'ƒ',
+  field: '·',
+  item: '·',
+};
+
+function glyphFor(kind: string): string {
+  if (kind === 'folder' || kind === 'file') return GLYPHS[kind] ?? '▸';
+  return GLYPHS[kind] ?? '◇';
+}
+
+export function BriefNode({ id, data, selected }: NodeProps) {
+  const d = data as unknown as BriefNodeData;
+  const isFolder = d.kind === 'folder';
+  const isFile = d.kind === 'file';
+  const isSymbol = !isFolder && !isFile;
+  const targetPos = d.direction === 'RIGHT' ? Position.Left : Position.Top;
+  const sourcePos = d.direction === 'RIGHT' ? Position.Right : Position.Bottom;
+  const drillable = (isFolder || isFile) && d.onDrillIn !== undefined;
+
+  return (
+    <div
+      className={`brief-node kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.status === 'locked' ? ' locked' : ''}`}
+    >
+      <Handle type="target" position={targetPos} />
+      <div className="brief-head">
+        <span className={`node-glyph${isFolder ? ' folder' : ''}`}>{glyphFor(d.kind)}</span>
+        <h4 title={d.title}>{d.title}</h4>
+        {isSymbol && d.line !== null && <span className="brief-line">:{d.line}</span>}
+        {d.commentCount > 0 && <span className="brief-count">{d.commentCount}</span>}
+      </div>
+
+      {isFolder && <div className="folder-tag">{d.folder}</div>}
+      {!isSymbol && <p>{d.oneLiner}</p>}
+      {isSymbol && <p className="signature">{d.oneLiner}</p>}
+
+      <div className="meta">
+        {drillable && (
+          <button
+            className="linkish"
+            title={isFile ? 'Open definitions' : 'Drill into this folder'}
+            onClick={(e) => {
+              e.stopPropagation();
+              d.onDrillIn?.();
+            }}
+          >
+            {isFile
+              ? '↘ symbols'
+              : `↘ ${d.childCount > 0 ? `${d.childCount} ` : ''}items`}
+          </button>
+        )}
+        {d.hasAgentsMd && <span className="pill on">AGENTS.md</span>}
+        {d.hasConnorFile && <span className="pill on">.connor</span>}
+        {isSymbol && d.language !== null && <span className="pill">{d.language}</span>}
+      </div>
+      <Handle type="source" position={sourcePos} />
+    </div>
+  );
+}

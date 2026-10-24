@@ -1,0 +1,20 @@
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::print_stdout,
+        clippy::print_stderr,
+        reason = "test assertions and fixtures may panic or print"
+    )
+)]
+//! Connor scoped agent harness backend library.
+
+pub mod bisect;
+pub mod config;
+pub mod error;
+pub mod explore;
+pub mod providers;
+pub mod routes;
+pub mod scope;

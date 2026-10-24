@@ -1,0 +1,21 @@
+// Backend application metadata (JSONC)
+{
+  "title": "connor-backend",
+  "oneLiner": "Axum server for folder-scoped context, static AST graph, and One-by-One review.",
+  "paragraph": "Scans workspace folders (.connor JSONC + AGENTS.md + tree-sitter Rust/TS imports), compiles system prompts per turn, gates out-of-scope writes, and manages staged One-by-One queues.",
+  "spec": [
+    "Rebuilds AGENTS.md chain in system prompt every turn",
+    "Pauses out-of-scope writes for user approval (allow once, widen, deny)",
+    "Holds One-by-One item answers in memory until Submit Batch"
+  ],
+  "status": "approved",
+  "inferredEdges": [
+    {
+      "to": "apps/frontend",
+      "label": "serves GraphApiResponse + ScopedThread JSON",
+      "dataType": "GraphApiResponse",
+      "evidence": "apps/backend/src/routes/mod.rs:170",
+      "approved": true
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+// Anthropic compatibility crate metadata (JSONC)
+{
+  "title": "anthropic-compat",
+  "oneLiner": "Pure Anthropic Messages (2023-06-01) translation on top of openai-compat.",
+  "paragraph": "Public crate copied from ai-proxy. Translates Anthropic Messages API requests and streaming events to and from the canonical Responses shape.",
+  "spec": [
+    "Reuses openai-compat accumulator and error types",
+    "Rejects unsupported model-visible fields loudly",
+    "Zero database or HTTP server dependencies"
+  ],
+  "status": "approved"
+}

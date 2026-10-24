@@ -1,0 +1,12 @@
+// Explorer module metadata (JSONC)
+{
+  "title": "explore",
+  "oneLiner": "Lazy drill-down levels: folder children, file entries, and tree-sitter symbols.",
+  "paragraph": "Serves GET /api/explore?path=... so the canvas can walk from component folders down to files and then to function, struct, trait, and class definitions with line numbers.",
+  "spec": [
+    "Returns one level at a time, capped at 300 entries per folder",
+    "Parses Rust and TypeScript symbols with tree-sitter and skips oversized files",
+    "Adds file-to-file import edges with file:line evidence inside a folder"
+  ],
+  "status": "approved"
+}

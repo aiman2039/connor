@@ -1,0 +1,754 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use petgraph::graph::{DiGraph, NodeIndex};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::error::BackendError;
+
+/// Per-folder `.connor` (JSONC) metadata file stored alongside `AGENTS.md`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnorFolderMeta {
+    pub title: Option<String>,
+    pub one_liner: Option<String>,
+    pub paragraph: Option<String>,
+    #[serde(default)]
+    pub spec: Vec<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub declared_deps: Vec<String>,
+    #[serde(default)]
+    pub inferred_edges: Vec<InferredEdgeMeta>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InferredEdgeMeta {
+    pub to: String,
+    pub label: String,
+    pub data_type: Option<String>,
+    /// Required `file:line` citation for Archify-style evidence validation.
+    pub evidence: String,
+    #[serde(default)]
+    pub approved: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowNode {
+    pub id: String,
+    pub slug: String,
+    pub folder: String,
+    pub parent: Option<String>,
+    pub title: String,
+    pub one_liner: String,
+    pub paragraph: String,
+    pub spec: Vec<String>,
+    pub has_agents_md: bool,
+    pub has_connor_file: bool,
+    pub stale: bool,
+    pub x: f64,
+    pub y: f64,
+    /// `folder`, `file`, or a symbol kind such as `fn`, `struct`, `class`.
+    #[serde(default = "default_node_kind")]
+    pub kind: String,
+    /// 1-based line number for symbol nodes.
+    #[serde(default)]
+    pub line: Option<u32>,
+    /// Detected language label for file nodes.
+    #[serde(default)]
+    pub language: Option<String>,
+    /// Direct entry count for folder nodes.
+    #[serde(default)]
+    pub child_count: usize,
+}
+
+fn default_node_kind() -> String {
+    "folder".to_string()
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowEdge {
+    pub from: String,
+    pub to: String,
+    pub kind: String,
+    pub label: Option<String>,
+    pub evidence: Option<String>,
+    pub inferred: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoGraphSnapshot {
+    pub workspace_root: String,
+    pub nodes: Vec<FlowNode>,
+    pub edges: Vec<FlowEdge>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WriteGateDecision {
+    Allowed,
+    RequiresApproval {
+        target_path: String,
+        active_scope: String,
+        reason: String,
+    },
+}
+
+pub struct WriteCheckInput<'a> {
+    pub workspace_root: &'a Path,
+    pub active_scope_folder: &'a str,
+    pub candidate_path: &'a str,
+    pub approved_once_paths: &'a BTreeSet<String>,
+}
+
+pub struct SaveConnorMetaInput<'a> {
+    pub workspace_root: &'a Path,
+    pub folder: &'a str,
+    pub meta: &'a ConnorFolderMeta,
+}
+
+pub struct ScopeHelpers;
+
+impl ScopeHelpers {
+    /// Normalizes a relative scope folder (`"."` for root, or `"crates/credentials"`).
+    #[must_use]
+    pub fn normalize_rel_folder(folder: &str) -> String {
+        let trimmed = folder.trim().trim_matches('/');
+        if trimmed.is_empty() || trimmed == "." {
+            ".".to_string()
+        } else {
+            trimmed.to_string()
+        }
+    }
+
+    /// Evaluates whether a write to `candidate_path` is inside `active_scope_folder`.
+    /// Reads are always allowed across the workspace; writes outside the scope pause for approval.
+    #[must_use]
+    pub fn check_write_gate(input: &WriteCheckInput<'_>) -> WriteGateDecision {
+        let WriteCheckInput {
+            workspace_root,
+            active_scope_folder,
+            candidate_path,
+            approved_once_paths,
+        } = *input;
+
+        let normalized_scope = Self::normalize_rel_folder(active_scope_folder);
+        let rel_target = Self::to_workspace_relative(workspace_root, candidate_path);
+
+        if rel_target.starts_with("..") {
+            return WriteGateDecision::RequiresApproval {
+                target_path: rel_target,
+                active_scope: normalized_scope,
+                reason: "Path is outside the workspace root.".to_string(),
+            };
+        }
+
+        if approved_once_paths.contains(&rel_target) || normalized_scope == "." {
+            return WriteGateDecision::Allowed;
+        }
+
+        let in_scope = rel_target == normalized_scope
+            || rel_target.starts_with(&format!("{normalized_scope}/"));
+
+        if in_scope {
+            WriteGateDecision::Allowed
+        } else {
+            WriteGateDecision::RequiresApproval {
+                target_path: rel_target,
+                active_scope: normalized_scope,
+                reason: "Write target is outside the active component scope folder.".to_string(),
+            }
+        }
+    }
+
+    /// Collects the `AGENTS.md` chain from the workspace root down to `scope_folder`.
+    /// Child `AGENTS.md` files deeper than `scope_folder` are NOT auto-injected.
+    #[must_use]
+    pub fn collect_agents_chain(
+        workspace_root: &Path,
+        scope_folder: &str,
+    ) -> Vec<(String, String, String)> {
+        let normalized = Self::normalize_rel_folder(scope_folder);
+        let mut folders = vec![".".to_string()];
+        if normalized != "." {
+            let mut acc = String::new();
+            for segment in normalized.split('/') {
+                if acc.is_empty() {
+                    acc = segment.to_string();
+                } else {
+                    acc = format!("{acc}/{segment}");
+                }
+                folders.push(acc.clone());
+            }
+        }
+
+        let mut chain = Vec::new();
+        for folder in folders {
+            let dir = if folder == "." {
+                workspace_root.to_path_buf()
+            } else {
+                workspace_root.join(&folder)
+            };
+            let agents_path = dir.join("AGENTS.md");
+            if let Ok(content) = std::fs::read_to_string(&agents_path) {
+                let rel_label = if folder == "." {
+                    "AGENTS.md".to_string()
+                } else {
+                    format!("{folder}/AGENTS.md")
+                };
+                let digest = Self::sha256_hex(&content);
+                chain.push((rel_label, content, digest));
+            }
+        }
+        chain
+    }
+
+    #[must_use]
+    pub fn sha256_hex(content: &str) -> String {
+        let digest = Sha256::digest(content.as_bytes());
+        let mut out = String::with_capacity(64);
+        for byte in digest {
+            let _ = std::fmt::Write::write_fmt(&mut out, format_args!("{byte:02x}"));
+        }
+        out
+    }
+
+    /// Reads and parses `<folder>/.connor` as JSONC.
+    pub fn read_connor_meta(
+        workspace_root: &Path,
+        folder: &str,
+    ) -> Result<Option<ConnorFolderMeta>, BackendError> {
+        let normalized = Self::normalize_rel_folder(folder);
+        let dir = if normalized == "." {
+            workspace_root.to_path_buf()
+        } else {
+            workspace_root.join(&normalized)
+        };
+        let path = dir.join(".connor");
+        if !path.exists() {
+            return Ok(None);
+        }
+        let raw = std::fs::read_to_string(&path).map_err(|source| BackendError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        let value =
+            jsonc_parser::parse_to_serde_value(&raw, &Default::default()).map_err(|err| {
+                BackendError::Jsonc {
+                    path: path.display().to_string(),
+                    reason: err.to_string(),
+                }
+            })?;
+        let Some(value) = value else {
+            return Ok(Some(ConnorFolderMeta::default()));
+        };
+        let parsed: ConnorFolderMeta =
+            serde_json::from_value(value).map_err(|err| BackendError::Jsonc {
+                path: path.display().to_string(),
+                reason: err.to_string(),
+            })?;
+        Ok(Some(parsed))
+    }
+
+    /// Writes `<folder>/.connor` with a JSONC header comment.
+    pub fn save_connor_meta(input: &SaveConnorMetaInput<'_>) -> Result<(), BackendError> {
+        let SaveConnorMetaInput {
+            workspace_root,
+            folder,
+            meta,
+        } = *input;
+        let normalized = Self::normalize_rel_folder(folder);
+        let dir = if normalized == "." {
+            workspace_root.to_path_buf()
+        } else {
+            workspace_root.join(&normalized)
+        };
+        std::fs::create_dir_all(&dir).map_err(|source| BackendError::Io {
+            path: dir.display().to_string(),
+            source,
+        })?;
+        let path = dir.join(".connor");
+        let pretty = serde_json::to_string_pretty(meta).map_err(|err| BackendError::Jsonc {
+            path: path.display().to_string(),
+            reason: err.to_string(),
+        })?;
+        let jsonc =
+            format!("// Connor component metadata for folder '{normalized}' (JSONC)\n{pretty}\n");
+        std::fs::write(&path, jsonc).map_err(|source| BackendError::Io {
+            path: path.display().to_string(),
+            source,
+        })
+    }
+
+    fn to_workspace_relative(workspace_root: &Path, candidate: &str) -> String {
+        let path = Path::new(candidate);
+        if path.is_absolute() {
+            if let Ok(stripped) = path.strip_prefix(workspace_root) {
+                return Self::normalize_rel_folder(&stripped.to_string_lossy());
+            }
+            return format!("..{}", path.display());
+        }
+        Self::normalize_rel_folder(candidate)
+    }
+}
+
+struct AstScanTarget<'a> {
+    dir: &'a Path,
+    folder: &'a str,
+    name_to_folder: &'a BTreeMap<String, String>,
+}
+
+pub struct GraphScanHelpers;
+
+impl GraphScanHelpers {
+    /// Scans `workspace_root` deterministically to build the component graph using
+    /// `AGENTS.md` / `.connor` / manifest folders, `tree-sitter` (Rust + TS), and `petgraph`.
+    pub fn scan_workspace(workspace_root: &Path) -> Result<RepoGraphSnapshot, BackendError> {
+        let mut folders = BTreeSet::new();
+        folders.insert(".".to_string());
+        Self::discover_component_folders(workspace_root, workspace_root, 0, &mut folders);
+
+        let folder_list: Vec<String> = folders.into_iter().collect();
+        let mut graph = DiGraph::<String, FlowEdge>::new();
+        let mut node_indices: BTreeMap<String, NodeIndex> = BTreeMap::new();
+        for folder in &folder_list {
+            let idx = graph.add_node(folder.clone());
+            node_indices.insert(folder.clone(), idx);
+        }
+
+        let mut nodes = Vec::with_capacity(folder_list.len());
+        let mut edges = Vec::new();
+
+        for folder in &folder_list {
+            let dir = if folder == "." {
+                workspace_root.to_path_buf()
+            } else {
+                workspace_root.join(folder)
+            };
+            let has_agents_md = dir.join("AGENTS.md").exists();
+            let has_connor_file = dir.join(".connor").exists();
+            let meta = ScopeHelpers::read_connor_meta(workspace_root, folder)?.unwrap_or_default();
+            let parent = Self::find_parent_component(folder, &folder_list);
+
+            if let Some(parent_folder) = &parent {
+                edges.push(FlowEdge {
+                    from: Self::slug_for(parent_folder),
+                    to: Self::slug_for(folder),
+                    kind: "contains".to_string(),
+                    label: Some("contains".to_string()),
+                    evidence: None,
+                    inferred: false,
+                });
+            }
+
+            let default_summary = Self::derive_folder_summary(&dir, folder, has_agents_md);
+            let title = meta.title.unwrap_or(default_summary.0);
+            let one_liner = meta.one_liner.unwrap_or(default_summary.1);
+            let paragraph = meta.paragraph.unwrap_or(default_summary.2);
+            let spec = if meta.spec.is_empty() {
+                default_summary.3
+            } else {
+                meta.spec
+            };
+
+            for inferred in &meta.inferred_edges {
+                if !inferred.evidence.trim().is_empty() {
+                    edges.push(FlowEdge {
+                        from: Self::slug_for(folder),
+                        to: Self::slug_for(&inferred.to),
+                        kind: "data-flow".to_string(),
+                        label: Some(inferred.label.clone()),
+                        evidence: Some(inferred.evidence.clone()),
+                        inferred: true,
+                    });
+                }
+            }
+
+            nodes.push(FlowNode {
+                id: Self::slug_for(folder),
+                slug: Self::slug_for(folder),
+                folder: folder.clone(),
+                parent: parent.as_deref().map(Self::slug_for),
+                title,
+                one_liner,
+                paragraph,
+                spec,
+                has_agents_md,
+                has_connor_file,
+                stale: false,
+                x: 0.0,
+                y: 0.0,
+                kind: "folder".to_string(),
+                line: None,
+                language: None,
+                child_count: 0,
+            });
+        }
+
+        let static_edges = Self::scan_static_edges(workspace_root, &folder_list);
+        for edge in static_edges {
+            if let (Some(&from_idx), Some(&to_idx)) =
+                (node_indices.get(&edge.from), node_indices.get(&edge.to))
+            {
+                graph.add_edge(from_idx, to_idx, edge.clone());
+            }
+            edges.push(edge);
+        }
+
+        Self::assign_layout(&mut nodes);
+
+        Ok(RepoGraphSnapshot {
+            workspace_root: workspace_root.display().to_string(),
+            nodes,
+            edges,
+        })
+    }
+
+    fn discover_component_folders(
+        root: &Path,
+        current: &Path,
+        depth: usize,
+        out: &mut BTreeSet<String>,
+    ) {
+        if depth > 4 {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(current) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name.starts_with('.') || matches!(name, "target" | "node_modules" | "dist" | "tests")
+            {
+                continue;
+            }
+            let is_component = path.join("AGENTS.md").exists()
+                || path.join(".connor").exists()
+                || path.join("Cargo.toml").exists()
+                || path.join("package.json").exists()
+                || path.join("mod.rs").exists();
+            if is_component && let Ok(rel) = path.strip_prefix(root) {
+                out.insert(ScopeHelpers::normalize_rel_folder(&rel.to_string_lossy()));
+            }
+            Self::discover_component_folders(root, &path, depth + 1, out);
+        }
+    }
+
+    fn find_parent_component(folder: &str, all_folders: &[String]) -> Option<String> {
+        if folder == "." {
+            return None;
+        }
+        let mut best: Option<&str> = Some(".");
+        for candidate in all_folders {
+            if candidate == folder || candidate == "." {
+                continue;
+            }
+            let prefix = format!("{candidate}/");
+            if folder.starts_with(&prefix) {
+                match best {
+                    Some(prev) if candidate.len() > prev.len() => best = Some(candidate),
+                    None => best = Some(candidate),
+                    _ => {}
+                }
+            }
+        }
+        best.map(str::to_string)
+    }
+
+    #[must_use]
+    pub fn slug_for(folder: &str) -> String {
+        let normalized = ScopeHelpers::normalize_rel_folder(folder);
+        if normalized == "." {
+            "root".to_string()
+        } else {
+            normalized.replace('/', "__")
+        }
+    }
+
+    fn derive_folder_summary(
+        dir: &Path,
+        folder: &str,
+        has_agents_md: bool,
+    ) -> (String, String, String, Vec<String>) {
+        let title = if folder == "." {
+            "Workspace Root".to_string()
+        } else {
+            folder.rsplit('/').next().unwrap_or(folder).to_string()
+        };
+
+        if has_agents_md && let Ok(md) = std::fs::read_to_string(dir.join("AGENTS.md")) {
+            let first_line = md
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty() && !line.starts_with('#'))
+                .unwrap_or("Scoped folder governed by AGENTS.md.")
+                .to_string();
+            return (
+                title,
+                first_line.clone(),
+                format!(
+                    "Component folder '{folder}' with active AGENTS.md scope rules. {first_line}"
+                ),
+                vec![
+                    format!("Scope folder: {folder}"),
+                    "AGENTS.md rules re-injected into system prompt on every turn".to_string(),
+                ],
+            );
+        }
+
+        if let Ok(cargo) = std::fs::read_to_string(dir.join("Cargo.toml")) {
+            let desc = Self::extract_toml_field(&cargo, "description")
+                .unwrap_or_else(|| format!("Rust crate in {folder}"));
+            return (
+                title,
+                desc.clone(),
+                format!("Rust component at '{folder}'. {desc}"),
+                vec![
+                    format!("Folder scope: {folder}"),
+                    "Enforces rust.md pedantic clippy & input-struct policies".to_string(),
+                ],
+            );
+        }
+
+        (
+            title,
+            format!("Scoped module at '{folder}'"),
+            format!("Component scope '{folder}'. Click to open a scoped chat or inspect files."),
+            vec![format!("Scope boundary: {folder}")],
+        )
+    }
+
+    fn extract_toml_field(toml_text: &str, key: &str) -> Option<String> {
+        for line in toml_text.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix(key) {
+                let rest = rest.trim();
+                if let Some(val) = rest.strip_prefix('=') {
+                    return Some(val.trim().trim_matches('"').to_string());
+                }
+            }
+        }
+        None
+    }
+
+    fn scan_static_edges(workspace_root: &Path, folders: &[String]) -> Vec<FlowEdge> {
+        let mut edges = Vec::new();
+        let mut seen = BTreeSet::new();
+
+        // Map crate/folder tail names to their folder slug
+        let mut name_to_folder: BTreeMap<String, String> = BTreeMap::new();
+        for folder in folders {
+            if folder != "." {
+                let tail = folder.rsplit('/').next().unwrap_or(folder);
+                name_to_folder.insert(tail.to_string(), folder.clone());
+                name_to_folder.insert(tail.replace('-', "_"), folder.clone());
+            }
+        }
+
+        for folder in folders {
+            if folder == "." {
+                continue;
+            }
+            let dir = workspace_root.join(folder);
+            // 1. Check Cargo.toml dependencies
+            let cargo_path = dir.join("Cargo.toml");
+            if let Ok(cargo_text) = std::fs::read_to_string(&cargo_path) {
+                for (dep_name, target_folder) in &name_to_folder {
+                    if target_folder != folder && cargo_text.contains(dep_name) {
+                        let from_slug = Self::slug_for(folder);
+                        let to_slug = Self::slug_for(target_folder);
+                        if seen.insert((from_slug.clone(), to_slug.clone())) {
+                            edges.push(FlowEdge {
+                                from: from_slug,
+                                to: to_slug,
+                                kind: "dependency".to_string(),
+                                label: Some(format!("uses {dep_name}")),
+                                evidence: Some(format!("{folder}/Cargo.toml:1")),
+                                inferred: false,
+                            });
+                        }
+                    }
+                }
+            }
+
+            // 2. Tree-sitter static AST scan on Rust & TS files directly inside this component
+            Self::scan_folder_ast_imports(
+                &AstScanTarget {
+                    dir: &dir,
+                    folder,
+                    name_to_folder: &name_to_folder,
+                },
+                &mut seen,
+                &mut edges,
+            );
+        }
+
+        edges
+    }
+
+    fn scan_folder_ast_imports(
+        target: &AstScanTarget<'_>,
+        seen: &mut BTreeSet<(String, String)>,
+        edges: &mut Vec<FlowEdge>,
+    ) {
+        let AstScanTarget {
+            dir,
+            folder,
+            name_to_folder,
+        } = *target;
+        let src_dir = if dir.join("src").is_dir() {
+            dir.join("src")
+        } else {
+            dir.to_path_buf()
+        };
+        let Ok(entries) = std::fs::read_dir(&src_dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+            let Ok(source) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+
+            if ext == "rs" {
+                for (symbol, line_no) in Self::parse_rust_use_declarations(&source) {
+                    for (dep_key, target_folder) in name_to_folder {
+                        if target_folder != folder && symbol.contains(dep_key) {
+                            let from_slug = Self::slug_for(folder);
+                            let to_slug = Self::slug_for(target_folder);
+                            if seen.insert((from_slug.clone(), to_slug.clone())) {
+                                let short_tail =
+                                    target_folder.rsplit('/').next().unwrap_or(target_folder);
+                                edges.push(FlowEdge {
+                                    from: from_slug,
+                                    to: to_slug,
+                                    kind: "call-import".to_string(),
+                                    label: Some(format!("imports {short_tail}")),
+                                    evidence: Some(format!(
+                                        "{folder}/{file_name}:{line_no} ({symbol})"
+                                    )),
+                                    inferred: false,
+                                });
+                            }
+                        }
+                    }
+                }
+            } else if matches!(ext, "ts" | "tsx") {
+                for (symbol, line_no) in Self::parse_ts_import_declarations(&source) {
+                    for (dep_key, target_folder) in name_to_folder {
+                        if target_folder != folder && symbol.contains(dep_key) {
+                            let from_slug = Self::slug_for(folder);
+                            let to_slug = Self::slug_for(target_folder);
+                            if seen.insert((from_slug.clone(), to_slug.clone())) {
+                                let short_tail =
+                                    target_folder.rsplit('/').next().unwrap_or(target_folder);
+                                edges.push(FlowEdge {
+                                    from: from_slug,
+                                    to: to_slug,
+                                    kind: "call-import".to_string(),
+                                    label: Some(format!("imports {short_tail}")),
+                                    evidence: Some(format!(
+                                        "{folder}/{file_name}:{line_no} ({symbol})"
+                                    )),
+                                    inferred: false,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_rust_use_declarations(source: &str) -> Vec<(String, usize)> {
+        let mut parser = tree_sitter::Parser::new();
+        let language = tree_sitter_rust::LANGUAGE.into();
+        if parser.set_language(&language).is_err() {
+            return Vec::new();
+        }
+        let Some(tree) = parser.parse(source, None) else {
+            return Vec::new();
+        };
+        let mut results = Vec::new();
+        let root = tree.root_node();
+        let mut cursor = root.walk();
+        for child in root.children(&mut cursor) {
+            if child.kind() == "use_declaration"
+                && let Ok(text) = child.utf8_text(source.as_bytes())
+            {
+                let line = child.start_position().row + 1;
+                results.push((text.trim().to_string(), line));
+            }
+        }
+        results
+    }
+
+    fn parse_ts_import_declarations(source: &str) -> Vec<(String, usize)> {
+        let mut parser = tree_sitter::Parser::new();
+        let language = tree_sitter_typescript::LANGUAGE_TSX.into();
+        if parser.set_language(&language).is_err() {
+            return Vec::new();
+        }
+        let Some(tree) = parser.parse(source, None) else {
+            return Vec::new();
+        };
+        let mut results = Vec::new();
+        let root = tree.root_node();
+        let mut cursor = root.walk();
+        for child in root.children(&mut cursor) {
+            if child.kind() == "import_statement"
+                && let Ok(text) = child.utf8_text(source.as_bytes())
+            {
+                let line = child.start_position().row + 1;
+                results.push((text.trim().to_string(), line));
+            }
+        }
+        results
+    }
+
+    pub fn assign_layout(nodes: &mut [FlowNode]) {
+        let mut depth_buckets: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (idx, node) in nodes.iter().enumerate() {
+            let depth = if node.folder == "." {
+                0
+            } else {
+                node.folder.split('/').count()
+            };
+            depth_buckets.entry(depth).or_default().push(idx);
+        }
+        for (depth, indices) in depth_buckets {
+            let count = indices.len();
+            for (pos, node_idx) in indices.into_iter().enumerate() {
+                let offset = (pos as f64) - ((count.saturating_sub(1) as f64) / 2.0);
+                nodes[node_idx].x = 420.0 + offset * 300.0;
+                nodes[node_idx].y = 60.0 + (depth as f64) * 195.0;
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn resolve_workspace_root() -> PathBuf {
+        std::env::var("CONNOR_WORKSPACE")
+            .ok()
+            .map(PathBuf::from)
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
+}

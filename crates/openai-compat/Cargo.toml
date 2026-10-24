@@ -1,0 +1,17 @@
+[package]
+name = "openai-compat"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+description = "OpenAI API surface types, validation, and streaming events. No database, admission, or relay."
+
+[dependencies]
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+time = { version = "=0.3.55", features = ["std"] }
+uuid = { workspace = true }
+
+[lints]
+workspace = true

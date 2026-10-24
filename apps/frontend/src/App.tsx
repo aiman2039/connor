@@ -1,0 +1,1556 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ReactFlow,
+  Background,
+  Controls,
+  MarkerType,
+  type Node,
+  type Edge,
+  type ReactFlowInstance,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import {
+  HOOKS,
+  RULES,
+  SKILLS,
+  defaultConfig,
+  type ConnectedProvider,
+  type ExploredLevel,
+  type FlowEdge,
+  type FlowNode,
+  type HarnessConfig,
+  type ModelDescriptor,
+  type NodeStatus,
+  type PendingBrowserOAuth,
+  type PendingDeviceOAuth,
+  type ScopedThread,
+  type ToggleDef,
+  type UsageLogEntry,
+} from './types.js';
+import { api } from './api.js';
+import { BriefNode } from './BriefNode.js';
+import { FileTree } from './FileTree.js';
+import { layoutWithElk } from './layout.js';
+
+interface NodeUi {
+  status: NodeStatus;
+  comments: string[];
+}
+
+type RightTab = 'queue' | 'chat' | 'inspector';
+type DrawerTab = 'files' | 'threads' | 'rules';
+type LevelKind = 'root' | 'folder' | 'file';
+
+interface LevelState {
+  path: string;
+  kind: LevelKind;
+  nodes: FlowNode[];
+  edges: FlowEdge[];
+}
+
+interface TrailEntry {
+  path: string;
+  label: string;
+  kind: LevelKind;
+}
+
+const ROOT_TRAIL: TrailEntry = { path: '', label: 'Components', kind: 'root' };
+
+const freshUi = (): NodeUi => ({ status: 'draft', comments: [] });
+const nodeTypes = { brief: BriefNode };
+
+function displayScope(folder: string): string {
+  return folder === '.' ? 'repo root' : folder;
+}
+
+function computeDownstream(edges: FlowEdge[], startId: string): Set<string> {
+  const out = new Set<string>();
+  const queue = [startId];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const edge of edges) {
+      if (edge.from === cur && !out.has(edge.to)) {
+        out.add(edge.to);
+        queue.push(edge.to);
+      }
+    }
+  }
+  return out;
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<'workspace' | 'providers' | 'usage' | 'settings'>(
+    'workspace',
+  );
+  const [goal, setGoal] = useState('Build and verify scoped agent features with One-by-One review');
+  const [config, setConfig] = useState<HarnessConfig>(defaultConfig);
+  const [rootNodes, setRootNodes] = useState<FlowNode[]>([]);
+  const [rootEdges, setRootEdges] = useState<FlowEdge[]>([]);
+  const [level, setLevel] = useState<LevelState>({
+    path: '',
+    kind: 'root',
+    nodes: [],
+    edges: [],
+  });
+  const [trail, setTrail] = useState<TrailEntry[]>([ROOT_TRAIL]);
+  const levelCache = useRef<Record<string, ExploredLevel>>({});
+  const [ui, setUi] = useState<Record<string, NodeUi>>({});
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [treeSelected, setTreeSelected] = useState<FlowNode | null>(null);
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>('files');
+  const [layoutDir, setLayoutDir] = useState<'DOWN' | 'RIGHT'>('DOWN');
+  const [showHierarchyEdges, setShowHierarchyEdges] = useState(false);
+  const [showDependencyEdges, setShowDependencyEdges] = useState(true);
+  const [showDataFlowEdges, setShowDataFlowEdges] = useState(true);
+  const [elkPositions, setElkPositions] = useState<Map<string, { x: number; y: number }>>(
+    () => new Map(),
+  );
+  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [rightTab, setRightTab] = useState<RightTab>('queue');
+  const [flowInstance, setFlowInstance] = useState<ReactFlowInstance | null>(null);
+  const [layoutVersion, setLayoutVersion] = useState(0);
+
+  // Scoped Threads & One-by-One Queue state
+  const [threads, setThreads] = useState<ScopedThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [chatInput, setChatInput] = useState('');
+  const [writePathInput, setWritePathInput] = useState('');
+  const [bisectCommentInput, setBisectCommentInput] = useState('');
+  const [bisectExpandQuestion, setBisectExpandQuestion] = useState('');
+
+  // Compiled prompt & Injected AGENTS.md preview
+  const [compiledPrompt, setCompiledPrompt] = useState('');
+  const [injectedFiles, setInjectedFiles] = useState<string[]>([]);
+
+  // Providers, OAuth, Models, Usage
+  const [providers, setProviders] = useState<ConnectedProvider[]>([]);
+  const [models, setModels] = useState<ModelDescriptor[]>([]);
+  const [usageTotals, setUsageTotals] = useState<Record<string, number>>({});
+  const [usageLogs, setUsageLogs] = useState<UsageLogEntry[]>([]);
+  const [apiKeyProvider, setApiKeyProvider] = useState('openai');
+  const [apiKeyValue, setApiKeyValue] = useState('');
+  const [browserOAuth, setBrowserOAuth] = useState<PendingBrowserOAuth | null>(null);
+  const [browserPasteCode, setBrowserPasteCode] = useState('');
+  const [deviceOAuth, setDeviceOAuth] = useState<PendingDeviceOAuth | null>(null);
+
+  // Node inspector comment draft
+  const [nodeCommentDraft, setNodeCommentDraft] = useState('');
+  const [busy, setBusy] = useState('');
+  const [warning, setWarning] = useState('');
+  const [health, setHealth] = useState('');
+  const [source, setSource] = useState('repo-static');
+
+  const activeThread = useMemo(
+    () => threads.find((t) => t.id === activeThreadId) ?? threads[0] ?? null,
+    [threads, activeThreadId],
+  );
+  const activeScopeFolder = activeThread?.scopeFolder ?? '.';
+
+  // Root shows the component skeleton; every drilled level replaces it with real folder contents.
+  const nodes = level.kind === 'root' ? rootNodes : level.nodes;
+  const edges = level.kind === 'root' ? rootEdges : level.edges;
+
+  const selected = useMemo(
+    () => nodes.find((n) => n.id === selectedId) ?? treeSelected,
+    [nodes, selectedId, treeSelected],
+  );
+  const selectedUi = selectedId ? (ui[selectedId] ?? freshUi()) : freshUi();
+  const impact = useMemo(
+    () => (selectedId ? computeDownstream(edges, selectedId) : new Set<string>()),
+    [edges, selectedId],
+  );
+
+  const syncThread = (updated: ScopedThread) => {
+    setThreads((prev) => {
+      const exists = prev.some((t) => t.id === updated.id);
+      return exists ? prev.map((t) => (t.id === updated.id ? updated : t)) : [...prev, updated];
+    });
+    setActiveThreadId(updated.id);
+  };
+
+  const refreshUsageAndProviders = useCallback(async () => {
+    try {
+      const [p, m, u] = await Promise.all([api.providers(), api.models(), api.usage()]);
+      setProviders(p);
+      setModels(m.models);
+      setUsageTotals(u.totals);
+      setUsageLogs(u.logs);
+    } catch {
+      // Non-fatal on startup
+    }
+  }, []);
+
+  useEffect(() => {
+    api
+      .health()
+      .then((h) =>
+        setHealth(
+          h.opencode.ok
+            ? `OpenCode ready (${h.opencode.detail}) · root: ${h.workspaceRoot}`
+            : `Rust core ready · root: ${h.workspaceRoot}`,
+        ),
+      )
+      .catch((e) => setHealth(`Health check failed: ${String(e)}`));
+
+    api
+      .graph()
+      .then((g) => {
+        setRootNodes(g.nodes);
+        setRootEdges(g.edges);
+        setUi((prev) => ({
+          ...prev,
+          ...Object.fromEntries(g.nodes.map((n) => [n.id, prev[n.id] ?? freshUi()])),
+        }));
+        setSelectedId(g.nodes[0]?.id ?? null);
+        setSource(g.source);
+      })
+      .catch((e) => setWarning(String(e)));
+
+    api
+      .threads()
+      .then((list) => {
+        setThreads(list);
+        if (list[0]) setActiveThreadId(list[0].id);
+      })
+      .catch(() => {});
+
+    void refreshUsageAndProviders();
+  }, [refreshUsageAndProviders]);
+
+  useEffect(() => {
+    api
+      .compile(goal, activeScopeFolder, config)
+      .then((res) => {
+        setCompiledPrompt(res.prompt);
+        setInjectedFiles(res.injectedAgentsFiles);
+      })
+      .catch(() => {});
+  }, [goal, activeScopeFolder, config]);
+
+  const patchUi = (id: string, patch: Partial<NodeUi>) =>
+    setUi((prev) => ({ ...prev, [id]: { ...(prev[id] ?? freshUi()), ...patch } }));
+
+  async function generateGraph() {
+    setBusy('Scanning repository & generating scoped brief…');
+    setWarning('');
+    try {
+      const res = await api.generate(goal, activeScopeFolder, config);
+      levelCache.current = {};
+      setTrail([ROOT_TRAIL]);
+      setLevel({ path: '', kind: 'root', nodes: [], edges: [] });
+      setRootNodes(res.nodes);
+      setRootEdges(res.edges);
+      setUi((prev) => ({
+        ...prev,
+        ...Object.fromEntries(res.nodes.map((n) => [n.id, prev[n.id] ?? freshUi()])),
+      }));
+      setSource(res.source);
+      if (res.warning) setWarning(res.warning);
+      await refreshUsageAndProviders();
+    } catch (e) {
+      setWarning(String(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function expandNode(node: FlowNode) {
+    if ((ui[node.id]?.status ?? 'draft') === 'locked') return;
+    setBusy(`Expanding "${node.title}"…`);
+    try {
+      const res = await api.expand(goal, config, node);
+      const fresh = res.nodes.filter((c) => !nodes.some((n) => n.slug === c.slug));
+      const placed = fresh.map((c, i) => ({ ...c, x: node.x - 140 + i * 280, y: node.y + 190 }));
+      setRootNodes((prev) => [...prev, ...placed]);
+      setRootEdges((prev) => [
+        ...prev,
+        ...placed.map((c) => ({ from: node.id, to: c.id, kind: 'contains' })),
+      ]);
+      setUi((prev) => ({ ...prev, ...Object.fromEntries(placed.map((c) => [c.id, freshUi()])) }));
+    } catch (e) {
+      setWarning(String(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function reviseNode() {
+    if (!selected) return;
+    if (!selectedUi.comments.length) {
+      setWarning(
+        'Add a comment on this node first — revision updates only this node and its .connor JSONC.',
+      );
+      return;
+    }
+    setBusy(`Revising "${selected.title}" & saving .connor JSONC…`);
+    try {
+      const res = await api.revise(goal, config, selected, selectedUi.comments);
+      const patchNode = (n: FlowNode) =>
+        n.id === selected.id ? { ...n, ...res.node, hasConnorFile: true } : n;
+      setRootNodes((prev) => prev.map(patchNode));
+      setLevel((prev) => ({ ...prev, nodes: prev.nodes.map(patchNode) }));
+      patchUi(selected.id, { status: 'draft' });
+      setSource(res.source);
+    } catch (e) {
+      setWarning(String(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function openScopedThreadForNode(node: FlowNode) {
+    try {
+      const thread = await api.createThread(`Scope: ${node.title}`, node.folder, goal);
+      syncThread(thread);
+      setRightTab('chat');
+    } catch (e) {
+      setWarning(String(e));
+    }
+  }
+
+  async function sendScopedChat() {
+    if (!activeThread || !chatInput.trim()) return;
+    setBusy('Running scoped turn…');
+    try {
+      const updated = await api.chatTurn(
+        activeThread.id,
+        chatInput.trim(),
+        config,
+        writePathInput.trim() || undefined,
+      );
+      syncThread(updated);
+      setChatInput('');
+      setWritePathInput('');
+      await refreshUsageAndProviders();
+    } catch (e) {
+      setWarning(String(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function handleWriteApproval(decision: 'allow_once' | 'widen_scope' | 'deny') {
+    if (!activeThread) return;
+    try {
+      const updated = await api.approveWrite(activeThread.id, decision);
+      syncThread(updated);
+    } catch (e) {
+      setWarning(String(e));
+    }
+  }
+
+  // Root nodes come from the component scan, which does not count children itself.
+  const rootChildCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const n of rootNodes) {
+      if (n.parent) counts[n.parent] = (counts[n.parent] ?? 0) + 1;
+    }
+    return counts;
+  }, [rootNodes]);
+
+  // The component overview shows top-level components only; drilling shows one real folder level.
+  const visibleNodes = useMemo(
+    () =>
+      level.kind === 'root' ? nodes.filter((n) => !n.parent || n.parent === 'root') : nodes,
+    [level.kind, nodes],
+  );
+  const visibleIds = useMemo(() => new Set(visibleNodes.map((n) => n.id)), [visibleNodes]);
+
+  // Filter visible edges by active layer toggles
+  const visibleEdges = useMemo(() => {
+    return edges.filter((e) => {
+      if (!visibleIds.has(e.from) || !visibleIds.has(e.to)) return false;
+      if (e.kind === 'contains') return showHierarchyEdges;
+      if (e.inferred || e.kind === 'data-flow') return showDataFlowEdges;
+      return showDependencyEdges;
+    });
+  }, [edges, visibleIds, showHierarchyEdges, showDependencyEdges, showDataFlowEdges]);
+
+  /** Loads one drill-down level, or the component root when `index` is 0. */
+  const goToTrailIndex = useCallback(
+    async (nextTrail: TrailEntry[], index: number) => {
+      const entry = nextTrail[index];
+      if (!entry) return;
+      setTrail(nextTrail.slice(0, index + 1));
+      setSelectedId(null);
+      if (entry.kind === 'root') {
+        setLevel({ path: '', kind: 'root', nodes: [], edges: [] });
+        return;
+      }
+      const cached = levelCache.current[entry.path];
+      if (cached) {
+        setLevel({ path: cached.path, kind: cached.kind, nodes: cached.nodes, edges: cached.edges });
+        return;
+      }
+      setBusy(`Reading ${entry.path}…`);
+      try {
+        const res = await api.explore(entry.path);
+        levelCache.current[entry.path] = res;
+        setLevel({ path: res.path, kind: res.kind, nodes: res.nodes, edges: res.edges });
+        if (res.truncated) setWarning(`Level '${res.path}' was truncated to keep the canvas readable.`);
+      } catch (e) {
+        setWarning(String(e));
+      } finally {
+        setBusy('');
+      }
+    },
+    [],
+  );
+
+  const drillIntoNode = useCallback(
+    (node: FlowNode) => {
+      const isDrillable = node.kind === 'folder' || node.kind === 'file';
+      if (!isDrillable) return;
+      setTreeSelected(null);
+      const entry: TrailEntry = {
+        path: node.folder,
+        label: node.title,
+        kind: node.kind === 'file' ? 'file' : 'folder',
+      };
+      const nextTrail = [...trail, entry];
+      void goToTrailIndex(nextTrail, nextTrail.length - 1);
+    },
+    [trail, goToTrailIndex],
+  );
+
+  /** Sidebar tree entry: rebuilds the breadcrumb from the path, then loads that level. */
+  const openFromTree = useCallback(
+    (node: FlowNode) => {
+      const segments = node.folder.split('/');
+      const crumbs: TrailEntry[] = segments.map((segment, index) => {
+        const path = segments.slice(0, index + 1).join('/');
+        const isLeaf = index === segments.length - 1;
+        return {
+          path,
+          label: segment,
+          kind: isLeaf && node.kind === 'file' ? 'file' : 'folder',
+        };
+      });
+      setTreeSelected(node);
+      setSelectedId(null);
+      setRightTab('inspector');
+      const nextTrail = [ROOT_TRAIL, ...crumbs];
+      void goToTrailIndex(nextTrail, nextTrail.length - 1);
+    },
+    [goToTrailIndex],
+  );
+
+  const runElkLayout = useCallback(async () => {
+    if (visibleNodes.length === 0) return;
+    const layoutEdges =
+      visibleEdges.length > 0
+        ? visibleEdges
+        : edges.filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to));
+    const pos = await layoutWithElk(visibleNodes, layoutEdges, layoutDir);
+    setElkPositions(pos);
+    setLayoutVersion((v) => v + 1);
+  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir]);
+
+  useEffect(() => {
+    void runElkLayout();
+  }, [runElkLayout]);
+
+  // Re-fit the viewport after each ELK pass, but not after manual node drags.
+  useEffect(() => {
+    if (!flowInstance || layoutVersion === 0) return;
+    const timer = window.setTimeout(() => {
+      void flowInstance.fitView({ padding: 0.18, maxZoom: 1.15, duration: 250 });
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [flowInstance, layoutVersion]);
+
+  // The drawer docks beside the canvas, so re-fit the graph when its width changes.
+  useEffect(() => {
+    if (!flowInstance) return;
+    const timer = window.setTimeout(() => {
+      void flowInstance.fitView({ padding: 0.18, maxZoom: 1.15, duration: 200 });
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [flowInstance, drawerOpen]);
+
+  const rfNodes: Node[] = visibleNodes.map((n) => {
+    const u = ui[n.id] ?? freshUi();
+    const elkPos = elkPositions.get(n.id);
+    return {
+      id: n.id,
+      type: 'brief',
+      position: elkPos ?? { x: n.x, y: n.y },
+      selected: n.id === selectedId,
+      data: {
+        title: n.title,
+        folder: n.folder,
+        oneLiner: n.oneLiner,
+        kind: n.kind ?? 'folder',
+        line: n.line ?? null,
+        language: n.language ?? null,
+        status: u.status,
+        hasAgentsMd: n.hasAgentsMd,
+        hasConnorFile: n.hasConnorFile,
+        childCount: n.childCount || rootChildCounts[n.slug] || 0,
+        commentCount: u.comments.length,
+        impacted: impact.has(n.id),
+        direction: layoutDir,
+        onDrillIn: () => drillIntoNode(n),
+      },
+    };
+  });
+
+  const rfEdges: Edge[] = visibleEdges.map((e, i) => {
+    const isImpacted =
+      selectedId !== null &&
+      (e.from === selectedId || (impact.has(e.to) && impact.has(e.from)));
+    return {
+      id: `${e.from}-${e.to}-${i}`,
+      source: e.from,
+      target: e.to,
+      type: 'smoothstep',
+      animated: Boolean(e.inferred),
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        width: 14,
+        height: 14,
+        color: isImpacted ? '#6ea8fe' : '#3f4a5c',
+      },
+      style: {
+        stroke: isImpacted ? '#6ea8fe' : '#3f4a5c',
+        strokeWidth: isImpacted ? 2 : 1.4,
+        strokeDasharray: e.inferred ? '5 4' : undefined,
+      },
+      className: isImpacted ? 'impact-edge' : '',
+    };
+  });
+
+  const currentReviewItem = useMemo(() => {
+    if (!activeThread || activeThread.reviewQueue.length === 0) return null;
+    const idx = Math.min(activeThread.activeItemIndex, activeThread.reviewQueue.length - 1);
+    return {
+      item: activeThread.reviewQueue[idx]!,
+      index: idx,
+      total: activeThread.reviewQueue.length,
+    };
+  }, [activeThread]);
+
+  const toggle = (kind: 'rules' | 'skills' | 'hooks', id: string, on: boolean) =>
+    setConfig((c) => ({ ...c, [kind]: on ? [...c[kind], id] : c[kind].filter((x) => x !== id) }));
+
+  const toggleGroup = (
+    title: string,
+    sub: string,
+    defs: ToggleDef[],
+    kind: 'rules' | 'skills' | 'hooks',
+  ) => (
+    <section className="toggle-group">
+      <h3>
+        {title} <span>{sub}</span>
+      </h3>
+      {defs.map((d) => {
+        const on = config[kind].includes(d.id);
+        return (
+          <label key={d.id} className="toggle">
+            <input
+              type="checkbox"
+              checked={on}
+              onChange={(e) => toggle(kind, d.id, e.target.checked)}
+            />
+            <span>
+              <b>{d.label}</b>
+              <small>{d.desc}</small>
+            </span>
+          </label>
+        );
+      })}
+    </section>
+  );
+
+  const healthBad = health.toLowerCase().includes('failed');
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <span className="logo">◈</span>
+          <span>Connor</span>
+          <span className="brand-sub">scoped agent harness</span>
+        </div>
+        <nav className="nav-tabs">
+          <button
+            className={activeTab === 'workspace' ? 'active' : ''}
+            onClick={() => setActiveTab('workspace')}
+          >
+            Workspace
+          </button>
+          <button
+            className={activeTab === 'providers' ? 'active' : ''}
+            onClick={() => {
+              setActiveTab('providers');
+              void refreshUsageAndProviders();
+            }}
+          >
+            Providers
+          </button>
+          <button
+            className={activeTab === 'usage' ? 'active' : ''}
+            onClick={() => {
+              setActiveTab('usage');
+              void refreshUsageAndProviders();
+            }}
+          >
+            Usage
+          </button>
+          <button
+            className={activeTab === 'settings' ? 'active' : ''}
+            onClick={() => setActiveTab('settings')}
+          >
+            Rules
+          </button>
+        </nav>
+        <div className="actions">
+          <span className="badge live">scope {displayScope(activeScopeFolder)}</span>
+          <span className="badge">{source}</span>
+          <span className={`health${healthBad ? ' bad' : ''}`} title={health || 'Checking health…'} />
+        </div>
+      </header>
+
+      {(busy || warning) && (
+        <div className={`statusline${warning ? ' warn' : ''}`}>
+          <span>{busy || warning}</span>
+          {warning && (
+            <button className="icon ghost" onClick={() => setWarning('')} aria-label="Dismiss">
+              ×
+            </button>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'workspace' && (
+        <main className={`workspace${drawerOpen ? ' with-drawer' : ''}`}>
+          <aside className={`drawer${drawerOpen ? ' open' : ''}`}>
+            <div className="drawer-head">
+              <div className="drawer-tabs">
+                <button
+                  className={drawerTab === 'files' ? 'active' : ''}
+                  onClick={() => setDrawerTab('files')}
+                >
+                  Files
+                </button>
+                <button
+                  className={drawerTab === 'threads' ? 'active' : ''}
+                  onClick={() => setDrawerTab('threads')}
+                >
+                  Threads
+                  <span className="tab-count">{threads.length}</span>
+                </button>
+                <button
+                  className={drawerTab === 'rules' ? 'active' : ''}
+                  onClick={() => setDrawerTab('rules')}
+                >
+                  Rules
+                </button>
+              </div>
+              <button className="icon ghost" onClick={() => setDrawerOpen(false)} aria-label="Close">
+                ×
+              </button>
+            </div>
+
+            <div className={`drawer-body${drawerTab === 'files' ? ' flush' : ''}`}>
+              {drawerTab === 'files' && (
+                <FileTree activePath={level.path} onOpen={openFromTree} />
+              )}
+
+              {drawerTab === 'threads' && (
+                <>
+                  <div className="stack">
+                    {threads.map((t) => (
+                      <button
+                        key={t.id}
+                        className={`thread-item${t.id === activeThread?.id ? ' active' : ''}`}
+                        onClick={() => {
+                          setActiveThreadId(t.id);
+                          setDrawerOpen(false);
+                        }}
+                      >
+                        <span className="thread-title">{t.title}</span>
+                        <span className="thread-meta">
+                          {displayScope(t.scopeFolder)} · {t.reviewQueue.length} items
+                        </span>
+                      </button>
+                    ))}
+                    {threads.length === 0 && (
+                      <p className="empty">
+                        No threads yet. Select a folder or file and pin a scoped thread.
+                      </p>
+                    )}
+                  </div>
+
+                  <section className="drawer-section">
+                    <h3>Injected system prompt</h3>
+                    <p className="note">Rebuilt every turn, never stored in chat history</p>
+                    <div className="chips">
+                      {injectedFiles.map((f) => (
+                        <span key={f} className="pill on">
+                          {f}
+                        </span>
+                      ))}
+                      {injectedFiles.length === 0 && (
+                        <span className="note">No AGENTS.md in chain</span>
+                      )}
+                    </div>
+                    <details className="disclosure">
+                      <summary>Preview prompt</summary>
+                      <pre>{compiledPrompt}</pre>
+                    </details>
+                  </section>
+                </>
+              )}
+
+              {drawerTab === 'rules' && (
+                <section className="drawer-section first">
+                  {toggleGroup('Quick rules', 'Always injected in the system slot', RULES, 'rules')}
+                </section>
+              )}
+            </div>
+          </aside>
+
+          <section className="canvas-col">
+            <div className="canvas-toolbar">
+              <div className="toolbar-group">
+                <button
+                  className={`icon ghost${drawerOpen ? ' on' : ''}`}
+                  onClick={() => setDrawerOpen((open) => !open)}
+                  title="Toggle files, threads, and rules sidebar"
+                  aria-label="Toggle sidebar"
+                >
+                  ☰
+                </button>
+                <div className="crumbs">
+                  {trail.map((entry, index) => {
+                    const isLast = index === trail.length - 1;
+                    const showEllipsis = trail.length > 3 && index === 0;
+                    const hidden = trail.length > 3 && index !== 0 && index < trail.length - 2;
+                    if (hidden) return null;
+                    return (
+                      <span key={`${entry.path}-${index}`} className="crumb-slot">
+                        {index > 0 && !showEllipsis && <span className="crumb-sep">›</span>}
+                        <button
+                          className={`crumb${isLast ? ' active' : ' current-path'}`}
+                          title={entry.path || 'Component overview'}
+                          onClick={() => void goToTrailIndex(trail, index)}
+                        >
+                          {entry.label}
+                        </button>
+                        {showEllipsis && <span className="crumb-sep">› … ›</span>}
+                      </span>
+                    );
+                  })}
+                </div>
+                {selected && (selected.kind === 'folder' || selected.kind === 'file') && (
+                  <button onClick={() => drillIntoNode(selected)}>
+                    {selected.kind === 'file' ? 'Open symbols' : 'Drill in'}
+                  </button>
+                )}
+              </div>
+
+              <div className="toolbar-group">
+                <div className="seg" role="group" aria-label="Edge layers">
+                  <button
+                    className={showDependencyEdges ? 'on' : ''}
+                    onClick={() => setShowDependencyEdges((v) => !v)}
+                  >
+                    Deps
+                  </button>
+                  <button
+                    className={showDataFlowEdges ? 'on' : ''}
+                    onClick={() => setShowDataFlowEdges((v) => !v)}
+                  >
+                    Data
+                  </button>
+                  <button
+                    className={showHierarchyEdges ? 'on' : ''}
+                    onClick={() => setShowHierarchyEdges((v) => !v)}
+                  >
+                    Tree
+                  </button>
+                </div>
+                <button onClick={() => setLayoutDir((d) => (d === 'DOWN' ? 'RIGHT' : 'DOWN'))}>
+                  {layoutDir === 'DOWN' ? '↓ TB' : '→ LR'}
+                </button>
+                <button onClick={() => void runElkLayout()}>Arrange</button>
+                <button className="primary" onClick={generateGraph} disabled={Boolean(busy)}>
+                  Scan
+                </button>
+              </div>
+            </div>
+
+            <ReactFlow
+              nodes={rfNodes}
+              edges={rfEdges}
+              nodeTypes={nodeTypes}
+              fitView
+              fitViewOptions={{ padding: 0.18, maxZoom: 1.15 }}
+              minZoom={0.15}
+              onInit={(instance) => setFlowInstance(instance)}
+              onNodeClick={(_, n) => {
+                setTreeSelected(null);
+                setSelectedId(n.id);
+                setRightTab('inspector');
+              }}
+              onNodeDoubleClick={(_, n) => {
+                const found = nodes.find((x) => x.id === n.id);
+                if (!found) return;
+                if (found.kind === 'folder' || found.kind === 'file') {
+                  drillIntoNode(found);
+                } else {
+                  void openScopedThreadForNode(found);
+                }
+              }}
+              onNodeDragStop={(_, n) =>
+                setElkPositions((prev) => {
+                  const next = new Map(prev);
+                  next.set(n.id, { x: Math.round(n.position.x), y: Math.round(n.position.y) });
+                  return next;
+                })
+              }
+              onPaneClick={() => setSelectedId(null)}
+            >
+              <Background gap={24} size={1} color="#1c2230" />
+              <Controls showInteractive={false} />
+            </ReactFlow>
+
+            <div className="canvas-foot">
+              <span>
+                {visibleNodes.length} nodes · {visibleEdges.length} edges ·{' '}
+                {level.kind === 'root' ? 'component overview' : `${level.kind}: ${level.path}`}
+              </span>
+              <span>Click to inspect · double-click a folder or file to drill in</span>
+            </div>
+          </section>
+
+          <aside className="dock">
+            <div className="dock-tabs">
+              <button
+                className={rightTab === 'queue' ? 'active' : ''}
+                onClick={() => setRightTab('queue')}
+              >
+                Queue
+                <span className="tab-count">{activeThread?.reviewQueue.length ?? 0}</span>
+              </button>
+              <button
+                className={rightTab === 'chat' ? 'active' : ''}
+                onClick={() => setRightTab('chat')}
+              >
+                Chat
+                <span className="tab-count">{activeThread?.messages.length ?? 0}</span>
+              </button>
+              <button
+                className={rightTab === 'inspector' ? 'active' : ''}
+                onClick={() => setRightTab('inspector')}
+              >
+                Inspector
+              </button>
+            </div>
+
+            <div className={`dock-body${rightTab === 'chat' ? ' chat-body' : ''}`}>
+              {activeThread?.pendingWriteApproval && (
+                <div className="card approval-banner">
+                  <h3>Out-of-scope write blocked</h3>
+                  <p>
+                    <code>{activeThread.pendingWriteApproval.targetPath}</code> is outside{' '}
+                    <code>{activeThread.pendingWriteApproval.activeScope}</code>.
+                  </p>
+                  <div className="row">
+                    <button className="primary" onClick={() => handleWriteApproval('allow_once')}>
+                      Allow once
+                    </button>
+                    <button onClick={() => handleWriteApproval('widen_scope')}>Widen scope</button>
+                    <button className="danger" onClick={() => handleWriteApproval('deny')}>
+                      Deny
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {rightTab === 'queue' && (
+                <>
+                  {!activeThread && (
+                    <div className="empty-state">
+                      <h3>No active thread</h3>
+                      <p>Open the threads drawer and pick a scope, or double-click a node.</p>
+                      <button onClick={() => setDrawerOpen(true)}>Open threads</button>
+                    </div>
+                  )}
+
+                  {activeThread && !currentReviewItem && (
+                    <div className="empty-state">
+                      <h3>Queue is empty</h3>
+                      <p>Ask in the Chat tab to generate review items for this scope.</p>
+                      <button onClick={() => setRightTab('chat')}>Go to chat</button>
+                    </div>
+                  )}
+
+                  {activeThread && currentReviewItem && (
+                    <>
+                      <div className="queue-head">
+                        <div>
+                          <h3>One-by-One review</h3>
+                          <p className="note">Staged in memory until Submit Batch</p>
+                        </div>
+                        <span className="mono">
+                          {currentReviewItem.index + 1} / {currentReviewItem.total}
+                        </span>
+                      </div>
+
+                      <div className="progress">
+                        <span
+                          style={{
+                            width: `${((currentReviewItem.index + 1) / currentReviewItem.total) * 100}%`,
+                          }}
+                        />
+                      </div>
+
+                      <div className="queue-item">
+                        <div className="queue-item-head">
+                          <span className={`status status-${currentReviewItem.item.status}`}>
+                            {currentReviewItem.item.status}
+                          </span>
+                          <h3>{currentReviewItem.item.title}</h3>
+                        </div>
+                        <p className="queue-prompt">{currentReviewItem.item.prompt}</p>
+
+                        {currentReviewItem.item.expandedDetail && (
+                          <div className="callout">{currentReviewItem.item.expandedDetail}</div>
+                        )}
+
+                        {currentReviewItem.item.comments.length > 0 && (
+                          <div className="comments">
+                            {currentReviewItem.item.comments.map((c, idx) => (
+                              <span key={idx} className="pill">
+                                {c}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="options">
+                          {currentReviewItem.item.options.map((opt) => (
+                            <button
+                              key={opt}
+                              className={
+                                currentReviewItem.item.draftAnswer === opt ? 'active' : ''
+                              }
+                              onClick={() =>
+                                api
+                                  .stageBisect(activeThread.id, {
+                                    itemId: currentReviewItem.item.id,
+                                    draftAnswer: opt,
+                                  })
+                                  .then(syncThread)
+                              }
+                            >
+                              {opt}
+                            </button>
+                          ))}
+                        </div>
+
+                        <label className="field">
+                          <span>Staged answer</span>
+                          <input
+                            value={currentReviewItem.item.draftAnswer}
+                            placeholder="Edit freely before submitting the batch…"
+                            onChange={(e) =>
+                              api
+                                .stageBisect(activeThread.id, {
+                                  itemId: currentReviewItem.item.id,
+                                  draftAnswer: e.target.value,
+                                })
+                                .then(syncThread)
+                            }
+                          />
+                        </label>
+
+                        <div className="inline-form">
+                          <input
+                            value={bisectCommentInput}
+                            placeholder="Add a note to this item…"
+                            onChange={(e) => setBisectCommentInput(e.target.value)}
+                          />
+                          <button
+                            onClick={() => {
+                              if (!bisectCommentInput.trim()) return;
+                              void api
+                                .stageBisect(activeThread.id, {
+                                  itemId: currentReviewItem.item.id,
+                                  comment: bisectCommentInput.trim(),
+                                })
+                                .then(syncThread);
+                              setBisectCommentInput('');
+                            }}
+                          >
+                            Note
+                          </button>
+                        </div>
+
+                        <div className="inline-form">
+                          <input
+                            value={bisectExpandQuestion}
+                            placeholder="Unclear? Ask and bisect just this item…"
+                            onChange={(e) => setBisectExpandQuestion(e.target.value)}
+                          />
+                          <button
+                            onClick={() => {
+                              void api
+                                .expandBisect(
+                                  activeThread.id,
+                                  currentReviewItem.item.id,
+                                  config,
+                                  bisectExpandQuestion.trim() || undefined,
+                                )
+                                .then(syncThread);
+                              setBisectExpandQuestion('');
+                            }}
+                          >
+                            Bisect
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="queue-actions">
+                        <button
+                          disabled={currentReviewItem.index === 0}
+                          onClick={() =>
+                            api
+                              .stageBisect(activeThread.id, {
+                                itemId: currentReviewItem.item.id,
+                                activeItemIndex: currentReviewItem.index - 1,
+                              })
+                              .then(syncThread)
+                          }
+                        >
+                          ← Prev
+                        </button>
+                        <button
+                          disabled={currentReviewItem.index + 1 >= currentReviewItem.total}
+                          onClick={() =>
+                            api
+                              .stageBisect(activeThread.id, {
+                                itemId: currentReviewItem.item.id,
+                                activeItemIndex: currentReviewItem.index + 1,
+                              })
+                              .then(syncThread)
+                          }
+                        >
+                          Next →
+                        </button>
+                        <button
+                          className="primary grow"
+                          onClick={() => api.submitBisect(activeThread.id).then(syncThread)}
+                        >
+                          Submit batch
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+
+              {rightTab === 'chat' && (
+                <>
+                  {!activeThread && (
+                    <div className="empty-state">
+                      <h3>No active thread</h3>
+                      <p>Pin a thread to a folder to start a scoped conversation.</p>
+                      <button onClick={() => setDrawerOpen(true)}>Open threads</button>
+                    </div>
+                  )}
+
+                  {activeThread && (
+                    <>
+                      <div className="turn-settings">
+                        <label className="field">
+                          <span>Goal</span>
+                          <input value={goal} onChange={(e) => setGoal(e.target.value)} />
+                        </label>
+                        <div className="field-row">
+                          <label className="field">
+                            <span>Source</span>
+                            <select
+                              value={config.source}
+                              onChange={(e) =>
+                                setConfig((c) => ({
+                                  ...c,
+                                  source: e.target.value as HarnessConfig['source'],
+                                }))
+                              }
+                            >
+                              <option value="opencode">Live model</option>
+                              <option value="mock">Deterministic</option>
+                            </select>
+                          </label>
+                          <label className="field">
+                            <span>Model</span>
+                            <select
+                              value={config.model ?? 'openai/gpt-5'}
+                              onChange={(e) => setConfig((c) => ({ ...c, model: e.target.value }))}
+                            >
+                              {models.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.id}
+                                </option>
+                              ))}
+                              {models.length === 0 && <option value="openai/gpt-5">openai/gpt-5</option>}
+                            </select>
+                          </label>
+                        </div>
+                      </div>
+
+                      <div className="chat-head">
+                        <h3>{activeThread.title}</h3>
+                        <span className="mono">{displayScope(activeThread.scopeFolder)}</span>
+                      </div>
+
+                      <div className="chat-log">
+                        {activeThread.messages.map((m) => (
+                          <div key={m.id} className={`chat-msg ${m.role}`}>
+                            <span className="chat-role">{m.role}</span>
+                            <span>{m.text}</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="composer">
+                        <input
+                          value={chatInput}
+                          placeholder={`Ask in scope ${displayScope(activeThread.scopeFolder)}…`}
+                          onChange={(e) => setChatInput(e.target.value)}
+                          onKeyDown={(e) => e.key === 'Enter' && void sendScopedChat()}
+                        />
+                        <button className="primary" onClick={sendScopedChat}>
+                          Send
+                        </button>
+                      </div>
+
+                      <details className="disclosure">
+                        <summary>Write gate test path</summary>
+                        <input
+                          value={writePathInput}
+                          placeholder="Optional target path outside scope…"
+                          onChange={(e) => setWritePathInput(e.target.value)}
+                        />
+                      </details>
+                    </>
+                  )}
+                </>
+              )}
+
+              {rightTab === 'inspector' && (
+                <>
+                  {!selected && (
+                    <div className="empty-state">
+                      <h3>Nothing selected</h3>
+                      <p>Click a node on the canvas to inspect its .connor metadata.</p>
+                    </div>
+                  )}
+
+                  {selected && (
+                    <>
+                      <div className="inspector-head">
+                        <div>
+                          <h3>{selected.title}</h3>
+                          <span className="mono">
+                            {selected.kind === 'folder'
+                              ? `${selected.folder}/.connor`
+                              : selected.kind === 'file'
+                                ? selected.folder
+                                : `${selected.folder}:${selected.line ?? '?'}`}
+                          </span>
+                        </div>
+                        <span className={`status status-${selectedUi.status}`}>
+                          {selected.kind === 'folder' || selected.kind === 'file'
+                            ? selectedUi.status
+                            : (selected.kind ?? 'symbol')}
+                        </span>
+                      </div>
+
+                      <div className="inspector-summary">
+                        <p className="lead">{selected.oneLiner}</p>
+                        <p>{selected.paragraph}</p>
+                      </div>
+
+                      {(selected.kind === 'folder' || selected.kind === 'file') && (
+                        <div className="row">
+                          <button className="primary" onClick={() => setRightTab('chat')}>
+                            Scoped chat
+                          </button>
+                          <button onClick={() => void openScopedThreadForNode(selected)}>
+                            Pin thread to {selected.kind === 'folder' ? 'folder' : 'file'}
+                          </button>
+                          <button onClick={() => drillIntoNode(selected)}>
+                            {selected.kind === 'file' ? 'Open symbols' : 'Drill in'}
+                          </button>
+                        </div>
+                      )}
+
+                      {selected.spec.length > 0 && (
+                        <div className="inspector-section">
+                          <h4>Spec</h4>
+                          <ul className="spec-list">
+                            {selected.spec.map((s, i) => (
+                              <li key={i}>{s}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {edges.some(
+                        (e) => (e.from === selected.id || e.to === selected.id) && e.evidence,
+                      ) && (
+                        <div className="inspector-section">
+                          <h4>Code evidence</h4>
+                          <ul className="evidence-list">
+                            {edges
+                              .filter(
+                                (e) =>
+                                  (e.from === selected.id || e.to === selected.id) && e.evidence,
+                              )
+                              .map((e, idx) => (
+                                <li key={idx}>
+                                  <span>{e.label ?? e.kind}</span>
+                                  <code>{e.evidence}</code>
+                                </li>
+                              ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      <div className="row">
+                        {level.kind === 'root' && (
+                          <>
+                            <button onClick={() => expandNode(selected)}>Expand sub-steps</button>
+                            <button onClick={reviseNode}>Revise & save</button>
+                          </>
+                        )}
+                        <button
+                          onClick={() =>
+                            patchUi(selected.id, {
+                              status: selectedUi.status === 'locked' ? 'draft' : 'locked',
+                            })
+                          }
+                        >
+                          {selectedUi.status === 'locked' ? 'Unlock' : 'Lock'}
+                        </button>
+                      </div>
+
+                      <div className="inline-form">
+                        <input
+                          value={nodeCommentDraft}
+                          placeholder="Comment on this node…"
+                          onChange={(e) => setNodeCommentDraft(e.target.value)}
+                        />
+                        <button
+                          onClick={() => {
+                            if (!nodeCommentDraft.trim()) return;
+                            patchUi(selected.id, {
+                              comments: [...selectedUi.comments, nodeCommentDraft.trim()],
+                            });
+                            setNodeCommentDraft('');
+                          }}
+                        >
+                          Add
+                        </button>
+                      </div>
+
+                      {selectedUi.comments.length > 0 && (
+                        <div className="comments">
+                          {selectedUi.comments.map((c, idx) => (
+                            <span key={idx} className="pill">
+                              {c}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          </aside>
+        </main>
+      )}
+
+      {activeTab === 'providers' && (
+        <div className="page">
+          <div className="page-head">
+            <h1>Providers</h1>
+            <p>OAuth and API keys, normalized through the shared relay crates.</p>
+          </div>
+
+          <div className="grid-2">
+            <div className="card">
+              <h3>OAuth connection</h3>
+              <p className="note">Stateless credentials crate · PKCE and device flow</p>
+              <div className="row">
+                <button
+                  className="primary"
+                  onClick={() => api.startBrowserOAuth('openai').then(setBrowserOAuth)}
+                >
+                  OpenAI Codex PKCE
+                </button>
+                <button
+                  className="primary"
+                  onClick={() => api.startBrowserOAuth('anthropic').then(setBrowserOAuth)}
+                >
+                  Claude PKCE
+                </button>
+                <button
+                  onClick={() =>
+                    api
+                      .startDeviceOAuth('openai')
+                      .then(setDeviceOAuth)
+                      .catch((e) => setWarning(String(e)))
+                  }
+                >
+                  OpenAI device flow
+                </button>
+              </div>
+
+              {browserOAuth && (
+                <div className="callout">
+                  <p className="note">Open the authorization URL:</p>
+                  <a href={browserOAuth.authorizeUrl} target="_blank" rel="noreferrer">
+                    {browserOAuth.authorizeUrl.slice(0, 64)}…
+                  </a>
+                  <div className="inline-form">
+                    <input
+                      value={browserPasteCode}
+                      placeholder="Paste code (or code#state for Claude)…"
+                      onChange={(e) => setBrowserPasteCode(e.target.value)}
+                    />
+                    <button
+                      className="primary"
+                      onClick={() => {
+                        void api
+                          .completeBrowserOAuth(browserOAuth.sessionId, browserPasteCode)
+                          .then(() => {
+                            setBrowserOAuth(null);
+                            setBrowserPasteCode('');
+                            void refreshUsageAndProviders();
+                          })
+                          .catch((e) => setWarning(String(e)));
+                      }}
+                    >
+                      Exchange
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {deviceOAuth && (
+                <div className="callout">
+                  <p className="note">
+                    Visit{' '}
+                    <a href={deviceOAuth.verificationUri} target="_blank" rel="noreferrer">
+                      {deviceOAuth.verificationUri}
+                    </a>{' '}
+                    and enter code <b>{deviceOAuth.userCode}</b>
+                  </p>
+                  <button
+                    onClick={() =>
+                      api
+                        .pollDeviceOAuth(deviceOAuth.sessionId)
+                        .then((r) => {
+                          if (r.status === 'authorized') {
+                            setDeviceOAuth(null);
+                            void refreshUsageAndProviders();
+                          }
+                        })
+                        .catch((e) => setWarning(String(e)))
+                    }
+                  >
+                    Poll approval
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="card">
+              <h3>API key</h3>
+              <p className="note">Direct OpenAI Responses or Anthropic Messages API</p>
+              <label className="field">
+                <span>Provider</span>
+                <select value={apiKeyProvider} onChange={(e) => setApiKeyProvider(e.target.value)}>
+                  <option value="openai">OpenAI · openai-compat</option>
+                  <option value="anthropic">Anthropic · anthropic-compat</option>
+                </select>
+              </label>
+              <div className="inline-form">
+                <input
+                  type="password"
+                  value={apiKeyValue}
+                  placeholder="sk-…"
+                  onChange={(e) => setApiKeyValue(e.target.value)}
+                />
+                <button
+                  className="primary"
+                  onClick={() => {
+                    if (!apiKeyValue.trim()) return;
+                    void api.connectApiKey(apiKeyProvider, apiKeyValue.trim()).then(() => {
+                      setApiKeyValue('');
+                      void refreshUsageAndProviders();
+                    });
+                  }}
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="card">
+            <h3>Connected providers</h3>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Provider</th>
+                  <th>Endpoint</th>
+                  <th>Auth</th>
+                  <th>Account</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {providers.map((p) => (
+                  <tr key={p.id}>
+                    <td>{p.provider}</td>
+                    <td>{p.endpoint}</td>
+                    <td>{p.authKind}</td>
+                    <td>{p.accountId ?? '—'}</td>
+                    <td>{p.status}</td>
+                  </tr>
+                ))}
+                {providers.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="note">
+                      No custom credentials connected yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="card">
+            <h3>Available models</h3>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Model</th>
+                  <th>Provider</th>
+                  <th>Name</th>
+                  <th>Context</th>
+                </tr>
+              </thead>
+              <tbody>
+                {models.map((m) => (
+                  <tr key={m.id}>
+                    <td>
+                      <code>{m.id}</code>
+                    </td>
+                    <td>{m.provider}</td>
+                    <td>{m.name}</td>
+                    <td>{m.contextWindow.toLocaleString()} tokens</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'usage' && (
+        <div className="page">
+          <div className="page-head">
+            <h1>Usage</h1>
+            <p>Per-turn token totals and the exact rules injected into each context.</p>
+          </div>
+
+          <div className="stats">
+            <div className="stat">
+              <span>Requests</span>
+              <b>{usageTotals.requests ?? 0}</b>
+            </div>
+            <div className="stat">
+              <span>Input tokens</span>
+              <b>{(usageTotals.inputTokens ?? 0).toLocaleString()}</b>
+            </div>
+            <div className="stat">
+              <span>Cached prefix</span>
+              <b>{(usageTotals.cachedTokens ?? 0).toLocaleString()}</b>
+            </div>
+            <div className="stat">
+              <span>Output tokens</span>
+              <b>{(usageTotals.outputTokens ?? 0).toLocaleString()}</b>
+            </div>
+          </div>
+
+          <div className="card">
+            <h3>Context and rule injection audit</h3>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Scope</th>
+                  <th>Model / source</th>
+                  <th>Injected chain</th>
+                  <th>Tokens in / cached / out</th>
+                </tr>
+              </thead>
+              <tbody>
+                {usageLogs.map((log) => (
+                  <tr key={log.id}>
+                    <td>
+                      <code>{log.scopeFolder}</code>
+                    </td>
+                    <td>
+                      {log.model} · {log.source}
+                    </td>
+                    <td>
+                      {log.injectedAgentsFiles.length > 0
+                        ? log.injectedAgentsFiles.join(' → ')
+                        : 'root rules only'}
+                    </td>
+                    <td>
+                      {log.inputTokens} / {log.cachedTokens} / {log.outputTokens}
+                    </td>
+                  </tr>
+                ))}
+                {usageLogs.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="note">
+                      No turns recorded yet. Run a scoped chat turn to populate the audit log.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'settings' && (
+        <div className="page">
+          <div className="page-head">
+            <h1>Rules and hooks</h1>
+            <p>Toggles apply to the compiled system prompt for the next turn.</p>
+          </div>
+          <div className="grid-2">
+            <div className="card">
+              {toggleGroup('Rules', 'Always-on instructions', RULES, 'rules')}
+            </div>
+            <div className="card">
+              {toggleGroup('Skills', 'Loaded into the system slot', SKILLS, 'skills')}
+              {toggleGroup('Hooks', 'Enforced around turns and writes', HOOKS, 'hooks')}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,34 @@
+[package]
+name = "connor-backend"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Connor scoped agent harness backend (Axum + React Flow + One-by-One Bisect + AGENTS.md scope engine)."
+
+[dependencies]
+anthropic-compat = { workspace = true }
+axum = { workspace = true }
+base64 = { workspace = true }
+credentials = { workspace = true }
+futures-util = { workspace = true }
+inference-relay = { workspace = true }
+jsonc-parser = { workspace = true }
+openai-compat = { workspace = true }
+petgraph = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tower-http = { version = "0.6.6", features = ["fs", "cors"] }
+tracing = "0.1.41"
+tracing-subscriber = { version = "0.3.20", features = ["env-filter"] }
+tree-sitter = "0.25.8"
+tree-sitter-rust = "0.24.0"
+tree-sitter-typescript = "0.23.2"
+uuid = { workspace = true }
+
+[lints]
+workspace = true

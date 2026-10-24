@@ -1,0 +1,1315 @@
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use axum::extract::{Path as AxumPath, Query, State};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use credentials::ProviderId;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::sync::RwLock;
+use tower_http::cors::CorsLayer;
+use tower_http::services::{ServeDir, ServeFile};
+use uuid::Uuid;
+
+use crate::bisect::{
+    BisectHelpers, CreateThreadInput, PendingWriteApproval, ReviewItem, ReviewItemStatus,
+    ScopedThread, StageItemUpdateInput, ThreadMessage,
+};
+use crate::config::{CompilePromptInput, ConfigHelpers, HarnessConfig};
+use crate::error::BackendError;
+use crate::explore::{ExploreInput, ExplorerHelpers, ExplorerLevel};
+use crate::providers::{
+    CompleteBrowserOAuthInput, ConnectedProvider, PendingBrowserOAuth, PendingDeviceOAuth,
+    ProviderHelpers, RecordUsageInput, StructuredAskInput, UsageLogEntry,
+};
+use crate::scope::{
+    ConnorFolderMeta, FlowEdge, FlowNode, GraphScanHelpers, SaveConnorMetaInput, ScopeHelpers,
+    WriteCheckInput, WriteGateDecision,
+};
+
+pub struct SharedState {
+    pub workspace_root: PathBuf,
+    pub threads: RwLock<Vec<ScopedThread>>,
+    pub connections: RwLock<Vec<ConnectedProvider>>,
+    pub browser_oauth: RwLock<BTreeMap<String, PendingBrowserOAuth>>,
+    pub device_oauth: RwLock<BTreeMap<String, PendingDeviceOAuth>>,
+    pub usage_logs: RwLock<Vec<UsageLogEntry>>,
+}
+
+impl SharedState {
+    #[must_use]
+    pub fn new(workspace_root: PathBuf) -> Arc<Self> {
+        let main_thread = BisectHelpers::new_thread(CreateThreadInput {
+            title: "Main Chat (Repo Root)".to_string(),
+            scope_folder: ".".to_string(),
+            goal: "Build and refine the Connor scoped agent harness".to_string(),
+        });
+        Arc::new(Self {
+            workspace_root,
+            threads: RwLock::new(vec![main_thread]),
+            connections: RwLock::new(Vec::new()),
+            browser_oauth: RwLock::new(BTreeMap::new()),
+            device_oauth: RwLock::new(BTreeMap::new()),
+            usage_logs: RwLock::new(Vec::new()),
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompileBody {
+    #[serde(default)]
+    pub goal: String,
+    #[serde(default = " ScopeHelpers::default_root_scope")]
+    pub scope_folder: String,
+    #[serde(default)]
+    pub config: HarnessConfig,
+}
+
+#[derive(Deserialize)]
+pub struct ExploreQuery {
+    #[serde(default = "ScopeHelpers::default_root_scope")]
+    pub path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerateBody {
+    pub goal: String,
+    #[serde(default = "ScopeHelpers::default_root_scope")]
+    pub scope_folder: String,
+    #[serde(default)]
+    pub config: HarnessConfig,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpandNodePayload {
+    pub title: String,
+    pub one_liner: String,
+    pub paragraph: String,
+    #[serde(default)]
+    pub spec: Vec<String>,
+    #[serde(default)]
+    pub folder: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpandBody {
+    #[serde(default)]
+    pub goal: String,
+    #[serde(default)]
+    pub config: HarnessConfig,
+    pub node: ExpandNodePayload,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviseBody {
+    #[serde(default)]
+    pub goal: String,
+    #[serde(default)]
+    pub config: HarnessConfig,
+    pub node: ExpandNodePayload,
+    pub comments: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateThreadBody {
+    pub title: String,
+    pub scope_folder: String,
+    #[serde(default)]
+    pub goal: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatTurnBody {
+    pub message: String,
+    #[serde(default)]
+    pub target_write_path: Option<String>,
+    #[serde(default)]
+    pub config: HarnessConfig,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteApprovalBody {
+    /// `"allow_once"`, `"widen_scope"`, or `"deny"`.
+    pub decision: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StageBisectBody {
+    pub item_id: String,
+    pub draft_answer: Option<String>,
+    pub comment: Option<String>,
+    pub locked: Option<bool>,
+    pub active_item_index: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpandBisectBody {
+    pub item_id: String,
+    pub question: Option<String>,
+    #[serde(default)]
+    pub config: HarnessConfig,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiKeyConnectBody {
+    pub provider: String,
+    pub endpoint: Option<String>,
+    pub api_key: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuthStartBody {
+    pub provider: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuthCompleteBody {
+    pub session_id: String,
+    pub code: String,
+    #[serde(default)]
+    pub client_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuthDevicePollBody {
+    pub session_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayTestBody {
+    pub connection_id: String,
+    pub url: String,
+    pub payload: Value,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphApiResponse {
+    pub workspace_root: String,
+    pub nodes: Vec<FlowNode>,
+    pub edges: Vec<FlowEdge>,
+    pub source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+}
+
+impl ScopeHelpers {
+    #[must_use]
+    pub fn default_root_scope() -> String {
+        ".".to_string()
+    }
+}
+
+pub struct RouteHelpers;
+
+impl RouteHelpers {
+    pub fn build_router(state: Arc<SharedState>) -> Router {
+        let api = Router::new()
+            .route("/health", get(Self::health))
+            .route("/config/defaults", get(Self::config_defaults))
+            .route("/graph", get(Self::get_repo_graph))
+            .route("/explore", get(Self::explore_level))
+            .route("/compile", post(Self::compile_prompt))
+            .route("/generate", post(Self::generate_graph))
+            .route("/expand", post(Self::expand_node))
+            .route("/revise", post(Self::revise_node))
+            .route(
+                "/threads",
+                get(Self::list_threads).post(Self::create_thread),
+            )
+            .route("/threads/{id}/chat", post(Self::chat_turn))
+            .route("/threads/{id}/approve-write", post(Self::approve_write))
+            .route("/threads/{id}/bisect/stage", post(Self::stage_bisect))
+            .route("/threads/{id}/bisect/expand", post(Self::expand_bisect))
+            .route("/threads/{id}/bisect/submit", post(Self::submit_bisect))
+            .route("/providers", get(Self::list_providers))
+            .route("/providers/api-key", post(Self::connect_api_key))
+            .route("/providers/{id}/refresh", post(Self::refresh_provider))
+            .route("/providers/relay", post(Self::relay_provider_call))
+            .route(
+                "/providers/oauth/browser/start",
+                post(Self::start_browser_oauth),
+            )
+            .route(
+                "/providers/oauth/browser/complete",
+                post(Self::complete_browser_oauth),
+            )
+            .route(
+                "/providers/oauth/device/start",
+                post(Self::start_device_oauth),
+            )
+            .route(
+                "/providers/oauth/device/poll",
+                post(Self::poll_device_oauth),
+            )
+            .route("/models", get(Self::list_models))
+            .route("/usage", get(Self::get_usage))
+            .with_state(state);
+
+        let dist_dir = PathBuf::from("apps/frontend/dist");
+        let index_file = dist_dir.join("index.html");
+        let static_service = ServeDir::new(dist_dir).not_found_service(ServeFile::new(index_file));
+
+        Router::new()
+            .nest("/api", api)
+            .fallback_service(static_service)
+            .layer(CorsLayer::permissive())
+    }
+
+    async fn health(State(state): State<Arc<SharedState>>) -> Json<Value> {
+        let (ok, detail) = ProviderHelpers::opencode_status().await;
+        Json(json!({
+            "ok": true,
+            "workspaceRoot": state.workspace_root.display().to_string(),
+            "opencode": {
+                "ok": ok,
+                "detail": detail,
+            }
+        }))
+    }
+
+    async fn config_defaults() -> Json<Value> {
+        Json(json!({
+            "rules": ConfigHelpers::rules(),
+            "skills": ConfigHelpers::skills(),
+            "hooks": ConfigHelpers::hooks(),
+            "defaultConfig": HarnessConfig::default(),
+        }))
+    }
+
+    async fn get_repo_graph(
+        State(state): State<Arc<SharedState>>,
+    ) -> Result<Json<GraphApiResponse>, BackendError> {
+        let snapshot = GraphScanHelpers::scan_workspace(&state.workspace_root)?;
+        Ok(Json(GraphApiResponse {
+            workspace_root: snapshot.workspace_root,
+            nodes: snapshot.nodes,
+            edges: snapshot.edges,
+            source: "repo-static".to_string(),
+            warning: None,
+        }))
+    }
+
+    async fn explore_level(
+        State(state): State<Arc<SharedState>>,
+        Query(query): Query<ExploreQuery>,
+    ) -> Result<Json<ExplorerLevel>, BackendError> {
+        let level = ExplorerHelpers::explore_level(&ExploreInput {
+            workspace_root: &state.workspace_root,
+            path: &query.path,
+        })?;
+        Ok(Json(level))
+    }
+
+    async fn compile_prompt(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<CompileBody>,
+    ) -> Json<Value> {
+        let raw_chain =
+            ScopeHelpers::collect_agents_chain(&state.workspace_root, &body.scope_folder);
+        let pairs: Vec<(String, String)> = raw_chain
+            .iter()
+            .map(|(path, text, _)| (path.clone(), text.clone()))
+            .collect();
+        let prompt = ConfigHelpers::compile_system_prompt(&CompilePromptInput {
+            config: &body.config,
+            goal: &body.goal,
+            scope_folder: &body.scope_folder,
+            agents_chain: &pairs,
+        });
+        Json(json!({
+            "prompt": prompt,
+            "injectedAgentsFiles": raw_chain.into_iter().map(|(p, _, _)| p).collect::<Vec<_>>(),
+        }))
+    }
+
+    async fn generate_graph(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<GenerateBody>,
+    ) -> Result<Json<GraphApiResponse>, BackendError> {
+        let raw_chain =
+            ScopeHelpers::collect_agents_chain(&state.workspace_root, &body.scope_folder);
+        let pairs: Vec<(String, String)> = raw_chain
+            .iter()
+            .map(|(path, text, _)| (path.clone(), text.clone()))
+            .collect();
+        let system_prompt = ConfigHelpers::compile_system_prompt(&CompilePromptInput {
+            config: &body.config,
+            goal: &body.goal,
+            scope_folder: &body.scope_folder,
+            agents_chain: &pairs,
+        });
+
+        let model_name = body
+            .config
+            .model
+            .clone()
+            .unwrap_or_else(|| "openai/gpt-5".to_string());
+        let usage = ProviderHelpers::record_usage_entry(&RecordUsageInput {
+            model: &model_name,
+            source: &body.config.source,
+            scope_folder: &body.scope_folder,
+            compiled_system_prompt: &system_prompt,
+            agents_chain: &raw_chain,
+        });
+        state.usage_logs.write().await.push(usage);
+
+        // Start from the deterministic repository skeleton so nodes always match real component folders
+        let snapshot = GraphScanHelpers::scan_workspace(&state.workspace_root)?;
+        if body.config.source == "opencode" {
+            let schema = json!({
+                "type": "object",
+                "properties": {
+                    "oneLiner": { "type": "string" },
+                    "paragraph": { "type": "string" },
+                    "spec": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["oneLiner", "paragraph", "spec"]
+            });
+            let ask_res = ProviderHelpers::ask_opencode_structured(&StructuredAskInput {
+                system_prompt: &system_prompt,
+                user_prompt: &format!(
+                    "Summarize goal '{}' for scope folder '{}'.",
+                    body.goal, body.scope_folder
+                ),
+                schema: &schema,
+                model: body.config.model.as_deref(),
+                source: &body.config.source,
+            })
+            .await;
+
+            if let Ok(overlay) = ask_res {
+                let mut nodes = snapshot.nodes;
+                let target_slug = GraphScanHelpers::slug_for(&body.scope_folder);
+                if let Some(root_node) = nodes.iter_mut().find(|n| n.slug == target_slug) {
+                    if let Some(one) = overlay.get("oneLiner").and_then(Value::as_str) {
+                        root_node.one_liner = one.to_string();
+                    }
+                    if let Some(par) = overlay.get("paragraph").and_then(Value::as_str) {
+                        root_node.paragraph = par.to_string();
+                    }
+                    if let Some(arr) = overlay.get("spec").and_then(Value::as_array) {
+                        root_node.spec = arr
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect();
+                    }
+                }
+                return Ok(Json(GraphApiResponse {
+                    workspace_root: snapshot.workspace_root,
+                    nodes,
+                    edges: snapshot.edges,
+                    source: "opencode".to_string(),
+                    warning: None,
+                }));
+            }
+        }
+
+        Ok(Json(GraphApiResponse {
+            workspace_root: snapshot.workspace_root,
+            nodes: snapshot.nodes,
+            edges: snapshot.edges,
+            source: "repo-static".to_string(),
+            warning: None,
+        }))
+    }
+
+    async fn expand_node(Json(body): Json<ExpandBody>) -> Json<Value> {
+        let base_folder = body
+            .node
+            .folder
+            .unwrap_or_else(|| ScopeHelpers::normalize_rel_folder(&body.node.title));
+        let base_slug = GraphScanHelpers::slug_for(&base_folder);
+        let children = vec![
+            FlowNode {
+                id: format!("{base_slug}__interface"),
+                slug: format!("{base_slug}__interface"),
+                folder: format!("{base_folder}/interface"),
+                parent: Some(base_slug.clone()),
+                title: format!("{}: Interface & Types", body.node.title),
+                one_liner: "Define public structs and input structs with zero speculative methods."
+                    .to_string(),
+                paragraph: format!(
+                    "Scoped sub-step for '{}': define strict input structs and error variants via thiserror.",
+                    body.node.title
+                ),
+                spec: vec![
+                    "Use input structs when >3 args or duplicate arg types".to_string(),
+                    "Destructure input structs completely at method start".to_string(),
+                ],
+                has_agents_md: false,
+                has_connor_file: false,
+                stale: false,
+                x: 280.0,
+                y: 260.0,
+                kind: "folder".to_string(),
+                line: None,
+                language: None,
+                child_count: 0,
+            },
+            FlowNode {
+                id: format!("{base_slug}__flow"),
+                slug: format!("{base_slug}__flow"),
+                folder: format!("{base_folder}/flow"),
+                parent: Some(base_slug),
+                title: format!("{}: Linear Orchestrator", body.node.title),
+                one_liner: "Flat sequence of private step methods: validate, plan, apply, render."
+                    .to_string(),
+                paragraph: format!(
+                    "Implements the core flow for '{}' following rust.md linear orchestrator rules.",
+                    body.node.title
+                ),
+                spec: vec![
+                    "Validate inputs first and outputs last".to_string(),
+                    "Finish &mut self writes before &self reads".to_string(),
+                ],
+                has_agents_md: false,
+                has_connor_file: false,
+                stale: false,
+                x: 560.0,
+                y: 260.0,
+                kind: "folder".to_string(),
+                line: None,
+                language: None,
+                child_count: 0,
+            },
+        ];
+        Json(json!({
+            "nodes": children,
+            "source": "deterministic",
+        }))
+    }
+
+    async fn revise_node(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<ReviseBody>,
+    ) -> Result<Json<Value>, BackendError> {
+        let last_comment = body
+            .comments
+            .last()
+            .cloned()
+            .unwrap_or_else(|| "Update spec".to_string());
+        let updated_one_liner = format!("{} (revised)", body.node.one_liner);
+        let updated_paragraph = format!(
+            "{} — Revised from comment: \"{}\".",
+            body.node.paragraph, last_comment
+        );
+        let mut updated_spec = body.node.spec.clone();
+        updated_spec.push(format!("Addressed review note: {last_comment}"));
+
+        if let Some(folder) = &body.node.folder {
+            let meta = ConnorFolderMeta {
+                title: Some(body.node.title.clone()),
+                one_liner: Some(updated_one_liner.clone()),
+                paragraph: Some(updated_paragraph.clone()),
+                spec: updated_spec.clone(),
+                status: Some("draft".to_string()),
+                declared_deps: Vec::new(),
+                inferred_edges: Vec::new(),
+            };
+            let _ = ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
+                workspace_root: &state.workspace_root,
+                folder,
+                meta: &meta,
+            });
+        }
+
+        Ok(Json(json!({
+            "node": {
+                "title": body.node.title,
+                "oneLiner": updated_one_liner,
+                "paragraph": updated_paragraph,
+                "spec": updated_spec,
+            },
+            "source": "connor-jsonc"
+        })))
+    }
+
+    async fn list_threads(State(state): State<Arc<SharedState>>) -> Json<Vec<ScopedThread>> {
+        let threads = state.threads.read().await;
+        Json(threads.clone())
+    }
+
+    async fn create_thread(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<CreateThreadBody>,
+    ) -> Json<ScopedThread> {
+        let normalized_scope = ScopeHelpers::normalize_rel_folder(&body.scope_folder);
+        let mut threads = state.threads.write().await;
+        if let Some(existing) = threads
+            .iter()
+            .find(|t| t.scope_folder == normalized_scope)
+            .cloned()
+        {
+            return Json(existing);
+        }
+        let created = BisectHelpers::new_thread(CreateThreadInput {
+            title: body.title,
+            scope_folder: normalized_scope,
+            goal: body.goal,
+        });
+        threads.push(created.clone());
+        Json(created)
+    }
+
+    async fn chat_turn(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(thread_id): AxumPath<String>,
+        Json(body): Json<ChatTurnBody>,
+    ) -> Result<Json<ScopedThread>, BackendError> {
+        let mut threads = state.threads.write().await;
+        let thread = threads
+            .iter_mut()
+            .find(|t| t.id == thread_id)
+            .ok_or_else(|| BackendError::NotFound {
+                item: format!("thread {thread_id}"),
+            })?;
+
+        // 1. Check write gate if the turn requests writing a path
+        if let Some(candidate_path) = &body.target_write_path {
+            let decision = ScopeHelpers::check_write_gate(&WriteCheckInput {
+                workspace_root: &state.workspace_root,
+                active_scope_folder: &thread.scope_folder,
+                candidate_path,
+                approved_once_paths: &thread.approved_once_paths,
+            });
+            if let WriteGateDecision::RequiresApproval {
+                target_path,
+                active_scope,
+                reason,
+            } = decision
+            {
+                thread.pending_write_approval = Some(PendingWriteApproval {
+                    id: Uuid::new_v4().to_string(),
+                    target_path: target_path.clone(),
+                    active_scope: active_scope.clone(),
+                    reason: reason.clone(),
+                });
+                thread.messages.push(ThreadMessage {
+                    id: Uuid::new_v4().to_string(),
+                    role: "system_note".to_string(),
+                    text: format!(
+                        "Turn paused: write to '{target_path}' is outside active scope '{active_scope}'. Waiting for your approval."
+                    ),
+                    scope_folder: thread.scope_folder.clone(),
+                });
+                return Ok(Json(thread.clone()));
+            }
+        }
+
+        // 2. Rebuild system prompt with fresh AGENTS.md chain and record change notes if hashes changed
+        let raw_chain =
+            ScopeHelpers::collect_agents_chain(&state.workspace_root, &thread.scope_folder);
+        for (rel_path, _content, sha) in &raw_chain {
+            if let Some(prev_sha) = thread.last_agents_hashes.get(rel_path)
+                && prev_sha != sha
+            {
+                thread.messages.push(ThreadMessage {
+                    id: Uuid::new_v4().to_string(),
+                    role: "system_note".to_string(),
+                    text: format!("Rules for '{rel_path}' changed; rebuilt in system prompt."),
+                    scope_folder: thread.scope_folder.clone(),
+                });
+            }
+            thread
+                .last_agents_hashes
+                .insert(rel_path.clone(), sha.clone());
+        }
+
+        let pairs: Vec<(String, String)> = raw_chain
+            .iter()
+            .map(|(p, c, _)| (p.clone(), c.clone()))
+            .collect();
+        let compiled_system = ConfigHelpers::compile_system_prompt(&CompilePromptInput {
+            config: &body.config,
+            goal: &thread.goal,
+            scope_folder: &thread.scope_folder,
+            agents_chain: &pairs,
+        });
+
+        thread.messages.push(ThreadMessage {
+            id: Uuid::new_v4().to_string(),
+            role: "user".to_string(),
+            text: body.message.clone(),
+            scope_folder: thread.scope_folder.clone(),
+        });
+
+        // 3. Generate structured One-by-One review items via OpenCode (with deterministic fallback)
+        let scope_folder = thread.scope_folder.clone();
+        let thread_goal = thread.goal.clone();
+        let next_idx = thread.review_queue.len() + 1;
+        drop(threads);
+
+        let mut generated_items = Vec::new();
+        let mut assistant_summary = String::new();
+
+        if body.config.source == "opencode" {
+            let schema = json!({
+                "type": "object",
+                "properties": {
+                    "assistantReply": { "type": "string" },
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "title": { "type": "string" },
+                                "prompt": { "type": "string" },
+                                "options": { "type": "array", "items": { "type": "string" } },
+                                "targetFiles": { "type": "array", "items": { "type": "string" } }
+                            },
+                            "required": ["title", "prompt", "options", "targetFiles"]
+                        }
+                    }
+                },
+                "required": ["assistantReply", "items"]
+            });
+            let user_prompt = format!(
+                "User request in scope '{scope_folder}': {}\nBreak your proposal into 2-4 discrete One-by-One review items so the human can review them one at a time before execution.",
+                body.message.trim()
+            );
+            if let Ok(val) = ProviderHelpers::ask_opencode_structured(&StructuredAskInput {
+                system_prompt: &compiled_system,
+                user_prompt: &user_prompt,
+                schema: &schema,
+                model: body.config.model.as_deref(),
+                source: &body.config.source,
+            })
+            .await
+            {
+                if let Some(reply) = val.get("assistantReply").and_then(Value::as_str) {
+                    assistant_summary = reply.to_string();
+                }
+                if let Some(arr) = val.get("items").and_then(Value::as_array) {
+                    for (offset, item_val) in arr.iter().enumerate() {
+                        let title = item_val
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .unwrap_or("Review item")
+                            .to_string();
+                        let prompt = item_val
+                            .get("prompt")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
+                        let options = item_val
+                            .get("options")
+                            .and_then(Value::as_array)
+                            .map(|opts| {
+                                opts.iter()
+                                    .filter_map(Value::as_str)
+                                    .map(str::to_string)
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default();
+                        let target_files = item_val
+                            .get("targetFiles")
+                            .and_then(Value::as_array)
+                            .map(|files| {
+                                files
+                                    .iter()
+                                    .filter_map(Value::as_str)
+                                    .map(str::to_string)
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default();
+                        generated_items.push(ReviewItem {
+                            id: Uuid::new_v4().to_string(),
+                            title: format!("{}. {}", next_idx + offset, title),
+                            prompt,
+                            options: if options.is_empty() {
+                                vec![
+                                    "Approve".to_string(),
+                                    "Revise".to_string(),
+                                    "Skip".to_string(),
+                                ]
+                            } else {
+                                options
+                            },
+                            draft_answer: String::new(),
+                            comments: Vec::new(),
+                            status: ReviewItemStatus::Unanswered,
+                            expanded_detail: None,
+                            target_files,
+                        });
+                    }
+                }
+            }
+        }
+
+        if generated_items.is_empty() {
+            let default_file = if scope_folder == "." {
+                ".connor".to_string()
+            } else {
+                format!("{scope_folder}/.connor")
+            };
+            generated_items.push(ReviewItem {
+                id: Uuid::new_v4().to_string(),
+                title: format!("{next_idx}. Scoped step for '{scope_folder}'"),
+                prompt: format!(
+                    "Proposed action in '{scope_folder}' for \"{}\": confirm before execution.",
+                    body.message.trim()
+                ),
+                options: vec![
+                    "Approve and lock in .connor".to_string(),
+                    "Keep in-memory only".to_string(),
+                    "Split into smaller steps".to_string(),
+                ],
+                draft_answer: String::new(),
+                comments: Vec::new(),
+                status: ReviewItemStatus::Unanswered,
+                expanded_detail: None,
+                target_files: vec![default_file],
+            });
+        }
+
+        let mut threads = state.threads.write().await;
+        let thread = threads
+            .iter_mut()
+            .find(|t| t.id == thread_id)
+            .ok_or_else(|| BackendError::NotFound {
+                item: format!("thread {thread_id}"),
+            })?;
+
+        let first_new_index = thread.review_queue.len();
+        let added_count = generated_items.len();
+        thread.review_queue.extend(generated_items);
+        thread.active_item_index = first_new_index;
+
+        let reply_text = if assistant_summary.trim().is_empty() {
+            format!(
+                "Added {added_count} item(s) to the One-by-One review queue (scope '{scope_folder}', {} AGENTS.md file(s) active in system prompt).",
+                raw_chain.len()
+            )
+        } else {
+            format!(
+                "{assistant_summary} ({added_count} item(s) added to One-by-One queue for '{scope_folder}')."
+            )
+        };
+
+        thread.messages.push(ThreadMessage {
+            id: Uuid::new_v4().to_string(),
+            role: "assistant".to_string(),
+            text: reply_text,
+            scope_folder: thread.scope_folder.clone(),
+        });
+
+        let updated_thread = thread.clone();
+        drop(threads);
+
+        let _ = thread_goal;
+        let model_name = body
+            .config
+            .model
+            .unwrap_or_else(|| "openai/gpt-5".to_string());
+        let usage = ProviderHelpers::record_usage_entry(&RecordUsageInput {
+            model: &model_name,
+            source: &body.config.source,
+            scope_folder: &updated_thread.scope_folder,
+            compiled_system_prompt: &compiled_system,
+            agents_chain: &raw_chain,
+        });
+        state.usage_logs.write().await.push(usage);
+
+        Ok(Json(updated_thread))
+    }
+
+    async fn approve_write(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(thread_id): AxumPath<String>,
+        Json(body): Json<WriteApprovalBody>,
+    ) -> Result<Json<ScopedThread>, BackendError> {
+        let mut threads = state.threads.write().await;
+        let thread = threads
+            .iter_mut()
+            .find(|t| t.id == thread_id)
+            .ok_or_else(|| BackendError::NotFound {
+                item: format!("thread {thread_id}"),
+            })?;
+
+        let Some(pending) = thread.pending_write_approval.take() else {
+            return Ok(Json(thread.clone()));
+        };
+
+        let note = match body.decision.as_str() {
+            "allow_once" => {
+                thread
+                    .approved_once_paths
+                    .insert(pending.target_path.clone());
+                format!(
+                    "Approved write once for '{}'. Scope stays '{}'.",
+                    pending.target_path, thread.scope_folder
+                )
+            }
+            "widen_scope" => {
+                let new_scope = pending
+                    .target_path
+                    .rsplit_once('/')
+                    .map_or_else(|| ".".to_string(), |(dir, _)| dir.to_string());
+                thread.scope_folder = ScopeHelpers::normalize_rel_folder(&new_scope);
+                format!(
+                    "Widened thread scope to '{}' to cover '{}'.",
+                    thread.scope_folder, pending.target_path
+                )
+            }
+            _ => format!("Denied out-of-scope write to '{}'.", pending.target_path),
+        };
+
+        thread.messages.push(ThreadMessage {
+            id: Uuid::new_v4().to_string(),
+            role: "system_note".to_string(),
+            text: note,
+            scope_folder: thread.scope_folder.clone(),
+        });
+
+        Ok(Json(thread.clone()))
+    }
+
+    async fn stage_bisect(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(thread_id): AxumPath<String>,
+        Json(body): Json<StageBisectBody>,
+    ) -> Result<Json<ScopedThread>, BackendError> {
+        let mut threads = state.threads.write().await;
+        let thread = threads
+            .iter_mut()
+            .find(|t| t.id == thread_id)
+            .ok_or_else(|| BackendError::NotFound {
+                item: format!("thread {thread_id}"),
+            })?;
+
+        let _ = BisectHelpers::stage_item_update(
+            thread,
+            StageItemUpdateInput {
+                item_id: body.item_id,
+                draft_answer: body.draft_answer,
+                comment: body.comment,
+                locked: body.locked,
+            },
+        );
+        if let Some(idx) = body.active_item_index
+            && idx < thread.review_queue.len()
+        {
+            thread.active_item_index = idx;
+        }
+        Ok(Json(thread.clone()))
+    }
+
+    async fn expand_bisect(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(thread_id): AxumPath<String>,
+        Json(body): Json<ExpandBisectBody>,
+    ) -> Result<Json<ScopedThread>, BackendError> {
+        let (target_item, scope_folder, goal) = {
+            let threads = state.threads.read().await;
+            let thread = threads.iter().find(|t| t.id == thread_id).ok_or_else(|| {
+                BackendError::NotFound {
+                    item: format!("thread {thread_id}"),
+                }
+            })?;
+            let item = thread
+                .review_queue
+                .iter()
+                .find(|i| i.id == body.item_id)
+                .cloned();
+            (item, thread.scope_folder.clone(), thread.goal.clone())
+        };
+
+        let mut live_subitems = Vec::new();
+        if body.config.source == "opencode"
+            && let Some(item) = &target_item
+        {
+            let raw_chain =
+                ScopeHelpers::collect_agents_chain(&state.workspace_root, &scope_folder);
+            let pairs: Vec<(String, String)> = raw_chain
+                .iter()
+                .map(|(p, c, _)| (p.clone(), c.clone()))
+                .collect();
+            let system_prompt = ConfigHelpers::compile_system_prompt(&CompilePromptInput {
+                config: &body.config,
+                goal: &goal,
+                scope_folder: &scope_folder,
+                agents_chain: &pairs,
+            });
+            let schema = json!({
+                "type": "object",
+                "properties": {
+                    "subitems": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "title": { "type": "string" },
+                                "prompt": { "type": "string" },
+                                "options": { "type": "array", "items": { "type": "string" } }
+                            },
+                            "required": ["title", "prompt", "options"]
+                        }
+                    }
+                },
+                "required": ["subitems"]
+            });
+            let user_prompt = format!(
+                "Stateless side-call: split this single review item into 2 smaller sub-items without changing any other items.\nItem: {} — {}\nUser question: {}",
+                item.title,
+                item.prompt,
+                body.question
+                    .as_deref()
+                    .unwrap_or("Break into smaller steps")
+            );
+            if let Ok(val) = ProviderHelpers::ask_opencode_structured(&StructuredAskInput {
+                system_prompt: &system_prompt,
+                user_prompt: &user_prompt,
+                schema: &schema,
+                model: body.config.model.as_deref(),
+                source: &body.config.source,
+            })
+            .await
+                && let Some(arr) = val.get("subitems").and_then(Value::as_array)
+            {
+                for sub in arr {
+                    let title = sub
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Sub-step")
+                        .to_string();
+                    let prompt = sub
+                        .get("prompt")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let options = sub
+                        .get("options")
+                        .and_then(Value::as_array)
+                        .map(|opts| {
+                            opts.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_string)
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    live_subitems.push(ReviewItem {
+                        id: Uuid::new_v4().to_string(),
+                        title,
+                        prompt,
+                        options: if options.is_empty() {
+                            vec!["Approve".to_string(), "Skip".to_string()]
+                        } else {
+                            options
+                        },
+                        draft_answer: String::new(),
+                        comments: Vec::new(),
+                        status: ReviewItemStatus::Unanswered,
+                        expanded_detail: Some(
+                            "Bisected via stateless side-call (not submitted to main thread)"
+                                .to_string(),
+                        ),
+                        target_files: item.target_files.clone(),
+                    });
+                }
+            }
+        }
+
+        let mut threads = state.threads.write().await;
+        let thread = threads
+            .iter_mut()
+            .find(|t| t.id == thread_id)
+            .ok_or_else(|| BackendError::NotFound {
+                item: format!("thread {thread_id}"),
+            })?;
+
+        if live_subitems.is_empty() {
+            let _ = BisectHelpers::bisect_item_in_place(
+                thread,
+                &body.item_id,
+                body.question.as_deref(),
+            );
+        } else {
+            let _ = BisectHelpers::replace_item_with_subitems(thread, &body.item_id, live_subitems);
+        }
+        Ok(Json(thread.clone()))
+    }
+
+    async fn submit_bisect(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(thread_id): AxumPath<String>,
+    ) -> Result<Json<ScopedThread>, BackendError> {
+        let mut threads = state.threads.write().await;
+        let thread = threads
+            .iter_mut()
+            .find(|t| t.id == thread_id)
+            .ok_or_else(|| BackendError::NotFound {
+                item: format!("thread {thread_id}"),
+            })?;
+
+        let candidate_files: Vec<String> = thread
+            .review_queue
+            .iter()
+            .filter(|item| !item.draft_answer.is_empty())
+            .flat_map(|item| item.target_files.clone())
+            .collect();
+
+        for file_path in candidate_files {
+            let decision = ScopeHelpers::check_write_gate(&WriteCheckInput {
+                workspace_root: &state.workspace_root,
+                active_scope_folder: &thread.scope_folder,
+                candidate_path: &file_path,
+                approved_once_paths: &thread.approved_once_paths,
+            });
+            if let WriteGateDecision::RequiresApproval {
+                target_path,
+                active_scope,
+                reason,
+            } = decision
+            {
+                thread.pending_write_approval = Some(PendingWriteApproval {
+                    id: Uuid::new_v4().to_string(),
+                    target_path: target_path.clone(),
+                    active_scope: active_scope.clone(),
+                    reason,
+                });
+                thread.messages.push(ThreadMessage {
+                    id: Uuid::new_v4().to_string(),
+                    role: "system_note".to_string(),
+                    text: format!(
+                        "Submit Batch paused: target file '{target_path}' is outside scope '{active_scope}'. Approve to proceed."
+                    ),
+                    scope_folder: thread.scope_folder.clone(),
+                });
+                return Ok(Json(thread.clone()));
+            }
+        }
+
+        let chain = ScopeHelpers::collect_agents_chain(&state.workspace_root, &thread.scope_folder);
+        let (_batch_text, locked_specs) = BisectHelpers::submit_staged_batch(thread, &chain);
+
+        if !locked_specs.is_empty() {
+            let mut existing =
+                ScopeHelpers::read_connor_meta(&state.workspace_root, &thread.scope_folder)?
+                    .unwrap_or_default();
+            for spec_line in locked_specs {
+                if !existing.spec.contains(&spec_line) {
+                    existing.spec.push(spec_line);
+                }
+            }
+            existing.status = Some("approved".to_string());
+            let _ = ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
+                workspace_root: &state.workspace_root,
+                folder: &thread.scope_folder,
+                meta: &existing,
+            });
+        }
+
+        Ok(Json(thread.clone()))
+    }
+
+    async fn list_providers(State(state): State<Arc<SharedState>>) -> Json<Vec<ConnectedProvider>> {
+        let conns = state.connections.read().await;
+        Json(conns.clone())
+    }
+
+    async fn connect_api_key(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<ApiKeyConnectBody>,
+    ) -> Result<Json<ConnectedProvider>, BackendError> {
+        let provider: ProviderId = body
+            .provider
+            .parse()
+            .map_err(|_| BackendError::BadRequest {
+                reason: "provider must be 'openai' or 'anthropic'".to_string(),
+            })?;
+        if body.api_key.trim().is_empty() {
+            return Err(BackendError::BadRequest {
+                reason: "apiKey is required".to_string(),
+            });
+        }
+        let conn = ConnectedProvider {
+            id: Uuid::new_v4().to_string(),
+            provider: provider.as_str().to_string(),
+            endpoint: body.endpoint.unwrap_or_else(|| "api".to_string()),
+            auth_kind: "api_key".to_string(),
+            account_id: None,
+            status: "connected".to_string(),
+            access_token: body.api_key.trim().to_string(),
+            refresh_token: None,
+        };
+        state.connections.write().await.push(conn.clone());
+        Ok(Json(conn))
+    }
+
+    async fn start_browser_oauth(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<OAuthStartBody>,
+    ) -> Result<Json<PendingBrowserOAuth>, BackendError> {
+        let provider: ProviderId = body
+            .provider
+            .parse()
+            .map_err(|_| BackendError::BadRequest {
+                reason: "provider must be 'openai' or 'anthropic'".to_string(),
+            })?;
+        let pending = ProviderHelpers::start_browser_oauth(provider)?;
+        state
+            .browser_oauth
+            .write()
+            .await
+            .insert(pending.session_id.clone(), pending.clone());
+        Ok(Json(pending))
+    }
+
+    async fn complete_browser_oauth(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<OAuthCompleteBody>,
+    ) -> Result<Json<ConnectedProvider>, BackendError> {
+        let session = state
+            .browser_oauth
+            .write()
+            .await
+            .remove(&body.session_id)
+            .ok_or_else(|| BackendError::NotFound {
+                item: format!("browser oauth session {}", body.session_id),
+            })?;
+        let conn = ProviderHelpers::complete_browser_oauth(&CompleteBrowserOAuthInput {
+            session: &session,
+            code: &body.code,
+            client_id: &body.client_id,
+        })
+        .await?;
+        state.connections.write().await.push(conn.clone());
+        Ok(Json(conn))
+    }
+
+    async fn start_device_oauth(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<OAuthStartBody>,
+    ) -> Result<Json<PendingDeviceOAuth>, BackendError> {
+        let provider: ProviderId = body
+            .provider
+            .parse()
+            .map_err(|_| BackendError::BadRequest {
+                reason: "provider must be 'openai' or 'anthropic'".to_string(),
+            })?;
+        let pending = ProviderHelpers::start_device_oauth(provider).await?;
+        state
+            .device_oauth
+            .write()
+            .await
+            .insert(pending.session_id.clone(), pending.clone());
+        Ok(Json(pending))
+    }
+
+    async fn poll_device_oauth(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<OAuthDevicePollBody>,
+    ) -> Result<Json<Value>, BackendError> {
+        let pending = state
+            .device_oauth
+            .read()
+            .await
+            .get(&body.session_id)
+            .cloned()
+            .ok_or_else(|| BackendError::NotFound {
+                item: format!("device oauth session {}", body.session_id),
+            })?;
+        let outcome = ProviderHelpers::poll_device_oauth(&pending).await?;
+        if let Some(conn) = outcome {
+            state.device_oauth.write().await.remove(&body.session_id);
+            state.connections.write().await.push(conn.clone());
+            return Ok(Json(json!({
+                "status": "authorized",
+                "connection": conn,
+            })));
+        }
+        Ok(Json(json!({
+            "status": "pending",
+        })))
+    }
+
+    async fn list_models() -> Json<Value> {
+        Json(json!({
+            "models": ProviderHelpers::catalog_models(),
+        }))
+    }
+
+    async fn refresh_provider(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(conn_id): AxumPath<String>,
+    ) -> Result<Json<ConnectedProvider>, BackendError> {
+        let existing = state
+            .connections
+            .read()
+            .await
+            .iter()
+            .find(|c| c.id == conn_id)
+            .cloned()
+            .ok_or_else(|| BackendError::NotFound {
+                item: format!("connection {conn_id}"),
+            })?;
+        let refreshed = ProviderHelpers::refresh_connection(&existing).await?;
+        let mut conns = state.connections.write().await;
+        if let Some(slot) = conns.iter_mut().find(|c| c.id == conn_id) {
+            *slot = refreshed.clone();
+        }
+        Ok(Json(refreshed))
+    }
+
+    async fn relay_provider_call(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<RelayTestBody>,
+    ) -> Result<Json<Value>, BackendError> {
+        let conn = state
+            .connections
+            .read()
+            .await
+            .iter()
+            .find(|c| c.id == body.connection_id)
+            .cloned()
+            .ok_or_else(|| BackendError::NotFound {
+                item: format!("connection {}", body.connection_id),
+            })?;
+        let provider: ProviderId = conn
+            .provider
+            .parse()
+            .map_err(|_| BackendError::BadRequest {
+                reason: "invalid provider".to_string(),
+            })?;
+        let normalized = ProviderHelpers::normalize_to_responses_wire(provider, &body.payload)?;
+        let text = ProviderHelpers::relay_responses_call(&crate::providers::RelayCallInput {
+            url: &body.url,
+            bearer: &conn.access_token,
+            provider,
+            body: &normalized,
+        })
+        .await?;
+        Ok(Json(json!({
+            "text": text,
+            "normalizedRequest": normalized,
+        })))
+    }
+
+    async fn get_usage(State(state): State<Arc<SharedState>>) -> Json<Value> {
+        let logs = state.usage_logs.read().await;
+        let totals = ProviderHelpers::summarize_usage(&logs);
+        Json(json!({
+            "totals": totals,
+            "logs": logs.clone(),
+        }))
+    }
+}
