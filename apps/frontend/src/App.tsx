@@ -18,6 +18,7 @@ import {
   type ExploredLevel,
   type FlowEdge,
   type FlowNode,
+  type GraphMode,
   type HarnessConfig,
   type ModelDescriptor,
   type NodeStatus,
@@ -109,6 +110,12 @@ export default function App() {
   const [rightTab, setRightTab] = useState<RightTab>('queue');
   const [flowInstance, setFlowInstance] = useState<ReactFlowInstance | null>(null);
   const [layoutVersion, setLayoutVersion] = useState(0);
+  const [graphMode, setGraphMode] = useState<GraphMode>('components');
+  const [savedPositions, setSavedPositions] = useState<Map<string, { x: number; y: number }>>(
+    () => new Map(),
+  );
+  const [traceOrder, setTraceOrder] = useState<string[]>([]);
+  const graphModeRef = useRef<GraphMode>('components');
 
   // Scoped Threads & One-by-One Queue state
   const [threads, setThreads] = useState<ScopedThread[]>([]);
@@ -192,19 +199,7 @@ export default function App() {
       )
       .catch((e) => setHealth(`Health check failed: ${String(e)}`));
 
-    api
-      .graph()
-      .then((g) => {
-        setRootNodes(g.nodes);
-        setRootEdges(g.edges);
-        setUi((prev) => ({
-          ...prev,
-          ...Object.fromEntries(g.nodes.map((n) => [n.id, prev[n.id] ?? freshUi()])),
-        }));
-        setSelectedId(g.nodes[0]?.id ?? null);
-        setSource(g.source);
-      })
-      .catch((e) => setWarning(String(e)));
+    void loadGraphMode('components');
 
     api
       .threads()
@@ -229,6 +224,59 @@ export default function App() {
 
   const patchUi = (id: string, patch: Partial<NodeUi>) =>
     setUi((prev) => ({ ...prev, [id]: { ...(prev[id] ?? freshUi()), ...patch } }));
+
+  async function loadGraphMode(mode: GraphMode) {
+    graphModeRef.current = mode;
+    setGraphMode(mode);
+    setTraceOrder([]);
+    setTrail([ROOT_TRAIL]);
+    setLevel({ path: '', kind: 'root', nodes: [], edges: [] });
+    levelCache.current = {};
+    try {
+      const [g, saved] = await Promise.all([api.graph(mode), api.layout(mode)]);
+      if (graphModeRef.current !== mode) return;
+      setSavedPositions(new Map(Object.entries(saved.positions)));
+      setRootNodes(g.nodes);
+      setRootEdges(g.edges);
+      setUi((prev) => ({
+        ...prev,
+        ...Object.fromEntries(g.nodes.map((n) => [n.id, prev[n.id] ?? freshUi()])),
+      }));
+      setSelectedId(g.nodes.find((n) => n.entry)?.id ?? g.nodes[0]?.id ?? null);
+      setSource(`${g.source} · ${g.mode} · ${g.commit.slice(0, 8)}`);
+      if (g.warning) setWarning(g.warning);
+    } catch (e) {
+      setWarning(String(e));
+    }
+  }
+
+  async function runTrace() {
+    if (!selectedId) return;
+    try {
+      const res = await api.trace(selectedId, graphMode);
+      setTraceOrder(res.order);
+      setWarning(
+        `Trace (${res.order.length} nodes): ${res.nodes.map((n) => n.title).join(' -> ')}`,
+      );
+    } catch (e) {
+      setWarning(String(e));
+    }
+  }
+
+  async function exportArchify() {
+    try {
+      const data = await api.exportArchify(graphMode);
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `connor-${graphMode}.archify.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setWarning(String(e));
+    }
+  }
 
   async function generateGraph() {
     setBusy('Scanning repository & generating scoped brief…');
@@ -349,11 +397,29 @@ export default function App() {
   }, [rootNodes]);
 
   // The component overview shows top-level components only; drilling shows one real folder level.
-  const visibleNodes = useMemo(
-    () =>
-      level.kind === 'root' ? nodes.filter((n) => !n.parent || n.parent === 'root') : nodes,
-    [level.kind, nodes],
-  );
+  const visibleNodes = useMemo(() => {
+    if (level.kind !== 'root') return nodes;
+    if (traceOrder.length > 0) {
+      const keep = new Set(traceOrder);
+      return nodes.filter((n) => keep.has(n.id));
+    }
+    if (graphMode === 'functions') {
+      // Entry points (routes, main), their handlers, and the handlers' direct callees.
+      let frontier = new Set(nodes.filter((n) => n.entry).map((n) => n.id));
+      const keep = new Set(frontier);
+      for (let hop = 0; hop < 2; hop++) {
+        const next = new Set<string>();
+        for (const e of edges) {
+          if (frontier.has(e.from) && !keep.has(e.to)) next.add(e.to);
+        }
+        next.forEach((id) => keep.add(id));
+        frontier = next;
+      }
+      const shown = nodes.filter((n) => keep.has(n.id));
+      return shown.length > 0 ? shown : nodes.slice(0, 300);
+    }
+    return nodes.filter((n) => !n.parent || n.parent === 'root');
+  }, [level.kind, nodes, edges, graphMode, traceOrder]);
   const visibleIds = useMemo(() => new Set(visibleNodes.map((n) => n.id)), [visibleNodes]);
 
   // Filter visible edges by active layer toggles
@@ -441,10 +507,10 @@ export default function App() {
       visibleEdges.length > 0
         ? visibleEdges
         : edges.filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to));
-    const pos = await layoutWithElk(visibleNodes, layoutEdges, layoutDir);
+    const pos = await layoutWithElk(visibleNodes, layoutEdges, layoutDir, savedPositions);
     setElkPositions(pos);
     setLayoutVersion((v) => v + 1);
-  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir]);
+  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, savedPositions]);
 
   useEffect(() => {
     void runElkLayout();
@@ -503,6 +569,7 @@ export default function App() {
       id: `${e.from}-${e.to}-${i}`,
       source: e.from,
       target: e.to,
+      label: e.dataType ?? e.label ?? undefined,
       type: 'smoothstep',
       animated: Boolean(e.inferred),
       markerEnd: {
@@ -771,6 +838,28 @@ export default function App() {
                     Tree
                   </button>
                 </div>
+                <div className="seg">
+                  {(['files', 'functions', 'components'] as GraphMode[]).map((m) => (
+                    <button
+                      key={m}
+                      className={graphMode === m ? 'on' : ''}
+                      onClick={() => void loadGraphMode(m)}
+                    >
+                      {m === 'files' ? 'Files' : m === 'functions' ? 'Functions' : 'Components'}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  onClick={() => void runTrace()}
+                  disabled={!selected || graphMode === 'files'}
+                  title="Walk calls and data flow from the selected node"
+                >
+                  Trace
+                </button>
+                <button onClick={() => void exportArchify()}>Export archify</button>
+                {traceOrder.length > 0 && (
+                  <button onClick={() => setTraceOrder([])}>Clear trace</button>
+                )}
                 <button onClick={() => setLayoutDir((d) => (d === 'DOWN' ? 'RIGHT' : 'DOWN'))}>
                   {layoutDir === 'DOWN' ? '↓ TB' : '→ LR'}
                 </button>
@@ -803,13 +892,22 @@ export default function App() {
                   void openScopedThreadForNode(found);
                 }
               }}
-              onNodeDragStop={(_, n) =>
+              onNodeDragStop={(_, n) => {
+                const pos = { x: Math.round(n.position.x), y: Math.round(n.position.y) };
                 setElkPositions((prev) => {
                   const next = new Map(prev);
-                  next.set(n.id, { x: Math.round(n.position.x), y: Math.round(n.position.y) });
+                  next.set(n.id, pos);
                   return next;
-                })
-              }
+                });
+                setSavedPositions((prev) => {
+                  const next = new Map(prev);
+                  next.set(n.id, pos);
+                  return next;
+                });
+                void api
+                  .saveLayout(graphMode, { [n.id]: [pos.x, pos.y] })
+                  .catch(() => {});
+              }}
               onPaneClick={() => setSelectedId(null)}
             >
               <Background gap={24} size={1} color="#1c2230" />

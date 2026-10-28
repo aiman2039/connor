@@ -64,6 +64,15 @@ pub struct FlowNode {
     /// Direct entry count for folder nodes.
     #[serde(default)]
     pub child_count: usize,
+    /// Line count for file nodes; summed line count for folder nodes.
+    #[serde(default)]
+    pub loc: usize,
+    /// Signature text for symbol nodes (from SCIP or tree-sitter).
+    #[serde(default)]
+    pub signature: Option<String>,
+    /// True for entry points (HTTP routes, `main`, public APIs).
+    #[serde(default)]
+    pub entry: bool,
 }
 
 fn default_node_kind() -> String {
@@ -79,6 +88,9 @@ pub struct FlowEdge {
     pub label: Option<String>,
     pub evidence: Option<String>,
     pub inferred: bool,
+    /// Type or signature that crosses this edge, when known.
+    #[serde(default)]
+    pub data_type: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -344,6 +356,7 @@ impl GraphScanHelpers {
                     label: Some("contains".to_string()),
                     evidence: None,
                     inferred: false,
+                    data_type: None,
                 });
             }
 
@@ -365,7 +378,8 @@ impl GraphScanHelpers {
                         kind: "data-flow".to_string(),
                         label: Some(inferred.label.clone()),
                         evidence: Some(inferred.evidence.clone()),
-                        inferred: true,
+                        inferred: !inferred.approved,
+                        data_type: inferred.data_type.clone(),
                     });
                 }
             }
@@ -388,6 +402,9 @@ impl GraphScanHelpers {
                 line: None,
                 language: None,
                 child_count: 0,
+                loc: 0,
+                signature: None,
+                entry: false,
             });
         }
 
@@ -577,6 +594,7 @@ impl GraphScanHelpers {
                                 label: Some(format!("uses {dep_name}")),
                                 evidence: Some(format!("{folder}/Cargo.toml:1")),
                                 inferred: false,
+                                data_type: None,
                             });
                         }
                     }
@@ -645,6 +663,7 @@ impl GraphScanHelpers {
                                         "{folder}/{file_name}:{line_no} ({symbol})"
                                     )),
                                     inferred: false,
+                                    data_type: None,
                                 });
                             }
                         }
@@ -668,6 +687,7 @@ impl GraphScanHelpers {
                                         "{folder}/{file_name}:{line_no} ({symbol})"
                                     )),
                                     inferred: false,
+                                    data_type: None,
                                 });
                             }
                         }

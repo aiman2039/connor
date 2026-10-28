@@ -2,12 +2,14 @@ import type {
   ConnectedProvider,
   ExploredLevel,
   FlowNode,
+  GraphMode,
   GraphResponse,
   HarnessConfig,
   ModelDescriptor,
   PendingBrowserOAuth,
   PendingDeviceOAuth,
   ScopedThread,
+  TraceResult,
   UsageLogEntry,
 } from './types.js';
 
@@ -30,7 +32,17 @@ async function get<T>(url: string): Promise<T> {
 export const api = {
   health: () =>
     get<{ ok: boolean; workspaceRoot: string; opencode: { ok: boolean; detail: string } }>('/api/health'),
-  graph: () => get<GraphResponse>('/api/graph'),
+  graph: (mode: GraphMode = 'components') =>
+    get<GraphResponse>(`/api/graph?mode=${mode}`),
+  trace: (from: string, mode: GraphMode = 'functions') =>
+    get<TraceResult>(`/api/graph/trace?mode=${mode}&from=${encodeURIComponent(from)}`),
+  exportArchify: (mode: GraphMode) => get<unknown>(`/api/graph/export?mode=${mode}`),
+  layout: (mode: GraphMode) =>
+    get<{ mode: GraphMode; positions: Record<string, { x: number; y: number }> }>(
+      `/api/graph/layout?mode=${mode}`,
+    ),
+  saveLayout: (mode: GraphMode, positions: Record<string, [number, number]>) =>
+    post<{ ok: boolean }>(`/api/graph/layout?mode=${mode}`, { positions }),
   explore: (path: string) =>
     get<ExploredLevel>(`/api/explore?path=${encodeURIComponent(path)}`),
   compile: (goal: string, scopeFolder: string, config: HarnessConfig) =>

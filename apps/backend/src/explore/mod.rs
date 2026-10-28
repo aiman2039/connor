@@ -139,6 +139,9 @@ impl ExplorerHelpers {
                 line: None,
                 language: None,
                 child_count,
+                loc: 0,
+                signature: None,
+                entry: false,
             });
         }
 
@@ -171,6 +174,9 @@ impl ExplorerHelpers {
                 line: None,
                 language,
                 child_count: 0,
+                loc: 0,
+                signature: None,
+                entry: false,
             });
         }
 
@@ -215,6 +221,9 @@ impl ExplorerHelpers {
                     line: Some(symbol.line),
                     language: language.clone(),
                     child_count: 0,
+                    loc: 0,
+                    signature: None,
+                    entry: false,
                 });
             }
         }
@@ -320,6 +329,7 @@ impl ExplorerHelpers {
                         label: Some(format!("imports {stem}")),
                         evidence: Some(format!("{}:{line_no}", Self::join_rel(rel, source_name))),
                         inferred: false,
+                        data_type: None,
                     });
                 }
             }

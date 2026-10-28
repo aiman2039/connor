@@ -4,3 +4,5 @@
 /apps/frontend/dist
 .DS_Store
 .env
+
+/.connor-cache/

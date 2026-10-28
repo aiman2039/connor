@@ -63,6 +63,18 @@ export interface FlowNode {
   line?: number | null;
   language?: string | null;
   childCount?: number;
+  loc?: number;
+  signature?: string | null;
+  entry?: boolean;
+}
+
+export type GraphMode = 'files' | 'functions' | 'components';
+
+export interface TraceResult {
+  from: string;
+  order: string[];
+  nodes: FlowNode[];
+  edges: FlowEdge[];
 }
 
 export type NodeKind = 'folder' | 'file' | string;
@@ -82,9 +94,13 @@ export interface FlowEdge {
   label?: string | null;
   evidence?: string | null;
   inferred?: boolean;
+  dataType?: string | null;
 }
 
 export interface GraphResponse {
+  version: number;
+  mode: GraphMode;
+  commit: string;
   workspaceRoot: string;
   nodes: FlowNode[];
   edges: FlowEdge[];

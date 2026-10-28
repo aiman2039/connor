@@ -16,6 +16,8 @@ inference-relay = { workspace = true }
 jsonc-parser = { workspace = true }
 openai-compat = { workspace = true }
 petgraph = { workspace = true }
+protobuf = "=3.7.1"
+scip = "=0.5.2"
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

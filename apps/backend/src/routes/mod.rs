@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -20,10 +20,14 @@ use crate::bisect::{
 use crate::config::{CompilePromptInput, ConfigHelpers, HarnessConfig};
 use crate::error::BackendError;
 use crate::explore::{ExploreInput, ExplorerHelpers, ExplorerLevel};
+use crate::graph::{
+    GraphHelpers, GraphMode, LayoutSaveInput, LayoutSaveRequest, TraceResult, VersionedGraph,
+};
 use crate::providers::{
     CompleteBrowserOAuthInput, ConnectedProvider, PendingBrowserOAuth, PendingDeviceOAuth,
     ProviderHelpers, RecordUsageInput, StructuredAskInput, UsageLogEntry,
 };
+use crate::scip::ScipIndex;
 use crate::scope::{
     ConnorFolderMeta, FlowEdge, FlowNode, GraphScanHelpers, SaveConnorMetaInput, ScopeHelpers,
     WriteCheckInput, WriteGateDecision,
@@ -36,6 +40,10 @@ pub struct SharedState {
     pub browser_oauth: RwLock<BTreeMap<String, PendingBrowserOAuth>>,
     pub device_oauth: RwLock<BTreeMap<String, PendingDeviceOAuth>>,
     pub usage_logs: RwLock<Vec<UsageLogEntry>>,
+    /// Parsed SCIP graph for the current sources; rebuilt when they change.
+    pub scip: ScipIndex,
+    /// Serializes read-modify-write of `.connor-layout.json`.
+    pub layout_lock: std::sync::Mutex<()>,
 }
 
 impl SharedState {
@@ -53,6 +61,8 @@ impl SharedState {
             browser_oauth: RwLock::new(BTreeMap::new()),
             device_oauth: RwLock::new(BTreeMap::new()),
             usage_logs: RwLock::new(Vec::new()),
+            scip: ScipIndex::new(),
+            layout_lock: std::sync::Mutex::new(()),
         })
     }
 }
@@ -72,6 +82,17 @@ pub struct CompileBody {
 pub struct ExploreQuery {
     #[serde(default = "ScopeHelpers::default_root_scope")]
     pub path: String,
+}
+
+#[derive(Deserialize)]
+pub struct GraphQuery {
+    pub mode: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct TraceQuery {
+    pub from: String,
+    pub mode: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -202,12 +223,30 @@ pub struct RelayTestBody {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GraphApiResponse {
+    pub version: u32,
+    pub mode: String,
+    pub commit: String,
     pub workspace_root: String,
     pub nodes: Vec<FlowNode>,
     pub edges: Vec<FlowEdge>,
     pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+}
+
+impl From<VersionedGraph> for GraphApiResponse {
+    fn from(graph: VersionedGraph) -> Self {
+        Self {
+            version: graph.version,
+            mode: graph.mode,
+            commit: graph.commit,
+            workspace_root: graph.workspace_root,
+            nodes: graph.nodes,
+            edges: graph.edges,
+            source: graph.source,
+            warning: graph.warning,
+        }
+    }
 }
 
 impl ScopeHelpers {
@@ -225,6 +264,12 @@ impl RouteHelpers {
             .route("/health", get(Self::health))
             .route("/config/defaults", get(Self::config_defaults))
             .route("/graph", get(Self::get_repo_graph))
+            .route("/graph/trace", get(Self::get_trace))
+            .route("/graph/export", get(Self::export_archify))
+            .route(
+                "/graph/layout",
+                get(Self::get_layout).post(Self::save_layout),
+            )
             .route("/explore", get(Self::explore_level))
             .route("/compile", post(Self::compile_prompt))
             .route("/generate", post(Self::generate_graph))
@@ -294,17 +339,88 @@ impl RouteHelpers {
         }))
     }
 
+    /// Builds a graph off the async runtime: indexers and git can take minutes on a cold cache.
+    async fn build_graph(
+        state: &Arc<SharedState>,
+        mode: GraphMode,
+    ) -> Result<VersionedGraph, BackendError> {
+        let state = Arc::clone(state);
+        tokio::task::spawn_blocking(move || {
+            GraphHelpers::build(&state.workspace_root, mode, &state.scip)
+        })
+        .await
+        .map_err(|err| BackendError::Provider {
+            reason: format!("graph build task failed: {err}"),
+        })?
+    }
+
     async fn get_repo_graph(
         State(state): State<Arc<SharedState>>,
+        Query(query): Query<GraphQuery>,
     ) -> Result<Json<GraphApiResponse>, BackendError> {
-        let snapshot = GraphScanHelpers::scan_workspace(&state.workspace_root)?;
-        Ok(Json(GraphApiResponse {
-            workspace_root: snapshot.workspace_root,
-            nodes: snapshot.nodes,
-            edges: snapshot.edges,
-            source: "repo-static".to_string(),
-            warning: None,
+        let mode = GraphMode::parse(query.mode.as_deref());
+        Ok(Json(Self::build_graph(&state, mode).await?.into()))
+    }
+
+    async fn get_trace(
+        State(state): State<Arc<SharedState>>,
+        Query(query): Query<TraceQuery>,
+    ) -> Result<Json<TraceResult>, BackendError> {
+        let mode = GraphMode::parse(query.mode.as_deref());
+        let graph = Self::build_graph(&state, mode).await?;
+        Ok(Json(GraphHelpers::trace(&graph, &query.from)?))
+    }
+
+    async fn export_archify(
+        State(state): State<Arc<SharedState>>,
+        Query(query): Query<GraphQuery>,
+    ) -> Result<Json<Value>, BackendError> {
+        let mode = GraphMode::parse(query.mode.as_deref());
+        let graph = Self::build_graph(&state, mode).await?;
+        Ok(Json(GraphHelpers::archify_json(&graph)))
+    }
+
+    async fn get_layout(
+        State(state): State<Arc<SharedState>>,
+        Query(query): Query<GraphQuery>,
+    ) -> Json<Value> {
+        let mode = GraphMode::parse(query.mode.as_deref());
+        let positions = GraphHelpers::load_layout(&state.workspace_root, mode);
+        Json(json!({
+            "mode": mode.as_str(),
+            "positions": positions
+                .iter()
+                .map(|(id, (x, y))| (id.clone(), json!({ "x": x, "y": y })))
+                .collect::<serde_json::Map<_, _>>(),
         }))
+    }
+
+    async fn save_layout(
+        State(state): State<Arc<SharedState>>,
+        Query(query): Query<GraphQuery>,
+        Json(body): Json<LayoutSaveInput>,
+    ) -> Result<Json<Value>, BackendError> {
+        let mode = GraphMode::parse(query.mode.as_deref());
+        let graph = Self::build_graph(&state, mode).await?;
+        let valid_ids: BTreeSet<String> = graph.nodes.into_iter().map(|n| n.id).collect();
+        let state = Arc::clone(&state);
+        tokio::task::spawn_blocking(move || {
+            let _guard = state
+                .layout_lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            GraphHelpers::save_layout(&LayoutSaveRequest {
+                workspace_root: &state.workspace_root,
+                mode,
+                positions: &body.positions,
+                valid_ids: &valid_ids,
+            })
+        })
+        .await
+        .map_err(|err| BackendError::Provider {
+            reason: format!("layout save task failed: {err}"),
+        })??;
+        Ok(Json(json!({ "ok": true, "mode": mode.as_str() })))
     }
 
     async fn explore_level(
@@ -414,6 +530,9 @@ impl RouteHelpers {
                     }
                 }
                 return Ok(Json(GraphApiResponse {
+                    version: crate::graph::GRAPH_VERSION,
+                    mode: "components".to_string(),
+                    commit: GraphHelpers::commit(&state.workspace_root),
                     workspace_root: snapshot.workspace_root,
                     nodes,
                     edges: snapshot.edges,
@@ -424,6 +543,9 @@ impl RouteHelpers {
         }
 
         Ok(Json(GraphApiResponse {
+            version: crate::graph::GRAPH_VERSION,
+            mode: "components".to_string(),
+            commit: GraphHelpers::commit(&state.workspace_root),
             workspace_root: snapshot.workspace_root,
             nodes: snapshot.nodes,
             edges: snapshot.edges,
@@ -464,6 +586,9 @@ impl RouteHelpers {
                 line: None,
                 language: None,
                 child_count: 0,
+                loc: 0,
+                signature: None,
+                entry: false,
             },
             FlowNode {
                 id: format!("{base_slug}__flow"),
@@ -490,6 +615,9 @@ impl RouteHelpers {
                 line: None,
                 language: None,
                 child_count: 0,
+                loc: 0,
+                signature: None,
+                entry: false,
             },
         ];
         Json(json!({
