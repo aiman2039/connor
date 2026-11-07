@@ -1,4 +1,7 @@
 //! Applies actions and bridge messages to the view state and the saved threads.
+//! Slash commands run in [`commands`].
+
+mod commands;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,6 +11,7 @@ use connor_backend::agent::{
     AgentRunner, AgentThread, Decision, ForkHelpers, ForkInput, NewWorktree, RunEnd, ThreadHeader,
     ThreadStore, ThreadWorktree, WorktreeHelpers,
 };
+use connor_backend::commands::{CommandHelpers, CommandLine, Surface};
 use connor_backend::config::HarnessConfig;
 use connor_backend::feedback::FeedbackLog;
 use connor_backend::llm::{ModelClient, ModelSettings, Provider};
@@ -16,7 +20,7 @@ use tokio::runtime::Handle;
 
 use super::bridge::{Bridge, BridgeInput, BridgeMsg, Finished, Job, RunInput};
 use super::keys::{Action, Focus};
-use super::state::{App, ContextView, Status};
+use super::state::{App, Overlay, Popup, Status};
 use super::transcript::{Entry, Transcript};
 use super::tree::TreeHelpers;
 
@@ -119,6 +123,7 @@ impl Controller {
     }
 
     pub fn dispatch(&mut self, action: Action) {
+        self.app.flash = None;
         let result = self.apply(action);
         if let Err(reason) = result {
             self.app.transcript.notice(reason);
@@ -176,7 +181,7 @@ impl Controller {
             }
             Action::Toggle => self.app.transcript.toggle_selected(),
             Action::NewThread => {
-                self.new_thread()?;
+                self.new_thread(None)?;
                 self.app.focus = Focus::Input;
             }
             Action::Fork => {
@@ -184,11 +189,23 @@ impl Controller {
                 self.app.focus = Focus::Input;
             }
             Action::ToggleContext => self.toggle_context(),
+            Action::CloseOverlay => self.app.overlay = None,
+            Action::Help => self.show_help(None)?,
+            Action::PopupUp => self.app.move_popup(-1),
+            Action::PopupDown => self.app.move_popup(1),
+            Action::Complete => self.complete(),
+            Action::ClosePopup => self.app.popup.closed = true,
             Action::Decide(decision) => self.decide(decision)?,
-            Action::Send => self.send()?,
-            Action::Insert(c) => self.app.input.insert(c),
+            Action::Send => self.submit()?,
+            Action::Insert(c) => {
+                self.app.input.insert(c);
+                self.reopen_popup();
+            }
             Action::Newline => self.app.input.insert('\n'),
-            Action::Backspace => self.app.input.backspace(),
+            Action::Backspace => {
+                self.app.input.backspace();
+                self.reopen_popup();
+            }
             Action::Delete => self.app.input.delete(),
             Action::Left => self.app.input.left(),
             Action::Right => self.app.input.right(),
@@ -215,16 +232,60 @@ impl Controller {
         }
     }
 
-    fn send(&mut self) -> Result<(), String> {
+    /// Enter: runs the popup's command, a `/command` line, or sends the message.
+    /// A command error goes to the footer and keeps the input.
+    fn submit(&mut self) -> Result<(), String> {
+        if let Some(spec) = self.app.popup_selection() {
+            if spec.args.iter().any(|a| a.required) {
+                self.complete();
+                return Ok(());
+            }
+            self.app.input.restore(format!("/{}", spec.name));
+        }
+        match CommandHelpers::parse(self.app.input.text(), Surface::Tui) {
+            Ok(CommandLine::Message(text)) => {
+                self.app.input.take();
+                self.send(text)
+            }
+            Ok(CommandLine::Command(cmd)) => {
+                let typed = self.app.input.take();
+                self.app.popup = Popup::default();
+                if let Err(reason) = self.run_command(&cmd) {
+                    self.app.input.restore(typed);
+                    self.app.flash = Some(reason);
+                }
+                Ok(())
+            }
+            Err(err) => {
+                self.app.flash = Some(err.to_string());
+                Ok(())
+            }
+        }
+    }
+
+    /// Tab in the popup: `/name ` (with a space when it takes arguments).
+    fn complete(&mut self) {
+        if let Some(spec) = self.app.popup_selection() {
+            let space = if spec.args.is_empty() { "" } else { " " };
+            self.app.input.restore(format!("/{}{space}", spec.name));
+            self.app.popup.selected = 0;
+        }
+    }
+
+    fn reopen_popup(&mut self) {
+        self.app.popup = Popup::default();
+    }
+
+    fn send(&mut self, text: String) -> Result<(), String> {
         if self.app.status.running {
+            self.app.input.restore(text);
             return Err("a run is in progress; wait, or press Esc to cancel it".to_string());
         }
-        let text = self.app.input.take();
         if text.trim().is_empty() {
             return Ok(());
         }
         if self.open.is_none() {
-            self.new_thread()?;
+            self.new_thread(None)?;
         }
         if let Some(open) = &self.open
             && let Err(reason) = &open.client
@@ -261,7 +322,7 @@ impl Controller {
         let client = open.client.clone()?;
         let thread = open.thread.take().ok_or("a run is in progress")?;
         self.cancel.store(false, Ordering::SeqCst);
-        self.app.context = None;
+        self.app.overlay = None;
         self.app.status.running = true;
         self.app.status.cancelling = false;
         self.bridge.start(RunInput {
@@ -297,8 +358,10 @@ impl Controller {
         self.refresh_threads();
     }
 
-    fn new_thread(&mut self) -> Result<(), String> {
+    /// A new thread in the default scope; `goal` replaces the default goal.
+    fn new_thread(&mut self, goal: Option<&str>) -> Result<(), String> {
         self.not_running("start a new thread")?;
+        let goal = goal.unwrap_or(&self.defaults.goal).to_string();
         let id = Self::new_id();
         let worktree = if self.defaults.worktree {
             WorktreeHelpers::create(NewWorktree {
@@ -312,14 +375,14 @@ impl Controller {
         };
         let header = ThreadHeader {
             id: id.clone(),
-            goal: self.defaults.goal.clone(),
+            goal: goal.clone(),
             provider: self.defaults.settings.provider.as_str().to_string(),
             model: self.defaults.settings.model.clone(),
             created_ms: Self::now_ms(),
             parent: None,
             worktree,
         };
-        let thread = AgentThread::new(id, self.defaults.scope.clone(), self.defaults.goal.clone());
+        let thread = AgentThread::new(id, self.defaults.scope.clone(), goal);
         self.store
             .create(&header, &thread)
             .map_err(|err| err.to_string())?;
@@ -401,7 +464,7 @@ impl Controller {
         }
         self.app.transcript = transcript;
         self.app.modal = thread.pending.as_ref().map(|p| p.approval.clone());
-        self.app.context = None;
+        self.app.overlay = None;
         self.open = Some(OpenThread {
             header,
             thread: Some(thread),
@@ -415,7 +478,7 @@ impl Controller {
     }
 
     fn toggle_context(&mut self) {
-        if self.app.context.take().is_some() {
+        if self.app.overlay.take().is_some() {
             return;
         }
         let draft;
@@ -441,7 +504,7 @@ impl Controller {
             }
         };
         let preview = AgentRunner::preview(root, &self.config, thread, "");
-        self.app.context = Some(ContextView::build(&preview, thread.summary.as_deref()));
+        self.app.overlay = Some(Overlay::context(&preview, thread.summary.as_deref()));
     }
 
     fn client_for(&self, header: &ThreadHeader) -> Result<Arc<ModelClient>, String> {

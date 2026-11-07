@@ -1,5 +1,6 @@
 mod agent;
 mod assets;
+mod commands;
 mod facts;
 mod feedback;
 mod gate;
@@ -510,6 +511,7 @@ impl RouteHelpers {
             )
             .route("/agent/threads/{id}", get(Self::get_agent_thread))
             .route("/check", get(Self::run_check))
+            .route("/commands", get(Self::list_commands))
             .route("/index", get(Self::index_status))
             .route("/file", get(Self::file_preview).put(Self::file_save))
             .route("/heat", get(Self::change_heat))

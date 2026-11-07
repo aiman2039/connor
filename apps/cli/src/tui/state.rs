@@ -1,6 +1,7 @@
 //! Everything the screen shows. Changed only by the controller; read by `render`.
 
 use connor_backend::agent::{Approval, PromptPreview};
+use connor_backend::commands::{CommandHelpers, CommandSpec, Surface};
 
 use super::editor::Editor;
 use super::keys::{Focus, KeyContext};
@@ -20,17 +21,27 @@ pub struct Status {
     pub cancelling: bool,
 }
 
-/// The context view: lines built from [`AgentRunner::preview`](connor_backend::agent::AgentRunner::preview).
+/// A scrollable text view over the panes (context, help, and later command views).
 #[derive(Debug, Default)]
-pub struct ContextView {
+pub struct Overlay {
+    pub title: String,
     pub lines: Vec<String>,
     pub scroll: usize,
 }
 
-impl ContextView {
-    /// Parts of the system prompt with tokens, prompt wraps, `user_prompt_submit`
-    /// hooks, and the summary.
-    pub fn build(preview: &PromptPreview, summary: Option<&str>) -> Self {
+impl Overlay {
+    pub fn new(title: &str, lines: Vec<String>) -> Self {
+        Self {
+            title: title.to_string(),
+            lines,
+            scroll: 0,
+        }
+    }
+
+    /// The context view, from [`AgentRunner::preview`](connor_backend::agent::AgentRunner::preview):
+    /// parts of the system prompt with tokens, prompt wraps, `user_prompt_submit` hooks,
+    /// and the summary.
+    pub fn context(preview: &PromptPreview, summary: Option<&str>) -> Self {
         let mut lines = vec![format!("System prompt ~{} tokens", preview.total_tokens)];
         for item in &preview.items {
             let kind = if item.rule { " (rule)" } else { "" };
@@ -76,8 +87,17 @@ impl ContextView {
             }
             None => lines.push("Summary: none".to_string()),
         }
-        Self { lines, scroll: 0 }
+        Self::new("Context", lines)
     }
+}
+
+/// The `/` command popup over the input.
+#[derive(Debug, Default)]
+pub struct Popup {
+    /// Index into the matches.
+    pub selected: usize,
+    /// Esc closed it; typing opens it again.
+    pub closed: bool,
 }
 
 #[derive(Debug, Default)]
@@ -90,7 +110,10 @@ pub struct App {
     pub input: Editor,
     /// Open permission prompt.
     pub modal: Option<Approval>,
-    pub context: Option<ContextView>,
+    pub overlay: Option<Overlay>,
+    pub popup: Popup,
+    /// One-line error in the footer (e.g. an unknown command); cleared by the next key.
+    pub flash: Option<String>,
     pub status: Status,
 }
 
@@ -99,9 +122,46 @@ impl App {
         KeyContext {
             focus: self.focus,
             modal: self.modal.is_some(),
-            overlay: self.context.is_some(),
+            overlay: self.overlay.is_some(),
             running: self.status.running,
+            popup: !self.popup_matches().is_empty(),
+            input_empty: self.input.text().is_empty(),
         }
+    }
+
+    /// Commands the `/` popup lists: while the input is focused and holds only `/name`
+    /// (no space yet, not `//`), unless Esc closed it.
+    pub fn popup_matches(&self) -> Vec<&'static CommandSpec> {
+        let text = self.input.text();
+        let open = self.focus == Focus::Input
+            && self.modal.is_none()
+            && self.overlay.is_none()
+            && !self.popup.closed
+            && text.starts_with('/')
+            && !text.starts_with("//")
+            && !text.contains(char::is_whitespace);
+        if !open {
+            return Vec::new();
+        }
+        CommandHelpers::complete(text, Surface::Tui)
+    }
+
+    /// The popup's selected command.
+    pub fn popup_selection(&self) -> Option<&'static CommandSpec> {
+        let matches = self.popup_matches();
+        matches
+            .get(self.popup.selected.min(matches.len().saturating_sub(1)))
+            .copied()
+    }
+
+    /// Moves the popup selection, wrapping at the ends.
+    pub fn move_popup(&mut self, delta: isize) {
+        let count = self.popup_matches().len();
+        if count == 0 {
+            return;
+        }
+        let current = self.popup.selected.min(count - 1);
+        self.popup.selected = (current as isize + delta).rem_euclid(count as isize) as usize;
     }
 
     /// Replaces the thread list and keeps the cursor on `current` when it is listed.
@@ -118,7 +178,7 @@ impl App {
 
     /// Up/Down/PageUp/PageDown in the focused pane or the open overlay.
     pub fn move_cursor(&mut self, delta: isize) {
-        if let Some(view) = &mut self.context {
+        if let Some(view) = &mut self.overlay {
             view.scroll = view.scroll.saturating_add_signed(delta);
             view.scroll = view.scroll.min(view.lines.len().saturating_sub(1));
             return;
@@ -177,7 +237,7 @@ mod tests {
             }],
             prompt_hooks: vec!["scripts/h.sh".into()],
         };
-        let view = ContextView::build(&preview, Some("did x"));
+        let view = Overlay::context(&preview, Some("did x"));
         let text = view.lines.join("\n");
         for want in [
             "~1020 tokens",

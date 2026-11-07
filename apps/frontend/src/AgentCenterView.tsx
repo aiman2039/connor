@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 
 import { ruleTokens } from './agentView.js';
 import { customModel, groupModels, modelLabel, sameModel } from './agentModels.js';
+import { commandUsage, findCommand, groupCommands } from './commands.js';
 import { Select } from './Select.js';
 import type { ContextTab } from './agentView.js';
-import type { AgentModelChoice, AgentModels, AgentThreadView, PromptPreview } from './types.js';
+import type { AgentModelChoice, AgentModels, AgentThreadView, CommandCatalog, PromptPreview } from './types.js';
 
-/** What the agent center view shows: one of the composer's context tabs, or settings. */
-export type AgentCenterTab = ContextTab | 'settings';
+/** What the agent center view shows: one of the composer's context tabs, settings, or the command help. */
+export type AgentCenterTab = ContextTab | 'settings' | 'help';
 
 /** Every provider Connor knows and the variable that holds its key. */
 const PROVIDER_KEYS: [string, string][] = [
@@ -36,10 +37,14 @@ interface Props {
   onPickModel: (choice: AgentModelChoice) => Promise<void>;
   onCompact: () => void;
   onSaveSummary: (summary: string) => Promise<void>;
+  /** For the help view (`/help`). */
+  commands: CommandCatalog | null;
+  /** `/help <command>`: the command shown first. */
+  helpFocus: string | null;
 }
 
 /** The agent's context and settings, roomy, in the center pane where the chart is. */
-export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary }: Props) {
+export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, commands, helpFocus }: Props) {
   // Escape goes back to the chart, unless a menu is open or the user is typing.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -56,6 +61,7 @@ export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTa
   const all: { id: AgentCenterTab; label: string; title: string }[] = [
     ...tabs,
     { id: 'settings', label: 'Settings', title: 'Provider and model for this thread' },
+    { id: 'help', label: 'Commands', title: 'Slash commands (/help, ⌘K)' },
   ];
 
   return (
@@ -78,6 +84,8 @@ export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTa
       <div className="agent-center-body" role="tabpanel">
         {tab === 'settings' ? (
           <SettingsView thread={thread} models={models} busy={busy} onPickModel={onPickModel} />
+        ) : tab === 'help' ? (
+          <HelpView commands={commands} focus={helpFocus} />
         ) : !preview && tab !== 'history' ? (
           <div className="muted">Loading…</div>
         ) : (
@@ -339,5 +347,49 @@ function SettingsView({
         </tbody>
       </table>
     </section>
+  );
+}
+
+/** `/help`: every web command by group; `/help <command>` shows that one first. */
+function HelpView({ commands, focus }: { commands: CommandCatalog | null; focus: string | null }) {
+  if (!commands) return <div className="muted">Loading…</div>;
+  const focused = focus ? findCommand(commands.commands, focus) : undefined;
+  return (
+    <section className="agent-center-section">
+      <h2>Commands</h2>
+      <p className="muted">
+        Type <kbd>/</kbd> at the start of the composer, or press <kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd> anywhere. Start a message with <kbd>//</kbd> to send a
+        literal <kbd>/</kbd>. Read-only commands also run while the agent works. The terminal UI (<code>connor tui</code>) has the same commands.
+      </p>
+      {focused && (
+        <div className="command-help focused">
+          <CommandHelp spec={focused} />
+        </div>
+      )}
+      {groupCommands(commands).map((g) => (
+        <div key={g.id} className="command-help-group">
+          <h3>{g.label}</h3>
+          {g.commands.map((c) => (
+            <div key={c.name} className="command-help">
+              <CommandHelp spec={c} />
+            </div>
+          ))}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function CommandHelp({ spec }: { spec: CommandCatalog['commands'][number] }) {
+  return (
+    <>
+      <div>
+        <code>{commandUsage(spec)}</code>
+        {spec.aliases.length > 0 && <span className="muted"> · also {spec.aliases.map((a) => `/${a}`).join(', ')}</span>}
+        {spec.readOnly && <span className="muted"> · read-only</span>}
+      </div>
+      <div>{spec.summary}</div>
+      {spec.details && <div className="muted">{spec.details}</div>}
+    </>
   );
 }

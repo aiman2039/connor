@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { alwaysLabel, clip, contextTabs, describeApproval, describeToolCall, diffLineClass, mergeCommand, requestOrigin, requestsLabel, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
 import { AgentCenterView, type AgentCenterTab } from './AgentCenterView.js';
 import { contextChip, initialModel, modelKey, modelLabel, modelOptions, parseModelKey } from './agentModels.js';
 import { api } from './api.js';
+import { CommandList } from './CommandMenu.js';
+import { commandBlocked, completeCommands, completion, findCommand, moveSelection, needsArgs, parseCommandLine, popupQuery, suggestCommand } from './commands.js';
 import { describeError } from './toasts.js';
 import { Icon } from './Icon.js';
 import { Select } from './Select.js';
-import type { AgentDecision, AgentModelChoice, AgentModels, AgentRunResponse, AgentThreadHeader, AgentThreadView, ChangeRequest, PromptPreview, WorktreeDiff } from './types.js';
+import type { AgentDecision, AgentModelChoice, AgentModels, AgentRunResponse, AgentThreadHeader, AgentThreadView, ChangeRequest, CommandCatalog, CommandSpec, PromptPreview, WorktreeDiff } from './types.js';
 
 export interface AgentScopeRequest {
   scope: string;
@@ -19,6 +21,14 @@ export interface AgentScopeRequest {
   context?: string;
   /** Ask whether to start a new thread or continue an existing one. */
   ask?: boolean;
+}
+
+/** A command from the ⌘K palette: run `line`, or put it in the composer for its arguments. */
+export interface AgentCommandRequest {
+  line: string;
+  run: boolean;
+  /** Changes on every request so the same command can run twice. */
+  nonce: number;
 }
 
 /** localStorage key: this browser's main thread (one per person/browser). */
@@ -76,10 +86,14 @@ interface Props {
   centerSlot: HTMLElement | null;
   /** Tells the app whether the center pane shows the agent view instead of the chart. */
   onCenterChange: (open: boolean) => void;
+  /** The slash-command catalog (GET /api/commands); null while it loads or if it failed. */
+  commands: CommandCatalog | null;
+  /** Set by the ⌘K palette. */
+  command: AgentCommandRequest | null;
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCenterChange }: Props) {
+export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCenterChange, commands, command }: Props) {
   const [threads, setThreads] = useState<AgentThreadHeader[]>([]);
   const [thread, setThread] = useState<AgentThreadView | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
@@ -105,6 +119,15 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   /** Open change requests agents filed for other components. */
   const [requests, setRequests] = useState<ChangeRequest[]>([]);
   const [requestsOpen, setRequestsOpen] = useState(false);
+  /** The `/` popup: its selected row, and whether Esc closed it (typing opens it again). */
+  const [popup, setPopup] = useState({ active: 0, closed: false });
+  /** `/help <command>`: shown first in the help view. */
+  const [helpFocus, setHelpFocus] = useState<string | null>(null);
+  /** `/clear`: the view hides the thread's entries before `at`; the history is kept. */
+  const [clearedAt, setClearedAt] = useState<{ id: string; at: number } | null>(null);
+  /** `/threads`: each increment opens the thread picker. */
+  const [threadPicker, setThreadPicker] = useState(0);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
 
   const refreshModels = useCallback(async () => {
     try {
@@ -348,6 +371,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
 
   async function open(id: string) {
     setError('');
+    setClearedAt(null);
     try {
       setThread(await api.agentThread(id));
       setNotes([]);
@@ -376,12 +400,99 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     }
   }
 
-  function send() {
-    const text = input.trim();
+  function send(message: string) {
+    const text = message.trim();
     if (!thread || !text) return;
     setInput('');
     void run('Agent working…', () => api.sendAgentMessage(thread.id, text));
   }
+
+  function openHelp(name?: string) {
+    if (name && commands && !findCommand(commands.commands, name)) {
+      const hint = suggestCommand(commands.commands, name);
+      setError(`Unknown command \`/${name.replace(/^\/+/, '')}\`${hint ? `; did you mean \`/${hint}\`?` : ''}`);
+      return;
+    }
+    setHelpFocus(name ?? null);
+    setCenter('help');
+  }
+
+  /**
+   * Slash commands in the web UI, by name. Each command group adds its entries under its
+   * heading; the catalog (GET /api/commands) describes them, this maps them to actions.
+   */
+  const commandHandlers: Record<string, (args: string[]) => void> = {
+    // Thread group (#265)
+    help: (args) => openHelp(args[0]),
+    new: (args) => void startThread(thread?.scope ?? '.', args[0] ?? '', undefined, keyOf(initialModel(models, threadModel))),
+    fork: () => thread && void fork({ goal: '', scope: thread.scope, mode: 'full', model: keyOf(threadModel) }),
+    clear: () => thread && setClearedAt({ id: thread.id, at: thread.transcript.length }),
+    threads: () => setThreadPicker((n) => n + 1),
+    // Model group (#266)
+    // History group (#267)
+    // Worktree group (#268)
+    // Connor group (#269)
+    // Input group (#270)
+  };
+
+  /** Runs a `/command` line, or sends the text (`//x` sends `/x`). Errors keep the input. */
+  function submit(text: string) {
+    if (!commands && /^\s*\/(?!\/)/.test(text)) {
+      setError('Commands are still loading; try again, or start with // to send a /.');
+      return;
+    }
+    const line = commands ? parseCommandLine(text, commands.commands) : ({ kind: 'message', text } as const);
+    if (line.kind === 'error') {
+      setError(line.error);
+      return;
+    }
+    if (line.kind === 'message') {
+      send(line.text);
+      return;
+    }
+    const { spec, args } = line.command;
+    const blocked = commandBlocked(spec, { busy: !!busy, hasThread: !!thread });
+    const handler = commandHandlers[spec.name];
+    if (blocked || !handler) {
+      setError(blocked ?? `\`/${spec.name}\` is not available in the web UI yet.`);
+      return;
+    }
+    setInput('');
+    setError('');
+    setPopup({ active: 0, closed: false });
+    handler(args);
+  }
+
+  /** A pick in the `/` popup: run it, or complete it when it needs arguments. */
+  function pickCommand(spec: CommandSpec) {
+    if (needsArgs(spec)) {
+      setInput(completion(spec));
+      composerRef.current?.focus();
+    } else {
+      submit(`/${spec.name}`);
+    }
+  }
+
+  // A command from the ⌘K palette, once a thread is open.
+  const handledCommand = useRef(0);
+  useEffect(() => {
+    if (!command || handledCommand.current === command.nonce || !thread) return;
+    handledCommand.current = command.nonce;
+    if (command.run) {
+      submit(command.line);
+    } else {
+      setInput(command.line);
+      setPopup({ active: 0, closed: true });
+      composerRef.current?.focus();
+    }
+    // `submit` reads this render's state; the nonce makes this a one-shot per request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [command, thread?.id]);
+
+  const query = popupQuery(input);
+  const popupCommands = commands && query !== null && !popup.closed ? completeCommands(commands.commands, query) : [];
+  const popupActive = Math.min(popup.active, Math.max(popupCommands.length - 1, 0));
+  const shownFrom = thread && clearedAt?.id === thread.id ? Math.min(clearedAt.at, thread.transcript.length) : 0;
 
   const closeCenter = useCallback(() => setCenter(null), []);
 
@@ -403,6 +514,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
       <div className="agent-head">
         <Select
           value={thread?.id ?? ''}
+          openSignal={threadPicker}
           aria-label="Agent thread"
           placeholder={threads.length ? 'Open a thread…' : 'No agent threads yet'}
           options={threadTree(threads, mainId).map(({ thread: t, depth }) => ({
@@ -627,8 +739,18 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
 
 
 
+          {shownFrom > 0 && (
+            <div className="agent-note">
+              View cleared; {shownFrom} earlier entries are hidden (the history is kept).{' '}
+              <button className="linkish" onClick={() => setClearedAt(null)}>
+                Show all
+              </button>
+            </div>
+          )}
+
           <div className="chat-log agent-log">
-            {thread.transcript.map((entry, i) => {
+            {thread.transcript.slice(shownFrom).map((entry, j) => {
+              const i = j + shownFrom;
               switch (entry.kind) {
                 case 'user':
                 case 'assistant':
@@ -756,19 +878,67 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
             </div>
           )}
           <div className="agent-input">
+            {popupCommands.length > 0 && (
+              <div className="command-popup">
+                <CommandList
+                  id="composer-commands"
+                  label="Commands"
+                  commands={popupCommands}
+                  active={popupActive}
+                  onPick={pickCommand}
+                  onHover={(active) => setPopup({ active, closed: false })}
+                />
+              </div>
+            )}
             <textarea
+              ref={composerRef}
               value={input}
               rows={2}
-              placeholder={thread.pending ? 'Answer the permission request first' : 'Ask the agent…'}
+              placeholder={thread.pending ? 'Answer the permission request first' : 'Ask the agent… (/ for commands)'}
               disabled={!!busy || !!thread.pending}
-              onChange={(e) => setInput(e.target.value)}
+              aria-label="Message"
+              aria-autocomplete="list"
+              aria-controls={popupCommands.length ? 'composer-commands' : undefined}
+              onChange={(e) => {
+                setInput(e.target.value);
+                setPopup({ active: 0, closed: false });
+              }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send();
+                if (popupCommands.length > 0) {
+                  const spec = popupCommands[popupActive];
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setPopup({ active: moveSelection(popupActive, e.key === 'ArrowDown' ? 1 : -1, popupCommands.length), closed: false });
+                    return;
+                  }
+                  if (e.key === 'Tab' && spec) {
+                    e.preventDefault();
+                    setInput(completion(spec));
+                    return;
+                  }
+                  if (e.key === 'Escape') {
+                    // Handled here, so the center view does not close too.
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setPopup({ active: 0, closed: true });
+                    return;
+                  }
+                  if (e.key === 'Enter' && !e.shiftKey && spec) {
+                    e.preventDefault();
+                    pickCommand(spec);
+                    return;
+                  }
+                }
+                const commandLine = /^\s*\/(?!\/)/.test(input) && !input.includes('\n');
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || (commandLine && !e.shiftKey))) {
+                  e.preventDefault();
+                  submit(input);
+                }
               }}
             />
             <div className="agent-input-bar">
-              <span className="muted">⌘↵ to send</span>
-              <button className="sm primary" disabled={!!busy || !!thread.pending || !input.trim()} onClick={send}>
+              <span className="muted">⌘↵ send · / commands · ⌘K palette</span>
+              <button className="sm primary" disabled={!!busy || !!thread.pending || !input.trim()} onClick={() => submit(input)}>
                 {busy || 'Send'}
               </button>
             </div>
@@ -975,6 +1145,8 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                 .then(setThread)
                 .catch((e) => setError(describeError(e)))
             }
+            commands={commands}
+            helpFocus={helpFocus}
           />,
           centerSlot,
         )}
