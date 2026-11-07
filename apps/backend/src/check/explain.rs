@@ -19,6 +19,7 @@ impl Code {
             Self::C0010 => C0010,
             Self::C0011 => C0011,
             Self::C0012 => C0012,
+            Self::C0013 => C0013,
         }
     }
 }
@@ -221,7 +222,7 @@ const C0006: &str = r#"C0006: an `allow` entry is invalid.
 
 An `allow` entry is not valid when:
 
-  - its code is not a known code (C0001 to C0012);
+  - its code is not a known code (C0001 to C0013);
   - its code cannot be suppressed (only C0001, C0003, C0004, C0005, C0010, and
     C0011 can be suppressed);
   - it has no `target` or no `reason` (in `.connor.jsonc`; the `.connor.spec` parser
@@ -465,6 +466,48 @@ Suppress: you cannot suppress C0012. A step that names nothing must be fixed. An
 Stage: 4 of 4 (flows). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.
 ";
+
+const C0013: &str = r#"C0013: a component's public API changed since the approved baseline.
+
+`connor-api.json` at the repo root is the approved baseline: the public Rust items of
+each component (path, kind, name, signature), written by `connor api snapshot`. Each
+check compares the current public items, from the SCIP index, against it. An item is
+public when its declaration starts with `pub ` (`pub(crate)`, `pub(super)` and private
+items are not); enum variants and trait items follow their enum or trait.
+
+The check reports one finding per component with added, removed, or changed items. A
+repo without `connor-api.json` has no C0013 findings.
+
+Why it matters: the public API is the contract that other components use. A change to it
+must be a decision that someone reviews, like a snapshot test, not a side effect.
+
+Example:
+
+    src/a/mod.rs:  pub fn run(n: u8) -> u8   becomes   pub fn run(n: u16) -> u8
+
+    error[C0013]: public API of `src/a` changed since the approved baseline: 0 added, 0 removed, 1 changed
+      --> connor-api.json
+
+    $ connor api diff
+    src/a: 0 added, 0 removed, 1 changed
+      ~ x::a Function run
+          - pub fn run(n: u8) -> u8
+          + pub fn run(n: u16) -> u8
+    1 component(s) changed; approve with `connor api snapshot`
+
+Fix: review the change with `connor api diff`. When the change is intended, approve it
+with `connor api snapshot` and commit `connor-api.json` with the change. Otherwise
+restore the old API. `connor check --fix` does not fix this: approving an API change is a
+human decision.
+
+Suppress: you can suppress this finding while a change is in progress. Add the `allow` to
+the component's own `.connor.spec`. The target is the component folder:
+
+    allow C0013 src/a reason "API rework in progress, snapshot when done"
+
+Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
+"#;
 
 #[cfg(test)]
 mod tests {

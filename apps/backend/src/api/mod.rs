@@ -1,0 +1,134 @@
+//! Public API baseline: each component's public Rust surface, from the SCIP index.
+//!
+//! `connor api snapshot` writes the surface to [`BASELINE_FILE`] (the approved baseline);
+//! `connor api diff` and check C0013 compare the current surface against it.
+//!
+//! Visibility rule (rust-analyzer writes the declaration, with its visibility, as the
+//! symbol signature):
+//! - An item is public when its signature starts with `pub ` (`pub fn`, `pub struct`,
+//!   `pub mod`, a `pub` field). `pub(crate)`, `pub(super)`, `pub(in …)`, `pub(self)` and no
+//!   visibility are not public.
+//! - Enum variants, their fields, and trait items have no own visibility: they are public
+//!   when their enum or trait is public.
+//! - A member (field, method, associated item) of a struct, enum, union or trait that is
+//!   not public is not public.
+//! - Module privacy and `pub use` re-exports are not followed: a `pub` item in a private
+//!   module counts as public.
+//! - Only Rust symbols count. scip-typescript gives no visibility, so TypeScript is not
+//!   tracked yet.
+
+mod diff;
+mod surface;
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::BackendError;
+
+/// The approved baseline, at the repo root.
+pub const BASELINE_FILE: &str = "connor-api.json";
+
+/// The baseline format version (`v`).
+pub const BASELINE_VERSION: u32 = 1;
+
+/// One public item of a component.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct ApiItem {
+    /// Module path of the item's parent, e.g. `connor_backend::scip::ScipIndex`.
+    pub path: String,
+    /// SCIP kind, e.g. `Function`, `Struct`, `Field`.
+    pub kind: String,
+    pub name: String,
+    /// Declaration as rust-analyzer writes it, whitespace collapsed.
+    pub signature: String,
+}
+
+/// The public API of every component: the content of [`BASELINE_FILE`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApiBaseline {
+    pub v: u32,
+    /// Component folder to its items, sorted by path, kind, name, signature. Components
+    /// without public items are left out.
+    pub components: BTreeMap<String, Vec<ApiItem>>,
+}
+
+/// One item whose signature changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ApiChange {
+    pub path: String,
+    pub kind: String,
+    pub name: String,
+    pub before: String,
+    pub after: String,
+}
+
+/// What changed in one component since the baseline.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ComponentDrift {
+    pub component: String,
+    pub added: Vec<ApiItem>,
+    pub removed: Vec<ApiItem>,
+    pub changed: Vec<ApiChange>,
+}
+
+impl ComponentDrift {
+    /// `1 added, 0 removed, 2 changed`.
+    pub fn summary(&self) -> String {
+        format!(
+            "{} added, {} removed, {} changed",
+            self.added.len(),
+            self.removed.len(),
+            self.changed.len()
+        )
+    }
+}
+
+pub struct ApiHelpers;
+
+impl ApiHelpers {
+    /// The baseline in `workspace_root`; `None` when there is no baseline file.
+    pub fn read(workspace_root: &Path) -> Result<Option<ApiBaseline>, BackendError> {
+        let path = workspace_root.join(BASELINE_FILE);
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let raw = std::fs::read_to_string(&path).map_err(|source| BackendError::Io {
+            path: BASELINE_FILE.to_string(),
+            source,
+        })?;
+        let baseline: ApiBaseline =
+            serde_json::from_str(&raw).map_err(|err| BackendError::Jsonc {
+                path: BASELINE_FILE.to_string(),
+                reason: err.to_string(),
+            })?;
+        if baseline.v != BASELINE_VERSION {
+            return Err(BackendError::Jsonc {
+                path: BASELINE_FILE.to_string(),
+                reason: format!(
+                    "unsupported version {}; expected {BASELINE_VERSION}",
+                    baseline.v
+                ),
+            });
+        }
+        Ok(Some(baseline))
+    }
+
+    /// Writes `baseline` to [`BASELINE_FILE`]: pretty JSON, stable order, final newline.
+    pub fn write(workspace_root: &Path, baseline: &ApiBaseline) -> Result<(), BackendError> {
+        let text = serde_json::to_string_pretty(baseline).map_err(|err| BackendError::Jsonc {
+            path: BASELINE_FILE.to_string(),
+            reason: err.to_string(),
+        })?;
+        std::fs::write(workspace_root.join(BASELINE_FILE), text + "\n").map_err(|source| {
+            BackendError::Io {
+                path: BASELINE_FILE.to_string(),
+                source,
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

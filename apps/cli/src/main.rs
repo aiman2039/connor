@@ -7,7 +7,9 @@
 //! `check --explain <CODE>`: 0 = page printed, 2 = unknown code.
 //! `chat`: 0 = ok, 2 = could not run.
 //! `init`: 0 = ok (remaining findings are printed as next steps), 2 = could not run.
+//! `api diff`: 0 = no drift, 1 = drift, 2 = no baseline or could not run.
 
+mod api;
 mod chat;
 mod render;
 
@@ -15,6 +17,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+use api::{ApiCommand, ApiCommands};
 use chat::{ChatArgs, ChatCommand};
 use clap::{Parser, Subcommand, ValueEnum};
 use connor_backend::check::{CheckHelpers, CheckMode, CheckReport, Code};
@@ -46,6 +49,9 @@ enum Commands {
     /// Work with `.connor.spec` files.
     #[command(subcommand)]
     Spec(SpecCommands),
+    /// The approved public-API baseline (`connor-api.json`): snapshot it, or diff against it.
+    #[command(subcommand)]
+    Api(ApiCommands),
 }
 
 #[derive(Subcommand)]
@@ -134,6 +140,7 @@ fn main() -> ExitCode {
         Commands::Serve(args) => ServeCommand::execute(&args),
         Commands::Spec(SpecCommands::Mermaid { root }) => SpecCommand::mermaid(root.as_deref()),
         Commands::Spec(SpecCommands::Migrate { root }) => SpecCommand::migrate(root.as_deref()),
+        Commands::Api(command) => ApiCommand::execute(&command),
     };
     result.unwrap_or_else(|reason| {
         let _ = writeln!(std::io::stderr(), "error: {reason}");

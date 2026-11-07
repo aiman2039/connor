@@ -1,0 +1,13 @@
+// Public API baseline metadata (JSONC)
+{
+  "title": "api",
+  "oneLiner": "Public API surface per component from the SCIP index, the approved baseline (connor-api.json), and the drift between them.",
+  "paragraph": "Extracts each component's public Rust items (path, kind, name, signature) from rust-analyzer's SCIP signatures. `connor api snapshot` writes the baseline; `connor api diff` and check C0013 compare against it. TypeScript is not tracked yet.",
+  "spec": [
+    "Baseline output is byte-stable for the same code",
+    "pub(crate), pub(super) and private items are not public",
+    "A repo without connor-api.json has no API findings"
+  ],
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "api::"]}]
+}

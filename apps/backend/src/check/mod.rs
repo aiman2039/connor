@@ -7,6 +7,7 @@ mod allow;
 mod components;
 mod deps;
 mod diagnostic;
+mod drift;
 mod explain;
 mod flows;
 
@@ -17,8 +18,10 @@ pub use components::Component;
 use components::ComponentHelpers;
 use deps::DependencyHelpers;
 pub use diagnostic::{Code, Diagnostic, Stage};
+use drift::DriftHelpers;
 use flows::FlowHelpers;
 
+use crate::api::{ApiBaseline, ApiHelpers};
 use crate::error::BackendError;
 use crate::scip::ScipIndex;
 
@@ -120,6 +123,22 @@ impl CheckHelpers {
         Ok(edges.into_iter().map(|e| (e.from, e.to)).collect())
     }
 
+    /// Blocking: the public API of every component, from the SCIP index (`connor api`).
+    pub fn api_surface(
+        workspace_root: &Path,
+        scip: &ScipIndex,
+    ) -> Result<ApiBaseline, BackendError> {
+        let folders = ComponentHelpers::scan(workspace_root)?;
+        let loaded = ComponentHelpers::load(workspace_root, &folders)?;
+        let names: Vec<&str> = loaded
+            .components
+            .iter()
+            .map(|c| c.folder.as_str())
+            .collect();
+        let graph = DependencyHelpers::load_scip(workspace_root, scip)?;
+        Ok(ApiHelpers::surface(&graph, &names))
+    }
+
     /// Each component folder and its declared `uses` (from `.connor.spec`, else `.connor.jsonc`
     /// `declaredDeps`). No indexers; cheap enough to run on an old checkout.
     pub fn declared(workspace_root: &Path) -> Result<Vec<(String, Vec<String>)>, BackendError> {
@@ -209,7 +228,14 @@ impl CheckHelpers {
             Stage::Metadata => Vec::new(),
             Stage::Intent => DependencyHelpers::targets(input.components),
             Stage::Dependencies => {
-                DependencyHelpers::check(input.components, &Self::code_facts(input, cache)?.edges)
+                let facts = Self::code_facts(input, cache)?;
+                let mut out = DependencyHelpers::check(input.components, &facts.edges);
+                out.extend(DriftHelpers::check(
+                    input.workspace_root,
+                    &input.folders,
+                    &facts.graph,
+                )?);
+                out
             }
             Stage::Flows => {
                 let facts = Self::code_facts(input, cache)?;
