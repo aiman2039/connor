@@ -223,7 +223,7 @@ impl ComponentHelpers {
     }
 
     /// Parses `<folder>/.connor.md`; errors become C0008 with their line.
-    fn load_spec(
+    pub(super) fn load_spec(
         workspace_root: &Path,
         folder: &str,
         diagnostics: &mut Vec<Diagnostic>,

@@ -5,6 +5,7 @@
 mod connor;
 mod history;
 mod input;
+mod inspect;
 mod mode;
 mod model;
 mod share;
@@ -12,6 +13,7 @@ mod thread;
 mod worktree;
 
 use connor_backend::commands::{CommandGroup, CommandHelpers, CommandSpec, ParsedCommand, Surface};
+pub(super) use inspect::McpRestart;
 
 use super::Controller;
 use crate::tui::help::HelpView;
@@ -28,6 +30,7 @@ impl Controller {
             CommandGroup::History => self.history_command(cmd),
             CommandGroup::Worktree => self.worktree_command(cmd),
             CommandGroup::Connor => self.connor_command(cmd),
+            CommandGroup::Inspect => self.inspect_command(cmd),
             CommandGroup::Input => self.input_command(cmd),
             CommandGroup::Mode => self.mode_command(cmd),
         }

@@ -5,6 +5,8 @@ import { alwaysLabel, clip, contextTabs, describeApproval, delegationLine, deleg
 import { AgentCenterView, type AgentCenterTab } from './AgentCenterView.js';
 import { ConnorCenterView } from './ConnorCenterView.js';
 import { connorApi, pickGrant, splitAction, type ConnorView } from './connorCommands.js';
+import { InspectCenterView } from './InspectCenterView.js';
+import { inspectApi, parseMcpArg, parseSpecArg, specTarget, type InspectView } from './inspectCommands.js';
 import { AgentDiffView } from './AgentDiffView.js';
 import { contextChip, initialModel, modelKey, modelLabel, modelOptions, parseModelKey } from './agentModels.js';
 import { api } from './api.js';
@@ -133,10 +135,12 @@ interface Props {
   command: AgentCommandRequest | null;
   /** Opens a file in the center editor at a line (`/check` findings). */
   onOpenFile?: (path: string, line: number) => void;
+  /** Shows a component folder on the chart (`/components`). */
+  onOpenOnChart?: (folder: string) => void;
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCenterChange, commands, command, onOpenFile }: Props) {
+export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCenterChange, commands, command, onOpenFile, onOpenOnChart }: Props) {
   const [threads, setThreads] = useState<AgentThreadHeader[]>([]);
   const [thread, setThread] = useState<AgentThreadView | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
@@ -174,6 +178,8 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   const [threadPicker, setThreadPicker] = useState(0);
   /** `/requests`, `/check`, `/scope`: shown in the center pane while no other agent view is. */
   const [connorView, setConnorView] = useState<ConnorView | null>(null);
+  /** `/mcp`, `/hooks`, `/components`, `/feedback`: shown in the center pane like `connorView`. */
+  const [inspectView, setInspectView] = useState<InspectView | null>(null);
   /** `/summary edit`: each increment opens the History view's summary editor. */
   const [summaryEdit, setSummaryEdit] = useState(0);
   // Leaving the History view drops a pending `/summary edit`, so a later visit shows the summary.
@@ -225,21 +231,34 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   }, [refreshModels]);
 
   useEffect(() => {
-    onCenterChange((center !== null || diffView !== null || connorView !== null) && thread !== null);
-  }, [center, diffView === null, connorView === null, thread === null, onCenterChange]);
-  // A context tab replaces the `/diff` and Connor views; those two replace each other.
+    onCenterChange((center !== null || diffView !== null || connorView !== null || inspectView !== null) && thread !== null);
+  }, [center, diffView === null, connorView === null, inspectView === null, thread === null, onCenterChange]);
+  // A context tab replaces the `/diff`, Connor and inspect views; those replace each other.
   useEffect(() => {
     if (center) {
       setDiffView(null);
       setConnorView(null);
+      setInspectView(null);
     }
   }, [center]);
   useEffect(() => {
-    if (diffView) setConnorView(null);
+    if (diffView) {
+      setConnorView(null);
+      setInspectView(null);
+    }
   }, [diffView]);
   useEffect(() => {
-    if (connorView) setDiffView(null);
+    if (connorView) {
+      setDiffView(null);
+      setInspectView(null);
+    }
   }, [connorView]);
+  useEffect(() => {
+    if (inspectView) {
+      setDiffView(null);
+      setConnorView(null);
+    }
+  }, [inspectView]);
   useEffect(() => () => onCenterChange(false), [onCenterChange]);
 
   /** The model Select's value for a choice, or '' when there is none. */
@@ -829,6 +848,66 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
         })
         .catch((e) => setError(describeError(e)));
     },
+    // Inspect group (#263 P1)
+    mcp: (args) => {
+      if (!thread) return;
+      const parsed = parseMcpArg(args[0]);
+      if (parsed.kind === 'error') return setError(parsed.error);
+      if (parsed.kind === 'list') return showInspect('mcp');
+      if (busy) return setError('A run is in progress; /mcp restart waits for it.');
+      setBusy(`Restarting MCP server ${parsed.name}…`);
+      void inspectApi
+        .restartMcp(thread.id, parsed.name)
+        .then((s) => {
+          setNotes([s.state === 'running' ? `MCP server ${s.name} is running (${s.tools.length} tool(s)).` : `MCP server ${s.name} did not start: ${s.error ?? s.state}`]);
+          showInspect('mcp');
+        })
+        .catch((e) => setError(describeError(e)))
+        .finally(() => setBusy(''));
+    },
+    hooks: () => showInspect('hooks'),
+    spec: (args) => {
+      const { component } = parseSpecArg(args[0]);
+      const scope = thread?.scope ?? '.';
+      void inspectApi
+        .components()
+        .then((list) => {
+          const target = specTarget(list, scope, component);
+          if ('error' in target) return setError(target.error);
+          // The file editor shows in the center pane once no agent view covers it.
+          setCenter(null);
+          setDiffView(null);
+          setConnorView(null);
+          setInspectView(null);
+          onOpenFile?.(target.file, 1);
+        })
+        .catch((e) => setError(describeError(e)));
+    },
+    components: () => showInspect('components'),
+    feedback: () => showInspect('feedback'),
+    goal: (args) => {
+      if (!thread) return;
+      if (args[0] === undefined) return setNotes([`Goal: ${thread.goal.trim() || '(none)'}. /goal <text> changes it.`]);
+      void inspectApi
+        .setGoal(thread.id, args[0])
+        .then((t) => {
+          setThread(t);
+          setNotes([`Goal changed to “${clip(t.goal, 80)}”; the model sees it from the next call.`]);
+          return refreshList();
+        })
+        .catch((e) => setError(describeError(e)));
+    },
+    rename: (args) => {
+      if (!thread) return;
+      void inspectApi
+        .setTitle(thread.id, args[0] ?? '')
+        .then((t) => {
+          setThread(t);
+          setNotes([t.title ? `Thread title: “${t.title}”.` : 'Title removed; lists show the goal.']);
+          return refreshList();
+        })
+        .catch((e) => setError(describeError(e)));
+    },
     // Mode group (#263 P1): plan mode; `!cmd` lines are handled in `submit`.
     plan: (args) => {
       if (!thread) return;
@@ -837,6 +916,13 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
       void setPlan(on);
     },
   };
+
+  /** Shows an inspect view in the center pane (it needs an open thread). */
+  function showInspect(kind: InspectView['kind']) {
+    if (!thread) return setError(`Open or start a thread first; /${kind} shows in the center pane.`);
+    setCenter(null);
+    setInspectView({ kind, nonce: Date.now() });
+  }
 
   /** Plan mode on or off for the open thread. */
   async function setPlan(on: boolean) {
@@ -1804,6 +1890,32 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
             }}
             onScopeChanged={() => void open(thread.id)}
             onClose={() => setConnorView(null)}
+          />,
+          centerSlot,
+        )}
+
+      {inspectView && !center && thread && centerSlot &&
+        createPortal(
+          <InspectCenterView
+            view={inspectView}
+            thread={thread}
+            busy={busy}
+            onNewThread={(folder) => {
+              setInspectView(null);
+              void startThread(folder, '', undefined, keyOf(initialModel(models, threadModel)));
+            }}
+            onOpenOnChart={
+              onOpenOnChart &&
+              ((folder) => {
+                setInspectView(null);
+                onOpenOnChart(folder);
+              })
+            }
+            onOpenFile={(path, line) => {
+              setInspectView(null);
+              onOpenFile?.(path, line);
+            }}
+            onClose={() => setInspectView(null)}
           />,
           centerSlot,
         )}

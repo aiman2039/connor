@@ -25,8 +25,8 @@ pub use export::ThreadExport;
 pub use files::{FILE_SEARCH_LIMIT, FileQuery, FileSearch};
 pub use fork::{ForkHelpers, ForkInput};
 pub use grants::{Grant, GrantError, GrantHelpers, GrantKind, ScopeLink, ScopeView};
-pub use hooks::HookHelpers;
-pub use mcp::{McpServerState, McpState};
+pub use hooks::{HookHelpers, HookResult, HookRun, HookView};
+pub use mcp::{McpServerState, McpStart, McpState, McpTools};
 pub use mentions::{MentionHelpers, MentionInput, MentionReport, MentionSkip, MentionText};
 pub use requests::{
     AcceptRequest, AcceptedRequest, ChangeRequest, NewRequest, RequestError, RequestStatus,

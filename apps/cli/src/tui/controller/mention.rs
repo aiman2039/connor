@@ -100,11 +100,7 @@ impl Controller {
             self.files = Some((root, files));
         }
         let scope = self.scope();
-        let files = self
-            .files
-            .as_ref()
-            .map(|(_, f)| f.as_slice())
-            .unwrap_or(&[]);
+        let files = self.files.as_ref().map_or(&[][..], |(_, f)| f.as_slice());
         FileSearch::rank(
             files,
             &FileQuery {

@@ -49,6 +49,7 @@ impl Controller {
             PickKind::Requests => self.accept_request(&id),
             PickKind::Findings => self.show_snippet(&id),
             PickKind::Rewind => self.rewind_to(&id),
+            PickKind::Components => self.start_in_component(&id),
         }
     }
 

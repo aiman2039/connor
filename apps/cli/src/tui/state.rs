@@ -48,6 +48,8 @@ pub enum PickKind {
     Findings,
     /// `/rewind`, Esc Esc: Enter forks from the picked reply.
     Rewind,
+    /// `/components`: Enter starts a new thread scoped to the component.
+    Components,
 }
 
 /// One pickable row of an overlay.

@@ -55,9 +55,10 @@ impl Controller {
 
     /// Saves the text from `$EDITOR` (or reports why the editor failed).
     pub fn finish_edit(&mut self, request: &EditRequest, text: Result<String, String>) {
-        let result = text.and_then(|text| match request.target {
+        let result = text.and_then(|text| match &request.target {
             EditTarget::Summary => self.save_summary(&text),
             EditTarget::Context => self.add_context(&text),
+            EditTarget::Spec { folder } => self.save_spec(folder, &text),
         });
         if let Err(reason) = result {
             self.app.transcript.notice(reason);

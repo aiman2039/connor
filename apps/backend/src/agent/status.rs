@@ -114,6 +114,7 @@ mod tests {
 
     fn header(provider: &str, effort: Option<&str>) -> ThreadHeader {
         ThreadHeader {
+            title: None,
             id: "t1".to_string(),
             goal: "g".to_string(),
             provider: provider.to_string(),

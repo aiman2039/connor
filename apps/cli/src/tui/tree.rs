@@ -56,14 +56,12 @@ impl TreeHelpers {
         rows
     }
 
-    /// The goal, else the short id.
+    /// The title (`/rename`), else the goal, else the short id.
     fn label(header: &ThreadHeader) -> String {
-        let goal = header.goal.trim();
-        if goal.is_empty() {
-            format!("({})", &header.id[..header.id.len().min(8)])
-        } else {
-            goal.to_string()
-        }
+        header.label().map_or_else(
+            || format!("({})", &header.id[..header.id.len().min(8)]),
+            str::to_string,
+        )
     }
 }
 
@@ -73,6 +71,7 @@ mod tests {
 
     fn header(id: &str, parent: Option<&str>, created_ms: u64) -> ThreadHeader {
         ThreadHeader {
+            title: None,
             id: id.into(),
             goal: if id == "c" {
                 String::new()
@@ -91,9 +90,13 @@ mod tests {
 
     #[test]
     fn children_follow_their_parent_and_orphans_are_roots() {
+        let named = ThreadHeader {
+            title: Some("Named b".into()),
+            ..header("b", None, 2)
+        };
         let headers = [
             header("a", None, 1),
-            header("b", None, 2),
+            named,
             header("a2", Some("a"), 5),
             header("a1", Some("a"), 3),
             header("a1x", Some("a1"), 4),
@@ -113,6 +116,7 @@ mod tests {
             ]
         );
         assert_eq!(rows[0].label, "goal a");
+        assert_eq!(rows[4].label, "Named b", "the title wins over the goal");
         assert_eq!(rows[5].label, "(c)");
     }
 }

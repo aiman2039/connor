@@ -5,13 +5,16 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-/// What text edited in `$EDITOR` from a command becomes (`/summary edit`, `/context add`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What text edited in `$EDITOR` from a command becomes (`/summary edit`, `/context add`,
+/// `/spec edit`).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditTarget {
     /// The open thread's summary (empty removes it).
     Summary,
     /// A `[context]` note for the next message (empty adds nothing).
     Context,
+    /// The `.connor.md` of this component folder (in the main tree).
+    Spec { folder: String },
 }
 
 /// An edit a command asked for, with the text the editor starts from.

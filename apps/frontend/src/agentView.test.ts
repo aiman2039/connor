@@ -100,7 +100,9 @@ describe('agent view helpers', () => {
 });
 
 describe('threadTitle', () => {
-  it('prefers the goal, then the first user message, then the id', () => {
+  it('prefers the title, then the goal, then the first user message, then the id', () => {
+    expect(threadTitle({ id: 't0', title: ' Inspect work ', goal: 'Fix the gate' })).toBe('Inspect work');
+    expect(threadTitle({ id: 't0', title: '  ', goal: 'Fix the gate' })).toBe('Fix the gate');
     expect(threadTitle({ id: 't1', goal: '  Fix the gate  ' })).toBe('Fix the gate');
     expect(
       threadTitle({

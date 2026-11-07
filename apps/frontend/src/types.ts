@@ -215,6 +215,8 @@ export type TranscriptEntry =
 export interface AgentThreadHeader {
   id: string;
   goal: string;
+  /** The thread's own name (`/rename`); absent = lists show the goal. */
+  title?: string;
   provider: string;
   model: string;
   created_ms: number;
@@ -228,6 +230,8 @@ export interface AgentThreadView {
   id: string;
   scope: string;
   goal: string;
+  /** The thread's own name (`/rename`); null = lists show the goal. */
+  title?: string | null;
   provider: string;
   model: string;
   /** The thread's own reasoning effort (`/effort`); null = the server default. */
@@ -289,7 +293,7 @@ export interface ThreadStatus {
   /** 0 = never compacts automatically. */
   compactAtTokens: number;
   sandbox: string;
-  mcp: { name: string; state: 'running' | 'starting' | 'stopped' }[];
+  mcp: { name: string; state: 'running' | 'starting' | 'stopped' | 'failed'; error?: string }[];
   notes: string[];
 }
 
