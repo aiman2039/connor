@@ -31,16 +31,14 @@ export interface HarnessConfig {
   rules: string[];
   skills: string[];
   hooks: string[];
-  source: 'opencode' | 'mock';
-  model?: string;
+  source: 'model' | 'mock';
 }
 
 export const defaultConfig = (): HarnessConfig => ({
   rules: RULES.filter((r) => r.defaultOn).map((r) => r.id),
   skills: SKILLS.filter((s) => s.defaultOn).map((s) => s.id),
   hooks: HOOKS.filter((h) => h.defaultOn).map((h) => h.id),
-  source: 'opencode',
-  model: 'openai/gpt-5',
+  source: 'model',
 });
 
 export type NodeStatus = 'draft' | 'approved' | 'locked';

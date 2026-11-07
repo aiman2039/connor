@@ -1,8 +1,8 @@
 // Providers module metadata (JSONC)
 {
   "title": "providers",
-  "oneLiner": "OAuth PKCE/Device flows, SSE relay, OpenCode CLI runner, and usage audit logs.",
-  "paragraph": "Connects credentials, openai-compat, anthropic-compat, and inference-relay crates with OpenCode headless execution and per-turn context audit logging.",
+  "oneLiner": "OAuth PKCE/Device flows, SSE relay, and usage audit logs.",
+  "paragraph": "Connects credentials, openai-compat, anthropic-compat, and inference-relay crates with per-turn context audit logging.",
   "spec": [
     "Normalizes OpenAI and Anthropic payloads to Responses wire shape",
     "Records exact injected AGENTS.md chain per turn"

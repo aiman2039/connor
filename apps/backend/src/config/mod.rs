@@ -21,7 +21,6 @@ pub struct HarnessConfig {
     pub hooks: Vec<String>,
     #[serde(default = "ConfigHelpers::default_source")]
     pub source: String,
-    pub model: Option<String>,
 }
 
 impl Default for HarnessConfig {
@@ -31,7 +30,6 @@ impl Default for HarnessConfig {
             skills: ConfigHelpers::default_skill_ids(),
             hooks: ConfigHelpers::default_hook_ids(),
             source: ConfigHelpers::default_source(),
-            model: None,
         }
     }
 }
@@ -180,10 +178,10 @@ impl ConfigHelpers {
         "model".to_string()
     }
 
-    /// True when a flow should call the configured model. `opencode` is the legacy name.
+    /// True when a flow should call the configured model (`mock` stays deterministic).
     #[must_use]
     pub fn uses_model(source: &str) -> bool {
-        matches!(source, "model" | "opencode")
+        source == "model"
     }
 
     /// Rebuilds the system prompt on every turn. Never stored in conversation history.
