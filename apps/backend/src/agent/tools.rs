@@ -67,6 +67,12 @@ pub enum Approval {
     Command { argv: Vec<String> },
     /// A command the sandbox stopped from writing; approving runs it without the sandbox.
     Unsandboxed { argv: Vec<String>, output: String },
+    /// A call to a tool of an MCP server.
+    Mcp {
+        server: String,
+        tool: String,
+        input: Value,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -483,7 +489,7 @@ impl ToolHelpers {
         input.get(key).and_then(Value::as_u64).map(|n| n as usize)
     }
 
-    fn cap(text: String) -> String {
+    pub(super) fn cap(text: String) -> String {
         if text.len() <= MAX_OUTPUT_BYTES {
             return text;
         }

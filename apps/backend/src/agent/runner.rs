@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::checks::ChecksHelpers;
 use super::hooks::{HookHelpers, HookOutcome};
+use super::mcp::{McpStart, McpTools};
 use super::thread::{
     AgentEvent, AgentThread, ContextItem, Decision, PendingTools, RunEnd, ToolCall,
 };
@@ -81,6 +82,14 @@ pub struct WrapSource {
     pub prompt: PromptWrap,
 }
 
+/// How one tool call runs: its approval gate, and whether `pre_tool` hooks still run
+/// (they already ran when resuming a call that paused for approval).
+#[derive(Clone, Copy)]
+struct CallMode {
+    gate: Gate,
+    pre_hooks: bool,
+}
+
 #[derive(Default)]
 struct HookVerdict {
     block: Option<String>,
@@ -120,7 +129,8 @@ impl AgentRunner<'_> {
             text: format!("[hook] {c}"),
         }));
         thread.push_user_blocks(blocks);
-        self.drive(thread, on_event).await
+        let mcp = self.mcp(thread, on_event).await;
+        self.drive(thread, &mcp, on_event).await
     }
 
     /// Applies the user's decision to the paused call, finishes the step, and continues.
@@ -136,8 +146,9 @@ impl AgentRunner<'_> {
             mut results,
             approval,
         } = pending;
+        let mcp = self.mcp(thread, on_event).await;
         let Some((first, rest)) = calls.split_first() else {
-            return self.drive(thread, on_event).await;
+            return self.drive(thread, &mcp, on_event).await;
         };
         match decision {
             Decision::Deny => {
@@ -165,7 +176,17 @@ impl AgentRunner<'_> {
                     Gate::Approved
                 };
                 match self
-                    .execute_call(thread, &hooks, first, gate, false, on_event)
+                    .execute_call(
+                        thread,
+                        &hooks,
+                        &mcp,
+                        first,
+                        CallMode {
+                            gate,
+                            pre_hooks: false,
+                        },
+                        on_event,
+                    )
                     .await
                 {
                     CallEnd::Done(result) => results.push(result),
@@ -187,13 +208,13 @@ impl AgentRunner<'_> {
         }
         let hooks = self.hooks(thread, on_event);
         match self
-            .run_calls(thread, &hooks, rest, results, on_event)
+            .run_calls(thread, &hooks, &mcp, rest, results, on_event)
             .await
         {
             StepEnd::Paused(approval) => Ok(RunEnd::Paused(approval)),
             StepEnd::Finished(results) => {
                 thread.push_user_blocks(results);
-                self.drive(thread, on_event).await
+                self.drive(thread, &mcp, on_event).await
             }
         }
     }
@@ -201,9 +222,11 @@ impl AgentRunner<'_> {
     async fn drive(
         &self,
         thread: &mut AgentThread,
+        mcp: &McpTools,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
-        let tools = ToolHelpers::specs();
+        let mut tools = ToolHelpers::specs();
+        tools.extend(mcp.specs().iter().cloned());
         let hooks = self.hooks(thread, on_event);
         for step in 0..self.max_steps {
             if self.compact_at_tokens > 0
@@ -267,7 +290,7 @@ impl AgentRunner<'_> {
                 return Ok(RunEnd::Done(response.stop));
             }
             match self
-                .run_calls(thread, &hooks, &calls, Vec::new(), on_event)
+                .run_calls(thread, &hooks, mcp, &calls, Vec::new(), on_event)
                 .await
             {
                 StepEnd::Paused(approval) => return Ok(RunEnd::Paused(approval)),
@@ -286,14 +309,25 @@ impl AgentRunner<'_> {
         &self,
         thread: &mut AgentThread,
         hooks: &[HookEntry],
+        mcp: &McpTools,
         calls: &[ToolCall],
         mut results: Vec<ContentBlock>,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> StepEnd {
         for (index, call) in calls.iter().enumerate() {
-            let gate = Self::remembered_gate(thread, call);
+            let gate = Self::remembered_gate(thread, mcp, call);
             match self
-                .execute_call(thread, hooks, call, gate, true, on_event)
+                .execute_call(
+                    thread,
+                    hooks,
+                    mcp,
+                    call,
+                    CallMode {
+                        gate,
+                        pre_hooks: true,
+                    },
+                    on_event,
+                )
                 .await
             {
                 CallEnd::Done(result) => results.push(result),
@@ -320,11 +354,12 @@ impl AgentRunner<'_> {
         &self,
         thread: &AgentThread,
         hooks: &[HookEntry],
+        mcp: &McpTools,
         call: &ToolCall,
-        gate: Gate,
-        pre_hooks: bool,
+        mode: CallMode,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> CallEnd {
+        let CallMode { gate, pre_hooks } = mode;
         let tool = json!({ "id": call.id, "name": call.name, "input": call.input });
         let (mut content, is_error, blocked) = 'run: {
             if pre_hooks {
@@ -346,7 +381,11 @@ impl AgentRunner<'_> {
                 workspace_root: self.workspace_root,
                 scope: &thread.scope,
             };
-            match ToolHelpers::execute(&ctx, &call.name, &call.input, gate).await {
+            let outcome = match mcp.execute(&call.name, &call.input, gate).await {
+                Some(outcome) => outcome,
+                None => ToolHelpers::execute(&ctx, &call.name, &call.input, gate).await,
+            };
+            match outcome {
                 ToolOutcome::NeedsApproval(approval) => return CallEnd::NeedsApproval(approval),
                 ToolOutcome::Done { content, is_error } => (content, is_error, false),
             }
@@ -409,6 +448,24 @@ impl AgentRunner<'_> {
                 text: ChecksHelpers::note(&failed),
             }]);
         }
+    }
+
+    /// The thread's MCP servers (started or reused); unavailable ones become notices.
+    async fn mcp(
+        &self,
+        thread: &AgentThread,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> McpTools {
+        let (mcp, notices) = McpTools::start(McpStart {
+            workspace_root: self.workspace_root,
+            thread_id: &thread.id,
+            scope: &thread.scope,
+        })
+        .await;
+        for text in notices {
+            on_event(AgentEvent::Notice { text });
+        }
+        mcp
     }
 
     /// Hooks for the thread's current scope; unreadable `.connor.jsonc` files become notices.
@@ -584,7 +641,8 @@ impl AgentRunner<'_> {
         out
     }
 
-    /// "Allow always": widen the scope for a write, remember the argv for a command.
+    /// "Allow always": widen the scope for a write, remember the argv for a command, the
+    /// server and tool for an MCP call.
     fn remember(
         thread: &mut AgentThread,
         approval: &Approval,
@@ -607,11 +665,24 @@ impl AgentRunner<'_> {
             Approval::Unsandboxed { argv, .. } => {
                 thread.unsandboxed_commands.insert(argv.clone());
             }
+            Approval::Mcp { server, tool, .. } => {
+                thread
+                    .allowed_mcp_tools
+                    .insert((server.clone(), tool.clone()));
+            }
         }
     }
 
     /// The gate for a call the user already allowed for this thread, else `Check`.
-    fn remembered_gate(thread: &AgentThread, call: &ToolCall) -> Gate {
+    fn remembered_gate(thread: &AgentThread, mcp: &McpTools, call: &ToolCall) -> Gate {
+        if let Some((server, tool)) = mcp.resolve(&call.name) {
+            let key = (server.to_string(), tool.to_string());
+            return if thread.allowed_mcp_tools.contains(&key) {
+                Gate::Approved
+            } else {
+                Gate::Check
+            };
+        }
         if call.name != "run_command" {
             return Gate::Check;
         }
@@ -1532,5 +1603,157 @@ mod tests {
             matches!(&f.thread.messages[0].content[0], ContentBlock::Text { text } if text == "do it")
         );
         assert!(f.events.iter().any(|e| matches!(e, AgentEvent::Context { items, .. } if items.iter().any(|i| i.source == "system prefix"))));
+    }
+
+    /// A minimal stdio MCP server (one JSON-RPC message per line): tools `echo` and
+    /// `other`; each `echo` call appends "<pid> <text>" to `calls.log` in its folder.
+    const FAKE_MCP: &str = r#"
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      ver=$(printf '%s\n' "$line" | sed -n 's/.*"protocolVersion":"\([^"]*\)".*/\1/p')
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"%s","capabilities":{"tools":{}},"serverInfo":{"name":"fake","version":"1"}}}\n' "$id" "$ver" ;;
+    *'"method":"tools/list"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"echo","description":"Echo the text.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}}}},{"name":"other","inputSchema":{"type":"object"}}]}}\n' "$id" ;;
+    *'"method":"tools/call"'*)
+      text=$(printf '%s\n' "$line" | sed -n 's/.*"text":"\([^"]*\)".*/\1/p')
+      echo "$$ $text" >> calls.log
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"echo: %s"},{"type":"image","data":"AA==","mimeType":"image/png"}]}}\n' "$id" "$text" ;;
+    *'"id":'*)
+      printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"no such method"}}\n' "$id" ;;
+  esac
+done
+"#;
+
+    /// Lists the fake server (or `command`) as MCP server `fake` in the root `.connor.jsonc`.
+    fn add_mcp(root: &Path, command: Option<Vec<String>>) {
+        std::fs::write(root.join("fake-mcp.sh"), FAKE_MCP).unwrap();
+        let command = command.unwrap_or_else(|| {
+            vec![
+                "sh".to_string(),
+                root.join("fake-mcp.sh").display().to_string(),
+            ]
+        });
+        std::fs::write(
+            root.join(META_FILE),
+            json!({ "title": "R", "oneLiner": "r", "hooks": [],
+                "mcp": { "fake": { "command": command, "tools": ["echo"] } } })
+            .to_string(),
+        )
+        .unwrap();
+    }
+
+    fn mcp_calls(root: &Path) -> Vec<String> {
+        std::fs::read_to_string(root.join("calls.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn mcp_tools_are_offered_with_a_prefix_and_need_approval() {
+        let input = json!({ "text": "hi" });
+        let mut f = Fixture::new(vec![
+            call("c1", "mcp__fake__echo", input.clone()),
+            text("ok"),
+        ]);
+        add_mcp(&f.root, None);
+        let end = f.send("echo").await;
+        assert_eq!(
+            end,
+            RunEnd::Paused(Approval::Mcp {
+                server: "fake".to_string(),
+                tool: "echo".to_string(),
+                input,
+            })
+        );
+        let names = &f.requests()[0].tool_names;
+        assert_eq!(names.len(), 7, "{names:?}");
+        assert_eq!(
+            names[6], "mcp__fake__echo",
+            "`other` is not on the allowlist"
+        );
+        assert!(mcp_calls(&f.root).is_empty());
+        assert_eq!(
+            f.resume(Decision::AllowOnce).await,
+            RunEnd::Done(StopReason::EndTurn)
+        );
+        assert_eq!(
+            tool_results(&f.thread.messages[2]),
+            [("echo: hi\n[image omitted]".to_string(), false)]
+        );
+        assert_eq!(mcp_calls(&f.root).len(), 1);
+        assert!(f.thread.allowed_mcp_tools.is_empty());
+    }
+
+    #[tokio::test]
+    async fn mcp_allow_always_remembers_the_tool_and_reuses_the_server() {
+        let mut f = Fixture::new(vec![
+            call("c1", "mcp__fake__echo", json!({ "text": "one" })),
+            call("c2", "mcp__fake__echo", json!({ "text": "two" })),
+            text("ok"),
+        ]);
+        add_mcp(&f.root, None);
+        f.send("echo twice").await;
+        assert_eq!(
+            f.resume(Decision::AllowAlways).await,
+            RunEnd::Done(StopReason::EndTurn)
+        );
+        assert!(
+            f.thread
+                .allowed_mcp_tools
+                .contains(&("fake".to_string(), "echo".to_string()))
+        );
+        let calls = mcp_calls(&f.root);
+        let pids: Vec<&str> = calls.iter().filter_map(|c| c.split(' ').next()).collect();
+        assert_eq!(calls.len(), 2, "{calls:?}");
+        assert_eq!(pids[0], pids[1], "one server process for the thread");
+    }
+
+    #[tokio::test]
+    async fn mcp_pre_tool_hook_blocks_before_the_approval() {
+        let mut f = Fixture::new(vec![
+            call("c1", "mcp__fake__echo", json!({ "text": "x" })),
+            text("ok"),
+        ]);
+        add_mcp(&f.root, None);
+        add_hook(
+            &f.root,
+            "pre_tool",
+            &["mcp__fake__echo"],
+            "echo 'no MCP' >&2; exit 2",
+        );
+        assert_eq!(f.send("echo").await, RunEnd::Done(StopReason::EndTurn));
+        assert_eq!(
+            tool_results(&f.thread.messages[2]),
+            [("blocked by hook: no MCP".to_string(), true)]
+        );
+        assert!(mcp_calls(&f.root).is_empty());
+    }
+
+    #[tokio::test]
+    async fn mcp_server_that_fails_is_a_notice_and_the_run_continues() {
+        let mut f = Fixture::new(vec![text("ok")]);
+        add_mcp(
+            &f.root,
+            Some(vec![
+                "sh".to_string(),
+                "-c".to_string(),
+                "echo 'bad token' >&2; exit 3".to_string(),
+            ]),
+        );
+        assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
+        assert_eq!(f.requests()[0].tool_names.len(), 6);
+        let notice = f.events.iter().find_map(|e| match e {
+            AgentEvent::Notice { text } if text.contains("MCP server `fake`") => Some(text),
+            _ => None,
+        });
+        assert!(
+            notice.is_some_and(|t| t.contains("bad token")),
+            "{:?}",
+            f.events
+        );
     }
 }

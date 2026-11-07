@@ -12,6 +12,8 @@ export function describeApproval(approval: Approval): string {
   if (approval.kind === 'write') return `Write ${approval.path}: ${approval.reason}`;
   if (approval.kind === 'unsandboxed')
     return `The sandbox blocked a write by \`${approval.argv.join(' ')}\`. Run it without the sandbox?\n${approval.output}`;
+  if (approval.kind === 'mcp')
+    return `Call MCP tool \`${approval.tool}\` of server \`${approval.server}\` with ${clip(JSON.stringify(approval.input ?? {}), 400)}`;
   return `Run \`${approval.argv.join(' ')}\` (not on the verify allowlist)`;
 }
 
@@ -19,6 +21,7 @@ export function describeApproval(approval: Approval): string {
 export function alwaysLabel(approval: Approval): string {
   if (approval.kind === 'write') return 'Widen scope';
   if (approval.kind === 'unsandboxed') return 'Always run unsandboxed';
+  if (approval.kind === 'mcp') return 'Always allow this MCP tool';
   return 'Always allow this command';
 }
 
@@ -119,4 +122,18 @@ export function threadTree(
   };
   for (const r of roots) walk(r, 0);
   return out;
+}
+
+/** CSS class per unified-diff line, for colouring the worktree diff. */
+export function diffLineClass(line: string): 'add' | 'del' | 'hunk' | 'file' | '' {
+  if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git')) return 'file';
+  if (line.startsWith('@@')) return 'hunk';
+  if (line.startsWith('+')) return 'add';
+  if (line.startsWith('-')) return 'del';
+  return '';
+}
+
+/** The command that brings a thread's work into the current branch. */
+export function mergeCommand(branch: string): string {
+  return `git merge ${branch}`;
 }

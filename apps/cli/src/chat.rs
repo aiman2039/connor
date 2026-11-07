@@ -10,10 +10,12 @@ use connor_backend::agent::{
     ThreadStore, ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::config::HarnessConfig;
+use connor_backend::feedback::FeedbackLog;
 use connor_backend::llm::{
     ContentBlock, Message, ModelClient, ModelResponse, ModelSettings, Provider, Role,
     ScriptedClient, StopReason, Usage,
 };
+use connor_backend::routes::{PermissionFeedback, PermissionFeedbackInput};
 
 use crate::RootHelpers;
 
@@ -339,6 +341,14 @@ impl Session<'_> {
     async fn decide_and_resume(&mut self) -> Result<(), String> {
         while let Some(pending) = &self.thread.pending {
             let decision = Input::decision(&pending.approval)?;
+            let input = PermissionFeedbackInput {
+                header: &self.header,
+                thread: &self.thread,
+                decision,
+            };
+            if let Some(entry) = PermissionFeedback::entry(input) {
+                FeedbackLog::record(self.root, &entry);
+            }
             let mut usage = Usage::default();
             let result = self
                 .runner
@@ -580,6 +590,17 @@ impl Input {
                     Render::short(output, SHOWN_RESULT_CHARS)
                 ),
                 "always = run this exact command unsandboxed for the thread",
+            ),
+            Approval::Mcp {
+                server,
+                tool,
+                input,
+            } => (
+                format!(
+                    "call MCP tool `{tool}` of server `{server}` with {}",
+                    Render::short(&input.to_string(), SHOWN_RESULT_CHARS)
+                ),
+                "always = allow this MCP tool for the thread",
             ),
         };
         Out::line(&format!("? permission: {what}"));

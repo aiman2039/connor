@@ -1,9 +1,11 @@
 mod agent;
 mod assets;
+mod feedback;
 mod gate;
 mod persist;
 
 pub use assets::AssetHelpers;
+pub use feedback::{PermissionFeedback, PermissionFeedbackInput};
 pub use gate::AccessGate;
 
 pub use persist::PersistHelpers;
@@ -486,6 +488,7 @@ impl RouteHelpers {
             .route("/graph/compare", get(Self::compare_graph))
             .route("/graph/infer", post(Self::propose_edges))
             .route("/graph/inferred", post(Self::decide_inferred))
+            .route("/feedback", get(Self::get_feedback))
             .route("/agent/threads/{id}/fork", post(Self::fork_agent_thread))
             .route("/agent/threads/{id}/context", post(Self::add_agent_context))
             .route(
@@ -866,13 +869,15 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
         Json(body): Json<DecideInferredBody>,
     ) -> Result<Json<Value>, BackendError> {
-        crate::graph::InferredHelpers::decide(
+        let edge = crate::graph::InferredHelpers::decide(
             &state.workspace_root,
             &body.folder,
             &body.to,
             &body.evidence,
             body.approve,
         )?;
+        let from = ScopeHelpers::normalize_rel_folder(&body.folder);
+        Self::record_inferred_decision(&state.workspace_root, &from, &edge);
         Ok(Json(json!({ "ok": true })))
     }
 
@@ -1827,6 +1832,7 @@ impl RouteHelpers {
             }
         }
 
+        Self::record_review_answers(&state.workspace_root, thread);
         let chain = ScopeHelpers::collect_agents_chain(&state.workspace_root, &thread.scope_folder);
         let (_batch_text, locked_specs) = BisectHelpers::submit_staged_batch(thread, &chain);
 
@@ -3166,5 +3172,180 @@ mod tests {
         .await;
         assert_eq!(status, 200, "{created}");
         assert_eq!(created["worktree"], Value::Null);
+    }
+
+    /// The latest feedback records through `GET /api/feedback`.
+    async fn feedback(state: &Arc<SharedState>) -> Value {
+        let (status, body) = call(Arc::clone(state), "GET", "/api/feedback?limit=10", None).await;
+        assert_eq!(status, 200, "{body}");
+        body
+    }
+
+    #[tokio::test]
+    async fn inferred_edge_decisions_are_logged() {
+        let root = repo();
+        write(
+            &root,
+            "a/.connor.jsonc",
+            "{ \"title\": \"A\", \"oneLiner\": \"a\" }",
+        );
+        write(&root, "a/q.rs", "fn send() {\n    queue.push(job);\n}\n");
+        write(
+            &root,
+            "b/.connor.jsonc",
+            "{ \"title\": \"B\", \"oneLiner\": \"b\" }",
+        );
+        let edge = |evidence: &str| crate::scope::InferredEdgeMeta {
+            to: "b".to_string(),
+            label: "jobs queue".to_string(),
+            data_type: None,
+            evidence: evidence.to_string(),
+            approved: false,
+        };
+        crate::graph::InferredHelpers::store(&root, "a", &[edge("a/q.rs:2"), edge("a/q.rs:1")])
+            .unwrap();
+        let state = SharedState::new(root.clone(), Err("no model".to_string()));
+        assert_eq!(feedback(&state).await["total"], 0, "no log yet");
+        for (evidence, approve) in [("a/q.rs:2", true), ("a/q.rs:1", false)] {
+            let body =
+                json!({ "folder": "a", "to": "b", "evidence": evidence, "approve": approve });
+            let (status, out) = call(
+                Arc::clone(&state),
+                "POST",
+                "/api/graph/inferred",
+                Some(body),
+            )
+            .await;
+            assert_eq!(status, 200, "{out}");
+        }
+        let log = feedback(&state).await;
+        assert_eq!(log["total"], 2, "{log}");
+        assert_eq!(
+            log["counts"],
+            json!({ "inferred_edge": { "approve": 1, "reject": 1 } })
+        );
+        let newest = &log["records"][0];
+        assert_eq!(
+            (
+                newest["v"].clone(),
+                newest["decision"].clone(),
+                newest["scope"].clone()
+            ),
+            (json!(1), json!("reject"), json!("a"))
+        );
+        assert_eq!(
+            newest["subject"],
+            json!({ "from": "a", "to": "b", "label": "jobs queue", "evidence": "a/q.rs:1" })
+        );
+        assert!(newest["at_ms"].as_u64().unwrap() > 0);
+    }
+
+    #[tokio::test]
+    async fn submitted_review_answers_are_logged() {
+        let state = SharedState::new(repo(), Err("no model".to_string()));
+        let (thread_id, item_id, title) = {
+            let threads = state.threads.read().await;
+            let item = &threads[0].review_queue[0];
+            (threads[0].id.clone(), item.id.clone(), item.title.clone())
+        };
+        let stage =
+            json!({ "itemId": item_id, "draftAnswer": "Approve", "comment": "looks right" });
+        let (status, out) = call(
+            Arc::clone(&state),
+            "POST",
+            &format!("/api/threads/{thread_id}/bisect/stage"),
+            Some(stage),
+        )
+        .await;
+        assert_eq!(status, 200, "{out}");
+        assert_eq!(
+            feedback(&state).await["total"],
+            0,
+            "staging is not a decision"
+        );
+        let (status, out) = call(
+            Arc::clone(&state),
+            "POST",
+            &format!("/api/threads/{thread_id}/bisect/submit"),
+            None,
+        )
+        .await;
+        assert_eq!(status, 200, "{out}");
+        let log = feedback(&state).await;
+        assert_eq!(log["total"], 1, "only answered items: {log}");
+        let record = &log["records"][0];
+        assert_eq!(
+            (record["source"].clone(), record["decision"].clone()),
+            (json!("review_item"), json!("approve"))
+        );
+        assert_eq!(record["thread_id"], json!(thread_id));
+        assert_eq!(record["subject"]["item_id"], json!(item_id));
+        assert_eq!(record["subject"]["title"], json!(title));
+        assert_eq!(record["subject"]["answer"], json!("Approve"));
+        assert_eq!(record["subject"]["comments"], json!(["looks right"]));
+    }
+
+    #[tokio::test]
+    async fn agent_permission_answers_are_logged_without_contents() {
+        let root = repo();
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        let write_call = ContentBlock::ToolUse {
+            id: "c1".to_string(),
+            name: "write_file".to_string(),
+            input: json!({ "path": "b/x.txt", "content": "secret contents" }),
+        };
+        let done = ContentBlock::Text {
+            text: "ok".to_string(),
+        };
+        let state = SharedState::new(
+            root,
+            scripted_turns(vec![
+                (vec![write_call], StopReason::ToolUse),
+                (vec![done], StopReason::EndTurn),
+            ]),
+        );
+        let (status, created) = call(
+            Arc::clone(&state),
+            "POST",
+            "/api/agent/threads",
+            Some(json!({ "scope": "a", "goal": "g" })),
+        )
+        .await;
+        assert_eq!(status, 200, "{created}");
+        let id = created["id"].as_str().unwrap().to_string();
+        let (status, paused) = call(
+            Arc::clone(&state),
+            "POST",
+            &format!("/api/agent/threads/{id}/messages"),
+            Some(json!({ "text": "write b" })),
+        )
+        .await;
+        assert_eq!((status.as_u16(), &paused["end"]), (200, &json!("paused")));
+        let (status, out) = call(
+            Arc::clone(&state),
+            "POST",
+            &format!("/api/agent/threads/{id}/decision"),
+            Some(json!({ "decision": "deny" })),
+        )
+        .await;
+        assert_eq!(status, 200, "{out}");
+        let log = feedback(&state).await;
+        assert_eq!(log["total"], 1, "{log}");
+        let record = &log["records"][0];
+        assert_eq!(
+            (record["source"].clone(), record["decision"].clone()),
+            (json!("agent_permission"), json!("deny"))
+        );
+        assert_eq!(
+            (
+                record["scope"].clone(),
+                record["thread_id"].clone(),
+                record["model"].clone()
+            ),
+            (json!("a"), json!(id), json!("test-model"))
+        );
+        assert_eq!(record["subject"]["kind"], json!("write"));
+        assert_eq!(record["subject"]["path"], json!("b/x.txt"));
+        assert!(!log.to_string().contains("secret contents"));
     }
 }

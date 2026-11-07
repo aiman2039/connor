@@ -1,6 +1,17 @@
-use connor_backend::check::{CheckReport, Stage};
+use std::collections::BTreeMap;
+
+use connor_backend::check::{CheckReport, Code, Diagnostic, Stage};
+use connor_backend::fix::{FixHelpers, FixPlan};
 
 pub struct RenderHelpers;
+
+/// What `connor check --fix` did (or would do, in a dry run).
+pub struct FixView<'a> {
+    pub plan: &'a FixPlan,
+    pub dry_run: bool,
+    /// `--fix-uses` was given.
+    pub add_uses: bool,
+}
 
 impl RenderHelpers {
     /// rustc-style text: one block per finding, a one-line summary, and, when there
@@ -70,20 +81,125 @@ impl RenderHelpers {
     /// stopped after, or `null` when every stage ran. `index` says how each SCIP index
     /// was obtained (`indexer`, `key`, `builtMs`, `fromCache`).
     pub fn json(report: &CheckReport) -> Result<String, serde_json::Error> {
+        Self::pretty(&Self::json_value(report))
+    }
+
+    /// `connor check --fix` text: the diff (dry run), one line per fix, a per-code
+    /// count, the follow-up work, then the remaining findings as usual and which of
+    /// them need a human.
+    pub fn fix_text(report: &CheckReport, fix: &FixView<'_>) -> String {
+        let FixView {
+            plan,
+            dry_run,
+            add_uses,
+        } = fix;
+        let verb = if *dry_run { "would fix" } else { "fixed" };
+        let mut out = String::new();
+        if *dry_run {
+            out.push_str(&FixHelpers::diff(plan));
+        }
+        for fixed in &plan.fixed {
+            out.push_str(&format!(
+                "{verb}[{}]: {}: {}\n",
+                fixed.code, fixed.file, fixed.change
+            ));
+        }
+        let codes = Self::per_code(plan.fixed.iter().map(|f| f.code));
+        out.push_str(&format!("{verb} {}{codes}", plan.fixed.len()));
+        out.push_str(if *dry_run {
+            " (dry run, nothing written)\n"
+        } else {
+            "\n"
+        });
+        for todo in &plan.todo {
+            out.push_str(&format!("todo: {todo}\n"));
+        }
+        out.push('\n');
+        out.push_str(&Self::text(report));
+        out.push_str(&Self::remaining(&report.diagnostics, *add_uses));
+        out
+    }
+
+    /// `connor check --fix --format json`: [`RenderHelpers::json`] plus `fixed`
+    /// (`code`, `file`, `change`) and `todo`; a dry run adds `dryRun` and `diff`.
+    pub fn fix_json(report: &CheckReport, fix: &FixView<'_>) -> Result<String, serde_json::Error> {
+        let FixView {
+            plan,
+            dry_run,
+            add_uses: _,
+        } = fix;
+        let mut value = Self::json_value(report);
+        if let Some(map) = value.as_object_mut() {
+            map.insert("fixed".to_string(), serde_json::to_value(&plan.fixed)?);
+            map.insert("todo".to_string(), serde_json::to_value(&plan.todo)?);
+            if *dry_run {
+                map.insert("dryRun".to_string(), serde_json::Value::Bool(true));
+                map.insert(
+                    "diff".to_string(),
+                    serde_json::Value::String(FixHelpers::diff(plan)),
+                );
+            }
+        }
+        Self::pretty(&value)
+    }
+
+    fn json_value(report: &CheckReport) -> serde_json::Value {
         let components: Vec<&str> = report
             .components
             .iter()
             .map(|c| c.folder.as_str())
             .collect();
-        let value = serde_json::json!({
+        serde_json::json!({
             "components": components,
             "diagnostics": report.diagnostics,
             "stoppedAtStage": report.stopped_at,
             "index": report.index,
-        });
-        let mut out = serde_json::to_string_pretty(&value)?;
+        })
+    }
+
+    fn pretty(value: &serde_json::Value) -> Result<String, serde_json::Error> {
+        let mut out = serde_json::to_string_pretty(value)?;
         out.push('\n');
         Ok(out)
+    }
+
+    /// The findings `--fix` left: C0004 that `--fix-uses` can add, and the rest, which
+    /// need a human.
+    fn remaining(diagnostics: &[Diagnostic], add_uses: bool) -> String {
+        let (uses, human): (Vec<&Diagnostic>, Vec<&Diagnostic>) = diagnostics
+            .iter()
+            .partition(|d| d.code == Code::C0004 && !add_uses);
+        let mut out = String::new();
+        if !uses.is_empty() {
+            let count = match uses.len() {
+                1 => "1 undeclared dependency".to_string(),
+                n => format!("{n} undeclared dependencies"),
+            };
+            out.push_str(&format!(
+                "`--fix-uses` can add {count} (C0004) to `uses`; that changes intent, so check each one\n"
+            ));
+        }
+        if !human.is_empty() {
+            let codes = Self::per_code(human.iter().map(|d| d.code));
+            out.push_str(&format!("needs a human: {}{codes}\n", human.len()));
+        }
+        out
+    }
+
+    /// ` (C0005: 2, C0007: 1)`, or nothing when there are no codes.
+    fn per_code(codes: impl Iterator<Item = Code>) -> String {
+        let mut counts: BTreeMap<Code, usize> = BTreeMap::new();
+        for code in codes {
+            *counts.entry(code).or_default() += 1;
+        }
+        if counts.is_empty() {
+            return String::new();
+        }
+        let parts: Vec<String> = counts
+            .iter()
+            .map(|(code, n)| format!("{code}: {n}"))
+            .collect();
+        format!(" ({})", parts.join(", "))
     }
 }
 

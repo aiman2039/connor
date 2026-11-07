@@ -3,6 +3,7 @@
 mod checks;
 mod fork;
 mod hooks;
+mod mcp;
 mod runner;
 mod sandbox;
 mod store;

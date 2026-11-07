@@ -48,6 +48,8 @@ struct ThreadState {
     allowed_commands: BTreeSet<Vec<String>>,
     #[serde(default)]
     unsandboxed_commands: BTreeSet<Vec<String>>,
+    #[serde(default)]
+    allowed_mcp_tools: BTreeSet<(String, String)>,
     rules_digest: Option<String>,
     #[serde(default)]
     summary: Option<String>,
@@ -148,6 +150,7 @@ impl ThreadStore {
             pending,
             allowed_commands,
             unsandboxed_commands,
+            allowed_mcp_tools,
             rules_digest,
             summary,
             context_tokens,
@@ -159,6 +162,7 @@ impl ThreadStore {
         thread.pending = pending;
         thread.allowed_commands = allowed_commands;
         thread.unsandboxed_commands = unsandboxed_commands;
+        thread.allowed_mcp_tools = allowed_mcp_tools;
         thread.rules_digest = rules_digest;
         thread.summary = summary;
         thread.context_tokens = context_tokens;
@@ -219,6 +223,7 @@ impl ThreadStore {
             pending: thread.pending.clone(),
             allowed_commands: thread.allowed_commands.clone(),
             unsandboxed_commands: thread.unsandboxed_commands.clone(),
+            allowed_mcp_tools: thread.allowed_mcp_tools.clone(),
             rules_digest: thread.rules_digest.clone(),
             summary: thread.summary.clone(),
             context_tokens: thread.context_tokens,
@@ -337,6 +342,9 @@ mod tests {
         thread.messages = vec![user("one"), assistant(), user("two")];
         thread.scope = ".".to_string();
         thread.allowed_commands.insert(vec!["make".to_string()]);
+        thread
+            .allowed_mcp_tools
+            .insert(("docs".to_string(), "search".to_string()));
         thread.pending = Some(PendingTools {
             calls: vec![ToolCall {
                 id: "c1".to_string(),
@@ -364,6 +372,7 @@ mod tests {
         assert_eq!(loaded.scope, ".");
         assert_eq!(loaded.pending, thread.pending);
         assert_eq!(loaded.allowed_commands, thread.allowed_commands);
+        assert_eq!(loaded.allowed_mcp_tools, thread.allowed_mcp_tools);
     }
 
     #[test]

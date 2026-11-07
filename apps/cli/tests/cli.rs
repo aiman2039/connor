@@ -294,3 +294,121 @@ fn init_dry_run_writes_nothing() {
     assert!(!dir.join("AGENTS.md").exists());
     assert!(!dir.join("b/.connor.jsonc").exists());
 }
+
+const STALE_SPEC: &str =
+    "# a\ncomponent a\n\n# deps\nuses b\nallow C0004 b reason \"later\"  # temp\n# end\n";
+
+/// `a` declares `b` and allows a C0004 on `b` with no code: C0005 and C0007.
+/// `web` has a manifest and no metadata: C0001. `bad` has a broken spec: C0008.
+fn fixable() -> PathBuf {
+    fixture(&[
+        (".connor.jsonc", VALID),
+        ("a/.connor.jsonc", VALID),
+        ("a/.connor.spec", STALE_SPEC),
+        ("b/.connor.jsonc", VALID),
+        ("web/package.json", "{}"),
+        ("bad/.connor.jsonc", VALID),
+        ("bad/.connor.spec", "component bad\nuses b\nflwo f\n"),
+    ])
+}
+
+#[test]
+fn check_fix_applies_mechanical_fixes_and_is_idempotent() {
+    let dir = fixable();
+    let root = dir.to_str().unwrap();
+    let out = connor(&["check", "--fix", "--root", root]);
+    assert_eq!(out.status.code(), Some(1));
+    let text = stdout(&out);
+    assert!(
+        text.starts_with(
+            "fixed[C0005]: a/.connor.spec: removed `b` from `uses`\n\
+             fixed[C0007]: a/.connor.spec: removed `allow C0004 b`\n\
+             fixed[C0001]: web/.connor.jsonc: created draft `web/.connor.jsonc`, `web/.connor.spec`\n\
+             fixed 3 (C0001: 1, C0005: 1, C0007: 1)\n\
+             todo: replace the placeholder `oneLiner` in `web/.connor.jsonc`\n\n\
+             error[C0008]: unknown keyword `flwo`"
+        ),
+        "{text}"
+    );
+    assert!(text.ends_with("needs a human: 1 (C0008: 1)\n"), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a/.connor.spec")).unwrap(),
+        "# a\ncomponent a\n\n# deps\n# end\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("bad/.connor.spec")).unwrap(),
+        "component bad\nuses b\nflwo f\n"
+    );
+    assert!(dir.join("web/.connor.spec").is_file());
+    assert!(!dir.join("AGENTS.md").exists());
+    let again = connor(&["check", "--fix", "--root", root]);
+    assert_eq!(again.status.code(), Some(1));
+    assert!(
+        stdout(&again).starts_with("fixed 0\n\n"),
+        "{}",
+        stdout(&again)
+    );
+}
+
+#[test]
+fn check_fix_dry_run_prints_a_diff_and_writes_nothing() {
+    let dir = fixable();
+    let root = dir.to_str().unwrap();
+    let out = connor(&["check", "--fix", "--dry-run", "--root", root]);
+    assert_eq!(out.status.code(), Some(1));
+    let text = stdout(&out);
+    assert!(
+        text.starts_with("--- a/a/.connor.spec\n+++ b/a/.connor.spec\n@@ "),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n-uses b\n-allow C0004 b reason \"later\"  # temp\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("--- /dev/null\n+++ b/web/.connor.jsonc\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("would fix 3 (C0001: 1, C0005: 1, C0007: 1) (dry run, nothing written)\n"),
+        "{text}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a/.connor.spec")).unwrap(),
+        STALE_SPEC
+    );
+    assert!(!dir.join("web/.connor.jsonc").exists());
+}
+
+#[test]
+fn check_fix_json_lists_fixed() {
+    let dir = fixable();
+    let root = dir.to_str().unwrap();
+    let out = connor(&["check", "--fix", "--format", "json", "--root", root]);
+    assert_eq!(out.status.code(), Some(1));
+    let value: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    assert_eq!(
+        value["fixed"][0],
+        serde_json::json!({
+            "code": "C0005",
+            "file": "a/.connor.spec",
+            "change": "removed `b` from `uses`"
+        })
+    );
+    assert_eq!(value["fixed"].as_array().unwrap().len(), 3);
+    assert_eq!(value["diagnostics"][0]["code"], "C0008");
+    assert_eq!(value["stoppedAtStage"], serde_json::Value::Null);
+}
+
+#[test]
+fn fix_flags_need_fix() {
+    let dir = fixable();
+    for flag in ["--fix-uses", "--dry-run"] {
+        let out = connor(&["check", flag, "--root", dir.to_str().unwrap()]);
+        assert_eq!(out.status.code(), Some(2), "{flag}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a/.connor.spec")).unwrap(),
+        STALE_SPEC
+    );
+}
