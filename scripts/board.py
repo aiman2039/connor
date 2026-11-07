@@ -103,8 +103,17 @@ for issue in sorted(issues, key=lambda i: i["number"]):
                 # Project auto-add can win the race between our read and this add.
                 if "already exists" not in str(err):
                     raise
-                fresh = api(f"{PROJECT}/items?per_page=100&{field_q}", paginate=True)
-                item = next(i for i in fresh if (i.get("content") or {}).get("number") == n)
+                # The listing can lag behind the add; retry, then leave it to the next run.
+                item = None
+                for delay in (1, 2, 4):
+                    time.sleep(delay)
+                    fresh = api(f"{PROJECT}/items?per_page=100&{field_q}", paginate=True)
+                    item = next((i for i in fresh if (i.get("content") or {}).get("number") == n), None)
+                    if item:
+                        break
+                if item is None:
+                    print(f"  #{n} was auto-added but is not listed yet; run again later")
+                    continue
             item.setdefault("fields", [])
         else:
             item = {"id": None, "fields": []}
