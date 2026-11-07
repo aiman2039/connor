@@ -959,8 +959,9 @@ impl GraphHelpers {
 
     // --- Layout persistence ----------------------------------------------
 
+    /// Per-user chart positions; local state under the git-ignored `.connor-state/`.
     pub fn layout_path(workspace_root: &Path) -> PathBuf {
-        workspace_root.join(".connor-layout.json")
+        workspace_root.join(".connor-state/layout.json")
     }
 
     pub fn load_layout(workspace_root: &Path, mode: GraphMode) -> BTreeMap<String, (f64, f64)> {
@@ -1019,6 +1020,12 @@ impl GraphHelpers {
                 path: path.display().to_string(),
                 reason: err.to_string(),
             })?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|source| BackendError::Io {
+                path: dir.display().to_string(),
+                source,
+            })?;
+        }
         std::fs::write(&path, format!("{text}\n")).map_err(|source| BackendError::Io {
             path: path.display().to_string(),
             source,
