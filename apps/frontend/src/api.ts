@@ -125,6 +125,10 @@ export const api = {
     post<AgentRunResponse>(`/api/agent/threads/${id}/decision`, { decision }),
   check: () => get<CheckResponse>('/api/check'),
   heat: () => get<HeatReport>('/api/heat'),
+  proposeEdges: (folder: string) =>
+    post<{ added: number; rejected: { errors: string[] }[] }>('/api/graph/infer', { folder }),
+  decideInferred: (folder: string, to: string, evidence: string, approve: boolean) =>
+    post<{ ok: boolean }>('/api/graph/inferred', { folder, to, evidence, approve }),
   compare: (base: string) => get<GraphDiff>(`/api/graph/compare?base=${encodeURIComponent(base)}`),
   saveFile: (path: string, text: string, sha: string) =>
     put<{ sha: string }>('/api/file', { path, text, sha }),

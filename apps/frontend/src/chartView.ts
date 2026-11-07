@@ -342,3 +342,35 @@ export function commonFolder(folders: readonly string[]): string {
   }
   return shared.length ? shared.join('/') : '.';
 }
+
+/** One model-proposed edge awaiting review. */
+export interface Proposal {
+  fromFolder: string;
+  toFolder: string;
+  label: string;
+  dataType: string | null;
+  evidence: string;
+}
+
+/** Unapproved proposals (`kind: 'proposed'`) grouped by the visible nodes they roll up to. */
+export function proposalsByVisiblePair(
+  edges: readonly Pick<FlowEdge, 'from' | 'to' | 'kind' | 'label' | 'dataType' | 'evidence'>[],
+  folderOf: (id: string) => string | undefined,
+  visible: readonly string[],
+): Map<string, { from: string; to: string; items: Proposal[] }> {
+  const out = new Map<string, { from: string; to: string; items: Proposal[] }>();
+  for (const e of edges) {
+    if (e.kind !== 'proposed' || !e.evidence) continue;
+    const fromFolder = folderOf(e.from);
+    const toFolder = folderOf(e.to);
+    if (!fromFolder || !toFolder) continue;
+    const from = visibleOwner(fromFolder, visible);
+    const to = visibleOwner(toFolder, visible);
+    if (!from || !to || from === to) continue;
+    const key = `${from}→${to}`;
+    const group = out.get(key) ?? { from, to, items: [] };
+    group.items.push({ fromFolder, toFolder, label: e.label ?? '', dataType: e.dataType ?? null, evidence: e.evidence });
+    out.set(key, group);
+  }
+  return out;
+}
