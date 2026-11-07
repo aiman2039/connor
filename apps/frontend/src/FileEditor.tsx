@@ -51,6 +51,18 @@ export function languageFor(path: string): Extension[] {
   return [];
 }
 
+export type MarkdownMode = 'preview' | 'split' | 'edit';
+
+/** The Markdown view this browser used last; `preview` by default. */
+export function storedMarkdownMode(): MarkdownMode {
+  try {
+    const v = window.localStorage.getItem('connor.mdMode');
+    return v === 'split' || v === 'edit' ? v : 'preview';
+  } catch {
+    return 'preview';
+  }
+}
+
 /** File editor for the center pane: syntax highlighting, save with Ctrl/⌘+S, conflict-safe. */
 export default function FileEditor({ path, symbols, revealLine, onClose }: FileEditorProps) {
   const host = useRef<HTMLDivElement>(null);
@@ -59,12 +71,23 @@ export default function FileEditor({ path, symbols, revealLine, onClose }: FileE
   /** Bumps on every load from disk; the editor is rebuilt only then (not on save). */
   const [loads, setLoads] = useState(0);
   const [dirty, setDirty] = useState(false);
-  /** Markdown opens rendered; Edit shows the source editor. */
-  const [rendered, setRendered] = useState(() => isMarkdown(path));
-  useEffect(() => setRendered(isMarkdown(path)), [path]);
-  /** Editor text captured when switching to Preview; cleared whenever the file reloads. */
+  /** Markdown view: rendered, side by side with the editor, or the editor alone. */
+  const [mdMode, setMdModeRaw] = useState<MarkdownMode>(() => storedMarkdownMode());
+  const setMdMode = (mode: MarkdownMode) => {
+    setMdModeRaw(mode);
+    try {
+      window.localStorage.setItem('connor.mdMode', mode);
+    } catch {
+      // Not remembered in private mode.
+    }
+  };
+  const markdownFile = isMarkdown(path);
+  const showPreview = markdownFile && mdMode !== 'edit';
+  const showEditor = !markdownFile || mdMode !== 'preview';
+  /** The text the preview renders: the editor's current text (live in split), else the file. */
   const [mdText, setMdText] = useState('');
   useEffect(() => setMdText(''), [file]);
+  const previewTimer = useRef<number | undefined>(undefined);
   /** Asked once when closing with unsaved changes. */
   const [confirmClose, setConfirmClose] = useState(false);
 
@@ -137,7 +160,11 @@ export default function FileEditor({ path, symbols, revealLine, onClose }: FileE
           EditorState.readOnly.of(readOnly),
           keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => (void saveRef.current(), true) }]),
           EditorView.updateListener.of((u) => {
-            if (u.docChanged) setDirty(true);
+            if (!u.docChanged) return;
+            setDirty(true);
+            // Live preview (split view): re-render at most every 150 ms while typing.
+            window.clearTimeout(previewTimer.current);
+            previewTimer.current = window.setTimeout(() => setMdText(u.state.doc.toString()), 150);
           }),
         ],
       }),
@@ -178,17 +205,29 @@ export default function FileEditor({ path, symbols, revealLine, onClose }: FileE
         {file && <span className="muted">{file.size} bytes</span>}
         {file?.truncated && <span className="muted">· too large to edit (read-only)</span>}
         <span className="file-editor-status">{dirty ? '● unsaved' : ''} {status}</span>
-        {isMarkdown(path) && (
-          <button
-            className={rendered ? 'on' : ''}
-            title={rendered ? 'Edit the Markdown source' : 'Show the rendered document'}
-            onClick={() => {
-              if (!rendered) setMdText(view.current?.state.doc.toString() ?? file?.text ?? '');
-              setRendered((r) => !r);
-            }}
-          >
-            {rendered ? 'Edit' : 'Preview'}
-          </button>
+        {markdownFile && (
+          <div className="seg" role="group" aria-label="Markdown view">
+            {(
+              [
+                ['preview', 'Preview', 'Show the rendered document'],
+                ['split', 'Split', 'Editor and live preview side by side'],
+                ['edit', 'Edit', 'Edit the Markdown source'],
+              ] as const
+            ).map(([mode, label, hint]) => (
+              <button
+                key={mode}
+                className={mdMode === mode ? 'on' : ''}
+                aria-pressed={mdMode === mode}
+                title={hint}
+                onClick={() => {
+                  setMdText(view.current?.state.doc.toString() ?? file?.text ?? '');
+                  setMdMode(mode);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         )}
         <button onClick={() => void load()} title="Reload from disk (discards unsaved changes)">
           Reload
@@ -224,17 +263,17 @@ export default function FileEditor({ path, symbols, revealLine, onClose }: FileE
           <div className="empty-state">Binary file; nothing to edit.</div>
         ) : (
           <>
-            {rendered && (
+            {/* Kept mounted in preview so unsaved edits survive switching modes. */}
+            <div className={`file-editor-host${showPreview ? ' split-left' : ''}`} ref={host} hidden={!showEditor} />
+            {showPreview && (
               <article
-                className="markdown-body"
+                className={`markdown-body${showEditor ? ' split-right' : ''}`}
                 // Sanitized: repo Markdown may contain raw HTML.
                 dangerouslySetInnerHTML={{
                   __html: DOMPurify.sanitize(markdownToHtml(mdText || file?.text || ''), { USE_PROFILES: { html: true } }),
                 }}
               />
             )}
-            {/* Kept mounted while previewing so unsaved edits survive the toggle. */}
-            <div className="file-editor-host" ref={host} hidden={rendered} />
           </>
         )}
       </div>
