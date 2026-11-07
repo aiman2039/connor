@@ -33,6 +33,8 @@ export interface BriefNodeData {
   /** Faded by an overlay (Stale: not stale). */
   dimmed: boolean;
   direction: 'DOWN' | 'RIGHT';
+  /** `auto`: title only when zoomed out; `full`: always the whole card; `names`: always the title. */
+  detail?: NodeDetail;
   onDrillIn?: () => void;
   [key: string]: unknown;
 }
@@ -60,8 +62,18 @@ function glyphFor(kind: string) {
   return GLYPHS[kind] ?? '◇';
 }
 
-/** Below this zoom a node shows only its title, scaled up so it stays readable. */
-const COMPACT_ZOOM = 0.75;
+export type NodeDetail = 'auto' | 'full' | 'names';
+
+/** In `auto`, below this zoom a node shows only its title, scaled up so it stays readable. */
+const COMPACT_ZOOM = 0.6;
+
+/** Title scale for a zoom level: 1 = full card; above 1 = title only, enlarged by that factor. */
+export function titleScale(zoom: number, detail: NodeDetail = 'auto'): number {
+  if (detail === 'full') return 1;
+  const grow = Math.min(2, Math.round((COMPACT_ZOOM / zoom) * 4) / 4);
+  if (detail === 'names') return Math.max(1.25, grow);
+  return zoom >= COMPACT_ZOOM ? 1 : Math.max(1.25, grow);
+}
 
 export function BriefNode({ id, data, selected }: NodeProps) {
   const d = data as unknown as BriefNodeData;
@@ -72,10 +84,7 @@ export function BriefNode({ id, data, selected }: NodeProps) {
   const sourcePos = d.direction === 'RIGHT' ? Position.Right : Position.Bottom;
   const drillable = (isFolder || isFile) && d.onDrillIn !== undefined;
   // Bucketed so nodes re-render only when the scale step changes, not on every zoom frame.
-  const scale = useStore((s) => {
-    const z = s.transform[2];
-    return z >= COMPACT_ZOOM ? 1 : Math.min(2, Math.round((COMPACT_ZOOM / z) * 4) / 4);
-  });
+  const scale = useStore((s) => titleScale(s.transform[2], d.detail));
   const compact = scale > 1;
 
   return (

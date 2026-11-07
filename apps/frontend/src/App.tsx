@@ -69,6 +69,7 @@ import { api } from './api.js';
 import { Icon } from './Icon.js';
 import { Popover } from './Popover.js';
 import type { Spacing } from './layout.js';
+import type { NodeDetail } from './BriefNode.js';
 import { Select } from './Select.js';
 import { ToastStack } from './ToastStack.js';
 import { describeError, nextExpiry, pushToast, isExpired, type Toast, type ToastLevel } from './toasts.js';
@@ -129,6 +130,14 @@ export default function App() {
   const [treeSelected, setTreeSelected] = useState<FlowNode | null>(null);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('files');
   const [layoutDir, setLayoutDir] = useState<'DOWN' | 'RIGHT'>('DOWN');
+  const [nodeDetail, setNodeDetail] = useState<NodeDetail>(() => {
+    try {
+      const v = window.localStorage.getItem('connor.nodeDetail');
+      return v === 'full' || v === 'names' ? v : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
   const [spacing, setSpacing] = useState<Spacing>(() => {
     try {
       const v = window.localStorage.getItem('connor.spacing');
@@ -1102,6 +1111,7 @@ export default function App() {
         added: diffView?.addedNodes.has(n.folder) ?? false,
         inFlow: flowView?.nodes.has(n.folder) ?? false,
         direction: layoutDir,
+        detail: nodeDetail,
         onDrillIn: () => drillIntoNode(n),
       },
     };
@@ -1706,6 +1716,34 @@ export default function App() {
                             }}
                           >
                             {v[0]!.toUpperCase() + v.slice(1)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="popover-row">
+                      <span className="muted">Node detail</span>
+                      <div className="seg" role="group" aria-label="Node detail">
+                        {(
+                          [
+                            ['auto', 'Auto', 'Full cards; only titles when zoomed out below 60%'],
+                            ['full', 'Full', 'Always show the whole card'],
+                            ['names', 'Names', 'Always show only the title'],
+                          ] as const
+                        ).map(([v, label, hint]) => (
+                          <button
+                            key={v}
+                            className={nodeDetail === v ? 'on' : ''}
+                            title={hint}
+                            onClick={() => {
+                              setNodeDetail(v);
+                              try {
+                                window.localStorage.setItem('connor.nodeDetail', v);
+                              } catch {
+                                // Not remembered in private mode.
+                              }
+                            }}
+                          >
+                            {label}
                           </button>
                         ))}
                       </div>

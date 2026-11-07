@@ -6,6 +6,14 @@ import { rust } from '@codemirror/lang-rust';
 import { javascript } from '@codemirror/lang-javascript';
 import { markdown } from '@codemirror/lang-markdown';
 import { json } from '@codemirror/lang-json';
+import { StreamLanguage } from '@codemirror/language';
+import { toml } from '@codemirror/legacy-modes/mode/toml';
+import { yaml } from '@codemirror/legacy-modes/mode/yaml';
+import { shell } from '@codemirror/legacy-modes/mode/shell';
+import { dockerFile } from '@codemirror/legacy-modes/mode/dockerfile';
+import { python } from '@codemirror/legacy-modes/mode/python';
+import DOMPurify from 'dompurify';
+import { isMarkdown, markdownToHtml } from './markdown.js';
 import { oneDark } from '@codemirror/theme-one-dark';
 
 import { api } from './api.js';
@@ -30,6 +38,11 @@ export function languageFor(path: string): Extension[] {
   if (/\.(js|jsx|mjs|cjs)$/.test(name)) return [javascript({ jsx: name.endsWith('x') })];
   if (name.endsWith('.md')) return [markdown()];
   if (isJsonFile(name)) return [json()];
+  if (name.endsWith('.toml') || name === 'Cargo.lock') return [StreamLanguage.define(toml)];
+  if (/\.ya?ml$/.test(name)) return [StreamLanguage.define(yaml)];
+  if (/\.(sh|bash|zsh)$/.test(name) || name === '.envrc') return [StreamLanguage.define(shell)];
+  if (/^(Dockerfile|Containerfile)(\..+)?$/.test(name)) return [StreamLanguage.define(dockerFile)];
+  if (name.endsWith('.py')) return [StreamLanguage.define(python)];
   return [];
 }
 
@@ -41,6 +54,12 @@ export default function FileEditor({ path, symbols, revealLine, onClose }: FileE
   /** Bumps on every load from disk; the editor is rebuilt only then (not on save). */
   const [loads, setLoads] = useState(0);
   const [dirty, setDirty] = useState(false);
+  /** Markdown opens rendered; Edit shows the source editor. */
+  const [rendered, setRendered] = useState(() => isMarkdown(path));
+  useEffect(() => setRendered(isMarkdown(path)), [path]);
+  /** Editor text captured when switching to Preview; cleared whenever the file reloads. */
+  const [mdText, setMdText] = useState('');
+  useEffect(() => setMdText(''), [file]);
   /** Asked once when closing with unsaved changes. */
   const [confirmClose, setConfirmClose] = useState(false);
 
@@ -154,6 +173,18 @@ export default function FileEditor({ path, symbols, revealLine, onClose }: FileE
         {file && <span className="muted">{file.size} bytes</span>}
         {file?.truncated && <span className="muted">· too large to edit (read-only)</span>}
         <span className="file-editor-status">{dirty ? '● unsaved' : ''} {status}</span>
+        {isMarkdown(path) && (
+          <button
+            className={rendered ? 'on' : ''}
+            title={rendered ? 'Edit the Markdown source' : 'Show the rendered document'}
+            onClick={() => {
+              if (!rendered) setMdText(view.current?.state.doc.toString() ?? file?.text ?? '');
+              setRendered((r) => !r);
+            }}
+          >
+            {rendered ? 'Edit' : 'Preview'}
+          </button>
+        )}
         <button onClick={() => void load()} title="Reload from disk (discards unsaved changes)">
           Reload
         </button>
@@ -184,7 +215,23 @@ export default function FileEditor({ path, symbols, revealLine, onClose }: FileE
             ))}
           </ul>
         )}
-        {file?.binary ? <div className="empty-state">Binary file; nothing to edit.</div> : <div className="file-editor-host" ref={host} />}
+        {file?.binary ? (
+          <div className="empty-state">Binary file; nothing to edit.</div>
+        ) : (
+          <>
+            {rendered && (
+              <article
+                className="markdown-body"
+                // Sanitized: repo Markdown may contain raw HTML.
+                dangerouslySetInnerHTML={{
+                  __html: DOMPurify.sanitize(markdownToHtml(mdText || file?.text || ''), { USE_PROFILES: { html: true } }),
+                }}
+              />
+            )}
+            {/* Kept mounted while previewing so unsaved edits survive the toggle. */}
+            <div className="file-editor-host" ref={host} hidden={rendered} />
+          </>
+        )}
       </div>
     </div>
   );
