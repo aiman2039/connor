@@ -26,6 +26,14 @@ pub struct ComponentFindings {
     pub index: Vec<crate::scip::IndexStatus>,
 }
 
+/// The components a set of changed files touches, and their findings.
+#[derive(Clone, Debug)]
+pub struct TouchedFindings {
+    /// Component folders, sorted.
+    pub components: Vec<String>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
 impl CheckHelpers {
     /// Blocking: runs every stage, then keeps the findings of the target component.
     pub fn run_component(
@@ -58,6 +66,34 @@ impl CheckHelpers {
             diagnostics,
             index: report.index,
         })
+    }
+
+    /// The components that hold `files` (repo-relative; deepest component, `.` when none)
+    /// and the findings about them (`/review`). Components keep catalog order.
+    pub fn touched_findings(report: CheckReport, files: &[String]) -> TouchedFindings {
+        let folders: Vec<&str> = report
+            .components
+            .iter()
+            .map(|c| c.folder.as_str())
+            .collect();
+        let mut components: Vec<String> = files
+            .iter()
+            .map(|file| Self::holder(&folders, file))
+            .collect();
+        components.sort();
+        components.dedup();
+        let diagnostics = report
+            .diagnostics
+            .into_iter()
+            .filter(|d| {
+                let owner = d.component.as_deref().unwrap_or(d.file.as_str());
+                components.contains(&Self::holder(&folders, owner))
+            })
+            .collect();
+        TouchedFindings {
+            components,
+            diagnostics,
+        }
     }
 
     fn resolve_target(components: &[&str], target: &CheckTarget) -> Result<String, BackendError> {
