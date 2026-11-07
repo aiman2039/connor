@@ -249,6 +249,222 @@
         "signature": "pub async fn start(input: McpStart<'_>) -> (Self, Vec<String>)"
       },
       {
+        "path": "connor_backend::agent::requests",
+        "kind": "Enum",
+        "name": "RequestError",
+        "signature": "pub enum RequestError"
+      },
+      {
+        "path": "connor_backend::agent::requests",
+        "kind": "Enum",
+        "name": "RequestStatus",
+        "signature": "pub enum RequestStatus"
+      },
+      {
+        "path": "connor_backend::agent::requests",
+        "kind": "Struct",
+        "name": "ChangeRequest",
+        "signature": "pub struct ChangeRequest"
+      },
+      {
+        "path": "connor_backend::agent::requests",
+        "kind": "Struct",
+        "name": "NewRequest",
+        "signature": "pub struct NewRequest<'a>"
+      },
+      {
+        "path": "connor_backend::agent::requests",
+        "kind": "Struct",
+        "name": "RequestStore",
+        "signature": "pub struct RequestStore"
+      },
+      {
+        "path": "connor_backend::agent::requests::ChangeRequest",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::ChangeRequest",
+        "kind": "Field",
+        "name": "created_ms",
+        "signature": "pub created_ms: u64"
+      },
+      {
+        "path": "connor_backend::agent::requests::ChangeRequest",
+        "kind": "Field",
+        "name": "details",
+        "signature": "pub details: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::ChangeRequest",
+        "kind": "Field",
+        "name": "from_scope",
+        "signature": "pub from_scope: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::ChangeRequest",
+        "kind": "Field",
+        "name": "from_thread",
+        "signature": "pub from_thread: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::ChangeRequest",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::ChangeRequest",
+        "kind": "Field",
+        "name": "status",
+        "signature": "pub status: RequestStatus"
+      },
+      {
+        "path": "connor_backend::agent::requests::ChangeRequest",
+        "kind": "Field",
+        "name": "thread_id",
+        "signature": "pub thread_id: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::requests::ChangeRequest",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::ChangeRequest",
+        "kind": "StaticMethod",
+        "name": "open",
+        "signature": "pub fn open(input: NewRequest<'_>) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::requests::NewRequest",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::requests::NewRequest",
+        "kind": "Field",
+        "name": "details",
+        "signature": "pub details: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::requests::NewRequest",
+        "kind": "Field",
+        "name": "from_scope",
+        "signature": "pub from_scope: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::requests::NewRequest",
+        "kind": "Field",
+        "name": "from_thread",
+        "signature": "pub from_thread: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::requests::NewRequest",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestError",
+        "kind": "EnumMember",
+        "name": "Corrupt",
+        "signature": "Corrupt"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestError",
+        "kind": "EnumMember",
+        "name": "Io",
+        "signature": "Io"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestError",
+        "kind": "EnumMember",
+        "name": "NotFound",
+        "signature": "NotFound"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestError::Corrupt",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestError::Corrupt",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestError::Io",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestError::Io",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: Error"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestError::NotFound",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestStatus",
+        "kind": "EnumMember",
+        "name": "Accepted",
+        "signature": "Accepted"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestStatus",
+        "kind": "EnumMember",
+        "name": "Dismissed",
+        "signature": "Dismissed"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestStatus",
+        "kind": "EnumMember",
+        "name": "Open",
+        "signature": "Open"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestStore",
+        "kind": "Method",
+        "name": "list",
+        "signature": "pub fn list(&self, status: Option<RequestStatus>) -> Vec<ChangeRequest>"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestStore",
+        "kind": "Method",
+        "name": "load",
+        "signature": "pub fn load(&self, id: &str) -> Result<ChangeRequest, RequestError>"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestStore",
+        "kind": "Method",
+        "name": "save",
+        "signature": "pub fn save(&self, request: &ChangeRequest) -> Result<(), RequestError>"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestStore",
+        "kind": "StaticMethod",
+        "name": "for_thread_root",
+        "signature": "pub fn for_thread_root(thread_root: &Path) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestStore",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(root: &Path) -> Self"
+      },
+      {
         "path": "connor_backend::agent::runner",
         "kind": "Enum",
         "name": "AgentError",
@@ -1169,8 +1385,20 @@
       {
         "path": "connor_backend::agent::tools::ToolContext",
         "kind": "Field",
+        "name": "thread_id",
+        "signature": "pub thread_id: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::tools::ToolContext",
+        "kind": "Field",
         "name": "workspace_root",
         "signature": "pub workspace_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::tools::ToolHelpers",
+        "kind": "StaticMethod",
+        "name": "denied",
+        "signature": "pub fn denied(approval: &Approval, scope: &str) -> String"
       },
       {
         "path": "connor_backend::agent::tools::ToolHelpers",
@@ -1649,12 +1877,6 @@
         "kind": "StaticMethod",
         "name": "bisect_item_in_place",
         "signature": "pub fn bisect_item_in_place(thread: &mut ScopedThread, item_id: &str, sub_question: Option<&str>) -> bool"
-      },
-      {
-        "path": "connor_backend::bisect::BisectHelpers",
-        "kind": "StaticMethod",
-        "name": "default_queue_for_scope",
-        "signature": "pub fn default_queue_for_scope(input: &CreateThreadInput) -> Vec<ReviewItem>"
       },
       {
         "path": "connor_backend::bisect::BisectHelpers",
@@ -3563,6 +3785,12 @@
       {
         "path": "connor_backend::graph::VersionedGraph",
         "kind": "Field",
+        "name": "facts",
+        "signature": "pub facts: BTreeMap<String, String, Global>"
+      },
+      {
+        "path": "connor_backend::graph::VersionedGraph",
+        "kind": "Field",
         "name": "mode",
         "signature": "pub mode: String"
       },
@@ -3649,6 +3877,60 @@
         "kind": "Field",
         "name": "removed_nodes",
         "signature": "pub removed_nodes: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::graph::facts",
+        "kind": "Struct",
+        "name": "FactsHelpers",
+        "signature": "pub struct FactsHelpers"
+      },
+      {
+        "path": "connor_backend::graph::facts",
+        "kind": "Struct",
+        "name": "FactsInput",
+        "signature": "pub struct FactsInput<'a>"
+      },
+      {
+        "path": "connor_backend::graph::facts::FactsHelpers",
+        "kind": "StaticMethod",
+        "name": "annotate",
+        "signature": "pub fn annotate(input: FactsInput<'_>) -> BTreeMap<String, String>"
+      },
+      {
+        "path": "connor_backend::graph::facts::FactsHelpers",
+        "kind": "StaticMethod",
+        "name": "describe_edges",
+        "signature": "pub fn describe_edges(id: &str, edges: &[FlowEdge]) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::graph::facts::FactsHelpers",
+        "kind": "StaticMethod",
+        "name": "stale_reason",
+        "signature": "pub fn stale_reason(stored: &str, current: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::graph::facts::FactsInput",
+        "kind": "Field",
+        "name": "edges",
+        "signature": "pub edges: &'a [FlowEdge]"
+      },
+      {
+        "path": "connor_backend::graph::facts::FactsInput",
+        "kind": "Field",
+        "name": "nodes",
+        "signature": "pub nodes: &'a mut [FlowNode]"
+      },
+      {
+        "path": "connor_backend::graph::facts::FactsInput",
+        "kind": "Field",
+        "name": "scip",
+        "signature": "pub scip: Option<&'a ScipGraph>"
+      },
+      {
+        "path": "connor_backend::graph::facts::FactsInput",
+        "kind": "Field",
+        "name": "workspace_root",
+        "signature": "pub workspace_root: &'a Path"
       },
       {
         "path": "connor_backend::graph::heat",
@@ -5957,6 +6239,30 @@
         "signature": "pub async fn serve(uri: Uri) -> Response"
       },
       {
+        "path": "connor_backend::routes::facts",
+        "kind": "Struct",
+        "name": "ApproveFactsBody",
+        "signature": "pub struct ApproveFactsBody"
+      },
+      {
+        "path": "connor_backend::routes::facts",
+        "kind": "Struct",
+        "name": "RefreshBody",
+        "signature": "pub struct RefreshBody"
+      },
+      {
+        "path": "connor_backend::routes::facts::ApproveFactsBody",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::routes::facts::RefreshBody",
+        "kind": "Field",
+        "name": "components",
+        "signature": "pub components: Option<Vec<String, Global>>"
+      },
+      {
         "path": "connor_backend::routes::feedback",
         "kind": "Struct",
         "name": "FeedbackQuery",
@@ -6111,6 +6417,36 @@
         "kind": "Field",
         "name": "usage_logs",
         "signature": "pub usage_logs: Vec<UsageLogEntry, Global>"
+      },
+      {
+        "path": "connor_backend::routes::requests",
+        "kind": "Struct",
+        "name": "AcceptedRequest",
+        "signature": "pub struct AcceptedRequest"
+      },
+      {
+        "path": "connor_backend::routes::requests",
+        "kind": "Struct",
+        "name": "RequestsQuery",
+        "signature": "pub struct RequestsQuery"
+      },
+      {
+        "path": "connor_backend::routes::requests::AcceptedRequest",
+        "kind": "Field",
+        "name": "request",
+        "signature": "pub request: ChangeRequest"
+      },
+      {
+        "path": "connor_backend::routes::requests::AcceptedRequest",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: AgentThreadView"
+      },
+      {
+        "path": "connor_backend::routes::requests::RequestsQuery",
+        "kind": "Field",
+        "name": "status",
+        "signature": "pub status: Option<RequestStatus>"
       }
     ],
     "apps/backend/src/scip": [
@@ -6659,6 +6995,12 @@
       {
         "path": "connor_backend::scope::ConnorFolderMeta",
         "kind": "Field",
+        "name": "facts_hash",
+        "signature": "pub facts_hash: Option<String>"
+      },
+      {
+        "path": "connor_backend::scope::ConnorFolderMeta",
+        "kind": "Field",
         "name": "hooks",
         "signature": "pub hooks: Vec<HookEntry, Global>"
       },
@@ -6865,6 +7207,12 @@
         "kind": "Field",
         "name": "stale",
         "signature": "pub stale: bool"
+      },
+      {
+        "path": "connor_backend::scope::FlowNode",
+        "kind": "Field",
+        "name": "stale_reason",
+        "signature": "pub stale_reason: Option<String>"
       },
       {
         "path": "connor_backend::scope::FlowNode",
