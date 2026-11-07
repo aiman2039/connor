@@ -136,6 +136,10 @@ export default function App() {
   const [flowInstance, setFlowInstance] = useState<ReactFlowInstance | null>(null);
   const [layoutVersion, setLayoutVersion] = useState(0);
   const [graphMode, setGraphMode] = useState<GraphMode>('components');
+  // Positions the user dragged this session. Kept out of state so a drag does not re-run
+  // the layout (and re-fit the view); the next layout run still pins them.
+  const draggedRef = useRef(new Map<string, { x: number; y: number }>());
+
   const [savedPositions, setSavedPositions] = useState<Map<string, { x: number; y: number }>>(
     () => new Map(),
   );
@@ -359,6 +363,7 @@ export default function App() {
     try {
       const [g, saved] = await Promise.all([api.graph(mode), api.layout(mode)]);
       if (graphModeRef.current !== mode) return;
+      draggedRef.current = new Map();
       setSavedPositions(new Map(Object.entries(saved.positions)));
       setRootNodes(g.nodes);
       setRootEdges(g.edges);
@@ -961,7 +966,8 @@ export default function App() {
       visibleEdges.length > 0
         ? visibleEdges
         : edges.filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to));
-    const pos = await layoutWithElk(visibleNodes, layoutEdges, layoutDir, savedPositions);
+    const pinned = new Map([...savedPositions, ...draggedRef.current]);
+    const pos = await layoutWithElk(visibleNodes, layoutEdges, layoutDir, pinned);
     setElkPositions(pos);
     setLayoutVersion((v) => v + 1);
   }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, savedPositions]);
@@ -1648,6 +1654,17 @@ export default function App() {
                 }}
                 onNodesChange={(changes) => {
                   setSelectedIds((prev) => applySelect(prev, changes));
+                  // Nodes are controlled: apply drag moves so the node follows the pointer.
+                  const moves = changes.flatMap((c) =>
+                    c.type === 'position' && c.position ? [[c.id, c.position] as const] : [],
+                  );
+                  if (moves.length > 0) {
+                    setElkPositions((prev) => {
+                      const next = new Map(prev);
+                      for (const [id, p] of moves) next.set(id, { x: p.x, y: p.y });
+                      return next;
+                    });
+                  }
                   const sizes = changes.flatMap((c) =>
                     c.type === 'dimensions' && c.dimensions ? [[c.id, c.dimensions] as const] : [],
                   );
@@ -1663,11 +1680,13 @@ export default function App() {
                 onMove={(_, viewport) => setLabelsOn(viewport.zoom >= 1)}
                 className={labelsOn ? 'labels-on' : 'labels-hover'}
                 defaultEdgeOptions={{ interactionWidth: 40 }}
-                selectionOnDrag
                 selectionMode={SelectionMode.Partial}
-                panOnDrag={[1]}
+                // Drag on empty canvas pans (left or middle button); Shift+drag draws a
+                // selection box; ⌘/Ctrl+click adds nodes. Dragging a node moves it.
+                panOnDrag={[0, 1]}
+                selectionKeyCode="Shift"
                 panOnScroll
-                multiSelectionKeyCode={['Meta', 'Control', 'Shift']}
+                multiSelectionKeyCode={['Meta', 'Control']}
                 onNodeDoubleClick={(_, n) => {
                   const found = nodes.find((x) => x.id === n.id);
                   if (!found) return;
@@ -1684,11 +1703,7 @@ export default function App() {
                     next.set(n.id, pos);
                     return next;
                   });
-                  setSavedPositions((prev) => {
-                    const next = new Map(prev);
-                    next.set(n.id, pos);
-                    return next;
-                  });
+                  draggedRef.current.set(n.id, pos);
                   void api
                     .saveLayout(graphMode, { [n.id]: [pos.x, pos.y] })
                     .catch(() => {});
@@ -1725,9 +1740,10 @@ export default function App() {
                 {helpOpen && (
                   <div className="canvas-help" role="dialog" aria-label="Canvas controls">
                     <div><kbd>Click</kbd> inspect a node or arrow</div>
-                    <div><kbd>Drag</kbd> box-select</div>
-                    <div><kbd>⇧/⌘ Click</kbd> add to selection</div>
-                    <div><kbd>Scroll</kbd>, <kbd>Space+drag</kbd> or <kbd>Middle-drag</kbd> pan</div>
+                    <div><kbd>Drag</kbd> canvas to pan, a node to move it</div>
+                    <div><kbd>Shift+drag</kbd> box-select</div>
+                    <div><kbd>⌘/Ctrl click</kbd> add to selection</div>
+                    <div><kbd>Scroll</kbd> pan · <kbd>Pinch</kbd> or <kbd>⌘/Ctrl scroll</kbd> zoom</div>
                     <div><kbd>Double-click</kbd> drill in</div>
                     <div><kbd>Right-click</kbd> actions</div>
                     <div>Hover an arrow or zoom in to see its label</div>
