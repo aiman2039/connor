@@ -1,0 +1,16 @@
+// Graph builder metadata (JSONC)
+{
+  "title": "graph",
+  "oneLiner": "Deterministic code graph: files, functions and components modes, trace, layout, archify export.",
+  "paragraph": "Builds byte-identical graphs from the component scan, cargo metadata, tree-sitter routes and SCIP references. Serves trace (BFS from an entry point), saved layouts and archify export.",
+  "spec": [
+    "Same sources give a byte-identical graph",
+    "Cross-component edges carry calls, types and file:line evidence"
+  ],
+  "declaredDeps": [
+    "apps/backend/src/error",
+    "apps/backend/src/scip",
+    "apps/backend/src/scope"
+  ],
+  "status": "approved"
+}

@@ -1,0 +1,15 @@
+// SCIP index metadata (JSONC)
+{
+  "title": "scip",
+  "oneLiner": "Runs rust-analyzer and scip-typescript, caches the indexes, and parses them into symbols and references.",
+  "paragraph": "Keys the cache on a git fingerprint of indexed sources under .connor-cache/scip. A repo with nothing to index gives an empty graph; indexer failures are errors or warnings.",
+  "spec": [
+    "Rebuilds only when indexed sources change",
+    "A crashed indexer never leaves a partial index in the cache"
+  ],
+  "declaredDeps": [
+    "apps/backend/src/error",
+    "apps/backend/src/scope"
+  ],
+  "status": "approved"
+}
