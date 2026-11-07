@@ -13,12 +13,15 @@
 mod connor;
 mod history;
 mod input;
+mod mode;
 mod model;
 mod thread;
 mod worktree;
 
 use serde::Serialize;
 use thiserror::Error;
+
+pub use mode::{ShellHelpers, ShellLine};
 
 /// What an argument names, so a surface can offer a picker for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -69,16 +72,18 @@ pub enum CommandGroup {
     Worktree,
     Connor,
     Input,
+    Mode,
 }
 
 impl CommandGroup {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Thread,
         Self::Model,
         Self::History,
         Self::Worktree,
         Self::Connor,
         Self::Input,
+        Self::Mode,
     ];
 
     pub fn label(self) -> &'static str {
@@ -89,6 +94,7 @@ impl CommandGroup {
             Self::Worktree => "Worktree",
             Self::Connor => "Connor",
             Self::Input => "Input",
+            Self::Mode => "Mode",
         }
     }
 }
@@ -310,6 +316,7 @@ const GROUPS: &[(CommandGroup, &[CommandSpec])] = &[
     (CommandGroup::Worktree, worktree::COMMANDS),
     (CommandGroup::Connor, connor::COMMANDS),
     (CommandGroup::Input, input::COMMANDS),
+    (CommandGroup::Mode, mode::COMMANDS),
 ];
 
 /// Largest edit distance a "did you mean" suggestion may have.

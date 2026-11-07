@@ -26,7 +26,17 @@ const KEYS: &[(&str, &str)] = &[
     ),
     ("Ctrl+G", "edit the input in $VISUAL / $EDITOR"),
     ("Esc, Ctrl+C", "cancel a run after its current step"),
-    ("Tab, Shift+Tab", "move focus between panes"),
+    ("Tab", "move focus to the next pane"),
+    (
+        "Shift+Tab",
+        "plan mode on/off: the agent reads and proposes (/plan)",
+    ),
+    (
+        "!cmd",
+        "run a command (approval and sandbox as for the agent); its output goes with your next message",
+    ),
+    ("!!text", "send a message that starts with !"),
+    ("Ctrl+T", "show or fold the todo list"),
     ("PgUp, PgDn", "scroll the transcript"),
     (
         "n f c d (panes)",

@@ -20,14 +20,6 @@ impl Focus {
             Self::Input => Self::Threads,
         }
     }
-
-    pub fn prev(self) -> Self {
-        match self {
-            Self::Threads => Self::Input,
-            Self::Transcript => Self::Threads,
-            Self::Input => Self::Transcript,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,8 +27,12 @@ pub enum Action {
     Quit,
     /// Stop the run after the current step.
     Cancel,
+    /// Tab: the next pane (Shift+Tab is plan mode, so panes move one way).
     FocusNext,
-    FocusPrev,
+    /// Shift+Tab: plan mode on or off.
+    TogglePlan,
+    /// Ctrl+T: show or fold the todo list above the input.
+    ToggleTodos,
     Up,
     Down,
     PageUp,
@@ -148,7 +144,8 @@ impl KeyMap {
         }
         match key.code {
             KeyCode::Tab => return Some(Action::FocusNext),
-            KeyCode::BackTab => return Some(Action::FocusPrev),
+            KeyCode::BackTab => return Some(Action::TogglePlan),
+            KeyCode::Char('t') if ctrl => return Some(Action::ToggleTodos),
             _ => {}
         }
         match ctx.focus {
@@ -445,10 +442,19 @@ mod tests {
             KeyMap::action(search, key(KeyCode::Enter)),
             Some(Action::SearchAccept)
         );
-        // Shift+Tab still moves focus (plan mode is not here yet).
+        // Shift+Tab toggles plan mode in every pane; panes move with Tab only.
         assert_eq!(
             KeyMap::action(input, key(KeyCode::BackTab)),
-            Some(Action::FocusPrev)
+            Some(Action::TogglePlan)
         );
+        let threads = KeyContext {
+            focus: Focus::Threads,
+            ..input
+        };
+        assert_eq!(
+            KeyMap::action(threads, key(KeyCode::BackTab)),
+            Some(Action::TogglePlan)
+        );
+        assert_eq!(KeyMap::action(input, ctrl('t')), Some(Action::ToggleTodos));
     }
 }

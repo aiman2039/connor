@@ -106,6 +106,10 @@ The **Agent** tab:
   folder; the branch stays; asks "Discard and remove" when there are uncommitted changes).
 - A requests button when agents filed change requests: Accept or Dismiss.
 - "Compact history" and handoff.
+- The todo list of the model (`todo` tool) above the composer; click its header to fold.
+- In the composer bar: the **Plan** toggle and a **PLAN** badge while plan mode is on
+  (see [agent.md](agent.md#plan-mode)). A line that starts with `!` runs a command
+  ([`!cmd`](agent.md#cmd)); its output goes with the next message.
 - Context buttons above the composer. They open a center view: Message, System,
   Prefix/suffix, Rules, History, Settings. Esc goes back to the chart.
 
@@ -154,7 +158,10 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | --- | --- | --- |
 | Enter | input | send |
 | Alt+Enter, Ctrl+J (Shift+Enter where the terminal reports it) | input | new line |
-| Tab / Shift+Tab | anywhere | next / previous pane |
+| Tab | anywhere | next pane |
+| Shift+Tab | anywhere | plan mode on / off (footer shows **PLAN**) |
+| Ctrl+T | anywhere | fold / show the todo list above the input |
+| `!cmd` + Enter | input | run a command through the agent's gate; the output goes with the next message (`!!text` sends `!text`) |
 | ↑ ↓ (j k) | threads, transcript | select |
 | Enter | threads | open the thread |
 | Enter | transcript | expand / collapse a tool result |
@@ -207,6 +214,7 @@ in progress". In the web UI, type `/` at the start of the agent composer, or pre
 | `/worktree remove [--force]` | delete the worktree folder, keep the branch; refuses uncommitted changes without `--force`, during a run, and for a delegated thread |
 | `/requests [accept\|dismiss <id>]` | open change requests (component, title, from); TUI overlay: Enter accepts (new thread scoped to the component, opened), `d` dismisses; web: center Requests view |
 | `/check [component]` | `connor check` (all stages) in the background for the component that holds the thread's scope, or the named one: code, file:line, message, help. Enter opens the file at the line (web: center editor; TUI: the code around it). The web says when the code index is stale |
+| `/plan [on\|off]` | plan mode: the agent reads and proposes; writes and commands that are not read-only are refused without asking (TUI: Shift+Tab; web: the Plan button) |
 | `/scope [revoke <item>]` | the scope, components root → scope with their one-liners, what the agent writes without asking, and what "allow always" remembered (folders, commands, MCP tools). `revoke` takes the number or the text; a folder narrows the scope back. API: `GET`/`DELETE /api/agent/threads/{id}/grants` (`{kind, value}`) |
 
 ## Zed and other ACP editors: `connor acp`
