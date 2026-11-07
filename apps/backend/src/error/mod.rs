@@ -23,6 +23,8 @@ pub enum BackendError {
     Jsonc { path: String, reason: String },
     #[error("provider error: {reason}")]
     Provider { reason: String },
+    #[error("cannot walk '{path}': {reason}")]
+    Walk { path: String, reason: String },
 }
 
 impl IntoResponse for BackendError {
@@ -33,7 +35,9 @@ impl IntoResponse for BackendError {
             }
             Self::NotFound { .. } => StatusCode::NOT_FOUND,
             Self::ScopeApprovalRequired { .. } => StatusCode::CONFLICT,
-            Self::Io { .. } | Self::Provider { .. } => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Io { .. } | Self::Provider { .. } | Self::Walk { .. } => {
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
         };
         let body = json!({
             "error": self.to_string(),

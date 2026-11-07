@@ -1,0 +1,181 @@
+use std::path::Path;
+
+use ignore::WalkBuilder;
+
+use super::diagnostic::{Code, Diagnostic};
+use crate::error::BackendError;
+use crate::scope::{ConnorFolderMeta, ScopeHelpers};
+
+/// A file in one of these marks a folder as a candidate component.
+const MANIFESTS: [&str; 2] = ["Cargo.toml", "package.json"];
+/// Build output and vendored code, skipped even when not git-ignored.
+const SKIPPED_DIRS: [&str; 2] = ["target", "node_modules"];
+
+/// A folder that owns a `.connor` file.
+#[derive(Clone, Debug)]
+pub struct Component {
+    /// Repo-relative folder, `.` for the root.
+    pub folder: String,
+    /// `None` when the `.connor` file failed to parse.
+    pub meta: Option<ConnorFolderMeta>,
+}
+
+/// What the walk records for one folder.
+pub(super) struct FolderFacts {
+    folder: String,
+    has_connor: bool,
+    manifest: Option<&'static str>,
+}
+
+/// Components plus the diagnostics found while loading their `.connor` files.
+pub(super) struct LoadedComponents {
+    pub components: Vec<Component>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+pub(super) struct ComponentHelpers;
+
+impl ComponentHelpers {
+    /// Walks every folder that git does not ignore. Hidden folders, `target` and
+    /// `node_modules` are skipped. The global git ignore file is not read, so the
+    /// result is the same on every machine.
+    pub(super) fn scan(workspace_root: &Path) -> Result<Vec<FolderFacts>, BackendError> {
+        let walker = WalkBuilder::new(workspace_root)
+            .hidden(true)
+            .parents(false)
+            .git_global(false)
+            .require_git(false)
+            .filter_entry(|entry| {
+                let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
+                !(is_dir
+                    && entry.depth() > 0
+                    && SKIPPED_DIRS.iter().any(|d| entry.file_name() == *d))
+            })
+            .build();
+
+        let mut folders = Vec::new();
+        for entry in walker {
+            let entry = entry.map_err(|err| BackendError::Walk {
+                path: workspace_root.display().to_string(),
+                reason: err.to_string(),
+            })?;
+            if !entry.file_type().is_some_and(|t| t.is_dir()) {
+                continue;
+            }
+            let dir = entry.path();
+            let rel = dir.strip_prefix(workspace_root).unwrap_or(dir);
+            folders.push(FolderFacts {
+                folder: ScopeHelpers::normalize_rel_folder(
+                    &rel.to_string_lossy().replace('\\', "/"),
+                ),
+                has_connor: dir.join(".connor").is_file(),
+                manifest: MANIFESTS.into_iter().find(|m| dir.join(m).is_file()),
+            });
+        }
+        folders.sort_by(|a, b| a.folder.cmp(&b.folder));
+        Ok(folders)
+    }
+
+    /// C0001: a folder with a package manifest but no `.connor` file.
+    pub(super) fn missing_connor(folders: &[FolderFacts]) -> Vec<Diagnostic> {
+        folders
+            .iter()
+            .filter(|f| !f.has_connor)
+            .filter_map(|f| {
+                let manifest = f.manifest?;
+                Some(Diagnostic {
+                    file: Self::rel_file(&f.folder, manifest),
+                    line: None,
+                    code: Code::C0001,
+                    message: format!(
+                        "folder `{}` has `{manifest}` but no `.connor` file",
+                        f.folder
+                    ),
+                    help: Some(format!(
+                        "add `{}` with `title` and `oneLiner`",
+                        Self::rel_file(&f.folder, ".connor")
+                    )),
+                })
+            })
+            .collect()
+    }
+
+    /// Reads every `.connor` file. C0002 covers parse errors and missing fields.
+    pub(super) fn load(
+        workspace_root: &Path,
+        folders: &[FolderFacts],
+    ) -> Result<LoadedComponents, BackendError> {
+        let mut components = Vec::new();
+        let mut diagnostics = Vec::new();
+        for facts in folders.iter().filter(|f| f.has_connor) {
+            let file = Self::rel_file(&facts.folder, ".connor");
+            let path = workspace_root.join(&file);
+            let raw = std::fs::read_to_string(&path).map_err(|source| BackendError::Io {
+                path: path.display().to_string(),
+                source,
+            })?;
+            let meta = match Self::parse_meta(&file, &raw) {
+                Ok(meta) => {
+                    diagnostics.extend(Self::missing_fields(&file, &meta));
+                    Some(meta)
+                }
+                Err(diagnostic) => {
+                    diagnostics.push(diagnostic);
+                    None
+                }
+            };
+            components.push(Component {
+                folder: facts.folder.clone(),
+                meta,
+            });
+        }
+        Ok(LoadedComponents {
+            components,
+            diagnostics,
+        })
+    }
+
+    fn parse_meta(file: &str, raw: &str) -> Result<ConnorFolderMeta, Diagnostic> {
+        let invalid = |line: Option<usize>, message: String| Diagnostic {
+            file: file.to_string(),
+            line,
+            code: Code::C0002,
+            message,
+            help: Some("`.connor` must be a JSONC object".to_string()),
+        };
+        let value =
+            jsonc_parser::parse_to_serde_value(raw, &Default::default()).map_err(|err| {
+                invalid(
+                    Some(err.line_display()),
+                    format!("invalid JSONC: {}", err.kind()),
+                )
+            })?;
+        let Some(value) = value else {
+            return Ok(ConnorFolderMeta::default());
+        };
+        serde_json::from_value(value)
+            .map_err(|err| invalid(None, format!("invalid `.connor` content: {err}")))
+    }
+
+    fn missing_fields(file: &str, meta: &ConnorFolderMeta) -> Vec<Diagnostic> {
+        [("title", &meta.title), ("oneLiner", &meta.one_liner)]
+            .into_iter()
+            .filter(|(_, value)| value.as_deref().is_none_or(|v| v.trim().is_empty()))
+            .map(|(field, _)| Diagnostic {
+                file: file.to_string(),
+                line: None,
+                code: Code::C0002,
+                message: format!("missing required field `{field}`"),
+                help: Some(format!("add a non-empty `\"{field}\"` string")),
+            })
+            .collect()
+    }
+
+    fn rel_file(folder: &str, name: &str) -> String {
+        if folder == "." {
+            name.to_string()
+        } else {
+            format!("{folder}/{name}")
+        }
+    }
+}
