@@ -712,7 +712,9 @@ pub(crate) mod tests {
     async fn commands_follow_the_allowlist() {
         let root = repo();
         let out = run(&root, ".", "run_command", json!({ "argv": ["ls", "a"] })).await;
-        assert_eq!(content(&out), ("exit 0\nsrc\n", false));
+        let (text, is_error) = content(&out);
+        // Without an OS sandbox (e.g. a CI runner without bubblewrap) a notice comes first.
+        assert!(!is_error && text.ends_with("exit 0\nsrc\n"), "{text}");
         let out = run(
             &root,
             ".",
