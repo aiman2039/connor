@@ -24,6 +24,7 @@ base64 = "=0.23.1"
 eventsource-stream = "=0.2.3"
 futures-util = "=0.3.34"
 getrandom = "=0.4.3"
+ignore = "=0.4.34"
 jsonc-parser = { version = "0.29.0", features = ["serde"] }
 petgraph = "0.8.2"
 serde_json = "=1.0.154"
