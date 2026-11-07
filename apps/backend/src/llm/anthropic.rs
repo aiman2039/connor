@@ -1,0 +1,414 @@
+//! Anthropic Messages API adapter (`POST /v1/messages`).
+//!
+//! - Adaptive thinking; thinking blocks are replayed verbatim via [`super::RawTurn`].
+//! - The system prompt is rebuilt by Connor each call. While the rules are unchanged it is
+//!   byte-identical, so cached prefixes and thinking signatures stay valid. When a rule
+//!   really changes, `prefix_mismatch_behavior: "drop_block"` drops the stale thinking
+//!   instead of failing the request; the drop is reported as a notice.
+//! - Caching: a breakpoint on the system prompt (covers tools + system) and top-level
+//!   automatic caching for the growing history.
+//! - Server-side refusal fallback (`fallbacks: "default"`).
+
+use serde_json::{Value, json};
+
+use super::{
+    ContentBlock, HttpHelpers, LlmError, Message, ModelRequest, ModelResponse, Provider, RawTurn,
+    Role, StopReason, Usage,
+};
+
+const DEFAULT_BASE_URL: &str = "https://api.anthropic.com/v1";
+const API_VERSION: &str = "2026-10-21";
+const BETAS: &str = "thinking-binding-controls-2026-08-01,server-side-fallback-2026-07-01";
+
+pub struct AnthropicClient {
+    http: reqwest::Client,
+    url: String,
+    api_key: String,
+    effort: String,
+}
+
+impl AnthropicClient {
+    /// Reads `ANTHROPIC_API_KEY`, and `ANTHROPIC_BASE_URL` when set. `effort` is one of
+    /// `low`, `medium`, `high`, `xhigh`, `max`.
+    pub fn from_env(effort: &str) -> Result<Self, LlmError> {
+        let api_key = HttpHelpers::env_key("ANTHROPIC_API_KEY")?;
+        let url = format!(
+            "{}/messages",
+            HttpHelpers::base_url("ANTHROPIC_BASE_URL", DEFAULT_BASE_URL)
+        );
+        Ok(Self {
+            http: HttpHelpers::client(&url)?,
+            url,
+            api_key,
+            effort: effort.to_string(),
+        })
+    }
+
+    pub async fn complete(&self, request: &ModelRequest<'_>) -> Result<ModelResponse, LlmError> {
+        let body = AnthropicMapping::request_body(request, &self.effort);
+        let builder = self
+            .http
+            .post(&self.url)
+            .header("x-api-key", &self.api_key)
+            .header("anthropic-version", API_VERSION)
+            .header("anthropic-beta", BETAS);
+        let value = HttpHelpers::post_json(builder, &self.url, &body).await?;
+        AnthropicMapping::parse_response(&value, request.model)
+    }
+}
+
+struct AnthropicMapping;
+
+impl AnthropicMapping {
+    fn request_body(request: &ModelRequest<'_>, effort: &str) -> Value {
+        let ModelRequest {
+            model,
+            system,
+            messages,
+            tools,
+            max_tokens,
+        } = *request;
+        let mut body = json!({
+            "model": model,
+            "max_tokens": max_tokens,
+            "messages": Self::messages(messages),
+            "thinking": {
+                "type": "adaptive",
+                "block_binding": { "prefix_mismatch_behavior": "drop_block" },
+            },
+            "output_config": { "effort": effort },
+            "fallbacks": "default",
+            "cache_control": { "type": "ephemeral" },
+        });
+        if !system.trim().is_empty() {
+            body["system"] = json!([{
+                "type": "text",
+                "text": system,
+                "cache_control": { "type": "ephemeral" },
+            }]);
+        }
+        if !tools.is_empty() {
+            body["tools"] = tools
+                .iter()
+                .map(|t| {
+                    json!({
+                        "name": t.name,
+                        "description": t.description,
+                        "input_schema": t.input_schema,
+                    })
+                })
+                .collect();
+        }
+        body
+    }
+
+    fn messages(messages: &[Message]) -> Vec<Value> {
+        messages
+            .iter()
+            .filter_map(|message| {
+                let content: Vec<Value> = match message.raw_for(Provider::Anthropic) {
+                    Some(raw) => raw.to_vec(),
+                    None => message.content.iter().map(Self::canonical_block).collect(),
+                };
+                (!content.is_empty()).then(|| {
+                    json!({
+                        "role": match message.role {
+                            Role::User => "user",
+                            Role::Assistant => "assistant",
+                        },
+                        "content": content,
+                    })
+                })
+            })
+            .collect()
+    }
+
+    fn canonical_block(block: &ContentBlock) -> Value {
+        match block {
+            ContentBlock::Text { text } => json!({ "type": "text", "text": text }),
+            ContentBlock::ToolUse { id, name, input } => json!({
+                "type": "tool_use",
+                "id": id,
+                "name": name,
+                // Another provider may have sent arguments that are not a JSON object.
+                "input": if input.is_object() { input.clone() } else { json!({ "raw": input }) },
+            }),
+            ContentBlock::ToolResult {
+                tool_use_id,
+                content,
+                is_error,
+            } => json!({
+                "type": "tool_result",
+                "tool_use_id": tool_use_id,
+                "content": content,
+                "is_error": is_error,
+            }),
+        }
+    }
+
+    fn parse_response(value: &Value, requested_model: &str) -> Result<ModelResponse, LlmError> {
+        let items = value
+            .get("content")
+            .and_then(Value::as_array)
+            .ok_or_else(|| LlmError::Decode {
+                reason: format!("response has no `content` array: {value}"),
+            })?;
+        let content = items
+            .iter()
+            .filter_map(|item| match item.get("type").and_then(Value::as_str) {
+                Some("text") => Some(ContentBlock::Text {
+                    text: HttpHelpers::str_field(item, "text"),
+                }),
+                Some("tool_use") => Some(ContentBlock::ToolUse {
+                    id: HttpHelpers::str_field(item, "id"),
+                    name: HttpHelpers::str_field(item, "name"),
+                    input: item.get("input").cloned().unwrap_or_else(|| json!({})),
+                }),
+                _ => None,
+            })
+            .collect();
+        Ok(ModelResponse {
+            message: Message {
+                role: Role::Assistant,
+                content,
+                raw: Some(RawTurn {
+                    provider: Provider::Anthropic,
+                    items: items.clone(),
+                }),
+            },
+            stop: Self::stop_reason(value),
+            usage: Self::usage(value),
+            notices: Self::notices(value, requested_model),
+        })
+    }
+
+    fn stop_reason(value: &Value) -> StopReason {
+        match value.get("stop_reason").and_then(Value::as_str) {
+            Some("tool_use") => StopReason::ToolUse,
+            Some("max_tokens") => StopReason::MaxTokens,
+            Some("refusal") => {
+                let details = value.get("stop_details");
+                let explanation = details
+                    .and_then(|d| d.get("explanation"))
+                    .and_then(Value::as_str)
+                    .or_else(|| {
+                        details
+                            .and_then(|d| d.get("category"))
+                            .and_then(Value::as_str)
+                    })
+                    .unwrap_or("declined by the provider");
+                StopReason::Refusal(explanation.to_string())
+            }
+            _ => StopReason::EndTurn,
+        }
+    }
+
+    fn usage(value: &Value) -> Usage {
+        let n = |path: &str| value.pointer(path).and_then(Value::as_u64).unwrap_or(0);
+        Usage {
+            input_tokens: n("/usage/input_tokens"),
+            output_tokens: n("/usage/output_tokens"),
+            cache_read_tokens: n("/usage/cache_read_input_tokens"),
+            cache_write_tokens: n("/usage/cache_creation_input_tokens"),
+        }
+    }
+
+    fn notices(value: &Value, requested_model: &str) -> Vec<String> {
+        let mut notices: Vec<String> = value
+            .get("input_transformations")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .map(|t| {
+                format!(
+                    "provider {} at {} ({})",
+                    HttpHelpers::str_field(t, "type"),
+                    HttpHelpers::str_field(t, "path"),
+                    HttpHelpers::str_field(t, "reason")
+                )
+            })
+            .collect();
+        let served_by = HttpHelpers::str_field(value, "model");
+        if !served_by.is_empty() && served_by != requested_model {
+            notices.push(format!("turn served by fallback model `{served_by}`"));
+        }
+        notices
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::llm::ToolSpec;
+
+    #[test]
+    fn request_replays_raw_thinking_and_maps_canonical_turns() {
+        let raw = vec![
+            json!({ "type": "thinking", "thinking": "", "signature": "sig" }),
+            json!({ "type": "tool_use", "id": "toolu_1", "name": "read_file", "input": { "path": "a.rs" } }),
+        ];
+        let messages = vec![
+            Message {
+                role: Role::User,
+                content: vec![ContentBlock::Text {
+                    text: "fix it".to_string(),
+                }],
+                raw: None,
+            },
+            Message {
+                role: Role::Assistant,
+                content: vec![],
+                raw: Some(RawTurn {
+                    provider: Provider::Anthropic,
+                    items: raw.clone(),
+                }),
+            },
+            Message {
+                role: Role::User,
+                content: vec![ContentBlock::ToolResult {
+                    tool_use_id: "toolu_1".to_string(),
+                    content: "fn a() {}".to_string(),
+                    is_error: false,
+                }],
+                raw: None,
+            },
+            Message {
+                role: Role::Assistant,
+                content: vec![ContentBlock::ToolUse {
+                    id: "call_2".to_string(),
+                    name: "read_file".to_string(),
+                    input: Value::String("{bad".to_string()),
+                }],
+                raw: Some(RawTurn {
+                    provider: Provider::OpenAi,
+                    items: vec![json!({ "type": "reasoning" })],
+                }),
+            },
+        ];
+        let tools = vec![ToolSpec {
+            name: "read_file".to_string(),
+            description: "Read a file".to_string(),
+            input_schema: json!({ "type": "object" }),
+        }];
+        let body = AnthropicMapping::request_body(
+            &ModelRequest {
+                model: "claude-opus-5-5",
+                system: "RULES",
+                messages: &messages,
+                tools: &tools,
+                max_tokens: 16000,
+            },
+            "high",
+        );
+        let expected = json!({
+            "model": "claude-opus-5-5",
+            "max_tokens": 16000,
+            "system": [{ "type": "text", "text": "RULES", "cache_control": { "type": "ephemeral" } }],
+            "messages": [
+                { "role": "user", "content": [{ "type": "text", "text": "fix it" }] },
+                { "role": "assistant", "content": raw },
+                { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "toolu_1", "content": "fn a() {}", "is_error": false }] },
+                { "role": "assistant", "content": [{ "type": "tool_use", "id": "call_2", "name": "read_file", "input": { "raw": "{bad" } }] },
+            ],
+            "tools": [{ "name": "read_file", "description": "Read a file", "input_schema": { "type": "object" } }],
+            "thinking": { "type": "adaptive", "block_binding": { "prefix_mismatch_behavior": "drop_block" } },
+            "output_config": { "effort": "high" },
+            "fallbacks": "default",
+            "cache_control": { "type": "ephemeral" },
+        });
+        assert_eq!(body, expected);
+    }
+
+    #[test]
+    fn empty_system_and_tools_are_omitted() {
+        let body = AnthropicMapping::request_body(
+            &ModelRequest {
+                model: "m",
+                system: " ",
+                messages: &[],
+                tools: &[],
+                max_tokens: 10,
+            },
+            "low",
+        );
+        assert!(body.get("system").is_none());
+        assert!(body.get("tools").is_none());
+    }
+
+    #[test]
+    fn response_parses_blocks_raw_usage_and_notices() {
+        let content = json!([
+            { "type": "thinking", "thinking": "", "signature": "s2" },
+            { "type": "text", "text": "reading" },
+            { "type": "tool_use", "id": "toolu_2", "name": "read_file", "input": { "path": "b.rs" } },
+        ]);
+        let value = json!({
+            "model": "claude-opus-4-8",
+            "content": content,
+            "stop_reason": "tool_use",
+            "usage": { "input_tokens": 50, "output_tokens": 20, "cache_read_input_tokens": 400, "cache_creation_input_tokens": 30 },
+            "input_transformations": [{ "type": "thinking_dropped", "path": "messages.1.content.0", "reason": "prefix_binding_mismatch" }],
+        });
+        let response = AnthropicMapping::parse_response(&value, "claude-opus-5-5").unwrap();
+        assert_eq!(response.stop, StopReason::ToolUse);
+        assert_eq!(
+            response.usage,
+            Usage {
+                input_tokens: 50,
+                output_tokens: 20,
+                cache_read_tokens: 400,
+                cache_write_tokens: 30,
+            }
+        );
+        assert_eq!(
+            response.message.content,
+            vec![
+                ContentBlock::Text {
+                    text: "reading".to_string()
+                },
+                ContentBlock::ToolUse {
+                    id: "toolu_2".to_string(),
+                    name: "read_file".to_string(),
+                    input: json!({ "path": "b.rs" }),
+                },
+            ]
+        );
+        assert_eq!(
+            response.message.raw.unwrap().items,
+            content.as_array().unwrap().clone()
+        );
+        assert_eq!(
+            response.notices,
+            [
+                "provider thinking_dropped at messages.1.content.0 (prefix_binding_mismatch)",
+                "turn served by fallback model `claude-opus-4-8`",
+            ]
+        );
+    }
+
+    #[test]
+    fn stop_reasons() {
+        let stop = |v: Value| AnthropicMapping::stop_reason(&v);
+        assert_eq!(
+            stop(json!({ "stop_reason": "end_turn" })),
+            StopReason::EndTurn
+        );
+        assert_eq!(
+            stop(json!({ "stop_reason": "max_tokens" })),
+            StopReason::MaxTokens
+        );
+        assert_eq!(
+            stop(
+                json!({ "stop_reason": "refusal", "stop_details": { "category": "cyber", "explanation": null } })
+            ),
+            StopReason::Refusal("cyber".to_string())
+        );
+    }
+
+    #[test]
+    fn response_without_content_is_decode_error() {
+        let err = AnthropicMapping::parse_response(&json!({ "type": "error" }), "m").unwrap_err();
+        assert!(matches!(err, LlmError::Decode { .. }));
+    }
+}

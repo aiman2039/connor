@@ -1,14 +1,17 @@
 //! Provider-neutral model calls for the agent loop.
 //!
-//! Connor owns the history and sends every request in full (stateless). Assistant turns
-//! are stored verbatim: provider-specific blocks (Anthropic thinking, OpenAI reasoning)
-//! are kept as [`ContentBlock::Opaque`] and replayed unchanged to the same provider.
+//! Connor owns the history and sends every request in full (stateless). Each assistant
+//! turn keeps the provider's raw items ([`RawTurn`]) and replays them byte-for-byte to the
+//! same provider, so thinking/reasoning signatures stay valid. The canonical blocks drive
+//! the loop and are used only when the history moves to another provider.
 
+mod anthropic;
 mod openai;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use anthropic::AnthropicClient;
 pub use openai::OpenAiClient;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,18 +45,33 @@ pub enum ContentBlock {
         content: String,
         is_error: bool,
     },
-    /// A provider-specific block replayed verbatim to the same provider and dropped
-    /// for any other provider.
-    Opaque {
-        provider: Provider,
-        value: Value,
-    },
+}
+
+/// A provider's assistant output exactly as received: Anthropic `content` blocks or
+/// OpenAI `output` items, including thinking/reasoning.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RawTurn {
+    pub provider: Provider,
+    pub items: Vec<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Message {
     pub role: Role,
     pub content: Vec<ContentBlock>,
+    /// Set on assistant turns. Replayed instead of `content` to the same provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<RawTurn>,
+}
+
+impl Message {
+    /// The raw items to replay when the request goes to `provider`.
+    fn raw_for(&self, provider: Provider) -> Option<&[Value]> {
+        self.raw
+            .as_ref()
+            .filter(|raw| raw.provider == provider)
+            .map(|raw| raw.items.as_slice())
+    }
 }
 
 /// A tool the model may call. `input_schema` is a JSON Schema object.
@@ -95,10 +113,13 @@ pub struct Usage {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModelResponse {
-    /// The assistant turn, verbatim, ready to append to the history.
-    pub content: Vec<ContentBlock>,
+    /// The assistant turn, ready to append to the history (carries its [`RawTurn`]).
+    pub message: Message,
     pub stop: StopReason,
     pub usage: Usage,
+    /// Things the provider changed or reported about the request, e.g. dropped thinking
+    /// or a fallback model that served the turn.
+    pub notices: Vec<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -121,12 +142,14 @@ pub enum LlmError {
 /// plain `async fn` and the provider is chosen at runtime.
 pub enum ModelClient {
     OpenAi(OpenAiClient),
+    Anthropic(AnthropicClient),
 }
 
 impl ModelClient {
     pub async fn complete(&self, request: &ModelRequest<'_>) -> Result<ModelResponse, LlmError> {
         match self {
             Self::OpenAi(client) => client.complete(request).await,
+            Self::Anthropic(client) => client.complete(request).await,
         }
     }
 }
@@ -153,6 +176,23 @@ impl HttpHelpers {
             .ok()
             .filter(|v| !v.trim().is_empty())
             .ok_or(LlmError::MissingKey { var })
+    }
+
+    pub(crate) fn base_url(var: &str, default: &str) -> String {
+        std::env::var(var)
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| default.to_string())
+            .trim_end_matches('/')
+            .to_string()
+    }
+
+    pub(crate) fn str_field(value: &Value, key: &str) -> String {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
     }
 
     /// Sends a JSON POST and returns the JSON body, mapping non-2xx to [`LlmError::Http`].
