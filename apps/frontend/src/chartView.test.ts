@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  applySelect,
   compareOverlay,
+  edgeDetails,
   edgeKey,
   evidenceFor,
   findingFolder,
@@ -190,6 +192,32 @@ describe('compare overlay', () => {
     );
     expect(edges).toEqual([{ from: 'apps/cli', to: 'apps/backend', change: 'added' }]);
     expect([...addedNodes]).toEqual(['apps/cli']);
+  });
+});
+
+describe('edge inspector and selection', () => {
+  it('merges the edges between two nodes', () => {
+    const edges = [
+      { from: 'a', to: 'b', kind: 'dependency', label: 'cargo: b', dataType: null, evidence: 'a/Cargo.toml:3', inferred: false },
+      { from: 'a', to: 'b', kind: 'data-flow', label: 'run()', dataType: 'Report', evidence: 'a/src/x.rs:9', inferred: false },
+      { from: 'a', to: 'b', kind: 'contains', label: null, dataType: null, evidence: null, inferred: false },
+      { from: 'b', to: 'a', kind: 'dependency', label: 'x', dataType: null, evidence: 'b:1', inferred: true },
+    ];
+    const d = edgeDetails(edges, 'a', 'b');
+    expect(d.kinds).toEqual(['data-flow', 'dependency']);
+    expect(d.labels).toEqual(['cargo: b', 'run()']);
+    expect(d.types).toEqual(['Report']);
+    expect(d.evidence.map((e) => `${e.file}:${e.line}`)).toEqual(['a/Cargo.toml:3', 'a/src/x.rs:9']);
+    expect(d.inferred).toBe(false);
+  });
+
+  it('applies select changes', () => {
+    const next = applySelect(new Set(['a']), [
+      { type: 'select', id: 'b', selected: true },
+      { type: 'select', id: 'a', selected: false },
+      { type: 'position', id: 'c' },
+    ]);
+    expect([...next]).toEqual(['b']);
   });
 });
 
