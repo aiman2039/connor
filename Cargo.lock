@@ -509,6 +509,7 @@ dependencies = [
 name = "connor-cli"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "base64",
  "clap",
  "connor-backend",
  "crossterm",

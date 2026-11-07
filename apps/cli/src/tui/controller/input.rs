@@ -202,6 +202,57 @@ impl Controller {
         }
     }
 
+    /// Ctrl+S: stash the draft; on an empty input, put the last stash back.
+    pub(super) fn stash_draft(&mut self) {
+        if self.app.input.text().is_empty() {
+            self.app.flash = Some(match self.stash.pop() {
+                Some(text) => {
+                    self.app.input.restore(text);
+                    format!("restored the stashed draft ({} left)", self.stash.len())
+                }
+                None => "no stashed draft (Ctrl+S on a draft stashes it)".to_string(),
+            });
+        } else {
+            let draft = self.app.input.take();
+            self.stash.push(draft);
+            self.app.flash =
+                Some("draft stashed; Ctrl+S on an empty input brings it back".to_string());
+        }
+        self.app.stashed = self.stash.len();
+        self.recall = None;
+    }
+
+    /// Esc on an empty input: the second one in a row opens the rewind picker.
+    pub(super) fn escape_empty(&mut self, armed: bool) -> Result<(), String> {
+        if armed {
+            return self.show_rewind();
+        }
+        if self.open.is_some() {
+            self.esc_armed = true;
+            self.app.flash = Some("Esc again: rewind to an earlier reply".to_string());
+        }
+        Ok(())
+    }
+
+    /// Ctrl+Z: the main loop suspends to the shell (Unix only).
+    pub(super) fn request_suspend(&mut self) {
+        if cfg!(unix) {
+            self.suspend = true;
+        } else {
+            self.app.flash = Some("Ctrl+Z suspends only on Unix".to_string());
+        }
+    }
+
+    /// Ctrl+L, once: the main loop clears and draws the whole screen.
+    pub fn take_redraw(&mut self) -> bool {
+        std::mem::take(&mut self.redraw)
+    }
+
+    /// Ctrl+Z, once: the main loop leaves the screen and stops the process.
+    pub fn take_suspend(&mut self) -> bool {
+        std::mem::take(&mut self.suspend)
+    }
+
     /// Browsing goes on while the input still shows the recalled entry.
     fn browsing(&self) -> bool {
         self.recall

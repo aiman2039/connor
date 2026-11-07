@@ -115,7 +115,9 @@ impl ThreadStore {
         Self::new(&WorktreeHelpers::main_root(thread_root))
     }
 
-    /// Writes the header and the initial state. Fails if the thread exists.
+    /// Writes the header, the messages the thread starts with (a fork's copied history)
+    /// and the initial state. Fails if the thread exists. The next [`Self::save`] passes
+    /// `saved` = the number of final messages (0 for a new, empty thread).
     pub fn create(&self, header: &ThreadHeader, thread: &AgentThread) -> Result<(), StoreError> {
         let path = self.path(&header.id);
         if path.exists() {
@@ -125,7 +127,13 @@ impl ThreadStore {
         }
         std::fs::create_dir_all(&self.dir).map_err(|source| Self::io(&self.dir, source))?;
         let mut lines = Self::line(&Record::Header(header.clone()));
-        lines.push_str(&Self::state_line(thread, Self::final_len(thread)));
+        let final_len = Self::final_len(thread);
+        for message in thread.messages.iter().take(final_len) {
+            lines.push_str(&Self::line(&Record::Message {
+                message: message.clone(),
+            }));
+        }
+        lines.push_str(&Self::state_line(thread, final_len));
         Self::append_raw(&path, &lines)
     }
 
@@ -494,6 +502,19 @@ mod tests {
         assert_eq!(loaded.allowed_mcp_tools, thread.allowed_mcp_tools);
         assert_eq!(loaded.base_scope, thread.base_scope);
         assert_eq!(loaded.scope_grants, thread.scope_grants);
+    }
+
+    #[test]
+    fn create_keeps_the_history_a_fork_starts_with() {
+        let store = store();
+        let mut thread = AgentThread::new("f1".to_string(), "a".to_string(), "g".to_string());
+        thread.messages = vec![user("one"), assistant()];
+        store.create(&header("f1"), &thread).unwrap();
+        let (_, loaded, saved) = store.load("f1").unwrap();
+        assert_eq!((loaded.messages.len(), saved), (2, 2));
+        thread.messages.extend([user("two"), assistant()]);
+        store.save(&thread, saved).unwrap();
+        assert_eq!(store.load("f1").unwrap().1.messages, thread.messages);
     }
 
     #[test]

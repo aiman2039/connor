@@ -149,6 +149,84 @@
         "signature": "pub fn touched(thread: &AgentThread) -> Vec<String>"
       },
       {
+        "path": "connor_backend::agent::export",
+        "kind": "Struct",
+        "name": "ThreadExport",
+        "signature": "pub struct ThreadExport"
+      },
+      {
+        "path": "connor_backend::agent::export::ThreadExport",
+        "kind": "StaticMethod",
+        "name": "file_name",
+        "signature": "pub fn file_name(id: &str) -> String"
+      },
+      {
+        "path": "connor_backend::agent::export::ThreadExport",
+        "kind": "StaticMethod",
+        "name": "markdown",
+        "signature": "pub fn markdown(thread: &AgentThread, header: &ThreadHeader) -> String"
+      },
+      {
+        "path": "connor_backend::agent::files",
+        "kind": "Constant",
+        "name": "FILE_SEARCH_LIMIT",
+        "signature": "pub const FILE_SEARCH_LIMIT: usize"
+      },
+      {
+        "path": "connor_backend::agent::files",
+        "kind": "Struct",
+        "name": "FileQuery",
+        "signature": "pub struct FileQuery<'a>"
+      },
+      {
+        "path": "connor_backend::agent::files",
+        "kind": "Struct",
+        "name": "FileSearch",
+        "signature": "pub struct FileSearch"
+      },
+      {
+        "path": "connor_backend::agent::files::FileQuery",
+        "kind": "Field",
+        "name": "limit",
+        "signature": "pub limit: usize"
+      },
+      {
+        "path": "connor_backend::agent::files::FileQuery",
+        "kind": "Field",
+        "name": "query",
+        "signature": "pub query: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::files::FileQuery",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::files::FileSearch",
+        "kind": "StaticMethod",
+        "name": "list",
+        "signature": "pub fn list(root: &Path) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::agent::files::FileSearch",
+        "kind": "StaticMethod",
+        "name": "rank",
+        "signature": "pub fn rank(files: &[String], query: &FileQuery<'_>) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::agent::files::FileSearch",
+        "kind": "StaticMethod",
+        "name": "score",
+        "signature": "pub fn score(path: &str, needle: &str) -> Option<i64>"
+      },
+      {
+        "path": "connor_backend::agent::files::FileSearch",
+        "kind": "StaticMethod",
+        "name": "search",
+        "signature": "pub fn search(root: &Path, query: &FileQuery<'_>) -> Vec<String>"
+      },
+      {
         "path": "connor_backend::agent::fork",
         "kind": "Struct",
         "name": "ForkHelpers",
@@ -543,6 +621,114 @@
         "kind": "StaticMethod",
         "name": "status",
         "signature": "pub fn status(input: McpStart<'_>) -> (Vec<McpServerState>, Vec<String>)"
+      },
+      {
+        "path": "connor_backend::agent::mentions",
+        "kind": "Struct",
+        "name": "MentionHelpers",
+        "signature": "pub struct MentionHelpers"
+      },
+      {
+        "path": "connor_backend::agent::mentions",
+        "kind": "Struct",
+        "name": "MentionInput",
+        "signature": "pub struct MentionInput<'a>"
+      },
+      {
+        "path": "connor_backend::agent::mentions",
+        "kind": "Struct",
+        "name": "MentionReport",
+        "signature": "pub struct MentionReport"
+      },
+      {
+        "path": "connor_backend::agent::mentions",
+        "kind": "Struct",
+        "name": "MentionSkip",
+        "signature": "pub struct MentionSkip"
+      },
+      {
+        "path": "connor_backend::agent::mentions",
+        "kind": "Struct",
+        "name": "MentionText",
+        "signature": "pub struct MentionText"
+      },
+      {
+        "path": "connor_backend::agent::mentions::MentionHelpers",
+        "kind": "StaticMethod",
+        "name": "attach",
+        "signature": "pub fn attach(input: MentionInput<'_>) -> MentionReport"
+      },
+      {
+        "path": "connor_backend::agent::mentions::MentionHelpers",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(text: &str) -> MentionText"
+      },
+      {
+        "path": "connor_backend::agent::mentions::MentionInput",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::mentions::MentionInput",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: &'a mut AgentThread"
+      },
+      {
+        "path": "connor_backend::agent::mentions::MentionInput",
+        "kind": "Field",
+        "name": "thread_root",
+        "signature": "pub thread_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::mentions::MentionReport",
+        "kind": "Field",
+        "name": "attached",
+        "signature": "pub attached: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::mentions::MentionReport",
+        "kind": "Field",
+        "name": "message",
+        "signature": "pub message: String"
+      },
+      {
+        "path": "connor_backend::agent::mentions::MentionReport",
+        "kind": "Field",
+        "name": "skipped",
+        "signature": "pub skipped: Vec<MentionSkip, Global>"
+      },
+      {
+        "path": "connor_backend::agent::mentions::MentionReport",
+        "kind": "Method",
+        "name": "summary",
+        "signature": "pub fn summary(&self) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::mentions::MentionSkip",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::mentions::MentionSkip",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::agent::mentions::MentionText",
+        "kind": "Field",
+        "name": "message",
+        "signature": "pub message: String"
+      },
+      {
+        "path": "connor_backend::agent::mentions::MentionText",
+        "kind": "Field",
+        "name": "paths",
+        "signature": "pub paths: Vec<String, Global>"
       },
       {
         "path": "connor_backend::agent::requests",
@@ -8145,6 +8331,78 @@
         "signature": "pub value: String"
       },
       {
+        "path": "connor_backend::routes::input",
+        "kind": "Struct",
+        "name": "FilesQuery",
+        "signature": "pub struct FilesQuery"
+      },
+      {
+        "path": "connor_backend::routes::input",
+        "kind": "Struct",
+        "name": "FilesResponse",
+        "signature": "pub struct FilesResponse"
+      },
+      {
+        "path": "connor_backend::routes::input",
+        "kind": "Struct",
+        "name": "MentionsResponse",
+        "signature": "pub struct MentionsResponse"
+      },
+      {
+        "path": "connor_backend::routes::input::FilesQuery",
+        "kind": "Field",
+        "name": "query",
+        "signature": "pub query: String"
+      },
+      {
+        "path": "connor_backend::routes::input::FilesQuery",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: String"
+      },
+      {
+        "path": "connor_backend::routes::input::FilesQuery",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::input::FilesResponse",
+        "kind": "Field",
+        "name": "files",
+        "signature": "pub files: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::routes::input::MentionsResponse",
+        "kind": "Field",
+        "name": "attached",
+        "signature": "pub attached: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::routes::input::MentionsResponse",
+        "kind": "Field",
+        "name": "message",
+        "signature": "pub message: String"
+      },
+      {
+        "path": "connor_backend::routes::input::MentionsResponse",
+        "kind": "Field",
+        "name": "skipped",
+        "signature": "pub skipped: Vec<MentionSkip, Global>"
+      },
+      {
+        "path": "connor_backend::routes::input::MentionsResponse",
+        "kind": "Field",
+        "name": "summary",
+        "signature": "pub summary: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::input::MentionsResponse",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: AgentThreadView"
+      },
+      {
         "path": "connor_backend::routes::persist",
         "kind": "Struct",
         "name": "PersistHelpers",
@@ -10231,6 +10489,96 @@
         "signature": "pub thread_root: PathBuf"
       },
       {
+        "path": "connor_cli::tui::clipboard",
+        "kind": "Module",
+        "name": "tests",
+        "signature": "pub mod tests"
+      },
+      {
+        "path": "connor_cli::tui::clipboard",
+        "kind": "Struct",
+        "name": "ClipboardHelpers",
+        "signature": "pub struct ClipboardHelpers"
+      },
+      {
+        "path": "connor_cli::tui::clipboard",
+        "kind": "Struct",
+        "name": "SystemClipboard",
+        "signature": "pub struct SystemClipboard"
+      },
+      {
+        "path": "connor_cli::tui::clipboard",
+        "kind": "Trait",
+        "name": "ClipboardBackend",
+        "signature": "pub trait ClipboardBackend"
+      },
+      {
+        "path": "connor_cli::tui::clipboard::ClipboardBackend",
+        "kind": "TraitMethod",
+        "name": "env",
+        "signature": "pub fn env(&self, key: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_cli::tui::clipboard::ClipboardBackend",
+        "kind": "TraitMethod",
+        "name": "has",
+        "signature": "pub fn has(&self, program: &str) -> bool"
+      },
+      {
+        "path": "connor_cli::tui::clipboard::ClipboardBackend",
+        "kind": "TraitMethod",
+        "name": "osc52",
+        "signature": "pub fn osc52(&self, text: &str) -> Result<(), String>"
+      },
+      {
+        "path": "connor_cli::tui::clipboard::ClipboardBackend",
+        "kind": "TraitMethod",
+        "name": "pipe",
+        "signature": "pub fn pipe(&self, argv: &[&str], text: &str) -> Result<(), String>"
+      },
+      {
+        "path": "connor_cli::tui::clipboard::ClipboardHelpers",
+        "kind": "StaticMethod",
+        "name": "copy",
+        "signature": "pub fn copy(backend: &dyn ClipboardBackend, text: &str) -> Result<String, String>"
+      },
+      {
+        "path": "connor_cli::tui::clipboard::tests",
+        "kind": "Struct",
+        "name": "FakeClipboard",
+        "signature": "pub struct FakeClipboard"
+      },
+      {
+        "path": "connor_cli::tui::clipboard::tests::FakeClipboard",
+        "kind": "Field",
+        "name": "env",
+        "signature": "pub env: Vec<(&'static str, &'static str), Global>"
+      },
+      {
+        "path": "connor_cli::tui::clipboard::tests::FakeClipboard",
+        "kind": "Field",
+        "name": "osc_fails",
+        "signature": "pub osc_fails: bool"
+      },
+      {
+        "path": "connor_cli::tui::clipboard::tests::FakeClipboard",
+        "kind": "Field",
+        "name": "pipe_fails",
+        "signature": "pub pipe_fails: bool"
+      },
+      {
+        "path": "connor_cli::tui::clipboard::tests::FakeClipboard",
+        "kind": "Field",
+        "name": "programs",
+        "signature": "pub programs: Vec<&'static str, Global>"
+      },
+      {
+        "path": "connor_cli::tui::clipboard::tests::FakeClipboard",
+        "kind": "Field",
+        "name": "ran",
+        "signature": "pub ran: Mutex<Vec<String, Global>>"
+      },
+      {
         "path": "connor_cli::tui::controller",
         "kind": "Enum",
         "name": "ClientSource",
@@ -10313,6 +10661,12 @@
         "kind": "Method",
         "name": "open_thread",
         "signature": "pub fn open_thread(&mut self, id: &str) -> Result<(), String>"
+      },
+      {
+        "path": "connor_cli::tui::controller::Controller",
+        "kind": "Method",
+        "name": "set_clipboard",
+        "signature": "pub fn set_clipboard(&mut self, clipboard: Box<dyn ClipboardBackend>)"
       },
       {
         "path": "connor_cli::tui::controller::Controller",
@@ -10403,6 +10757,18 @@
         "kind": "Method",
         "name": "take_editor_request",
         "signature": "pub fn take_editor_request(&mut self) -> Option<String>"
+      },
+      {
+        "path": "connor_cli::tui::controller::input::Controller",
+        "kind": "Method",
+        "name": "take_redraw",
+        "signature": "pub fn take_redraw(&mut self) -> bool"
+      },
+      {
+        "path": "connor_cli::tui::controller::input::Controller",
+        "kind": "Method",
+        "name": "take_suspend",
+        "signature": "pub fn take_suspend(&mut self) -> bool"
       },
       {
         "path": "connor_cli::tui::diff",
@@ -10545,6 +10911,12 @@
       {
         "path": "connor_cli::tui::editor::Editor",
         "kind": "Method",
+        "name": "cursor",
+        "signature": "pub fn cursor(&self) -> usize"
+      },
+      {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
         "name": "cursor_position",
         "signature": "pub fn cursor_position(&self) -> (usize, usize)"
       },
@@ -10595,6 +10967,12 @@
         "kind": "Method",
         "name": "on_last_line",
         "signature": "pub fn on_last_line(&self) -> bool"
+      },
+      {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
+        "name": "replace_before_cursor",
+        "signature": "pub fn replace_before_cursor(&mut self, start: usize, with: &str)"
       },
       {
         "path": "connor_cli::tui::editor::Editor",
@@ -10917,6 +11295,12 @@
       {
         "path": "connor_cli::tui::keys::Action",
         "kind": "EnumMember",
+        "name": "EscapeEmpty",
+        "signature": "EscapeEmpty"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
         "name": "ExternalEditor",
         "signature": "ExternalEditor"
       },
@@ -10979,6 +11363,30 @@
         "kind": "EnumMember",
         "name": "Left",
         "signature": "Left"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "MentionClose",
+        "signature": "MentionClose"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "MentionDown",
+        "signature": "MentionDown"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "MentionPick",
+        "signature": "MentionPick"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "MentionUp",
+        "signature": "MentionUp"
       },
       {
         "path": "connor_cli::tui::keys::Action",
@@ -11049,6 +11457,12 @@
       {
         "path": "connor_cli::tui::keys::Action",
         "kind": "EnumMember",
+        "name": "Redraw",
+        "signature": "Redraw"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
         "name": "Right",
         "signature": "Right"
       },
@@ -11087,6 +11501,18 @@
         "kind": "EnumMember",
         "name": "Send",
         "signature": "Send"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Stash",
+        "signature": "Stash"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Suspend",
+        "signature": "Suspend"
       },
       {
         "path": "connor_cli::tui::keys::Action",
@@ -11147,6 +11573,12 @@
         "kind": "Field",
         "name": "input_empty",
         "signature": "pub input_empty: bool"
+      },
+      {
+        "path": "connor_cli::tui::keys::KeyContext",
+        "kind": "Field",
+        "name": "mention",
+        "signature": "pub mention: bool"
       },
       {
         "path": "connor_cli::tui::keys::KeyContext",
@@ -11225,6 +11657,54 @@
         "kind": "StaticMethod",
         "name": "wrap",
         "signature": "pub fn wrap(text: &str, width: usize) -> Vec<String>"
+      },
+      {
+        "path": "connor_cli::tui::mention",
+        "kind": "Struct",
+        "name": "MentionPicker",
+        "signature": "pub struct MentionPicker"
+      },
+      {
+        "path": "connor_cli::tui::mention::MentionPicker",
+        "kind": "Field",
+        "name": "items",
+        "signature": "pub items: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::tui::mention::MentionPicker",
+        "kind": "Field",
+        "name": "query",
+        "signature": "pub query: String"
+      },
+      {
+        "path": "connor_cli::tui::mention::MentionPicker",
+        "kind": "Field",
+        "name": "selected",
+        "signature": "pub selected: usize"
+      },
+      {
+        "path": "connor_cli::tui::mention::MentionPicker",
+        "kind": "Field",
+        "name": "start",
+        "signature": "pub start: usize"
+      },
+      {
+        "path": "connor_cli::tui::mention::MentionPicker",
+        "kind": "Method",
+        "name": "move_by",
+        "signature": "pub fn move_by(&mut self, delta: isize)"
+      },
+      {
+        "path": "connor_cli::tui::mention::MentionPicker",
+        "kind": "Method",
+        "name": "selection",
+        "signature": "pub fn selection(&self) -> Option<&str>"
+      },
+      {
+        "path": "connor_cli::tui::mention::MentionPicker",
+        "kind": "StaticMethod",
+        "name": "active",
+        "signature": "pub fn active(text: &str, cursor: usize) -> Option<(usize, String)>"
       },
       {
         "path": "connor_cli::tui::queue",
@@ -11385,6 +11865,12 @@
       {
         "path": "connor_cli::tui::state::App",
         "kind": "Field",
+        "name": "mention",
+        "signature": "pub mention: Option<MentionPicker>"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Field",
         "name": "modal",
         "signature": "pub modal: Option<Approval>"
       },
@@ -11411,6 +11897,12 @@
         "kind": "Field",
         "name": "search",
         "signature": "pub search: Option<HistorySearch>"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Field",
+        "name": "stashed",
+        "signature": "pub stashed: usize"
       },
       {
         "path": "connor_cli::tui::state::App",
@@ -11549,6 +12041,12 @@
         "kind": "EnumMember",
         "name": "Requests",
         "signature": "Requests"
+      },
+      {
+        "path": "connor_cli::tui::state::PickKind",
+        "kind": "EnumMember",
+        "name": "Rewind",
+        "signature": "Rewind"
       },
       {
         "path": "connor_cli::tui::state::Picker",

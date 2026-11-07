@@ -6,6 +6,7 @@ mod connor;
 mod history;
 mod input;
 mod model;
+mod share;
 mod thread;
 mod worktree;
 

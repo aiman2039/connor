@@ -115,6 +115,7 @@ The same slash commands as the terminal UI (see [Slash commands](#slash-commands
 the agent composer: type `/` at the start of the input for a popup that filters as you
 type (↑↓ select, Tab completes, Enter runs, Esc closes). ⌘K / Ctrl+K opens a command
 palette from anywhere; commands that need arguments are put into the composer as `/cmd `.
+Type `@` for the file picker (see [`@path` mentions](#path-mentions)).
 
 ## `connor chat`
 
@@ -173,6 +174,11 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | ↑ / ↓ | input (first / last line) | earlier / later messages and commands of this thread |
 | Ctrl+R | input | reverse history search: type to filter, Ctrl+R older, Enter use, Esc cancel |
 | Ctrl+G | input | edit the input in `$VISUAL` / `$EDITOR` (fallback `vi`); a non-zero exit keeps the input |
+| @ | input | file picker: ↑ ↓ select, Tab / Enter insert `@path `, Esc close (see [`@path` mentions](#path-mentions)) |
+| Esc Esc | empty input, idle | rewind picker (same as `/rewind`) |
+| Ctrl+S | input | stash the draft; on an empty input, put the last stash back (the footer shows the count) |
+| Ctrl+L | anywhere | draw the screen again |
+| Ctrl+Z | anywhere | suspend to the shell (Unix only); `fg` comes back |
 
 Queue: one queued message; a second one is added to it (blank line between). A run that
 pauses for a permission keeps the queue until the run ends after your decision. A
@@ -207,7 +213,25 @@ in progress". In the web UI, type `/` at the start of the agent composer, or pre
 | `/worktree remove [--force]` | delete the worktree folder, keep the branch; refuses uncommitted changes without `--force`, during a run, and for a delegated thread |
 | `/requests [accept\|dismiss <id>]` | open change requests (component, title, from); TUI overlay: Enter accepts (new thread scoped to the component, opened), `d` dismisses; web: center Requests view |
 | `/check [component]` | `connor check` (all stages) in the background for the component that holds the thread's scope, or the named one: code, file:line, message, help. Enter opens the file at the line (web: center editor; TUI: the code around it). The web says when the code index is stale |
+| `/rewind` | pick a finished reply (newest first, with its first line) and continue from it in a new thread (a fork); the old thread stays as it is (Connor never rewrites a thread). TUI: overlay, also Esc Esc on an empty input; web: a dialog |
+| `/copy [N]` | copy the Nth-latest finished reply (default 1). TUI: OSC 52 plus the first of `pbcopy`, `wl-copy` (Wayland) or `xclip` (X11) found; it says which worked. Web: the browser clipboard, else a selected hidden text field. Also during a run |
+| `/export [file] [--force]` | the thread as Markdown: goal, scope, model, summary, then the messages; tool calls and `[context]` notes are collapsed `<details>` (tool results cut to 2000 chars). TUI: writes `connor-thread-<id>.md` (or `file`; a folder gets the default name) in the current folder and refuses to overwrite without `--force`; web: downloads it. API: `GET /api/agent/threads/{id}/export.md` |
 | `/scope [revoke <item>]` | the scope, components root → scope with their one-liners, what the agent writes without asking, and what "allow always" remembered (folders, commands, MCP tools). `revoke` takes the number or the text; a folder narrows the scope back. API: `GET`/`DELETE /api/agent/threads/{id}/grants` (`{kind, value}`) |
+
+### `@path` mentions
+
+Type `@` in the TUI input or the web composer for a file picker: the files git does not
+ignore (tracked and untracked; never `.connor-state`), the scope's files first, then by a
+fuzzy score (file-name matches first), at most 50. A pick inserts `@path `. When the
+message is sent, each `@path` that names a text file under the thread's root (its
+worktree) is attached to that message as a `[context]` note: `[file path]` and the
+content, cut like `read_file` (2000 lines, 30 KB). A binary file or a file over 1 MB
+gets a note instead of its content; folders, missing files and paths outside the repo
+are not attached. The UI says `attached: N files (…)`. `@` starts a mention only at the
+start of the input or after a space; trailing punctuation is not part of the path; `@@`
+sends a literal `@`. API: `GET /api/files?query=&scope=&thread=` (`{files}`, best
+first), and `POST /api/agent/threads/{id}/mentions {"text"}` (attaches the files and
+returns `{message, attached, skipped, summary, thread}`; the web then sends `message`).
 
 ## Zed and other ACP editors: `connor acp`
 

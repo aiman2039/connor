@@ -1,4 +1,4 @@
-//! Thread group (#265): help, new, fork, clear, threads, quit.
+//! Thread group (#265): help, new, fork, rewind, clear, threads, quit.
 
 use super::{ArgKind, ArgSpec, CommandGroup, CommandSpec};
 
@@ -27,6 +27,15 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .details(
         "The fork keeps the full history. Its worktree branches from this thread's branch tip; uncommitted changes stay here.",
+    )
+    .needs_thread(),
+    CommandSpec::new(
+        "rewind",
+        CommandGroup::Thread,
+        "Pick an earlier reply and continue from it in a fork",
+    )
+    .details(
+        "Lists the finished replies (newest first) with their first line. The pick starts a new thread with the history up to that reply and opens it; this thread stays as it is (Connor never rewrites a thread). Terminal: also Esc Esc on an empty input.",
     )
     .needs_thread(),
     CommandSpec::new(

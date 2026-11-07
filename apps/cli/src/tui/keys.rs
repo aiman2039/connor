@@ -83,6 +83,19 @@ pub enum Action {
     SearchCancel,
     /// Ctrl+G: edit the input in `$VISUAL` / `$EDITOR`.
     ExternalEditor,
+    /// Ctrl+L: draw the whole screen again.
+    Redraw,
+    /// Ctrl+Z: suspend to the shell (Unix); `fg` comes back.
+    Suspend,
+    /// Ctrl+S: stash the draft; on an empty input, restore the last stash.
+    Stash,
+    /// Esc on an empty input when idle; twice in a row opens the rewind picker.
+    EscapeEmpty,
+    /// The `@` file picker: move, insert the selected path, close.
+    MentionUp,
+    MentionDown,
+    MentionPick,
+    MentionClose,
     Insert(char),
     Newline,
     Backspace,
@@ -107,6 +120,8 @@ pub struct KeyContext {
     pub input_empty: bool,
     /// Ctrl+R reverse search is open.
     pub search: bool,
+    /// The `@` file picker lists at least one file.
+    pub mention: bool,
 }
 
 pub struct KeyMap;
@@ -116,6 +131,12 @@ impl KeyMap {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && matches!(key.code, KeyCode::Char('q' | 'd')) {
             return Some(Action::Quit);
+        }
+        if ctrl && key.code == KeyCode::Char('l') {
+            return Some(Action::Redraw);
+        }
+        if ctrl && key.code == KeyCode::Char('z') {
+            return Some(Action::Suspend);
         }
         if ctrl && key.code == KeyCode::Char('c') {
             return Some(if ctx.running {
@@ -130,6 +151,12 @@ impl KeyMap {
         if ctx.search {
             return Self::search(key);
         }
+        if ctx.mention
+            && ctx.focus == Focus::Input
+            && let Some(action) = Self::mention(key)
+        {
+            return Some(action);
+        }
         if ctx.popup
             && ctx.focus == Focus::Input
             && let Some(action) = Self::popup(key)
@@ -140,6 +167,9 @@ impl KeyMap {
             return match (ctx.running, ctx.overlay) {
                 (true, _) => Some(Action::Cancel),
                 (false, true) => Some(Action::CloseOverlay),
+                (false, false) if ctx.focus == Focus::Input && ctx.input_empty => {
+                    Some(Action::EscapeEmpty)
+                }
                 (false, false) => None,
             };
         }
@@ -166,6 +196,17 @@ impl KeyMap {
             KeyCode::Down => Some(Action::PopupDown),
             KeyCode::Tab => Some(Action::Complete),
             KeyCode::Esc => Some(Action::ClosePopup),
+            _ => None,
+        }
+    }
+
+    /// The `@` picker: ↑↓ select, Tab or Enter insert the path, Esc closes.
+    fn mention(key: KeyEvent) -> Option<Action> {
+        match key.code {
+            KeyCode::Up => Some(Action::MentionUp),
+            KeyCode::Down => Some(Action::MentionDown),
+            KeyCode::Tab | KeyCode::Enter => Some(Action::MentionPick),
+            KeyCode::Esc => Some(Action::MentionClose),
             _ => None,
         }
     }
@@ -240,6 +281,7 @@ impl KeyMap {
             KeyCode::Char('e') if ctrl => Some(Action::End),
             KeyCode::Char('r') if ctrl => Some(Action::Search),
             KeyCode::Char('g') if ctrl => Some(Action::ExternalEditor),
+            KeyCode::Char('s') if ctrl => Some(Action::Stash),
             KeyCode::Char(_) if ctrl => None,
             KeyCode::Char(c) => Some(Action::Insert(c)),
             KeyCode::Backspace => Some(Action::Backspace),
@@ -270,6 +312,7 @@ mod tests {
             popup: false,
             input_empty: true,
             search: false,
+            mention: false,
         }
     }
 
@@ -449,6 +492,44 @@ mod tests {
         assert_eq!(
             KeyMap::action(input, key(KeyCode::BackTab)),
             Some(Action::FocusPrev)
+        );
+    }
+
+    #[test]
+    fn mention_picker_redraw_suspend_stash_and_esc_esc() {
+        let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+        let input = ctx(Focus::Input);
+        assert_eq!(KeyMap::action(input, ctrl('l')), Some(Action::Redraw));
+        assert_eq!(
+            KeyMap::action(ctx(Focus::Threads), ctrl('z')),
+            Some(Action::Suspend)
+        );
+        assert_eq!(KeyMap::action(input, ctrl('s')), Some(Action::Stash));
+        assert_eq!(
+            KeyMap::action(input, key(KeyCode::Esc)),
+            Some(Action::EscapeEmpty)
+        );
+        let typing = KeyContext {
+            input_empty: false,
+            ..input
+        };
+        assert_eq!(KeyMap::action(typing, key(KeyCode::Esc)), None);
+        let picker = KeyContext {
+            mention: true,
+            ..typing
+        };
+        for (code, want) in [
+            (KeyCode::Up, Action::MentionUp),
+            (KeyCode::Down, Action::MentionDown),
+            (KeyCode::Tab, Action::MentionPick),
+            (KeyCode::Enter, Action::MentionPick),
+            (KeyCode::Esc, Action::MentionClose),
+        ] {
+            assert_eq!(KeyMap::action(picker, key(code)), Some(want));
+        }
+        assert_eq!(
+            KeyMap::action(picker, key(KeyCode::Char('x'))),
+            Some(Action::Insert('x'))
         );
     }
 }

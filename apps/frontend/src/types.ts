@@ -247,6 +247,17 @@ export interface AgentThreadView {
   pendingContext?: string | null;
 }
 
+/** POST /api/agent/threads/{id}/mentions: what `@path` mentions attached. */
+export interface MentionsResponse {
+  /** The text to send (`@@` is now `@`). */
+  message: string;
+  attached: string[];
+  skipped: { path: string; reason: string }[];
+  /** One line for the user, e.g. `attached: 2 files (a.rs, b.md)`; null = no files. */
+  summary: string | null;
+  thread: AgentThreadView;
+}
+
 /** GET /api/agent/threads/{id}/status (`/status`). */
 export interface ThreadStatus {
   threadId: string;

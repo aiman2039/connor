@@ -7,6 +7,7 @@ use super::diff::DiffNav;
 use super::editor::Editor;
 use super::history::HistorySearch;
 use super::keys::{Focus, KeyContext};
+use super::mention::MentionPicker;
 use super::queue::MessageQueue;
 use super::transcript::Transcript;
 use super::tree::TreeRow;
@@ -43,6 +44,8 @@ pub enum PickKind {
     Requests,
     /// `/check`: Enter shows the code around the finding.
     Findings,
+    /// `/rewind`, Esc Esc: Enter forks from the picked reply.
+    Rewind,
 }
 
 /// One pickable row of an overlay.
@@ -167,6 +170,10 @@ pub struct App {
     pub queue: MessageQueue,
     /// Ctrl+R reverse search, while open.
     pub search: Option<HistorySearch>,
+    /// The `@` file picker, while the word at the cursor is a mention.
+    pub mention: Option<MentionPicker>,
+    /// Drafts stashed with Ctrl+S (the footer shows the count).
+    pub stashed: usize,
 }
 
 impl App {
@@ -179,6 +186,10 @@ impl App {
             popup: !self.popup_matches().is_empty(),
             input_empty: self.input.text().is_empty(),
             search: self.search.is_some(),
+            mention: self.focus == Focus::Input
+                && self.modal.is_none()
+                && self.overlay.is_none()
+                && self.mention.as_ref().is_some_and(|m| !m.items.is_empty()),
         }
     }
 

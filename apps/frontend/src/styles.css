@@ -3401,3 +3401,24 @@ body.resizing {
   max-width: none;
   border-left: 1px solid var(--line);
 }
+/* `/rewind`: the finished replies to fork from, newest first. */
+.rewind-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 8px 0;
+}
+.rewind-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--ink);
+}
+.rewind-item:hover,
+.rewind-item:focus-visible {
+  background: var(--accent-bg);
+  border-color: var(--accent-line);
+}
