@@ -7,6 +7,7 @@ mod allow;
 mod components;
 mod deps;
 mod diagnostic;
+mod explain;
 mod flows;
 
 use std::path::Path;

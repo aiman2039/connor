@@ -2,6 +2,7 @@
 //! `connor` command-line interface.
 //!
 //! Exit codes: `check`: 0 = no findings, 1 = findings, 2 = could not run.
+//! `check --explain <CODE>`: 0 = page printed, 2 = unknown code.
 //! `chat`: 0 = ok, 2 = could not run.
 
 mod chat;
@@ -13,7 +14,7 @@ use std::process::{Command, ExitCode};
 
 use chat::{ChatArgs, ChatCommand};
 use clap::{Parser, Subcommand, ValueEnum};
-use connor_backend::check::CheckHelpers;
+use connor_backend::check::{CheckHelpers, Code};
 use connor_backend::scip::ScipIndex;
 use connor_backend::spec::MermaidHelpers;
 use render::RenderHelpers;
@@ -61,6 +62,9 @@ struct CheckArgs {
     /// Output format.
     #[arg(long, value_enum, default_value_t = Format::Text)]
     format: Format,
+    /// Print the explanation page for a code (e.g. C0004) and exit. Does not run the check.
+    #[arg(long, value_name = "CODE")]
+    explain: Option<String>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -90,7 +94,14 @@ struct CheckCommand;
 
 impl CheckCommand {
     fn execute(args: &CheckArgs) -> Result<ExitCode, String> {
-        let CheckArgs { root, format } = args;
+        let CheckArgs {
+            root,
+            format,
+            explain,
+        } = args;
+        if let Some(code) = explain {
+            return Self::explain(code);
+        }
         let root = RootHelpers::resolve(root.as_deref())?;
         let report = CheckHelpers::run(&root, &ScipIndex::new()).map_err(|err| err.to_string())?;
         let output = match format {
@@ -105,6 +116,19 @@ impl CheckCommand {
         } else {
             ExitCode::from(EXIT_FINDINGS)
         })
+    }
+
+    /// Prints the explanation page for `raw`, or fails with the list of valid codes.
+    fn explain(raw: &str) -> Result<ExitCode, String> {
+        let Some(code) = Code::parse(&raw.to_ascii_uppercase()) else {
+            let valid: Vec<String> = Code::ALL.iter().map(ToString::to_string).collect();
+            let valid = valid.join(", ");
+            return Err(format!("unknown code `{raw}`; valid codes: {valid}"));
+        };
+        std::io::stdout()
+            .write_all(code.explain().as_bytes())
+            .map_err(|err| format!("cannot write output: {err}"))?;
+        Ok(ExitCode::SUCCESS)
     }
 }
 

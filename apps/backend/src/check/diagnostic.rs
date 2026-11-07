@@ -30,7 +30,8 @@ pub enum Code {
 }
 
 impl Code {
-    const ALL: [Self; 12] = [
+    /// Every code, in order.
+    pub const ALL: [Self; 12] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,

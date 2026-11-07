@@ -1,0 +1,449 @@
+//! Long explanations for `connor check --explain <CODE>`, one page per code.
+
+use super::diagnostic::Code;
+
+impl Code {
+    /// The explanation page for this code: what it means, why it matters, a failing
+    /// example, how to fix it, and if an `allow` entry can suppress it.
+    pub fn explain(self) -> &'static str {
+        match self {
+            Self::C0001 => C0001,
+            Self::C0002 => C0002,
+            Self::C0003 => C0003,
+            Self::C0004 => C0004,
+            Self::C0005 => C0005,
+            Self::C0006 => C0006,
+            Self::C0007 => C0007,
+            Self::C0008 => C0008,
+            Self::C0009 => C0009,
+            Self::C0010 => C0010,
+            Self::C0011 => C0011,
+            Self::C0012 => C0012,
+        }
+    }
+}
+
+const C0001: &str = r#"C0001: a folder has a package manifest but no `.connor` file.
+
+A folder with a `Cargo.toml` or a `package.json` is a package. Connor expects each
+package to be a component, and a component is a folder with a `.connor` file.
+
+Why it matters: without a `.connor` file, the folder has no title, no scope, and no
+declared intent. Connor counts its code as part of the nearest parent component, so
+the dependency rules do not see the package as a unit.
+
+Example:
+
+    web/package.json      exists
+    web/.connor           missing
+
+    error[C0001]: folder `web` has `package.json` but no `.connor` file
+      --> web/package.json
+
+Fix: add `web/.connor` with the two required fields:
+
+    { "title": "Web", "oneLiner": "The browser app." }
+
+Suppress: you can suppress this finding. Add the `allow` to the `.connor.spec` of the
+nearest parent component (the root component when there is no other). The target is
+the folder without `.connor`:
+
+    allow C0001 web reason "generated package, not a component"
+"#;
+
+const C0002: &str = r#"C0002: a `.connor` file is invalid or misses a required field.
+
+A `.connor` file must be a JSONC object (JSON with comments). It must have a
+non-empty `title` and a non-empty `oneLiner`. Each entry in `hooks` must have a
+non-empty `command`.
+
+Why it matters: Connor reads the title, the one-liner, and the hooks from this file.
+When the file does not parse, Connor cannot use the component's metadata.
+
+Examples:
+
+    a/.connor:   { "title": "A" }
+
+    error[C0002]: missing required field `oneLiner`
+      --> a/.connor
+
+    a/.connor:   { "title": "A"
+
+    error[C0002]: invalid JSONC: ...
+      --> a/.connor:1
+
+Fix: make the file a valid JSONC object, and set `title` and `oneLiner`:
+
+    { "title": "A", "oneLiner": "Does one thing." }
+
+For an empty hook, set `command` to a program and its arguments, for example
+["scripts/hooks/check.sh"].
+
+Suppress: you cannot suppress C0002. A broken `.connor` file must always be fixed.
+An `allow` for C0002 gives C0006.
+"#;
+
+const C0003: &str = r#"C0003: a declared dependency is not a valid target.
+
+Each entry in `uses` (in `.connor.spec`) or `declaredDeps` (in `.connor`) must name
+another component folder. An entry is not valid when:
+
+  - the folder has no `.connor` file, so it is not a component;
+  - the folder is inside the declaring component (the parent scope already
+    includes it);
+  - the entry is the component itself (`declaredDeps` only; in `.connor.spec` this
+    is C0008).
+
+Why it matters: an invalid entry declares nothing real. It hides typos and makes the
+spec say something that the check cannot verify.
+
+Example:
+
+    a/.connor.spec:
+      component a
+      uses nope
+
+    error[C0003]: `uses` entry `nope` is not a component (no `.connor` file)
+      --> a/.connor.spec:2
+
+Fix: remove the entry, correct the folder name, or add a `.connor` file to the
+target folder to make it a component.
+
+Suppress: you can suppress this finding. Add the `allow` to the declaring component's
+`.connor.spec`. The target is the entry as written:
+
+    allow C0003 nope reason "component lands in the next change"
+"#;
+
+const C0004: &str = r#"C0004: a real dependency is not declared.
+
+Connor finds the real dependencies between components from the code (calls and type
+references in the SCIP index) and from `cargo metadata` (path dependencies between
+workspace packages). Each real dependency from one component to another must be in
+the first component's `uses` list (or `declaredDeps` when there is no
+`.connor.spec`).
+
+A component that uses code inside its own child folders does not need to declare it:
+the parent scope includes its children.
+
+Why it matters: the spec is the contract for which components may depend on which.
+An undeclared dependency is a coupling that nobody agreed to. Scoped agents and
+reviewers trust the spec, so it must match the code.
+
+Example:
+
+    a/.connor.spec:
+      component a
+
+    a/src/lib.rs:
+      pub fn run() -> u8 {
+          b::hello()
+      }
+
+    error[C0004]: undeclared dependency: `a` uses `b` (calls `hello()`)
+      --> a/src/lib.rs:2
+       = help: add `b` to `uses` in `a/.connor.spec`
+
+Fix: when the dependency is intended, declare it:
+
+    component a
+    uses b
+
+When it is not intended, remove the call, type use, or Cargo dependency.
+
+Suppress: you can suppress this finding. Add the `allow` to the depending component's
+`.connor.spec`. The target is the folder it depends on. Use this only for an
+intentional, temporary exception:
+
+    allow C0004 b reason "migration until v2"
+"#;
+
+const C0005: &str = r#"C0005: a declared dependency is not used.
+
+A valid `uses` entry (or `declaredDeps` entry) names a component, but Connor finds no
+real dependency from this component to it: no call, no type reference, and no Cargo
+dependency.
+
+Why it matters: a stale entry makes the spec wider than the code. It permits a
+coupling that does not exist, so a later real dependency on that component is not
+reported.
+
+Example:
+
+    a/.connor.spec:
+      component a
+      uses b
+
+    (no code in `a` refers to `b`)
+
+    error[C0005]: declared dependency `b` is not used by `a`
+      --> a/.connor.spec:2
+       = help: remove `b` from `uses`
+
+Fix: remove the entry from `uses`. Add it again when the code uses the component.
+
+Suppress: you can suppress this finding. Add the `allow` to the declaring component's
+`.connor.spec`. The target is the declared folder:
+
+    allow C0005 b reason "first call lands in the next change"
+"#;
+
+const C0006: &str = r#"C0006: an `allow` entry is invalid.
+
+An `allow` entry is not valid when:
+
+  - its code is not a known code (C0001 to C0012);
+  - its code cannot be suppressed (only C0001, C0003, C0004, C0005, C0010, and
+    C0011 can be suppressed);
+  - it has no `target` or no `reason` (in `.connor`; the `.connor.spec` parser
+    rejects these as C0008).
+
+Why it matters: an invalid `allow` suppresses nothing. Connor does not ignore it,
+because then a typo would hide that the exception has no effect.
+
+Example:
+
+    a/.connor.spec:
+      component a
+      allow C0002 b reason "broken file is fine"
+
+    error[C0006]: `allow` for `C0002` `b` cannot suppress `C0002`; fix the finding instead
+      --> a/.connor.spec:2
+
+Fix: correct the code, add the missing `target` or `reason`, or delete the entry and
+fix the finding it tried to hide. The valid form is:
+
+    allow C0004 <folder> reason "<why>"
+
+Suppress: you cannot suppress C0006. A broken `allow` must always be fixed. An `allow`
+for C0006 gives another C0006.
+"#;
+
+const C0007: &str = r#"C0007: an `allow` entry matches no finding.
+
+A valid `allow` entry suppresses findings with the same code, the same component, and
+the same target. When no finding matches, the entry is unused.
+
+Why it matters: an `allow` is a temporary exception. When the cause is fixed, the
+`allow` must go too. An unused `allow` would silently suppress the same problem when
+it comes back.
+
+Example:
+
+    a/.connor.spec:
+      component a
+      allow C0004 b reason "migration"
+
+    (`a` no longer uses `b`)
+
+    error[C0007]: `allow` for `C0004` `b` matches no finding
+      --> a/.connor.spec:2
+       = help: delete this `allow`
+
+Fix: delete the `allow` entry. When it should match a finding, make sure the code,
+the target folder, and the component that holds the entry are correct.
+
+Suppress: you cannot suppress C0007. An `allow` for C0007 gives C0006.
+"#;
+
+const C0008: &str = r#"C0008: a `.connor.spec` file is invalid or has no `.connor` beside it.
+
+A `.connor.spec` file holds a component's intent: `component`, `purpose`, `uses`,
+`never`, `allow`, and `flow`. Connor reports C0008 when:
+
+  - a line does not follow the grammar (unknown keyword, bad folder list, bad
+    `allow` or flow step);
+  - `component <folder>` is missing or does not match the file's folder;
+  - a `uses` or `never` entry is the component itself;
+  - a folder is in both `uses` and `never`;
+  - a flow name is defined twice;
+  - the folder has a `.connor.spec` but no `.connor` file.
+
+Why it matters: when the spec does not parse, Connor cannot check the component's
+intent. It ignores the whole file.
+
+Examples:
+
+    a/.connor.spec:
+      component a
+      uses b,
+
+    error[C0008]: expected a comma-separated list of folders
+      --> a/.connor.spec:2
+
+    orphan/.connor.spec   exists
+    orphan/.connor        missing
+
+    error[C0008]: folder `orphan` has `.connor.spec` but no `.connor`
+      --> orphan/.connor.spec
+
+Fix: correct the line that the finding names. A valid spec looks like this:
+
+    component apps/cli
+    purpose "connor check and connor chat"
+    uses apps/backend
+    never apps/frontend
+    allow C0004 apps/backend/src/llm reason "migration until v2"
+    flow check
+      apps/cli.execute -> apps/backend/src/check.run
+
+For an orphan spec, add a `.connor` file with `title` and `oneLiner`.
+
+Suppress: you cannot suppress C0008. A broken spec must always be fixed. An `allow`
+for C0008 gives C0006.
+"#;
+
+const C0009: &str = r#"C0009: dependencies or allows are declared in both `.connor` and `.connor.spec`.
+
+When a component has a `.connor.spec`, the spec is the only source of its intent.
+Connor reads `uses` and `allow` from the spec and does not read `declaredDeps` or
+`allow` from `.connor`.
+
+Why it matters: entries left in `.connor` look active, but Connor ignores them. Two
+lists that can disagree confuse readers and agents.
+
+Example:
+
+    a/.connor:
+      { "title": "A", "oneLiner": "a", "declaredDeps": ["b"] }
+
+    a/.connor.spec:
+      component a
+      uses b
+
+    error[C0009]: dependencies are declared in both `.connor` and `.connor.spec`
+      --> a/.connor
+
+Fix: keep `uses` and `allow` in `.connor.spec`. Remove `declaredDeps` and `allow`
+from `.connor`. For a component without a spec, `connor spec migrate` writes the
+spec and removes the keys from `.connor` for you.
+
+Suppress: you cannot suppress C0009. An `allow` for C0009 gives C0006.
+"#;
+
+const C0010: &str = r#"C0010: a real dependency goes to a folder the spec forbids.
+
+A `never <folder>` line in `.connor.spec` forbids dependencies on that folder and on
+every folder inside it. Connor reports each real dependency (call, type reference,
+or Cargo dependency) from the component to a forbidden folder.
+
+Why it matters: `never` marks a boundary that must hold, for example "the CLI never
+uses the frontend". A C0010 means the code crosses that boundary.
+
+Example:
+
+    a/.connor.spec:
+      component a
+      never b
+
+    a/src/lib.rs:
+      pub fn run() -> u8 {
+          b::hello()
+      }
+
+    error[C0010]: forbidden dependency: `a` uses `b` (calls `hello()`); the spec says `never b`
+      --> a/src/lib.rs:2
+
+Fix: remove the dependency from the code. When the boundary is wrong, change or
+remove the `never` line and add the folder to `uses`.
+
+Suppress: you can suppress this finding. Add the `allow` to the depending component's
+`.connor.spec`. The target is the folder it depends on:
+
+    allow C0010 b reason "legacy call, removal tracked in an issue"
+"#;
+
+const C0011: &str = r#"C0011: a flow step has no code behind it (open circuit).
+
+A `flow` in `.connor.spec` lists steps `<from> -> <to>`. Each endpoint is a component
+folder, or `<folder>.<symbol>` for a symbol in that folder. A step is closed when
+the code has a reference from `from` to `to`. A step between two plain folders also
+closes with a Cargo dependency.
+
+Why it matters: a flow is a schematic of how the components work together. A step
+with no code behind it is a wire that is not connected. The diagram says something
+that the code does not do.
+
+Example:
+
+    a/.connor.spec:
+      component a
+      uses b
+      flow f
+        a.run -> b.hello
+
+    (`run` in `a` does not call `hello` in `b`)
+
+    error[C0011]: flow `f` step `a.run -> b.hello` has no code behind it
+      --> a/.connor.spec:4
+
+Fix: implement the call, or change or remove the step so the flow matches the code.
+
+Suppress: you can suppress this finding, for example while a flow is planned but not
+built yet. Add the `allow` to the `.connor.spec` that holds the flow. The target is
+the flow name:
+
+    allow C0011 f reason "planned flow, built in the next change"
+"#;
+
+const C0012: &str = r"C0012: a flow step names a symbol or folder that does not exist.
+
+Each flow step endpoint must name a component folder (a folder with `.connor`), and
+an optional symbol defined in that folder. Connor looks up the symbol by name in the
+SCIP index.
+
+Why it matters: a step with an unknown endpoint cannot be checked. It is usually a
+typo or a rename that the spec did not follow.
+
+Example:
+
+    a/.connor.spec:
+      component a
+      flow f
+        a.run -> b.missing
+
+    error[C0012]: flow `f` step `a.run -> b.missing`: unknown symbol `missing` in `b`
+      --> a/.connor.spec:3
+
+Fix: use a component folder and a symbol defined in it. After a rename, update the
+step to the new name.
+
+Suppress: you cannot suppress C0012. A step that names nothing must be fixed. An
+`allow` for C0012 gives C0006.
+";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_code_has_a_page_that_names_it() {
+        for code in Code::ALL {
+            let page = code.explain();
+            assert!(
+                page.starts_with(&format!("{code}: ")),
+                "{code} page must start with its code"
+            );
+            assert!(page.contains("Example"), "{code} page needs an example");
+            assert!(page.contains("Fix:"), "{code} page needs a fix");
+        }
+    }
+
+    #[test]
+    fn suppress_section_matches_allowable() {
+        for code in Code::ALL {
+            let page = code.explain();
+            if code.allowable() {
+                assert!(
+                    page.contains(&format!("allow {code} ")),
+                    "{code} page must show its `allow` line"
+                );
+            } else {
+                assert!(
+                    page.contains(&format!("you cannot suppress {code}")),
+                    "{code} page must say it cannot be suppressed"
+                );
+            }
+        }
+    }
+}
