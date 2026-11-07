@@ -1,4 +1,8 @@
 import type {
+  AgentDecision,
+  AgentRunResponse,
+  AgentThreadHeader,
+  AgentThreadView,
   ConnectedProvider,
   ExploredLevel,
   FlowNode,
@@ -25,7 +29,7 @@ async function post<T>(url: string, body?: unknown): Promise<T> {
 
 async function get<T>(url: string): Promise<T> {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url} failed (${res.status})`);
+  if (!res.ok) throw new Error(`${url} failed (${res.status}): ${await res.text()}`);
   return res.json() as Promise<T>;
 }
 
@@ -93,4 +97,12 @@ export const api = {
   models: () => get<{ models: ModelDescriptor[] }>('/api/models'),
   usage: () =>
     get<{ totals: Record<string, number>; logs: UsageLogEntry[] }>('/api/usage'),
+  agentThreads: () => get<AgentThreadHeader[]>('/api/agent/threads'),
+  createAgentThread: (scope: string, goal: string) =>
+    post<AgentThreadView>('/api/agent/threads', { scope, goal }),
+  agentThread: (id: string) => get<AgentThreadView>(`/api/agent/threads/${id}`),
+  sendAgentMessage: (id: string, text: string) =>
+    post<AgentRunResponse>(`/api/agent/threads/${id}/messages`, { text }),
+  decideAgent: (id: string, decision: AgentDecision) =>
+    post<AgentRunResponse>(`/api/agent/threads/${id}/decision`, { decision }),
 };

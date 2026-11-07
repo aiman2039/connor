@@ -1,0 +1,42 @@
+import type { AgentEvent, AgentRunResponse, Approval, FlowNode, TranscriptEntry } from './types.js';
+
+/** Scope folder for an agent thread opened on a node: folders scope to themselves, files to their folder. */
+export function scopeForNode(node: Pick<FlowNode, 'kind' | 'folder'>): string {
+  if (node.kind !== 'file') return node.folder || '.';
+  const cut = node.folder.lastIndexOf('/');
+  return cut > 0 ? node.folder.slice(0, cut) : '.';
+}
+
+/** One-line text for a permission request. */
+export function describeApproval(approval: Approval): string {
+  return approval.kind === 'write'
+    ? `Write ${approval.path}: ${approval.reason}`
+    : `Run \`${approval.argv.join(' ')}\` (not on the verify allowlist)`;
+}
+
+/** What "Allow always" does for this request. */
+export function alwaysLabel(approval: Approval): string {
+  return approval.kind === 'write' ? 'Widen scope' : 'Always allow this command';
+}
+
+/** Compact text for a tool call: `read_file {"path":"a.rs"}`, capped. */
+export function describeToolCall(entry: Extract<TranscriptEntry, { kind: 'tool_call' }>, max = 160): string {
+  return clip(`${entry.name} ${JSON.stringify(entry.input)}`, max);
+}
+
+export function clip(text: string, max: number): string {
+  const flat = text.trim();
+  return flat.length <= max ? flat : `${flat.slice(0, max)}…`;
+}
+
+/** Lines worth showing from a run besides the transcript: notices, scope changes, stops. */
+export function runNotes(response: Pick<AgentRunResponse, 'end' | 'events'>): string[] {
+  const notes: string[] = [];
+  for (const event of response.events as AgentEvent[]) {
+    if (event.type === 'notice' && typeof event.text === 'string') notes.push(event.text);
+    if (event.type === 'scope_changed' && typeof event.scope === 'string')
+      notes.push(`Scope widened to ${event.scope}`);
+  }
+  if (response.end === 'step_limit') notes.push('Stopped at the step limit. Send a message to continue.');
+  return notes;
+}

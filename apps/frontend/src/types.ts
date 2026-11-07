@@ -190,3 +190,49 @@ export interface UsageLogEntry {
   injectedAgentsFiles: string[];
   compiledSystemPrompt: string;
 }
+
+// --- Agent threads (native agent loop, /api/agent/*) ---
+
+export type Approval =
+  | { kind: 'write'; path: string; reason: string }
+  | { kind: 'command'; argv: string[] };
+
+export type AgentDecision = 'allow_once' | 'allow_always' | 'deny';
+
+export type TranscriptEntry =
+  | { kind: 'user'; text: string }
+  | { kind: 'assistant'; text: string }
+  | { kind: 'tool_call'; id: string; name: string; input: unknown }
+  | { kind: 'tool_result'; id: string; content: string; is_error: boolean };
+
+export interface AgentThreadHeader {
+  id: string;
+  goal: string;
+  provider: string;
+  model: string;
+  created_ms: number;
+}
+
+export interface AgentThreadView {
+  id: string;
+  scope: string;
+  goal: string;
+  provider: string;
+  model: string;
+  pending: Approval | null;
+  transcript: TranscriptEntry[];
+}
+
+/** Only the event fields the panel reads; the server sends ACP-shaped events. */
+export type AgentEvent =
+  | { type: 'notice'; text: string }
+  | { type: 'scope_changed'; scope: string }
+  | { type: 'step_limit'; steps: number }
+  | { type: 'done'; stop: unknown }
+  | { type: string; [key: string]: unknown };
+
+export interface AgentRunResponse {
+  end: 'done' | 'paused' | 'step_limit';
+  events: AgentEvent[];
+  thread: AgentThreadView;
+}

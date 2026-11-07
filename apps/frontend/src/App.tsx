@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AgentPanel, type AgentScopeRequest } from './AgentPanel.js';
+import { scopeForNode } from './agentView.js';
 import {
   ReactFlow,
   Background,
@@ -38,7 +40,7 @@ interface NodeUi {
   comments: string[];
 }
 
-type RightTab = 'queue' | 'chat' | 'inspector';
+type RightTab = 'queue' | 'chat' | 'agent' | 'inspector';
 type DrawerTab = 'files' | 'threads' | 'rules';
 type LevelKind = 'root' | 'folder' | 'file';
 
@@ -146,6 +148,7 @@ export default function App() {
   const [warning, setWarning] = useState('');
   const [health, setHealth] = useState('');
   const [modelLabel, setModelLabel] = useState('');
+  const [agentRequest, setAgentRequest] = useState<AgentScopeRequest | null>(null);
   const [source, setSource] = useState('repo-static');
 
   const activeThread = useMemo(
@@ -942,6 +945,12 @@ export default function App() {
                 <span className="tab-count">{activeThread?.messages.length ?? 0}</span>
               </button>
               <button
+                className={rightTab === 'agent' ? 'active' : ''}
+                onClick={() => setRightTab('agent')}
+              >
+                Agent
+              </button>
+              <button
                 className={rightTab === 'inspector' ? 'active' : ''}
                 onClick={() => setRightTab('inspector')}
               >
@@ -1235,6 +1244,8 @@ export default function App() {
                 </>
               )}
 
+              {rightTab === 'agent' && <AgentPanel request={agentRequest} modelLabel={modelLabel} />}
+
               {rightTab === 'inspector' && (
                 <>
                   {!selected && (
@@ -1273,6 +1284,15 @@ export default function App() {
                         <div className="row">
                           <button className="primary" onClick={() => setRightTab('chat')}>
                             Scoped chat
+                          </button>
+                          <button
+                            className="primary"
+                            onClick={() => {
+                              setAgentRequest({ scope: scopeForNode(selected), goal, nonce: Date.now() });
+                              setRightTab('agent');
+                            }}
+                          >
+                            Agent here
                           </button>
                           <button onClick={() => void openScopedThreadForNode(selected)}>
                             Pin thread to {selected.kind === 'folder' ? 'folder' : 'file'}
