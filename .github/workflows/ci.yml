@@ -24,6 +24,10 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           rustup component add rust-analyzer
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Both Rust jobs build the same workspace; save even when a later step fails.
+          shared-key: workspace
+          cache-on-failure: true
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
@@ -55,6 +59,10 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           rustup component add rust-analyzer
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Both Rust jobs build the same workspace; save even when a later step fails.
+          shared-key: workspace
+          cache-on-failure: true
       - uses: actions/setup-node@v4
         with:
           node-version: 22
