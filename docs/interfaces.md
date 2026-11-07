@@ -232,6 +232,51 @@ in progress". In the web UI, type `/` at the start of the agent composer, or pre
 | `/feedback` | the local feedback log: counts by source and decision, and the last 20 records (when, source, decision, subject, scope, thread). API: `GET /api/feedback?limit=N` |
 | `/goal [text]` | show the thread's goal, or change it; the model sees the new goal from its next call. API: `POST /api/agent/threads/{id}/goal {goal}` |
 | `/rename <title>` | a title for thread lists and trees (title, else goal, else first message); the model does not see it. `/rename -` removes it. API: `POST /api/agent/threads/{id}/title {title}` |
+| `/init [component]` | draft or refresh the `.connor.md` of the component that holds the scope, or the named one; see [`/init`](components.md#init) |
+| `/<custom> [arguments]` | a [custom command](#custom-commands) from `.connor/commands/<custom>.md` |
+
+### Custom commands
+
+A Markdown file in `.connor/commands/` is a slash command named after the file:
+`.connor/commands/review.md` is `/review`. The format is the one Claude Code
+(`.claude/commands`) and opencode (`.opencode/commands`) use, so those files work when
+copied. Optional YAML frontmatter, then the prompt:
+
+```markdown
+---
+description: Review one file for bugs
+argument-hint: <file> [focus]
+model: anthropic/claude-sonnet-4-5
+scope: apps/backend
+---
+Review $1 for bugs. Focus on: $2.
+Read the tests next to it first. Full request: $ARGUMENTS
+```
+
+- `description`: the line in the `/` popup, the ⌘K palette and `/help` (marked custom).
+- `argument-hint`: what to type after the name (shown in usage lines).
+- `model` (`provider/model`): the thread switches to this model before the prompt is
+  sent, and the UI says so. The thread stays on it (as after `/model`).
+- `scope` (a component folder, from the repo root): when it differs from the thread's
+  scope, the command starts a new thread scoped there (the UI says so) and runs in it.
+- Other keys (`allowed-tools`, `agent`, `subtask`, …) are ignored.
+
+The body is the prompt. `$ARGUMENTS` is all the text after the name; `$1`, `$2`, … are
+its words (quotes keep spaces; a missing word is empty). When the body has no
+placeholder, the arguments are added at the end as `Arguments: …`. `` !`cmd` `` and
+`@file` inside the body are not expanded (type `@path` in the arguments to attach a
+file). Running the command sends the prompt as your message in the open thread.
+
+Where Connor looks: `.connor/commands/` at the repo root and in each folder from the root
+down to the thread's scope, so `apps/cli/.connor/commands/*.md` serve threads scoped at
+`apps/cli` or below. On a name clash the deeper folder wins. A built-in command always
+wins: a file named like a built-in or an alias (`help.md`) is skipped. A file is also
+skipped when its name is not `a-z`, `0-9` and `-`, its frontmatter is not valid YAML, its
+prompt is empty, its `model` has no `/`, or it is over 64 KB. `/help` lists skipped files
+with the reason. Files are read again on each use (typing `/`, Enter), so edits show at
+once. Custom commands do not run during a run. They use the main tree, not the thread's
+worktree. API: `GET /api/commands?thread=<id>` (`custom: {commands, warnings}`) and
+`POST /api/commands/expand {thread, name, args}` → `{name, prompt, model, scope, source}`.
 
 ### `@path` mentions
 

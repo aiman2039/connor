@@ -63,7 +63,7 @@ fn every_group_file_is_registered_once_and_holds_only_its_group() {
             assert_eq!(spec.group, *group, "/{} is in the wrong file", spec.name);
         }
     }
-    let view = CommandHelpers::catalog_view();
+    let view = CommandHelpers::catalog_view(CustomCommandSet::default());
     assert_eq!(view.groups.len(), CommandGroup::ALL.len());
     assert_eq!(view.commands.len(), CommandHelpers::catalog().len());
 }
@@ -183,4 +183,39 @@ fn usage_shows_required_and_optional_args() {
     ];
     let spec = CommandSpec::new("x", CommandGroup::Thread, "s").args(ARGS);
     assert_eq!(spec.usage(), "/x <path> [note]");
+}
+
+#[test]
+fn catalog_view_carries_the_custom_commands_next_to_the_built_ins() {
+    let dir = std::env::temp_dir().join(format!("connor-catalog-custom-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join(".connor/commands")).unwrap();
+    std::fs::write(
+        dir.join(".connor/commands/ship.md"),
+        "---\ndescription: Ship it\nargument-hint: <version>\n---\nRelease $1",
+    )
+    .unwrap();
+    std::fs::write(dir.join(".connor/commands/init.md"), "shadow").unwrap();
+    let view = CommandHelpers::catalog_view(CustomCommands::load(&dir, "."));
+    assert!(view.commands.iter().any(|c| c.name == "init"));
+    let names: Vec<&str> = view
+        .custom
+        .commands
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(names, ["ship"]);
+    assert!(view.custom.warnings[0].contains("`/init` is a built-in command"));
+    let json = serde_json::to_value(&view).unwrap();
+    assert_eq!(json["custom"]["commands"][0]["argumentHint"], "<version>");
+    assert_eq!(json["custom"]["commands"][0]["description"], "Ship it");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn init_is_in_the_setup_group() {
+    let spec = CommandHelpers::find("init").unwrap();
+    assert_eq!(spec.group, CommandGroup::Setup);
+    assert!(!spec.read_only);
+    assert_eq!(spec.usage(), "/init [component]");
 }

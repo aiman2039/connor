@@ -1,7 +1,9 @@
 //! Everything the screen shows. Changed only by the controller; read by `render`.
 
 use connor_backend::agent::{Approval, PromptPreview, TodoItem};
-use connor_backend::commands::{CommandHelpers, CommandSpec, Surface};
+use connor_backend::commands::{
+    CommandHelpers, CommandSpec, CustomCommand, CustomCommandSet, Surface,
+};
 
 use super::diff::DiffNav;
 use super::editor::Editor;
@@ -146,6 +148,61 @@ impl Overlay {
     }
 }
 
+/// One row of the `/` popup: a built-in command or a custom one (`.connor/commands`).
+#[derive(Clone, Copy, Debug)]
+pub enum PopupItem<'a> {
+    Builtin(&'static CommandSpec),
+    Custom(&'a CustomCommand),
+}
+
+impl PopupItem<'_> {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Builtin(spec) => spec.name,
+            Self::Custom(cmd) => &cmd.name,
+        }
+    }
+
+    pub fn usage(&self) -> String {
+        match self {
+            Self::Builtin(spec) => spec.usage(),
+            Self::Custom(cmd) => cmd.usage(),
+        }
+    }
+
+    /// The summary; a custom command says so.
+    pub fn summary(&self) -> String {
+        match self {
+            Self::Builtin(spec) => spec.summary.to_string(),
+            Self::Custom(cmd) => format!("(custom) {}", cmd.summary()),
+        }
+    }
+
+    /// Takes arguments (Tab adds a space after the name).
+    pub fn takes_args(&self) -> bool {
+        match self {
+            Self::Builtin(spec) => !spec.args.is_empty(),
+            Self::Custom(_) => true,
+        }
+    }
+
+    /// Cannot run before an argument is typed.
+    pub fn needs_args(&self) -> bool {
+        match self {
+            Self::Builtin(spec) => spec.args.iter().any(|a| a.required),
+            Self::Custom(_) => false,
+        }
+    }
+}
+
+/// The popup row Enter or Tab acts on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PopupPick {
+    pub name: String,
+    pub takes_args: bool,
+    pub needs_args: bool,
+}
+
 /// The `/` command popup over the input.
 #[derive(Debug, Default)]
 pub struct Popup {
@@ -182,6 +239,8 @@ pub struct App {
     pub todos: Vec<TodoItem>,
     /// Ctrl+T folded the todo list to one line.
     pub todos_hidden: bool,
+    /// Custom commands of the open scope; reloaded while a `/name` is typed.
+    pub custom: CustomCommandSet,
 }
 
 impl App {
@@ -203,7 +262,7 @@ impl App {
 
     /// Commands the `/` popup lists: while the input is focused and holds only `/name`
     /// (no space yet, not `//`), unless Esc closed it.
-    pub fn popup_matches(&self) -> Vec<&'static CommandSpec> {
+    pub fn popup_matches(&self) -> Vec<PopupItem<'_>> {
         let text = self.input.text();
         let open = self.focus == Focus::Input
             && self.modal.is_none()
@@ -217,14 +276,27 @@ impl App {
             return Vec::new();
         }
         CommandHelpers::complete(text, Surface::Tui)
+            .into_iter()
+            .map(PopupItem::Builtin)
+            .chain(
+                self.custom
+                    .complete(text)
+                    .into_iter()
+                    .map(PopupItem::Custom),
+            )
+            .collect()
     }
 
-    /// The popup's selected command.
-    pub fn popup_selection(&self) -> Option<&'static CommandSpec> {
+    /// The popup's selected command: its name, whether it takes and needs arguments.
+    pub fn popup_selection(&self) -> Option<PopupPick> {
         let matches = self.popup_matches();
         matches
             .get(self.popup.selected.min(matches.len().saturating_sub(1)))
-            .copied()
+            .map(|item| PopupPick {
+                name: item.name().to_string(),
+                takes_args: item.takes_args(),
+                needs_args: item.needs_args(),
+            })
     }
 
     /// Moves the popup selection, wrapping at the ends.

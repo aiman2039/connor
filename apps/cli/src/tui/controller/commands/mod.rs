@@ -8,12 +8,14 @@ mod input;
 mod inspect;
 mod mode;
 mod model;
+mod setup;
 mod share;
 mod thread;
 mod worktree;
 
 use connor_backend::commands::{CommandGroup, CommandHelpers, CommandSpec, ParsedCommand, Surface};
 pub(super) use inspect::McpRestart;
+pub(super) use setup::InitJob;
 
 use super::Controller;
 use crate::tui::help::HelpView;
@@ -33,13 +35,26 @@ impl Controller {
             CommandGroup::Inspect => self.inspect_command(cmd),
             CommandGroup::Input => self.input_command(cmd),
             CommandGroup::Mode => self.mode_command(cmd),
+            CommandGroup::Setup => self.setup_command(cmd),
         }
     }
 
     /// The help overlay: every command and key, or one command's details.
     pub(super) fn show_help(&mut self, command: Option<&str>) -> Result<(), String> {
+        self.reload_custom();
         let overlay = match command {
-            None => Overlay::new("Help", HelpView::all(Surface::Tui)),
+            None => Overlay::new("Help", HelpView::all(Surface::Tui, &self.app.custom)),
+            Some(name)
+                if CommandHelpers::find(name).is_none() && self.app.custom.find(name).is_some() =>
+            {
+                let custom = self
+                    .app
+                    .custom
+                    .find(name)
+                    .map(HelpView::custom)
+                    .unwrap_or_default();
+                Overlay::new("Help", custom)
+            }
             Some(name) => {
                 let spec = CommandHelpers::find(name).ok_or_else(|| {
                     let hint = CommandHelpers::suggest(name, Surface::Tui)

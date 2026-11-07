@@ -24,6 +24,7 @@ reqwest = { workspace = true }
 rmcp = { version = "=3.7.0", default-features = false, features = ["client", "transport-child-process"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+serde_yaml = "=0.9.34"
 shlex = "=2.0.1"
 similar = "=2.7.0"
 strsim = "=0.11.1"

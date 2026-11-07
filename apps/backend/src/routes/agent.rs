@@ -876,7 +876,7 @@ impl RouteHelpers {
     }
 
     /// The client for the thread's provider. A provider without a key is a 400.
-    fn thread_client(
+    pub(super) fn thread_client(
         state: &SharedState,
         header: &ThreadHeader,
     ) -> Result<Arc<ModelClient>, BackendError> {

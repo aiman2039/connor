@@ -56,6 +56,8 @@ pub enum Action {
     CloseOverlay,
     /// `d` in an overlay with pickable rows: dismiss the row (`/requests`).
     OverlayDismiss,
+    /// `y` in an overlay that asks (`/init` proposal): do it. `n` closes.
+    OverlayConfirm,
     /// `?` on an empty input: the help overlay.
     Help,
     PopupUp,
@@ -233,8 +235,9 @@ impl KeyMap {
 
     fn overlay(key: KeyEvent) -> Option<Action> {
         match key.code {
-            KeyCode::Char('c' | 'q') => Some(Action::CloseOverlay),
+            KeyCode::Char('c' | 'q' | 'n') => Some(Action::CloseOverlay),
             KeyCode::Char('d') => Some(Action::OverlayDismiss),
+            KeyCode::Char('y') => Some(Action::OverlayConfirm),
             KeyCode::Up | KeyCode::Char('k') => Some(Action::Up),
             KeyCode::Down | KeyCode::Char('j') => Some(Action::Down),
             KeyCode::PageUp => Some(Action::PageUp),

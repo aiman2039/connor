@@ -163,6 +163,28 @@ flow check
 
 A step to a symbol that does not exist is C0012. A step with no call behind it is C0011.
 
+## `/init`
+
+`/init [component]` in `connor tui` or the web agent composer works on the component that
+holds the thread's scope, or the named component folder, in the main tree:
+
+- **No `.connor.md`:** Connor writes one as `connor init` does: the `title` as the
+  heading, the `oneLiner` as prose and `purpose`, and `uses` from the real dependencies
+  (the code index, as `connor check` sees them). No model is asked. The TUI shows the
+  new file; the web says where it is (`/spec` opens it).
+- **A `.connor.md` exists:** Connor asks the thread's model for better prose around the
+  ```` ```connor ```` block: a purpose paragraph and notes for agents, from the component's
+  file list, its real dependencies and the current text. The block is not sent back by the
+  model: Connor keeps it as it is and only adds real dependencies that `uses` does not list
+  (never one under `never`). The proposal shows as a diff (TUI: an overlay, `y` writes,
+  `n` / `q` drops; web: a center view with Apply and Discard). Nothing is written before
+  you confirm, and Apply refuses when the file changed since the proposal or the block
+  changed other than in `uses`.
+
+The first run can take a while (it builds the code index). API: `POST /api/init
+{thread?, component?}` → `{kind: "created", file, content}` or `{kind: "proposal", file,
+base, content, diff, addedUses}`; `POST /api/init/apply {component, base, content}`.
+
 ## Render the specs
 
     connor spec mermaid

@@ -11,6 +11,7 @@ mod inspect;
 mod persist;
 mod requests;
 mod runtime;
+mod setup;
 
 pub use agent::{AgentModelOption, AgentModels};
 pub use assets::AssetHelpers;
@@ -518,6 +519,9 @@ impl RouteHelpers {
             .route("/agent/threads/{id}", get(Self::get_agent_thread))
             .route("/check", get(Self::run_check))
             .route("/commands", get(Self::list_commands))
+            .route("/commands/expand", post(Self::expand_command))
+            .route("/init", post(Self::init_spec))
+            .route("/init/apply", post(Self::apply_init))
             .route("/index", get(Self::index_status))
             .route("/file", get(Self::file_preview).put(Self::file_save))
             .route("/heat", get(Self::change_heat))

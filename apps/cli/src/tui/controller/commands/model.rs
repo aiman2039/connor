@@ -71,7 +71,7 @@ impl Controller {
 
     /// `/model <provider/model>`: the open thread's model (saved on the thread), or the
     /// next new thread's. The provider must have a key.
-    fn switch_model(&mut self, raw: &str) -> Result<(), String> {
+    pub(super) fn switch_model(&mut self, raw: &str) -> Result<(), String> {
         self.not_running("switch the model")?;
         let choice = ModelChoice::parse(raw, self.current_choice().provider)
             .map_err(|err| err.to_string())?;
