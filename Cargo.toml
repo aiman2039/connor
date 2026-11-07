@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "apps/backend",
+    "apps/cli",
     "crates/anthropic-compat",
     "crates/credentials",
     "crates/inference-relay",
@@ -16,11 +17,13 @@ license = "MIT"
 
 [workspace.dependencies]
 anthropic-compat = { path = "crates/anthropic-compat" }
+connor-backend = { path = "apps/backend" }
 credentials = { path = "crates/credentials" }
 inference-relay = { path = "crates/inference-relay" }
 openai-compat = { path = "crates/openai-compat" }
 
 base64 = "=0.23.1"
+clap = { version = "=4.6.7", features = ["derive"] }
 eventsource-stream = "=0.2.3"
 futures-util = "=0.3.34"
 getrandom = "=0.4.3"

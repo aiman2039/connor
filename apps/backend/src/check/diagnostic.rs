@@ -9,6 +9,13 @@ pub enum Code {
     C0002,
 }
 
+impl std::fmt::Display for Code {
+    /// The code exactly as written in diagnostics and `allow` entries, e.g. `C0001`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self, f)
+    }
+}
+
 /// One finding. Field order defines the sort order: file, line, code, message.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "camelCase")]
