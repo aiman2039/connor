@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { runNotes } from './agentView.js';
-import { compactedNote, parseContextArg, parseSummaryArg } from './historyCommands.js';
+import { compactedNote, parseContextArg, parseSummaryArg, prunedNote } from './historyCommands.js';
 
 describe('history command arguments', () => {
   it('parses /summary', () => {
@@ -33,5 +33,19 @@ describe('compacted note', () => {
   it('is used for run notes', () => {
     const notes = runNotes({ end: 'done', events: [{ type: 'compacted', summary: 's', removed_messages: 3, tokens_before: 50, tokens_after: 10 }] });
     expect(notes).toEqual(['Compacted: ~50 → ~10 tokens (3 older message(s) into the summary)']);
+  });
+});
+
+describe('pruned note', () => {
+  it('shows the results and sizes', () => {
+    expect(prunedNote({ results: 3, chars_before: 9000, chars_after: 1200 })).toBe(
+      'Pruned 3 old tool result(s) (9000 → 1200 chars)',
+    );
+    expect(prunedNote({ results: '3' })).toBeNull();
+  });
+
+  it('is used for run notes', () => {
+    const notes = runNotes({ end: 'done', events: [{ type: 'pruned', results: 2, chars_before: 50, chars_after: 10 }] });
+    expect(notes).toEqual(['Pruned 2 old tool result(s) (50 → 10 chars)']);
   });
 });

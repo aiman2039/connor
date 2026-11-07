@@ -534,3 +534,50 @@ fn session_commands_list_accept_and_dismiss_requests() {
     assert!(log.contains("[context] Change request `r3`"), "{log}");
     assert!(log.contains("on it"), "{log}");
 }
+
+/// `connor chat` with every provider key and `CONNOR_REPLAY` removed.
+fn chat_without_keys(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_connor"))
+        .env_remove("CONNOR_PROVIDER")
+        .env_remove("CONNOR_MODEL")
+        .env_remove("CONNOR_REPLAY")
+        .env_remove("ANTHROPIC_API_KEY")
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("OPENROUTER_API_KEY")
+        .arg("chat")
+        .arg("--root")
+        .arg(dir)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+
+fn entries(dir: &Path) -> usize {
+    std::fs::read_dir(dir).map_or(0, Iterator::count)
+}
+
+#[test]
+fn missing_key_fails_before_any_thread_or_worktree() {
+    let dir = git_repo();
+    let out = chat_without_keys(&dir, &["hi"]);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr.clone()).unwrap();
+    assert!(err.contains("`ANTHROPIC_API_KEY` is not set"), "{err}");
+    assert!(out.stdout.is_empty(), "{}", stdout(&out));
+    assert_eq!(entries(&dir.join(".connor-state/threads")), 0);
+    assert_eq!(entries(&dir.join(".connor-state/worktrees")), 0);
+
+    let out = chat_without_keys(&dir, &["--provider", "openai", "--model", "gpt-5", "hi"]);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("`OPENAI_API_KEY` is not set"), "{err}");
+
+    // Accepting a change request: the request stays open.
+    open_request(&dir, "r5", "Add y");
+    let out = chat_without_keys(&dir, &["--accept-request", "r5", "go"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(request_file(&dir, "r5")["status"], "open");
+    assert_eq!(entries(&dir.join(".connor-state/threads")), 0);
+    assert_eq!(entries(&dir.join(".connor-state/worktrees")), 0);
+}

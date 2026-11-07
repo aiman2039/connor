@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use super::requests::{ChangeRequest, NewRequest, RequestStore};
 use super::sandbox::Sandbox;
+use super::todo::TodoHelpers;
 use crate::llm::ToolSpec;
 use crate::scope::{META_FILE, ScopeHelpers};
 
@@ -41,6 +42,26 @@ const ALLOWED_COMMANDS: &[&[&str]] = &[
     &["rg"],
     &["ls"],
 ];
+/// Plan mode (`/plan`): the commands that still run, a read-only subset of
+/// [`ALLOWED_COMMANDS`]. `cargo test`, `cargo build` and `cargo run` are left out: they
+/// run project code. [`DENIED_FLAGS`] apply here too. Plan mode refuses everything else
+/// without asking: writes, `request_change`, `delegate`, MCP tools, other commands.
+const PLAN_COMMANDS: &[&[&str]] = &[
+    &["git", "status"],
+    &["git", "diff"],
+    &["git", "log"],
+    &["git", "show"],
+    &["rg"],
+    &["ls"],
+    &["cargo", "check"],
+    &["cargo", "clippy"],
+    &["cargo", "fmt", "--check"],
+    &["cargo", "fmt", "--all", "--check"],
+    &["cargo", "run", "-q", "-p", "connor-cli", "--", "check"],
+    &["connor", "check"],
+];
+/// Tools that only read (or keep the todo list), so plan mode runs them.
+const PLAN_TOOLS: &[&str] = &["read_file", "list_dir", "load_rules", "todo"];
 /// Flags that make an allowlisted command write files or run other programs.
 const DENIED_FLAGS: &[&str] = &[
     "--fix",
@@ -184,7 +205,38 @@ impl ToolHelpers {
                     "task": { "type": "string", "description": "What the sub-agent must do and report back" } },
                     "required": ["component", "task"], "additionalProperties": false }),
             ),
+            TodoHelpers::spec(),
         ]
+    }
+
+    /// Why plan mode refuses this call, or `None` when it may run: a reading tool, or
+    /// `run_command` with a command on [`PLAN_COMMANDS`].
+    pub(super) fn plan_refusal(name: &str, input: &Value) -> Option<String> {
+        if PLAN_TOOLS.contains(&name)
+            || (name == "run_command" && Self::plan_allowed(&Self::argv(input)))
+        {
+            return None;
+        }
+        let commands: Vec<String> = PLAN_COMMANDS.iter().map(|c| c.join(" ")).collect();
+        Some(format!(
+            "refused: plan mode is on, so `{name}` does not run. Only read_file, list_dir, load_rules, todo and these commands run: {}. Do not try other ways to change files; finish by proposing a plan (the steps and the files to change). The user turns plan mode off with `/plan off`.",
+            commands.join(", ")
+        ))
+    }
+
+    /// The `argv` array of a `run_command` input; empty when it is missing.
+    pub(super) fn argv(input: &Value) -> Vec<String> {
+        input
+            .get("argv")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub async fn execute(
@@ -201,7 +253,7 @@ impl ToolHelpers {
             "edit_file" => Self::edit_file(ctx, input, gate),
             "run_command" => Self::run_command(ctx, input, gate).await,
             "request_change" => Self::request_change(ctx, input),
-            "delegate" => Err("`delegate` runs only inside the agent loop".to_string()),
+            "delegate" | "todo" => Err(format!("`{name}` runs only inside the agent loop")),
             other => Err(format!("unknown tool `{other}`")),
         };
         result.unwrap_or_else(ToolOutcome::error)
@@ -420,17 +472,7 @@ impl ToolHelpers {
         input: &Value,
         gate: Gate,
     ) -> Result<ToolOutcome, String> {
-        let argv: Vec<String> = input
-            .get("argv")
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let argv = Self::argv(input);
         let Some((program, args)) = argv.split_first() else {
             return Err("`argv` must be a non-empty array of strings".to_string());
         };
@@ -500,7 +542,16 @@ impl ToolHelpers {
     }
 
     fn allowed(argv: &[String]) -> bool {
-        let prefix_ok = ALLOWED_COMMANDS.iter().any(|prefix| {
+        Self::matches(ALLOWED_COMMANDS, argv)
+    }
+
+    fn plan_allowed(argv: &[String]) -> bool {
+        Self::matches(PLAN_COMMANDS, argv)
+    }
+
+    /// `argv` starts with one of `prefixes` and has no [`DENIED_FLAGS`].
+    fn matches(prefixes: &[&[&str]], argv: &[String]) -> bool {
+        let prefix_ok = prefixes.iter().any(|prefix| {
             argv.len() >= prefix.len() && prefix.iter().zip(argv).all(|(a, b)| *a == b)
         });
         let flags_ok = !argv.iter().any(|arg| {

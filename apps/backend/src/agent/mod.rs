@@ -9,12 +9,14 @@ mod grants;
 mod hooks;
 mod mcp;
 mod mentions;
+mod prune;
 mod requests;
 mod runner;
 mod sandbox;
 mod status;
 mod store;
 mod thread;
+mod todo;
 mod tools;
 mod worktree;
 
@@ -38,5 +40,6 @@ pub use thread::{
     AgentEvent, AgentThread, ContextItem, Decision, DelegationStatus, PendingTools, RunEnd,
     ToolCall,
 };
+pub use todo::{TodoItem, TodoStatus};
 pub use tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 pub use worktree::{NewWorktree, ThreadWorktree, WorktreeDiff, WorktreeError, WorktreeHelpers};

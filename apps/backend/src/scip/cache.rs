@@ -230,6 +230,10 @@ impl IndexCacheHelpers {
         if target.exists() {
             return Ok(());
         }
+        // Absolute: the indexer runs in another folder, so a relative path would point
+        // somewhere else for it.
+        let target = std::path::absolute(target)
+            .map_err(|err| format!("cannot resolve {}: {err}", target.display()))?;
         // Unique per process: the server and the CLI may index the same sources at once.
         let tmp = target.with_extension(format!("scip.{}.tmp", std::process::id()));
         let output = command

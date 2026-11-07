@@ -131,6 +131,10 @@ export const api = {
     post<AgentThreadView>(`/api/agent/threads/${id}/model`, model),
   setAgentEffort: (id: string, effort: string) => post<AgentThreadView>(`/api/agent/threads/${id}/effort`, { effort }),
   agentStatus: (id: string) => get<ThreadStatus>(`/api/agent/threads/${id}/status`),
+  /** `/plan`: plan mode on or off for the thread's next calls. */
+  setAgentPlan: (id: string, on: boolean) => post<AgentThreadView>(`/api/agent/threads/${id}/plan`, { on }),
+  /** `!cmd`: run argv through the agent's command gate; `end` is `paused` when it needs approval. */
+  runAgentCommand: (id: string, argv: string[]) => post<AgentRunResponse>(`/api/agent/threads/${id}/command`, { argv }),
   replaceAgentContext: (id: string, text: string) =>
     put<AgentThreadView>(`/api/agent/threads/${id}/context`, { text }),
   agentThread: (id: string) => get<AgentThreadView>(`/api/agent/threads/${id}`),

@@ -13,7 +13,8 @@ use super::{RouteHelpers, SharedState};
 use crate::agent::{
     AgentError, AgentEvent, AgentRunner, AgentThread, Approval, Decision, ForkHelpers, ForkInput,
     NewWorktree, PromptPreview, RunEnd, StatusHelpers, StatusInput, StoreError, ThreadHeader,
-    ThreadStatus, ThreadStore, ThreadWorktree, WorktreeDiff, WorktreeError, WorktreeHelpers,
+    ThreadStatus, ThreadStore, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeError,
+    WorktreeHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::{ContentBlock, LlmError, ModelChoice, ModelClient, ModelSettings, Provider, Role};
@@ -191,6 +192,18 @@ pub struct AgentDecisionBody {
     pub decision: Decision,
 }
 
+/// `POST /api/agent/threads/{id}/plan`.
+#[derive(Deserialize)]
+pub struct AgentPlanBody {
+    pub on: bool,
+}
+
+/// `POST /api/agent/threads/{id}/command`: a `!cmd` from the composer.
+#[derive(Deserialize)]
+pub struct AgentCommandBody {
+    pub argv: Vec<String>,
+}
+
 /// One line of the conversation as the UI shows it.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -238,6 +251,10 @@ pub struct AgentThreadView {
     pub context_tokens: u64,
     /// `[context]` notes waiting for the next message (editable until it is sent).
     pub pending_context: Option<String>,
+    /// Plan mode: writes and commands that are not read-only are refused.
+    pub plan: bool,
+    /// The model's todo list (`todo` tool).
+    pub todos: Vec<TodoItem>,
     /// The thread's git worktree; `None` = it runs in the main tree.
     pub worktree: Option<WorktreeView>,
     /// Things the user should know about this response (e.g. what a fork did not carry over).
@@ -657,6 +674,37 @@ impl RouteHelpers {
         Self::run_agent(&state, &id, AgentInput::Decision(body.decision)).await
     }
 
+    /// Turns plan mode on or off for the thread's next calls.
+    pub(super) async fn set_agent_plan(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+        Json(body): Json<AgentPlanBody>,
+    ) -> Result<Json<AgentThreadView>, BackendError> {
+        let lock = state.agent_lock(&id).await;
+        let _guard = lock.lock().await;
+        let root = Self::canonical_root(&state)?;
+        let store = ThreadStore::new(&root);
+        let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
+        thread.plan = body.on;
+        store.save(&thread, saved).map_err(Self::store_error)?;
+        Ok(Json(Self::view(&root, &header, &thread)))
+    }
+
+    /// `!cmd`: runs `argv` through the agent's command gate; the output becomes a
+    /// `[command]` note for the next message. `end` is `paused` when it needs approval.
+    pub(super) async fn run_agent_command(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+        Json(body): Json<AgentCommandBody>,
+    ) -> Result<Json<AgentRunResponse>, BackendError> {
+        if body.argv.first().is_none_or(|p| p.trim().is_empty()) {
+            return Err(BackendError::BadRequest {
+                reason: "`argv` must name a program".to_string(),
+            });
+        }
+        Self::run_agent(&state, &id, AgentInput::Command(body.argv)).await
+    }
+
     /// What the thread changed in its worktree against the commit it started from.
     pub(super) async fn agent_thread_diff(
         State(state): State<Arc<SharedState>>,
@@ -743,6 +791,11 @@ impl RouteHelpers {
             AgentInput::Decision(decision) => {
                 runner
                     .resume(&mut thread, decision, &mut |e| events.push(e))
+                    .await
+            }
+            AgentInput::Command(argv) => {
+                runner
+                    .command(&mut thread, argv, &mut |e| events.push(e))
                     .await
             }
             AgentInput::Compact(focus) => runner
@@ -968,6 +1021,8 @@ impl RouteHelpers {
             summary: thread.summary.clone(),
             context_tokens: thread.context_tokens,
             pending_context: thread.pending_context(),
+            plan: thread.plan,
+            todos: thread.todos.clone(),
             worktree: header.worktree.as_ref().map(|w| WorktreeView {
                 path: w.path.clone(),
                 branch: w.branch.clone(),
@@ -1019,4 +1074,6 @@ enum AgentInput {
     Decision(Decision),
     /// With the optional focus for the summary.
     Compact(Option<String>),
+    /// `!cmd`.
+    Command(Vec<String>),
 }

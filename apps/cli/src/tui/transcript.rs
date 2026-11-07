@@ -133,6 +133,13 @@ impl Transcript {
             } => self.notice(format!(
                 "compacted: ~{tokens_before} → ~{tokens_after} tokens ({removed_messages} older message(s); /summary shows it)"
             )),
+            AgentEvent::Pruned {
+                results,
+                chars_before,
+                chars_after,
+            } => self.notice(format!(
+                "pruned {results} old tool result(s) ({chars_before} → {chars_after} chars)"
+            )),
             AgentEvent::Hook {
                 event,
                 command,
@@ -163,6 +170,8 @@ impl Transcript {
             AgentEvent::StepLimit { steps } => self.notice(format!(
                 "stopped after {steps} model calls; send a message to continue"
             )),
+            // Shown as the checklist above the input (the controller keeps it).
+            AgentEvent::Todo { .. } => {}
         }
     }
 

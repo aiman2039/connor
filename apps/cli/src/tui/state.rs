@@ -1,6 +1,6 @@
 //! Everything the screen shows. Changed only by the controller; read by `render`.
 
-use connor_backend::agent::{Approval, PromptPreview};
+use connor_backend::agent::{Approval, PromptPreview, TodoItem};
 use connor_backend::commands::{CommandHelpers, CommandSpec, Surface};
 
 use super::diff::DiffNav;
@@ -23,6 +23,8 @@ pub struct Status {
     pub running: bool,
     /// Cancel was asked; the run stops after its current step.
     pub cancelling: bool,
+    /// Plan mode (`/plan`, Shift+Tab): the footer shows a PLAN badge.
+    pub plan: bool,
 }
 
 /// A scrollable text view over the panes (context, help, and later command views).
@@ -174,6 +176,10 @@ pub struct App {
     pub mention: Option<MentionPicker>,
     /// Drafts stashed with Ctrl+S (the footer shows the count).
     pub stashed: usize,
+    /// The model's todo list of the open thread.
+    pub todos: Vec<TodoItem>,
+    /// Ctrl+T folded the todo list to one line.
+    pub todos_hidden: bool,
 }
 
 impl App {

@@ -16,6 +16,7 @@ import { parseContextArg, parseSummaryArg } from './historyCommands.js';
 import { activeMention, copyText, exportFileName, finishedReplies, firstLine, insertMention, parseMentions, rankFiles, replyToCopy } from './mentions.js';
 import { worktreeAction, worktreeLines } from './diffView.js';
 import { effortLine, parseModelArg } from './modelCommands.js';
+import { parseBang, planArg, todoMark, todoSummary } from './modeCommands.js';
 import { describeError } from './toasts.js';
 import { Icon } from './Icon.js';
 import { Select } from './Select.js';
@@ -828,10 +829,43 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
         })
         .catch((e) => setError(describeError(e)));
     },
+    // Mode group (#263 P1): plan mode; `!cmd` lines are handled in `submit`.
+    plan: (args) => {
+      if (!thread) return;
+      const on = planArg(args[0], !!thread.plan);
+      if (typeof on !== 'boolean') return setError(on.error);
+      void setPlan(on);
+    },
   };
+
+  /** Plan mode on or off for the open thread. */
+  async function setPlan(on: boolean) {
+    if (!thread) return;
+    if (runningRef.current) return setError('A run is in progress; plan mode changes when it ends.');
+    try {
+      setThread(await api.setAgentPlan(thread.id, on));
+      setNotes([on ? 'Plan mode on: the agent reads and proposes; writes and other commands are refused.' : 'Plan mode off: the agent may change files again.']);
+    } catch (e) {
+      setError(describeError(e));
+    }
+  }
+
+  /** A `!` line: run the command through the agent's gate, or send `!!text` as `!text`. */
+  function submitBang(text: string, line: NonNullable<ReturnType<typeof parseBang>>) {
+    if (line.kind === 'error') return setError(line.error);
+    if (line.kind === 'message') return send(line.text);
+    if (!thread) return;
+    if (runningRef.current) return setError('A run is in progress; `!` commands wait for it.');
+    setInput('');
+    setError('');
+    remember(text.trim());
+    void run(`Running ${clip(line.argv.join(' '), 40)}…`, () => api.runAgentCommand(thread.id, line.argv));
+  }
 
   /** Runs a `/command` line, or sends the text (`//x` sends `/x`). Errors keep the input. */
   function submit(text: string) {
+    const bang = parseBang(text);
+    if (bang) return submitBang(text, bang);
     if (!commands && /^\s*\/(?!\/)/.test(text)) {
       setError('Commands are still loading; try again, or start with // to send a /.');
       return;
@@ -1267,6 +1301,22 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
 
           </div>
 
+          {thread.todos && thread.todos.length > 0 && (
+            <details className="agent-todos" open>
+              <summary>{todoSummary(thread.todos)}</summary>
+              <ul>
+                {thread.todos.map((item, i) => (
+                  <li key={i} className={`todo-${item.status}`}>
+                    <span className="todo-mark" aria-hidden>
+                      {todoMark(item.status)}
+                    </span>
+                    <span>{item.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+
           <div className="agent-composer">
           <div className="agent-ctx-tabs" role="tablist" aria-label="Context">
             {tabs.map((t) => (
@@ -1381,7 +1431,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
               value={input}
               rows={2}
               placeholder={
-                thread.pending ? 'Answer the permission request first' : running ? 'The agent is working… (⌘↵ queues a message)' : 'Ask the agent… (/ for commands)'
+                thread.pending ? 'Answer the permission request first' : running ? 'The agent is working… (⌘↵ queues a message)' : 'Ask the agent… (/ for commands, ! to run a command)'
               }
               disabled={(!!busy && !running) || !!thread.pending}
               aria-label="Message"
@@ -1448,7 +1498,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                   e.preventDefault();
                   return;
                 }
-                const commandLine = /^\s*\/(?!\/)/.test(input) && !input.includes('\n');
+                const commandLine = /^\s*(\/(?!\/)|!(?!!))/.test(input) && !input.includes('\n');
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || (commandLine && !e.shiftKey))) {
                   e.preventDefault();
                   submit(input);
@@ -1467,7 +1517,21 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
               </div>
             )}
             <div className="agent-input-bar">
+              {thread.plan && (
+                <span className="plan-badge" title="Plan mode: the agent reads and proposes; writes and other commands are refused">
+                  PLAN
+                </span>
+              )}
               <span className="muted">{running ? `${busy} · ⌘↵ queues` : '⌘↵ send · / commands · @ files · ↑ history · Ctrl+R search · ⌘K palette'}</span>
+              <button
+                className={`sm plan-toggle${thread.plan ? ' on' : ''}`}
+                aria-pressed={!!thread.plan}
+                disabled={!!busy}
+                title={thread.plan ? 'Plan mode is on: click to let the agent change files (/plan off)' : 'Plan mode: the agent reads and proposes only (/plan)'}
+                onClick={() => void setPlan(!thread.plan)}
+              >
+                Plan
+              </button>
               <button className="sm primary" disabled={(!!busy && !running) || !!thread.pending || !input.trim()} onClick={() => submit(input)}>
                 {running ? 'Queue' : busy || 'Send'}
               </button>

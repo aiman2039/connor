@@ -3422,3 +3422,62 @@ body.resizing {
   background: var(--accent-bg);
   border-color: var(--accent-line);
 }
+
+/* Plan mode (/plan): badge and toggle in the composer bar. */
+.plan-badge {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
+  color: var(--warn);
+  background: var(--warn-bg);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+button.sm.plan-toggle.on {
+  color: var(--warn);
+  border-color: var(--warn);
+  background: var(--warn-bg);
+}
+
+/* The model's todo list (`todo` tool), above the composer. */
+.agent-todos {
+  margin: 0 6px 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  font-size: var(--fs-sm);
+}
+.agent-todos summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.agent-todos ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.agent-todos li {
+  display: flex;
+  gap: 6px;
+}
+.agent-todos .todo-mark {
+  flex: none;
+  width: 1em;
+  color: var(--faint);
+}
+.agent-todos .todo-in_progress {
+  color: var(--ink);
+  font-weight: 600;
+}
+.agent-todos .todo-in_progress .todo-mark {
+  color: var(--accent);
+}
+.agent-todos .todo-done {
+  color: var(--faint);
+  text-decoration: line-through;
+}

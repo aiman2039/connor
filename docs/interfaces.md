@@ -106,6 +106,10 @@ The **Agent** tab:
   folder; the branch stays; asks "Discard and remove" when there are uncommitted changes).
 - A requests button when agents filed change requests: Accept or Dismiss.
 - "Compact history" and handoff.
+- The todo list of the model (`todo` tool) above the composer; click its header to fold.
+- In the composer bar: the **Plan** toggle and a **PLAN** badge while plan mode is on
+  (see [agent.md](agent.md#plan-mode)). A line that starts with `!` runs a command
+  ([`!cmd`](agent.md#cmd)); its output goes with the next message.
 - Context buttons above the composer. They open a center view: Message, System,
   Prefix/suffix, Rules, History, Settings. Esc goes back to the chart.
 
@@ -155,7 +159,10 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | --- | --- | --- |
 | Enter | input | send |
 | Alt+Enter, Ctrl+J (Shift+Enter where the terminal reports it) | input | new line |
-| Tab / Shift+Tab | anywhere | next / previous pane |
+| Tab | anywhere | next pane |
+| Shift+Tab | anywhere | plan mode on / off (footer shows **PLAN**) |
+| Ctrl+T | anywhere | fold / show the todo list above the input |
+| `!cmd` + Enter | input | run a command through the agent's gate; the output goes with the next message (`!!text` sends `!text`) |
 | ↑ ↓ (j k) | threads, transcript | select |
 | Enter | threads | open the thread |
 | Enter | transcript | expand / collapse a tool result |
@@ -216,6 +223,7 @@ in progress". In the web UI, type `/` at the start of the agent composer, or pre
 | `/rewind` | pick a finished reply (newest first, with its first line) and continue from it in a new thread (a fork); the old thread stays as it is (Connor never rewrites a thread). TUI: overlay, also Esc Esc on an empty input; web: a dialog |
 | `/copy [N]` | copy the Nth-latest finished reply (default 1). TUI: OSC 52 plus the first of `pbcopy`, `wl-copy` (Wayland) or `xclip` (X11) found; it says which worked. Web: the browser clipboard, else a selected hidden text field. Also during a run |
 | `/export [file] [--force]` | the thread as Markdown: goal, scope, model, summary, then the messages; tool calls and `[context]` notes are collapsed `<details>` (tool results cut to 2000 chars). TUI: writes `connor-thread-<id>.md` (or `file`; a folder gets the default name) in the current folder and refuses to overwrite without `--force`; web: downloads it. API: `GET /api/agent/threads/{id}/export.md` |
+| `/plan [on\|off]` | plan mode: the agent reads and proposes; writes and commands that are not read-only are refused without asking (TUI: Shift+Tab; web: the Plan button) |
 | `/scope [revoke <item>]` | the scope, components root → scope with their one-liners, what the agent writes without asking, and what "allow always" remembered (folders, commands, MCP tools). `revoke` takes the number or the text; a folder narrows the scope back. API: `GET`/`DELETE /api/agent/threads/{id}/grants` (`{kind, value}`) |
 
 ### `@path` mentions

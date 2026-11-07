@@ -249,6 +249,51 @@ mod tests {
     use super::*;
     use crate::llm::ToolSpec;
 
+    /// After an intra-turn compaction the history starts with Connor's user note, then
+    /// replayed assistant turns and pruned tool results.
+    #[test]
+    fn mid_turn_compacted_history_is_a_valid_request() {
+        let pruned = "head\n[… 160 lines / 4000 chars pruned by Connor to save context …]\ntail";
+        let raw = vec![
+            json!({ "type": "thinking", "thinking": "", "signature": "sig" }),
+            json!({ "type": "tool_use", "id": "toolu_5", "name": "read_file", "input": {} }),
+        ];
+        let messages = vec![
+            Message {
+                role: Role::User,
+                content: vec![ContentBlock::Text {
+                    text: "[Connor] note\n\ndo it".to_string(),
+                }],
+                raw: None,
+            },
+            Message {
+                role: Role::Assistant,
+                content: vec![],
+                raw: Some(RawTurn {
+                    provider: Provider::Anthropic,
+                    items: raw.clone(),
+                }),
+            },
+            Message {
+                role: Role::User,
+                content: vec![ContentBlock::ToolResult {
+                    tool_use_id: "toolu_5".to_string(),
+                    content: pruned.to_string(),
+                    is_error: false,
+                }],
+                raw: None,
+            },
+        ];
+        assert_eq!(
+            AnthropicMapping::messages(&messages),
+            vec![
+                json!({ "role": "user", "content": [{ "type": "text", "text": "[Connor] note\n\ndo it" }] }),
+                json!({ "role": "assistant", "content": raw }),
+                json!({ "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "toolu_5", "content": pruned, "is_error": false }] }),
+            ]
+        );
+    }
+
     #[test]
     fn request_replays_raw_thinking_and_maps_canonical_turns() {
         let raw = vec![

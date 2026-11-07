@@ -10,11 +10,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use connor_backend::agent::{
-    AgentRunner, AgentThread, Decision, ForkHelpers, ForkInput, NewWorktree, RunEnd, ThreadHeader,
-    ThreadStore, ThreadWorktree, WorktreeHelpers,
+    AgentEvent, AgentRunner, AgentThread, Decision, ForkHelpers, ForkInput, NewWorktree, RunEnd,
+    ThreadHeader, ThreadStore, ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
-use connor_backend::commands::{CommandHelpers, CommandLine, Surface};
+use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
 use connor_backend::config::HarnessConfig;
 use connor_backend::feedback::FeedbackLog;
 use connor_backend::llm::{ModelClient, ModelPool, ModelSettings, Provider};
@@ -219,6 +219,7 @@ impl Controller {
 
     pub fn handle(&mut self, msg: BridgeMsg) {
         match msg {
+            BridgeMsg::Event(AgentEvent::Todo { items }) => self.app.todos = items,
             BridgeMsg::Event(event) => self.app.transcript.apply(&event),
             BridgeMsg::Finished(finished) => self.finish(*finished),
         }
@@ -236,7 +237,8 @@ impl Controller {
             Action::Quit => self.quit(),
             Action::Cancel => self.cancel_run(),
             Action::FocusNext => self.app.focus = self.app.focus.next(),
-            Action::FocusPrev => self.app.focus = self.app.focus.prev(),
+            Action::TogglePlan => self.toggle_plan()?,
+            Action::ToggleTodos => self.app.todos_hidden = !self.app.todos_hidden,
             Action::Up => self.app.move_cursor(-1),
             Action::Down => self.app.move_cursor(1),
             Action::PageUp => self.app.move_cursor(-PAGE),
@@ -333,6 +335,9 @@ impl Controller {
                 return Ok(());
             }
             self.app.input.restore(format!("/{}", spec.name));
+        }
+        if let Some(line) = ShellHelpers::parse(self.app.input.text()) {
+            return self.submit_shell(line);
         }
         match CommandHelpers::parse(self.app.input.text(), Surface::Tui) {
             Ok(CommandLine::Message(text)) => {
@@ -475,6 +480,9 @@ impl Controller {
     /// A new thread in the default scope; `goal` replaces the default goal.
     fn new_thread(&mut self, goal: Option<&str>) -> Result<(), String> {
         self.not_running("start a new thread")?;
+        self.models
+            .require_key(self.defaults.settings.provider)
+            .map_err(|err| format!("{err}; set it or start with another --provider"))?;
         let goal = goal.unwrap_or(&self.defaults.goal).to_string();
         let id = Self::new_id();
         let worktree = if self.defaults.worktree {
@@ -499,7 +507,9 @@ impl Controller {
             worktree,
             delegated_by_call: None,
         };
-        let thread = AgentThread::new(id, self.defaults.scope.clone(), goal);
+        let mut thread = AgentThread::new(id, self.defaults.scope.clone(), goal);
+        // A new thread keeps the plan mode that is on screen.
+        thread.plan = self.app.status.plan;
         self.store
             .create(&header, &thread)
             .map_err(|err| err.to_string())?;
@@ -595,6 +605,7 @@ impl Controller {
         }
         self.app.transcript = transcript;
         self.app.modal = thread.pending.as_ref().map(|p| p.approval.clone());
+        self.app.todos.clone_from(&thread.todos);
         self.app.overlay = None;
         self.recall = None;
         if let Some(text) = self.app.queue.clear() {
@@ -690,6 +701,7 @@ impl Controller {
             return Status {
                 model: self.defaults.settings.label(),
                 scope: self.defaults.scope.clone(),
+                plan: self.app.status.plan,
                 ..Status::default()
             };
         };
@@ -700,6 +712,10 @@ impl Controller {
             thread_id: Some(open.header.id.clone()),
             running: self.app.status.running,
             cancelling: self.app.status.cancelling,
+            plan: open
+                .thread
+                .as_ref()
+                .map_or(self.app.status.plan, |t| t.plan),
         }
     }
 

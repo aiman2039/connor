@@ -35,14 +35,13 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use clap::ValueEnum;
 use connor_backend::llm::{
-    ContentBlock, Message, ModelClient, ModelResponse, ModelSettings, Provider, Role,
-    ScriptedClient, StopReason, Usage,
+    ContentBlock, Message, ModelClient, ModelResponse, Role, ScriptedClient, StopReason, Usage,
 };
 use crossterm::event::{self, Event, KeyEventKind};
 
 use crate::RootHelpers;
+use crate::model::{ModelArgs, ModelHelpers};
 use controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
 use external::ExternalEditor;
 use keys::KeyMap;
@@ -66,15 +65,8 @@ pub struct TuiArgs {
     /// One-line goal for new threads; re-sent every turn.
     #[arg(long, default_value = "")]
     goal: String,
-    #[arg(long, value_enum, default_value_t = ProviderArg::Anthropic)]
-    provider: ProviderArg,
-    /// Model id for new threads. Default for Anthropic: `claude-opus-5-5`. Required for
-    /// OpenAI and OpenRouter.
-    #[arg(long)]
-    model: Option<String>,
-    /// Anthropic effort: low, medium, high, xhigh, max.
-    #[arg(long, default_value = "high")]
-    effort: String,
+    #[command(flatten)]
+    llm: ModelArgs,
     /// Model calls per message before Connor stops and asks you to continue.
     #[arg(long, default_value_t = 50)]
     max_steps: usize,
@@ -90,13 +82,6 @@ pub struct TuiArgs {
     scripted: Option<PathBuf>,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
-enum ProviderArg {
-    Anthropic,
-    Openai,
-    Openrouter,
-}
-
 /// One scripted model turn: the assistant blocks and the stop reason.
 #[derive(serde::Deserialize)]
 struct ScriptedTurn {
@@ -108,9 +93,7 @@ pub struct TuiCommand;
 
 impl TuiCommand {
     pub fn execute(args: &TuiArgs) -> Result<ExitCode, String> {
-        let root = RootHelpers::resolve(args.root.as_deref())?
-            .canonicalize()
-            .map_err(|err| format!("cannot resolve root: {err}"))?;
+        let root = RootHelpers::resolve(args.root.as_deref())?;
         let defaults = Self::defaults(args, &root)?;
         let clients = Self::clients(args)?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -207,13 +190,7 @@ impl TuiCommand {
         if !root.join(&scope).is_dir() {
             return Err(format!("scope `{scope}` is not a folder in the repo"));
         }
-        let provider = match args.provider {
-            ProviderArg::Anthropic => Provider::Anthropic,
-            ProviderArg::Openai => Provider::OpenAi,
-            ProviderArg::Openrouter => Provider::OpenRouter,
-        };
-        let settings = ModelSettings::new(provider, args.model.clone(), &args.effort)
-            .map_err(|err| format!("{err} (use --model)"))?;
+        let settings = ModelHelpers::settings(&args.llm, &ModelHelpers::env)?;
         Ok(NewThreadDefaults {
             scope,
             goal: args.goal.clone(),
@@ -225,7 +202,7 @@ impl TuiCommand {
     fn clients(args: &TuiArgs) -> Result<ClientSource, String> {
         let Some(path) = &args.scripted else {
             return Ok(ClientSource::Provider {
-                effort: args.effort.clone(),
+                effort: ModelHelpers::effort(&args.llm, &ModelHelpers::env),
             });
         };
         let text = std::fs::read_to_string(path)
