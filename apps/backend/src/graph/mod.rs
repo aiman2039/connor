@@ -1398,7 +1398,7 @@ mod tests {
         .unwrap();
         for folder in ["crates/a", "crates/b", "web"] {
             std::fs::write(
-                dir.join(folder).join(".connor"),
+                dir.join(folder).join(".connor.jsonc"),
                 "{ \"title\": \"T\", \"oneLiner\": \"O\" }",
             )
             .unwrap();

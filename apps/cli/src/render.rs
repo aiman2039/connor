@@ -70,11 +70,11 @@ mod tests {
     fn sample() -> Vec<Diagnostic> {
         vec![
             Diagnostic {
-                file: ".connor".to_string(),
+                file: ".connor.jsonc".to_string(),
                 line: Some(3),
                 code: Code::C0002,
                 message: "invalid JSONC: Unexpected token".to_string(),
-                help: Some("`.connor` must be a JSONC object".to_string()),
+                help: Some("`.connor.jsonc` must be a JSONC object".to_string()),
                 component: None,
                 target: None,
             },
@@ -82,7 +82,7 @@ mod tests {
                 file: "web/package.json".to_string(),
                 line: None,
                 code: Code::C0001,
-                message: "folder `web` has `package.json` but no `.connor` file".to_string(),
+                message: "folder `web` has `package.json` but no `.connor.jsonc` file".to_string(),
                 help: None,
                 component: Some(".".to_string()),
                 target: Some("web".to_string()),
@@ -102,10 +102,10 @@ mod tests {
     fn text_findings() {
         let expected = "\
 error[C0002]: invalid JSONC: Unexpected token
-  --> .connor:3
-   = help: `.connor` must be a JSONC object
+  --> .connor.jsonc:3
+   = help: `.connor.jsonc` must be a JSONC object
 
-error[C0001]: folder `web` has `package.json` but no `.connor` file
+error[C0001]: folder `web` has `package.json` but no `.connor.jsonc` file
   --> web/package.json
 
 error: 2 findings in 1 components
@@ -124,8 +124,8 @@ For more information about a code, run `connor check --explain C0002`
     {
       "code": "C0002",
       "component": null,
-      "file": ".connor",
-      "help": "`.connor` must be a JSONC object",
+      "file": ".connor.jsonc",
+      "help": "`.connor.jsonc` must be a JSONC object",
       "line": 3,
       "message": "invalid JSONC: Unexpected token",
       "target": null
@@ -136,7 +136,7 @@ For more information about a code, run `connor check --explain C0002`
       "file": "web/package.json",
       "help": null,
       "line": null,
-      "message": "folder `web` has `package.json` but no `.connor` file",
+      "message": "folder `web` has `package.json` but no `.connor.jsonc` file",
       "target": "web"
     }
   ]

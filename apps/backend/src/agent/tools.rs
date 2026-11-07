@@ -1,7 +1,7 @@
 //! Scoped tools for the agent loop.
 //!
 //! - Reads: anywhere inside the repo.
-//! - Writes: inside the active scope; elsewhere, or to any `.connor` file, they need
+//! - Writes: inside the active scope; elsewhere, or to any `.connor.jsonc` file, they need
 //!   approval. `.git/` is never writable. Paths cannot escape the repo (`..`, absolute
 //!   paths, symlinks).
 //! - Commands: an argv array, never a shell string. Allowlisted verify commands run
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::sandbox::Sandbox;
 use crate::llm::ToolSpec;
-use crate::scope::ScopeHelpers;
+use crate::scope::{META_FILE, ScopeHelpers};
 
 const MAX_READ_LINES: usize = 2000;
 const MAX_OUTPUT_BYTES: usize = 30_000;
@@ -151,7 +151,7 @@ impl ToolHelpers {
             ),
             spec(
                 "load_rules",
-                "Load the rules (AGENTS.md, CLAUDE.md, .cursor/rules, AGENTS.override.md, .connor rules) of a folder below the active scope before you work there. Rules of the scope and its parents are already in the system prompt.",
+                "Load the rules (AGENTS.md, CLAUDE.md, .cursor/rules, AGENTS.override.md, .connor.jsonc rules) of a folder below the active scope before you work there. Rules of the scope and its parents are already in the system prompt.",
                 json!({ "type": "object", "properties": {
                     "path": { "type": "string", "description": "Repo-relative folder" } },
                     "required": ["path"], "additionalProperties": false }),
@@ -411,7 +411,7 @@ impl ToolHelpers {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
-        let reason = if name == ".connor" || name == crate::spec::SPEC_FILE {
+        let reason = if name == META_FILE || name == crate::spec::SPEC_FILE {
             format!("`{name}` defines the component; changes need approval")
         } else if !Self::in_scope(ctx.scope, rel) {
             format!("`{rel}` is outside the active scope `{}`", ctx.scope)
@@ -654,7 +654,7 @@ pub(crate) mod tests {
             &root,
             ".",
             "write_file",
-            json!({ "path": "a/.connor", "content": "{}" }),
+            json!({ "path": "a/.connor.jsonc", "content": "{}" }),
         )
         .await;
         assert!(matches!(

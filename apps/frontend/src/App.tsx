@@ -66,6 +66,7 @@ import { Icon } from './Icon.js';
 import { BriefNode } from './BriefNode.js';
 import { FileTree } from './FileTree.js';
 import { layoutWithElk } from './layout.js';
+import { META_FILE, SPEC_FILE, componentFile } from './componentFiles.js';
 
 interface NodeUi {
   status: NodeStatus;
@@ -479,11 +480,11 @@ export default function App() {
     if (!selected) return;
     if (!selectedUi.comments.length) {
       setWarning(
-        'Add a comment on this node first — revision updates only this node and its .connor JSONC.',
+        `Add a comment on this node first — revision updates only this node and its ${META_FILE}.`,
       );
       return;
     }
-    setBusy(`Revising "${selected.title}" & saving .connor JSONC…`);
+    setBusy(`Revising "${selected.title}" & saving ${META_FILE}…`);
     try {
       const res = await api.revise(goal, config, selected, selectedUi.comments);
       const patchNode = (n: FlowNode) =>
@@ -761,7 +762,7 @@ export default function App() {
   const nodeMenu = (node: FlowNode): MenuItem[] => {
     const isFolder = node.kind === 'folder';
     const isFile = node.kind === 'file';
-    const connorFile = (name: string) => (node.folder === '.' ? name : `${node.folder}/${name}`);
+    const connorFile = (name: string) => componentFile(node.folder, name);
     return [
       { label: isFile ? 'Open file' : 'Drill in', disabled: !(isFolder || isFile), onSelect: () => drillIntoNode(node) },
       {
@@ -806,8 +807,8 @@ export default function App() {
         },
       },
       { separator: true },
-      { label: 'Open .connor', disabled: !isFolder || !node.hasConnorFile, onSelect: () => openFileAt(connorFile('.connor'), 1) },
-      { label: 'Open .connor.spec', disabled: !isFolder || !node.hasConnorFile, onSelect: () => openFileAt(connorFile('.connor.spec'), 1) },
+      { label: `Open ${META_FILE}`, disabled: !isFolder || !node.hasConnorFile, onSelect: () => openFileAt(connorFile(META_FILE), 1) },
+      { label: `Open ${SPEC_FILE}`, disabled: !isFolder || !node.hasConnorFile, onSelect: () => openFileAt(connorFile(SPEC_FILE), 1) },
       { label: 'Copy path', onSelect: () => copyText(node.folder) },
       {
         label: 'Propose hidden links (model)',
@@ -2042,7 +2043,7 @@ export default function App() {
                           <h3>{selected.title}</h3>
                           <span className="mono">
                             {selected.kind === 'folder'
-                              ? `${selected.folder}/.connor`
+                              ? componentFile(selected.folder, META_FILE)
                               : selected.kind === 'file'
                                 ? selected.folder
                                 : `${selected.folder}:${selected.line ?? '?'}`}

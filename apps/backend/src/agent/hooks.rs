@@ -1,4 +1,4 @@
-//! Executable hooks configured in `.connor` `hooks`.
+//! Executable hooks configured in `.connor.jsonc` `hooks`.
 //!
 //! Protocol: the hook's argv runs from the repo root (no shell) with the event as JSON on
 //! stdin. Exit 0 = continue; stdout may be a JSON object `{"decision":"block","reason":…}`
@@ -12,7 +12,7 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 
-use crate::scope::{HookEntry, HookEvent, ScopeHelpers};
+use crate::scope::{HookEntry, HookEvent, META_FILE, ScopeHelpers};
 
 const DEFAULT_TIMEOUT_SECS: u64 = 30;
 const MAX_TEXT_BYTES: usize = 10_000;
@@ -35,7 +35,7 @@ pub enum HookOutcome {
 pub struct HookHelpers;
 
 impl HookHelpers {
-    /// Hooks from every `.connor` on the path root → `scope`, in that order. A `.connor`
+    /// Hooks from every `.connor.jsonc` on the path root → `scope`, in that order. A `.connor.jsonc`
     /// that fails to parse contributes no hooks and a warning (`connor check` reports it).
     pub fn collect(workspace_root: &Path, scope: &str) -> (Vec<HookEntry>, Vec<String>) {
         let mut hooks = Vec::new();
@@ -44,7 +44,9 @@ impl HookHelpers {
             match ScopeHelpers::read_connor_meta(workspace_root, &folder) {
                 Ok(Some(meta)) => hooks.extend(meta.hooks),
                 Ok(None) => {}
-                Err(err) => warnings.push(format!("hooks in `{folder}/.connor` ignored: {err}")),
+                Err(err) => {
+                    warnings.push(format!("hooks in `{folder}/{META_FILE}` ignored: {err}"));
+                }
             }
         }
         (hooks, warnings)
@@ -189,18 +191,18 @@ mod tests {
     fn collects_root_to_scope_in_order() {
         let dir = repo(&[
             (
-                ".connor",
+                ".connor.jsonc",
                 r#"{ "title": "R", "oneLiner": "r", "hooks": [
                 { "event": "turn_end", "command": ["root.sh"] } ] }"#,
             ),
             (
-                "a/.connor",
+                "a/.connor.jsonc",
                 r#"{ "title": "A", "oneLiner": "a", "hooks": [
                 { "event": "pre_tool", "command": ["guard.sh", "--strict"], "tools": ["write_file"], "timeoutSecs": 5 } ] }"#,
             ),
-            ("a/b/.connor", r#"{ "title": "B", "oneLiner": "b" }"#),
+            ("a/b/.connor.jsonc", r#"{ "title": "B", "oneLiner": "b" }"#),
             (
-                "c/.connor",
+                "c/.connor.jsonc",
                 r#"{ "title": "C", "oneLiner": "c", "hooks": [
                 { "event": "post_tool", "command": ["other.sh"] } ] }"#,
             ),
@@ -225,14 +227,14 @@ mod tests {
     #[test]
     fn broken_connor_is_a_warning_not_an_error() {
         let dir = repo(&[(
-            ".connor",
+            ".connor.jsonc",
             r#"{ "hooks": [ { "event": "nope", "command": ["x"] } ] }"#,
         )]);
         let (hooks, warnings) = HookHelpers::collect(&dir, ".");
         assert!(hooks.is_empty());
         assert_eq!(warnings.len(), 1);
         assert!(
-            warnings[0].starts_with("hooks in `./.connor` ignored"),
+            warnings[0].starts_with("hooks in `./.connor.jsonc` ignored"),
             "{warnings:?}"
         );
     }

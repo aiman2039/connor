@@ -1,5 +1,5 @@
-//! `connor spec migrate`: move intent from `.connor` (`declaredDeps`, `allow`) into a new
-//! `.connor.spec`. `.connor` is edited in place (comments and layout kept).
+//! `connor spec migrate`: move intent from `.connor.jsonc` (`declaredDeps`, `allow`) into a new
+//! `.connor.spec`. `.connor.jsonc` is edited in place (comments and layout kept).
 
 use std::path::Path;
 
@@ -7,12 +7,12 @@ use jsonc_parser::cst::CstRootNode;
 
 use super::SPEC_FILE;
 use crate::error::BackendError;
-use crate::scope::{ConnorFolderMeta, ScopeHelpers};
+use crate::scope::{ConnorFolderMeta, META_FILE, ScopeHelpers};
 
 /// What happened to one component.
 #[derive(Debug, PartialEq, Eq)]
 pub enum MigrateOutcome {
-    /// Wrote `.connor.spec` and removed the moved keys from `.connor`.
+    /// Wrote `.connor.spec` and removed the moved keys from `.connor.jsonc`.
     Migrated,
     /// Already has a `.connor.spec`; nothing changed.
     HasSpec,
@@ -21,7 +21,7 @@ pub enum MigrateOutcome {
 pub struct MigrateHelpers;
 
 impl MigrateHelpers {
-    /// Migrates one component folder. `meta` is its parsed `.connor`.
+    /// Migrates one component folder. `meta` is its parsed `.connor.jsonc`.
     pub fn migrate(
         workspace_root: &Path,
         folder: &str,
@@ -32,7 +32,7 @@ impl MigrateHelpers {
         if spec_path.exists() {
             return Ok(MigrateOutcome::HasSpec);
         }
-        let connor_path = dir.join(".connor");
+        let connor_path = dir.join(META_FILE);
         let raw = std::fs::read_to_string(&connor_path).map_err(|source| BackendError::Io {
             path: connor_path.display().to_string(),
             source,
@@ -88,7 +88,7 @@ impl MigrateHelpers {
         let root = CstRootNode::parse(raw, &Default::default()).map_err(|err| err.to_string())?;
         let object = root
             .object_value()
-            .ok_or("`.connor` is not a JSON object")?;
+            .ok_or_else(|| format!("`{META_FILE}` is not a JSON object"))?;
         for key in ["declaredDeps", "allow"] {
             if let Some(prop) = object.get(key) {
                 prop.remove();
@@ -109,7 +109,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("a")).unwrap();
         let raw = "// keep me\n{\n  \"title\": \"A\",\n  \"oneLiner\": \"Does \\\"a\\\"\",\n  \"declaredDeps\": [\"z\", \"b/\"],\n  \"allow\": [{ \"code\": \"C0004\", \"target\": \"c\", \"reason\": \"later\" }],\n  \"status\": \"approved\"\n}\n";
-        std::fs::write(dir.join("a/.connor"), raw).unwrap();
+        std::fs::write(dir.join("a/.connor.jsonc"), raw).unwrap();
         let meta = ConnorFolderMeta {
             one_liner: Some("Does \"a\"".to_string()),
             declared_deps: vec!["z".to_string(), "b/".to_string()],
@@ -130,7 +130,7 @@ mod tests {
             "component a\npurpose \"Does \\\"a\\\"\"\nuses b, z\nallow C0004 c reason \"later\"\n"
         );
         assert!(crate::spec::SpecParser::parse(&spec, "a").is_ok());
-        let connor = std::fs::read_to_string(dir.join("a/.connor")).unwrap();
+        let connor = std::fs::read_to_string(dir.join("a/.connor.jsonc")).unwrap();
         assert!(connor.starts_with("// keep me\n"), "{connor}");
         assert!(
             !connor.contains("declaredDeps") && !connor.contains("\"allow\""),

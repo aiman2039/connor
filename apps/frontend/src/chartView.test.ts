@@ -83,7 +83,7 @@ describe('violations overlay', () => {
   it('counts findings per visible folder', () => {
     const diagnostics = [
       finding('C0004', 'apps/backend/src/llm', 'x'),
-      finding('C0002', null, null, 'apps/cli/.connor'),
+      finding('C0002', null, null, 'apps/cli/.connor.jsonc'),
       finding('C0001', null, null, 'Cargo.toml'),
     ];
     expect(findingFolder(diagnostics[1]!)).toBe('apps/cli');
@@ -267,7 +267,7 @@ describe('folder helpers', () => {
 
   it('places findings by component, else by file folder', () => {
     expect(findingFolder({ component: 'x', file: 'y/z.rs' })).toBe('x');
-    expect(findingFolder({ component: null, file: 'a/b/.connor' })).toBe('a/b');
+    expect(findingFolder({ component: null, file: 'a/b/.connor.jsonc' })).toBe('a/b');
     expect(findingFolder({ component: null, file: 'Cargo.toml' })).toBe('.');
     expect(findingFolder({ component: null, file: '/abs' })).toBe('.');
   });

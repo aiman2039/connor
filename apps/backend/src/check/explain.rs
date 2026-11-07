@@ -23,37 +23,37 @@ impl Code {
     }
 }
 
-const C0001: &str = r#"C0001: a folder has a package manifest but no `.connor` file.
+const C0001: &str = r#"C0001: a folder has a package manifest but no `.connor.jsonc` file.
 
 A folder with a `Cargo.toml` or a `package.json` is a package. Connor expects each
-package to be a component, and a component is a folder with a `.connor` file.
+package to be a component, and a component is a folder with a `.connor.jsonc` file.
 
-Why it matters: without a `.connor` file, the folder has no title, no scope, and no
+Why it matters: without a `.connor.jsonc` file, the folder has no title, no scope, and no
 declared intent. Connor counts its code as part of the nearest parent component, so
 the dependency rules do not see the package as a unit.
 
 Example:
 
     web/package.json      exists
-    web/.connor           missing
+    web/.connor.jsonc     missing
 
-    error[C0001]: folder `web` has `package.json` but no `.connor` file
+    error[C0001]: folder `web` has `package.json` but no `.connor.jsonc` file
       --> web/package.json
 
-Fix: add `web/.connor` with the two required fields:
+Fix: add `web/.connor.jsonc` with the two required fields:
 
     { "title": "Web", "oneLiner": "The browser app." }
 
 Suppress: you can suppress this finding. Add the `allow` to the `.connor.spec` of the
 nearest parent component (the root component when there is no other). The target is
-the folder without `.connor`:
+the folder without `.connor.jsonc`:
 
     allow C0001 web reason "generated package, not a component"
 "#;
 
-const C0002: &str = r#"C0002: a `.connor` file is invalid or misses a required field.
+const C0002: &str = r#"C0002: a `.connor.jsonc` file is invalid or misses a required field.
 
-A `.connor` file must be a JSONC object (JSON with comments). It must have a
+A `.connor.jsonc` file must be a JSONC object (JSON with comments). It must have a
 non-empty `title` and a non-empty `oneLiner`. Each entry in `hooks` and `checks`
 must have a non-empty `command`.
 
@@ -62,15 +62,15 @@ When the file does not parse, Connor cannot use the component's metadata.
 
 Examples:
 
-    a/.connor:   { "title": "A" }
+    a/.connor.jsonc:  { "title": "A" }
 
     error[C0002]: missing required field `oneLiner`
-      --> a/.connor
+      --> a/.connor.jsonc
 
-    a/.connor:   { "title": "A"
+    a/.connor.jsonc:  { "title": "A"
 
     error[C0002]: invalid JSONC: ...
-      --> a/.connor:1
+      --> a/.connor.jsonc:1
 
 Fix: make the file a valid JSONC object, and set `title` and `oneLiner`:
 
@@ -79,16 +79,16 @@ Fix: make the file a valid JSONC object, and set `title` and `oneLiner`:
 For an empty hook or check, set `command` to a program and its arguments, for example
 ["scripts/hooks/check.sh"].
 
-Suppress: you cannot suppress C0002. A broken `.connor` file must always be fixed.
+Suppress: you cannot suppress C0002. A broken `.connor.jsonc` file must always be fixed.
 An `allow` for C0002 gives C0006.
 "#;
 
 const C0003: &str = r#"C0003: a declared dependency is not a valid target.
 
-Each entry in `uses` (in `.connor.spec`) or `declaredDeps` (in `.connor`) must name
+Each entry in `uses` (in `.connor.spec`) or `declaredDeps` (in `.connor.jsonc`) must name
 another component folder. An entry is not valid when:
 
-  - the folder has no `.connor` file, so it is not a component;
+  - the folder has no `.connor.jsonc` file, so it is not a component;
   - the folder is inside the declaring component (the parent scope already
     includes it);
   - the entry is the component itself (`declaredDeps` only; in `.connor.spec` this
@@ -103,10 +103,10 @@ Example:
       component a
       uses nope
 
-    error[C0003]: `uses` entry `nope` is not a component (no `.connor` file)
+    error[C0003]: `uses` entry `nope` is not a component (no `.connor.jsonc` file)
       --> a/.connor.spec:2
 
-Fix: remove the entry, correct the folder name, or add a `.connor` file to the
+Fix: remove the entry, correct the folder name, or add a `.connor.jsonc` file to the
 target folder to make it a component.
 
 Suppress: you can suppress this finding. Add the `allow` to the declaring component's
@@ -195,7 +195,7 @@ An `allow` entry is not valid when:
   - its code is not a known code (C0001 to C0012);
   - its code cannot be suppressed (only C0001, C0003, C0004, C0005, C0010, and
     C0011 can be suppressed);
-  - it has no `target` or no `reason` (in `.connor`; the `.connor.spec` parser
+  - it has no `target` or no `reason` (in `.connor.jsonc`; the `.connor.spec` parser
     rejects these as C0008).
 
 Why it matters: an invalid `allow` suppresses nothing. Connor does not ignore it,
@@ -246,7 +246,7 @@ the target folder, and the component that holds the entry are correct.
 Suppress: you cannot suppress C0007. An `allow` for C0007 gives C0006.
 "#;
 
-const C0008: &str = r#"C0008: a `.connor.spec` file is invalid or has no `.connor` beside it.
+const C0008: &str = r#"C0008: a `.connor.spec` file is invalid or has no `.connor.jsonc` beside it.
 
 A `.connor.spec` file holds a component's intent: `component`, `purpose`, `uses`,
 `never`, `allow`, and `flow`. Connor reports C0008 when:
@@ -257,7 +257,7 @@ A `.connor.spec` file holds a component's intent: `component`, `purpose`, `uses`
   - a `uses` or `never` entry is the component itself;
   - a folder is in both `uses` and `never`;
   - a flow name is defined twice;
-  - the folder has a `.connor.spec` but no `.connor` file.
+  - the folder has a `.connor.spec` but no `.connor.jsonc` file.
 
 Why it matters: when the spec does not parse, Connor cannot check the component's
 intent. It ignores the whole file.
@@ -272,9 +272,9 @@ Examples:
       --> a/.connor.spec:2
 
     orphan/.connor.spec   exists
-    orphan/.connor        missing
+    orphan/.connor.jsonc  missing
 
-    error[C0008]: folder `orphan` has `.connor.spec` but no `.connor`
+    error[C0008]: folder `orphan` has `.connor.spec` but no `.connor.jsonc`
       --> orphan/.connor.spec
 
 Fix: correct the line that the finding names. A valid spec looks like this:
@@ -287,36 +287,36 @@ Fix: correct the line that the finding names. A valid spec looks like this:
     flow check
       apps/cli.execute -> apps/backend/src/check.run
 
-For an orphan spec, add a `.connor` file with `title` and `oneLiner`.
+For an orphan spec, add a `.connor.jsonc` file with `title` and `oneLiner`.
 
 Suppress: you cannot suppress C0008. A broken spec must always be fixed. An `allow`
 for C0008 gives C0006.
 "#;
 
-const C0009: &str = r#"C0009: dependencies or allows are declared in both `.connor` and `.connor.spec`.
+const C0009: &str = r#"C0009: dependencies or allows are declared in both `.connor.jsonc` and `.connor.spec`.
 
 When a component has a `.connor.spec`, the spec is the only source of its intent.
 Connor reads `uses` and `allow` from the spec and does not read `declaredDeps` or
-`allow` from `.connor`.
+`allow` from `.connor.jsonc`.
 
-Why it matters: entries left in `.connor` look active, but Connor ignores them. Two
+Why it matters: entries left in `.connor.jsonc` look active, but Connor ignores them. Two
 lists that can disagree confuse readers and agents.
 
 Example:
 
-    a/.connor:
+    a/.connor.jsonc:
       { "title": "A", "oneLiner": "a", "declaredDeps": ["b"] }
 
     a/.connor.spec:
       component a
       uses b
 
-    error[C0009]: dependencies are declared in both `.connor` and `.connor.spec`
-      --> a/.connor
+    error[C0009]: dependencies are declared in both `.connor.jsonc` and `.connor.spec`
+      --> a/.connor.jsonc
 
 Fix: keep `uses` and `allow` in `.connor.spec`. Remove `declaredDeps` and `allow`
-from `.connor`. For a component without a spec, `connor spec migrate` writes the
-spec and removes the keys from `.connor` for you.
+from `.connor.jsonc`. For a component without a spec, `connor spec migrate` writes the
+spec and removes the keys from `.connor.jsonc` for you.
 
 Suppress: you cannot suppress C0009. An `allow` for C0009 gives C0006.
 "#;
@@ -388,7 +388,7 @@ the flow name:
 
 const C0012: &str = r"C0012: a flow step names a symbol or folder that does not exist.
 
-Each flow step endpoint must name a component folder (a folder with `.connor`), and
+Each flow step endpoint must name a component folder (a folder with `.connor.jsonc`), and
 an optional symbol defined in that folder. Connor looks up the symbol by name in the
 SCIP index.
 

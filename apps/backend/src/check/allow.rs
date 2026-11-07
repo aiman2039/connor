@@ -8,7 +8,7 @@ struct ActiveAllow<'a> {
     code: Code,
     target: String,
     entry: AllowEntry,
-    /// Where the allow is written (`.connor` or `.connor.spec`) and its line.
+    /// Where the allow is written (`.connor.jsonc` or `.connor.spec`) and its line.
     file: String,
     line: Option<usize>,
     used: bool,
@@ -177,7 +177,7 @@ mod tests {
         let out = AllowHelpers::apply(&components, raw.clone());
         let mut expected = raw;
         expected.push(Diagnostic {
-            file: "a/.connor".to_string(),
+            file: "a/.connor.jsonc".to_string(),
             line: None,
             code: Code::C0007,
             message: "`allow` for `C0004` `b` matches no finding".to_string(),

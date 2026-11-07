@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FlowNode } from './types.js';
 import { api } from './api.js';
 import { Icon } from './Icon.js';
+import { META_FILE } from './componentFiles.js';
 
 export interface FileTreeProps {
   /** Path of the level the canvas currently shows. Empty string means the component root. */
@@ -71,7 +72,7 @@ function TreeRow(props: TreeRowProps) {
         <button className="tree-label" onClick={() => onOpen(node)} title={node.folder}>
           <span className={`tree-glyph${isFolder ? ' folder' : ''}`}><Icon name={isFolder ? 'folder' : 'file'} size={14} /></span>
           <span className="tree-name">{node.title}</span>
-          {node.hasConnorFile && <span className="tree-dot" title=".connor metadata" />}
+          {node.hasConnorFile && <span className="tree-dot" title={`${META_FILE} metadata`} />}
         </button>
       </div>
 

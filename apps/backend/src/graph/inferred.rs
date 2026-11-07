@@ -1,14 +1,14 @@
 //! Model-proposed edges ("meaning layer"): links the code index cannot see (trait
 //! objects, closures, queues, HTTP). Every proposal must cite `file:line` evidence inside
 //! the source component and point at a real component. Valid proposals are stored in the
-//! source component's `.connor` as unapproved (`approved: false`); a human approves or
+//! source component's `.connor.jsonc` as unapproved (`approved: false`); a human approves or
 //! rejects each one.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::error::BackendError;
-use crate::scope::{InferredEdgeMeta, SaveConnorMetaInput, ScopeHelpers};
+use crate::scope::{InferredEdgeMeta, META_FILE, SaveConnorMetaInput, ScopeHelpers};
 
 pub struct InferredHelpers;
 
@@ -66,7 +66,7 @@ impl InferredHelpers {
         errors
     }
 
-    /// Adds valid proposals to `from`'s `.connor` as unapproved (skips ones already there
+    /// Adds valid proposals to `from`'s `.connor.jsonc` as unapproved (skips ones already there
     /// by target and evidence). Returns how many were added.
     pub fn store(
         workspace_root: &Path,
@@ -111,7 +111,7 @@ impl InferredHelpers {
     ) -> Result<(), BackendError> {
         let mut meta = ScopeHelpers::read_connor_meta(workspace_root, from)?.ok_or_else(|| {
             BackendError::NotFound {
-                item: format!("`{from}/.connor`"),
+                item: format!("`{from}/{META_FILE}`"),
             }
         })?;
         let to = ScopeHelpers::normalize_rel_folder(to);
@@ -150,7 +150,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("a/src")).unwrap();
         std::fs::create_dir_all(dir.join("b")).unwrap();
         std::fs::write(
-            dir.join("a/.connor"),
+            dir.join("a/.connor.jsonc"),
             "{ \"title\": \"A\", \"oneLiner\": \"a\" }",
         )
         .unwrap();

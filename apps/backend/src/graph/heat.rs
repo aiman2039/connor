@@ -7,7 +7,7 @@ use std::process::Command;
 use serde::Serialize;
 
 use crate::error::BackendError;
-use crate::scope::ScopeHelpers;
+use crate::scope::{META_FILE, ScopeHelpers};
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct HeatReport {
@@ -21,7 +21,7 @@ pub struct HeatHelpers;
 
 impl HeatHelpers {
     /// Files changed in the last `commits` commits plus uncommitted and untracked changes,
-    /// attributed to the deepest `.connor` component. Empty when git is unavailable.
+    /// attributed to the deepest `.connor.jsonc` component. Empty when git is unavailable.
     pub fn heat(workspace_root: &Path, commits: usize) -> Result<HeatReport, BackendError> {
         let git = |args: &[&str]| -> Option<String> {
             Command::new("git")
@@ -61,7 +61,7 @@ impl HeatHelpers {
         files.dedup();
         let components: Vec<String> = ScopeHelpers::walk_folders(workspace_root)?
             .into_iter()
-            .filter(|f| workspace_root.join(f).join(".connor").is_file())
+            .filter(|f| workspace_root.join(f).join(META_FILE).is_file())
             .collect();
         let mut counts = BTreeMap::new();
         for file in &files {
@@ -114,8 +114,8 @@ mod tests {
         run(&["init", "-q"]);
         run(&["config", "user.email", "t@t"]);
         run(&["config", "user.name", "t"]);
-        std::fs::write(dir.join(".connor"), "{}").unwrap();
-        std::fs::write(dir.join("a/.connor"), "{}").unwrap();
+        std::fs::write(dir.join(".connor.jsonc"), "{}").unwrap();
+        std::fs::write(dir.join("a/.connor.jsonc"), "{}").unwrap();
         std::fs::write(dir.join("a/src/x.rs"), "1").unwrap();
         run(&["add", "-A"]);
         run(&["commit", "-qm", "one"]);

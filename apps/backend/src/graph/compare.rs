@@ -25,7 +25,7 @@ pub struct GraphDiff {
 pub struct CompareHelpers;
 
 impl CompareHelpers {
-    /// Compares components (`.connor` folders) and their declared dependencies at `base`
+    /// Compares components (`.connor.jsonc` folders) and their declared dependencies at `base`
     /// (any git revision) with the working tree. Declared intent is precise and cheap to
     /// read from an old checkout; text-matched code edges would add false differences.
     pub fn compare(workspace_root: &Path, base: &str) -> Result<GraphDiff, BackendError> {
@@ -138,17 +138,26 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, c).unwrap();
         };
-        write(".connor", "{ \"title\": \"R\", \"oneLiner\": \"r\" }");
-        write("old/.connor", "{ \"title\": \"O\", \"oneLiner\": \"o\" }");
+        write(".connor.jsonc", "{ \"title\": \"R\", \"oneLiner\": \"r\" }");
         write(
-            "keep/.connor",
+            "old/.connor.jsonc",
+            "{ \"title\": \"O\", \"oneLiner\": \"o\" }",
+        );
+        write(
+            "keep/.connor.jsonc",
             "{ \"title\": \"K\", \"oneLiner\": \"k\", \"declaredDeps\": [\"old\"] }",
         );
         run(&["add", "-A"]);
         run(&["commit", "-qm", "base"]);
         std::fs::remove_dir_all(dir.join("old")).unwrap();
-        write("new/.connor", "{ \"title\": \"N\", \"oneLiner\": \"n\" }");
-        write("keep/.connor", "{ \"title\": \"K\", \"oneLiner\": \"k\" }");
+        write(
+            "new/.connor.jsonc",
+            "{ \"title\": \"N\", \"oneLiner\": \"n\" }",
+        );
+        write(
+            "keep/.connor.jsonc",
+            "{ \"title\": \"K\", \"oneLiner\": \"k\" }",
+        );
         write("keep/.connor.spec", "component keep\nuses new\n");
         let diff = CompareHelpers::compare(&dir, "HEAD").unwrap();
         assert_eq!(
