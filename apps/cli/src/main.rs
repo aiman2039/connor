@@ -15,6 +15,7 @@ use chat::{ChatArgs, ChatCommand};
 use clap::{Parser, Subcommand, ValueEnum};
 use connor_backend::check::CheckHelpers;
 use connor_backend::scip::ScipIndex;
+use connor_backend::spec::MermaidHelpers;
 use render::RenderHelpers;
 
 #[derive(Parser)]
@@ -30,6 +31,19 @@ enum Commands {
     Check(CheckArgs),
     /// Work with Connor's agent in one scoped folder. Writes outside the scope ask first.
     Chat(ChatArgs),
+    /// Work with `.connor.spec` files.
+    #[command(subcommand)]
+    Spec(SpecCommands),
+}
+
+#[derive(Subcommand)]
+enum SpecCommands {
+    /// Print the specs as Markdown with Mermaid diagrams (components + one per flow).
+    Mermaid {
+        /// Repo root. Default: git top-level of the current directory.
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
 }
 
 #[derive(clap::Args)]
@@ -56,6 +70,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Commands::Check(args) => CheckCommand::execute(&args),
         Commands::Chat(args) => ChatCommand::execute(&args),
+        Commands::Spec(SpecCommands::Mermaid { root }) => SpecCommand::mermaid(root.as_deref()),
     };
     result.unwrap_or_else(|reason| {
         let _ = writeln!(std::io::stderr(), "error: {reason}");
@@ -82,6 +97,26 @@ impl CheckCommand {
         } else {
             ExitCode::from(EXIT_FINDINGS)
         })
+    }
+}
+
+struct SpecCommand;
+
+impl SpecCommand {
+    fn mermaid(root: Option<&Path>) -> Result<ExitCode, String> {
+        let root = RootHelpers::resolve(root)?;
+        let set = CheckHelpers::specs(&root).map_err(|err| err.to_string())?;
+        if set.invalid > 0 {
+            let _ = writeln!(
+                std::io::stderr(),
+                "warning: {} .connor.spec file(s) failed to parse and were skipped; run `connor check`",
+                set.invalid
+            );
+        }
+        std::io::stdout()
+            .write_all(MermaidHelpers::render(&set.specs).as_bytes())
+            .map_err(|err| format!("cannot write output: {err}"))?;
+        Ok(ExitCode::SUCCESS)
     }
 }
 

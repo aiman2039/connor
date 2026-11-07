@@ -14,7 +14,8 @@
     "apps/backend/src/config",
     "apps/backend/src/llm",
     "apps/backend/src/scip",
-    "apps/backend/src/scope"
+    "apps/backend/src/scope",
+    "apps/backend/src/spec"
   ],
   "status": "approved"
 }
