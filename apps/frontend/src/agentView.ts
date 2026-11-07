@@ -60,3 +60,16 @@ export function runNotes(response: Pick<AgentRunResponse, 'end' | 'events'>): st
   if (response.end === 'blocked') notes.push('A prompt hook blocked this message; nothing was sent.');
   return notes;
 }
+
+/** Readable name for a thread: its goal, else its first user message (clipped), else its id. */
+export function threadTitle(
+  thread: { id: string; goal?: string | null; transcript?: TranscriptEntry[] },
+  max = 60,
+): string {
+  const goal = thread.goal?.trim();
+  if (goal) return clip(goal, max);
+  for (const entry of thread.transcript ?? []) {
+    if (entry.kind === 'user' && entry.text.trim()) return clip(entry.text.replace(/\s+/g, ' '), max);
+  }
+  return thread.id;
+}

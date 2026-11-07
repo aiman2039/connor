@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { alwaysLabel, describeApproval, describeToolCall, runNotes } from './agentView.js';
+import { alwaysLabel, describeApproval, describeToolCall, runNotes, threadTitle } from './agentView.js';
 import { api } from './api.js';
+import { Select } from './Select.js';
 import type { AgentDecision, AgentRunResponse, AgentThreadHeader, AgentThreadView } from './types.js';
 
 export interface AgentScopeRequest {
@@ -101,14 +102,18 @@ export function AgentPanel({ request, modelLabel }: Props) {
   return (
     <div className="agent-panel">
       <div className="agent-head">
-        <select value={thread?.id ?? ''} onChange={(e) => e.target.value && void open(e.target.value)}>
-          <option value="">{threads.length ? 'Open a thread…' : 'No agent threads yet'}</option>
-          {threads.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.id} · {t.goal || 'no goal'}
-            </option>
-          ))}
-        </select>
+        <Select
+          value={thread?.id ?? ''}
+          aria-label="Agent thread"
+          placeholder={threads.length ? 'Open a thread…' : 'No agent threads yet'}
+          options={threads.map((t) => ({
+            value: t.id,
+            // The open thread has its transcript, so it can fall back to the first user message.
+            label: threadTitle(t.id === thread?.id ? thread : t),
+            hint: `${t.id} · ${t.model}`,
+          }))}
+          onChange={(id) => void open(id)}
+        />
         <span className="mono" title="Set with CONNOR_PROVIDER / CONNOR_MODEL">
           {modelLabel || 'model: checking…'}
         </span>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { alwaysLabel, clip, describeApproval, describeToolCall, runNotes, scopeForNode } from './agentView.js';
+import { alwaysLabel, clip, describeApproval, describeToolCall, runNotes, scopeForNode, threadTitle } from './agentView.js';
 
 describe('agent view helpers', () => {
   it('scopes folders to themselves and files to their folder', () => {
@@ -89,5 +89,23 @@ describe('agent view helpers', () => {
       'A prompt hook blocked this message; nothing was sent.',
     ]);
     expect(runNotes({ end: 'done', events: [] })).toEqual([]);
+  });
+});
+
+describe('threadTitle', () => {
+  it('prefers the goal, then the first user message, then the id', () => {
+    expect(threadTitle({ id: 't1', goal: '  Fix the gate  ' })).toBe('Fix the gate');
+    expect(
+      threadTitle({
+        id: 't2',
+        goal: '',
+        transcript: [
+          { kind: 'assistant', text: 'hi' },
+          { kind: 'user', text: 'Please\nrename   the crate' },
+        ],
+      }),
+    ).toBe('Please rename the crate');
+    expect(threadTitle({ id: 't3', goal: '' })).toBe('t3');
+    expect(threadTitle({ id: 't4', goal: 'x'.repeat(80) }, 10)).toBe(`${'x'.repeat(10)}…`);
   });
 });
