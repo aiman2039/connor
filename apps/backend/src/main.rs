@@ -1,6 +1,7 @@
 use std::net::SocketAddr;
 
-use connor_backend::routes::{RouteHelpers, SharedState};
+use connor_backend::llm::ModelSettings;
+use connor_backend::routes::{ModelHandle, RouteHelpers, SharedState};
 use connor_backend::scope::GraphScanHelpers;
 use tokio::net::TcpListener;
 
@@ -14,7 +15,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let workspace_root = GraphScanHelpers::resolve_workspace_root();
-    let state = SharedState::new(workspace_root.clone());
+    let model = ModelSettings::from_env()
+        .and_then(|settings| {
+            let client = settings.client()?;
+            Ok(ModelHandle { settings, client })
+        })
+        .map_err(|err| err.to_string());
+    match &model {
+        Ok(handle) => tracing::info!("model: {}", handle.settings.label()),
+        Err(reason) => tracing::warn!("model unavailable: {reason}"),
+    }
+    let state = SharedState::new(workspace_root.clone(), model);
     let app = RouteHelpers::build_router(state);
 
     let port: u16 = std::env::var("PORT")

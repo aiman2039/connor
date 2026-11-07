@@ -10,7 +10,6 @@ use inference_relay::{ByteSink, RelayRequest, send_once};
 use openai_compat::{ResponsesAccumulator, SseDecoder, chat_to_responses};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::process::Command;
 use uuid::Uuid;
 
 use crate::error::BackendError;
@@ -80,14 +79,6 @@ pub struct CompleteBrowserOAuthInput<'a> {
     pub session: &'a PendingBrowserOAuth,
     pub code: &'a str,
     pub client_id: &'a str,
-}
-
-pub struct StructuredAskInput<'a> {
-    pub system_prompt: &'a str,
-    pub user_prompt: &'a str,
-    pub schema: &'a Value,
-    pub model: Option<&'a str>,
-    pub source: &'a str,
 }
 
 pub struct RelayCallInput<'a> {
@@ -426,106 +417,6 @@ impl ProviderHelpers {
             }
         }
         Ok(acc.text)
-    }
-
-    /// Checks whether `opencode` CLI is available on `PATH`.
-    pub async fn opencode_status() -> (bool, String) {
-        let output = Command::new("opencode").arg("--version").output().await;
-        match output {
-            Ok(out) if out.status.success() => {
-                let ver = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                (
-                    true,
-                    if ver.is_empty() {
-                        "opencode ready".to_string()
-                    } else {
-                        ver
-                    },
-                )
-            }
-            Ok(out) => (
-                false,
-                String::from_utf8_lossy(&out.stderr).trim().to_string(),
-            ),
-            Err(err) => (false, err.to_string()),
-        }
-    }
-
-    /// Runs `opencode run --format json` for structured JSON output when `source == "opencode"`.
-    pub async fn ask_opencode_structured(
-        input: &StructuredAskInput<'_>,
-    ) -> Result<Value, BackendError> {
-        let StructuredAskInput {
-            system_prompt,
-            user_prompt,
-            schema,
-            model,
-            source: _,
-        } = *input;
-        let combined = format!(
-            "{system_prompt}\n\n{user_prompt}\n\nReturn ONLY valid JSON matching this JSON Schema (no markdown fences, no commentary):\n{}",
-            serde_json::to_string(schema).unwrap_or_else(|_| "{}".to_string())
-        );
-
-        let mut cmd = Command::new("opencode");
-        cmd.arg("run").arg("--format").arg("json");
-        if let Some(m) = model
-            && !m.trim().is_empty()
-        {
-            cmd.arg("--model").arg(m.trim());
-        }
-        cmd.arg(&combined);
-
-        let out = tokio::time::timeout(std::time::Duration::from_mins(1), cmd.output())
-            .await
-            .map_err(|_| BackendError::Provider {
-                reason: "opencode run timed out".to_string(),
-            })?
-            .map_err(|err| BackendError::Provider {
-                reason: err.to_string(),
-            })?;
-
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        let mut assistant_text = String::new();
-        for line in stdout.lines() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if let Ok(event) = serde_json::from_str::<Value>(trimmed)
-                && event.get("type").and_then(Value::as_str) == Some("text")
-                && let Some(t) = event.pointer("/part/text").and_then(Value::as_str)
-            {
-                assistant_text.push_str(t);
-            }
-        }
-        let candidate = if assistant_text.trim().is_empty() {
-            stdout.trim()
-        } else {
-            assistant_text.trim()
-        };
-        Self::extract_json_object(candidate)
-    }
-
-    pub fn extract_json_object(raw: &str) -> Result<Value, BackendError> {
-        let cleaned = raw
-            .trim()
-            .trim_start_matches("```json")
-            .trim_start_matches("```")
-            .trim_end_matches("```")
-            .trim();
-        if let Ok(val) = serde_json::from_str::<Value>(cleaned) {
-            return Ok(val);
-        }
-        if let (Some(start), Some(end)) = (cleaned.find('{'), cleaned.rfind('}'))
-            && start < end
-            && let Ok(val) = serde_json::from_str::<Value>(&cleaned[start..=end])
-        {
-            return Ok(val);
-        }
-        Err(BackendError::Provider {
-            reason: "Model response did not contain a valid JSON object.".to_string(),
-        })
     }
 
     const fn default_client_id(provider: ProviderId) -> &'static str {

@@ -23,9 +23,10 @@ use crate::explore::{ExploreInput, ExplorerHelpers, ExplorerLevel};
 use crate::graph::{
     GraphHelpers, GraphMode, LayoutSaveInput, LayoutSaveRequest, TraceResult, VersionedGraph,
 };
+use crate::llm::{JsonAskInput, ModelClient, ModelSettings, StructuredHelpers};
 use crate::providers::{
     CompleteBrowserOAuthInput, ConnectedProvider, PendingBrowserOAuth, PendingDeviceOAuth,
-    ProviderHelpers, RecordUsageInput, StructuredAskInput, UsageLogEntry,
+    ProviderHelpers, RecordUsageInput, UsageLogEntry,
 };
 use crate::scip::ScipIndex;
 use crate::scope::{
@@ -33,8 +34,19 @@ use crate::scope::{
     WriteCheckInput, WriteGateDecision,
 };
 
+/// The configured model and its client, built once at startup.
+pub struct ModelHandle {
+    pub settings: ModelSettings,
+    pub client: ModelClient,
+}
+
+/// Output budget for one structured ask (review items, summaries).
+const STRUCTURED_MAX_TOKENS: u32 = 8_000;
+
 pub struct SharedState {
     pub workspace_root: PathBuf,
+    /// The model for structured asks and agent runs, or why it is unavailable.
+    pub model: Result<ModelHandle, String>,
     pub threads: RwLock<Vec<ScopedThread>>,
     pub connections: RwLock<Vec<ConnectedProvider>>,
     pub browser_oauth: RwLock<BTreeMap<String, PendingBrowserOAuth>>,
@@ -48,7 +60,7 @@ pub struct SharedState {
 
 impl SharedState {
     #[must_use]
-    pub fn new(workspace_root: PathBuf) -> Arc<Self> {
+    pub fn new(workspace_root: PathBuf, model: Result<ModelHandle, String>) -> Arc<Self> {
         let main_thread = BisectHelpers::new_thread(CreateThreadInput {
             title: "Main Chat (Repo Root)".to_string(),
             scope_folder: ".".to_string(),
@@ -56,6 +68,7 @@ impl SharedState {
         });
         Arc::new(Self {
             workspace_root,
+            model,
             threads: RwLock::new(vec![main_thread]),
             connections: RwLock::new(Vec::new()),
             browser_oauth: RwLock::new(BTreeMap::new()),
@@ -319,15 +332,38 @@ impl RouteHelpers {
     }
 
     async fn health(State(state): State<Arc<SharedState>>) -> Json<Value> {
-        let (ok, detail) = ProviderHelpers::opencode_status().await;
+        let (ok, detail) = match &state.model {
+            Ok(handle) => (true, handle.settings.label()),
+            Err(reason) => (false, reason.clone()),
+        };
+        let status = json!({ "ok": ok, "detail": detail });
         Json(json!({
             "ok": true,
             "workspaceRoot": state.workspace_root.display().to_string(),
-            "opencode": {
-                "ok": ok,
-                "detail": detail,
-            }
+            "model": status,
+            // Legacy key read by the current UI; removed with the frontend update.
+            "opencode": status,
         }))
+    }
+
+    /// One structured ask against the configured model.
+    async fn ask_model(
+        state: &SharedState,
+        system: &str,
+        user: &str,
+        schema: &Value,
+    ) -> Result<Value, String> {
+        let handle = state.model.as_ref().map_err(Clone::clone)?;
+        StructuredHelpers::ask_json(&JsonAskInput {
+            client: &handle.client,
+            model: &handle.settings.model,
+            system,
+            user,
+            schema,
+            max_tokens: STRUCTURED_MAX_TOKENS,
+        })
+        .await
+        .map_err(|err| err.to_string())
     }
 
     async fn config_defaults() -> Json<Value> {
@@ -473,11 +509,10 @@ impl RouteHelpers {
             agents_chain: &pairs,
         });
 
-        let model_name = body
-            .config
+        let model_name = state
             .model
-            .clone()
-            .unwrap_or_else(|| "openai/gpt-5".to_string());
+            .as_ref()
+            .map_or_else(|_| "unavailable".to_string(), |h| h.settings.label());
         let usage = ProviderHelpers::record_usage_entry(&RecordUsageInput {
             model: &model_name,
             source: &body.config.source,
@@ -489,7 +524,8 @@ impl RouteHelpers {
 
         // Start from the deterministic repository skeleton so nodes always match real component folders
         let snapshot = GraphScanHelpers::scan_workspace(&state.workspace_root)?;
-        if body.config.source == "opencode" {
+        let mut warning = None;
+        if ConfigHelpers::uses_model(&body.config.source) {
             let schema = json!({
                 "type": "object",
                 "properties": {
@@ -499,46 +535,41 @@ impl RouteHelpers {
                 },
                 "required": ["oneLiner", "paragraph", "spec"]
             });
-            let ask_res = ProviderHelpers::ask_opencode_structured(&StructuredAskInput {
-                system_prompt: &system_prompt,
-                user_prompt: &format!(
-                    "Summarize goal '{}' for scope folder '{}'.",
-                    body.goal, body.scope_folder
-                ),
-                schema: &schema,
-                model: body.config.model.as_deref(),
-                source: &body.config.source,
-            })
-            .await;
-
-            if let Ok(overlay) = ask_res {
-                let mut nodes = snapshot.nodes;
-                let target_slug = GraphScanHelpers::slug_for(&body.scope_folder);
-                if let Some(root_node) = nodes.iter_mut().find(|n| n.slug == target_slug) {
-                    if let Some(one) = overlay.get("oneLiner").and_then(Value::as_str) {
-                        root_node.one_liner = one.to_string();
+            let user = format!(
+                "Summarize goal '{}' for scope folder '{}'.",
+                body.goal, body.scope_folder
+            );
+            match Self::ask_model(&state, &system_prompt, &user, &schema).await {
+                Err(reason) => warning = Some(format!("model unavailable: {reason}")),
+                Ok(overlay) => {
+                    let mut nodes = snapshot.nodes;
+                    let target_slug = GraphScanHelpers::slug_for(&body.scope_folder);
+                    if let Some(root_node) = nodes.iter_mut().find(|n| n.slug == target_slug) {
+                        if let Some(one) = overlay.get("oneLiner").and_then(Value::as_str) {
+                            root_node.one_liner = one.to_string();
+                        }
+                        if let Some(par) = overlay.get("paragraph").and_then(Value::as_str) {
+                            root_node.paragraph = par.to_string();
+                        }
+                        if let Some(arr) = overlay.get("spec").and_then(Value::as_array) {
+                            root_node.spec = arr
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_string)
+                                .collect();
+                        }
                     }
-                    if let Some(par) = overlay.get("paragraph").and_then(Value::as_str) {
-                        root_node.paragraph = par.to_string();
-                    }
-                    if let Some(arr) = overlay.get("spec").and_then(Value::as_array) {
-                        root_node.spec = arr
-                            .iter()
-                            .filter_map(Value::as_str)
-                            .map(str::to_string)
-                            .collect();
-                    }
+                    return Ok(Json(GraphApiResponse {
+                        version: crate::graph::GRAPH_VERSION,
+                        mode: "components".to_string(),
+                        commit: GraphHelpers::commit(&state.workspace_root),
+                        workspace_root: snapshot.workspace_root,
+                        nodes,
+                        edges: snapshot.edges,
+                        source: "model".to_string(),
+                        warning: None,
+                    }));
                 }
-                return Ok(Json(GraphApiResponse {
-                    version: crate::graph::GRAPH_VERSION,
-                    mode: "components".to_string(),
-                    commit: GraphHelpers::commit(&state.workspace_root),
-                    workspace_root: snapshot.workspace_root,
-                    nodes,
-                    edges: snapshot.edges,
-                    source: "opencode".to_string(),
-                    warning: None,
-                }));
             }
         }
 
@@ -550,7 +581,7 @@ impl RouteHelpers {
             nodes: snapshot.nodes,
             edges: snapshot.edges,
             source: "repo-static".to_string(),
-            warning: None,
+            warning,
         }))
     }
 
@@ -791,7 +822,7 @@ impl RouteHelpers {
         let mut generated_items = Vec::new();
         let mut assistant_summary = String::new();
 
-        if body.config.source == "opencode" {
+        if ConfigHelpers::uses_model(&body.config.source) {
             let schema = json!({
                 "type": "object",
                 "properties": {
@@ -816,70 +847,68 @@ impl RouteHelpers {
                 "User request in scope '{scope_folder}': {}\nBreak your proposal into 2-4 discrete One-by-One review items so the human can review them one at a time before execution.",
                 body.message.trim()
             );
-            if let Ok(val) = ProviderHelpers::ask_opencode_structured(&StructuredAskInput {
-                system_prompt: &compiled_system,
-                user_prompt: &user_prompt,
-                schema: &schema,
-                model: body.config.model.as_deref(),
-                source: &body.config.source,
-            })
-            .await
-            {
-                if let Some(reply) = val.get("assistantReply").and_then(Value::as_str) {
-                    assistant_summary = reply.to_string();
+            match Self::ask_model(&state, &compiled_system, &user_prompt, &schema).await {
+                Err(reason) => {
+                    assistant_summary =
+                        format!("Model unavailable ({reason}); default review items shown.");
                 }
-                if let Some(arr) = val.get("items").and_then(Value::as_array) {
-                    for (offset, item_val) in arr.iter().enumerate() {
-                        let title = item_val
-                            .get("title")
-                            .and_then(Value::as_str)
-                            .unwrap_or("Review item")
-                            .to_string();
-                        let prompt = item_val
-                            .get("prompt")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_string();
-                        let options = item_val
-                            .get("options")
-                            .and_then(Value::as_array)
-                            .map(|opts| {
-                                opts.iter()
-                                    .filter_map(Value::as_str)
-                                    .map(str::to_string)
-                                    .collect::<Vec<_>>()
-                            })
-                            .unwrap_or_default();
-                        let target_files = item_val
-                            .get("targetFiles")
-                            .and_then(Value::as_array)
-                            .map(|files| {
-                                files
-                                    .iter()
-                                    .filter_map(Value::as_str)
-                                    .map(str::to_string)
-                                    .collect::<Vec<_>>()
-                            })
-                            .unwrap_or_default();
-                        generated_items.push(ReviewItem {
-                            id: Uuid::new_v4().to_string(),
-                            title: format!("{}. {}", next_idx + offset, title),
-                            prompt,
-                            options: if options.is_empty() {
-                                vec![
-                                    "Approve".to_string(),
-                                    "Revise".to_string(),
-                                    "Skip".to_string(),
-                                ]
-                            } else {
-                                options
-                            },
-                            draft_answer: String::new(),
-                            comments: Vec::new(),
-                            status: ReviewItemStatus::Unanswered,
-                            expanded_detail: None,
-                            target_files,
-                        });
+                Ok(val) => {
+                    if let Some(reply) = val.get("assistantReply").and_then(Value::as_str) {
+                        assistant_summary = reply.to_string();
+                    }
+                    if let Some(arr) = val.get("items").and_then(Value::as_array) {
+                        for (offset, item_val) in arr.iter().enumerate() {
+                            let title = item_val
+                                .get("title")
+                                .and_then(Value::as_str)
+                                .unwrap_or("Review item")
+                                .to_string();
+                            let prompt = item_val
+                                .get("prompt")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            let options = item_val
+                                .get("options")
+                                .and_then(Value::as_array)
+                                .map(|opts| {
+                                    opts.iter()
+                                        .filter_map(Value::as_str)
+                                        .map(str::to_string)
+                                        .collect::<Vec<_>>()
+                                })
+                                .unwrap_or_default();
+                            let target_files = item_val
+                                .get("targetFiles")
+                                .and_then(Value::as_array)
+                                .map(|files| {
+                                    files
+                                        .iter()
+                                        .filter_map(Value::as_str)
+                                        .map(str::to_string)
+                                        .collect::<Vec<_>>()
+                                })
+                                .unwrap_or_default();
+                            generated_items.push(ReviewItem {
+                                id: Uuid::new_v4().to_string(),
+                                title: format!("{}. {}", next_idx + offset, title),
+                                prompt,
+                                options: if options.is_empty() {
+                                    vec![
+                                        "Approve".to_string(),
+                                        "Revise".to_string(),
+                                        "Skip".to_string(),
+                                    ]
+                                } else {
+                                    options
+                                },
+                                draft_answer: String::new(),
+                                comments: Vec::new(),
+                                status: ReviewItemStatus::Unanswered,
+                                expanded_detail: None,
+                                target_files,
+                            });
+                        }
                     }
                 }
             }
@@ -1064,7 +1093,7 @@ impl RouteHelpers {
         };
 
         let mut live_subitems = Vec::new();
-        if body.config.source == "opencode"
+        if ConfigHelpers::uses_model(&body.config.source)
             && let Some(item) = &target_item
         {
             let raw_chain =
@@ -1105,14 +1134,7 @@ impl RouteHelpers {
                     .as_deref()
                     .unwrap_or("Break into smaller steps")
             );
-            if let Ok(val) = ProviderHelpers::ask_opencode_structured(&StructuredAskInput {
-                system_prompt: &system_prompt,
-                user_prompt: &user_prompt,
-                schema: &schema,
-                model: body.config.model.as_deref(),
-                source: &body.config.source,
-            })
-            .await
+            if let Ok(val) = Self::ask_model(&state, &system_prompt, &user_prompt, &schema).await
                 && let Some(arr) = val.get("subitems").and_then(Value::as_array)
             {
                 for sub in arr {
@@ -1441,5 +1463,135 @@ impl RouteHelpers {
             "totals": totals,
             "logs": logs.clone(),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::llm::{
+        ContentBlock, Message, ModelResponse, Provider, Role, ScriptedClient, StopReason, Usage,
+    };
+
+    fn repo() -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "connor-routes-test-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(".connor"),
+            "{ \"title\": \"Root\", \"oneLiner\": \"r\" }",
+        )
+        .unwrap();
+        dir
+    }
+
+    fn scripted(replies: &[&str]) -> Result<ModelHandle, String> {
+        let responses = replies
+            .iter()
+            .map(|text| ModelResponse {
+                message: Message {
+                    role: Role::Assistant,
+                    content: vec![ContentBlock::Text {
+                        text: (*text).to_string(),
+                    }],
+                    raw: None,
+                },
+                stop: StopReason::EndTurn,
+                usage: Usage::default(),
+                notices: Vec::new(),
+            })
+            .collect();
+        Ok(ModelHandle {
+            settings: ModelSettings::new(
+                Provider::Anthropic,
+                Some("test-model".to_string()),
+                "low",
+            )
+            .unwrap(),
+            client: ModelClient::Scripted(ScriptedClient::new(responses)),
+        })
+    }
+
+    fn generate_body() -> Json<GenerateBody> {
+        Json(GenerateBody {
+            goal: "Ship it".to_string(),
+            scope_folder: ".".to_string(),
+            config: HarnessConfig::default(),
+        })
+    }
+
+    #[tokio::test]
+    async fn health_reports_the_model_or_why_not() {
+        let ok = RouteHelpers::health(State(SharedState::new(repo(), scripted(&[])))).await;
+        assert_eq!(
+            ok.0["model"],
+            json!({ "ok": true, "detail": "anthropic test-model" })
+        );
+        let missing =
+            RouteHelpers::health(State(SharedState::new(repo(), Err("no key".to_string())))).await;
+        assert_eq!(
+            missing.0["model"],
+            json!({ "ok": false, "detail": "no key" })
+        );
+    }
+
+    #[tokio::test]
+    async fn generate_overlays_the_model_summary() {
+        let state = SharedState::new(
+            repo(),
+            scripted(&[r#"{"oneLiner":"One","paragraph":"Para","spec":["a","b"]}"#]),
+        );
+        let graph = RouteHelpers::generate_graph(State(state), generate_body())
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(graph.source, "model");
+        let root = graph.nodes.iter().find(|n| n.folder == ".").unwrap();
+        assert_eq!((root.one_liner.as_str(), root.spec.len()), ("One", 2));
+    }
+
+    #[tokio::test]
+    async fn generate_without_a_model_warns_and_stays_static() {
+        let state = SharedState::new(repo(), Err("ANTHROPIC_API_KEY is not set".to_string()));
+        let graph = RouteHelpers::generate_graph(State(state), generate_body())
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(graph.source, "repo-static");
+        assert_eq!(
+            graph.warning.as_deref(),
+            Some("model unavailable: ANTHROPIC_API_KEY is not set")
+        );
+    }
+
+    #[tokio::test]
+    async fn chat_turn_adds_model_review_items() {
+        let reply = r#"{"assistantReply":"Plan ready","items":[
+            {"title":"Add test","prompt":"Write a test","options":["Approve"],"targetFiles":["a.rs"]},
+            {"title":"Fix bug","prompt":"Fix it","options":[],"targetFiles":[]}]}"#;
+        let state = SharedState::new(repo(), scripted(&[reply]));
+        let thread_id = state.threads.read().await[0].id.clone();
+        let thread = RouteHelpers::chat_turn(
+            State(state),
+            AxumPath(thread_id),
+            Json(ChatTurnBody {
+                message: "do it".to_string(),
+                target_write_path: None,
+                config: HarnessConfig::default(),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        // The main thread starts with seeded items; the model's items are appended after them.
+        let added = &thread.review_queue[thread.review_queue.len() - 2..];
+        let titles: Vec<&str> = added.iter().map(|i| i.title.as_str()).collect();
+        assert_eq!(titles, ["4. Add test", "5. Fix bug"]);
+        assert_eq!(added[1].options, ["Approve", "Revise", "Skip"]);
     }
 }
