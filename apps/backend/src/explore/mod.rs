@@ -152,6 +152,7 @@ impl ExplorerHelpers {
                 loc: 0,
                 signature: None,
                 entry: false,
+                role: None,
             });
         }
 
@@ -187,6 +188,7 @@ impl ExplorerHelpers {
                 loc: 0,
                 signature: None,
                 entry: false,
+                role: None,
             });
         }
 
@@ -234,6 +236,7 @@ impl ExplorerHelpers {
                     loc: 0,
                     signature: None,
                     entry: false,
+                    role: None,
                 });
             }
         }

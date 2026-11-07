@@ -328,6 +328,7 @@ impl GraphHelpers {
             loc: 0,
             signature: None,
             entry: false,
+            role: None,
         }
     }
 
@@ -727,6 +728,7 @@ impl GraphHelpers {
                     loc: 0,
                     signature: (!s.signature.is_empty()).then(|| s.signature.clone()),
                     entry,
+                    role: None,
                 }
             })
             .collect();
@@ -783,6 +785,7 @@ impl GraphHelpers {
                     route.method, route.path, route.handler
                 )),
                 entry: true,
+                role: None,
             });
             if let Some(handler) = handler {
                 edges.push(FlowEdge {
@@ -1424,6 +1427,16 @@ mod tests {
         let mut folders: Vec<&str> = graph.nodes.iter().map(|n| n.folder.as_str()).collect();
         folders.sort_unstable();
         assert_eq!(folders, [".", "crates/a", "crates/b", "web"]);
+        let role = |f: &str| {
+            graph
+                .nodes
+                .iter()
+                .find(|n| n.folder == f)
+                .and_then(|n| n.role.clone())
+        };
+        assert_eq!(role(".").as_deref(), Some("root"));
+        assert_eq!(role("crates/a").as_deref(), Some("rust-crate"));
+        assert_eq!(role("web").as_deref(), Some("folder"));
     }
 
     #[test]
@@ -1535,6 +1548,7 @@ mod tests {
             loc: 0,
             signature: None,
             entry: false,
+            role: None,
         };
         let edge = |from: &str, to: &str| FlowEdge {
             from: from.to_string(),

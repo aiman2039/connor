@@ -3,12 +3,14 @@ import { AgentPanel, type AgentScopeRequest } from './AgentPanel.js';
 import { scopeForNode } from './agentView.js';
 import {
   edgeKey,
+  filterByRole,
   findingsByFolder,
   flowKey,
   flowOverlay,
   keepTraceEdges,
   pathEdgeKeys,
   reachable,
+  rolesOf,
   shortestPath,
   type OverlayStatus,
   violationOverlay,
@@ -124,6 +126,8 @@ export default function App() {
   const [showViolations, setShowViolations] = useState(false);
   /** `component:flow` of the declared flow drawn on the chart; '' for none. */
   const [selectedFlow, setSelectedFlow] = useState('');
+  /** Component roles to show; empty = all. */
+  const [roleFilter, setRoleFilter] = useState<Set<string>>(new Set());
   const graphModeRef = useRef<GraphMode>('components');
 
   // Scoped Threads & One-by-One Queue state
@@ -494,8 +498,11 @@ export default function App() {
       const shown = nodes.filter((n) => keep.has(n.id));
       return shown.length > 0 ? shown : nodes.slice(0, 300);
     }
-    return nodes.filter((n) => !n.parent || n.parent === 'root');
-  }, [level.kind, nodes, edges, graphMode, traceOrder]);
+    return filterByRole(
+      nodes.filter((n) => !n.parent || n.parent === 'root'),
+      roleFilter,
+    );
+  }, [level.kind, nodes, edges, graphMode, traceOrder, roleFilter]);
   const visibleIds = useMemo(() => new Set(visibleNodes.map((n) => n.id)), [visibleNodes]);
 
   // Filter visible edges by active layer toggles
@@ -1031,6 +1038,20 @@ export default function App() {
                   {routeFrom ? 'Pick target…' : 'Route from here'}
                 </button>
                 {routePath && <button onClick={() => setRoutePath(null)}>Clear route</button>}
+                {graphMode === 'components' && rolesOf(nodes).length > 1 && (
+                  <select
+                    value={roleFilter.size === 1 ? [...roleFilter][0] : ''}
+                    title="Show only components with this role"
+                    onChange={(e) => setRoleFilter(e.target.value ? new Set([e.target.value]) : new Set())}
+                  >
+                    <option value="">Role: all</option>
+                    {rolesOf(nodes).map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <select
                   value={selectedFlow}
                   disabled={graphMode !== 'components'}

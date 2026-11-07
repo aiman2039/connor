@@ -203,3 +203,15 @@ export function pathEdgeKeys(path: readonly string[]): Set<string> {
   for (let i = 1; i < path.length; i++) keys.add(edgeKey({ from: path[i - 1]!, to: path[i]! }));
   return keys;
 }
+
+/** Roles present among `nodes`, sorted. */
+export function rolesOf(nodes: readonly { role?: string | null }[]): string[] {
+  return [...new Set(nodes.map((n) => n.role).filter((r): r is string => !!r))].sort();
+}
+
+/** Nodes whose role is in `roles`; everything when `roles` is empty. Nodes without a
+ *  role (non-component views) always stay. */
+export function filterByRole<T extends { role?: string | null }>(nodes: T[], roles: ReadonlySet<string>): T[] {
+  return roles.size === 0 ? nodes : nodes.filter((n) => !n.role || roles.has(n.role));
+}
+

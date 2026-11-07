@@ -844,6 +844,7 @@ impl RouteHelpers {
                     loc: 0,
                     signature: None,
                     entry: false,
+                    role: None,
                 }
             })
             .collect()
