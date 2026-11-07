@@ -824,47 +824,20 @@ impl GraphHelpers {
                 continue;
             };
             let rel = Self::rel_path(workspace_root, &file);
-            Self::walk_routes(tree.root_node(), &source, &rel, &mut routes);
+            let mut scan = RouteScan {
+                source: &source,
+                file: &rel,
+                routes: Vec::new(),
+                nests: Vec::new(),
+            };
+            scan.walk(tree.root_node(), None);
+            routes.extend(scan.prefixed());
         }
         routes.sort();
         routes.dedup();
         routes
     }
 
-    fn walk_routes(node: tree_sitter::Node<'_>, source: &str, file: &str, out: &mut Vec<RouteDef>) {
-        let text = |n: tree_sitter::Node<'_>| n.utf8_text(source.as_bytes()).unwrap_or("");
-        if node.kind() == "call_expression"
-            && let Some(function) = node.child_by_field_name("function")
-            && function.kind() == "field_expression"
-            && function.child_by_field_name("field").map(text) == Some("route")
-            && let Some(args) = node.child_by_field_name("arguments")
-        {
-            let mut cursor = args.walk();
-            let named: Vec<_> = args.named_children(&mut cursor).collect();
-            if let [path_node, handler_node, ..] = named.as_slice()
-                && path_node.kind() == "string_literal"
-            {
-                let path = text(*path_node).trim_matches('"').to_string();
-                let mut handlers = Vec::new();
-                Self::walk_method_handlers(*handler_node, source, &mut handlers);
-                for (method, handler) in handlers {
-                    out.push(RouteDef {
-                        file: file.to_string(),
-                        line: path_node.start_position().row as u32 + 1,
-                        path: path.clone(),
-                        method,
-                        handler,
-                    });
-                }
-            }
-        }
-        let mut cursor = node.walk();
-        for child in node.children(&mut cursor) {
-            Self::walk_routes(child, source, file, out);
-        }
-    }
-
-    /// Collects `(METHOD, handler)` from `get(h)`, `get(h).post(h2)`, `axum::routing::get(h)`.
     fn walk_method_handlers(
         node: tree_sitter::Node<'_>,
         source: &str,
@@ -1294,6 +1267,100 @@ pub struct LayoutSaveInput {
     pub positions: BTreeMap<String, (f64, f64)>,
 }
 
+/// One file's route scan. Routes are tagged with the `let` binding that built them, and
+/// `.nest("/prefix", binding)` calls are keyed by the same binding name.
+struct RouteScan<'a> {
+    source: &'a str,
+    file: &'a str,
+    routes: Vec<(Option<String>, RouteDef)>,
+    nests: Vec<(String, String)>,
+}
+
+impl RouteScan<'_> {
+    /// `owner` is the nearest enclosing `let <ident> = ...` binding, if any.
+    fn walk(&mut self, node: tree_sitter::Node<'_>, owner: Option<&str>) {
+        let source = self.source;
+        let text = |n: tree_sitter::Node<'_>| n.utf8_text(source.as_bytes()).unwrap_or("");
+        let binding = (node.kind() == "let_declaration")
+            .then(|| node.child_by_field_name("pattern"))
+            .flatten()
+            .filter(|p| p.kind() == "identifier")
+            .map(text);
+        let owner = binding.or(owner);
+        if node.kind() == "call_expression"
+            && let Some(function) = node.child_by_field_name("function")
+            && function.kind() == "field_expression"
+            && let Some(args) = node.child_by_field_name("arguments")
+        {
+            let method = function.child_by_field_name("field").map(text);
+            let mut cursor = args.walk();
+            let named: Vec<_> = args.named_children(&mut cursor).collect();
+            match (method, named.as_slice()) {
+                (Some("route"), [path_node, handler_node, ..])
+                    if path_node.kind() == "string_literal" =>
+                {
+                    let path = text(*path_node).trim_matches('"').to_string();
+                    let mut handlers = Vec::new();
+                    GraphHelpers::walk_method_handlers(*handler_node, source, &mut handlers);
+                    for (method, handler) in handlers {
+                        self.routes.push((
+                            owner.map(str::to_string),
+                            RouteDef {
+                                file: self.file.to_string(),
+                                line: path_node.start_position().row as u32 + 1,
+                                path: path.clone(),
+                                method,
+                                handler,
+                            },
+                        ));
+                    }
+                }
+                (Some("nest"), [path_node, router_node, ..])
+                    if path_node.kind() == "string_literal"
+                        && router_node.kind() == "identifier" =>
+                {
+                    self.nests.push((
+                        text(*router_node).to_string(),
+                        text(*path_node).trim_matches('"').to_string(),
+                    ));
+                }
+                _ => {}
+            }
+        }
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            self.walk(child, owner);
+        }
+    }
+
+    /// Routes with the `.nest` prefix of their binding applied (same file, one level).
+    fn prefixed(self) -> Vec<RouteDef> {
+        let Self { routes, nests, .. } = self;
+        routes
+            .into_iter()
+            .map(|(owner, mut route)| {
+                if let Some((_, prefix)) = owner
+                    .as_deref()
+                    .and_then(|o| nests.iter().find(|(name, _)| name == o))
+                {
+                    route.path = Self::join_prefix(prefix, &route.path);
+                }
+                route
+            })
+            .collect()
+    }
+
+    /// Applies an Axum `.nest` prefix: `("/api", "/graph")` -> `/api/graph`.
+    fn join_prefix(prefix: &str, path: &str) -> String {
+        let base = prefix.trim_end_matches('/');
+        if path == "/" && !base.is_empty() {
+            base.to_string()
+        } else {
+            format!("{base}{path}")
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1379,6 +1446,39 @@ mod tests {
         }
         assert_eq!(routes.len(), 3);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn routes_get_nest_prefix() {
+        let dir = std::env::temp_dir().join(format!("connor-nest-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("src/routes.rs"),
+            "fn build() {\n    let api = Router::new().route(\"/graph\", get(Self::get_repo_graph));\n    let app = Router::new().nest(\"/api\", api).route(\"/root\", get(root));\n}\n",
+        )
+        .unwrap();
+        let routes: Vec<(String, String)> = GraphHelpers::extract_routes(&dir)
+            .into_iter()
+            .map(|r| (r.method, r.path))
+            .collect();
+        assert!(
+            routes.contains(&("GET".to_string(), "/api/graph".to_string())),
+            "nested route must get /api prefix: {routes:?}"
+        );
+        assert!(
+            routes.contains(&("GET".to_string(), "/root".to_string())),
+            "unnested route must keep its path: {routes:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nest_prefix_joins_cleanly() {
+        assert_eq!(RouteScan::join_prefix("/api", "/graph"), "/api/graph");
+        assert_eq!(RouteScan::join_prefix("/api/", "/graph"), "/api/graph");
+        assert_eq!(RouteScan::join_prefix("/api", "/"), "/api");
+        assert_eq!(RouteScan::join_prefix("/", "/x"), "/x");
     }
 
     #[test]
