@@ -48,8 +48,8 @@ Check the install:
 ## Add Connor to a repo
 
 Run these in the root of a git repo. Connor uses the git top-level of the current
-folder as the repo root (`--root` changes it; pass an absolute path, see
-[troubleshooting](troubleshooting.md#relative---root)).
+folder as the repo root (`--root` changes it; a relative path starts from the current
+folder).
 
 ### 1. Preview and run `connor init`
 
@@ -67,6 +67,8 @@ file. On a small Rust workspace:
     created crates/core/.connor.jsonc
     created crates/core/.connor.md
     created AGENTS.md
+    added .connor-state/ to .gitignore
+    added .connor-cache/ to .gitignore
     7 file(s) created; run `connor check`
     next steps:
       - replace the placeholder `oneLiner` in .connor.jsonc
@@ -89,10 +91,13 @@ Replace each `TODO: one line` with a real sentence. See [components.md](componen
 ### 2. Ignore Connor's local state
 
 Connor writes an index cache to `.connor-cache/` and threads, worktrees and logs to
-`.connor-state/`. `init` does not add them to `.gitignore`. Add them:
+`.connor-state/`. `init` adds them to `.gitignore` (it creates the file when needed and
+adds only the lines that are missing):
 
-    /.connor-cache/
-    /.connor-state/
+    added .connor-state/ to .gitignore
+    added .connor-cache/ to .gitignore
+
+`init --dry-run` lists them as `would add …`.
 
 ### 3. Run `connor check`
 

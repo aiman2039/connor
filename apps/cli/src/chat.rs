@@ -4,7 +4,6 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::ValueEnum;
 use connor_backend::agent::{
     AcceptRequest, AcceptedRequest, AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest,
     Decision, NewWorktree, RequestStatus, RequestStore, RunEnd, ThreadHeader, ThreadStore,
@@ -19,6 +18,7 @@ use connor_backend::llm::{
 use connor_backend::routes::{PermissionFeedback, PermissionFeedbackInput};
 
 use crate::RootHelpers;
+use crate::model::{ModelArgs, ModelHelpers, ProviderArg};
 
 const MAX_TOKENS: u32 = 16_000;
 const SHOWN_RESULT_CHARS: usize = 400;
@@ -36,18 +36,8 @@ pub struct ChatArgs {
     /// One-line goal for a new thread; re-sent every turn.
     #[arg(long, default_value = "")]
     goal: String,
-    /// Provider for this run. Default: `CONNOR_PROVIDER`, else anthropic. With `--resume`,
-    /// `--provider` / `--model` move the thread to that model from now on.
-    #[arg(long, value_enum)]
-    provider: Option<ProviderArg>,
-    /// Model id (OpenRouter ids look like `anthropic/claude-sonnet-5-5`). Default:
-    /// `CONNOR_MODEL` when the provider is `CONNOR_PROVIDER`; for Anthropic
-    /// `claude-opus-5-5`. Required for OpenAI and OpenRouter.
-    #[arg(long)]
-    model: Option<String>,
-    /// Anthropic effort: low, medium, high, xhigh, max.
-    #[arg(long, default_value = "high")]
-    effort: String,
+    #[command(flatten)]
+    llm: ModelArgs,
     /// Model calls per message before Connor stops and asks you to continue.
     #[arg(long, default_value_t = 50)]
     max_steps: usize,
@@ -91,23 +81,6 @@ pub struct ChatArgs {
     scripted: Option<PathBuf>,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
-enum ProviderArg {
-    Anthropic,
-    Openai,
-    Openrouter,
-}
-
-impl ProviderArg {
-    fn provider(self) -> Provider {
-        match self {
-            Self::Anthropic => Provider::Anthropic,
-            Self::Openai => Provider::OpenAi,
-            Self::Openrouter => Provider::OpenRouter,
-        }
-    }
-}
-
 /// One scripted model turn: the assistant blocks and the stop reason.
 #[derive(serde::Deserialize)]
 struct ScriptedTurn {
@@ -119,9 +92,7 @@ pub struct ChatCommand;
 
 impl ChatCommand {
     pub fn execute(args: &ChatArgs) -> Result<ExitCode, String> {
-        let root = RootHelpers::resolve(args.root.as_deref())?
-            .canonicalize()
-            .map_err(|err| format!("cannot resolve root: {err}"))?;
+        let root = RootHelpers::resolve(args.root.as_deref())?;
         let store = ThreadStore::new(&root);
         if args.list {
             Self::list(&store)?;
@@ -238,6 +209,10 @@ impl ChatCommand {
         }
         if let Some(id) = &args.accept_request {
             let settings = Self::settings(args)?;
+            RequestStore::new(root)
+                .acceptable(id)
+                .map_err(|err| err.to_string())?;
+            Self::require_key(args, settings.provider)?;
             let accepted = Requests::accept(AcceptInput {
                 root,
                 id,
@@ -252,6 +227,7 @@ impl ChatCommand {
             return Err(format!("scope `{scope}` is not a folder in the repo"));
         }
         let settings = Self::settings(args)?;
+        Self::require_key(args, settings.provider)?;
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
         let worktree = if args.no_worktree {
             None
@@ -283,24 +259,17 @@ impl ChatCommand {
         Ok((header, thread, 0))
     }
 
-    /// The model for a new thread: `--provider` / `--model`, else `CONNOR_PROVIDER` /
-    /// `CONNOR_MODEL` (the env model only when its provider is the chosen one).
+    /// The model for a new thread (see [`ModelHelpers::settings`]).
     fn settings(args: &ChatArgs) -> Result<ModelSettings, String> {
-        let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
-        let env_provider = match var("CONNOR_PROVIDER") {
-            Some(raw) => Provider::parse(&raw).ok_or_else(|| {
-                format!("CONNOR_PROVIDER `{raw}` is not `anthropic`, `openai` or `openrouter`")
-            })?,
-            None => Provider::Anthropic,
-        };
-        let provider = args.provider.map_or(env_provider, ProviderArg::provider);
-        let model = args.model.clone().or_else(|| {
-            (provider == env_provider)
-                .then(|| var("CONNOR_MODEL"))
-                .flatten()
-        });
-        ModelSettings::new(provider, model, &args.effort)
-            .map_err(|err| format!("{err} (use --model)"))
+        ModelHelpers::settings(&args.llm, &ModelHelpers::env)
+    }
+
+    /// A new thread needs a key for its provider, unless the run is scripted.
+    fn require_key(args: &ChatArgs, provider: Provider) -> Result<(), String> {
+        if args.scripted.is_some() {
+            return Ok(());
+        }
+        ModelHelpers::require_key(provider)
     }
 
     /// `--resume` with `--provider` or `--model`: the thread runs on that model from now on.
@@ -309,17 +278,19 @@ impl ChatCommand {
         store: &ThreadStore,
         header: ThreadHeader,
     ) -> Result<ThreadHeader, String> {
-        if args.provider.is_none() && args.model.is_none() {
+        if args.llm.provider.is_none() && args.llm.model.is_none() {
             return Ok(header);
         }
         let current = Provider::parse(&header.provider)
             .ok_or_else(|| format!("unknown provider `{}` in thread", header.provider))?;
-        let provider = args.provider.map_or(current, ProviderArg::provider);
+        let provider = args.llm.provider.map_or(current, ProviderArg::provider);
         let model = args
+            .llm
             .model
             .clone()
             .or_else(|| (provider == current).then(|| header.model.clone()));
-        let settings = ModelSettings::new(provider, model, &args.effort)
+        let effort = ModelHelpers::effort(&args.llm, &ModelHelpers::env);
+        let settings = ModelSettings::new(provider, model, &effort)
             .map_err(|err| format!("{err} (use --model)"))?;
         let header = ThreadHeader {
             provider: settings.provider.as_str().to_string(),
@@ -353,8 +324,11 @@ impl ChatCommand {
         }
         let provider = Provider::parse(&header.provider)
             .ok_or_else(|| format!("unknown provider `{}` in thread", header.provider))?;
-        let effort = header.effort.as_deref().unwrap_or(&args.effort);
-        ModelSettings::new(provider, Some(header.model.clone()), effort)
+        let effort = header
+            .effort
+            .clone()
+            .unwrap_or_else(|| ModelHelpers::effort(&args.llm, &ModelHelpers::env));
+        ModelSettings::new(provider, Some(header.model.clone()), &effort)
             .and_then(|settings| settings.client())
             .map_err(|err| err.to_string())
     }

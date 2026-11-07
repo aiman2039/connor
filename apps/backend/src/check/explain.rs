@@ -1,5 +1,7 @@
 //! Long explanations for `connor check --explain <CODE>`, one page per code.
 
+use std::sync::LazyLock;
+
 use super::diagnostic::Code;
 
 impl Code {
@@ -12,7 +14,7 @@ impl Code {
             Self::C0003 => C0003,
             Self::C0004 => C0004,
             Self::C0005 => C0005,
-            Self::C0006 => C0006,
+            Self::C0006 => C0006_PAGE.as_str(),
             Self::C0007 => C0007,
             Self::C0008 => C0008,
             Self::C0009 => C0009,
@@ -224,13 +226,34 @@ Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first s
 with findings; `connor check --all` runs every stage.
 "#;
 
+/// The C0006 page: [`C0006`] with the known and the suppressible codes filled in from
+/// [`Code::ALL`] and [`Code::allowable`], so the lists cannot drift from the code.
+static C0006_PAGE: LazyLock<String> = LazyLock::new(|| {
+    let codes: Vec<String> = Code::ALL.iter().map(ToString::to_string).collect();
+    let allowable: Vec<String> = Code::ALL
+        .iter()
+        .filter(|code| code.allowable())
+        .map(ToString::to_string)
+        .collect();
+    let allowable = match allowable.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{}, and {last}", rest.join(", ")),
+        None => "none".to_string(),
+    };
+    let first = codes.first().map_or("", String::as_str);
+    let last = codes.last().map_or("", String::as_str);
+    C0006
+        .replace("{known}", &format!("{first} to {last}"))
+        .replace("{allowable}", &allowable)
+});
+
 const C0006: &str = r#"C0006: an `allow` entry is invalid.
 
 An `allow` entry is not valid when:
 
-  - its code is not a known code (C0001 to C0013);
-  - its code cannot be suppressed (only C0001, C0003, C0004, C0005, C0010, and
-    C0011 can be suppressed);
+  - its code is not a known code ({known});
+  - its code cannot be suppressed; only these codes can be suppressed:
+    {allowable};
   - it has no `target` or no `reason` (in `.connor.jsonc`; the `.connor.md` parser
     rejects these as C0008).
 
@@ -580,6 +603,26 @@ mod tests {
                 _ => assert!(!page.contains("can fix this"), "{code}"),
             }
         }
+    }
+
+    #[test]
+    fn c0006_lists_every_allowable_code_and_no_other() {
+        let page = Code::C0006.explain();
+        let line = page
+            .lines()
+            .skip_while(|l| !l.contains("only these codes can be suppressed"))
+            .nth(1)
+            .unwrap();
+        for code in Code::ALL {
+            assert_eq!(
+                line.contains(&code.to_string()),
+                code.allowable(),
+                "{code} in the C0006 list: {line}"
+            );
+        }
+        let last = Code::ALL[Code::ALL.len() - 1];
+        assert!(page.contains(&format!("(C0001 to {last})")), "{page}");
+        assert!(!page.contains('{'), "unfilled placeholder: {page}");
     }
 
     #[test]

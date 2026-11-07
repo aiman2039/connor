@@ -14,6 +14,7 @@
 
 mod api;
 mod chat;
+mod model;
 mod render;
 mod trace;
 mod tui;
@@ -333,6 +334,7 @@ impl InitCommand {
         let plan = InitHelpers::plan(&root, &scip).map_err(|err| err.to_string())?;
         if *dry_run {
             Self::print_files("would create", &plan.files);
+            Self::print_gitignore("would add", &plan.gitignore);
             let _ = writeln!(
                 std::io::stdout(),
                 "{} file(s) to create (dry run, nothing written)",
@@ -342,6 +344,7 @@ impl InitCommand {
         }
         InitHelpers::write(&root, &plan).map_err(|err| err.to_string())?;
         Self::print_files("created", &plan.files);
+        Self::print_gitignore("added", &plan.gitignore);
         let _ = writeln!(
             std::io::stdout(),
             "{} file(s) created; run `connor check`",
@@ -354,6 +357,13 @@ impl InitCommand {
         let mut out = std::io::stdout();
         for file in files {
             let _ = writeln!(out, "{verb} {}", file.path);
+        }
+    }
+
+    fn print_gitignore(verb: &str, lines: &[String]) {
+        let mut out = std::io::stdout();
+        for line in lines {
+            let _ = writeln!(out, "{verb} {line} to .gitignore");
         }
     }
 
@@ -440,9 +450,6 @@ impl ServeCommand {
     /// Runs until interrupted. `CONNOR_TOKEN` fixes the token; `off` disables it.
     fn execute(args: &ServeArgs) -> Result<ExitCode, String> {
         let root = RootHelpers::resolve(args.root.as_deref())?;
-        let root = root
-            .canonicalize()
-            .map_err(|err| format!("cannot resolve `{}`: {err}", root.display()))?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
@@ -465,6 +472,8 @@ struct RootHelpers;
 
 impl RootHelpers {
     /// `--root`, else the git top-level of the current directory, else the current directory.
+    /// Always canonical (absolute): indexers run inside the root, so a relative path would
+    /// point somewhere else for them.
     fn resolve(root: Option<&Path>) -> Result<PathBuf, String> {
         let root = match root {
             Some(root) => root.to_path_buf(),
@@ -473,7 +482,8 @@ impl RootHelpers {
         if !root.is_dir() {
             return Err(format!("root `{}` is not a directory", root.display()));
         }
-        Ok(root)
+        root.canonicalize()
+            .map_err(|err| format!("cannot resolve root `{}`: {err}", root.display()))
     }
 
     fn default_root() -> Result<PathBuf, String> {
