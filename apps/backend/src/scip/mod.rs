@@ -223,9 +223,24 @@ impl ScipHelpers {
         }
     }
 
-    /// Hash of HEAD, the diff of indexed files against HEAD, and untracked indexed files.
-    /// Any edit to an indexed source changes it; layout and cache files do not.
+    /// Changes whenever an indexed source changes; layout and cache files do not count.
+    /// In a git repo: hash of HEAD, the diff of indexed files, and untracked indexed files.
+    /// Outside git: hash of every indexed file's path and content.
     fn fingerprint(workspace_root: &Path) -> String {
+        let material = Self::git_material(workspace_root)
+            .unwrap_or_else(|| Self::file_material(workspace_root));
+        ScopeHelpers::sha256_hex(&format!("{SCIP_TYPESCRIPT_VERSION}\n{material}"))[..16]
+            .to_string()
+    }
+
+    /// `None` when `workspace_root` is not inside a git work tree.
+    fn git_material(workspace_root: &Path) -> Option<String> {
+        let head = Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(workspace_root)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())?;
         let git = |args: &[&str]| {
             Command::new("git")
                 .args(args)
@@ -235,25 +250,52 @@ impl ScipHelpers {
                 .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
                 .unwrap_or_default()
         };
-        let head = Command::new("git")
-            .args(["rev-parse", "HEAD"])
-            .current_dir(workspace_root)
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
-            .unwrap_or_default();
         let diff = git(&["diff", "HEAD", "--no-ext-diff", "--"]);
         let untracked = git(&["ls-files", "--others", "--exclude-standard", "--"]);
         let mut untracked_files: Vec<&str> = untracked.lines().collect();
         untracked_files.sort_unstable();
-        let mut material = format!("{SCIP_TYPESCRIPT_VERSION}\n{head}\n{diff}\n");
+        let mut material = format!("{}\n{diff}\n", String::from_utf8_lossy(&head.stdout));
         for file in untracked_files {
-            let content = std::fs::read(workspace_root.join(file)).unwrap_or_default();
-            material.push_str(&format!(
-                "{file} {}\n",
-                ScopeHelpers::sha256_hex(&String::from_utf8_lossy(&content))
-            ));
+            material.push_str(&Self::file_line(workspace_root, file));
         }
-        ScopeHelpers::sha256_hex(&material)[..16].to_string()
+        Some(material)
+    }
+
+    /// Every indexed file (same set as [`INDEXED_PATHSPECS`]) with its content hash, sorted.
+    fn file_material(workspace_root: &Path) -> String {
+        let suffixes: Vec<&str> = INDEXED_PATHSPECS
+            .iter()
+            .map(|p| p.trim_start_matches('*'))
+            .collect();
+        let mut files = Vec::new();
+        for folder in ScopeHelpers::walk_folders(workspace_root).unwrap_or_default() {
+            let Ok(entries) = std::fs::read_dir(workspace_root.join(&folder)) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if entry.path().is_file() && suffixes.iter().any(|s| name.ends_with(s)) {
+                    files.push(if folder == "." {
+                        name
+                    } else {
+                        format!("{folder}/{name}")
+                    });
+                }
+            }
+        }
+        files.sort();
+        files
+            .iter()
+            .map(|f| Self::file_line(workspace_root, f))
+            .collect()
+    }
+
+    fn file_line(workspace_root: &Path, file: &str) -> String {
+        let content = std::fs::read(workspace_root.join(file)).unwrap_or_default();
+        format!(
+            "{file} {}\n",
+            ScopeHelpers::sha256_hex(&String::from_utf8_lossy(&content))
+        )
     }
 
     fn frontend_rel(workspace_root: &Path) -> String {
@@ -582,5 +624,37 @@ impl ScipHelpers {
         for child in node.children(&mut cursor) {
             Self::walk_spans(child, source, out);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fingerprint_without_git_follows_file_contents() {
+        let dir = std::env::temp_dir().join(format!("connor-scip-nogit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/lib.rs"), "pub fn a() {}\n").unwrap();
+        std::fs::write(dir.join("notes.md"), "not indexed").unwrap();
+        let first = ScipHelpers::fingerprint(&dir);
+        assert_eq!(
+            first,
+            ScipHelpers::fingerprint(&dir),
+            "stable without changes"
+        );
+        std::fs::write(dir.join("notes.md"), "still not indexed").unwrap();
+        assert_eq!(
+            first,
+            ScipHelpers::fingerprint(&dir),
+            "non-indexed files do not count"
+        );
+        std::fs::write(dir.join("src/lib.rs"), "pub fn b() {}\n").unwrap();
+        assert_ne!(
+            first,
+            ScipHelpers::fingerprint(&dir),
+            "an edit rebuilds the index"
+        );
     }
 }
