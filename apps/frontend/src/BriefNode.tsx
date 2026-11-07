@@ -17,6 +17,10 @@ export interface BriefNodeData {
   findings: number;
   /** Part of the declared flow drawn on the chart. */
   inFlow: boolean;
+  /** The selected node depends on this one (focus). */
+  upstream: boolean;
+  /** On the highlighted route. */
+  onRoute: boolean;
   direction: 'DOWN' | 'RIGHT';
   onDrillIn?: () => void;
   [key: string]: unknown;
@@ -57,7 +61,7 @@ export function BriefNode({ id, data, selected }: NodeProps) {
 
   return (
     <div
-      className={`brief-node kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.status === 'locked' ? ' locked' : ''}`}
+      className={`brief-node kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.status === 'locked' ? ' locked' : ''}`}
     >
       <Handle type="target" position={targetPos} />
       <div className="brief-head">

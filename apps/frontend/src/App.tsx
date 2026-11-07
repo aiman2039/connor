@@ -7,6 +7,9 @@ import {
   flowKey,
   flowOverlay,
   keepTraceEdges,
+  pathEdgeKeys,
+  reachable,
+  shortestPath,
   type OverlayStatus,
   violationOverlay,
 } from './chartView.js';
@@ -74,21 +77,6 @@ const nodeTypes = { brief: BriefNode };
 
 function displayScope(folder: string): string {
   return folder === '.' ? 'repo root' : folder;
-}
-
-function computeDownstream(edges: FlowEdge[], startId: string): Set<string> {
-  const out = new Set<string>();
-  const queue = [startId];
-  while (queue.length > 0) {
-    const cur = queue.shift()!;
-    for (const edge of edges) {
-      if (edge.from === cur && !out.has(edge.to)) {
-        out.add(edge.to);
-        queue.push(edge.to);
-      }
-    }
-  }
-  return out;
 }
 
 export default function App() {
@@ -184,10 +172,22 @@ export default function App() {
     [nodes, selectedId, treeSelected],
   );
   const selectedUi = selectedId ? (ui[selectedId] ?? freshUi()) : freshUi();
+  // Focus: what the selected node depends on (upstream) and what depends on it
+  // (downstream), along dependency edges only (not folder containment).
+  const dependencyEdges = useMemo(() => edges.filter((e) => e.kind !== 'contains'), [edges]);
   const impact = useMemo(
-    () => (selectedId ? computeDownstream(edges, selectedId) : new Set<string>()),
-    [edges, selectedId],
+    () => (selectedId ? reachable(dependencyEdges, selectedId, 'down') : new Set<string>()),
+    [dependencyEdges, selectedId],
   );
+  const upstream = useMemo(
+    () => (selectedId ? reachable(dependencyEdges, selectedId, 'up') : new Set<string>()),
+    [dependencyEdges, selectedId],
+  );
+  /** Route mode: the start node while waiting for a target click. */
+  const [routeFrom, setRouteFrom] = useState<string | null>(null);
+  const [routePath, setRoutePath] = useState<string[] | null>(null);
+  const routeNodes = useMemo(() => new Set(routePath ?? []), [routePath]);
+  const routeEdges = useMemo(() => pathEdgeKeys(routePath ?? []), [routePath]);
 
   const syncThread = (updated: ScopedThread) => {
     setThreads((prev) => {
@@ -640,6 +640,8 @@ export default function App() {
         childCount: n.childCount || rootChildCounts[n.slug] || 0,
         commentCount: u.comments.length,
         impacted: impact.has(n.id),
+        upstream: upstream.has(n.id),
+        onRoute: routeNodes.has(n.id),
         findings: findingCounts.get(n.folder) ?? 0,
         inFlow: flowView?.nodes.has(n.folder) ?? false,
         direction: layoutDir,
@@ -680,22 +682,27 @@ export default function App() {
     const isImpacted =
       selectedId !== null &&
       (e.from === selectedId || (impact.has(e.to) && impact.has(e.from)));
+    const isUpstream =
+      selectedId !== null &&
+      (e.to === selectedId || (upstream.has(e.to) && upstream.has(e.from)));
+    const onRoute = routeEdges.has(edgeKey(e));
+    const color = onRoute ? '#f0a35e' : isImpacted ? '#6ea8fe' : isUpstream ? '#b58cff' : '#3f4a5c';
     return {
       id: `${e.from}-${e.to}-${i}`,
       source: e.from,
       target: e.to,
       label: e.dataType ?? e.label ?? undefined,
       type: 'smoothstep',
-      animated: Boolean(e.inferred),
+      animated: onRoute || Boolean(e.inferred),
       markerEnd: {
         type: MarkerType.ArrowClosed,
         width: 14,
         height: 14,
-        color: isImpacted ? '#6ea8fe' : '#3f4a5c',
+        color,
       },
       style: {
-        stroke: isImpacted ? '#6ea8fe' : '#3f4a5c',
-        strokeWidth: isImpacted ? 2 : 1.4,
+        stroke: color,
+        strokeWidth: onRoute ? 2.6 : isImpacted || isUpstream ? 2 : 1.4,
         strokeDasharray: e.inferred ? '5 4' : undefined,
       },
       className: isImpacted ? 'impact-edge' : '',
@@ -973,6 +980,23 @@ export default function App() {
                     Tree
                   </button>
                 </div>
+                <button
+                  className={routeFrom ? 'on' : ''}
+                  disabled={!selectedId && !routeFrom}
+                  title="Highlight the shortest dependency route from the selected node to the next node you click"
+                  onClick={() => {
+                    if (routeFrom) {
+                      setRouteFrom(null);
+                      return;
+                    }
+                    setRoutePath(null);
+                    setRouteFrom(selectedId);
+                    setWarning('Route: click the target node.');
+                  }}
+                >
+                  {routeFrom ? 'Pick target…' : 'Route from here'}
+                </button>
+                {routePath && <button onClick={() => setRoutePath(null)}>Clear route</button>}
                 <select
                   value={selectedFlow}
                   disabled={graphMode !== 'components'}
@@ -1040,6 +1064,21 @@ export default function App() {
               minZoom={0.15}
               onInit={(instance) => setFlowInstance(instance)}
               onNodeClick={(_, n) => {
+                if (routeFrom && n.id !== routeFrom) {
+                  const path = shortestPath(
+                    visibleEdges.filter((e) => e.kind !== 'contains'),
+                    routeFrom,
+                    n.id,
+                  );
+                  setRoutePath(path);
+                  setRouteFrom(null);
+                  setWarning(
+                    path
+                      ? `Route: ${path.length - 1} hop(s)`
+                      : 'No route along the visible dependency edges between those nodes.',
+                  );
+                  return;
+                }
                 setTreeSelected(null);
                 setSelectedId(n.id);
                 setRightTab('inspector');
