@@ -351,6 +351,17 @@ impl Render {
             }
             AgentEvent::PermissionRequest { .. } => {}
             AgentEvent::ScopeChanged { scope } => Out::line(&format!("scope widened to `{scope}`")),
+            AgentEvent::Context {
+                items,
+                total_tokens,
+            } => Out::line(&format!(
+                "≡ context ~{total_tokens} tokens: {}",
+                items
+                    .iter()
+                    .map(|i| format!("{} {}", i.source, i.tokens))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
             AgentEvent::Compacted {
                 summary,
                 removed_messages,
