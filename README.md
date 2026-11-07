@@ -6,6 +6,22 @@ inside one component at a time, asking before it writes outside it.
 
 Alpha: the API, file formats and commands may still change.
 
+## Install
+
+Prebuilt binaries (web UI embedded) for macOS arm64, macOS x86_64 and Linux x86_64 (glibc):
+
+    curl -fsSL https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.sh | sh
+    curl -fsSL .../scripts/install.sh | sh -s -- v0.1.0-alpha.1   # a given release
+
+The script picks the archive for your OS/CPU from GitHub Releases (newest release,
+pre-releases included, unless you pass a tag or set `CONNOR_VERSION`), checks its
+sha256 and copies `connor` to `~/.local/bin` (`CONNOR_INSTALL_DIR` to change). No sudo.
+While the repository is private, anonymous downloads fail: use
+`gh release download v0.1.0-alpha.1 -R aiman2039/connor -p '*<target>.tar.gz'` and unpack it,
+or build from source.
+
+Or build from source (below) with `scripts/release.sh --install`.
+
 ## Build
 
 Requirements: Rust (toolchain from `rust-toolchain.toml`), Node 22 + npm.
@@ -121,6 +137,28 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | o / a / d | permission prompt | allow once / allow always / deny |
 | Esc, Ctrl+C | during a run | cancel after the current step |
 | q, Ctrl+Q, Ctrl+C (idle) | | quit (during a run: cancel, then quit) |
+| / | input | command popup: ↑ ↓ select, Tab complete, Enter run, Esc close |
+| ? | empty input | help: every command and key |
+
+### Slash commands
+
+The terminal UI and the web UI share one command catalog
+(`apps/backend/src/commands`, `GET /api/commands`). A command is recognized only at the
+start of the input and is never sent to the model. An unknown command shows an error
+(with a "did you mean") in the footer and keeps the input. `//text` sends the message
+`/text`. Arguments split on spaces; quotes keep spaces; a last free-text argument takes
+the rest of the line. Read-only commands also run during a run; the others say "a run is
+in progress". In the web UI, type `/` at the start of the agent composer, or press
+⌘K / Ctrl+K anywhere for the command palette.
+
+| Command | Action |
+| --- | --- |
+| `/help [command]` | list commands and keys (TUI overlay; web: the Commands center view), or one command |
+| `/new [goal]` | new thread in the current scope (same as `n`), with an optional goal |
+| `/fork` | fork the open thread after its last finished reply (same as `f`) |
+| `/clear` | clear the visible transcript only; the thread and its history stay (open it again to see all) |
+| `/threads` (`/resume`) | TUI: focus the thread list; web: open the thread picker |
+| `/quit` (`/exit`) | TUI only: quit (same as `q`) |
 
 ## Use Connor in Zed
 
@@ -159,3 +197,15 @@ Add Custom Agent opens this entry; key names checked against the Zed docs on 202
     scripts/run_local.sh   # backend under cargo-watch + Vite with HMR; reads .env
 
 Project rules for contributors and agents: `AGENTS.md`, `rust.md`.
+
+### Release
+
+1. Set `version` in `[workspace.package]` of `Cargo.toml` (e.g. `0.1.0-alpha.2`), run
+   `cargo check` to update `Cargo.lock`, and merge that to master.
+2. Tag it and push the tag: `git tag v0.1.0-alpha.2 && git push origin v0.1.0-alpha.2`.
+
+`.github/workflows/release.yml` builds `connor-<version>-<target>.tar.gz` (+ `.sha256`) for
+each target and creates the GitHub Release with generated notes; it fails when the tag
+does not match the Cargo version. Versions below 1.0 or with a `-` suffix are marked
+pre-release. Dry run: Actions → Release → Run workflow with a tag or branch; it builds
+and uploads the archives as workflow artifacts, without a release.

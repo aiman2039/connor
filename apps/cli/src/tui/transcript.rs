@@ -172,6 +172,15 @@ impl Transcript {
         self.push(Entry::Notice(text));
     }
 
+    /// `/clear`: empties the view only. The thread and its history stay as they are;
+    /// opening the thread again shows all of it.
+    pub fn clear_view(&mut self) {
+        self.entries.clear();
+        self.selected = None;
+        self.scroll = 0;
+        self.notice("view cleared; the history is kept (open the thread again to see it)".into());
+    }
+
     /// Expands or collapses the selected tool result.
     pub fn toggle_selected(&mut self) {
         if let Some(Entry::Tool(tool)) = self.selected.and_then(|i| self.entries.get_mut(i)) {

@@ -421,3 +421,33 @@ export interface WorktreeDiff {
   diff: string;
   truncated: boolean;
 }
+
+/** What a slash-command argument names (GET /api/commands). */
+export type CommandArgKind = 'text' | 'thread' | 'model' | 'component' | 'path' | 'command';
+
+export interface CommandArg {
+  name: string;
+  kind: CommandArgKind;
+  required: boolean;
+}
+
+/** One slash command of the catalog shared with the terminal UI. */
+export interface CommandSpec {
+  /** Without the `/`. */
+  name: string;
+  aliases: string[];
+  args: CommandArg[];
+  summary: string;
+  details: string;
+  group: string;
+  surfaces: { tui: boolean; web: boolean };
+  needsThread: boolean;
+  /** Also runs while the agent works. */
+  readOnly: boolean;
+}
+
+/** GET /api/commands */
+export interface CommandCatalog {
+  groups: { id: string; label: string }[];
+  commands: CommandSpec[];
+}

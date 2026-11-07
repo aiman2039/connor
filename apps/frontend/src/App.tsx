@@ -1,5 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AgentPanel, type AgentScopeRequest } from './AgentPanel.js';
+import { AgentPanel, type AgentCommandRequest, type AgentScopeRequest } from './AgentPanel.js';
+import { CommandPalette } from './CommandMenu.js';
+import { needsArgs } from './commands.js';
 
 /** CodeMirror is large; load the editor only when a file opens. */
 const FileEditor = lazy(() => import('./FileEditor.js'));
@@ -49,6 +51,8 @@ import {
   SKILLS,
   defaultConfig,
   type CheckResponse,
+  type CommandCatalog,
+  type CommandSpec,
   type FilePreview,
   type GraphDiff,
   type HeatReport,
@@ -288,6 +292,34 @@ export default function App() {
   /** Line the center editor should reveal (evidence links). */
   const [revealLine, setRevealLine] = useState<number | null>(null);
   const [agentRequest, setAgentRequest] = useState<AgentScopeRequest | null>(null);
+  /** Slash commands (GET /api/commands) for the agent composer and the ⌘K palette. */
+  const [commandCatalog, setCommandCatalog] = useState<CommandCatalog | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [agentCommand, setAgentCommand] = useState<AgentCommandRequest | null>(null);
+  useEffect(() => {
+    api
+      .commands()
+      .then(setCommandCatalog)
+      .catch(() => setCommandCatalog(null));
+  }, []);
+  // ⌘K / Ctrl+K opens the command palette from anywhere.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
+      e.preventDefault();
+      setPaletteOpen((open) => !open);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+  /** A palette pick runs in the Agent panel; one that needs arguments goes to its composer. */
+  const runPaletteCommand = (spec: CommandSpec) => {
+    const args = needsArgs(spec);
+    setPaletteOpen(false);
+    setAgentCommand({ line: `/${spec.name}${args ? ' ' : ''}`, run: !args, nonce: Date.now() });
+    setRightTab('agent');
+    setDockOpen(true);
+  };
   const [source, setSource] = useState('repo-static');
   /** Commit the loaded graph was built from; evidence is pinned to it. */
   const [graphCommit, setGraphCommit] = useState('');
@@ -1450,6 +1482,10 @@ export default function App() {
         <ToastStack toasts={toasts} busy={busy} onDismiss={dismissToast} placement="page" />
       )}
 
+      {paletteOpen && (
+        <CommandPalette commands={commandCatalog?.commands ?? []} onRun={runPaletteCommand} onClose={() => setPaletteOpen(false)} />
+      )}
+
       {activeTab === 'workspace' && (
         <main
           className={`workspace${drawerOpen ? ' with-drawer' : ''}`}
@@ -2416,7 +2452,14 @@ export default function App() {
               )}
 
               {rightTab === 'agent' && (
-                <AgentPanel request={agentRequest} modelLabel={modelLabel} centerSlot={agentCenterSlot} onCenterChange={setAgentCenterOpen} />
+                <AgentPanel
+                  request={agentRequest}
+                  modelLabel={modelLabel}
+                  centerSlot={agentCenterSlot}
+                  onCenterChange={setAgentCenterOpen}
+                  commands={commandCatalog}
+                  command={agentCommand}
+                />
               )}
 
               {rightTab === 'inspector' && (
