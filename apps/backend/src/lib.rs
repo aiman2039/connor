@@ -18,6 +18,7 @@ pub mod config;
 pub mod error;
 pub mod explore;
 pub mod graph;
+pub mod init;
 pub mod llm;
 pub mod providers;
 pub mod routes;

@@ -4,6 +4,7 @@
 //! Exit codes: `check`: 0 = no findings, 1 = findings, 2 = could not run.
 //! `check --explain <CODE>`: 0 = page printed, 2 = unknown code.
 //! `chat`: 0 = ok, 2 = could not run.
+//! `init`: 0 = ok (remaining findings are printed as next steps), 2 = could not run.
 
 mod chat;
 mod render;
@@ -15,6 +16,7 @@ use std::process::{Command, ExitCode};
 use chat::{ChatArgs, ChatCommand};
 use clap::{Parser, Subcommand, ValueEnum};
 use connor_backend::check::{CheckHelpers, Code};
+use connor_backend::init::InitHelpers;
 use connor_backend::scip::ScipIndex;
 use connor_backend::spec::MermaidHelpers;
 use render::RenderHelpers;
@@ -32,6 +34,9 @@ enum Commands {
     Check(CheckArgs),
     /// Work with Connor's agent in one scoped folder. Writes outside the scope ask first.
     Chat(ChatArgs),
+    /// Bootstrap an existing repo: a `.connor` and `.connor.spec` for the root and every
+    /// folder `connor check` reports as C0001, plus a root AGENTS.md. Never overwrites.
+    Init(InitArgs),
     /// Work with `.connor.spec` files.
     #[command(subcommand)]
     Spec(SpecCommands),
@@ -67,6 +72,16 @@ struct CheckArgs {
     explain: Option<String>,
 }
 
+#[derive(clap::Args)]
+struct InitArgs {
+    /// Repo root. Default: git top-level of the current directory, else the current directory.
+    #[arg(long)]
+    root: Option<PathBuf>,
+    /// Print the files to create; write nothing.
+    #[arg(long)]
+    dry_run: bool,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum Format {
     Text,
@@ -81,6 +96,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Commands::Check(args) => CheckCommand::execute(&args),
         Commands::Chat(args) => ChatCommand::execute(&args),
+        Commands::Init(args) => InitCommand::execute(&args),
         Commands::Spec(SpecCommands::Mermaid { root }) => SpecCommand::mermaid(root.as_deref()),
         Commands::Spec(SpecCommands::Migrate { root }) => SpecCommand::migrate(root.as_deref()),
     };
@@ -128,6 +144,71 @@ impl CheckCommand {
         std::io::stdout()
             .write_all(code.explain().as_bytes())
             .map_err(|err| format!("cannot write output: {err}"))?;
+        Ok(ExitCode::SUCCESS)
+    }
+}
+
+struct InitCommand;
+
+impl InitCommand {
+    fn execute(args: &InitArgs) -> Result<ExitCode, String> {
+        let InitArgs { root, dry_run } = args;
+        let root = RootHelpers::resolve(root.as_deref())?;
+        let scip = ScipIndex::new();
+        let plan = InitHelpers::plan(&root, &scip).map_err(|err| err.to_string())?;
+        if *dry_run {
+            Self::print_files("would create", &plan.files);
+            let _ = writeln!(
+                std::io::stdout(),
+                "{} file(s) to create (dry run, nothing written)",
+                plan.files.len()
+            );
+            return Ok(ExitCode::SUCCESS);
+        }
+        InitHelpers::write(&root, &plan).map_err(|err| err.to_string())?;
+        Self::print_files("created", &plan.files);
+        let _ = writeln!(
+            std::io::stdout(),
+            "{} file(s) created; run `connor check`",
+            plan.files.len()
+        );
+        Self::print_next_steps(&root, &scip, &plan)
+    }
+
+    fn print_files(verb: &str, files: &[connor_backend::init::InitFile]) {
+        let mut out = std::io::stdout();
+        for file in files {
+            let _ = writeln!(out, "{verb} {}", file.path);
+        }
+    }
+
+    /// Placeholders to fill and the findings `connor check` still reports.
+    fn print_next_steps(
+        root: &Path,
+        scip: &ScipIndex,
+        plan: &connor_backend::init::InitPlan,
+    ) -> Result<ExitCode, String> {
+        let mut steps: Vec<String> = plan
+            .placeholders
+            .iter()
+            .map(|file| format!("replace the placeholder `oneLiner` in {file}"))
+            .collect();
+        if !plan.files.is_empty() {
+            let report = CheckHelpers::run(root, scip).map_err(|err| err.to_string())?;
+            steps.extend(report.diagnostics.iter().map(|d| {
+                let at = d
+                    .line
+                    .map_or_else(|| d.file.clone(), |line| format!("{}:{line}", d.file));
+                format!("{at}: [{}] {}", d.code, d.message)
+            }));
+        }
+        if !steps.is_empty() {
+            let mut out = std::io::stdout();
+            let _ = writeln!(out, "next steps:");
+            for step in &steps {
+                let _ = writeln!(out, "  - {step}");
+            }
+        }
         Ok(ExitCode::SUCCESS)
     }
 }

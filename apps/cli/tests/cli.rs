@@ -168,3 +168,66 @@ fn spec_migrate_moves_deps_into_specs() {
         stdout(&again)
     );
 }
+
+#[test]
+fn init_bootstraps_repo_and_check_passes() {
+    let dir = fixture(&[
+        (
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\ndescription = \"Crate a\"\n",
+        ),
+        ("web/package.json", "{ \"description\": \"The web app\" }"),
+        ("tool/package.json", "{}"),
+        ("AGENTS.md", "# keep me\n"),
+    ]);
+    let root = dir.to_str().unwrap();
+    let out = connor(&["init", "--root", root]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    assert!(
+        text.starts_with(
+            "created .connor\ncreated .connor.spec\ncreated a/.connor\ncreated a/.connor.spec\n\
+             created tool/.connor\ncreated tool/.connor.spec\ncreated web/.connor\ncreated web/.connor.spec\n\
+             8 file(s) created; run `connor check`\nnext steps:\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("  - replace the placeholder `oneLiner` in tool/.connor\n"),
+        "{text}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a/.connor.spec")).unwrap(),
+        "component a\npurpose \"Crate a\"\n"
+    );
+    assert!(
+        std::fs::read_to_string(dir.join("web/.connor"))
+            .unwrap()
+            .contains("\"oneLiner\": \"The web app\"")
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("AGENTS.md")).unwrap(),
+        "# keep me\n"
+    );
+    let check = connor(&["check", "--root", root]);
+    assert_eq!(check.status.code(), Some(0), "{}", stdout(&check));
+    assert_eq!(stdout(&check), "ok: 4 components, no findings\n");
+    let again = connor(&["init", "--root", root]);
+    assert_eq!(stdout(&again), "0 file(s) created; run `connor check`\n");
+}
+
+#[test]
+fn init_dry_run_writes_nothing() {
+    let dir = fixture(&[("b/package.json", "{}")]);
+    let out = connor(&["init", "--dry-run", "--root", dir.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        stdout(&out),
+        "would create .connor\nwould create .connor.spec\nwould create b/.connor\n\
+         would create b/.connor.spec\nwould create AGENTS.md\n\
+         5 file(s) to create (dry run, nothing written)\n"
+    );
+    assert!(!dir.join(".connor").exists());
+    assert!(!dir.join("AGENTS.md").exists());
+    assert!(!dir.join("b/.connor").exists());
+}
