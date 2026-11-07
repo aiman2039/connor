@@ -7,6 +7,7 @@ import type {
   AgentRunResponse,
   AgentThreadHeader,
   AgentThreadView,
+  PromptPreview,
   ConnectedProvider,
   ExploredLevel,
   FlowNode,
@@ -117,6 +118,8 @@ export const api = {
   agentThread: (id: string) => get<AgentThreadView>(`/api/agent/threads/${id}`),
   sendAgentMessage: (id: string, text: string) =>
     post<AgentRunResponse>(`/api/agent/threads/${id}/messages`, { text }),
+  previewAgent: (id: string, text: string) =>
+    post<PromptPreview>(`/api/agent/threads/${id}/preview`, { text }),
   compactAgent: (id: string) => post<AgentRunResponse>(`/api/agent/threads/${id}/compact`),
   setAgentSummary: (id: string, summary: string) =>
     put<AgentThreadView>(`/api/agent/threads/${id}/summary`, { summary }),

@@ -11,8 +11,8 @@ use serde_json::Value;
 
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
-    AgentError, AgentEvent, AgentRunner, AgentThread, Approval, Decision, RunEnd, StoreError,
-    ThreadHeader, ThreadStore,
+    AgentError, AgentEvent, AgentRunner, AgentThread, Approval, Decision, PromptPreview, RunEnd,
+    StoreError, ThreadHeader, ThreadStore,
 };
 use crate::error::BackendError;
 use crate::llm::{ContentBlock, Role};
@@ -145,6 +145,24 @@ impl RouteHelpers {
         Json(body): Json<AgentMessageBody>,
     ) -> Result<Json<AgentRunResponse>, BackendError> {
         Self::run_agent(&state, &id, AgentInput::Message(body.text)).await
+    }
+
+    /// What sending `text` would put in front of the model; no model call, no changes.
+    pub(super) async fn preview_agent_message(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+        Json(body): Json<AgentMessageBody>,
+    ) -> Result<Json<PromptPreview>, BackendError> {
+        let root = Self::canonical_root(&state)?;
+        let (_, thread, _) = ThreadStore::new(&root)
+            .load(&id)
+            .map_err(Self::store_error)?;
+        Ok(Json(AgentRunner::preview(
+            &root,
+            &crate::config::HarnessConfig::default(),
+            &thread,
+            &body.text,
+        )))
     }
 
     pub(super) async fn compact_agent_thread(

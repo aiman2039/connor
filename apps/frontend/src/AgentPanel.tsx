@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { alwaysLabel, describeApproval, describeToolCall, runNotes } from './agentView.js';
+import { alwaysLabel, describeApproval, describeToolCall, ruleTokens, runNotes, wrapChip } from './agentView.js';
 import { api } from './api.js';
-import type { AgentDecision, AgentRunResponse, AgentThreadHeader, AgentThreadView } from './types.js';
+import type { AgentDecision, AgentRunResponse, AgentThreadHeader, AgentThreadView, PromptPreview } from './types.js';
 
 export interface AgentScopeRequest {
   scope: string;
@@ -27,6 +27,27 @@ export function AgentPanel({ request, modelLabel }: Props) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [summaryDraft, setSummaryDraft] = useState<string | null>(null);
+  const [preview, setPreview] = useState<PromptPreview | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  // The preview drives the composer chips; refresh it (debounced) while the panel shows it.
+  const threadId = thread?.id;
+  useEffect(() => {
+    if (!threadId) {
+      setPreview(null);
+      return;
+    }
+    const timer = window.setTimeout(
+      () => {
+        api
+          .previewAgent(threadId, previewOpen ? input : '')
+          .then(setPreview)
+          .catch(() => setPreview(null));
+      },
+      previewOpen ? 300 : 0,
+    );
+    return () => window.clearTimeout(timer);
+  }, [threadId, previewOpen, previewOpen ? input : '']);
 
   const refreshList = useCallback(async () => {
     try {
@@ -243,6 +264,59 @@ export function AgentPanel({ request, modelLabel }: Props) {
             </div>
           )}
 
+          {preview && (
+            <div className="agent-chips">
+              {wrapChip(preview) && (
+                <span className="chip warn" title={preview.wraps.map((w) => w.folder).join(', ')}>
+                  {wrapChip(preview)}
+                </span>
+              )}
+              <span className="chip" title="Rules re-sent on every model call">
+                rules ~{ruleTokens(preview)} tokens
+              </span>
+              {preview.promptHooks.length > 0 && (
+                <span className="chip" title={preview.promptHooks.join('\n')}>
+                  {preview.promptHooks.length} prompt hook(s)
+                </span>
+              )}
+            </div>
+          )}
+          {previewOpen && preview && (
+            <div className="agent-preview" aria-label="What will be sent">
+              <div className="agent-preview-label">Message as sent</div>
+              <pre>{preview.userMessage || '(empty)'}</pre>
+              {preview.wraps.length > 0 && (
+                <>
+                  <div className="agent-preview-label">Prompt wraps</div>
+                  <ul>
+                    {preview.wraps.map((w) => (
+                      <li key={w.folder}>
+                        <code>{w.folder}</code>{' '}
+                        {(['systemPrefix', 'systemSuffix', 'userPrefix', 'userSuffix'] as const)
+                          .filter((k) => (w.prompt[k] ?? '').trim())
+                          .join(', ')}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <div className="agent-preview-label">System prompt · ~{preview.totalTokens} tokens</div>
+              <ul>
+                {preview.items.map((i) => (
+                  <li key={i.source}>
+                    {i.source} <span className="muted">~{i.tokens}</span>
+                  </li>
+                ))}
+              </ul>
+              <details>
+                <summary>Full system prompt</summary>
+                <pre>{preview.system}</pre>
+              </details>
+              {preview.promptHooks.length > 0 && (
+                <div className="muted">Prompt hooks run on send and may add context or block: {preview.promptHooks.join(', ')}</div>
+              )}
+            </div>
+          )}
           <div className="agent-input">
             <textarea
               value={input}
@@ -253,6 +327,13 @@ export function AgentPanel({ request, modelLabel }: Props) {
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send();
               }}
             />
+            <button
+              className={previewOpen ? 'on' : ''}
+              title="Show exactly what will be sent: prompt wraps, rules and the system prompt"
+              onClick={() => setPreviewOpen((open) => !open)}
+            >
+              Preview
+            </button>
             <button className="primary" disabled={!!busy || !!thread.pending || !input.trim()} onClick={send}>
               {busy || 'Send'}
             </button>

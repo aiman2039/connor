@@ -483,6 +483,10 @@ impl RouteHelpers {
             .route("/graph/infer", post(Self::propose_edges))
             .route("/graph/inferred", post(Self::decide_inferred))
             .route(
+                "/agent/threads/{id}/preview",
+                post(Self::preview_agent_message),
+            )
+            .route(
                 "/agent/threads/{id}/messages",
                 post(Self::send_agent_message),
             )

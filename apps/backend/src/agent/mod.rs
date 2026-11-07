@@ -10,7 +10,7 @@ mod tools;
 
 pub use checks::{CheckRun, ChecksHelpers};
 pub use hooks::HookHelpers;
-pub use runner::{AgentError, AgentRunner};
+pub use runner::{AgentError, AgentRunner, PromptPreview, WrapSource};
 pub use sandbox::Sandbox;
 pub use store::{StoreError, ThreadHeader, ThreadStore};
 pub use thread::{AgentEvent, AgentThread, ContextItem, Decision, PendingTools, RunEnd, ToolCall};

@@ -107,6 +107,20 @@ impl PromptWrap {
         }
     }
 
+    /// The non-empty wraps on the chain root → `scope`, with their folders, for showing
+    /// where each piece of text comes from.
+    pub fn sources(workspace_root: &Path, scope: &str) -> Vec<(String, Self)> {
+        ScopeHelpers::folder_chain(scope)
+            .into_iter()
+            .filter_map(|f| {
+                let meta = ScopeHelpers::read_connor_meta(workspace_root, &f)
+                    .ok()
+                    .flatten()?;
+                (!meta.prompt.is_empty()).then_some((f, meta.prompt))
+            })
+            .collect()
+    }
+
     /// `text` with the user prefix and suffix around it.
     pub fn wrap_user(&self, text: &str) -> String {
         let mut out = String::new();

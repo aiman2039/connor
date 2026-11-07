@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::checks::ChecksHelpers;
@@ -58,6 +59,28 @@ enum CallEnd {
 }
 
 /// What the hooks for one event decided: the first block wins; contexts accumulate.
+/// See [`AgentRunner::preview`].
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptPreview {
+    /// The user message as it would be sent (prefix + text + suffix).
+    pub user_message: String,
+    pub system: String,
+    pub items: Vec<ContextItem>,
+    pub total_tokens: u64,
+    /// Each `.connor.jsonc` on the scope chain that sets a prompt wrap, root first.
+    pub wraps: Vec<WrapSource>,
+    /// `user_prompt_submit` hooks that run on send and may block or add context.
+    pub prompt_hooks: Vec<String>,
+}
+
+/// A folder's prompt wrap, for the preview.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct WrapSource {
+    pub folder: String,
+    pub prompt: PromptWrap,
+}
+
 #[derive(Default)]
 struct HookVerdict {
     block: Option<String>,
@@ -731,7 +754,47 @@ impl AgentRunner<'_> {
         thread: &mut AgentThread,
         wrap: &PromptWrap,
     ) -> (String, Vec<ContextItem>) {
-        let chain = ScopeHelpers::collect_agents_chain(self.workspace_root, &thread.scope);
+        Self::build_system(self.workspace_root, self.config, thread, wrap)
+    }
+
+    /// What sending `text` would put in front of the model now: the system prompt with
+    /// its parts, and the user message with the prompt wrap. Calls no model and changes
+    /// nothing. `user_prompt_submit` hooks are not run (they may have side effects).
+    pub fn preview(
+        workspace_root: &Path,
+        config: &HarnessConfig,
+        thread: &AgentThread,
+        text: &str,
+    ) -> PromptPreview {
+        let wrap = PromptWrap::collect(workspace_root, &thread.scope);
+        let mut probe = thread.clone();
+        let (system, items) = Self::build_system(workspace_root, config, &mut probe, &wrap);
+        let total_tokens = items.iter().map(|i| i.tokens).sum();
+        let (hooks, _) = HookHelpers::collect(workspace_root, &thread.scope);
+        PromptPreview {
+            user_message: wrap.wrap_user(text),
+            system,
+            items,
+            total_tokens,
+            wraps: PromptWrap::sources(workspace_root, &thread.scope)
+                .into_iter()
+                .map(|(folder, prompt)| WrapSource { folder, prompt })
+                .collect(),
+            prompt_hooks: hooks
+                .iter()
+                .filter(|h| h.event == HookEvent::UserPromptSubmit)
+                .map(|h| h.command.join(" "))
+                .collect(),
+        }
+    }
+
+    fn build_system(
+        workspace_root: &Path,
+        config: &HarnessConfig,
+        thread: &mut AgentThread,
+        wrap: &PromptWrap,
+    ) -> (String, Vec<ContextItem>) {
+        let chain = ScopeHelpers::collect_agents_chain(workspace_root, &thread.scope);
         let digest: String = chain
             .iter()
             .map(|(_, _, d)| d.as_str())
@@ -766,7 +829,7 @@ impl AgentRunner<'_> {
             false,
         ));
         for rule in ConfigHelpers::rules() {
-            if self.config.rules.contains(&rule.id) {
+            if config.rules.contains(&rule.id) {
                 parts.push((
                     format!("rule toggle: {}", rule.id),
                     format!("RULE: {}", rule.prompt),
@@ -1251,6 +1314,45 @@ mod tests {
             f.thread.messages.last().unwrap().role,
             Role::Assistant
         ));
+    }
+
+    #[test]
+    fn preview_shows_the_wrapped_message_without_changing_the_thread() {
+        let f = Fixture::new(vec![]);
+        std::fs::write(
+            f.root.join(META_FILE),
+            json!({ "title": "R", "oneLiner": "r", "prompt": { "userPrefix": "Be brief.", "systemSuffix": "Run checks." } }).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            f.root.join("a").join(META_FILE),
+            json!({ "title": "A", "oneLiner": "a", "prompt": { "userSuffix": "Stay in a." },
+                "hooks": [ { "event": "user_prompt_submit", "command": ["guard.sh"] } ] })
+            .to_string(),
+        )
+        .unwrap();
+        let before = f.thread.clone();
+        let p = AgentRunner::preview(&f.root, &f.config, &f.thread, "fix it");
+        assert_eq!(p.user_message, "Be brief.\n\nfix it\n\nStay in a.");
+        assert_eq!(
+            p.wraps
+                .iter()
+                .map(|w| w.folder.as_str())
+                .collect::<Vec<_>>(),
+            [".", "a"]
+        );
+        assert!(p.system.ends_with("Run checks."), "{}", p.system);
+        assert!(p.items.iter().any(|i| i.source == "goal"));
+        assert_eq!(
+            p.total_tokens,
+            p.items.iter().map(|i| i.tokens).sum::<u64>()
+        );
+        assert_eq!(p.prompt_hooks, ["guard.sh"]);
+        assert_eq!(
+            serde_json::to_value(&f.thread).unwrap(),
+            serde_json::to_value(&before).unwrap(),
+            "preview changes nothing"
+        );
     }
 
     #[tokio::test]
