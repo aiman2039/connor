@@ -23,6 +23,9 @@ export CONNOR_PROVIDER="${CONNOR_PROVIDER:-openai}"
 export CONNOR_MODEL="${CONNOR_MODEL:-openai/gpt-5-nano}"
 export OPENAI_BASE_URL="${OPENAI_BASE_URL:-https://openrouter.ai/api/v1}"
 export OPENAI_API_KEY="${OPENAI_API_KEY:-${TEST_OPENROUTER_API_TOKEN:-}}"
+# One session token for this run: the backend requires it on /api, the Vite proxy sends it.
+CONNOR_TOKEN="${CONNOR_TOKEN:-$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')}"
+export CONNOR_TOKEN
 
 cd "$ROOT"
 
@@ -64,7 +67,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 for _ in $(seq 1 120); do
-  if curl -fsS "http://127.0.0.1:$BACKEND_PORT/api/health" >/dev/null 2>&1; then
+  if curl -fsS -H "x-connor-token: $CONNOR_TOKEN" "http://127.0.0.1:$BACKEND_PORT/api/health" >/dev/null 2>&1; then
     break
   fi
   if ! kill -0 "$WATCH_PID" 2>/dev/null; then
@@ -74,7 +77,7 @@ for _ in $(seq 1 120); do
   sleep 1
 done
 
-if ! curl -fsS "http://127.0.0.1:$BACKEND_PORT/api/health" >/dev/null 2>&1; then
+if ! curl -fsS -H "x-connor-token: $CONNOR_TOKEN" "http://127.0.0.1:$BACKEND_PORT/api/health" >/dev/null 2>&1; then
   echo "Backend did not become ready within 120 seconds." >&2
   exit 1
 fi
