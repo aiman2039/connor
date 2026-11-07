@@ -28,6 +28,10 @@ pub struct ConnorFolderMeta {
     /// Suppressions for `connor check` findings. Each one needs a reason.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allow: Vec<AllowEntry>,
+    /// Text wrapped around the agent's system prompt and user prompts for threads scoped
+    /// here or below.
+    #[serde(default, skip_serializing_if = "PromptWrap::is_empty")]
+    pub prompt: PromptWrap,
     /// Always-on rules for threads scoped here or below, sent every turn after this
     /// folder's AGENTS.md.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -35,6 +39,70 @@ pub struct ConnorFolderMeta {
     /// Commands run on agent loop events for threads scoped here or below.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hooks: Vec<HookEntry>,
+}
+
+/// `.connor` `prompt`: fixed text around prompts. Every field is optional.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptWrap {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub system_prefix: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub system_suffix: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub user_prefix: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub user_suffix: String,
+}
+
+impl PromptWrap {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Merges the wraps of every folder root → `scope`: each field joins the non-empty
+    /// values with a blank line, root first.
+    pub fn collect(workspace_root: &Path, scope: &str) -> Self {
+        let wraps: Vec<Self> = ScopeHelpers::folder_chain(scope)
+            .iter()
+            .filter_map(|f| {
+                ScopeHelpers::read_connor_meta(workspace_root, f)
+                    .ok()
+                    .flatten()
+            })
+            .map(|m| m.prompt)
+            .collect();
+        let join = |pick: fn(&Self) -> &String| {
+            wraps
+                .iter()
+                .map(pick)
+                .filter(|t| !t.trim().is_empty())
+                .map(|t| t.trim().to_string())
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        };
+        Self {
+            system_prefix: join(|w| &w.system_prefix),
+            system_suffix: join(|w| &w.system_suffix),
+            user_prefix: join(|w| &w.user_prefix),
+            user_suffix: join(|w| &w.user_suffix),
+        }
+    }
+
+    /// `text` with the user prefix and suffix around it.
+    pub fn wrap_user(&self, text: &str) -> String {
+        let mut out = String::new();
+        if !self.user_prefix.is_empty() {
+            out.push_str(&self.user_prefix);
+            out.push_str("\n\n");
+        }
+        out.push_str(text);
+        if !self.user_suffix.is_empty() {
+            out.push_str("\n\n");
+            out.push_str(&self.user_suffix);
+        }
+        out
+    }
 }
 
 /// When a hook runs.
