@@ -2037,6 +2037,25 @@ button.sm {
 .diff-ctx {
   color: var(--muted);
 }
+.agent-model-chip {
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--accent-bg);
+  color: var(--ink-2);
+  font-size: 11px;
+}
+.agent-ctx-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.agent-ctx-tabs button.warn {
+  color: var(--warn);
+}
+.agent-wrap {
+  display: grid;
+  gap: 4px;
+}
 .agent-chips {
   display: flex;
   flex-wrap: wrap;
