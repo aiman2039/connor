@@ -3065,23 +3065,23 @@ button.toast-close {
   top: 0;
   bottom: 0;
   z-index: 15;
-  width: 7px;
+  width: 12px;
   cursor: col-resize;
   touch-action: none;
 }
 .resizer-left {
-  right: -4px;
+  right: -6px;
 }
 .resizer-right {
-  left: -4px;
+  left: -6px;
 }
 .resizer::after {
   content: '';
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 3px;
-  width: 1px;
+  left: 5px;
+  width: 2px;
   background: transparent;
   transition: background 0.12s;
 }
@@ -3099,4 +3099,34 @@ body.resizing {
 }
 .dock[hidden] {
   display: none;
+}
+
+/* A grip in the middle of the panel edge shows it can be dragged. */
+.resizer::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 4px;
+  height: 28px;
+  margin-top: -14px;
+  border-radius: 2px;
+  background: var(--line-2);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.drawer:hover > .resizer::before,
+.dock:hover > .resizer::before,
+.resizer:hover::before {
+  opacity: 1;
+}
+
+/* Everything clickable in the side panels shows the hand cursor. */
+.tree-row,
+.tree-label,
+.tree-chevron,
+.drawer-tabs button,
+.dock-tabs button,
+.drawer-section button {
+  cursor: pointer;
 }
