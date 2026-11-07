@@ -552,15 +552,31 @@ impl ScopeHelpers {
         })
     }
 
+    /// Repo-relative form of `candidate` with `.` and `..` resolved lexically. A path
+    /// that leaves the workspace starts with `..`, so the gate asks for approval.
     fn to_workspace_relative(workspace_root: &Path, candidate: &str) -> String {
         let path = Path::new(candidate);
-        if path.is_absolute() {
-            if let Ok(stripped) = path.strip_prefix(workspace_root) {
-                return Self::normalize_rel_folder(&stripped.to_string_lossy());
+        let rel = if path.is_absolute() {
+            match path.strip_prefix(workspace_root) {
+                Ok(stripped) => stripped.to_string_lossy().to_string(),
+                Err(_) => return format!("..{}", path.display()),
             }
-            return format!("..{}", path.display());
+        } else {
+            candidate.to_string()
+        };
+        let mut parts: Vec<&str> = Vec::new();
+        for part in rel.split('/') {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    if parts.pop().is_none() {
+                        return format!("../{rel}");
+                    }
+                }
+                part => parts.push(part),
+            }
         }
-        Self::normalize_rel_folder(candidate)
+        Self::normalize_rel_folder(&parts.join("/"))
     }
 }
 
@@ -1289,6 +1305,8 @@ mod tests {
             ("a", "/ws/a/x.rs"),
             (".", "anything/x.rs"),
             ("a", "b/ok.rs"),
+            ("a", "a/./sub/../x.rs"),
+            ("a", "/ws/a/b/../x.rs"),
         ] {
             assert_eq!(
                 gate(scope, path),
@@ -1304,7 +1322,22 @@ mod tests {
                 reason: "Write target is outside the active component scope folder.".to_string(),
             }
         );
-        for path in ["../x.rs", "/elsewhere/x.rs"] {
+        // `..` is resolved before the scope check (#212).
+        for (scope, path, target) in [
+            ("a", "a/../b/x.rs", "b/x.rs"),
+            ("a", "a/../../a/x.rs", "../a/../../a/x.rs"),
+        ] {
+            let WriteGateDecision::RequiresApproval { target_path, .. } = gate(scope, path) else {
+                panic!("{path} must need approval");
+            };
+            assert_eq!(target_path, target);
+        }
+        for path in [
+            "../x.rs",
+            "/elsewhere/x.rs",
+            "a/../../x",
+            "/ws/a/../../etc/x",
+        ] {
             let WriteGateDecision::RequiresApproval { reason, .. } = gate(".", path) else {
                 panic!("{path} must need approval");
             };
