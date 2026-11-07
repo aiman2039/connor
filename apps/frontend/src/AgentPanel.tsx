@@ -3,10 +3,12 @@ import { createPortal } from 'react-dom';
 
 import { alwaysLabel, clip, contextTabs, describeApproval, delegationLine, delegationOf, describeToolCall, diffLineClass, mergeCommand, requestOrigin, requestsLabel, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
 import { AgentCenterView, type AgentCenterTab } from './AgentCenterView.js';
+import { AgentDiffView } from './AgentDiffView.js';
 import { contextChip, initialModel, modelKey, modelLabel, modelOptions, parseModelKey } from './agentModels.js';
 import { api } from './api.js';
 import { CommandList } from './CommandMenu.js';
 import { commandBlocked, completeCommands, completion, findCommand, moveSelection, needsArgs, parseCommandLine, popupQuery, suggestCommand } from './commands.js';
+import { worktreeAction, worktreeLines } from './diffView.js';
 import { effortLine, parseModelArg } from './modelCommands.js';
 import { describeError } from './toasts.js';
 import { Icon } from './Icon.js';
@@ -114,6 +116,8 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   const [selectionDraft, setSelectionDraft] = useState<SelectionDraft | null>(null);
   const [listed, setListed] = useState(false);
   const [diff, setDiff] = useState<WorktreeDiff | null>(null);
+  /** `/diff`: the diff shown in the center pane, for thread `id`. */
+  const [diffView, setDiffView] = useState<{ id: string; diff: WorktreeDiff; path: string | null } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   /** `confirm`: asked once; `dirty`: the server refused because of uncommitted changes. */
   const [removing, setRemoving] = useState<'idle' | 'confirm' | 'dirty'>('idle');
@@ -145,8 +149,12 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   }, [refreshModels]);
 
   useEffect(() => {
-    onCenterChange(center !== null && thread !== null);
-  }, [center, thread === null, onCenterChange]);
+    onCenterChange((center !== null || diffView !== null) && thread !== null);
+  }, [center, diffView === null, thread === null, onCenterChange]);
+  // A context tab replaces the `/diff` view.
+  useEffect(() => {
+    if (center) setDiffView(null);
+  }, [center]);
   useEffect(() => () => onCenterChange(false), [onCenterChange]);
 
   /** The model Select's value for a choice, or '' when there is none. */
@@ -460,6 +468,45 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     status: () => setCenter('status'),
     // History group (#267)
     // Worktree group (#268)
+    diff: (args) => {
+      if (!thread) return;
+      const wt = thread.worktree;
+      if (!wt) return setNotes(['This thread works in place (no worktree): its changes are in the main tree (git diff).']);
+      if (!wt.exists) return setError('The worktree folder was removed; the next run restores it from the branch.');
+      const id = thread.id;
+      api
+        .agentDiff(id)
+        .then((d) => {
+          setCenter(null);
+          setDiffView({ id, diff: d, path: args[0] ?? null });
+        })
+        .catch((e) => setError(describeError(e)));
+    },
+    worktree: (args) => {
+      if (!thread) return;
+      const wt = thread.worktree;
+      if (!wt) return setNotes(['This thread works in place (no worktree): its changes are in the main tree.']);
+      const parsed = worktreeAction(args);
+      if ('error' in parsed) return setError(parsed.error);
+      if (parsed.action === 'merge-command') {
+        const cmd = mergeCommand(wt.branch);
+        void navigator.clipboard?.writeText(cmd).catch(() => {});
+        return setNotes([`Copied: ${cmd}`]);
+      }
+      if (parsed.action === 'remove') {
+        if (busy) return setError('The agent is working; `/worktree remove` waits for it to finish.');
+        const parent = threads.find((t) => t.id === thread.id)?.delegated_by_call ? thread.parent : null;
+        if (parent) return setError(`This thread was delegated by ${parent} and shares its worktree; remove it from the parent thread.`);
+        setDiffView(null);
+        // Uncommitted changes without --force: the server refuses and the worktree row asks again.
+        return void removeWorktree(parsed.force);
+      }
+      if (!wt.exists) return setNotes(worktreeLines(wt, null));
+      api
+        .agentDiff(thread.id)
+        .then((d) => setNotes(worktreeLines(wt, d.uncommitted)))
+        .catch((e) => setError(describeError(e)));
+    },
     // Connor group (#269)
     // Input group (#270)
   };
@@ -524,6 +571,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   const shownFrom = thread && clearedAt?.id === thread.id ? Math.min(clearedAt.at, thread.transcript.length) : 0;
 
   const closeCenter = useCallback(() => setCenter(null), []);
+  const closeDiffView = useCallback(() => setDiffView(null), []);
 
   function decide(decision: AgentDecision) {
     if (!thread) return;
@@ -1202,6 +1250,12 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
             commands={commands}
             helpFocus={helpFocus}
           />,
+          centerSlot,
+        )}
+
+      {diffView && !center && thread?.id === diffView.id && centerSlot &&
+        createPortal(
+          <AgentDiffView diff={diffView.diff} path={diffView.path} label={thread.goal || thread.id} onClose={closeDiffView} />,
           centerSlot,
         )}
 

@@ -2087,6 +2087,12 @@
         "signature": "pub truncated: bool"
       },
       {
+        "path": "connor_backend::agent::worktree::WorktreeDiff",
+        "kind": "Field",
+        "name": "uncommitted",
+        "signature": "pub uncommitted: usize"
+      },
+      {
         "path": "connor_backend::agent::worktree::WorktreeError",
         "kind": "EnumMember",
         "name": "BranchGone",
@@ -2199,6 +2205,12 @@
         "kind": "StaticMethod",
         "name": "thread_root",
         "signature": "pub fn thread_root(root: &Path, worktree: Option<&ThreadWorktree>) -> Result<PathBuf, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "uncommitted",
+        "signature": "pub fn uncommitted(root: &Path, worktree: &ThreadWorktree) -> Result<usize, WorktreeError>"
       }
     ],
     "apps/backend/src/api": [
@@ -10057,6 +10069,132 @@
         "signature": "pub worktree: bool"
       },
       {
+        "path": "connor_cli::tui::diff",
+        "kind": "Enum",
+        "name": "LineKind",
+        "signature": "pub enum LineKind"
+      },
+      {
+        "path": "connor_cli::tui::diff",
+        "kind": "Struct",
+        "name": "DiffFile",
+        "signature": "pub struct DiffFile"
+      },
+      {
+        "path": "connor_cli::tui::diff",
+        "kind": "Struct",
+        "name": "DiffHelpers",
+        "signature": "pub struct DiffHelpers"
+      },
+      {
+        "path": "connor_cli::tui::diff",
+        "kind": "Struct",
+        "name": "DiffNav",
+        "signature": "pub struct DiffNav"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffFile",
+        "kind": "Field",
+        "name": "added",
+        "signature": "pub added: usize"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffFile",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffFile",
+        "kind": "Field",
+        "name": "removed",
+        "signature": "pub removed: usize"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffFile",
+        "kind": "Field",
+        "name": "start",
+        "signature": "pub start: usize"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffHelpers",
+        "kind": "StaticMethod",
+        "name": "draw",
+        "signature": "pub fn draw(frame: &mut Frame<'_>, view: &Overlay, nav: &DiffNav, area: Rect)"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffHelpers",
+        "kind": "StaticMethod",
+        "name": "kind",
+        "signature": "pub fn kind(line: &str) -> LineKind"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffHelpers",
+        "kind": "StaticMethod",
+        "name": "overlay",
+        "signature": "pub fn overlay(diff: &WorktreeDiff, only: Option<&str>) -> Result<Overlay, String>"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffNav",
+        "kind": "Field",
+        "name": "files",
+        "signature": "pub files: Vec<DiffFile, Global>"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffNav",
+        "kind": "Field",
+        "name": "selected",
+        "signature": "pub selected: usize"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffNav",
+        "kind": "Method",
+        "name": "follow",
+        "signature": "pub fn follow(&mut self, scroll: usize)"
+      },
+      {
+        "path": "connor_cli::tui::diff::LineKind",
+        "kind": "EnumMember",
+        "name": "Add",
+        "signature": "Add"
+      },
+      {
+        "path": "connor_cli::tui::diff::LineKind",
+        "kind": "EnumMember",
+        "name": "Context",
+        "signature": "Context"
+      },
+      {
+        "path": "connor_cli::tui::diff::LineKind",
+        "kind": "EnumMember",
+        "name": "Del",
+        "signature": "Del"
+      },
+      {
+        "path": "connor_cli::tui::diff::LineKind",
+        "kind": "EnumMember",
+        "name": "File",
+        "signature": "File"
+      },
+      {
+        "path": "connor_cli::tui::diff::LineKind",
+        "kind": "EnumMember",
+        "name": "Hunk",
+        "signature": "Hunk"
+      },
+      {
+        "path": "connor_cli::tui::diff::Overlay",
+        "kind": "Method",
+        "name": "jump_file",
+        "signature": "pub fn jump_file(&mut self)"
+      },
+      {
+        "path": "connor_cli::tui::diff::Overlay",
+        "kind": "Method",
+        "name": "move_file",
+        "signature": "pub fn move_file(&mut self, delta: isize)"
+      },
+      {
         "path": "connor_cli::tui::editor",
         "kind": "Struct",
         "name": "Editor",
@@ -10215,6 +10353,12 @@
       {
         "path": "connor_cli::tui::keys::Action",
         "kind": "EnumMember",
+        "name": "Diff",
+        "signature": "Diff"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
         "name": "Down",
         "signature": "Down"
       },
@@ -10263,6 +10407,12 @@
       {
         "path": "connor_cli::tui::keys::Action",
         "kind": "EnumMember",
+        "name": "JumpFile",
+        "signature": "JumpFile"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
         "name": "Left",
         "signature": "Left"
       },
@@ -10277,6 +10427,12 @@
         "kind": "EnumMember",
         "name": "Newline",
         "signature": "Newline"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "NextFile",
+        "signature": "NextFile"
       },
       {
         "path": "connor_cli::tui::keys::Action",
@@ -10307,6 +10463,12 @@
         "kind": "EnumMember",
         "name": "PopupUp",
         "signature": "PopupUp"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "PrevFile",
+        "signature": "PrevFile"
       },
       {
         "path": "connor_cli::tui::keys::Action",
@@ -10595,6 +10757,12 @@
         "kind": "Method",
         "name": "set_threads",
         "signature": "pub fn set_threads(&mut self, rows: Vec<TreeRow>, current: Option<&str>)"
+      },
+      {
+        "path": "connor_cli::tui::state::Overlay",
+        "kind": "Field",
+        "name": "diff",
+        "signature": "pub diff: Option<DiffNav>"
       },
       {
         "path": "connor_cli::tui::state::Overlay",

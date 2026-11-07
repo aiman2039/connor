@@ -8,6 +8,7 @@
 
 mod bridge;
 mod controller;
+mod diff;
 mod editor;
 mod help;
 mod keys;

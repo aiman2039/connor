@@ -192,6 +192,14 @@ impl Controller {
                 self.app.focus = Focus::Input;
             }
             Action::ToggleContext => self.toggle_context(),
+            Action::Diff => self.show_diff(None)?,
+            Action::PrevFile => self.move_file(-1),
+            Action::NextFile => self.move_file(1),
+            Action::JumpFile => {
+                if let Some(view) = &mut self.app.overlay {
+                    view.jump_file();
+                }
+            }
             Action::CloseOverlay => self.app.overlay = None,
             Action::Help => self.show_help(None)?,
             Action::PopupUp => self.app.move_popup(-1),
@@ -323,6 +331,9 @@ impl Controller {
     fn start(&mut self, job: Job) -> Result<(), String> {
         let open = self.open.as_mut().ok_or("no thread is open")?;
         let client = open.client.clone()?;
+        // `/worktree remove` may have deleted the folder; this restores it from the branch.
+        open.thread_root = WorktreeHelpers::thread_root(&self.root, open.header.worktree.as_ref())
+            .map_err(|err| err.to_string())?;
         let thread = open.thread.take().ok_or("a run is in progress")?;
         self.cancel.store(false, Ordering::SeqCst);
         self.app.overlay = None;
