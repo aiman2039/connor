@@ -21,6 +21,16 @@ const SKIP_NAMES: &[&str] = &[
     "__pycache__",
 ];
 
+/// A file's first bytes for the Inspector.
+#[derive(Clone, Debug, Serialize)]
+pub struct FilePreview {
+    pub path: String,
+    pub size: u64,
+    pub binary: bool,
+    pub truncated: bool,
+    pub text: String,
+}
+
 pub struct ExploreInput<'a> {
     pub workspace_root: &'a Path,
     /// Workspace-relative folder or file path. `"."` is the repository root.
@@ -89,7 +99,7 @@ impl ExplorerHelpers {
         let mut files = Vec::new();
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') || SKIP_NAMES.contains(&name.as_str()) {
+            if Self::hidden(&name) {
                 continue;
             }
             let path = entry.path();
@@ -253,9 +263,74 @@ impl ExplorerHelpers {
             .flatten()
             .filter(|entry| {
                 let name = entry.file_name().to_string_lossy().to_string();
-                !name.starts_with('.') && !SKIP_NAMES.contains(&name.as_str())
+                !Self::hidden(&name)
             })
             .count()
+    }
+
+    /// Names the tree never shows: build output, VCS internals, secrets (`.env*`), OS noise
+    /// and Connor's own cache/state. Other dotfiles (`.connor`, `.connor.spec`,
+    /// `.gitignore`, …) are shown.
+    pub fn hidden(name: &str) -> bool {
+        SKIP_NAMES.contains(&name)
+            || name.starts_with(".env")
+            || matches!(
+                name,
+                ".DS_Store" | ".connor-cache" | ".connor-state" | ".idea" | ".vscode"
+            )
+    }
+
+    /// First `max` bytes of a repo file as text, for the Inspector preview. Refuses paths
+    /// outside the repo and hidden names (secrets, `.git`).
+    pub fn preview(
+        workspace_root: &Path,
+        path: &str,
+        max: usize,
+    ) -> Result<FilePreview, BackendError> {
+        let rel = path.trim().trim_start_matches("./");
+        let bad = |reason: &str| BackendError::InvalidPath {
+            reason: format!("`{rel}`: {reason}"),
+        };
+        if rel.is_empty()
+            || Path::new(rel).is_absolute()
+            || rel.split('/').any(|s| s == ".." || s.is_empty())
+        {
+            return Err(bad("not a repo-relative file path"));
+        }
+        if rel.split('/').any(Self::hidden) {
+            return Err(bad("hidden file"));
+        }
+        let root = workspace_root
+            .canonicalize()
+            .map_err(|source| BackendError::Io {
+                path: workspace_root.display().to_string(),
+                source,
+            })?;
+        let full = root
+            .join(rel)
+            .canonicalize()
+            .map_err(|_| bad("not found"))?;
+        if !full.starts_with(&root) || !full.is_file() {
+            return Err(bad("not a file in the repo"));
+        }
+        let bytes = std::fs::read(&full).map_err(|source| BackendError::Io {
+            path: full.display().to_string(),
+            source,
+        })?;
+        let truncated = bytes.len() > max;
+        let head = &bytes[..bytes.len().min(max)];
+        let binary = head.contains(&0);
+        Ok(FilePreview {
+            path: rel.to_string(),
+            size: bytes.len() as u64,
+            binary,
+            truncated,
+            text: if binary {
+                String::new()
+            } else {
+                String::from_utf8_lossy(head).to_string()
+            },
+        })
     }
 
     fn human_size(bytes: u64) -> String {
@@ -539,5 +614,57 @@ impl ExplorerHelpers {
             return clipped;
         }
         String::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dotfiles_show_but_secrets_and_git_stay_hidden() {
+        for shown in [".connor", ".connor.spec", ".gitignore"] {
+            assert!(!ExplorerHelpers::hidden(shown), "{shown}");
+        }
+        for hidden in [
+            ".git",
+            ".env",
+            ".env.local",
+            ".connor-state",
+            "target",
+            "node_modules",
+        ] {
+            assert!(ExplorerHelpers::hidden(hidden), "{hidden}");
+        }
+    }
+
+    #[test]
+    fn preview_reads_repo_files_and_refuses_the_rest() {
+        let dir = std::env::temp_dir().join(format!("connor-preview-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("a")).unwrap();
+        std::fs::write(dir.join("a/.connor"), "{ \"title\": \"A\" }").unwrap();
+        std::fs::write(dir.join(".env"), "SECRET=1").unwrap();
+        std::fs::write(dir.join("big.txt"), "x".repeat(100)).unwrap();
+        let p = ExplorerHelpers::preview(&dir, "a/.connor", 1000).unwrap();
+        assert_eq!(
+            (p.text.as_str(), p.truncated, p.binary),
+            ("{ \"title\": \"A\" }", false, false)
+        );
+        assert!(
+            ExplorerHelpers::preview(&dir, "big.txt", 10)
+                .unwrap()
+                .truncated
+        );
+        for bad in [
+            ".env",
+            "../x",
+            "/etc/passwd",
+            "a",
+            "missing.txt",
+            ".git/config",
+        ] {
+            assert!(ExplorerHelpers::preview(&dir, bad, 1000).is_err(), "{bad}");
+        }
     }
 }

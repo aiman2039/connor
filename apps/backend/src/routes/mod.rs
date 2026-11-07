@@ -396,6 +396,7 @@ impl RouteHelpers {
             )
             .route("/agent/threads/{id}", get(Self::get_agent_thread))
             .route("/check", get(Self::run_check))
+            .route("/file", get(Self::file_preview))
             .route(
                 "/agent/threads/{id}/messages",
                 post(Self::send_agent_message),
@@ -586,6 +587,17 @@ impl RouteHelpers {
             path: &query.path,
         })?;
         Ok(Json(level))
+    }
+
+    async fn file_preview(
+        State(state): State<Arc<SharedState>>,
+        Query(query): Query<ExploreQuery>,
+    ) -> Result<Json<crate::explore::FilePreview>, BackendError> {
+        Ok(Json(ExplorerHelpers::preview(
+            &state.workspace_root,
+            &query.path,
+            64 * 1024,
+        )?))
     }
 
     async fn compile_prompt(

@@ -284,6 +284,26 @@ pre {
   background: var(--danger);
 }
 
+.health.warn {
+  background: var(--warn);
+}
+
+.health-label {
+  font-size: 11px;
+  color: var(--warn);
+}
+
+.file-preview {
+  max-height: 50vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 11px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
 .statusline {
   flex: none;
   display: flex;

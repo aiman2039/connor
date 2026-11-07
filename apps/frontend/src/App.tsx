@@ -29,6 +29,7 @@ import {
   SKILLS,
   defaultConfig,
   type CheckResponse,
+  type FilePreview,
   type ConnectedProvider,
   type ExploredLevel,
   type FlowEdge,
@@ -154,6 +155,9 @@ export default function App() {
   const [warning, setWarning] = useState('');
   const [health, setHealth] = useState('');
   const [modelLabel, setModelLabel] = useState('');
+  /** 'ok' | 'no-model' | 'down' — the dot next to the graph pill. */
+  const [healthState, setHealthState] = useState<'ok' | 'no-model' | 'down' | ''>('');
+  const [preview, setPreview] = useState<FilePreview | null>(null);
   const [agentRequest, setAgentRequest] = useState<AgentScopeRequest | null>(null);
   const [source, setSource] = useState('repo-static');
 
@@ -171,6 +175,22 @@ export default function App() {
     () => nodes.find((n) => n.id === selectedId) ?? treeSelected,
     [nodes, selectedId, treeSelected],
   );
+  useEffect(() => {
+    setPreview(null);
+    if (!selected || selected.kind !== 'file') return;
+    let cancelled = false;
+    api
+      .file(selected.folder)
+      .then((p) => {
+        if (!cancelled) setPreview(p);
+      })
+      .catch(() => {
+        if (!cancelled) setPreview(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selected]);
   const selectedUi = selectedId ? (ui[selectedId] ?? freshUi()) : freshUi();
   // Focus: what the selected node depends on (upstream) and what depends on it
   // (downstream), along dependency edges only (not folder containment).
@@ -214,13 +234,17 @@ export default function App() {
       .health()
       .then((h) => {
         setModelLabel(h.model.ok ? h.model.detail : `unavailable: ${h.model.detail}`);
+        setHealthState(h.model.ok ? 'ok' : 'no-model');
         setHealth(
           h.model.ok
             ? `Model ready (${h.model.detail}) · root: ${h.workspaceRoot}`
             : `Model unavailable (${h.model.detail}) · root: ${h.workspaceRoot}`,
         );
       })
-      .catch((e) => setHealth(`Health check failed: ${String(e)}`));
+      .catch((e) => {
+        setHealthState('down');
+        setHealth(`Health check failed: ${String(e)}`);
+      });
 
     void loadGraphMode('components');
 
@@ -771,7 +795,7 @@ export default function App() {
     </section>
   );
 
-  const healthBad = /failed|unavailable/i.test(health);
+
 
   return (
     <div className="app">
@@ -815,8 +839,18 @@ export default function App() {
         </nav>
         <div className="actions">
           <span className="badge live">scope {displayScope(activeScopeFolder)}</span>
-          <span className="badge">{source}</span>
-          <span className={`health${healthBad ? ' bad' : ''}`} title={health || 'Checking health…'} />
+          <span className="badge" title="Graph data: source (repo-static = folder scan, +scip = code index) · view · git commit">
+            {source}
+          </span>
+          <span
+            className={`health${healthState === 'down' ? ' bad' : healthState === 'no-model' ? ' warn' : ''}`}
+            title={health || 'Checking health…'}
+          />
+          {healthState === 'no-model' && (
+            <span className="health-label" title={health}>
+              no model
+            </span>
+          )}
         </div>
       </header>
 
@@ -1495,6 +1529,23 @@ export default function App() {
                           <button onClick={() => drillIntoNode(selected)}>
                             {selected.kind === 'file' ? 'Open symbols' : 'Drill in'}
                           </button>
+                        </div>
+                      )}
+
+                      {preview && selected.kind === 'file' && (
+                        <div className="inspector-section">
+                          <h4>
+                            File · {preview.size} bytes
+                            {level.kind === 'file' && level.nodes.length === 0 ? ' · no symbols' : ''}
+                          </h4>
+                          {preview.binary ? (
+                            <p>Binary file; no preview.</p>
+                          ) : (
+                            <pre className="file-preview">
+                              {preview.text}
+                              {preview.truncated ? '\n… (truncated)' : ''}
+                            </pre>
+                          )}
                         </div>
                       )}
 
