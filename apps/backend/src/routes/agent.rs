@@ -131,6 +131,14 @@ pub struct AgentForkBody {
     pub model: Option<String>,
 }
 
+/// `POST /api/agent/threads/{id}/compact`; the body is optional.
+#[derive(Default, Deserialize)]
+pub struct AgentCompactBody {
+    /// What the summary must keep in detail (e.g. "keep the API decisions").
+    #[serde(default)]
+    pub focus: Option<String>,
+}
+
 #[derive(Deserialize)]
 pub struct AgentSummaryBody {
     pub summary: String,
@@ -334,11 +342,14 @@ impl RouteHelpers {
         )))
     }
 
+    /// Compacts now; an optional `focus` guides the summary.
     pub(super) async fn compact_agent_thread(
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
+        body: Option<Json<AgentCompactBody>>,
     ) -> Result<Json<AgentRunResponse>, BackendError> {
-        Self::run_agent(&state, &id, AgentInput::Compact).await
+        let AgentCompactBody { focus } = body.map(|Json(b)| b).unwrap_or_default();
+        Self::run_agent(&state, &id, AgentInput::Compact(focus)).await
     }
 
     /// Replaces the thread's summary (the user's edit); empty text clears it.
@@ -443,7 +454,7 @@ impl RouteHelpers {
         };
         store.create(&header, &thread).map_err(Self::store_error)?;
         let mut view = if summary {
-            Self::run_agent(&state, &new_id, AgentInput::Compact)
+            Self::run_agent(&state, &new_id, AgentInput::Compact(None))
                 .await?
                 .0
                 .thread
@@ -675,8 +686,8 @@ impl RouteHelpers {
                     .resume(&mut thread, decision, &mut |e| events.push(e))
                     .await
             }
-            AgentInput::Compact => runner
-                .compact(&mut thread, &mut |e| events.push(e))
+            AgentInput::Compact(focus) => runner
+                .compact(&mut thread, focus.as_deref(), &mut |e| events.push(e))
                 .await
                 .map(|_| RunEnd::Done(crate::llm::StopReason::EndTurn)),
         };
@@ -942,5 +953,6 @@ impl RouteHelpers {
 enum AgentInput {
     Message(String),
     Decision(Decision),
-    Compact,
+    /// With the optional focus for the summary.
+    Compact(Option<String>),
 }

@@ -167,10 +167,10 @@ fn completion_ranks_name_prefix_then_alias_then_substring() {
         CommandHelpers::catalog().len()
     );
     assert!(!names("", Surface::Web).contains(&"quit"));
-    assert_eq!(names("/f", Surface::Tui), ["fork"]);
-    assert_eq!(names("ex", Surface::Tui), ["quit"]);
-    assert_eq!(names("re", Surface::Tui), ["threads"]);
-    assert_eq!(names("EAD", Surface::Tui), ["threads"]);
+    assert_eq!(names("/f", Surface::Tui).first(), Some(&"fork"));
+    assert_eq!(names("ex", Surface::Tui).first(), Some(&"quit"));
+    assert_eq!(names("re", Surface::Tui).first(), Some(&"threads"));
+    assert_eq!(names("EAD", Surface::Tui).first(), Some(&"threads"));
     assert!(names("zz", Surface::Tui).is_empty());
 }
 

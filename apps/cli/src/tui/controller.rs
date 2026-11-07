@@ -19,6 +19,7 @@ use connor_backend::routes::{PermissionFeedback, PermissionFeedbackInput};
 use tokio::runtime::Handle;
 
 use super::bridge::{Bridge, BridgeInput, BridgeMsg, Finished, Job, RunInput};
+use super::external::EditRequest;
 use super::keys::{Action, Focus};
 use super::state::{App, Overlay, Popup, Status};
 use super::transcript::{Entry, Transcript};
@@ -55,6 +56,13 @@ pub struct ControllerInput {
     pub compact_at_tokens: u64,
 }
 
+/// What to do when the current run ends well (set by `/compact` and `/handoff`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AfterRun {
+    ShowSummary,
+    Handoff,
+}
+
 /// The thread on screen. `thread` is `None` while a run holds it.
 struct OpenThread {
     header: ThreadHeader,
@@ -76,6 +84,9 @@ pub struct Controller {
     /// Shared with the open thread's `cancel`; set by Esc / Ctrl+C during a run.
     cancel: Arc<AtomicBool>,
     quitting: bool,
+    after_run: Option<AfterRun>,
+    /// An edit in `$EDITOR` the main loop runs next (see [`Controller::take_edit`]).
+    edit: Option<EditRequest>,
 }
 
 impl Controller {
@@ -107,6 +118,8 @@ impl Controller {
             open: None,
             cancel: Arc::new(AtomicBool::new(false)),
             quitting: false,
+            after_run: None,
+            edit: None,
         };
         controller.app.status = controller.status();
         controller.app.transcript.notice(format!(
@@ -356,6 +369,7 @@ impl Controller {
         }
         self.app.status.scope = self.scope();
         self.refresh_threads();
+        self.after_run(result.is_ok());
     }
 
     /// A new thread in the default scope; `goal` replaces the default goal.
@@ -506,7 +520,11 @@ impl Controller {
             }
         };
         let preview = AgentRunner::preview(root, &self.config, thread, "");
-        self.app.overlay = Some(Overlay::context(&preview, thread.summary.as_deref()));
+        self.app.overlay = Some(Overlay::context(
+            &preview,
+            thread.summary.as_deref(),
+            thread.pending_context().as_deref(),
+        ));
     }
 
     fn client_for(&self, header: &ThreadHeader) -> Result<Arc<ModelClient>, String> {

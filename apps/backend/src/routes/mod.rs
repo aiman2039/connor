@@ -3386,6 +3386,99 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn compact_takes_a_focus_and_context_is_added_and_cleared() {
+        let root = repo();
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        let model = scripted(&["a1", "a2", "SUMMARY"]);
+        let client = model.as_ref().unwrap().client.clone();
+        let state = SharedState::new(root, model);
+        let (_, created) = call(
+            Arc::clone(&state),
+            "POST",
+            "/api/agent/threads",
+            Some(json!({ "scope": "a", "goal": "g" })),
+        )
+        .await;
+        let id = created["id"].as_str().unwrap().to_string();
+        for text in ["q1", "q2"] {
+            let (status, sent) = call(
+                Arc::clone(&state),
+                "POST",
+                &format!("/api/agent/threads/{id}/messages"),
+                Some(json!({ "text": text })),
+            )
+            .await;
+            assert_eq!(status, 200, "{sent}");
+        }
+        let compact_uri = format!("/api/agent/threads/{id}/compact");
+        let (status, compacted) = call(
+            Arc::clone(&state),
+            "POST",
+            &compact_uri,
+            Some(json!({ "focus": "keep the API decisions" })),
+        )
+        .await;
+        assert_eq!(status, 200, "{compacted}");
+        assert_eq!(compacted["thread"]["summary"], json!("SUMMARY"));
+        let event = compacted["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["type"] == "compacted")
+            .unwrap();
+        assert!(event["tokens_before"].is_u64() && event["tokens_after"].is_u64());
+        let ModelClient::Scripted(scripted) = client.as_ref() else {
+            unreachable!()
+        };
+        let request = format!("{:?}", scripted.requests()[2].messages);
+        assert!(request.contains("FOCUS (from the user): keep the API decisions"));
+        // No body still works; the compaction was saved, so nothing is left to compact
+        // (a second model call would fail: the script is empty).
+        let (status, again) = call(Arc::clone(&state), "POST", &compact_uri, None).await;
+        assert_eq!(status, 200, "{again}");
+        assert_eq!(
+            again["thread"]["transcript"],
+            compacted["thread"]["transcript"]
+        );
+        assert_eq!(
+            compacted["thread"]["transcript"].as_array().unwrap().len(),
+            2
+        );
+
+        let context_uri = format!("/api/agent/threads/{id}/context");
+        for text in ["the API is v2", "keep it small"] {
+            let (status, _) = call(
+                Arc::clone(&state),
+                "POST",
+                &context_uri,
+                Some(json!({ "text": text })),
+            )
+            .await;
+            assert_eq!(status, 200);
+        }
+        let (_, view) = call(
+            Arc::clone(&state),
+            "GET",
+            &format!("/api/agent/threads/{id}"),
+            None,
+        )
+        .await;
+        assert_eq!(
+            view["pendingContext"],
+            json!("the API is v2\n\nkeep it small")
+        );
+        let (status, cleared) = call(
+            Arc::clone(&state),
+            "PUT",
+            &context_uri,
+            Some(json!({ "text": "" })),
+        )
+        .await;
+        assert_eq!(status, 200, "{cleared}");
+        assert_eq!(cleared["pendingContext"], Value::Null);
+    }
+
+    #[tokio::test]
     async fn change_requests_open_as_scoped_threads_or_are_dismissed() {
         let root = repo();
         write(&root, "a/.connor.jsonc", "{}");
