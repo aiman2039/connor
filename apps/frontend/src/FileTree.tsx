@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FlowNode } from './types.js';
 import { api } from './api.js';
+import { Icon } from './Icon.js';
 
 export interface FileTreeProps {
   /** Path of the level the canvas currently shows. Empty string means the component root. */
@@ -62,13 +63,13 @@ function TreeRow(props: TreeRowProps) {
               onToggle(node.folder);
             }}
           >
-            {isLoading ? '·' : isOpen ? '▾' : '▸'}
+            {isLoading ? '·' : <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} size={12} />}
           </button>
         ) : (
           <span className="tree-chevron spacer" />
         )}
         <button className="tree-label" onClick={() => onOpen(node)} title={node.folder}>
-          <span className={`tree-glyph${isFolder ? ' folder' : ''}`}>{isFolder ? '▸' : '▤'}</span>
+          <span className={`tree-glyph${isFolder ? ' folder' : ''}`}><Icon name={isFolder ? 'folder' : 'file'} size={14} /></span>
           <span className="tree-name">{node.title}</span>
           {node.hasConnorFile && <span className="tree-dot" title=".connor metadata" />}
         </button>

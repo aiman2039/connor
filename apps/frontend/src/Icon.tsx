@@ -1,0 +1,31 @@
+/** Small stroke icons (16px grid, currentColor). One set for the tree, nodes and toolbar. */
+const PATHS = {
+  folder: 'M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z',
+  file: 'M4 2h5l3 3v8.5a.5.5 0 0 1-.5.5h-7a.5.5 0 0 1-.5-.5V2.5A.5.5 0 0 1 4 2zM9 2v3h3',
+  chevronRight: 'M6 4l4 4-4 4',
+  chevronDown: 'M4 6l4 4 4-4',
+  menu: 'M2.5 4h11M2.5 8h11M2.5 12h11',
+  drill: 'M5 5l6 6M11 6v5H6',
+  help: 'M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4M8 11.6v.1M8 14.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z',
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name, size = 14, className }: { name: IconName; size?: number; className?: string }) {
+  return (
+    <svg
+      className={`icon-svg${className ? ` ${className}` : ''}`}
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}

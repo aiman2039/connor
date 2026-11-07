@@ -1,4 +1,5 @@
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { Handle, Position, useStore, type NodeProps } from '@xyflow/react';
+import { Icon } from './Icon.js';
 
 export interface BriefNodeData {
   title: string;
@@ -31,8 +32,6 @@ export interface BriefNodeData {
 }
 
 const GLYPHS: Record<string, string> = {
-  folder: '▸',
-  file: '▤',
   fn: 'ƒ',
   struct: '◆',
   enum: '◇',
@@ -49,10 +48,14 @@ const GLYPHS: Record<string, string> = {
   item: '·',
 };
 
-function glyphFor(kind: string): string {
-  if (kind === 'folder' || kind === 'file') return GLYPHS[kind] ?? '▸';
+function glyphFor(kind: string) {
+  if (kind === 'folder' || kind === 'mod') return <Icon name="folder" size={13} />;
+  if (kind === 'file') return <Icon name="file" size={13} />;
   return GLYPHS[kind] ?? '◇';
 }
+
+/** Below this zoom a node shows only its title, scaled up so it stays readable. */
+const COMPACT_ZOOM = 0.75;
 
 export function BriefNode({ id, data, selected }: NodeProps) {
   const d = data as unknown as BriefNodeData;
@@ -62,16 +65,24 @@ export function BriefNode({ id, data, selected }: NodeProps) {
   const targetPos = d.direction === 'RIGHT' ? Position.Left : Position.Top;
   const sourcePos = d.direction === 'RIGHT' ? Position.Right : Position.Bottom;
   const drillable = (isFolder || isFile) && d.onDrillIn !== undefined;
+  // Bucketed so nodes re-render only when the scale step changes, not on every zoom frame.
+  const scale = useStore((s) => {
+    const z = s.transform[2];
+    return z >= COMPACT_ZOOM ? 1 : Math.min(2, Math.round((COMPACT_ZOOM / z) * 4) / 4);
+  });
+  const compact = scale > 1;
 
   return (
     <div
       style={d.heat > 0 ? { boxShadow: `inset 0 0 0 999px rgba(240, 120, 60, ${(0.08 + d.heat * 0.32).toFixed(2)})` } : undefined}
-      className={`brief-node kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}`}
+      className={`brief-node${compact ? ' compact' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}`}
     >
       <Handle type="target" position={targetPos} />
       <div className="brief-head">
         <span className={`node-glyph${isFolder ? ' folder' : ''}`}>{glyphFor(d.kind)}</span>
-        <h4 title={d.title}>{d.title}</h4>
+        <h4 title={d.title} style={compact ? { fontSize: `${13 * scale}px` } : undefined}>
+          {d.title}
+        </h4>
         {isSymbol && d.line !== null && <span className="brief-line">:{d.line}</span>}
         {d.commentCount > 0 && <span className="brief-count">{d.commentCount}</span>}
         {d.findings > 0 && (
@@ -81,11 +92,11 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         )}
       </div>
 
-      {isFolder && <div className="folder-tag">{d.folder}</div>}
-      {!isSymbol && <p>{d.oneLiner}</p>}
-      {isSymbol && <p className="signature">{d.oneLiner}</p>}
+      {!compact && isFolder && <div className="folder-tag">{d.folder}</div>}
+      {!compact && !isSymbol && <p>{d.oneLiner}</p>}
+      {!compact && isSymbol && <p className="signature">{d.oneLiner}</p>}
 
-      <div className="meta">
+      {!compact && <div className="meta">
         {drillable && (
           <button
             className="linkish"
@@ -95,15 +106,14 @@ export function BriefNode({ id, data, selected }: NodeProps) {
               d.onDrillIn?.();
             }}
           >
-            {isFile
-              ? '↘ symbols'
-              : `↘ ${d.childCount > 0 ? `${d.childCount} ` : ''}items`}
+            <Icon name="drill" size={11} />
+            {isFile ? 'symbols' : `${d.childCount > 0 ? `${d.childCount} ` : ''}items`}
           </button>
         )}
         {d.hasAgentsMd && <span className="pill on">AGENTS.md</span>}
         {d.hasConnorFile && <span className="pill on">.connor</span>}
         {isSymbol && d.language !== null && <span className="pill">{d.language}</span>}
-      </div>
+      </div>}
       <Handle type="source" position={sourcePos} />
     </div>
   );
