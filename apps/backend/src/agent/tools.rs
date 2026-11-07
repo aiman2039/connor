@@ -1,0 +1,636 @@
+//! Scoped tools for the agent loop.
+//!
+//! - Reads: anywhere inside the repo.
+//! - Writes: inside the active scope; elsewhere, or to any `.connor` file, they need
+//!   approval. `.git/` is never writable. Paths cannot escape the repo (`..`, absolute
+//!   paths, symlinks).
+//! - Commands: an argv array, never a shell string. Allowlisted verify commands run
+//!   directly; anything else needs approval.
+
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::llm::ToolSpec;
+use crate::scope::ScopeHelpers;
+
+const MAX_READ_LINES: usize = 2000;
+const MAX_OUTPUT_BYTES: usize = 30_000;
+const COMMAND_TIMEOUT: Duration = Duration::from_mins(5);
+
+/// Command prefixes that only read or verify. Matched on argv, not on a shell string.
+const ALLOWED_COMMANDS: &[&[&str]] = &[
+    &["cargo", "check"],
+    &["cargo", "test"],
+    &["cargo", "clippy"],
+    &["cargo", "build"],
+    &["cargo", "fmt", "--check"],
+    &["cargo", "fmt", "--all", "--check"],
+    &["cargo", "run", "-q", "-p", "connor-cli", "--", "check"],
+    &["connor", "check"],
+    &["git", "status"],
+    &["git", "diff"],
+    &["git", "log"],
+    &["git", "show"],
+    &["rg"],
+    &["ls"],
+];
+/// Flags that make an allowlisted command write files or run other programs.
+const DENIED_FLAGS: &[&str] = &[
+    "--fix",
+    "--output",
+    "--target-dir",
+    "--out-dir",
+    "--artifact-dir",
+    "--pre",
+    "--exec",
+];
+
+/// Where the tools may act.
+pub struct ToolContext<'a> {
+    /// Canonical repo root.
+    pub workspace_root: &'a Path,
+    /// Repo-relative scope folder, `.` for the whole repo.
+    pub scope: &'a str,
+}
+
+/// Something only the user can allow.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Approval {
+    /// A write to this repo-relative path.
+    Write { path: String, reason: String },
+    /// A command outside the allowlist.
+    Command { argv: Vec<String> },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ToolOutcome {
+    Done { content: String, is_error: bool },
+    NeedsApproval(Approval),
+}
+
+impl ToolOutcome {
+    fn ok(content: impl Into<String>) -> Self {
+        Self::Done {
+            content: content.into(),
+            is_error: false,
+        }
+    }
+
+    fn error(content: impl Into<String>) -> Self {
+        Self::Done {
+            content: content.into(),
+            is_error: true,
+        }
+    }
+}
+
+/// Whether to stop for approval or run because the user already allowed this call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gate {
+    Check,
+    Approved,
+}
+
+pub struct ToolHelpers;
+
+impl ToolHelpers {
+    /// The fixed tool set for every thread.
+    pub fn specs() -> Vec<ToolSpec> {
+        let spec = |name: &str, description: &str, schema: Value| ToolSpec {
+            name: name.to_string(),
+            description: description.to_string(),
+            input_schema: schema,
+        };
+        vec![
+            spec(
+                "read_file",
+                "Read a text file in the repo. Returns numbered lines. Use offset/limit for large files.",
+                json!({ "type": "object", "properties": {
+                    "path": { "type": "string", "description": "Repo-relative path" },
+                    "offset": { "type": "integer", "description": "First line, 1-based" },
+                    "limit": { "type": "integer", "description": "Number of lines" } },
+                    "required": ["path"], "additionalProperties": false }),
+            ),
+            spec(
+                "list_dir",
+                "List a folder in the repo. Folders end with `/`.",
+                json!({ "type": "object", "properties": {
+                    "path": { "type": "string", "description": "Repo-relative folder, `.` for the root" } },
+                    "required": ["path"], "additionalProperties": false }),
+            ),
+            spec(
+                "write_file",
+                "Create or overwrite a file. Writes outside the active scope need user approval.",
+                json!({ "type": "object", "properties": {
+                    "path": { "type": "string" }, "content": { "type": "string" } },
+                    "required": ["path", "content"], "additionalProperties": false }),
+            ),
+            spec(
+                "edit_file",
+                "Replace one exact, unique occurrence of old_string with new_string. Read the file first.",
+                json!({ "type": "object", "properties": {
+                    "path": { "type": "string" }, "old_string": { "type": "string" }, "new_string": { "type": "string" } },
+                    "required": ["path", "old_string", "new_string"], "additionalProperties": false }),
+            ),
+            spec(
+                "run_command",
+                "Run a program with arguments (argv, no shell) from the repo root. Verify commands such as `cargo test`, `cargo clippy`, `connor check`, `git diff`, `rg` run directly; others need user approval.",
+                json!({ "type": "object", "properties": {
+                    "argv": { "type": "array", "items": { "type": "string" }, "minItems": 1 } },
+                    "required": ["argv"], "additionalProperties": false }),
+            ),
+        ]
+    }
+
+    pub async fn execute(
+        ctx: &ToolContext<'_>,
+        name: &str,
+        input: &Value,
+        gate: Gate,
+    ) -> ToolOutcome {
+        let result = match name {
+            "read_file" => Self::read_file(ctx, input),
+            "list_dir" => Self::list_dir(ctx, input),
+            "write_file" => Self::write_file(ctx, input, gate),
+            "edit_file" => Self::edit_file(ctx, input, gate),
+            "run_command" => Self::run_command(ctx, input, gate).await,
+            other => Err(format!("unknown tool `{other}`")),
+        };
+        result.unwrap_or_else(ToolOutcome::error)
+    }
+
+    fn read_file(ctx: &ToolContext<'_>, input: &Value) -> Result<ToolOutcome, String> {
+        let (_, path) = Self::resolve(ctx, &Self::str_arg(input, "path")?)?;
+        let text = std::fs::read_to_string(&path).map_err(|err| format!("cannot read: {err}"))?;
+        let offset = Self::usize_arg(input, "offset").unwrap_or(1).max(1);
+        let limit = Self::usize_arg(input, "limit")
+            .unwrap_or(MAX_READ_LINES)
+            .min(MAX_READ_LINES);
+        let total = text.lines().count();
+        let mut out: String = text
+            .lines()
+            .enumerate()
+            .skip(offset - 1)
+            .take(limit)
+            .map(|(i, line)| format!("{:>6}\t{line}\n", i + 1))
+            .collect();
+        if offset - 1 + limit < total {
+            out.push_str(&format!(
+                "[{total} lines total; use offset/limit to read more]\n"
+            ));
+        }
+        Ok(ToolOutcome::ok(Self::cap(out)))
+    }
+
+    fn list_dir(ctx: &ToolContext<'_>, input: &Value) -> Result<ToolOutcome, String> {
+        let (_, path) = Self::resolve(ctx, &Self::str_arg(input, "path")?)?;
+        let mut names: Vec<String> = std::fs::read_dir(&path)
+            .map_err(|err| format!("cannot list: {err}"))?
+            .flatten()
+            .filter(|e| e.file_name() != ".git")
+            .map(|e| {
+                let name = e.file_name().to_string_lossy().to_string();
+                if e.path().is_dir() {
+                    format!("{name}/")
+                } else {
+                    name
+                }
+            })
+            .collect();
+        names.sort();
+        Ok(ToolOutcome::ok(Self::cap(names.join("\n"))))
+    }
+
+    fn write_file(ctx: &ToolContext<'_>, input: &Value, gate: Gate) -> Result<ToolOutcome, String> {
+        let (rel, path) = Self::resolve(ctx, &Self::str_arg(input, "path")?)?;
+        let content = Self::str_arg(input, "content")?;
+        if let Some(approval) = Self::write_gate(ctx, &rel, gate)? {
+            return Ok(ToolOutcome::NeedsApproval(approval));
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|err| format!("cannot create folder: {err}"))?;
+        }
+        std::fs::write(&path, content.as_bytes()).map_err(|err| format!("cannot write: {err}"))?;
+        Ok(ToolOutcome::ok(format!(
+            "wrote {rel} ({} bytes)",
+            content.len()
+        )))
+    }
+
+    fn edit_file(ctx: &ToolContext<'_>, input: &Value, gate: Gate) -> Result<ToolOutcome, String> {
+        let (rel, path) = Self::resolve(ctx, &Self::str_arg(input, "path")?)?;
+        let old = Self::str_arg(input, "old_string")?;
+        let new = Self::str_arg(input, "new_string")?;
+        if old.is_empty() {
+            return Err("`old_string` is empty; use write_file to create a file".to_string());
+        }
+        let text = std::fs::read_to_string(&path).map_err(|err| format!("cannot read: {err}"))?;
+        match text.matches(old.as_str()).count() {
+            0 => return Err(format!("`old_string` not found in {rel}")),
+            1 => {}
+            n => {
+                return Err(format!(
+                    "`old_string` occurs {n} times in {rel}; add context to make it unique"
+                ));
+            }
+        }
+        if let Some(approval) = Self::write_gate(ctx, &rel, gate)? {
+            return Ok(ToolOutcome::NeedsApproval(approval));
+        }
+        std::fs::write(&path, text.replacen(old.as_str(), &new, 1))
+            .map_err(|err| format!("cannot write: {err}"))?;
+        Ok(ToolOutcome::ok(format!("edited {rel}")))
+    }
+
+    async fn run_command(
+        ctx: &ToolContext<'_>,
+        input: &Value,
+        gate: Gate,
+    ) -> Result<ToolOutcome, String> {
+        let argv: Vec<String> = input
+            .get("argv")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let Some((program, args)) = argv.split_first() else {
+            return Err("`argv` must be a non-empty array of strings".to_string());
+        };
+        if gate == Gate::Check && !Self::allowed(&argv) {
+            return Ok(ToolOutcome::NeedsApproval(Approval::Command { argv }));
+        }
+        let child = tokio::process::Command::new(program)
+            .args(args)
+            .current_dir(ctx.workspace_root)
+            .kill_on_drop(true)
+            .output();
+        let output = tokio::time::timeout(COMMAND_TIMEOUT, child)
+            .await
+            .map_err(|_| format!("timed out after {}s", COMMAND_TIMEOUT.as_secs()))?
+            .map_err(|err| format!("cannot run `{program}`: {err}"))?;
+        let mut text = String::from_utf8_lossy(&output.stdout).to_string();
+        text.push_str(&String::from_utf8_lossy(&output.stderr));
+        let code = output
+            .status
+            .code()
+            .map_or("signal".to_string(), |c| c.to_string());
+        let content = format!("exit {code}\n{}", Self::cap_tail(&text));
+        Ok(if output.status.success() {
+            ToolOutcome::ok(content)
+        } else {
+            ToolOutcome::error(content)
+        })
+    }
+
+    fn allowed(argv: &[String]) -> bool {
+        let prefix_ok = ALLOWED_COMMANDS.iter().any(|prefix| {
+            argv.len() >= prefix.len() && prefix.iter().zip(argv).all(|(a, b)| *a == b)
+        });
+        let flags_ok = !argv.iter().any(|arg| {
+            DENIED_FLAGS
+                .iter()
+                .any(|flag| arg == flag || arg.starts_with(&format!("{flag}=")))
+        });
+        prefix_ok && flags_ok
+    }
+
+    /// `None` when the write may go ahead; otherwise what to ask the user.
+    fn write_gate(
+        ctx: &ToolContext<'_>,
+        rel: &str,
+        gate: Gate,
+    ) -> Result<Option<Approval>, String> {
+        if rel == ".git" || rel.starts_with(".git/") {
+            return Err("writes to `.git/` are not allowed".to_string());
+        }
+        if gate == Gate::Approved {
+            return Ok(None);
+        }
+        let reason = if Path::new(rel).file_name().is_some_and(|n| n == ".connor") {
+            "`.connor` is component metadata; changes need approval".to_string()
+        } else if !Self::in_scope(ctx.scope, rel) {
+            format!("`{rel}` is outside the active scope `{}`", ctx.scope)
+        } else {
+            return Ok(None);
+        };
+        Ok(Some(Approval::Write {
+            path: rel.to_string(),
+            reason,
+        }))
+    }
+
+    fn in_scope(scope: &str, rel: &str) -> bool {
+        let scope = ScopeHelpers::normalize_rel_folder(scope);
+        scope == "." || rel == scope || rel.starts_with(&format!("{scope}/"))
+    }
+
+    /// Repo-relative path plus absolute path, or an error when it leaves the repo.
+    fn resolve(ctx: &ToolContext<'_>, raw: &str) -> Result<(String, PathBuf), String> {
+        let candidate = Path::new(raw);
+        let joined = if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            ctx.workspace_root.join(candidate)
+        };
+        let mut normal = PathBuf::new();
+        for part in joined.components() {
+            match part {
+                Component::ParentDir => {
+                    normal.pop();
+                }
+                Component::CurDir => {}
+                other => normal.push(other),
+            }
+        }
+        // Follow symlinks on the deepest part that exists.
+        let mut existing = normal.as_path();
+        while !existing.exists() {
+            existing = existing
+                .parent()
+                .ok_or_else(|| format!("invalid path `{raw}`"))?;
+        }
+        let canonical = existing
+            .canonicalize()
+            .map_err(|err| format!("cannot resolve `{raw}`: {err}"))?;
+        let rest = normal.strip_prefix(existing).unwrap_or(Path::new(""));
+        // `join("")` would add a trailing separator and turn a file into a folder path.
+        let real = if rest.as_os_str().is_empty() {
+            canonical
+        } else {
+            canonical.join(rest)
+        };
+        let rel = real
+            .strip_prefix(ctx.workspace_root)
+            .map_err(|_| format!("`{raw}` is outside the repo"))?;
+        let rel = ScopeHelpers::normalize_rel_folder(&rel.to_string_lossy().replace('\\', "/"));
+        Ok((rel, real))
+    }
+
+    fn str_arg(input: &Value, key: &str) -> Result<String, String> {
+        input
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| format!("missing string argument `{key}`"))
+    }
+
+    fn usize_arg(input: &Value, key: &str) -> Option<usize> {
+        input.get(key).and_then(Value::as_u64).map(|n| n as usize)
+    }
+
+    fn cap(text: String) -> String {
+        if text.len() <= MAX_OUTPUT_BYTES {
+            return text;
+        }
+        let cut = (0..=MAX_OUTPUT_BYTES)
+            .rev()
+            .find(|i| text.is_char_boundary(*i))
+            .unwrap_or(0);
+        format!("{}\n[truncated: {} bytes total]", &text[..cut], text.len())
+    }
+
+    /// Keeps the end of command output, where errors usually are.
+    fn cap_tail(text: &str) -> String {
+        if text.len() <= MAX_OUTPUT_BYTES {
+            return text.to_string();
+        }
+        let start = text.len() - MAX_OUTPUT_BYTES;
+        let cut = (start..text.len())
+            .find(|i| text.is_char_boundary(*i))
+            .unwrap_or(start);
+        format!(
+            "[truncated: showing last {} of {} bytes]\n{}",
+            text.len() - cut,
+            text.len(),
+            &text[cut..]
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn repo() -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "connor-tools-test-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("a/src")).unwrap();
+        std::fs::create_dir_all(dir.join("b")).unwrap();
+        std::fs::write(
+            dir.join("a/src/lib.rs"),
+            "fn one() {}\nfn two() {}\nfn one() {}\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("b/x.txt"), "x\n").unwrap();
+        dir.canonicalize().unwrap()
+    }
+
+    async fn run(root: &Path, scope: &str, name: &str, input: Value) -> ToolOutcome {
+        let ctx = ToolContext {
+            workspace_root: root,
+            scope,
+        };
+        ToolHelpers::execute(&ctx, name, &input, Gate::Check).await
+    }
+
+    fn content(outcome: &ToolOutcome) -> (&str, bool) {
+        match outcome {
+            ToolOutcome::Done { content, is_error } => (content.as_str(), *is_error),
+            ToolOutcome::NeedsApproval(a) => panic!("unexpected approval {a:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn read_anywhere_with_line_numbers_and_window() {
+        let root = repo();
+        let out = run(&root, "a", "read_file", json!({ "path": "b/x.txt" })).await;
+        assert_eq!(content(&out), ("     1\tx\n", false));
+        let out = run(
+            &root,
+            "a",
+            "read_file",
+            json!({ "path": "a/src/lib.rs", "offset": 2, "limit": 1 }),
+        )
+        .await;
+        assert_eq!(
+            content(&out).0,
+            "     2\tfn two() {}\n[3 lines total; use offset/limit to read more]\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn paths_cannot_escape_the_repo() {
+        let root = repo();
+        let outside = root.parent().unwrap().join("connor-tools-outside.txt");
+        std::fs::write(&outside, "secret").unwrap();
+        for path in [
+            "../connor-tools-outside.txt",
+            "a/../../connor-tools-outside.txt",
+            outside.to_str().unwrap(),
+        ] {
+            let out = run(&root, ".", "read_file", json!({ "path": path })).await;
+            let (text, is_error) = content(&out);
+            assert!(
+                is_error && text.contains("outside the repo"),
+                "{path}: {text}"
+            );
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, root.join("a/link")).unwrap();
+            let out = run(&root, ".", "read_file", json!({ "path": "a/link" })).await;
+            assert!(content(&out).0.contains("outside the repo"));
+        }
+    }
+
+    #[tokio::test]
+    async fn writes_inside_scope_run_and_outside_need_approval() {
+        let root = repo();
+        let out = run(
+            &root,
+            "a",
+            "write_file",
+            json!({ "path": "a/new/f.rs", "content": "x" }),
+        )
+        .await;
+        assert_eq!(content(&out), ("wrote a/new/f.rs (1 bytes)", false));
+        assert_eq!(
+            std::fs::read_to_string(root.join("a/new/f.rs")).unwrap(),
+            "x"
+        );
+        let out = run(
+            &root,
+            "a",
+            "write_file",
+            json!({ "path": "b/x.txt", "content": "y" }),
+        )
+        .await;
+        assert_eq!(
+            out,
+            ToolOutcome::NeedsApproval(Approval::Write {
+                path: "b/x.txt".to_string(),
+                reason: "`b/x.txt` is outside the active scope `a`".to_string(),
+            })
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("b/x.txt")).unwrap(),
+            "x\n"
+        );
+        let ctx = ToolContext {
+            workspace_root: &root,
+            scope: "a",
+        };
+        let approved = ToolHelpers::execute(
+            &ctx,
+            "write_file",
+            &json!({ "path": "b/x.txt", "content": "y" }),
+            Gate::Approved,
+        )
+        .await;
+        assert!(!content(&approved).1);
+        assert_eq!(std::fs::read_to_string(root.join("b/x.txt")).unwrap(), "y");
+    }
+
+    #[tokio::test]
+    async fn connor_files_need_approval_and_git_is_denied() {
+        let root = repo();
+        let out = run(
+            &root,
+            ".",
+            "write_file",
+            json!({ "path": "a/.connor", "content": "{}" }),
+        )
+        .await;
+        assert!(matches!(
+            out,
+            ToolOutcome::NeedsApproval(Approval::Write { .. })
+        ));
+        let ctx = ToolContext {
+            workspace_root: &root,
+            scope: ".",
+        };
+        let out = ToolHelpers::execute(
+            &ctx,
+            "write_file",
+            &json!({ "path": ".git/config", "content": "x" }),
+            Gate::Approved,
+        )
+        .await;
+        assert_eq!(content(&out), ("writes to `.git/` are not allowed", true));
+    }
+
+    #[tokio::test]
+    async fn edit_requires_a_unique_match() {
+        let root = repo();
+        let edit = |old: &str| json!({ "path": "a/src/lib.rs", "old_string": old, "new_string": "fn 2() {}" });
+        let out = run(&root, "a", "edit_file", edit("fn one() {}")).await;
+        assert_eq!(
+            content(&out),
+            (
+                "`old_string` occurs 2 times in a/src/lib.rs; add context to make it unique",
+                true
+            )
+        );
+        let out = run(&root, "a", "edit_file", edit("missing")).await;
+        assert!(content(&out).1);
+        let out = run(&root, "a", "edit_file", edit("fn two() {}")).await;
+        assert_eq!(content(&out), ("edited a/src/lib.rs", false));
+        assert_eq!(
+            std::fs::read_to_string(root.join("a/src/lib.rs")).unwrap(),
+            "fn one() {}\nfn 2() {}\nfn one() {}\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn commands_follow_the_allowlist() {
+        let root = repo();
+        let out = run(&root, ".", "run_command", json!({ "argv": ["ls", "a"] })).await;
+        assert_eq!(content(&out), ("exit 0\nsrc\n", false));
+        let out = run(
+            &root,
+            ".",
+            "run_command",
+            json!({ "argv": ["rm", "-rf", "a"] }),
+        )
+        .await;
+        assert!(matches!(
+            out,
+            ToolOutcome::NeedsApproval(Approval::Command { .. })
+        ));
+        assert!(root.join("a").exists());
+        let out = run(&root, ".", "run_command", json!({ "argv": "ls" })).await;
+        assert!(content(&out).1);
+    }
+
+    #[test]
+    fn allowlist_blocks_writing_flags() {
+        let argv = |a: &[&str]| a.iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert!(ToolHelpers::allowed(&argv(&[
+            "cargo",
+            "clippy",
+            "--workspace"
+        ])));
+        assert!(!ToolHelpers::allowed(&argv(&["cargo", "clippy", "--fix"])));
+        assert!(!ToolHelpers::allowed(&argv(&[
+            "git",
+            "diff",
+            "--output=/tmp/x"
+        ])));
+        assert!(!ToolHelpers::allowed(&argv(&["cargo", "fmt"])));
+        assert!(!ToolHelpers::allowed(&argv(&["git", "-c", "x=y", "diff"])));
+        assert!(!ToolHelpers::allowed(&argv(&["rg", "--pre", "sh", "x"])));
+    }
+}
