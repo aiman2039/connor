@@ -36,7 +36,7 @@ use crate::explore::{ExploreInput, ExplorerHelpers, ExplorerLevel};
 use crate::graph::{
     GraphHelpers, GraphMode, LayoutSaveInput, LayoutSaveRequest, TraceResult, VersionedGraph,
 };
-use crate::llm::{JsonAskInput, ModelClient, ModelSettings, StructuredHelpers};
+use crate::llm::{JsonAskInput, ModelClient, ModelPool, ModelSettings, StructuredHelpers};
 use crate::providers::{
     CompleteBrowserOAuthInput, ConnectedProvider, PendingBrowserOAuth, PendingDeviceOAuth,
     ProviderHelpers, RecordUsageInput, UsageLogEntry,
@@ -47,10 +47,10 @@ use crate::scope::{
     ScopeHelpers, WriteCheckInput, WriteGateDecision,
 };
 
-/// The configured model and its client, built once at startup.
+/// The configured default model and its client, built once at startup.
 pub struct ModelHandle {
     pub settings: ModelSettings,
-    pub client: ModelClient,
+    pub client: Arc<ModelClient>,
 }
 
 /// Output budget for one structured ask (review items, summaries).
@@ -60,6 +60,8 @@ pub struct SharedState {
     pub workspace_root: PathBuf,
     /// The model for structured asks and agent runs, or why it is unavailable.
     pub model: Result<ModelHandle, String>,
+    /// Clients for agent threads that pick their own provider and model.
+    pub models: ModelPool,
     pub threads: RwLock<Vec<ScopedThread>>,
     pub connections: RwLock<Vec<ConnectedProvider>>,
     pub browser_oauth: RwLock<BTreeMap<String, PendingBrowserOAuth>>,
@@ -80,8 +82,22 @@ impl SharedState {
         Arc::clone(locks.entry(id.to_string()).or_default())
     }
 
+    /// State whose model pool holds only the default client (tests, offline).
     #[must_use]
     pub fn new(workspace_root: PathBuf, model: Result<ModelHandle, String>) -> Arc<Self> {
+        Self::with_models(workspace_root, model, ModelPool::offline())
+    }
+
+    /// State with `models` for per-thread choice; the default client joins the pool.
+    #[must_use]
+    pub fn with_models(
+        workspace_root: PathBuf,
+        model: Result<ModelHandle, String>,
+        models: ModelPool,
+    ) -> Arc<Self> {
+        if let Ok(handle) = &model {
+            models.insert(handle.settings.provider, Arc::clone(&handle.client));
+        }
         let saved = PersistHelpers::load(&workspace_root).unwrap_or_default();
         let threads = if saved.threads.is_empty() {
             vec![BisectHelpers::new_thread(CreateThreadInput {
@@ -95,6 +111,7 @@ impl SharedState {
         Arc::new(Self {
             workspace_root,
             model,
+            models,
             threads: RwLock::new(threads),
             connections: RwLock::new(Vec::new()),
             browser_oauth: RwLock::new(BTreeMap::new()),
@@ -398,9 +415,14 @@ impl RouteHelpers {
         gate: AccessGate,
         on_ready: impl FnOnce(&str),
     ) -> Result<(), BackendError> {
-        let model = ModelSettings::from_env()
+        let settings = ModelSettings::from_env();
+        let effort = settings.as_ref().map_or_else(
+            |_| ModelSettings::DEFAULT_EFFORT.to_string(),
+            |s| s.effort.clone(),
+        );
+        let model = settings
             .and_then(|settings| {
-                let client = settings.client()?;
+                let client = Arc::new(settings.client()?);
                 Ok(ModelHandle { settings, client })
             })
             .map_err(|err| err.to_string());
@@ -411,7 +433,8 @@ impl RouteHelpers {
         if !AssetHelpers::built() {
             tracing::warn!("web UI not built; run `npm run build` in apps/frontend");
         }
-        let state = SharedState::new(workspace_root.clone(), model);
+        let state =
+            SharedState::with_models(workspace_root.clone(), model, ModelPool::from_env(&effort));
         PersistHelpers::spawn(Arc::clone(&state));
         Self::warm_scip(&state);
         let app = Self::build_router(state, gate.clone());
@@ -494,7 +517,12 @@ impl RouteHelpers {
             .route("/graph/approve-facts", post(Self::approve_facts))
             .route("/feedback", get(Self::get_feedback))
             .route("/agent/threads/{id}/fork", post(Self::fork_agent_thread))
-            .route("/agent/threads/{id}/context", post(Self::add_agent_context))
+            .route(
+                "/agent/threads/{id}/context",
+                post(Self::add_agent_context).put(Self::replace_agent_context),
+            )
+            .route("/agent/models", get(Self::list_agent_models))
+            .route("/agent/threads/{id}/model", post(Self::set_agent_model))
             .route(
                 "/agent/threads/{id}/preview",
                 post(Self::preview_agent_message),
@@ -2105,7 +2133,7 @@ mod tests {
                 "low",
             )
             .unwrap(),
-            client: ModelClient::Scripted(ScriptedClient::new(responses)),
+            client: Arc::new(ModelClient::Scripted(ScriptedClient::new(responses))),
         })
     }
 
@@ -2130,7 +2158,7 @@ mod tests {
                 "low",
             )
             .unwrap(),
-            client: ModelClient::Scripted(ScriptedClient::new(responses)),
+            client: Arc::new(ModelClient::Scripted(ScriptedClient::new(responses))),
         })
     }
 
@@ -2238,6 +2266,8 @@ mod tests {
                 scope: "a".to_string(),
                 goal: "g".to_string(),
                 worktree: None,
+                provider: None,
+                model: None,
             }),
         )
         .await
@@ -2308,6 +2338,8 @@ mod tests {
                 scope: ".".to_string(),
                 goal: String::new(),
                 worktree: None,
+                provider: None,
+                model: None,
             })
         };
         let err = RouteHelpers::create_agent_thread(State(state), body())
@@ -2321,11 +2353,313 @@ mod tests {
                 scope: "nope".to_string(),
                 goal: String::new(),
                 worktree: None,
+                provider: None,
+                model: None,
             }),
         )
         .await
         .unwrap_err();
         assert!(matches!(err, BackendError::BadRequest { .. }));
+    }
+
+    fn text_reply(text: &str) -> ModelResponse {
+        ModelResponse {
+            message: Message {
+                role: Role::Assistant,
+                content: vec![ContentBlock::Text {
+                    text: text.to_string(),
+                }],
+                raw: None,
+            },
+            stop: StopReason::EndTurn,
+            usage: Usage::default(),
+            notices: Vec::new(),
+        }
+    }
+
+    /// A scripted client for `provider` in the pool; returns it to read its requests.
+    fn add_client(state: &SharedState, provider: Provider, replies: &[&str]) -> Arc<ModelClient> {
+        let client = Arc::new(ModelClient::Scripted(ScriptedClient::new(
+            replies.iter().map(|r| text_reply(r)).collect(),
+        )));
+        state.models.insert(provider, Arc::clone(&client));
+        client
+    }
+
+    fn calls(client: &ModelClient) -> usize {
+        match client {
+            ModelClient::Scripted(s) => s.requests().len(),
+            _ => 0,
+        }
+    }
+
+    fn create_body(
+        provider: Option<&str>,
+        model: Option<&str>,
+    ) -> Json<agent::CreateAgentThreadBody> {
+        Json(agent::CreateAgentThreadBody {
+            scope: ".".to_string(),
+            goal: "g".to_string(),
+            worktree: Some(false),
+            provider: provider.map(str::to_string),
+            model: model.map(str::to_string),
+        })
+    }
+
+    async fn send(
+        state: &Arc<SharedState>,
+        id: &str,
+        text: &str,
+    ) -> Result<agent::AgentRunResponse, BackendError> {
+        RouteHelpers::send_agent_message(
+            State(Arc::clone(state)),
+            AxumPath(id.to_string()),
+            Json(agent::AgentMessageBody {
+                text: text.to_string(),
+            }),
+        )
+        .await
+        .map(|j| j.0)
+    }
+
+    #[tokio::test]
+    async fn thread_runs_on_its_own_provider_and_model() {
+        let state = SharedState::new(repo(), scripted(&[]));
+        let err = RouteHelpers::create_agent_thread(
+            State(Arc::clone(&state)),
+            create_body(Some("openrouter"), Some("openai/gpt-5-nano")),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            BackendError::BadRequest {
+                reason: "no key for openrouter; set OPENROUTER_API_KEY".to_string()
+            }
+            .to_string()
+        );
+
+        let router = add_client(&state, Provider::OpenRouter, &["from openrouter"]);
+        let created = RouteHelpers::create_agent_thread(
+            State(Arc::clone(&state)),
+            create_body(Some("openrouter"), Some("openai/gpt-5-nano")),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(
+            (created.provider.as_str(), created.model.as_str()),
+            ("openrouter", "openai/gpt-5-nano")
+        );
+        let run = send(&state, &created.id, "hi").await.unwrap();
+        assert_eq!(run.end, "done");
+        assert_eq!(calls(&router), 1);
+
+        // The default (provider only → its first curated model when not the default's).
+        let default =
+            RouteHelpers::create_agent_thread(State(Arc::clone(&state)), create_body(None, None))
+                .await
+                .unwrap()
+                .0;
+        assert_eq!(
+            (default.provider.as_str(), default.model.as_str()),
+            ("anthropic", "test-model")
+        );
+        let only_provider = RouteHelpers::create_agent_thread(
+            State(Arc::clone(&state)),
+            create_body(Some("openrouter"), None),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(only_provider.model, "anthropic/claude-sonnet-5-5");
+        let bad = RouteHelpers::create_agent_thread(
+            State(Arc::clone(&state)),
+            create_body(Some("gemini"), None),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(bad, BackendError::BadRequest { .. }));
+    }
+
+    #[tokio::test]
+    async fn model_route_switches_the_client_and_missing_key_is_400() {
+        let state = SharedState::new(repo(), Err("no default".to_string()));
+        let router = add_client(&state, Provider::OpenRouter, &["one"]);
+        let openai = add_client(&state, Provider::OpenAi, &["two"]);
+        let created = RouteHelpers::create_agent_thread(
+            State(Arc::clone(&state)),
+            create_body(Some("openrouter"), Some("google/gemini-2.5-pro")),
+        )
+        .await
+        .unwrap()
+        .0;
+        send(&state, &created.id, "first").await.unwrap();
+
+        let switched = RouteHelpers::set_agent_model(
+            State(Arc::clone(&state)),
+            AxumPath(created.id.clone()),
+            Json(agent::AgentModelBody {
+                provider: "openai".to_string(),
+                model: "gpt-5-mini".to_string(),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(
+            (switched.provider.as_str(), switched.model.as_str()),
+            ("openai", "gpt-5-mini")
+        );
+        let run = send(&state, &created.id, "second").await.unwrap();
+        assert_eq!(run.thread.model, "gpt-5-mini");
+        assert_eq!((calls(&router), calls(&openai)), (1, 1));
+        // The history goes to the new model as it is.
+        if let ModelClient::Scripted(s) = &*openai {
+            assert_eq!(s.requests()[0].messages.len(), 3);
+        }
+        let listed = RouteHelpers::list_agent_threads(State(Arc::clone(&state)))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(listed[0].model, "gpt-5-mini");
+
+        let no_key = RouteHelpers::set_agent_model(
+            State(Arc::clone(&state)),
+            AxumPath(created.id.clone()),
+            Json(agent::AgentModelBody {
+                provider: "anthropic".to_string(),
+                model: "claude-haiku-5-5".to_string(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            no_key
+                .to_string()
+                .contains("no key for anthropic; set ANTHROPIC_API_KEY")
+        );
+
+        // A thread saved for a provider that has no key now: the run is a 400.
+        let root = RouteHelpers::canonical_root(&state).unwrap();
+        let store = crate::agent::ThreadStore::new(&root);
+        let (header, _, _) = store.load(&created.id).unwrap();
+        store
+            .set_header(&crate::agent::ThreadHeader {
+                provider: "anthropic".to_string(),
+                model: "claude-haiku-5-5".to_string(),
+                ..header
+            })
+            .unwrap();
+        let err = send(&state, &created.id, "third").await.unwrap_err();
+        assert!(matches!(err, BackendError::BadRequest { .. }));
+        assert!(
+            err.to_string()
+                .contains("no key for anthropic; set ANTHROPIC_API_KEY")
+        );
+    }
+
+    #[tokio::test]
+    async fn models_route_lists_keyed_providers_and_the_default() {
+        let state = SharedState::new(repo(), scripted(&[]));
+        add_client(&state, Provider::OpenRouter, &[]);
+        let models = RouteHelpers::list_agent_models(State(state)).await.0;
+        let value = serde_json::to_value(&models).unwrap();
+        assert_eq!(
+            value["default"],
+            json!({ "provider": "anthropic", "model": "test-model" })
+        );
+        assert_eq!(value["providers"], json!(["anthropic", "openrouter"]));
+        assert_eq!(
+            value["available"][0],
+            json!({ "provider": "anthropic", "model": "test-model", "label": "test-model (default)" })
+        );
+        let ids: Vec<&str> = models.available.iter().map(|o| o.model.as_str()).collect();
+        assert!(ids.contains(&"claude-haiku-5-5"));
+        assert!(ids.contains(&"google/gemini-2.5-pro"));
+        assert!(!ids.contains(&"gpt-5"));
+    }
+
+    #[tokio::test]
+    async fn fork_takes_a_model_and_pending_context_is_editable() {
+        let state = SharedState::new(repo(), scripted(&["done"]));
+        add_client(&state, Provider::OpenRouter, &[]);
+        let created =
+            RouteHelpers::create_agent_thread(State(Arc::clone(&state)), create_body(None, None))
+                .await
+                .unwrap()
+                .0;
+        let with_context = RouteHelpers::add_agent_context(
+            State(Arc::clone(&state)),
+            AxumPath(created.id.clone()),
+            Json(agent::AgentMessageBody {
+                text: "node a".to_string(),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(with_context.pending_context.as_deref(), Some("node a"));
+        let replace = |text: &str| {
+            RouteHelpers::replace_agent_context(
+                State(Arc::clone(&state)),
+                AxumPath(created.id.clone()),
+                Json(agent::AgentContextBody {
+                    text: text.to_string(),
+                }),
+            )
+        };
+        let edited = replace("node a and b").await.unwrap().0;
+        assert_eq!(edited.pending_context.as_deref(), Some("node a and b"));
+        let reloaded =
+            RouteHelpers::get_agent_thread(State(Arc::clone(&state)), AxumPath(created.id.clone()))
+                .await
+                .unwrap()
+                .0;
+        assert_eq!(reloaded.pending_context.as_deref(), Some("node a and b"));
+        let removed = replace("").await.unwrap().0;
+        assert_eq!(removed.pending_context, None);
+        let _ = replace("final context").await.unwrap();
+        let run = send(&state, &created.id, "go").await.unwrap();
+        assert_eq!(run.thread.pending_context, None);
+        let first_user = serde_json::to_value(&run.thread.transcript[0]).unwrap();
+        assert_eq!(first_user["text"], "[context] final context");
+
+        let forked = RouteHelpers::fork_agent_thread(
+            State(Arc::clone(&state)),
+            AxumPath(created.id.clone()),
+            Json(agent::AgentForkBody {
+                keep: None,
+                scope: None,
+                goal: None,
+                mode: None,
+                provider: Some("openrouter".to_string()),
+                model: Some("anthropic/claude-haiku-5-5".to_string()),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(
+            (forked.provider.as_str(), forked.model.as_str()),
+            ("openrouter", "anthropic/claude-haiku-5-5")
+        );
+        let inherited = RouteHelpers::fork_agent_thread(
+            State(Arc::clone(&state)),
+            AxumPath(forked.id.clone()),
+            Json(agent::AgentForkBody {
+                keep: None,
+                scope: None,
+                goal: None,
+                mode: None,
+                provider: None,
+                model: None,
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(inherited.model, "anthropic/claude-haiku-5-5");
     }
 
     fn node_payload(folder: &str) -> ExpandNodePayload {

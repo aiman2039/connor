@@ -63,6 +63,7 @@ impl RouteHelpers {
                 goal: request.title.clone(),
                 worktree: None,
                 context: Some(Self::request_context(&request)),
+                model: None,
             },
         )?;
         request.status = RequestStatus::Accepted;

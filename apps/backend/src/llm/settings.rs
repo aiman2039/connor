@@ -5,7 +5,7 @@ use super::{AnthropicClient, LlmError, ModelClient, OpenAiClient, Provider, Repl
 pub struct ModelSettings {
     pub provider: Provider,
     pub model: String,
-    /// Anthropic `output_config.effort`; ignored by OpenAI.
+    /// Anthropic `output_config.effort`; ignored by OpenAI and OpenRouter.
     pub effort: String,
 }
 
@@ -13,14 +13,15 @@ impl ModelSettings {
     pub const DEFAULT_ANTHROPIC_MODEL: &'static str = "claude-opus-5-5";
     pub const DEFAULT_EFFORT: &'static str = "high";
 
-    /// `model` is required for OpenAI; Anthropic defaults to [`Self::DEFAULT_ANTHROPIC_MODEL`].
+    /// `model` is required for OpenAI and OpenRouter; Anthropic defaults to
+    /// [`Self::DEFAULT_ANTHROPIC_MODEL`].
     pub fn new(provider: Provider, model: Option<String>, effort: &str) -> Result<Self, LlmError> {
         let model = match (provider, model.filter(|m| !m.trim().is_empty())) {
-            (_, Some(model)) => model,
+            (_, Some(model)) => model.trim().to_string(),
             (Provider::Anthropic, None) => Self::DEFAULT_ANTHROPIC_MODEL.to_string(),
-            (Provider::OpenAi, None) => {
+            (Provider::OpenAi | Provider::OpenRouter, None) => {
                 return Err(LlmError::Config {
-                    reason: "a model is required for the openai provider".to_string(),
+                    reason: format!("a model is required for the {} provider", provider.as_str()),
                 });
             }
         };
@@ -31,18 +32,25 @@ impl ModelSettings {
         })
     }
 
-    /// Reads `CONNOR_PROVIDER` (anthropic|openai, default anthropic), `CONNOR_MODEL`, and
-    /// `CONNOR_EFFORT` (default high).
+    /// Reads `CONNOR_PROVIDER` (anthropic|openai|openrouter, default anthropic),
+    /// `CONNOR_MODEL`, and `CONNOR_EFFORT` (default high).
     pub fn from_env() -> Result<Self, LlmError> {
-        let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
-        let provider = match var("CONNOR_PROVIDER") {
+        Self::from_vars(&|name| std::env::var(name).ok())
+    }
+
+    /// [`Self::from_env`] with `var` reading one variable; empty counts as unset.
+    pub fn from_vars(var: &dyn Fn(&str) -> Option<String>) -> Result<Self, LlmError> {
+        let read = |name: &str| var(name).filter(|v| !v.trim().is_empty());
+        let provider = match read("CONNOR_PROVIDER") {
             None => Provider::Anthropic,
             Some(raw) => Provider::parse(&raw).ok_or_else(|| LlmError::Config {
-                reason: format!("CONNOR_PROVIDER `{raw}` is not `anthropic` or `openai`"),
+                reason: format!(
+                    "CONNOR_PROVIDER `{raw}` is not `anthropic`, `openai` or `openrouter`"
+                ),
             })?,
         };
-        let effort = var("CONNOR_EFFORT").unwrap_or_else(|| Self::DEFAULT_EFFORT.to_string());
-        Self::new(provider, var("CONNOR_MODEL"), &effort)
+        let effort = read("CONNOR_EFFORT").unwrap_or_else(|| Self::DEFAULT_EFFORT.to_string());
+        Self::new(provider, read("CONNOR_MODEL"), &effort)
     }
 
     /// Builds the client. Fails when the provider's API key is not set.
@@ -50,16 +58,24 @@ impl ModelSettings {
     /// `CONNOR_REPLAY=<dir>` replaces the provider with a [`ReplayClient`] for that
     /// recording (no key, no network). `CONNOR_RECORD=<dir>` writes every call to `dir`.
     pub fn client(&self) -> Result<ModelClient, LlmError> {
+        Self::provider_client(self.provider, &self.effort)
+    }
+
+    /// The client for `provider` from the environment (see [`Self::client`]). A client
+    /// serves every model of its provider: the model goes with each request.
+    pub fn provider_client(provider: Provider, effort: &str) -> Result<ModelClient, LlmError> {
         let replay = std::env::var("CONNOR_REPLAY")
             .ok()
             .filter(|v| !v.trim().is_empty());
-        let client = match (replay, self.provider) {
+        let client = match (replay, provider) {
             (Some(dir), _) => {
                 ReplayClient::load(std::path::Path::new(&dir)).map(ModelClient::Replay)
             }
-            (None, Provider::OpenAi) => OpenAiClient::from_env().map(ModelClient::OpenAi),
+            (None, Provider::OpenAi | Provider::OpenRouter) => {
+                OpenAiClient::provider_from_env(provider).map(ModelClient::OpenAi)
+            }
             (None, Provider::Anthropic) => {
-                AnthropicClient::from_env(&self.effort).map(ModelClient::Anthropic)
+                AnthropicClient::from_env(effort).map(ModelClient::Anthropic)
             }
         }?;
         client.record_from_env()
@@ -72,10 +88,14 @@ impl ModelSettings {
 }
 
 impl Provider {
+    /// Every provider, in display order.
+    pub const ALL: [Self; 3] = [Self::Anthropic, Self::OpenAi, Self::OpenRouter];
+
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "anthropic" => Some(Self::Anthropic),
             "openai" => Some(Self::OpenAi),
+            "openrouter" => Some(Self::OpenRouter),
             _ => None,
         }
     }
@@ -84,6 +104,30 @@ impl Provider {
         match self {
             Self::Anthropic => "anthropic",
             Self::OpenAi => "openai",
+            Self::OpenRouter => "openrouter",
+        }
+    }
+
+    /// The environment variable that holds this provider's API key.
+    pub fn key_var(self) -> &'static str {
+        match self {
+            Self::Anthropic => "ANTHROPIC_API_KEY",
+            Self::OpenAi => "OPENAI_API_KEY",
+            Self::OpenRouter => "OPENROUTER_API_KEY",
+        }
+    }
+
+    /// A short curated list of model ids for pickers. Any other id of the provider works too.
+    pub fn curated_models(self) -> &'static [&'static str] {
+        match self {
+            Self::Anthropic => &["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+            Self::OpenAi => &["gpt-5", "gpt-5-mini", "gpt-5-nano"],
+            Self::OpenRouter => &[
+                "anthropic/claude-sonnet-5-5",
+                "anthropic/claude-haiku-5-5",
+                "openai/gpt-5-nano",
+                "google/gemini-2.5-pro",
+            ],
         }
     }
 }
@@ -91,6 +135,16 @@ impl Provider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn vars(pairs: &[(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        let pairs = pairs.to_vec();
+        move |name| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| (*v).to_string())
+        }
+    }
 
     #[test]
     fn defaults_and_validation() {
@@ -104,6 +158,37 @@ mod tests {
             Err(LlmError::Config { .. })
         ));
         assert_eq!(Provider::parse(" OpenAI "), Some(Provider::OpenAi));
+        assert_eq!(Provider::parse("OpenRouter"), Some(Provider::OpenRouter));
         assert_eq!(Provider::parse("gemini"), None);
+    }
+
+    #[test]
+    fn openrouter_resolves_from_env_vars() {
+        let s = ModelSettings::from_vars(&vars(&[
+            ("CONNOR_PROVIDER", "openrouter"),
+            ("CONNOR_MODEL", "anthropic/claude-sonnet-5-5"),
+        ]))
+        .unwrap();
+        assert_eq!(s.provider, Provider::OpenRouter);
+        assert_eq!(s.label(), "openrouter anthropic/claude-sonnet-5-5");
+        assert_eq!(Provider::OpenRouter.key_var(), "OPENROUTER_API_KEY");
+
+        let err =
+            ModelSettings::from_vars(&vars(&[("CONNOR_PROVIDER", "openrouter")])).unwrap_err();
+        assert!(err.to_string().contains("openrouter"));
+
+        let default = ModelSettings::from_vars(&vars(&[])).unwrap();
+        assert_eq!(default.label(), "anthropic claude-opus-5-5");
+
+        let bad = ModelSettings::from_vars(&vars(&[("CONNOR_PROVIDER", "gemini")])).unwrap_err();
+        assert!(bad.to_string().contains("openrouter"));
+    }
+
+    #[test]
+    fn every_provider_has_curated_models() {
+        for provider in Provider::ALL {
+            assert!(!provider.curated_models().is_empty());
+            assert_eq!(Provider::parse(provider.as_str()), Some(provider));
+        }
     }
 }

@@ -26,6 +26,11 @@
   --warn-bg: rgba(240, 180, 107, 0.1);
   --danger: #ff7a7a;
   --danger-bg: rgba(255, 122, 122, 0.12);
+  /* Selection on the chart (nodes, box selection, edges). Blue stays for accent, impact, upstream. */
+  --select: #3ee08a;
+  --select-bg: #15261d;
+  --select-glow: rgba(62, 224, 138, 0.35);
+  --select-box-bg: rgba(62, 224, 138, 0.08);
   --radius: 6px;
   --ctl-h: 28px;
   --fs: 13px;
@@ -860,9 +865,17 @@ pre {
 }
 
 .brief-node.selected {
-  border-color: var(--accent);
-  background: #1a2130;
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--select);
+  background: var(--select-bg);
+  box-shadow:
+    0 0 0 1px var(--select),
+    0 0 12px 2px var(--select-glow);
+}
+
+/* Box selection: the drag rectangle and the selected group's frame. */
+.canvas-col .react-flow {
+  --xy-selection-background-color: var(--select-box-bg);
+  --xy-selection-border: 1px dashed var(--select);
 }
 
 .brief-node.impacted {
@@ -2078,19 +2091,217 @@ button.sm {
   color: var(--muted);
 }
 .agent-model-chip {
-  padding: 1px 8px;
-  border-radius: 10px;
+  min-height: 0;
+  padding: 2px 10px;
+  border: 1px solid var(--accent-line);
+  border-radius: 999px;
   background: var(--accent-bg);
-  color: var(--ink-2);
-  font-size: 11px;
+  color: var(--accent-ink);
+  font-size: var(--fs-sm);
+  font-family: var(--mono);
 }
-.agent-ctx-tabs {
+button.agent-model-chip:hover,
+button.agent-model-chip.on {
+  background: var(--accent);
+  color: var(--bg);
+}
+.agent-model-chip.big {
+  font-size: var(--fs);
+  padding: 4px 12px;
+}
+
+/* Pill buttons: context tabs, center view tabs, model choices. Clearly clickable. */
+.agent-ctx-tabs,
+.agent-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: 6px;
 }
-.agent-ctx-tabs button.warn {
+button.pill {
+  min-height: 30px;
+  padding: 5px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--panel-3);
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+button.pill:hover:not(:disabled):not(.on) {
+  background: var(--hover);
+  border-color: var(--accent-line);
+}
+button.pill.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+button.pill .mono {
+  color: inherit;
+}
+button.pill.on:disabled {
+  opacity: 1;
+  cursor: default;
+  background: var(--accent);
+  color: var(--bg);
+}
+button.pill.warn:not(.on) {
   color: var(--warn);
+  border-color: var(--warn);
+}
+button.pill.context {
+  border-color: var(--select);
+  color: var(--select);
+  background: var(--select-box-bg);
+}
+button.pill.context.on {
+  background: var(--select);
+  color: var(--bg);
+}
+.agent-context-attached {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.agent-context-box {
+  width: 100%;
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--bg);
+  border: 1px solid var(--select);
+  border-radius: var(--radius);
+}
+.agent-context-box pre {
+  margin: 0;
+  max-height: 200px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: var(--fs-mono);
+  color: var(--ink-2);
+}
+.agent-context-box textarea {
+  width: 100%;
+  font-family: var(--mono);
+  font-size: var(--fs-mono);
+}
+textarea.agent-selection {
+  width: 100%;
+  resize: vertical;
+}
+
+/* Agent views in the center pane (in place of the chart). */
+.agent-center-slot {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.agent-center {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.agent-center-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.agent-center-thread {
+  margin-left: auto;
+  max-width: 30%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-center-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 28px 40px;
+}
+.agent-center-section {
+  max-width: 980px;
+  display: grid;
+  gap: 12px;
+}
+.agent-center-section h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.agent-center-section h3 {
+  margin: 8px 0 0;
+  font-size: var(--fs);
+  color: var(--ink-2);
+}
+.agent-center-section p {
+  margin: 0;
+}
+.agent-center-pre {
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+.agent-center-textarea {
+  width: 100%;
+  min-height: 260px;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.agent-center-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--panel);
+  border-radius: var(--radius);
+}
+.agent-center-table {
+  border-collapse: collapse;
+  width: 100%;
+  max-width: 720px;
+}
+.agent-center-table td {
+  padding: 5px 10px 5px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.agent-settings-current {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.agent-model-group {
+  display: grid;
+  gap: 6px;
+}
+.agent-model-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.agent-model-other input {
+  flex: 1;
+  min-width: 180px;
+  font-family: var(--mono);
+}
+.key-ok {
+  color: var(--ok);
 }
 .agent-wrap {
   display: grid;
@@ -2306,7 +2517,7 @@ button.sm {
 }
 
 .react-flow__edge.edge-selected .react-flow__edge-text {
-  fill: #ffd166;
+  fill: var(--select);
 }
 
 /* Icons */

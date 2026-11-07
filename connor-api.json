@@ -900,6 +900,12 @@
       },
       {
         "path": "connor_backend::agent::store::ThreadStore",
+        "kind": "Method",
+        "name": "set_header",
+        "signature": "pub fn set_header(&self, header: &ThreadHeader) -> Result<(), StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadStore",
         "kind": "StaticMethod",
         "name": "new",
         "signature": "pub fn new(workspace_root: &Path) -> Self"
@@ -1245,6 +1251,18 @@
         "kind": "Method",
         "name": "cancel_requested",
         "signature": "pub fn cancel_requested(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Method",
+        "name": "pending_context",
+        "signature": "pub fn pending_context(&self) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Method",
+        "name": "replace_context",
+        "signature": "pub fn replace_context(&mut self, text: &str)"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -4527,6 +4545,12 @@
         "signature": "OpenAi"
       },
       {
+        "path": "connor_backend::llm::Provider",
+        "kind": "EnumMember",
+        "name": "OpenRouter",
+        "signature": "OpenRouter"
+      },
+      {
         "path": "connor_backend::llm::RawTurn",
         "kind": "Field",
         "name": "items",
@@ -4641,6 +4665,12 @@
         "signature": "pub struct OpenAiClient"
       },
       {
+        "path": "connor_backend::llm::openai",
+        "kind": "Struct",
+        "name": "OpenAiConfig",
+        "signature": "pub struct OpenAiConfig"
+      },
+      {
         "path": "connor_backend::llm::openai::OpenAiClient",
         "kind": "Method",
         "name": "complete",
@@ -4651,6 +4681,108 @@
         "kind": "StaticMethod",
         "name": "from_env",
         "signature": "pub fn from_env() -> Result<Self, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::openai::OpenAiClient",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(config: OpenAiConfig) -> Result<Self, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::openai::OpenAiClient",
+        "kind": "StaticMethod",
+        "name": "provider_from_env",
+        "signature": "pub fn provider_from_env(provider: Provider) -> Result<Self, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::openai::OpenAiConfig",
+        "kind": "Field",
+        "name": "api_key",
+        "signature": "pub api_key: String"
+      },
+      {
+        "path": "connor_backend::llm::openai::OpenAiConfig",
+        "kind": "Field",
+        "name": "base_url",
+        "signature": "pub base_url: String"
+      },
+      {
+        "path": "connor_backend::llm::openai::OpenAiConfig",
+        "kind": "Field",
+        "name": "headers",
+        "signature": "pub headers: Vec<(&'static str, String), Global>"
+      },
+      {
+        "path": "connor_backend::llm::openai::OpenAiConfig",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: Provider"
+      },
+      {
+        "path": "connor_backend::llm::openai::OpenAiConfig",
+        "kind": "StaticMethod",
+        "name": "resolve",
+        "signature": "pub fn resolve(provider: Provider, var: &dyn Fn(&str) -> Option<String>) -> Result<Self, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::pool",
+        "kind": "Struct",
+        "name": "ModelChoice",
+        "signature": "pub struct ModelChoice"
+      },
+      {
+        "path": "connor_backend::llm::pool",
+        "kind": "Struct",
+        "name": "ModelPool",
+        "signature": "pub struct ModelPool"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelChoice",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelChoice",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: Provider"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
+        "name": "available",
+        "signature": "pub fn available(&self) -> Vec<Provider>"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
+        "name": "client",
+        "signature": "pub fn client(&self, provider: Provider) -> Result<Arc<ModelClient>, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
+        "name": "has_key",
+        "signature": "pub fn has_key(&self, provider: Provider) -> bool"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
+        "name": "insert",
+        "signature": "pub fn insert(&self, provider: Provider, client: Arc<ModelClient>)"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "StaticMethod",
+        "name": "from_env",
+        "signature": "pub fn from_env(effort: &str) -> Self"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "StaticMethod",
+        "name": "offline",
+        "signature": "pub fn offline() -> Self"
       },
       {
         "path": "connor_backend::llm::replay",
@@ -4877,14 +5009,44 @@
       {
         "path": "connor_backend::llm::settings::ModelSettings",
         "kind": "StaticMethod",
+        "name": "from_vars",
+        "signature": "pub fn from_vars(var: &dyn Fn(&str) -> Option<String>) -> Result<Self, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::settings::ModelSettings",
+        "kind": "StaticMethod",
         "name": "new",
         "signature": "pub fn new(provider: Provider, model: Option<String>, effort: &str) -> Result<Self, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::settings::ModelSettings",
+        "kind": "StaticMethod",
+        "name": "provider_client",
+        "signature": "pub fn provider_client(provider: Provider, effort: &str) -> Result<ModelClient, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::settings::Provider",
+        "kind": "Constant",
+        "name": "ALL",
+        "signature": "pub const ALL: [Self; {const}]"
       },
       {
         "path": "connor_backend::llm::settings::Provider",
         "kind": "Method",
         "name": "as_str",
         "signature": "pub fn as_str(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::llm::settings::Provider",
+        "kind": "Method",
+        "name": "curated_models",
+        "signature": "pub fn curated_models(self) -> &'static [&'static str]"
+      },
+      {
+        "path": "connor_backend::llm::settings::Provider",
+        "kind": "Method",
+        "name": "key_var",
+        "signature": "pub fn key_var(self) -> &'static str"
       },
       {
         "path": "connor_backend::llm::settings::Provider",
@@ -5788,7 +5950,7 @@
         "path": "connor_backend::routes::ModelHandle",
         "kind": "Field",
         "name": "client",
-        "signature": "pub client: ModelClient"
+        "signature": "pub client: Arc<ModelClient, Global>"
       },
       {
         "path": "connor_backend::routes::ModelHandle",
@@ -5925,6 +6087,12 @@
       {
         "path": "connor_backend::routes::SharedState",
         "kind": "Field",
+        "name": "models",
+        "signature": "pub models: ModelPool"
+      },
+      {
+        "path": "connor_backend::routes::SharedState",
+        "kind": "Field",
         "name": "scip",
         "signature": "pub scip: ScipIndex"
       },
@@ -5951,6 +6119,12 @@
         "kind": "StaticMethod",
         "name": "new",
         "signature": "pub fn new(workspace_root: PathBuf, model: Result<ModelHandle, String>) -> Arc<Self>"
+      },
+      {
+        "path": "connor_backend::routes::SharedState",
+        "kind": "StaticMethod",
+        "name": "with_models",
+        "signature": "pub fn with_models(workspace_root: PathBuf, model: Result<ModelHandle, String>, models: ModelPool) -> Arc<Self>"
       },
       {
         "path": "connor_backend::routes::StageBisectBody",
@@ -6009,6 +6183,12 @@
       {
         "path": "connor_backend::routes::agent",
         "kind": "Struct",
+        "name": "AgentContextBody",
+        "signature": "pub struct AgentContextBody"
+      },
+      {
+        "path": "connor_backend::routes::agent",
+        "kind": "Struct",
         "name": "AgentDecisionBody",
         "signature": "pub struct AgentDecisionBody"
       },
@@ -6023,6 +6203,24 @@
         "kind": "Struct",
         "name": "AgentMessageBody",
         "signature": "pub struct AgentMessageBody"
+      },
+      {
+        "path": "connor_backend::routes::agent",
+        "kind": "Struct",
+        "name": "AgentModelBody",
+        "signature": "pub struct AgentModelBody"
+      },
+      {
+        "path": "connor_backend::routes::agent",
+        "kind": "Struct",
+        "name": "AgentModelOption",
+        "signature": "pub struct AgentModelOption"
+      },
+      {
+        "path": "connor_backend::routes::agent",
+        "kind": "Struct",
+        "name": "AgentModels",
+        "signature": "pub struct AgentModels"
       },
       {
         "path": "connor_backend::routes::agent",
@@ -6061,6 +6259,12 @@
         "signature": "pub struct WorktreeView"
       },
       {
+        "path": "connor_backend::routes::agent::AgentContextBody",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
         "path": "connor_backend::routes::agent::AgentDecisionBody",
         "kind": "Field",
         "name": "decision",
@@ -6087,6 +6291,18 @@
       {
         "path": "connor_backend::routes::agent::AgentForkBody",
         "kind": "Field",
+        "name": "model",
+        "signature": "pub model: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentForkBody",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentForkBody",
+        "kind": "Field",
         "name": "scope",
         "signature": "pub scope: Option<String>"
       },
@@ -6095,6 +6311,54 @@
         "kind": "Field",
         "name": "text",
         "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentModelBody",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentModelBody",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentModelOption",
+        "kind": "Field",
+        "name": "label",
+        "signature": "pub label: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentModelOption",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentModelOption",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: Provider"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentModels",
+        "kind": "Field",
+        "name": "available",
+        "signature": "pub available: Vec<AgentModelOption, Global>"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentModels",
+        "kind": "Field",
+        "name": "default",
+        "signature": "pub default: Option<ModelChoice>"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentModels",
+        "kind": "Field",
+        "name": "providers",
+        "signature": "pub providers: Vec<Provider, Global>"
       },
       {
         "path": "connor_backend::routes::agent::AgentRunResponse",
@@ -6165,6 +6429,12 @@
       {
         "path": "connor_backend::routes::agent::AgentThreadView",
         "kind": "Field",
+        "name": "pending_context",
+        "signature": "pub pending_context: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentThreadView",
+        "kind": "Field",
         "name": "provider",
         "signature": "pub provider: String"
       },
@@ -6209,6 +6479,18 @@
         "kind": "Field",
         "name": "goal",
         "signature": "pub goal: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::CreateAgentThreadBody",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::agent::CreateAgentThreadBody",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: Option<String>"
       },
       {
         "path": "connor_backend::routes::agent::CreateAgentThreadBody",

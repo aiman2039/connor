@@ -16,7 +16,7 @@ use crate::agent::{
     WorktreeDiff, WorktreeError, WorktreeHelpers,
 };
 use crate::error::BackendError;
-use crate::llm::{ContentBlock, Role};
+use crate::llm::{ContentBlock, LlmError, ModelChoice, ModelClient, Provider, Role};
 use crate::scope::ScopeHelpers;
 
 /// Model calls per request before the run stops and asks the user to continue.
@@ -34,6 +34,46 @@ pub struct CreateAgentThreadBody {
     /// branch (when the repo is a git repo and `CONNOR_WORKTREES` is not `off`).
     #[serde(default)]
     pub worktree: Option<bool>,
+    /// `anthropic`, `openai` or `openrouter`; default: the server's provider.
+    #[serde(default)]
+    pub provider: Option<String>,
+    /// A model id of the provider; default: the server's model (or the provider's first).
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
+/// `POST /api/agent/threads/{id}/model`.
+#[derive(Deserialize)]
+pub struct AgentModelBody {
+    pub provider: String,
+    pub model: String,
+}
+
+/// `PUT /api/agent/threads/{id}/context`: the new pending context; empty removes it.
+#[derive(Deserialize)]
+pub struct AgentContextBody {
+    #[serde(default)]
+    pub text: String,
+}
+
+/// One entry of `GET /api/agent/models`.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct AgentModelOption {
+    pub provider: Provider,
+    pub model: String,
+    pub label: String,
+}
+
+/// `GET /api/agent/models`: what a thread can run on.
+#[derive(Debug, Serialize)]
+pub struct AgentModels {
+    /// The server's model (`CONNOR_PROVIDER` / `CONNOR_MODEL`); `None` when it has no key.
+    pub default: Option<ModelChoice>,
+    /// Curated models of each provider with a key, plus the default. Any other model id of
+    /// those providers is accepted too.
+    pub available: Vec<AgentModelOption>,
+    /// Providers with a key, in display order.
+    pub providers: Vec<Provider>,
 }
 
 /// Input for [`RouteHelpers::new_agent_thread`].
@@ -44,6 +84,15 @@ pub(super) struct NewAgentThread<'a> {
     pub worktree: Option<bool>,
     /// Added as a `[context]` note to the first message.
     pub context: Option<String>,
+    /// Provider and model asked for; `None` = the server's.
+    pub model: Option<RequestedModel>,
+}
+
+/// Provider and model as a request names them; either may be left out.
+#[derive(Default)]
+pub(super) struct RequestedModel {
+    pub provider: Option<String>,
+    pub model: Option<String>,
 }
 
 /// `POST /api/agent/threads/{id}/worktree`.
@@ -74,6 +123,12 @@ pub struct AgentForkBody {
     /// `full` (default) copies the messages; `summary` then compacts them (needs a model).
     #[serde(default)]
     pub mode: Option<String>,
+    /// Provider for the fork; default: the source thread's.
+    #[serde(default)]
+    pub provider: Option<String>,
+    /// Model for the fork; default: the source thread's.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -127,6 +182,8 @@ pub struct AgentThreadView {
     pub summary: Option<String>,
     /// Tokens the last model call used.
     pub context_tokens: u64,
+    /// `[context]` notes waiting for the next message (editable until it is sent).
+    pub pending_context: Option<String>,
     /// The thread's git worktree; `None` = it runs in the main tree.
     pub worktree: Option<WorktreeView>,
     /// Things the user should know about this response (e.g. what a fork did not carry over).
@@ -172,6 +229,8 @@ impl RouteHelpers {
             scope,
             goal,
             worktree,
+            provider,
+            model,
         } = body;
         let (root, header, thread) = Self::new_agent_thread(
             &state,
@@ -180,6 +239,7 @@ impl RouteHelpers {
                 goal,
                 worktree,
                 context: None,
+                model: Some(RequestedModel { provider, model }),
             },
         )?;
         Ok(Json(Self::view(&root, &header, &thread)))
@@ -195,8 +255,9 @@ impl RouteHelpers {
             goal,
             worktree,
             context,
+            model,
         } = input;
-        let handle = Self::model_handle(state)?;
+        let choice = Self::choose_model(state, model.unwrap_or_default(), None)?;
         let scope = ScopeHelpers::normalize_rel_folder(scope);
         if !state.workspace_root.join(&scope).is_dir() {
             return Err(BackendError::BadRequest {
@@ -213,8 +274,8 @@ impl RouteHelpers {
         let header = ThreadHeader {
             id: id.clone(),
             goal: goal.clone(),
-            provider: handle.settings.provider.as_str().to_string(),
-            model: handle.settings.model.clone(),
+            provider: choice.provider.as_str().to_string(),
+            model: choice.model,
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
@@ -335,12 +396,17 @@ impl RouteHelpers {
                 });
             }
         };
-        if summary {
-            Self::model_handle(&state)?;
-        }
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
         let (source_header, source, _) = store.load(&id).map_err(Self::store_error)?;
+        let choice = Self::choose_model(
+            &state,
+            RequestedModel {
+                provider: body.provider,
+                model: body.model,
+            },
+            Some(&source_header),
+        )?;
         if let Some(scope) = &body.scope {
             let scope = ScopeHelpers::normalize_rel_folder(scope);
             if !state.workspace_root.join(&scope).is_dir() {
@@ -367,7 +433,8 @@ impl RouteHelpers {
                 .map_or(0, |d| d.as_millis() as u64),
             parent: Some(source_header.id.clone()),
             worktree,
-            ..source_header
+            provider: choice.provider.as_str().to_string(),
+            model: choice.model,
         };
         store.create(&header, &thread).map_err(Self::store_error)?;
         let mut view = if summary {
@@ -406,6 +473,103 @@ impl RouteHelpers {
         }
         thread.add_context(text);
         store.save(&thread, saved).map_err(Self::store_error)?;
+        Ok(Json(Self::view(&root, &header, &thread)))
+    }
+
+    /// Replaces the pending `[context]` notes (not sent yet); empty text removes them.
+    pub(super) async fn replace_agent_context(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+        Json(body): Json<AgentContextBody>,
+    ) -> Result<Json<AgentThreadView>, BackendError> {
+        let lock = state.agent_lock(&id).await;
+        let _guard = lock.lock().await;
+        let root = Self::canonical_root(&state)?;
+        let store = ThreadStore::new(&root);
+        let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
+        if thread.pending.is_some() {
+            return Err(BackendError::BadRequest {
+                reason: "answer the pending permission request first".to_string(),
+            });
+        }
+        thread.replace_context(&body.text);
+        store.save(&thread, saved).map_err(Self::store_error)?;
+        Ok(Json(Self::view(&root, &header, &thread)))
+    }
+
+    /// The models a thread can use: curated ids of each provider with a key, and the default.
+    pub(super) async fn list_agent_models(
+        State(state): State<Arc<SharedState>>,
+    ) -> Json<AgentModels> {
+        let default = state.model.as_ref().ok().map(|handle| ModelChoice {
+            provider: handle.settings.provider,
+            model: handle.settings.model.clone(),
+        });
+        let providers = state.models.available();
+        let mut available: Vec<AgentModelOption> = Vec::new();
+        for provider in &providers {
+            let default_model = default
+                .as_ref()
+                .filter(|d| d.provider == *provider)
+                .map(|d| d.model.as_str());
+            let curated = provider.curated_models().iter().copied();
+            for model in default_model.into_iter().chain(curated) {
+                if available
+                    .iter()
+                    .any(|o| o.provider == *provider && o.model == model)
+                {
+                    continue;
+                }
+                available.push(AgentModelOption {
+                    provider: *provider,
+                    model: model.to_string(),
+                    label: if Some(model) == default_model {
+                        format!("{model} (default)")
+                    } else {
+                        model.to_string()
+                    },
+                });
+            }
+        }
+        Json(AgentModels {
+            default,
+            available,
+            providers,
+        })
+    }
+
+    /// Moves a thread to another provider or model between turns. The history is replayed
+    /// to the new model as it is (raw provider items only go back to their own provider).
+    pub(super) async fn set_agent_model(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+        Json(body): Json<AgentModelBody>,
+    ) -> Result<Json<AgentThreadView>, BackendError> {
+        let AgentModelBody { provider, model } = body;
+        let choice = Self::choose_model(
+            &state,
+            RequestedModel {
+                provider: Some(provider),
+                model: Some(model),
+            },
+            None,
+        )?;
+        let lock = state.agent_lock(&id).await;
+        let _guard = lock.lock().await;
+        let root = Self::canonical_root(&state)?;
+        let store = ThreadStore::new(&root);
+        let (old, thread, _) = store.load(&id).map_err(Self::store_error)?;
+        if thread.pending.is_some() {
+            return Err(BackendError::BadRequest {
+                reason: "answer the pending permission request first".to_string(),
+            });
+        }
+        let header = ThreadHeader {
+            provider: choice.provider.as_str().to_string(),
+            model: choice.model,
+            ..old
+        };
+        store.set_header(&header).map_err(Self::store_error)?;
         Ok(Json(Self::view(&root, &header, &thread)))
     }
 
@@ -468,31 +632,19 @@ impl RouteHelpers {
         id: &str,
         input: AgentInput,
     ) -> Result<Json<AgentRunResponse>, BackendError> {
-        let handle = Self::model_handle(state)?;
         let lock = state.agent_lock(id).await;
         let _guard = lock.lock().await;
         let root = Self::canonical_root(state)?;
         let store = ThreadStore::new(&root);
         let (header, mut thread, saved) = store.load(id).map_err(Self::store_error)?;
-        if header.provider != handle.settings.provider.as_str()
-            || header.model != handle.settings.model
-        {
-            return Err(BackendError::BadRequest {
-                reason: format!(
-                    "thread `{id}` uses {} {}, but the server runs {}",
-                    header.provider,
-                    header.model,
-                    handle.settings.label()
-                ),
-            });
-        }
+        let client = Self::thread_client(state, &header)?;
         let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
             .map_err(Self::worktree_error)?;
         let runner = AgentRunner {
-            client: &handle.client,
+            client: &client,
             workspace_root: &thread_root,
             config: &crate::config::HarnessConfig::default(),
-            model: &handle.settings.model,
+            model: &header.model,
             max_tokens: AGENT_MAX_TOKENS,
             max_steps: AGENT_MAX_STEPS,
             compact_at_tokens: AGENT_COMPACT_AT_TOKENS,
@@ -582,13 +734,84 @@ impl RouteHelpers {
             })
     }
 
-    fn model_handle(state: &SharedState) -> Result<&super::ModelHandle, BackendError> {
-        state
-            .model
-            .as_ref()
-            .map_err(|reason| BackendError::ModelUnavailable {
-                reason: reason.clone(),
-            })
+    /// The client for the thread's provider. A provider without a key is a 400.
+    fn thread_client(
+        state: &SharedState,
+        header: &ThreadHeader,
+    ) -> Result<Arc<ModelClient>, BackendError> {
+        let provider = Self::parse_provider(&header.provider)?;
+        state.models.client(provider).map_err(|err| match err {
+            LlmError::MissingKey { var } => Self::no_key(provider, var),
+            other => BackendError::Provider {
+                reason: other.to_string(),
+            },
+        })
+    }
+
+    /// Resolves the provider and model a request asks for. Unset fields come from
+    /// `inherit` (a fork's source), else the server default; a provider without a default
+    /// model gets its first curated one. The provider must have a key.
+    fn choose_model(
+        state: &SharedState,
+        requested: RequestedModel,
+        inherit: Option<&ThreadHeader>,
+    ) -> Result<ModelChoice, BackendError> {
+        let RequestedModel { provider, model } = requested;
+        let provider = provider.filter(|p| !p.trim().is_empty());
+        let model = model
+            .map(|m| m.trim().to_string())
+            .filter(|m| !m.is_empty());
+        let fallback = match inherit {
+            Some(header) => Some(ModelChoice {
+                provider: Self::parse_provider(&header.provider)?,
+                model: header.model.clone(),
+            }),
+            None => state.model.as_ref().ok().map(|handle| ModelChoice {
+                provider: handle.settings.provider,
+                model: handle.settings.model.clone(),
+            }),
+        };
+        let choice = match (provider, model, fallback) {
+            (None, None, Some(fallback)) => fallback,
+            (None, Some(model), Some(fallback)) => ModelChoice {
+                provider: fallback.provider,
+                model,
+            },
+            (None, _, None) => {
+                return Err(BackendError::ModelUnavailable {
+                    reason: state
+                        .model
+                        .as_ref()
+                        .err()
+                        .cloned()
+                        .unwrap_or_else(|| "no model configured".to_string()),
+                });
+            }
+            (Some(raw), model, fallback) => {
+                let provider = Self::parse_provider(&raw)?;
+                let model = model
+                    .or_else(|| fallback.filter(|f| f.provider == provider).map(|f| f.model))
+                    .or_else(|| provider.curated_models().first().map(|m| (*m).to_string()))
+                    .unwrap_or_default();
+                ModelChoice { provider, model }
+            }
+        };
+        if !state.models.has_key(choice.provider) {
+            return Err(Self::no_key(choice.provider, choice.provider.key_var()));
+        }
+        Ok(choice)
+    }
+
+    fn parse_provider(raw: &str) -> Result<Provider, BackendError> {
+        Provider::parse(raw).ok_or_else(|| BackendError::BadRequest {
+            reason: format!("provider `{raw}` is not `anthropic`, `openai` or `openrouter`"),
+        })
+    }
+
+    fn no_key(provider: Provider, var: &str) -> BackendError {
+        BackendError::BadRequest {
+            reason: format!("no key for {}; set {var}", provider.as_str()),
+        }
     }
 
     pub(super) fn canonical_root(state: &SharedState) -> Result<PathBuf, BackendError> {
@@ -654,6 +877,7 @@ impl RouteHelpers {
             transcript,
             summary: thread.summary.clone(),
             context_tokens: thread.context_tokens,
+            pending_context: thread.pending_context(),
             worktree: header.worktree.as_ref().map(|w| WorktreeView {
                 path: w.path.clone(),
                 branch: w.branch.clone(),

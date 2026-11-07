@@ -9,6 +9,8 @@ import type {
   AgentThreadHeader,
   AgentThreadView,
   AgentForkBody,
+  AgentModelChoice,
+  AgentModels,
   ChangeRequest,
   WorktreeDiff,
   PromptPreview,
@@ -117,8 +119,13 @@ export const api = {
   usage: () =>
     get<{ totals: Record<string, number>; logs: UsageLogEntry[] }>('/api/usage'),
   agentThreads: () => get<AgentThreadHeader[]>('/api/agent/threads'),
-  createAgentThread: (scope: string, goal: string) =>
-    post<AgentThreadView>('/api/agent/threads', { scope, goal }),
+  createAgentThread: (scope: string, goal: string, model?: AgentModelChoice) =>
+    post<AgentThreadView>('/api/agent/threads', { scope, goal, ...(model ?? {}) }),
+  agentModels: () => get<AgentModels>('/api/agent/models'),
+  setAgentModel: (id: string, model: AgentModelChoice) =>
+    post<AgentThreadView>(`/api/agent/threads/${id}/model`, model),
+  replaceAgentContext: (id: string, text: string) =>
+    put<AgentThreadView>(`/api/agent/threads/${id}/context`, { text }),
   agentThread: (id: string) => get<AgentThreadView>(`/api/agent/threads/${id}`),
   sendAgentMessage: (id: string, text: string) =>
     post<AgentRunResponse>(`/api/agent/threads/${id}/messages`, { text }),

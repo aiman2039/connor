@@ -7,6 +7,7 @@
 
 mod anthropic;
 mod openai;
+mod pool;
 mod replay;
 mod scripted;
 mod settings;
@@ -16,17 +17,21 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use anthropic::AnthropicClient;
-pub use openai::OpenAiClient;
+pub use openai::{OpenAiClient, OpenAiConfig};
+pub use pool::{ModelChoice, ModelPool};
 pub use replay::{RecordedCall, RecordedPrompt, RecordingClient, ReplayClient, ReplayMatcher};
 pub use scripted::{RecordedRequest, ScriptedClient};
 pub use settings::ModelSettings;
 pub use structured::{JsonAskInput, StructuredHelpers};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
     OpenAi,
     Anthropic,
+    /// OpenRouter through its OpenAI-compatible Responses API. Raw turns are tagged
+    /// `openrouter`, so they are replayed only to OpenRouter.
+    OpenRouter,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

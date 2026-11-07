@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+
+import { contextChip, customModel, groupModels, initialModel, modelKey, modelLabel, modelOptions, parseModelKey, sameModel } from './agentModels.js';
+import type { AgentModels } from './types.js';
+
+const models: AgentModels = {
+  default: { provider: 'anthropic', model: 'claude-opus-5-5' },
+  available: [
+    { provider: 'anthropic', model: 'claude-opus-5-5', label: 'claude-opus-5-5 (default)' },
+    { provider: 'anthropic', model: 'claude-haiku-5-5', label: 'claude-haiku-5-5' },
+    { provider: 'openrouter', model: 'openai/gpt-5-nano', label: 'openai/gpt-5-nano' },
+  ],
+  providers: ['anthropic', 'openrouter'],
+};
+
+describe('model keys and labels', () => {
+  it('round-trips provider and model ids with slashes', () => {
+    const choice = { provider: 'openrouter', model: 'anthropic/claude-sonnet-5-5' };
+    expect(modelKey(choice)).toBe('openrouter|anthropic/claude-sonnet-5-5');
+    expect(parseModelKey(modelKey(choice))).toEqual(choice);
+    expect(parseModelKey('openrouter|')).toBeNull();
+    expect(parseModelKey('|x')).toBeNull();
+    expect(modelLabel(choice)).toBe('openrouter · anthropic/claude-sonnet-5-5');
+    expect(sameModel(choice, { ...choice })).toBe(true);
+    expect(sameModel(choice, null)).toBe(false);
+  });
+});
+
+describe('groupModels', () => {
+  it('groups by provider in server order', () => {
+    expect(groupModels(models).map((g) => [g.provider, g.models.map((m) => m.model)])).toEqual([
+      ['anthropic', ['claude-opus-5-5', 'claude-haiku-5-5']],
+      ['openrouter', ['openai/gpt-5-nano']],
+    ]);
+  });
+
+  it('puts a current model that is not listed first in its group', () => {
+    const groups = groupModels(models, { provider: 'openrouter', model: 'x/custom' });
+    expect(groups[1]!.models[0]).toEqual({ model: 'x/custom', label: 'x/custom (current)' });
+    expect(groupModels(models, { provider: 'anthropic', model: 'claude-haiku-5-5' })[0]!.models).toHaveLength(2);
+    expect(groupModels(null, { provider: 'openai', model: 'gpt-5' })).toEqual([
+      { provider: 'openai', models: [{ model: 'gpt-5', label: 'gpt-5 (current)' }] },
+    ]);
+  });
+});
+
+describe('modelOptions and initialModel', () => {
+  it('labels options with the provider', () => {
+    const options = modelOptions(models);
+    expect(options[0]).toEqual({
+      value: 'anthropic|claude-opus-5-5',
+      label: 'anthropic · claude-opus-5-5 (default)',
+      hint: 'anthropic model claude-opus-5-5',
+    });
+    expect(options).toHaveLength(3);
+  });
+
+  it('starts from the current thread, else the default', () => {
+    expect(initialModel(models, { provider: 'openrouter', model: 'm' })).toEqual({ provider: 'openrouter', model: 'm' });
+    expect(initialModel(models, null)).toEqual(models.default);
+    expect(initialModel(null)).toBeNull();
+  });
+});
+
+describe('customModel', () => {
+  it('accepts a trimmed id without spaces', () => {
+    expect(customModel('openrouter', '  meta/llama-5 ')).toEqual({ provider: 'openrouter', model: 'meta/llama-5' });
+    expect(customModel('openrouter', 'two words')).toBeNull();
+    expect(customModel('', 'x')).toBeNull();
+    expect(customModel('openai', ' ')).toBeNull();
+  });
+});
+
+describe('contextChip', () => {
+  it('counts non-empty lines', () => {
+    expect(contextChip(null)).toBeNull();
+    expect(contextChip('  ')).toBeNull();
+    expect(contextChip('node a')).toBe('Context attached · 1 line');
+    expect(contextChip('a\n\nb\n')).toBe('Context attached · 2 lines');
+  });
+});

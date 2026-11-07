@@ -15,7 +15,7 @@ use super::thread::{AgentThread, PendingTools};
 use super::worktree::ThreadWorktree;
 use crate::llm::{Message, Role};
 
-/// Fixed facts about a thread, written once.
+/// Facts about a thread, written first. A later header record (a model change) replaces it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadHeader {
     pub id: String,
@@ -31,6 +31,9 @@ pub struct ThreadHeader {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<ThreadWorktree>,
 }
+
+/// How a serialized header record starts (the tag is written first).
+const HEADER_LINE: &str = "{\"type\":\"header\"";
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -119,6 +122,18 @@ impl ThreadStore {
         Ok(final_len)
     }
 
+    /// Records a changed header (provider and model) for an existing thread. The log keeps
+    /// the old one; the last header wins on load.
+    pub fn set_header(&self, header: &ThreadHeader) -> Result<(), StoreError> {
+        let path = self.path(&header.id);
+        if !path.exists() {
+            return Err(StoreError::NotFound {
+                id: header.id.clone(),
+            });
+        }
+        Self::append_raw(&path, &Self::line(&Record::Header(header.clone())))
+    }
+
     /// Rebuilds the thread. Also returns the `saved` count for the next [`Self::save`].
     pub fn load(&self, id: &str) -> Result<(ThreadHeader, AgentThread, usize), StoreError> {
         let path = self.path(id);
@@ -179,14 +194,24 @@ impl ThreadStore {
             let path = entry.path();
             if path.extension().is_some_and(|e| e == "jsonl")
                 && let Ok(text) = std::fs::read_to_string(&path)
-                && let Some(Ok(Record::Header(header))) =
-                    text.lines().next().map(serde_json::from_str::<Record>)
+                && let Some(header) = Self::last_header(&text)
             {
                 headers.push(header);
             }
         }
         headers.sort_by(|a, b| (a.created_ms, &a.id).cmp(&(b.created_ms, &b.id)));
         Ok(headers)
+    }
+
+    /// The newest header record: the first line, or a later model change.
+    fn last_header(text: &str) -> Option<ThreadHeader> {
+        text.lines()
+            .rev()
+            .filter(|line| line.starts_with(HEADER_LINE))
+            .find_map(|line| match serde_json::from_str::<Record>(line) {
+                Ok(Record::Header(header)) => Some(header),
+                _ => None,
+            })
     }
 
     fn parse(path: &Path, text: &str) -> Result<Vec<Record>, StoreError> {
@@ -416,5 +441,26 @@ mod tests {
             Err(StoreError::NotFound { .. })
         ));
         assert_eq!(store.list().unwrap(), [header("t3")]);
+    }
+
+    #[test]
+    fn set_header_changes_the_model_for_load_and_list() {
+        let store = store();
+        let thread = AgentThread::new("t4".to_string(), ".".to_string(), "g".to_string());
+        store.create(&header("t4"), &thread).unwrap();
+        store.save(&thread, 0).unwrap();
+        let changed = ThreadHeader {
+            provider: "openrouter".to_string(),
+            model: "openai/gpt-5-nano".to_string(),
+            ..header("t4")
+        };
+        store.set_header(&changed).unwrap();
+        store.save(&thread, 0).unwrap();
+        assert_eq!(store.load("t4").unwrap().0, changed);
+        assert_eq!(store.list().unwrap(), [changed]);
+        assert!(matches!(
+            store.set_header(&header("missing")),
+            Err(StoreError::NotFound { .. })
+        ));
     }
 }
