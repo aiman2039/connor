@@ -343,6 +343,18 @@
       {
         "path": "connor_backend::agent::requests",
         "kind": "Struct",
+        "name": "AcceptRequest",
+        "signature": "pub struct AcceptRequest"
+      },
+      {
+        "path": "connor_backend::agent::requests",
+        "kind": "Struct",
+        "name": "AcceptedRequest",
+        "signature": "pub struct AcceptedRequest"
+      },
+      {
+        "path": "connor_backend::agent::requests",
+        "kind": "Struct",
         "name": "ChangeRequest",
         "signature": "pub struct ChangeRequest"
       },
@@ -357,6 +369,48 @@
         "kind": "Struct",
         "name": "RequestStore",
         "signature": "pub struct RequestStore"
+      },
+      {
+        "path": "connor_backend::agent::requests::AcceptRequest",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::AcceptRequest",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::AcceptRequest",
+        "kind": "Field",
+        "name": "request",
+        "signature": "pub request: ChangeRequest"
+      },
+      {
+        "path": "connor_backend::agent::requests::AcceptRequest",
+        "kind": "Field",
+        "name": "worktree",
+        "signature": "pub worktree: bool"
+      },
+      {
+        "path": "connor_backend::agent::requests::AcceptedRequest",
+        "kind": "Field",
+        "name": "header",
+        "signature": "pub header: ThreadHeader"
+      },
+      {
+        "path": "connor_backend::agent::requests::AcceptedRequest",
+        "kind": "Field",
+        "name": "request",
+        "signature": "pub request: ChangeRequest"
+      },
+      {
+        "path": "connor_backend::agent::requests::AcceptedRequest",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: AgentThread"
       },
       {
         "path": "connor_backend::agent::requests::ChangeRequest",
@@ -463,8 +517,26 @@
       {
         "path": "connor_backend::agent::requests::RequestError",
         "kind": "EnumMember",
+        "name": "NotComponent",
+        "signature": "NotComponent"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestError",
+        "kind": "EnumMember",
         "name": "NotFound",
         "signature": "NotFound"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestError",
+        "kind": "EnumMember",
+        "name": "NotOpen",
+        "signature": "NotOpen"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestError",
+        "kind": "EnumMember",
+        "name": "Thread",
+        "signature": "Thread"
       },
       {
         "path": "connor_backend::agent::requests::RequestError::Corrupt",
@@ -491,10 +563,34 @@
         "signature": "pub source: Error"
       },
       {
+        "path": "connor_backend::agent::requests::RequestError::NotComponent",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
         "path": "connor_backend::agent::requests::RequestError::NotFound",
         "kind": "Field",
         "name": "id",
         "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestError::NotOpen",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestError::Thread",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestError::Thread",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
       },
       {
         "path": "connor_backend::agent::requests::RequestStatus",
@@ -513,6 +609,24 @@
         "kind": "EnumMember",
         "name": "Open",
         "signature": "Open"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestStore",
+        "kind": "Method",
+        "name": "accept",
+        "signature": "pub fn accept(&self, input: AcceptRequest) -> Result<AcceptedRequest, RequestError>"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestStore",
+        "kind": "Method",
+        "name": "acceptable",
+        "signature": "pub fn acceptable(&self, id: &str) -> Result<ChangeRequest, RequestError>"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestStore",
+        "kind": "Method",
+        "name": "dismiss",
+        "signature": "pub fn dismiss(&self, id: &str) -> Result<ChangeRequest, RequestError>"
       },
       {
         "path": "connor_backend::agent::requests::RequestStore",
