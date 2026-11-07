@@ -1,6 +1,86 @@
 {
   "v": 1,
   "components": {
+    "apps/backend/src/acp": [
+      {
+        "path": "connor_backend",
+        "kind": "Module",
+        "name": "acp",
+        "signature": "pub mod acp"
+      },
+      {
+        "path": "connor_backend::acp::server",
+        "kind": "Struct",
+        "name": "AcpServer",
+        "signature": "pub struct AcpServer"
+      },
+      {
+        "path": "connor_backend::acp::server",
+        "kind": "Struct",
+        "name": "AcpServerInput",
+        "signature": "pub struct AcpServerInput"
+      },
+      {
+        "path": "connor_backend::acp::server::AcpServer",
+        "kind": "Constant",
+        "name": "DEFAULT_COMPACT_AT_TOKENS",
+        "signature": "pub const DEFAULT_COMPACT_AT_TOKENS: u64"
+      },
+      {
+        "path": "connor_backend::acp::server::AcpServer",
+        "kind": "Constant",
+        "name": "DEFAULT_MAX_STEPS",
+        "signature": "pub const DEFAULT_MAX_STEPS: usize"
+      },
+      {
+        "path": "connor_backend::acp::server::AcpServer",
+        "kind": "Method",
+        "name": "agent",
+        "signature": "pub fn agent(self) -> impl ConnectTo<Client>"
+      },
+      {
+        "path": "connor_backend::acp::server::AcpServer",
+        "kind": "Method",
+        "name": "serve_stdio",
+        "signature": "pub async fn serve_stdio(self) -> Result<(), Error>"
+      },
+      {
+        "path": "connor_backend::acp::server::AcpServer",
+        "kind": "StaticMethod",
+        "name": "init_stderr_logging",
+        "signature": "pub fn init_stderr_logging()"
+      },
+      {
+        "path": "connor_backend::acp::server::AcpServer",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(input: AcpServerInput) -> Self"
+      },
+      {
+        "path": "connor_backend::acp::server::AcpServerInput",
+        "kind": "Field",
+        "name": "client",
+        "signature": "pub client: Result<ModelClient, LlmError>"
+      },
+      {
+        "path": "connor_backend::acp::server::AcpServerInput",
+        "kind": "Field",
+        "name": "compact_at_tokens",
+        "signature": "pub compact_at_tokens: u64"
+      },
+      {
+        "path": "connor_backend::acp::server::AcpServerInput",
+        "kind": "Field",
+        "name": "max_steps",
+        "signature": "pub max_steps: usize"
+      },
+      {
+        "path": "connor_backend::acp::server::AcpServerInput",
+        "kind": "Field",
+        "name": "settings",
+        "signature": "pub settings: ModelSettings"
+      }
+    ],
     "apps/backend/src/agent": [
       {
         "path": "connor_backend",
@@ -1097,6 +1177,12 @@
       {
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
+        "name": "cancel",
+        "signature": "pub cancel: Option<Arc<Atomic<bool>, Global>>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
         "name": "context_tokens",
         "signature": "pub context_tokens: u64"
       },
@@ -1153,6 +1239,12 @@
         "kind": "Method",
         "name": "add_context",
         "signature": "pub fn add_context(&mut self, text: &str)"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Method",
+        "name": "cancel_requested",
+        "signature": "pub fn cancel_requested(&self) -> bool"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",

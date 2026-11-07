@@ -1,0 +1,396 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test assertions and fixtures may panic"
+)]
+//! Drives `connor acp` end to end over an in-memory connection: an ACP client (the SDK's
+//! `Client`) talks to the agent, which runs real tools against a temporary git repo with
+//! model turns replayed from `tests/fixtures/replay/acp_write_outside_scope/`.
+//!
+//! The recorded model writes `b/new.txt` from scope `a`, so every run asks for permission.
+//!
+//! Regenerate the fixture (scripted, no provider call):
+//! `cargo test -p connor-backend --test acp -- --ignored record_acp_write_outside_scope`
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+
+use agent_client_protocol::schema::ProtocolVersion;
+use agent_client_protocol::schema::v1::{
+    CancelNotification, ContentBlock, InitializeRequest, LoadSessionRequest, NewSessionRequest,
+    PromptRequest, RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
+    SelectedPermissionOutcome, SessionId, SessionNotification, SessionUpdate, StopReason,
+    ToolCallContent, ToolCallStatus, ToolKind,
+};
+use agent_client_protocol::{Agent, Client, ConnectionTo};
+use connor_backend::acp::{AcpServer, AcpServerInput};
+use connor_backend::llm::{
+    ContentBlock as LlmBlock, Message, ModelClient, ModelResponse, ModelSettings, Provider,
+    RecordingClient, ReplayClient, Role, ScriptedClient, StopReason as LlmStop, Usage,
+};
+use serde_json::json;
+
+const FIXTURE: &str = "acp_write_outside_scope";
+const PROMPT: &str = "Create b/new.txt.";
+const DONE_TEXT: &str = "Wrote b/new.txt.";
+
+fn fixture_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/replay")
+        .join(FIXTURE)
+}
+
+/// A fresh git repo with one commit: root rules, folders `a` and `b`.
+fn repo(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "connor-acp-it-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(dir.join("a")).unwrap();
+    std::fs::create_dir_all(dir.join("b")).unwrap();
+    std::fs::write(dir.join("AGENTS.md"), "Root rule: keep files short.\n").unwrap();
+    std::fs::write(dir.join("a/f.txt"), "hello\n").unwrap();
+    std::fs::write(dir.join("b/keep.txt"), "keep\n").unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &["add", "-A"],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "-m",
+            "init",
+        ],
+    ] {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(&dir)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+    dir.canonicalize().unwrap()
+}
+
+/// Where the session's thread works: its worktree, or the repo when worktrees are off.
+fn thread_root(repo: &Path, session: &SessionId) -> PathBuf {
+    let worktree = repo.join(".connor-state/worktrees").join(&*session.0);
+    if worktree.is_dir() {
+        worktree
+    } else {
+        repo.to_path_buf()
+    }
+}
+
+fn server(client: ModelClient) -> AcpServer {
+    AcpServer::new(AcpServerInput {
+        client: Ok(client),
+        settings: ModelSettings::new(
+            Provider::Anthropic,
+            Some("recorded-model".to_string()),
+            "high",
+        )
+        .unwrap(),
+        max_steps: 8,
+        compact_at_tokens: 0,
+    })
+}
+
+fn replay_server() -> AcpServer {
+    server(ModelClient::Replay(
+        ReplayClient::load(&fixture_dir()).unwrap(),
+    ))
+}
+
+/// How the test client answers `session/request_permission`.
+#[derive(Clone, Copy)]
+enum Answer {
+    Pick(&'static str),
+    /// Sends `session/cancel`, then answers `cancelled` (as an editor does on Stop).
+    CancelTurn,
+}
+
+#[derive(Default)]
+struct Seen {
+    updates: Vec<SessionUpdate>,
+    permissions: Vec<RequestPermissionRequest>,
+}
+
+struct Turn {
+    session: SessionId,
+    stop: StopReason,
+    seen: Seen,
+}
+
+/// initialize → session/new (cwd = `repo/a`) → one prompt.
+async fn prompt_turn(server: AcpServer, repo: &Path, answer: Answer) -> Turn {
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let on_update = seen.clone();
+    let on_permission = seen.clone();
+    let cwd = repo.join("a");
+    let (session, stop) = Client
+        .builder()
+        .on_receive_notification(
+            async move |notification: SessionNotification, _cx| {
+                on_update.lock().unwrap().updates.push(notification.update);
+                Ok(())
+            },
+            agent_client_protocol::on_receive_notification!(),
+        )
+        .on_receive_request(
+            async move |request: RequestPermissionRequest, responder, cx: ConnectionTo<Agent>| {
+                let session = request.session_id.clone();
+                on_permission.lock().unwrap().permissions.push(request);
+                let outcome = match answer {
+                    Answer::Pick(id) => RequestPermissionOutcome::Selected(
+                        SelectedPermissionOutcome::new(id.to_string()),
+                    ),
+                    Answer::CancelTurn => {
+                        cx.send_notification(CancelNotification::new(session))?;
+                        RequestPermissionOutcome::Cancelled
+                    }
+                };
+                responder.respond(RequestPermissionResponse::new(outcome))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .connect_with(server.agent(), async |cx: ConnectionTo<Agent>| {
+            let init = cx
+                .send_request(InitializeRequest::new(ProtocolVersion::V1))
+                .block_task()
+                .await?;
+            assert_eq!(init.protocol_version, ProtocolVersion::V1);
+            assert!(init.agent_capabilities.load_session);
+            assert!(!init.agent_capabilities.prompt_capabilities.image);
+            let session = cx
+                .send_request(NewSessionRequest::new(cwd.clone()))
+                .block_task()
+                .await?;
+            let response = cx
+                .send_request(PromptRequest::new(
+                    session.session_id.clone(),
+                    vec![ContentBlock::from(PROMPT)],
+                ))
+                .block_task()
+                .await?;
+            Ok((session.session_id, response.stop_reason))
+        })
+        .await
+        .unwrap();
+    let seen = Arc::try_unwrap(seen)
+        .ok()
+        .expect("handlers dropped")
+        .into_inner()
+        .unwrap();
+    Turn {
+        session,
+        stop,
+        seen,
+    }
+}
+
+fn messages(updates: &[SessionUpdate]) -> Vec<String> {
+    updates
+        .iter()
+        .filter_map(|u| match u {
+            SessionUpdate::AgentMessageChunk(chunk) => match &chunk.content {
+                ContentBlock::Text(t) => Some(t.text.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+fn statuses(updates: &[SessionUpdate]) -> Vec<ToolCallStatus> {
+    updates
+        .iter()
+        .filter_map(|u| match u {
+            SessionUpdate::ToolCall(call) => Some(call.status),
+            SessionUpdate::ToolCallUpdate(update) => update.fields.status,
+            _ => None,
+        })
+        .collect()
+}
+
+fn reply(content: Vec<LlmBlock>, stop: LlmStop) -> ModelResponse {
+    ModelResponse {
+        message: Message {
+            role: Role::Assistant,
+            content,
+            raw: None,
+        },
+        stop,
+        usage: Usage {
+            input_tokens: 120,
+            output_tokens: 20,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+        },
+        notices: Vec::new(),
+    }
+}
+
+#[tokio::test]
+#[ignore = "rewrites the committed fixture"]
+async fn record_acp_write_outside_scope() {
+    let dir = fixture_dir();
+    let _ = std::fs::remove_dir_all(&dir);
+    let script = ScriptedClient::new(vec![
+        reply(
+            vec![LlmBlock::ToolUse {
+                id: "call_1".to_string(),
+                name: "write_file".to_string(),
+                input: json!({ "path": "b/new.txt", "content": "from connor\n" }),
+            }],
+            LlmStop::ToolUse,
+        ),
+        reply(
+            vec![LlmBlock::Text {
+                text: DONE_TEXT.to_string(),
+            }],
+            LlmStop::EndTurn,
+        ),
+    ]);
+    let client =
+        ModelClient::Recording(RecordingClient::new(ModelClient::Scripted(script), &dir).unwrap());
+    let repo = repo("record");
+    let turn = prompt_turn(server(client), &repo, Answer::Pick("allow_once")).await;
+    assert_eq!(turn.stop, StopReason::EndTurn);
+}
+
+#[tokio::test]
+async fn allow_once_runs_the_write_and_ends_the_turn() {
+    let repo = repo("allow");
+    let server = replay_server();
+
+    let turn = prompt_turn(server.clone(), &repo, Answer::Pick("allow_once")).await;
+
+    assert_eq!(turn.stop, StopReason::EndTurn);
+    let root = thread_root(&repo, &turn.session);
+    assert_eq!(
+        std::fs::read_to_string(root.join("b/new.txt")).unwrap(),
+        "from connor\n"
+    );
+    let [permission] = &turn.seen.permissions[..] else {
+        panic!(
+            "one permission request expected: {:?}",
+            turn.seen.permissions
+        )
+    };
+    assert_eq!(&*permission.tool_call.tool_call_id.0, "call_1");
+    let ids: Vec<&str> = permission.options.iter().map(|o| &*o.option_id.0).collect();
+    assert_eq!(ids, ["allow_once", "allow_always", "reject_once"]);
+    let updates = &turn.seen.updates;
+    let call = updates
+        .iter()
+        .find_map(|u| match u {
+            SessionUpdate::ToolCall(call) => Some(call),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(call.kind, ToolKind::Edit);
+    assert_eq!(call.title, "Write `b/new.txt`");
+    assert_eq!(
+        statuses(updates),
+        [
+            ToolCallStatus::Pending,
+            ToolCallStatus::InProgress,
+            ToolCallStatus::Completed
+        ]
+    );
+    let diff = updates
+        .iter()
+        .find_map(|u| match u {
+            SessionUpdate::ToolCallUpdate(update) => update
+                .fields
+                .content
+                .iter()
+                .flatten()
+                .find_map(|c| match c {
+                    ToolCallContent::Diff(diff) => Some(diff.clone()),
+                    _ => None,
+                }),
+            _ => None,
+        })
+        .expect("a diff for the write");
+    assert_eq!(diff.path, root.join("b/new.txt"));
+    assert_eq!(diff.old_text, None);
+    assert_eq!(diff.new_text, "from connor\n");
+    assert_eq!(messages(updates), [DONE_TEXT]);
+
+    // session/load replays the saved transcript.
+    let loaded = Arc::new(Mutex::new(Vec::new()));
+    let on_update = loaded.clone();
+    let session = turn.session.clone();
+    let cwd = repo.join("a");
+    Client
+        .builder()
+        .on_receive_notification(
+            async move |notification: SessionNotification, _cx| {
+                on_update.lock().unwrap().push(notification.update);
+                Ok(())
+            },
+            agent_client_protocol::on_receive_notification!(),
+        )
+        .connect_with(server.agent(), async |cx: ConnectionTo<Agent>| {
+            cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                .block_task()
+                .await?;
+            cx.send_request(LoadSessionRequest::new(session, cwd))
+                .block_task()
+                .await
+        })
+        .await
+        .unwrap();
+    let loaded = loaded.lock().unwrap();
+    let SessionUpdate::UserMessageChunk(first) = &loaded[0] else {
+        panic!("transcript starts with the prompt: {loaded:?}")
+    };
+    assert_eq!(first.content, ContentBlock::from(PROMPT));
+    assert_eq!(
+        statuses(&loaded),
+        [ToolCallStatus::Pending, ToolCallStatus::Completed]
+    );
+    assert_eq!(messages(&loaded), [DONE_TEXT]);
+}
+
+#[tokio::test]
+async fn deny_skips_the_write_and_the_model_continues() {
+    let repo = repo("deny");
+
+    let turn = prompt_turn(replay_server(), &repo, Answer::Pick("reject_once")).await;
+
+    assert_eq!(turn.stop, StopReason::EndTurn);
+    assert!(!thread_root(&repo, &turn.session).join("b/new.txt").exists());
+    assert_eq!(
+        statuses(&turn.seen.updates),
+        [ToolCallStatus::Pending, ToolCallStatus::Failed]
+    );
+    assert_eq!(messages(&turn.seen.updates), [DONE_TEXT]);
+}
+
+#[tokio::test]
+async fn cancel_while_asking_denies_and_stops_before_the_next_model_call() {
+    let repo = repo("cancel");
+
+    let turn = prompt_turn(replay_server(), &repo, Answer::CancelTurn).await;
+
+    assert_eq!(turn.stop, StopReason::Cancelled);
+    assert!(!thread_root(&repo, &turn.session).join("b/new.txt").exists());
+    assert_eq!(
+        statuses(&turn.seen.updates),
+        [ToolCallStatus::Pending, ToolCallStatus::Failed]
+    );
+    // The second recorded model call (the closing text) never ran.
+    assert!(messages(&turn.seen.updates).is_empty());
+}

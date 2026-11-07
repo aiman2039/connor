@@ -412,6 +412,8 @@ impl ToolHelpers {
         let child = tokio::process::Command::new(program_run)
             .args(args_run)
             .current_dir(ctx.workspace_root)
+            // Never the parent's stdin: under `connor acp` it carries JSON-RPC.
+            .stdin(std::process::Stdio::null())
             .kill_on_drop(true)
             .output();
         let output = tokio::time::timeout(COMMAND_TIMEOUT, child)
