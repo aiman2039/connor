@@ -8,9 +8,5 @@
     "Parses Rust and TypeScript symbols with tree-sitter and skips oversized files",
     "Adds file-to-file import edges with file:line evidence inside a folder"
   ],
-  "declaredDeps": [
-    "apps/backend/src/error",
-    "apps/backend/src/scope"
-  ],
   "status": "approved"
 }

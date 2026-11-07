@@ -7,10 +7,5 @@
     "Same sources give a byte-identical graph",
     "Cross-component edges carry calls, types and file:line evidence"
   ],
-  "declaredDeps": [
-    "apps/backend/src/error",
-    "apps/backend/src/scip",
-    "apps/backend/src/scope"
-  ],
   "status": "approved"
 }

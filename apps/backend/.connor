@@ -8,12 +8,6 @@
     "Pauses out-of-scope writes for user approval (allow once, widen, deny)",
     "Holds One-by-One item answers in memory until Submit Batch"
   ],
-  "declaredDeps": [
-    "crates/anthropic-compat",
-    "crates/credentials",
-    "crates/inference-relay",
-    "crates/openai-compat"
-  ],
   "status": "approved",
   "inferredEdges": [
     {

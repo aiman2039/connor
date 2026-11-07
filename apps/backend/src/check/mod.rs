@@ -37,6 +37,25 @@ pub struct SpecSet {
 }
 
 impl CheckHelpers {
+    /// Writes `.connor.spec` for every component that has a valid `.connor` and no spec,
+    /// moving `declaredDeps` / `allow` into it. Returns the migrated folders.
+    pub fn migrate_specs(workspace_root: &Path) -> Result<Vec<String>, BackendError> {
+        let folders = ComponentHelpers::scan(workspace_root)?;
+        let loaded = ComponentHelpers::load(workspace_root, &folders)?;
+        let mut migrated = Vec::new();
+        for component in &loaded.components {
+            let Some(meta) = &component.meta else {
+                continue;
+            };
+            if crate::spec::MigrateHelpers::migrate(workspace_root, &component.folder, meta)?
+                == crate::spec::MigrateOutcome::Migrated
+            {
+                migrated.push(component.folder.clone());
+            }
+        }
+        Ok(migrated)
+    }
+
     /// Blocking: walks the repo and parses every `.connor.spec` (no indexers).
     pub fn specs(workspace_root: &Path) -> Result<SpecSet, BackendError> {
         let folders = ComponentHelpers::scan(workspace_root)?;

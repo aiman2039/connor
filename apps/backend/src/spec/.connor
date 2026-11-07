@@ -7,8 +7,5 @@
     "All errors are reported, not only the first",
     "No dependency on the check module (check depends on spec)"
   ],
-  "declaredDeps": [
-    "apps/backend/src/scope"
-  ],
   "status": "approved"
 }

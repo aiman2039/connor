@@ -8,11 +8,5 @@
     "Output is sorted and byte-stable for the same input",
     "Every diagnostic fails the check unless allowed"
   ],
-  "declaredDeps": [
-    "apps/backend/src/error",
-    "apps/backend/src/scip",
-    "apps/backend/src/scope",
-    "apps/backend/src/spec"
-  ],
   "status": "approved"
 }
