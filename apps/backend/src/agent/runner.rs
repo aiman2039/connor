@@ -82,6 +82,14 @@ pub struct WrapSource {
     pub prompt: PromptWrap,
 }
 
+/// How one tool call runs: its approval gate, and whether `pre_tool` hooks still run
+/// (they already ran when resuming a call that paused for approval).
+#[derive(Clone, Copy)]
+struct CallMode {
+    gate: Gate,
+    pre_hooks: bool,
+}
+
 #[derive(Default)]
 struct HookVerdict {
     block: Option<String>,
@@ -168,7 +176,17 @@ impl AgentRunner<'_> {
                     Gate::Approved
                 };
                 match self
-                    .execute_call(thread, &hooks, &mcp, first, gate, false, on_event)
+                    .execute_call(
+                        thread,
+                        &hooks,
+                        &mcp,
+                        first,
+                        CallMode {
+                            gate,
+                            pre_hooks: false,
+                        },
+                        on_event,
+                    )
                     .await
                 {
                     CallEnd::Done(result) => results.push(result),
@@ -299,7 +317,17 @@ impl AgentRunner<'_> {
         for (index, call) in calls.iter().enumerate() {
             let gate = Self::remembered_gate(thread, mcp, call);
             match self
-                .execute_call(thread, hooks, mcp, call, gate, true, on_event)
+                .execute_call(
+                    thread,
+                    hooks,
+                    mcp,
+                    call,
+                    CallMode {
+                        gate,
+                        pre_hooks: true,
+                    },
+                    on_event,
+                )
                 .await
             {
                 CallEnd::Done(result) => results.push(result),
@@ -328,10 +356,10 @@ impl AgentRunner<'_> {
         hooks: &[HookEntry],
         mcp: &McpTools,
         call: &ToolCall,
-        gate: Gate,
-        pre_hooks: bool,
+        mode: CallMode,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> CallEnd {
+        let CallMode { gate, pre_hooks } = mode;
         let tool = json!({ "id": call.id, "name": call.name, "input": call.input });
         let (mut content, is_error, blocked) = 'run: {
             if pre_hooks {

@@ -61,7 +61,8 @@ impl PermissionFeedback {
         })
     }
 
-    /// The request without tool output: a write's path and reason, a command's argv.
+    /// The request without tool output: a write's path and reason, a command's argv, an
+    /// MCP tool's name (never its input).
     fn subject(approval: &Approval) -> PermissionSubject {
         let (kind, path, reason, argv) = match approval {
             Approval::Write { path, reason } => {
@@ -69,6 +70,13 @@ impl PermissionFeedback {
             }
             Approval::Command { argv } => ("command", None, None, Some(argv.clone())),
             Approval::Unsandboxed { argv, .. } => ("unsandboxed", None, None, Some(argv.clone())),
+            // Server and tool only: the call input can hold anything the model sent.
+            Approval::Mcp { server, tool, .. } => (
+                "mcp",
+                None,
+                None,
+                Some(vec![format!("mcp__{server}__{tool}")]),
+            ),
         };
         PermissionSubject {
             kind: kind.to_string(),
