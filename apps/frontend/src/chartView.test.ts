@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   applySelect,
+  commonFolder,
   compareOverlay,
   edgeDetails,
   edgeKey,
@@ -218,6 +219,15 @@ describe('edge inspector and selection', () => {
       { type: 'position', id: 'c' },
     ]);
     expect([...next]).toEqual(['b']);
+  });
+});
+
+describe('common folder', () => {
+  it('finds the deepest shared folder', () => {
+    expect(commonFolder(['apps/backend/src/a', 'apps/backend/src/b'])).toBe('apps/backend/src');
+    expect(commonFolder(['apps/cli', 'crates/x'])).toBe('.');
+    expect(commonFolder(['apps/cli'])).toBe('apps/cli');
+    expect(commonFolder(['.', 'apps'])).toBe('.');
   });
 });
 
