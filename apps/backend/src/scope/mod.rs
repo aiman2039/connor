@@ -28,6 +28,10 @@ pub struct ConnorFolderMeta {
     /// Suppressions for `connor check` findings. Each one needs a reason.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allow: Vec<AllowEntry>,
+    /// Always-on rules for threads scoped here or below, sent every turn after this
+    /// folder's AGENTS.md.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
     /// Commands run on agent loop events for threads scoped here or below.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hooks: Vec<HookEntry>,
@@ -251,25 +255,81 @@ impl ScopeHelpers {
         workspace_root: &Path,
         scope_folder: &str,
     ) -> Vec<(String, String, String)> {
-        let mut chain = Vec::new();
-        for folder in Self::folder_chain(scope_folder) {
-            let dir = if folder == "." {
-                workspace_root.to_path_buf()
-            } else {
-                workspace_root.join(&folder)
-            };
-            let agents_path = dir.join("AGENTS.md");
-            if let Ok(content) = std::fs::read_to_string(&agents_path) {
-                let rel_label = if folder == "." {
-                    "AGENTS.md".to_string()
-                } else {
-                    format!("{folder}/AGENTS.md")
-                };
+        Self::folder_chain(scope_folder)
+            .iter()
+            .flat_map(|folder| Self::folder_rules(workspace_root, folder))
+            .map(|(label, content)| {
                 let digest = Self::sha256_hex(&content);
-                chain.push((rel_label, content, digest));
+                (label, content, digest)
+            })
+            .collect()
+    }
+
+    /// Rule sources of one folder, in order: `AGENTS.md` (else `CLAUDE.md`, else
+    /// `.cursor/rules/*` or `.cursorrules`), then `AGENTS.override.md`, then the
+    /// `.connor` `rules`. Labels are repo-relative paths.
+    pub fn folder_rules(workspace_root: &Path, folder: &str) -> Vec<(String, String)> {
+        let dir = if folder == "." {
+            workspace_root.to_path_buf()
+        } else {
+            workspace_root.join(folder)
+        };
+        let label = |name: &str| {
+            if folder == "." {
+                name.to_string()
+            } else {
+                format!("{folder}/{name}")
+            }
+        };
+        let read = |name: &str| {
+            std::fs::read_to_string(dir.join(name))
+                .ok()
+                .filter(|t| !t.trim().is_empty())
+        };
+        let mut out = Vec::new();
+        if let Some(text) = read("AGENTS.md") {
+            out.push((label("AGENTS.md"), text));
+        } else if let Some(text) = read("CLAUDE.md") {
+            out.push((label("CLAUDE.md"), text));
+        } else {
+            let mut cursor: Vec<std::path::PathBuf> = std::fs::read_dir(dir.join(".cursor/rules"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "md" || x == "mdc"))
+                .collect();
+            cursor.sort();
+            for path in cursor {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                if let Some(text) = read(&format!(".cursor/rules/{name}")) {
+                    out.push((label(&format!(".cursor/rules/{name}")), text));
+                }
+            }
+            if out.is_empty()
+                && let Some(text) = read(".cursorrules")
+            {
+                out.push((label(".cursorrules"), text));
             }
         }
-        chain
+        if let Some(text) = read("AGENTS.override.md") {
+            out.push((label("AGENTS.override.md"), text));
+        }
+        if let Ok(Some(meta)) = Self::read_connor_meta(workspace_root, folder)
+            && !meta.rules.is_empty()
+        {
+            let mut text = String::new();
+            for rule in &meta.rules {
+                text.push_str("- ");
+                text.push_str(rule.trim());
+                text.push('\n');
+            }
+            out.push((label(".connor rules"), text));
+        }
+        out
     }
 
     /// Every folder git does not ignore, repo-relative and sorted (`.` first). Hidden
@@ -870,5 +930,65 @@ impl GraphScanHelpers {
             .map(PathBuf::from)
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_else(|| PathBuf::from("."))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rule_sources_fall_back_and_append_overrides_and_connor_rules() {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "connor-rules-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let write = |p: &str, t: &str| {
+            let path = dir.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, t).unwrap();
+        };
+        write("AGENTS.md", "root rules");
+        write("CLAUDE.md", "ignored: AGENTS.md wins");
+        write("AGENTS.override.md", "local override");
+        write("a/CLAUDE.md", "claude rules for a");
+        write(
+            "a/.connor",
+            r#"{ "title": "A", "oneLiner": "a", "rules": ["Never touch b/", " Run tests "] }"#,
+        );
+        write("a/b/.cursor/rules/z.mdc", "cursor z");
+        write("a/b/.cursor/rules/a.md", "cursor a");
+        write("a/b/.cursor/rules/skip.txt", "not a rule file");
+        write("c/.cursorrules", "legacy cursor");
+        let labels = |scope: &str| -> Vec<String> {
+            ScopeHelpers::collect_agents_chain(&dir, scope)
+                .into_iter()
+                .map(|(l, _, _)| l)
+                .collect()
+        };
+        assert_eq!(
+            labels("a/b"),
+            [
+                "AGENTS.md",
+                "AGENTS.override.md",
+                "a/CLAUDE.md",
+                "a/.connor rules",
+                "a/b/.cursor/rules/a.md",
+                "a/b/.cursor/rules/z.mdc"
+            ]
+        );
+        assert_eq!(
+            labels("c"),
+            ["AGENTS.md", "AGENTS.override.md", "c/.cursorrules"]
+        );
+        let rules = ScopeHelpers::collect_agents_chain(&dir, "a")
+            .into_iter()
+            .find(|(l, _, _)| l == "a/.connor rules")
+            .unwrap()
+            .1;
+        assert_eq!(rules, "- Never touch b/\n- Run tests\n");
     }
 }
