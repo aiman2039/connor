@@ -11,6 +11,7 @@
 )]
 //! Connor scoped agent harness backend library.
 
+pub mod agent;
 pub mod bisect;
 pub mod check;
 pub mod config;
