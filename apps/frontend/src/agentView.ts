@@ -137,3 +137,36 @@ export function diffLineClass(line: string): 'add' | 'del' | 'hunk' | 'file' | '
 export function mergeCommand(branch: string): string {
   return `git merge ${branch}`;
 }
+
+export type ContextTab = 'message' | 'system' | 'wraps' | 'rules' | 'history';
+
+/** Labels for the composer's context buttons, with sizes (tokens, counts). */
+export function contextTabs(
+  preview: Pick<PromptPreview, 'items' | 'wraps' | 'totalTokens'> | null,
+  history: { messages: number; contextTokens: number; summary: string | null },
+): { id: ContextTab; label: string; title: string }[] {
+  const wraps = preview ? wrapChip(preview) : null;
+  return [
+    { id: 'message', label: 'Message', title: 'The message exactly as it will be sent' },
+    {
+      id: 'system',
+      label: preview ? `System ~${preview.totalTokens}` : 'System',
+      title: 'Every part of the system prompt, with token estimates',
+    },
+    {
+      id: 'wraps',
+      label: wraps ? `Prefix/suffix · ${preview!.wraps.length}` : 'Prefix/suffix · none',
+      title: 'Text that .connor.jsonc files put around the system prompt and your messages',
+    },
+    {
+      id: 'rules',
+      label: preview ? `Rules ~${ruleTokens(preview)}` : 'Rules',
+      title: 'AGENTS.md files and rule toggles re-sent on every model call',
+    },
+    {
+      id: 'history',
+      label: `History · ${history.messages}${history.summary ? ' + summary' : ''}`,
+      title: `Conversation so far; the last call used ~${Math.round(history.contextTokens / 1000)}k tokens`,
+    },
+  ];
+}
