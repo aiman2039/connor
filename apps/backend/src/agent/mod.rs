@@ -1,5 +1,6 @@
 //! Connor's native agent loop and its scoped tools.
 
+mod attachments;
 mod checks;
 mod delegate;
 mod export;
@@ -21,6 +22,10 @@ mod todo;
 mod tools;
 mod worktree;
 
+pub use attachments::{
+    ATTACHMENTS_DIR, AttachmentError, AttachmentHelpers, AttachmentStore, MAX_IMAGE_BYTES,
+    MAX_IMAGES_PER_MESSAGE, NewImage,
+};
 pub use checks::{CheckRun, ChecksHelpers};
 pub use export::ThreadExport;
 pub use files::{FILE_SEARCH_LIMIT, FileQuery, FileSearch};

@@ -10,8 +10,11 @@ mod index;
 mod input;
 mod inspect;
 mod persist;
+mod queue;
 mod requests;
+mod review;
 mod runtime;
+mod setup;
 
 pub use account::{ProviderView, ProvidersView};
 pub use agent::{AgentModelOption, AgentModels};
@@ -21,6 +24,7 @@ pub use gate::AccessGate;
 use grants::CheckQuery;
 
 pub use persist::PersistHelpers;
+pub use queue::{AskItemsInput, AskSubitemsInput, ProposedItems, QueueHelpers};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -37,8 +41,8 @@ use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use crate::bisect::{
-    BisectHelpers, CreateThreadInput, PendingWriteApproval, ReviewItem, ReviewItemStatus,
-    ScopedThread, StageItemUpdateInput, ThreadMessage,
+    BisectHelpers, CreateThreadInput, PendingWriteApproval, ScopedThread, StageItemUpdateInput,
+    ThreadMessage,
 };
 use crate::config::{CompilePromptInput, ConfigHelpers, HarnessConfig};
 use crate::error::BackendError;
@@ -53,8 +57,8 @@ use crate::providers::{
 };
 use crate::scip::ScipIndex;
 use crate::scope::{
-    ConnorFolderMeta, FlowEdge, FlowNode, GraphScanHelpers, META_FILE, SaveConnorMetaInput,
-    ScopeHelpers, WriteCheckInput, WriteGateDecision,
+    ConnorFolderMeta, FlowEdge, FlowNode, GraphScanHelpers, SaveConnorMetaInput, ScopeHelpers,
+    WriteCheckInput, WriteGateDecision,
 };
 
 /// The configured default model and its client, built once at startup.
@@ -520,6 +524,9 @@ impl RouteHelpers {
             .route("/agent/threads/{id}", get(Self::get_agent_thread))
             .route("/check", get(Self::run_check))
             .route("/commands", get(Self::list_commands))
+            .route("/commands/expand", post(Self::expand_command))
+            .route("/init", post(Self::init_spec))
+            .route("/init/apply", post(Self::apply_init))
             .route("/index", get(Self::index_status))
             .route("/file", get(Self::file_preview).put(Self::file_save))
             .route("/heat", get(Self::change_heat))
@@ -552,7 +559,12 @@ impl RouteHelpers {
             )
             .route(
                 "/agent/threads/{id}/messages",
-                post(Self::send_agent_message),
+                post(Self::send_agent_message)
+                    .layer(axum::extract::DefaultBodyLimit::max(agent::SEND_BODY_LIMIT)),
+            )
+            .route(
+                "/agent/threads/{id}/attachments/{sha}",
+                get(Self::agent_attachment),
             )
             .route(
                 "/agent/threads/{id}/compact",
@@ -590,6 +602,7 @@ impl RouteHelpers {
             .route("/requests/{id}/dismiss", post(Self::dismiss_request))
             .merge(Self::inspect_routes())
             .merge(Self::account_routes())
+            .merge(Self::review_routes())
             .with_state(state);
 
         // No CORS layer: the UI is same-origin (embedded, or behind the Vite proxy).
@@ -1500,126 +1513,29 @@ impl RouteHelpers {
         let next_idx = thread.review_queue.len() + 1;
         drop(threads);
 
-        let mut generated_items = Vec::new();
-        let mut assistant_summary = String::new();
-
+        let mut proposed = ProposedItems::default();
         if ConfigHelpers::uses_model(&body.config.source) {
-            let schema = json!({
-                "type": "object",
-                "properties": {
-                    "assistantReply": { "type": "string" },
-                    "items": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "title": { "type": "string" },
-                                "prompt": { "type": "string" },
-                                "options": { "type": "array", "items": { "type": "string" } },
-                                "targetFiles": { "type": "array", "items": { "type": "string" } }
-                            },
-                            "required": ["title", "prompt", "options", "targetFiles"]
-                        }
-                    }
-                },
-                "required": ["assistantReply", "items"]
-            });
-            let user_prompt = format!(
-                "User request in scope '{scope_folder}': {}\nBreak your proposal into 2-4 discrete One-by-One review items so the human can review them one at a time before execution.",
-                body.message.trim()
-            );
+            let user_prompt = QueueHelpers::items_prompt(&scope_folder, &body.message);
+            let schema = QueueHelpers::items_schema();
             match Self::ask_model(&state, &compiled_system, &user_prompt, &schema).await {
                 Err(reason) => {
-                    assistant_summary =
+                    proposed.reply =
                         format!("Model unavailable ({reason}); default review items shown.");
                 }
-                Ok(val) => {
-                    if let Some(reply) = val.get("assistantReply").and_then(Value::as_str) {
-                        assistant_summary = reply.to_string();
-                    }
-                    if let Some(arr) = val.get("items").and_then(Value::as_array) {
-                        for (offset, item_val) in arr.iter().enumerate() {
-                            let title = item_val
-                                .get("title")
-                                .and_then(Value::as_str)
-                                .unwrap_or("Review item")
-                                .to_string();
-                            let prompt = item_val
-                                .get("prompt")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_string();
-                            let options = item_val
-                                .get("options")
-                                .and_then(Value::as_array)
-                                .map(|opts| {
-                                    opts.iter()
-                                        .filter_map(Value::as_str)
-                                        .map(str::to_string)
-                                        .collect::<Vec<_>>()
-                                })
-                                .unwrap_or_default();
-                            let target_files = item_val
-                                .get("targetFiles")
-                                .and_then(Value::as_array)
-                                .map(|files| {
-                                    files
-                                        .iter()
-                                        .filter_map(Value::as_str)
-                                        .map(str::to_string)
-                                        .collect::<Vec<_>>()
-                                })
-                                .unwrap_or_default();
-                            generated_items.push(ReviewItem {
-                                id: Uuid::new_v4().to_string(),
-                                title: format!("{}. {}", next_idx + offset, title),
-                                prompt,
-                                options: if options.is_empty() {
-                                    vec![
-                                        "Approve".to_string(),
-                                        "Revise".to_string(),
-                                        "Skip".to_string(),
-                                    ]
-                                } else {
-                                    options
-                                },
-                                draft_answer: String::new(),
-                                comments: Vec::new(),
-                                status: ReviewItemStatus::Unanswered,
-                                expanded_detail: None,
-                                target_files,
-                            });
-                        }
-                    }
-                }
+                Ok(val) => proposed = QueueHelpers::parse_items(&val, next_idx),
             }
         }
-
-        if generated_items.is_empty() {
-            let default_file = if scope_folder == "." {
-                META_FILE.to_string()
-            } else {
-                format!("{scope_folder}/{META_FILE}")
-            };
-            generated_items.push(ReviewItem {
-                id: Uuid::new_v4().to_string(),
-                title: format!("{next_idx}. Scoped step for '{scope_folder}'"),
-                prompt: format!(
-                    "Proposed action in '{scope_folder}' for \"{}\": confirm before execution.",
-                    body.message.trim()
-                ),
-                options: vec![
-                    format!("Approve and lock in {META_FILE}"),
-                    "Keep in-memory only".to_string(),
-                    "Split into smaller steps".to_string(),
-                ],
-                draft_answer: String::new(),
-                comments: Vec::new(),
-                status: ReviewItemStatus::Unanswered,
-                expanded_detail: None,
-                target_files: vec![default_file],
-            });
+        if proposed.items.is_empty() {
+            proposed.items.push(QueueHelpers::fallback_item(
+                &scope_folder,
+                &body.message,
+                next_idx,
+            ));
         }
+        let ProposedItems {
+            reply: assistant_summary,
+            items: generated_items,
+        } = proposed;
 
         let mut threads = state.threads.write().await;
         let thread = threads
@@ -1789,75 +1705,10 @@ impl RouteHelpers {
                 scope_folder: &scope_folder,
                 agents_chain: &pairs,
             });
-            let schema = json!({
-                "type": "object",
-                "properties": {
-                    "subitems": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "title": { "type": "string" },
-                                "prompt": { "type": "string" },
-                                "options": { "type": "array", "items": { "type": "string" } }
-                            },
-                            "required": ["title", "prompt", "options"]
-                        }
-                    }
-                },
-                "required": ["subitems"]
-            });
-            let user_prompt = format!(
-                "Stateless side-call: split this single review item into 2 smaller sub-items without changing any other items.\nItem: {} — {}\nUser question: {}",
-                item.title,
-                item.prompt,
-                body.question
-                    .as_deref()
-                    .unwrap_or("Break into smaller steps")
-            );
-            if let Ok(val) = Self::ask_model(&state, &system_prompt, &user_prompt, &schema).await
-                && let Some(arr) = val.get("subitems").and_then(Value::as_array)
-            {
-                for sub in arr {
-                    let title = sub
-                        .get("title")
-                        .and_then(Value::as_str)
-                        .unwrap_or("Sub-step")
-                        .to_string();
-                    let prompt = sub
-                        .get("prompt")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
-                    let options = sub
-                        .get("options")
-                        .and_then(Value::as_array)
-                        .map(|opts| {
-                            opts.iter()
-                                .filter_map(Value::as_str)
-                                .map(str::to_string)
-                                .collect::<Vec<_>>()
-                        })
-                        .unwrap_or_default();
-                    live_subitems.push(ReviewItem {
-                        id: Uuid::new_v4().to_string(),
-                        title,
-                        prompt,
-                        options: if options.is_empty() {
-                            vec!["Approve".to_string(), "Skip".to_string()]
-                        } else {
-                            options
-                        },
-                        draft_answer: String::new(),
-                        comments: Vec::new(),
-                        status: ReviewItemStatus::Unanswered,
-                        expanded_detail: Some(
-                            "Bisected via stateless side-call (not submitted to main thread)"
-                                .to_string(),
-                        ),
-                        target_files: item.target_files.clone(),
-                    });
-                }
+            let schema = QueueHelpers::subitems_schema();
+            let user_prompt = QueueHelpers::subitems_prompt(item, body.question.as_deref());
+            if let Ok(val) = Self::ask_model(&state, &system_prompt, &user_prompt, &schema).await {
+                live_subitems = QueueHelpers::parse_subitems(&val, item);
             }
         }
 
@@ -1893,65 +1744,7 @@ impl RouteHelpers {
                 item: format!("thread {thread_id}"),
             })?;
 
-        let candidate_files: Vec<String> = thread
-            .review_queue
-            .iter()
-            .filter(|item| !item.draft_answer.is_empty())
-            .flat_map(|item| item.target_files.clone())
-            .collect();
-
-        for file_path in candidate_files {
-            let decision = ScopeHelpers::check_write_gate(&WriteCheckInput {
-                workspace_root: &state.workspace_root,
-                active_scope_folder: &thread.scope_folder,
-                candidate_path: &file_path,
-                approved_once_paths: &thread.approved_once_paths,
-            });
-            if let WriteGateDecision::RequiresApproval {
-                target_path,
-                active_scope,
-                reason,
-            } = decision
-            {
-                thread.pending_write_approval = Some(PendingWriteApproval {
-                    id: Uuid::new_v4().to_string(),
-                    target_path: target_path.clone(),
-                    active_scope: active_scope.clone(),
-                    reason,
-                });
-                thread.messages.push(ThreadMessage {
-                    id: Uuid::new_v4().to_string(),
-                    role: "system_note".to_string(),
-                    text: format!(
-                        "Submit Batch paused: target file '{target_path}' is outside scope '{active_scope}'. Approve to proceed."
-                    ),
-                    scope_folder: thread.scope_folder.clone(),
-                });
-                return Ok(Json(thread.clone()));
-            }
-        }
-
-        Self::record_review_answers(&state.workspace_root, thread);
-        let chain = ScopeHelpers::collect_agents_chain(&state.workspace_root, &thread.scope_folder);
-        let (_batch_text, locked_specs) = BisectHelpers::submit_staged_batch(thread, &chain);
-
-        if !locked_specs.is_empty() {
-            let mut existing =
-                ScopeHelpers::read_connor_meta(&state.workspace_root, &thread.scope_folder)?
-                    .unwrap_or_default();
-            for spec_line in locked_specs {
-                if !existing.spec.contains(&spec_line) {
-                    existing.spec.push(spec_line);
-                }
-            }
-            existing.status = Some("approved".to_string());
-            let _ = ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
-                workspace_root: &state.workspace_root,
-                folder: &thread.scope_folder,
-                meta: &existing,
-            });
-        }
-
+        QueueHelpers::submit(&state.workspace_root, thread)?;
         Ok(Json(thread.clone()))
     }
 
@@ -2343,8 +2136,9 @@ mod tests {
         let paused = RouteHelpers::send_agent_message(
             State(Arc::clone(&state)),
             AxumPath(created.id.clone()),
-            Json(agent::AgentMessageBody {
+            Json(agent::AgentSendBody {
                 text: "write b".to_string(),
+                images: Vec::new(),
             }),
         )
         .await
@@ -2566,12 +2360,91 @@ mod tests {
         RouteHelpers::send_agent_message(
             State(Arc::clone(state)),
             AxumPath(id.to_string()),
-            Json(agent::AgentMessageBody {
+            Json(agent::AgentSendBody {
                 text: text.to_string(),
+                images: Vec::new(),
             }),
         )
         .await
         .map(|j| j.0)
+    }
+
+    #[tokio::test]
+    async fn images_are_sent_saved_and_served() {
+        use axum::response::IntoResponse;
+        use base64::Engine;
+        let state = SharedState::new(repo(), scripted(&["a picture"]));
+        let created =
+            RouteHelpers::create_agent_thread(State(Arc::clone(&state)), create_body(None, None))
+                .await
+                .unwrap()
+                .0;
+        // A 2x3 PNG header: enough for the type and size checks.
+        let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13];
+        png.extend(b"IHDR");
+        png.extend(2u32.to_be_bytes());
+        png.extend(3u32.to_be_bytes());
+        png.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        let data = base64::engine::general_purpose::STANDARD.encode(&png);
+        let image = |data: String| agent::AgentImageBody {
+            media_type: Some("image/png".to_string()),
+            data,
+            name: Some("shot.png".to_string()),
+        };
+        let bad = RouteHelpers::send_agent_message(
+            State(Arc::clone(&state)),
+            AxumPath(created.id.clone()),
+            Json(agent::AgentSendBody {
+                text: "x".to_string(),
+                images: vec![image(
+                    base64::engine::general_purpose::STANDARD.encode("text"),
+                )],
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(bad, BackendError::BadRequest { .. }), "{bad}");
+        let run = RouteHelpers::send_agent_message(
+            State(Arc::clone(&state)),
+            AxumPath(created.id.clone()),
+            Json(agent::AgentSendBody {
+                text: "what is this?".to_string(),
+                images: vec![image(format!("data:image/png;base64,{data}"))],
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(run.end, "done");
+        let agent::TranscriptEntry::Image {
+            sha256,
+            media_type,
+            width,
+            ..
+        } = &run.thread.transcript[0]
+        else {
+            panic!("no image entry: {:?}", run.thread.transcript);
+        };
+        assert_eq!((media_type.as_str(), *width), ("image/png", Some(2)));
+        let served = RouteHelpers::agent_attachment(
+            State(Arc::clone(&state)),
+            AxumPath((created.id.clone(), sha256.clone())),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        assert_eq!(served.headers()["content-type"], "image/png");
+        let body = axum::body::to_bytes(served.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(body.as_ref(), png.as_slice());
+        let missing = RouteHelpers::agent_attachment(
+            State(Arc::clone(&state)),
+            AxumPath((created.id.clone(), "0".repeat(64))),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(missing, BackendError::NotFound { .. }));
     }
 
     #[tokio::test]

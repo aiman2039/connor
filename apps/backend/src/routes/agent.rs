@@ -11,10 +11,10 @@ use serde_json::Value;
 
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
-    AgentError, AgentEvent, AgentRunner, AgentThread, Approval, Decision, ForkHelpers, ForkInput,
-    NewWorktree, PromptPreview, RunEnd, StatusHelpers, StatusInput, StoreError, ThreadHeader,
-    ThreadStatus, ThreadStore, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeError,
-    WorktreeHelpers,
+    AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentError, AttachmentHelpers,
+    AttachmentStore, Decision, ForkHelpers, ForkInput, NewImage, NewWorktree, PromptPreview,
+    RunEnd, StatusHelpers, StatusInput, StoreError, ThreadHeader, ThreadStatus, ThreadStore,
+    ThreadWorktree, TodoItem, WorktreeDiff, WorktreeError, WorktreeHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::{ContentBlock, LlmError, ModelChoice, ModelClient, ModelSettings, Provider, Role};
@@ -25,6 +25,9 @@ const AGENT_MAX_STEPS: usize = 30;
 const AGENT_MAX_TOKENS: u32 = 16_000;
 /// Compact a thread once a model call used more tokens than this.
 const AGENT_COMPACT_AT_TOKENS: u64 = 150_000;
+/// Body limit of `POST …/messages`: 8 images of 5 MB as base64, plus the text.
+pub const SEND_BODY_LIMIT: usize =
+    crate::agent::MAX_IMAGES_PER_MESSAGE * crate::agent::MAX_IMAGE_BYTES * 4 / 3 + 1024 * 1024;
 
 #[derive(Deserialize)]
 pub struct CreateAgentThreadBody {
@@ -153,6 +156,25 @@ pub struct AgentMessageBody {
     pub text: String,
 }
 
+/// `POST /api/agent/threads/{id}/messages`: the text and the images attached to it.
+#[derive(Deserialize)]
+pub struct AgentSendBody {
+    pub text: String,
+    #[serde(default)]
+    pub images: Vec<AgentImageBody>,
+}
+
+/// One pasted or dropped image: base64 (or a `data:` URL). The type is checked from the
+/// bytes; `media_type` is only a hint.
+#[derive(Deserialize)]
+pub struct AgentImageBody {
+    #[serde(default)]
+    pub media_type: Option<String>,
+    pub data: String,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
 /// `POST /api/agent/threads/{id}/fork`.
 #[derive(Deserialize)]
 pub struct AgentForkBody {
@@ -226,6 +248,15 @@ pub enum TranscriptEntry {
         id: String,
         content: String,
         is_error: bool,
+    },
+    /// An attached image; the file is at `GET …/attachments/{sha256}`.
+    Image {
+        sha256: String,
+        media_type: String,
+        name: Option<String>,
+        width: Option<u32>,
+        height: Option<u32>,
+        bytes: u64,
     },
 }
 
@@ -378,9 +409,63 @@ impl RouteHelpers {
     pub(super) async fn send_agent_message(
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
-        Json(body): Json<AgentMessageBody>,
+        Json(body): Json<AgentSendBody>,
     ) -> Result<Json<AgentRunResponse>, BackendError> {
-        Self::run_agent(&state, &id, AgentInput::Message(body.text)).await
+        let AgentSendBody { text, images } = body;
+        let images = images
+            .iter()
+            .map(|image| {
+                let AgentImageBody {
+                    media_type,
+                    data,
+                    name,
+                } = image;
+                let label = name.as_deref().or(media_type.as_deref()).unwrap_or("image");
+                AttachmentHelpers::decode(label, data).map(|bytes| (name.clone(), bytes))
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(Self::attachment_error)?;
+        Self::run_agent(&state, &id, AgentInput::Message { text, images }).await
+    }
+
+    /// `GET /api/agent/threads/{id}/attachments/{sha}`: an image attached in the thread.
+    pub(super) async fn agent_attachment(
+        State(state): State<Arc<SharedState>>,
+        AxumPath((id, sha)): AxumPath<(String, String)>,
+    ) -> Result<axum::response::Response, BackendError> {
+        use axum::response::IntoResponse;
+        let root = Self::canonical_root(&state)?;
+        let (_, thread, _) = ThreadStore::new(&root)
+            .load(&id)
+            .map_err(Self::store_error)?;
+        let (bytes, media_type) =
+            AttachmentStore::new(&root)
+                .file(&thread, &sha)
+                .ok_or_else(|| BackendError::NotFound {
+                    item: format!("attachment {sha} of agent thread {id}"),
+                })?;
+        Ok((
+            [
+                (axum::http::header::CONTENT_TYPE, media_type),
+                (
+                    axum::http::header::CACHE_CONTROL,
+                    "private, max-age=31536000, immutable".to_string(),
+                ),
+            ],
+            bytes,
+        )
+            .into_response())
+    }
+
+    fn attachment_error(err: AttachmentError) -> BackendError {
+        match err {
+            AttachmentError::Io { .. } => BackendError::Provider {
+                reason: err.to_string(),
+            },
+            other => BackendError::BadRequest {
+                reason: other.to_string(),
+            },
+        }
     }
 
     /// What sending `text` would put in front of the model; no model call, no changes.
@@ -785,8 +870,23 @@ impl RouteHelpers {
             compact_at_tokens: AGENT_COMPACT_AT_TOKENS,
         };
         let mut events = Vec::new();
+        if let AgentInput::Message { images, .. } = &input
+            && !images.is_empty()
+            && thread.pending.is_none()
+        {
+            let new: Vec<NewImage<'_>> = images
+                .iter()
+                .map(|(name, bytes)| NewImage {
+                    name: name.as_deref(),
+                    bytes,
+                })
+                .collect();
+            AttachmentStore::new(&root)
+                .attach(&mut thread, &new)
+                .map_err(Self::attachment_error)?;
+        }
         let result = match input {
-            AgentInput::Message(text) => {
+            AgentInput::Message { text, .. } => {
                 runner
                     .send(&mut thread, &text, &mut |e| events.push(e))
                     .await
@@ -875,7 +975,7 @@ impl RouteHelpers {
     }
 
     /// The client for the thread's provider. A provider without a key is a 400.
-    fn thread_client(
+    pub(super) fn thread_client(
         state: &SharedState,
         header: &ThreadHeader,
     ) -> Result<Arc<ModelClient>, BackendError> {
@@ -1022,6 +1122,14 @@ impl RouteHelpers {
                         content: content.clone(),
                         is_error: *is_error,
                     },
+                    (_, ContentBlock::Image(image)) => TranscriptEntry::Image {
+                        sha256: image.sha256.clone(),
+                        media_type: image.media_type.clone(),
+                        name: image.name.clone(),
+                        width: image.width,
+                        height: image.height,
+                        bytes: image.bytes,
+                    },
                 });
             }
         }
@@ -1089,7 +1197,11 @@ impl RouteHelpers {
 }
 
 enum AgentInput {
-    Message(String),
+    /// The text and the decoded images `(name, bytes)` attached to it.
+    Message {
+        text: String,
+        images: Vec<(Option<String>, Vec<u8>)>,
+    },
     Decision(Decision),
     /// With the optional focus for the summary.
     Compact(Option<String>),

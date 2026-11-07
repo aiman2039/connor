@@ -491,6 +491,54 @@ mod tests {
     }
 
     #[test]
+    fn image_references_round_trip_without_bytes() {
+        use crate::agent::attachments::{AttachmentStore, NewImage, tests};
+        let root = tests::repo();
+        let store = ThreadStore::new(&root);
+        let mut thread = AgentThread::new("img".into(), ".".into(), "g".into());
+        store.create(&header("img"), &thread).unwrap();
+        let bytes = tests::png();
+        let attachments = AttachmentStore::new(&root);
+        attachments
+            .attach(
+                &mut thread,
+                &[NewImage {
+                    name: Some("shot.png"),
+                    bytes: &bytes,
+                }],
+            )
+            .unwrap();
+        thread.push_user_blocks(vec![ContentBlock::Text {
+            text: "what is this?".into(),
+        }]);
+        thread.messages.push(Message {
+            role: Role::Assistant,
+            content: vec![ContentBlock::Text { text: "a".into() }],
+            raw: None,
+        });
+        store.save(&thread, 0).unwrap();
+        let log = std::fs::read_to_string(root.join(".connor-state/threads/img.jsonl")).unwrap();
+        assert!(log.contains("\"type\":\"image\""), "{log}");
+        assert!(log.contains("\"media_type\":\"image/png\""));
+        assert!(!log.contains("iVBOR"), "bytes must not be in the log");
+        let (_, mut loaded, _) = store.load("img").unwrap();
+        let ContentBlock::Image(image) = &loaded.messages[0].content[0] else {
+            panic!("no image: {:?}", loaded.messages[0]);
+        };
+        assert_eq!(image.data, None);
+        assert_eq!(image.name.as_deref(), Some("shot.png"));
+        assert!(root.join(&image.path).is_file());
+        let mut expected = thread.messages.clone();
+        if let ContentBlock::Image(image) = &mut expected[0].content[0] {
+            image.data = None;
+        }
+        assert_eq!(loaded.messages, expected);
+        attachments.hydrate(&mut loaded.messages);
+        assert_eq!(loaded.messages, thread.messages);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn compaction_is_kept_across_saves_and_loads() {
         let msg = |role: Role, text: &str| Message {
             role,

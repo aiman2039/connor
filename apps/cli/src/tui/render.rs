@@ -385,7 +385,7 @@ impl Render {
         let items: Vec<ListItem<'_>> = matches
             .iter()
             .map(|c| {
-                let text = format!("{:usage_width$}  {}", c.usage(), c.summary);
+                let text = format!("{:usage_width$}  {}", c.usage(), c.summary());
                 ListItem::new(Line::raw(LineHelpers::cut(&text, width)))
             })
             .collect();

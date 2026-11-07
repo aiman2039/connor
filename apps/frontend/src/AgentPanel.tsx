@@ -6,6 +6,7 @@ import { AgentCenterView, type AgentCenterTab } from './AgentCenterView.js';
 import { ConnorCenterView } from './ConnorCenterView.js';
 import { connorApi, pickGrant, splitAction, type ConnorView } from './connorCommands.js';
 import { InspectCenterView } from './InspectCenterView.js';
+import { bisectRequest, parseReviewArg, reviewApi, type QueueRequest, type ReviewState } from './reviewCommands.js';
 import { inspectApi, parseMcpArg, parseSpecArg, specTarget, type InspectView } from './inspectCommands.js';
 import { AgentDiffView } from './AgentDiffView.js';
 import { accountApi, deleteConfirmText, logoutNote, parseArchiveArg, parseDeleteArg, parseProviderArg, visibleThreads } from './accountCommands.js';
@@ -14,6 +15,7 @@ import { api } from './api.js';
 import { CommandList } from './CommandMenu.js';
 import { canRecall, loadHistory, pushHistory, queueAfterRun, queuePush, recallNewer, recallOlder, runOutcome, saveHistory, threadHistory, type HistoryEntry, type QueuedMessage, type Recall, type RunOutcome } from './composerInput.js';
 import { HistorySearch } from './HistorySearch.js';
+import { addImages, attachmentUrl, imageBodies, imageCaption, imageError, imageFiles, imageName, removeImage, type PendingImage } from './imageAttach.js';
 import { commandBlocked, completeCommands, completion, findCommand, moveSelection, needsArgs, parseCommandLine, popupQuery, suggestCommand } from './commands.js';
 import { parseContextArg, parseSummaryArg } from './historyCommands.js';
 import { activeMention, copyText, exportFileName, finishedReplies, firstLine, insertMention, parseMentions, rankFiles, replyToCopy } from './mentions.js';
@@ -21,6 +23,8 @@ import { worktreeAction, worktreeLines } from './diffView.js';
 import { effortLine, parseModelArg } from './modelCommands.js';
 import { parseBang, planArg, todoMark, todoSummary } from './modeCommands.js';
 import { describeError } from './toasts.js';
+import { InitProposalView } from './InitProposalView.js';
+import { customRunPlan, initNote, parseInitArg, setupApi, type SpecProposal } from './setupCommands.js';
 import { Icon } from './Icon.js';
 import { Select } from './Select.js';
 import type { AgentDecision, AgentModelChoice, AgentModels, AgentRunResponse, AgentThreadHeader, AgentThreadView, ChangeRequest, CommandCatalog, CommandSpec, PromptPreview, WorktreeDiff } from './types.js';
@@ -147,10 +151,12 @@ interface Props {
   onOpenFile?: (path: string, line: number) => void;
   /** Shows a component folder on the chart (`/components`). */
   onOpenOnChart?: (folder: string) => void;
+  /** `/bisect`: opens the Queue tab for a scope (and asks the model for items). */
+  onOpenQueue?: (request: QueueRequest) => void;
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCenterChange, commands, command, onOpenFile, onOpenOnChart }: Props) {
+export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onOpenQueue }: Props) {
   const [threads, setThreads] = useState<AgentThreadHeader[]>([]);
   const [thread, setThread] = useState<AgentThreadView | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
@@ -190,6 +196,13 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   const [connorView, setConnorView] = useState<ConnorView | null>(null);
   /** `/mcp`, `/hooks`, `/components`, `/feedback`: shown in the center pane like `connorView`. */
   const [inspectView, setInspectView] = useState<InspectView | null>(null);
+  /** The catalog with the custom commands of the open thread's scope; the root's until it loads. */
+  const [threadCommands, setThreadCommands] = useState<CommandCatalog | null>(null);
+  const commands = threadCommands ?? rootCommands;
+  /** `/init` on an existing `.connor.md`: the proposal shown in the center pane. */
+  const [initView, setInitView] = useState<SpecProposal | null>(null);
+  /** `/review`: the running or last review (shown as a Connor view). */
+  const [review, setReview] = useState<{ id: string; state: ReviewState } | null>(null);
   /** `/summary edit`: each increment opens the History view's summary editor. */
   const [summaryEdit, setSummaryEdit] = useState(0);
   /** `/archive show`: thread pickers list archived threads too. */
@@ -222,6 +235,9 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   const [mentionPick, setMentionPick] = useState({ active: 0, closedAt: -1 });
   /** `/rewind`: the reply picker is open. */
   const [rewindOpen, setRewindOpen] = useState(false);
+  /** Images pasted or dropped on the composer, sent with the next message. */
+  const [images, setImages] = useState<PendingImage[]>([]);
+  const [dragging, setDragging] = useState(false);
   /** Notes for the next run's result (e.g. which `@` files were attached). */
   const runPrefixNotes = useRef<string[]>([]);
   /** Where the caret goes once the composer shows a picked `@path` (before the next key). */
@@ -245,10 +261,29 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   useEffect(() => {
     void refreshModels();
   }, [refreshModels]);
+  // Composer images belong to the open thread.
+  useEffect(() => setImages([]), [thread?.id]);
 
   useEffect(() => {
-    onCenterChange((center !== null || diffView !== null || connorView !== null || inspectView !== null) && thread !== null);
-  }, [center, diffView === null, connorView === null, inspectView === null, thread === null, onCenterChange]);
+    onCenterChange((center !== null || diffView !== null || connorView !== null || inspectView !== null || initView !== null) && thread !== null);
+  }, [center, diffView === null, connorView === null, inspectView === null, initView === null, thread === null, onCenterChange]);
+  // Another center view replaces the `/init` proposal (it is discarded).
+  useEffect(() => {
+    if (center || diffView || connorView || inspectView) setInitView(null);
+  }, [center, diffView, connorView, inspectView]);
+  // Custom commands (`.connor/commands`) follow the thread's scope; typing `/` reads them again.
+  const slashTyped = input.startsWith('/') && !input.startsWith('//');
+  useEffect(() => {
+    if (!thread?.id) return setThreadCommands(null);
+    let live = true;
+    setupApi
+      .catalog(thread.id)
+      .then((c) => live && setThreadCommands(c))
+      .catch(() => live && setThreadCommands(null));
+    return () => {
+      live = false;
+    };
+  }, [thread?.id, slashTyped]);
   // A context tab replaces the `/diff`, Connor and inspect views; those replace each other.
   useEffect(() => {
     if (center) {
@@ -565,26 +600,67 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     });
   }
 
-  /** Sends `message`, or queues it while a run is in progress. */
+  /** Sends `message` with the composer's images, or queues it while a run is in progress. */
   function send(message: string) {
     const text = message.trim();
-    if (!thread || !text) return;
+    if (!thread || (!text && !images.length)) return;
+    if (runningRef.current && images.length) {
+      setError('Images are sent when the run ends; send the message again then.');
+      return;
+    }
     setInput('');
-    remember(text);
+    if (text) remember(text);
     if (runningRef.current) {
       setQueue(queuePush(queuedRef.current, thread.id, text));
       return;
     }
-    void run('Agent working…', () => sendWithMentions(thread.id, text));
+    const attached = imageBodies(images);
+    setImages([]);
+    void run('Agent working…', () => sendWithMentions(thread.id, text, attached));
   }
 
   /** Attaches the files the message mentions (`@path`), then sends it (`@@` → `@`). */
-  async function sendWithMentions(id: string, text: string): Promise<AgentRunResponse> {
+  async function sendWithMentions(id: string, text: string, attached: ReturnType<typeof imageBodies> = []): Promise<AgentRunResponse> {
     const parsed = parseMentions(text);
-    if (!parsed.paths.length) return api.sendAgentMessage(id, parsed.message);
-    const attached = await api.attachMentions(id, text);
-    if (attached.summary) runPrefixNotes.current.push(attached.summary);
-    return api.sendAgentMessage(id, attached.message);
+    if (!parsed.paths.length) return api.sendAgentMessage(id, parsed.message, attached);
+    const mentioned = await api.attachMentions(id, text);
+    if (mentioned.summary) runPrefixNotes.current.push(mentioned.summary);
+    return api.sendAgentMessage(id, mentioned.message, attached);
+  }
+
+  /** Reads pasted or dropped image files into thumbnails; says why a file was left out. */
+  function attachFiles(files: File[]) {
+    const picked = imageFiles(files);
+    if (!picked.length) return;
+    const bad = picked.map(imageError).filter((e): e is string => !!e);
+    const ok = picked.filter((f) => !imageError(f));
+    void Promise.all(
+      ok.map(
+        (file) =>
+          new Promise<PendingImage>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () =>
+              resolve({
+                id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+                name: imageName(file.name, file.type),
+                mediaType: file.type,
+                size: file.size,
+                dataUrl: String(reader.result),
+              });
+            reader.onerror = () => reject(new Error(`${file.name}: cannot read the file`));
+            reader.readAsDataURL(file);
+          }),
+      ),
+    )
+      .then((read) => {
+        setImages((current) => {
+          const next = addImages(current, read);
+          const errors = [...bad, ...next.errors];
+          setError(errors.join('\n'));
+          return next.images;
+        });
+      })
+      .catch((err: unknown) => setError(describeError(err)));
   }
 
   /** `/queue`: show the queued message; `/queue clear`: drop it. */
@@ -836,6 +912,27 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
         }
       })();
     },
+    // Review group (#263 P2)
+    review: (args) => {
+      if (!thread) return;
+      const parsed = parseReviewArg(args[0]);
+      if (parsed.kind === 'send') return void sendReview();
+      const id = thread.id;
+      setReview({ id, state: { status: 'running', label: parsed.base ? `the changes vs ${parsed.base}` : thread.worktree ? `branch ${thread.worktree.branch}` : 'the changes' } });
+      setCenter(null);
+      setConnorView({ kind: 'review', nonce: Date.now() });
+      void reviewApi
+        .review(id, parsed.base)
+        .then((report) => setReview((r) => (r?.id === id ? { id, state: { status: 'done', report } } : r)))
+        .catch((e) => setReview((r) => (r?.id === id ? { id, state: { status: 'error', error: describeError(e) } } : r)));
+    },
+    bisect: (args) => {
+      if (!thread) return;
+      const { queue, note } = bisectRequest(args[0], thread.scope, thread.goal);
+      if (!onOpenQueue) return setError('The review queue is not available here.');
+      if (note) setNotes([note]);
+      onOpenQueue(queue);
+    },
     // Input group (#270)
     queue: (args) => queueCommand(args[0]),
     // Rewind, copy and export (#263 P1)
@@ -974,7 +1071,94 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
       if (typeof on !== 'boolean') return setError(on.error);
       void setPlan(on);
     },
+    // Setup group (#263 P2): custom commands run in `submit` (`runCustom`).
+    init: (args) => {
+      const parsed = parseInitArg(args[0]);
+      if ('error' in parsed) return setError(parsed.error);
+      void runInit(parsed.component);
+    },
   };
+
+  /** A custom command: the server expands it; a different `scope` starts a new thread
+   *  there, a `model` switches the thread; then the prompt is sent as the user message. */
+  async function runCustom(name: string, args: string) {
+    if (!thread) return;
+    setError('');
+    try {
+      const expanded = await setupApi.expand(thread.id, name, args);
+      const plan = customRunPlan(expanded, thread.scope);
+      let target = thread;
+      if (plan.newScope) {
+        setBusy(`Starting a thread in ${plan.newScope}…`);
+        target = await api.createAgentThread(plan.newScope, `/${expanded.name} ${args}`.trim(), parseModelKey(keyOf(threadModel)) ?? undefined);
+        setThread(target);
+      }
+      if (plan.model) {
+        const choice = parseModelArg(plan.model, target.provider);
+        if ('error' in choice) throw new Error(`/${expanded.name}: ${choice.error}`);
+        target = await api.setAgentModel(target.id, choice);
+        setThread(target);
+      }
+      runPrefixNotes.current.push(...plan.notes, `/${expanded.name}: custom command from ${expanded.source}.`);
+      const id = target.id;
+      await run('Agent working…', () => sendWithMentions(id, expanded.prompt));
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy('');
+      void refreshList();
+    }
+  }
+
+  /** `/init [component]`: writes a missing `.connor.md`, or shows the model's proposal. */
+  async function runInit(component: string | undefined) {
+    setBusy('Reading the code for /init…');
+    setError('');
+    try {
+      const result = await setupApi.init(thread?.id, component);
+      const note = initNote(result);
+      if (note) setNotes([note]);
+      if (result.kind === 'proposal' && result.diff) {
+        setCenter(null);
+        setDiffView(null);
+        setConnorView(null);
+        setInspectView(null);
+        setInitView(result);
+      }
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function applyInit(proposal: SpecProposal) {
+    setBusy('Writing…');
+    try {
+      const { file } = await setupApi.applyInit(proposal);
+      setInitView(null);
+      setNotes([`/init wrote ${file}.`]);
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  /** `/review` "Send to agent": the findings go with the next message as a `[context]` note. */
+  async function sendReview() {
+    if (!thread) return;
+    const done = review?.id === thread.id && review.state.status === 'done' ? review.state.report : null;
+    if (!done) return setError('No review for this thread yet; run /review first.');
+    if (runningRef.current) return setError('A run is in progress; the review is sent when it ends.');
+    try {
+      setThread(await api.addAgentContext(thread.id, done.contextNote));
+      setConnorView(null);
+      setNotes([`Review findings added as context to your next message (${done.findings.length} finding(s)); say “fix these”.`]);
+    } catch (e) {
+      setError(describeError(e));
+    }
+  }
 
   /** `/providers`, `/login`: the Settings view, scrolled to the providers. */
   function showProviders(provider: string | null) {
@@ -1052,6 +1236,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
 
   /** Runs a `/command` line, or sends the text (`//x` sends `/x`). Errors keep the input. */
   function submit(text: string) {
+    if (!text.trim() && images.length) return send('');
     const bang = parseBang(text);
     if (bang) return submitBang(text, bang);
     if (!commands && /^\s*\/(?!\/)/.test(text)) {
@@ -1069,7 +1254,8 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     }
     const { spec, args } = line.command;
     const blocked = commandBlocked(spec, { busy: !!busy, hasThread: !!thread });
-    const handler = commandHandlers[spec.name];
+    const custom = spec.custom;
+    const handler = custom ? (a: string[]) => void runCustom(custom.name, a[0] ?? '') : commandHandlers[spec.name];
     if (blocked || !handler) {
       setError(blocked ?? `\`/${spec.name}\` is not available in the web UI yet.`);
       return;
@@ -1493,6 +1679,16 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                     </div>
                   );
                 }
+                case 'image':
+                  return (
+                    <div key={i} className="chat-msg user agent-image-msg">
+                      <span className="chat-role">user</span>
+                      <a href={attachmentUrl(thread.id, entry.sha256)} target="_blank" rel="noreferrer" title={imageCaption(entry)}>
+                        <img className="agent-image" src={attachmentUrl(thread.id, entry.sha256)} alt={entry.name || 'attached image'} loading="lazy" />
+                      </a>
+                      <span className="muted agent-image-caption">{imageCaption(entry)}</span>
+                    </div>
+                  );
                 case 'tool_result':
                   return (
                     <details key={i} className={`agent-result${entry.is_error ? ' bad' : ''}`}>
@@ -1618,7 +1814,33 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
               )}
             </div>
           )}
-          <div className="agent-input">
+          <div
+            className={`agent-input${dragging ? ' dropping' : ''}`}
+            onDragOver={(e) => {
+              if (!Array.from(e.dataTransfer.types).includes('Files')) return;
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              if (!e.dataTransfer.files.length) return;
+              e.preventDefault();
+              setDragging(false);
+              attachFiles(Array.from(e.dataTransfer.files));
+            }}
+          >
+            {images.length > 0 && (
+              <ul className="agent-thumbs" aria-label="Attached images">
+                {images.map((image) => (
+                  <li key={image.id} className="agent-thumb" title={`${image.name} (${imageCaption({ name: image.name, bytes: image.size })})`}>
+                    <img src={image.dataUrl} alt={image.name} />
+                    <button className="agent-thumb-remove" aria-label={`Remove ${image.name}`} onClick={() => setImages((list) => removeImage(list, image.id))}>
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             {historySearch && (
               <HistorySearch
                 history={history}
@@ -1684,6 +1906,12 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                 setMentionPick((m) => ({ ...m, active: 0 }));
               }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+              onPaste={(e) => {
+                const files = imageFiles(Array.from(e.clipboardData.files));
+                if (!files.length) return;
+                e.preventDefault();
+                attachFiles(files);
+              }}
               onKeyDown={(e) => {
                 if (mentionItems.length > 0 && mention) {
                   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -1762,7 +1990,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                   PLAN
                 </span>
               )}
-              <span className="muted">{running ? `${busy} · ⌘↵ queues` : '⌘↵ send · / commands · @ files · ↑ history · Ctrl+R search · ⌘K palette'}</span>
+              <span className="muted">{running ? `${busy} · ⌘↵ queues` : '⌘↵ send · / commands · @ files · paste or drop images · ↑ history · Ctrl+R search · ⌘K palette'}</span>
               <button
                 className={`sm plan-toggle${thread.plan ? ' on' : ''}`}
                 aria-pressed={!!thread.plan}
@@ -1772,7 +2000,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
               >
                 Plan
               </button>
-              <button className="sm primary" disabled={(!!busy && !running) || !!thread.pending || !input.trim()} onClick={() => submit(input)}>
+              <button className="sm primary" disabled={(!!busy && !running) || !!thread.pending || (!input.trim() && !images.length)} onClick={() => submit(input)}>
                 {running ? 'Queue' : busy || 'Send'}
               </button>
             </div>
@@ -2046,6 +2274,8 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
             }}
             onScopeChanged={() => void open(thread.id)}
             onClose={() => setConnorView(null)}
+            review={review?.id === thread.id ? review.state : null}
+            onSendReview={() => void sendReview()}
           />,
           centerSlot,
         )}
@@ -2075,6 +2305,9 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
           />,
           centerSlot,
         )}
+
+      {initView && !center && centerSlot &&
+        createPortal(<InitProposalView proposal={initView} busy={!!busy} onApply={() => void applyInit(initView)} onClose={() => setInitView(null)} />, centerSlot)}
 
       {diffView && !center && thread?.id === diffView.id && centerSlot &&
         createPortal(

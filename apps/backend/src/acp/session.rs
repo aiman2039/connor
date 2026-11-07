@@ -15,8 +15,8 @@ use super::events::EventMapper;
 use super::prompt::{PermissionView, PromptText};
 use super::server::Shared;
 use crate::agent::{
-    AgentError, AgentEvent, AgentRunner, AgentThread, Approval, Decision, NewWorktree, RunEnd,
-    ThreadHeader, ThreadStore, WorktreeHelpers,
+    AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentStore, Decision,
+    NewImage, NewWorktree, RunEnd, ThreadHeader, ThreadStore, WorktreeHelpers,
 };
 use crate::llm::{ContentBlock as LlmBlock, ModelClient, Role, StopReason};
 use crate::scope::ScopeHelpers;
@@ -171,6 +171,7 @@ impl SessionHelpers {
                         content: content.clone(),
                         is_error: *is_error,
                     }),
+                    (_, LlmBlock::Image(image)) => Some(EventMapper::user_message(image.label())),
                 };
                 updates.extend(update);
             }
@@ -254,7 +255,7 @@ impl PromptRun<'_> {
         self,
         prompt: &[agent_client_protocol::schema::v1::ContentBlock],
     ) -> Result<PromptResponse, Error> {
-        let text = PromptText::join(prompt)?;
+        let input = PromptText::join(prompt)?;
         let mut state = self.slot.state.try_lock().map_err(|_| {
             Error::invalid_request().data(json!("a prompt is already running in this session"))
         })?;
@@ -269,7 +270,8 @@ impl PromptRun<'_> {
         let end = if self.slot.cancelled() {
             RunEnd::Blocked("cancelled by the user".to_string())
         } else {
-            let first = self.send(&mut state, &text, &mut stream).await;
+            Self::attach_images(&mut state, &input.images)?;
+            let first = self.send(&mut state, &input.text, &mut stream).await;
             self.settle(&mut state, &mut stream, first).await?
         };
         Ok(PromptResponse::new(self.stop_reason(&end, &stream)))
@@ -304,6 +306,27 @@ impl PromptRun<'_> {
             ),
         };
         stream.send(EventMapper::thought(text));
+    }
+
+    /// Saves the prompt's images and adds them to the message about to be sent.
+    fn attach_images(
+        state: &mut SessionState,
+        images: &[(Option<String>, Vec<u8>)],
+    ) -> Result<(), Error> {
+        if images.is_empty() || state.thread.pending.is_some() {
+            return Ok(());
+        }
+        let new: Vec<NewImage<'_>> = images
+            .iter()
+            .map(|(name, bytes)| NewImage {
+                name: name.as_deref(),
+                bytes,
+            })
+            .collect();
+        AttachmentStore::new(&state.thread_root)
+            .attach(&mut state.thread, &new)
+            .map(|_| ())
+            .map_err(|err| Error::invalid_params().data(json!(err.to_string())))
     }
 
     async fn send(

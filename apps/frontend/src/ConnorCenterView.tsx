@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 
 import { clip, requestOrigin } from './agentView.js';
 import { connorApi, findingLocation, indexNote, requestHeadline, stepIndex, type ComponentCheck, type ConnorView, type ScopeGrant, type ScopeView } from './connorCommands.js';
+import type { ReviewState } from './reviewCommands.js';
+import { ReviewSection } from './ReviewCenterView.js';
 import { describeError } from './toasts.js';
 import type { AgentThreadView, ChangeRequest } from './types.js';
 
@@ -18,16 +20,21 @@ interface Props {
   /** A grant was revoked: the thread's scope may have changed. */
   onScopeChanged: () => void;
   onClose: () => void;
+  /** `/review`: the running or finished review. */
+  review?: ReviewState | null;
+  /** `/review` "Send to agent". */
+  onSendReview?: () => void;
 }
 
 const TITLES: Record<ConnorView['kind'], string> = {
   requests: 'Change requests',
   check: 'connor check',
   scope: 'Scope',
+  review: 'Review',
 };
 
-/** `/requests`, `/check` and `/scope` in the center pane. */
-export function ConnorCenterView({ view, thread, requests, busy, onAccept, onDismiss, onOpenFile, onScopeChanged, onClose }: Props) {
+/** `/requests`, `/check`, `/scope` and `/review` in the center pane. */
+export function ConnorCenterView({ view, thread, requests, busy, onAccept, onDismiss, onOpenFile, onScopeChanged, onClose, review, onSendReview }: Props) {
   // Escape goes back to the chart, unless a menu is open or the user is typing.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -56,6 +63,7 @@ export function ConnorCenterView({ view, thread, requests, busy, onAccept, onDis
         {view.kind === 'requests' && <RequestsView requests={requests} thread={thread} busy={busy} onAccept={onAccept} onDismiss={onDismiss} />}
         {view.kind === 'check' && <CheckView key={view.nonce} thread={thread} component={view.component} onOpenFile={onOpenFile} />}
         {view.kind === 'scope' && <ScopeSection key={view.nonce} thread={thread} onScopeChanged={onScopeChanged} />}
+        {view.kind === 'review' && <ReviewSection review={review ?? null} thread={thread} busy={busy} onOpenFile={onOpenFile} onSend={() => onSendReview?.()} />}
       </div>
     </div>
   );

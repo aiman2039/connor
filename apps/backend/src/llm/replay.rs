@@ -189,7 +189,7 @@ impl ReplayClient {
 /// Compared, because they decide what the model saw and what the loop does next:
 /// - the system prompt, by the hash of its normalized text;
 /// - the message count, each message's role, and the kind of each content block
-///   (text, tool use, tool result);
+///   (text, tool use, tool result, image by media type and SHA-256);
 /// - the tool names, in order.
 ///
 /// Not compared, because they change between machines and runs without changing the
@@ -270,14 +270,19 @@ impl ReplayMatcher {
         Err(format!("tool names differ: recorded {old:?}, now {new:?}"))
     }
 
-    fn kinds(message: &Message) -> Vec<&'static str> {
+    /// Each block's kind; an image also names its media type and SHA-256, so a replay
+    /// with another picture fails.
+    fn kinds(message: &Message) -> Vec<String> {
         message
             .content
             .iter()
             .map(|block| match block {
-                ContentBlock::Text { .. } => "text",
-                ContentBlock::ToolUse { .. } => "tool_use",
-                ContentBlock::ToolResult { .. } => "tool_result",
+                ContentBlock::Text { .. } => "text".to_string(),
+                ContentBlock::ToolUse { .. } => "tool_use".to_string(),
+                ContentBlock::ToolResult { .. } => "tool_result".to_string(),
+                ContentBlock::Image(image) => {
+                    format!("image {} {}", image.media_type, image.sha256)
+                }
             })
             .collect()
     }
@@ -503,5 +508,42 @@ mod tests {
             .to_string();
         assert!(err.contains("tool names differ"), "{err}");
         assert!(ReplayClient::load(&dir.join("missing")).is_err());
+    }
+
+    #[test]
+    fn images_compare_by_media_type_and_sha() {
+        let image = |media_type: &str, sha256: &str, data: Option<&str>| Message {
+            role: Role::User,
+            content: vec![ContentBlock::Image(crate::llm::ImageRef {
+                media_type: media_type.to_string(),
+                path: format!(".connor-state/attachments/t/{sha256}.png"),
+                sha256: sha256.to_string(),
+                name: None,
+                width: None,
+                height: None,
+                bytes: 1,
+                data: data.map(std::sync::Arc::from),
+            })],
+            raw: None,
+        };
+        let recorded = [image("image/png", "aa", None)];
+        // Loaded bytes and another path do not matter.
+        let mut moved = image("image/png", "aa", Some("aGk="));
+        if let ContentBlock::Image(i) = &mut moved.content[0] {
+            i.path = "elsewhere.png".to_string();
+        }
+        assert!(ReplayMatcher::check_messages(&recorded, &[moved]).is_ok());
+        let err = ReplayMatcher::check_messages(&recorded, &[image("image/png", "bb", None)])
+            .unwrap_err();
+        assert!(
+            err.contains("image image/png aa") && err.contains("image image/png bb"),
+            "{err}"
+        );
+        assert!(
+            ReplayMatcher::check_messages(&recorded, &[image("image/gif", "aa", None)]).is_err()
+        );
+        // A recording keeps the reference, never the bytes.
+        let json = serde_json::to_string(&image("image/png", "aa", Some("aGk="))).unwrap();
+        assert!(!json.contains("aGk="), "{json}");
     }
 }

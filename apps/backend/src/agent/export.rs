@@ -132,6 +132,9 @@ impl ThreadExport {
                 );
             }
             ContentBlock::ToolResult { .. } => {}
+            ContentBlock::Image(image) => {
+                let _ = writeln!(out, "\n{}", image.label());
+            }
         }
     }
 

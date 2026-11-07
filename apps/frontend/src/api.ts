@@ -1,4 +1,6 @@
 import type { RefreshResult } from './chartView.js';
+import type { ImageBody } from './imageAttach.js';
+import { withCustom } from './setupCommands.js';
 import type {
   AgentDecision,
   CheckResponse,
@@ -126,7 +128,8 @@ export const api = {
   createAgentThread: (scope: string, goal: string, model?: AgentModelChoice) =>
     post<AgentThreadView>('/api/agent/threads', { scope, goal, ...(model ?? {}) }),
   agentModels: () => get<AgentModels>('/api/agent/models'),
-  commands: () => get<CommandCatalog>('/api/commands'),
+  /** The catalog with the repo root's custom commands merged (`setupApi.catalog` for a thread). */
+  commands: () => get<CommandCatalog>('/api/commands').then(withCustom),
   setAgentModel: (id: string, model: AgentModelChoice) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/model`, model),
   setAgentEffort: (id: string, effort: string) => post<AgentThreadView>(`/api/agent/threads/${id}/effort`, { effort }),
@@ -138,8 +141,9 @@ export const api = {
   replaceAgentContext: (id: string, text: string) =>
     put<AgentThreadView>(`/api/agent/threads/${id}/context`, { text }),
   agentThread: (id: string) => get<AgentThreadView>(`/api/agent/threads/${id}`),
-  sendAgentMessage: (id: string, text: string) =>
-    post<AgentRunResponse>(`/api/agent/threads/${id}/messages`, { text }),
+  /** `images`: pasted or dropped images sent with the text (base64, see `imageBodies`). */
+  sendAgentMessage: (id: string, text: string, images: ImageBody[] = []) =>
+    post<AgentRunResponse>(`/api/agent/threads/${id}/messages`, images.length ? { text, images } : { text }),
   previewAgent: (id: string, text: string) =>
     post<PromptPreview>(`/api/agent/threads/${id}/preview`, { text }),
   forkAgent: (id: string, body: AgentForkBody) =>

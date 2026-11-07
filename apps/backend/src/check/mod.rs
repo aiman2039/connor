@@ -23,7 +23,7 @@ pub use diagnostic::{Code, Diagnostic, Stage};
 use drift::DriftHelpers;
 use flows::FlowHelpers;
 pub use list::ComponentSummary;
-pub use scoped::{CheckTarget, ComponentFindings};
+pub use scoped::{CheckTarget, ComponentFindings, TouchedFindings};
 
 use crate::api::{ApiBaseline, ApiHelpers};
 use crate::error::BackendError;

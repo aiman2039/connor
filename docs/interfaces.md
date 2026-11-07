@@ -238,6 +238,54 @@ in progress". In the web UI, type `/` at the start of the agent composer, or pre
 | `/archive [off\|show\|hide]` | hide the open thread from thread lists (log, worktree and branch stay); `off` shows it again; `show` / `hide` lists archived threads or not (marked archived). The open thread stays listed. Web: also in the thread menu (⋯). API: `POST /api/agent/threads/{id}/archive {archived}` |
 | `/delete [--force]` | delete the open thread after a confirm: the thread log, its delegated threads, and its worktree folder; the branch `connor/<id>` is kept. Refused with uncommitted worktree changes unless `--force`, during a run, and for a delegated thread (it shares its parent's worktree). Web: the confirm says when it is your main thread. API: `POST /api/agent/threads/{id}/delete {force}` |
 | `/terminal-setup` | TUI only: find the terminal and show how to make Shift+Enter send Esc+Enter (a new line). Kitty, Alacritty, Ghostty: Enter adds the lines to the config file (a `.connor-backup` copy first); iTerm2, Apple Terminal, WezTerm, VS Code: instructions |
+| `/init [component]` | draft or refresh the `.connor.md` of the component that holds the scope, or the named one; see [`/init`](components.md#init) |
+| `/<custom> [arguments]` | a [custom command](#custom-commands) from `.connor/commands/<custom>.md` |
+
+| `/review [base]` | the thread's model reviews the thread's changes: the worktree against the commit it started from, or the thread's checkout against the git rev `base` (a thread in the main tree needs one, e.g. `/review HEAD`). Connor sends the diff (whole files only, at most 20 KB per file and 60 KB in total; larger files are listed as "not reviewed"), the `connor check` findings (all stages) of the components the diff touches, and those components' ```` ```connor ```` blocks; the model returns findings `{file, line, severity: high\|medium\|low, title, detail, suggestion}` (bugs and scope or architecture violations, no style nits). TUI: overlay grouped by file, most severe first; Enter shows the code, `s` (or `/review send`) adds the findings as a `[context]` note for the next message. Web: center Review view with severity chips, a click opens the file (main tree) at the line, the check findings below, and **Send to agent**. Not during a run. API: `POST /api/agent/threads/{id}/review {base?}` → `{label, base, files, skipped, components, check, findings, contextNote}`; "Send to agent" posts `contextNote` to `…/context` |
+| `/bisect [request]` | the One-by-One review queue of the thread's scope (one queue per scope, the same one the web **Queue** tab shows). When the queue is empty, or with a request, the model adds 2–4 items for the request (default: the thread's goal). Web: opens the Queue tab (answer, split, submit there). TUI: overlay with each item's status, options and staged answer; 1-9 pick an option for the selected item, `b` splits it (the model, else Part A / Part B in place), `s` submits the batch (answers are saved as `spec` lines in the scope's `.connor.jsonc`; a target outside the scope pauses the submit until it is approved in the web Queue tab); `/bisect answer <n> <text>` stages a free answer, `/bisect split <n> [question]`, `/bisect submit`. The TUI reads and writes the queue in `.connor-state/web.json`; a running `connor serve` keeps its own copy and overwrites that file when its queue changes, so use one surface at a time. Not during a run |
+
+### Custom commands
+
+A Markdown file in `.connor/commands/` is a slash command named after the file:
+`.connor/commands/bugs.md` is `/bugs`. The format is the one Claude Code
+(`.claude/commands`) and opencode (`.opencode/commands`) use, so those files work when
+copied. Optional YAML frontmatter, then the prompt:
+
+```markdown
+---
+description: Review one file for bugs
+argument-hint: <file> [focus]
+model: anthropic/claude-sonnet-4-5
+scope: apps/backend
+---
+Review $1 for bugs. Focus on: $2.
+Read the tests next to it first. Full request: $ARGUMENTS
+```
+
+- `description`: the line in the `/` popup, the ⌘K palette and `/help` (marked custom).
+- `argument-hint`: what to type after the name (shown in usage lines).
+- `model` (`provider/model`): the thread switches to this model before the prompt is
+  sent, and the UI says so. The thread stays on it (as after `/model`).
+- `scope` (a component folder, from the repo root): when it differs from the thread's
+  scope, the command starts a new thread scoped there (the UI says so) and runs in it.
+- Other keys (`allowed-tools`, `agent`, `subtask`, …) are ignored.
+
+The body is the prompt. `$ARGUMENTS` is all the text after the name; `$1`, `$2`, … are
+its words (quotes keep spaces; a missing word is empty). When the body has no
+placeholder, the arguments are added at the end as `Arguments: …`. `` !`cmd` `` and
+`@file` inside the body are not expanded (type `@path` in the arguments to attach a
+file). Running the command sends the prompt as your message in the open thread.
+
+Where Connor looks: `.connor/commands/` at the repo root and in each folder from the root
+down to the thread's scope, so `apps/cli/.connor/commands/*.md` serve threads scoped at
+`apps/cli` or below. On a name clash the deeper folder wins. A built-in command always
+wins: a file named like a built-in or an alias (`help.md`) is skipped. A file is also
+skipped when its name is not `a-z`, `0-9` and `-`, its frontmatter has a line that is not `key: value`, its
+prompt is empty, its `model` has no `/`, or it is over 64 KB. `/help` lists skipped files
+with the reason. Files are read again on each use (typing `/`, Enter), so edits show at
+once. Custom commands do not run during a run. They use the main tree, not the thread's
+worktree. API: `GET /api/commands?thread=<id>` (`custom: {commands, warnings}`) and
+`POST /api/commands/expand {thread, name, args}` → `{name, prompt, model, scope, source}`.
 
 ### `@path` mentions
 
@@ -253,6 +301,43 @@ start of the input or after a space; trailing punctuation is not part of the pat
 sends a literal `@`. API: `GET /api/files?query=&scope=&thread=` (`{files}`, best
 first), and `POST /api/agent/threads/{id}/mentions {"text"}` (attaches the files and
 returns `{message, attached, skipped, summary, thread}`; the web then sends `message`).
+
+An `@path` to a PNG, JPEG, GIF or WebP file attaches the image itself (see
+[Images](#images)); the UI says `attached: N images (…)` and the TUI transcript shows
+`[image: name (size)]`.
+
+### Images
+
+Attach images to a message:
+
+- **Web**: paste an image (clipboard) or drop image files on the composer. Each one shows
+  as a thumbnail with × above the input; it is sent with the next message (a message may
+  be images only). The transcript shows the images of user messages as thumbnails with
+  `name · W×H · size`. During a run, a message with images is not queued: send it again
+  when the run ends.
+- **TUI**: mention an image file with `@` (`@docs/shot.png`, from the picker). The
+  transcript shows `[image: shot.png (12 KB)]`.
+- **ACP**: `promptCapabilities.image` is `true`; image content blocks of a prompt are
+  attached.
+
+Limits: PNG, JPEG, GIF or WebP (the type is read from the bytes), at most 5 MB each and 8
+per message. A file over a limit or of another type is refused with the reason.
+
+Each image is saved once as `.connor-state/attachments/<thread>/<sha256>.<ext>`
+(ignored by git); the thread log keeps only `{media_type, path, sha256, name, width,
+height, bytes}`, and the bytes are read again for each model call. Anthropic gets an
+`image` block (base64 source), OpenAI and OpenRouter an `input_image` with a `data:` URL.
+When an attachment file is missing, the model gets the text `[image: name, W×H] (the
+attachment file is missing)` instead. When a provider refuses a request with images
+(for example, a model without image input), the error says `model … did not accept the
+attached image(s): …`. Compaction gives the summarizer `[image: name, W×H]`, never the
+bytes.
+
+API: `POST /api/agent/threads/{id}/messages {"text", "images": [{"media_type", "data",
+"name"}]}` (`data` is base64 or a `data:` URL; body limit about 55 MB) and `GET
+/api/agent/threads/{id}/attachments/{sha256}` (the file, only for an image of that
+thread; the session token gate applies). The transcript entry is `{"kind": "image",
+"sha256", "media_type", "name", "width", "height", "bytes"}`.
 
 ## Zed and other ACP editors: `connor acp`
 
@@ -284,9 +369,10 @@ Custom Agent):
   permission prompt.
 - Connor uses its own tools (scope gate, sandbox), not the editor's file system or
   terminal. MCP servers come from `.connor.jsonc`; servers set in the editor are ignored.
-- Images and audio in prompts are not supported.
+- Images in prompts are attached to the message (see [Images](#images)); audio is not
+  supported.
 - `connor acp --max-steps N --compact-at TOKENS` as for `connor chat`.
 
 The Zed setup was not tested for this guide. The ACP handshake was: an `initialize`
 request on stdin returns `agentInfo` `{"name":"connor","title":"Connor","version":"0.1.0"}`
-and `promptCapabilities` with `image: false`, `audio: false`.
+and `promptCapabilities` with `image: true`, `audio: false`.

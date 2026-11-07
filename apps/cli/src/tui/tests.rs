@@ -142,7 +142,10 @@ async fn slash_popup_completes_and_commands_run_instead_of_sending() {
     press(&mut c, KeyCode::Down);
     assert_eq!(c.app.popup.selected, 1);
     type_text(&mut c, "th");
-    assert_eq!(c.app.popup_selection().map(|s| s.name), Some("threads"));
+    assert_eq!(
+        c.app.popup_selection().map(|s| s.name).as_deref(),
+        Some("threads")
+    );
     press(&mut c, KeyCode::Tab);
     assert_eq!(c.app.input.text(), "/threads");
     press(&mut c, KeyCode::Esc);

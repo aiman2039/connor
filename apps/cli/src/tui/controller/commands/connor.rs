@@ -52,6 +52,10 @@ impl Controller {
             PickKind::Components => self.start_in_component(&id),
             PickKind::Delete => self.confirm_delete(&id),
             PickKind::TerminalSetup => self.write_terminal_setup(),
+            PickKind::ReviewFindings => self.show_review_snippet(&id),
+            PickKind::Queue => Err(
+                "pick an option with 1-9, `b` splits the item, `s` submits the batch".to_string(),
+            ),
         }
     }
 
@@ -292,7 +296,11 @@ impl Controller {
         Ok(())
     }
 
-    fn snippet_view(root: &Path, file: &str, line: usize) -> Result<Overlay, String> {
+    pub(in crate::tui::controller) fn snippet_view(
+        root: &Path,
+        file: &str,
+        line: usize,
+    ) -> Result<Overlay, String> {
         if file.split('/').any(|part| part == "..") {
             return Err(format!("`{file}` is outside the repo"));
         }
@@ -404,7 +412,7 @@ impl Controller {
     }
 
     /// `accept abc` → (`accept`, `abc`).
-    fn split_action(arg: Option<&str>) -> (Option<&str>, &str) {
+    pub(super) fn split_action(arg: Option<&str>) -> (Option<&str>, &str) {
         let Some(arg) = arg.map(str::trim).filter(|a| !a.is_empty()) else {
             return (None, "");
         };

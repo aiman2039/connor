@@ -1,0 +1,321 @@
+//! Setup group (#263 P2): `/init` and custom commands (`.connor/commands/*.md`).
+//!
+//! `/init` reads the code on a background task ([`Controller::poll_init`] shows the
+//! result). A missing `.connor.md` is written at once; for an existing one the thread's
+//! model proposes new prose, the overlay shows the diff, and `y` writes it (`n` / `q`
+//! drop it). A custom command sends its expanded prompt as the user message; its `scope`
+//! starts a new thread there, its `model` switches the thread first.
+
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError};
+
+use connor_backend::commands::{CustomCommand, CustomCommands, ParsedCommand};
+use connor_backend::init::{
+    ApplyProposal, InitTarget, RefreshInput, SpecInitHelpers, SpecProposal,
+};
+use connor_backend::llm::{JsonAskInput, ModelClient, StructuredHelpers};
+use connor_backend::scip::ScipIndex;
+
+use super::Controller;
+use crate::tui::state::Overlay;
+
+pub(in crate::tui) const INIT_TITLE: &str = "Init";
+
+/// Output budget for the `/init` prose proposal.
+const INIT_MAX_TOKENS: u32 = 8_000;
+
+/// What a finished `/init` task found.
+pub enum InitDone {
+    Created { file: String, content: String },
+    Proposal(SpecProposal),
+}
+
+/// A running `/init`: where its result arrives.
+pub struct InitJob {
+    rx: Receiver<Result<InitDone, String>>,
+}
+
+/// What the background task needs.
+struct InitWork {
+    root: std::path::PathBuf,
+    scip: Arc<ScipIndex>,
+    target: InitTarget,
+    /// The thread's client and model; needed only when the file exists.
+    model: Option<(Arc<ModelClient>, String)>,
+}
+
+impl Controller {
+    pub(super) fn setup_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
+        match cmd.name() {
+            "init" => self.start_init(cmd.arg(0)),
+            _ => Err(Self::not_wired(cmd)),
+        }
+    }
+
+    // ----- /init -----
+
+    fn start_init(&mut self, component: Option<&str>) -> Result<(), String> {
+        if self.init.is_some() {
+            return Err("an /init is already running".to_string());
+        }
+        let target = SpecInitHelpers::target(&self.root, &self.scope(), component)
+            .map_err(|err| err.to_string())?;
+        let model = match &target.existing {
+            None => None,
+            Some(_) => Some(self.init_model(&target.file)?),
+        };
+        let what = if model.is_some() {
+            format!(
+                "Asking the thread's model to improve `{}`… Nothing is written before you confirm.",
+                target.file
+            )
+        } else {
+            format!(
+                "`{}` does not exist: drafting it from the code as `connor init` does…",
+                target.file
+            )
+        };
+        let work = InitWork {
+            root: self.root.clone(),
+            scip: self.scip.clone(),
+            target,
+            model,
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.bridge.handle().spawn(async move {
+            let _ = tx.send(Self::init_work(work).await);
+        });
+        self.init = Some(InitJob { rx });
+        self.init_proposal = None;
+        self.app.overlay = Some(Overlay::new(
+            INIT_TITLE,
+            vec![
+                what,
+                "The first run builds the code index and can take a while.".to_string(),
+            ],
+        ));
+        Ok(())
+    }
+
+    /// The open thread's client and model (a refresh asks it).
+    fn init_model(&self, file: &str) -> Result<(Arc<ModelClient>, String), String> {
+        let open = self.open.as_ref().ok_or_else(|| {
+            format!("`{file}` exists; open or start a thread so its model can propose new text")
+        })?;
+        let client = open
+            .client
+            .clone()
+            .map_err(|reason| format!("cannot call the model: {reason}"))?;
+        Ok((client, open.header.model.clone()))
+    }
+
+    async fn init_work(work: InitWork) -> Result<InitDone, String> {
+        let InitWork {
+            root,
+            scip,
+            target,
+            model,
+        } = work;
+        let folder = target.component.clone();
+        let blocking_root = root.clone();
+        let uses = tokio::task::spawn_blocking(move || {
+            SpecInitHelpers::real_uses(&blocking_root, &scip, &folder)
+        })
+        .await
+        .map_err(|err| format!("the /init task stopped: {err}"))?
+        .map_err(|err| err.to_string())?;
+        let Some((client, model)) = model else {
+            let content =
+                SpecInitHelpers::create(&root, &target, &uses).map_err(|err| err.to_string())?;
+            return Ok(InitDone::Created {
+                file: target.file,
+                content,
+            });
+        };
+        let input = RefreshInput {
+            workspace_root: &root,
+            target: &target,
+            uses: &uses,
+        };
+        let ask = SpecInitHelpers::refresh_ask(&input).map_err(|err| err.to_string())?;
+        let answer = StructuredHelpers::ask_json(&JsonAskInput {
+            client: &client,
+            model: &model,
+            system: &ask.system,
+            user: &ask.user,
+            schema: &ask.schema,
+            max_tokens: INIT_MAX_TOKENS,
+        })
+        .await
+        .map_err(|err| format!("the model did not answer: {err}"))?;
+        SpecInitHelpers::proposal(&input, &answer)
+            .map(InitDone::Proposal)
+            .map_err(|err| err.to_string())
+    }
+
+    /// Shows a finished `/init`. Called on every tick.
+    pub(in crate::tui::controller) fn poll_init(&mut self) {
+        let Some(job) = &self.init else {
+            return;
+        };
+        let result = match job.rx.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err("the /init task stopped".to_string()),
+        };
+        self.init = None;
+        match result {
+            Ok(InitDone::Created { file, content }) => {
+                self.app
+                    .transcript
+                    .notice(format!("/init wrote `{file}` (`connor init` draft)"));
+                let mut lines = vec![format!("Wrote `{file}`:"), String::new()];
+                lines.extend(content.lines().map(str::to_string));
+                self.app.overlay = Some(Overlay::new(INIT_TITLE, lines));
+            }
+            Ok(InitDone::Proposal(proposal)) if proposal.diff.is_empty() => {
+                self.app.overlay = None;
+                self.app.transcript.notice(format!(
+                    "/init: the model proposes no change to `{}`",
+                    proposal.file
+                ));
+            }
+            Ok(InitDone::Proposal(proposal)) => {
+                self.app.overlay = Some(Self::proposal_view(&proposal));
+                self.init_proposal = Some(proposal);
+            }
+            Err(reason) => {
+                self.app.overlay = None;
+                self.app
+                    .transcript
+                    .notice(format!("/init failed: {reason}"));
+            }
+        }
+    }
+
+    fn proposal_view(proposal: &SpecProposal) -> Overlay {
+        let mut lines = vec![
+            format!(
+                "Proposed `{}`: y writes it · n / q drops it. The ```connor block stays as it is{}.",
+                proposal.file,
+                if proposal.added_uses.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "; missing real `uses` added: {}",
+                        proposal.added_uses.join(", ")
+                    )
+                }
+            ),
+            String::new(),
+        ];
+        lines.extend(proposal.diff.lines().map(str::to_string));
+        Overlay::new(INIT_TITLE, lines)
+    }
+
+    /// `y` in an overlay: writes the `/init` proposal it shows.
+    pub(in crate::tui::controller) fn overlay_confirm(&mut self) -> Result<(), String> {
+        let shown = self
+            .app
+            .overlay
+            .as_ref()
+            .is_some_and(|v| v.title == INIT_TITLE);
+        let Some(proposal) = self.init_proposal.take().filter(|_| shown) else {
+            return Ok(());
+        };
+        self.app.overlay = None;
+        let SpecProposal {
+            component,
+            base,
+            content,
+            ..
+        } = proposal;
+        let file = SpecInitHelpers::apply(
+            &self.root,
+            &ApplyProposal {
+                component,
+                base,
+                content,
+            },
+        )
+        .map_err(|err| format!("/init did not write: {err}"))?;
+        self.app.transcript.notice(format!("/init wrote `{file}`"));
+        Ok(())
+    }
+
+    // ----- custom commands -----
+
+    /// Reads the custom commands of the current scope again.
+    pub(in crate::tui::controller) fn reload_custom(&mut self) {
+        self.app.custom = CustomCommands::load(&self.root, &self.scope());
+    }
+
+    /// The input as a custom command line, read from disk now.
+    pub(in crate::tui::controller) fn custom_line(&mut self) -> Option<(CustomCommand, String)> {
+        let text = self.app.input.text();
+        if !text.trim_start().starts_with('/') {
+            return None;
+        }
+        self.reload_custom();
+        self.app
+            .custom
+            .parse(self.app.input.text())
+            .map(|(cmd, args)| (cmd.clone(), args))
+    }
+
+    /// Enter on a custom command line. An error keeps the input.
+    pub(in crate::tui::controller) fn submit_custom(
+        &mut self,
+        (cmd, args): (CustomCommand, String),
+    ) -> Result<(), String> {
+        let typed = self.app.input.take();
+        self.remember(&typed);
+        self.app.popup = crate::tui::state::Popup::default();
+        if let Err(reason) = self.run_custom(&cmd, &args) {
+            self.app.input.restore(typed);
+            self.app.flash = Some(reason);
+        }
+        Ok(())
+    }
+
+    fn run_custom(&mut self, cmd: &CustomCommand, args: &str) -> Result<(), String> {
+        let name = &cmd.name;
+        if self.app.status.running {
+            return Err(format!(
+                "a run is in progress; `/{name}` waits for it (or press Esc to cancel it)"
+            ));
+        }
+        let prompt = CustomCommands::expand(&cmd.template, args);
+        if let Some(scope) = cmd.scope.as_deref().filter(|s| *s != self.scope()) {
+            if !self.root.join(scope).is_dir() {
+                return Err(format!(
+                    "`/{name}`: its scope `{scope}` is not a folder ({})",
+                    cmd.source
+                ));
+            }
+            self.start_in_component(scope)?;
+            self.app.transcript.notice(format!(
+                "`/{name}` runs in a new thread scoped to `{scope}` (its `scope` in {})",
+                cmd.source
+            ));
+        }
+        if self.open.is_none() {
+            // A new thread clears the transcript; start it before the notes below.
+            self.new_thread(None)?;
+        }
+        if let Some(model) = &cmd.model {
+            self.switch_model(model)?;
+            self.app.transcript.notice(format!(
+                "`/{name}` set the model to {model} (its `model`); it stays for this thread"
+            ));
+        }
+        self.app
+            .transcript
+            .notice(format!("/{name} (custom command from {})", cmd.source));
+        self.send(prompt)
+    }
+}
+
+#[cfg(test)]
+#[path = "setup_tests.rs"]
+mod tests;

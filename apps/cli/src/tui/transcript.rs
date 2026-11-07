@@ -1,8 +1,8 @@
 //! The transcript view state and the reducers that fill it from saved messages and
 //! live [`AgentEvent`]s.
 
-use connor_backend::agent::AgentEvent;
-use connor_backend::llm::{ContentBlock, Message, Role, StopReason, Usage};
+use connor_backend::agent::{AgentEvent, AttachmentHelpers};
+use connor_backend::llm::{ContentBlock, ImageRef, Message, Role, StopReason, Usage};
 
 /// Where a tool call is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,7 +86,17 @@ impl Transcript {
                     is_error,
                 },
             ) => self.finish_tool(tool_use_id, content, *is_error),
+            (_, ContentBlock::Image(image)) => self.push(Entry::User(Self::image_line(image))),
         }
+    }
+
+    /// `[image: shot.png (12 KB)]`: what the transcript shows for an attached image.
+    pub fn image_line(image: &ImageRef) -> String {
+        let name = image.name.as_deref().unwrap_or(&image.sha256);
+        format!(
+            "[image: {name} ({})]",
+            AttachmentHelpers::human_size(image.bytes)
+        )
     }
 
     /// Applies one live event of a run.

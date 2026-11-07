@@ -12,17 +12,21 @@
 
 mod account;
 mod connor;
+mod custom;
 mod history;
 mod input;
 mod inspect;
 mod mode;
 mod model;
+mod review;
+mod setup;
 mod thread;
 mod worktree;
 
 use serde::Serialize;
 use thiserror::Error;
 
+pub use custom::{CUSTOM_DIR, CustomCommand, CustomCommandSet, CustomCommands};
 pub use mode::{ShellHelpers, ShellLine};
 
 /// What an argument names, so a surface can offer a picker for it.
@@ -76,11 +80,13 @@ pub enum CommandGroup {
     Inspect,
     Input,
     Mode,
+    Setup,
+    Review,
     Account,
 }
 
 impl CommandGroup {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Thread,
         Self::Model,
         Self::History,
@@ -89,6 +95,8 @@ impl CommandGroup {
         Self::Inspect,
         Self::Input,
         Self::Mode,
+        Self::Setup,
+        Self::Review,
         Self::Account,
     ];
 
@@ -102,6 +110,8 @@ impl CommandGroup {
             Self::Inspect => "Inspect",
             Self::Input => "Input",
             Self::Mode => "Mode",
+            Self::Setup => "Setup",
+            Self::Review => "Review",
             Self::Account => "Account",
         }
     }
@@ -314,6 +324,8 @@ pub struct GroupView {
 pub struct CommandCatalog {
     pub groups: Vec<GroupView>,
     pub commands: Vec<&'static CommandSpec>,
+    /// Custom commands of the thread's scope (`?thread=`), else of the repo root.
+    pub custom: CustomCommandSet,
 }
 
 /// Every group file, once, in `/help` order. A new group file adds one line here.
@@ -326,6 +338,8 @@ const GROUPS: &[(CommandGroup, &[CommandSpec])] = &[
     (CommandGroup::Inspect, inspect::COMMANDS),
     (CommandGroup::Input, input::COMMANDS),
     (CommandGroup::Mode, mode::COMMANDS),
+    (CommandGroup::Setup, setup::COMMANDS),
+    (CommandGroup::Review, review::COMMANDS),
     (CommandGroup::Account, account::COMMANDS),
 ];
 
@@ -343,8 +357,8 @@ impl CommandHelpers {
             .collect()
     }
 
-    /// The catalog with its group headings (for the web).
-    pub fn catalog_view() -> CommandCatalog {
+    /// The catalog with its group headings and the custom commands (for the web).
+    pub fn catalog_view(custom: CustomCommandSet) -> CommandCatalog {
         CommandCatalog {
             groups: GROUPS
                 .iter()
@@ -354,6 +368,7 @@ impl CommandHelpers {
                 })
                 .collect(),
             commands: Self::catalog(),
+            custom,
         }
     }
 

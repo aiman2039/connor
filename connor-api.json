@@ -89,6 +89,186 @@
         "signature": "pub mod agent"
       },
       {
+        "path": "connor_backend::agent::attachments",
+        "kind": "Constant",
+        "name": "ATTACHMENTS_DIR",
+        "signature": "pub const ATTACHMENTS_DIR: &str"
+      },
+      {
+        "path": "connor_backend::agent::attachments",
+        "kind": "Constant",
+        "name": "MAX_IMAGES_PER_MESSAGE",
+        "signature": "pub const MAX_IMAGES_PER_MESSAGE: usize"
+      },
+      {
+        "path": "connor_backend::agent::attachments",
+        "kind": "Constant",
+        "name": "MAX_IMAGE_BYTES",
+        "signature": "pub const MAX_IMAGE_BYTES: usize"
+      },
+      {
+        "path": "connor_backend::agent::attachments",
+        "kind": "Enum",
+        "name": "AttachmentError",
+        "signature": "pub enum AttachmentError"
+      },
+      {
+        "path": "connor_backend::agent::attachments",
+        "kind": "Struct",
+        "name": "AttachmentHelpers",
+        "signature": "pub struct AttachmentHelpers"
+      },
+      {
+        "path": "connor_backend::agent::attachments",
+        "kind": "Struct",
+        "name": "AttachmentStore",
+        "signature": "pub struct AttachmentStore"
+      },
+      {
+        "path": "connor_backend::agent::attachments",
+        "kind": "Struct",
+        "name": "NewImage",
+        "signature": "pub struct NewImage<'a>"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError",
+        "kind": "EnumMember",
+        "name": "Base64",
+        "signature": "Base64"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError",
+        "kind": "EnumMember",
+        "name": "Io",
+        "signature": "Io"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError",
+        "kind": "EnumMember",
+        "name": "TooLarge",
+        "signature": "TooLarge"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError",
+        "kind": "EnumMember",
+        "name": "TooMany",
+        "signature": "TooMany"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError",
+        "kind": "EnumMember",
+        "name": "Unsupported",
+        "signature": "Unsupported"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::Base64",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::Base64",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::Io",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::Io",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: Error"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::TooLarge",
+        "kind": "Field",
+        "name": "bytes",
+        "signature": "pub bytes: usize"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::TooLarge",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::TooMany",
+        "kind": "Field",
+        "name": "count",
+        "signature": "pub count: usize"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::Unsupported",
+        "kind": "Field",
+        "name": "detail",
+        "signature": "pub detail: String"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::Unsupported",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentHelpers",
+        "kind": "StaticMethod",
+        "name": "decode",
+        "signature": "pub fn decode(name: &str, data: &str) -> Result<Vec<u8>, AttachmentError>"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentHelpers",
+        "kind": "StaticMethod",
+        "name": "human_size",
+        "signature": "pub fn human_size(bytes: u64) -> String"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentHelpers",
+        "kind": "StaticMethod",
+        "name": "is_image_path",
+        "signature": "pub fn is_image_path(path: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentStore",
+        "kind": "Method",
+        "name": "attach",
+        "signature": "pub fn attach(&self, thread: &mut AgentThread, images: &[NewImage<'_>]) -> Result<Vec<ImageRef>, AttachmentError>"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentStore",
+        "kind": "Method",
+        "name": "file",
+        "signature": "pub fn file(&self, thread: &AgentThread, sha256: &str) -> Option<(Vec<u8>, String)>"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentStore",
+        "kind": "Method",
+        "name": "hydrate",
+        "signature": "pub fn hydrate(&self, messages: &mut [Message])"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentStore",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(root: &Path) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::attachments::NewImage",
+        "kind": "Field",
+        "name": "bytes",
+        "signature": "pub bytes: &'a [u8]"
+      },
+      {
+        "path": "connor_backend::agent::attachments::NewImage",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: Option<&'a str>"
+      },
+      {
         "path": "connor_backend::agent::checks",
         "kind": "Struct",
         "name": "CheckRun",
@@ -957,6 +1137,12 @@
         "kind": "Field",
         "name": "attached",
         "signature": "pub attached: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::mentions::MentionReport",
+        "kind": "Field",
+        "name": "images",
+        "signature": "pub images: Vec<String, Global>"
       },
       {
         "path": "connor_backend::agent::mentions::MentionReport",
@@ -2989,6 +3175,12 @@
       {
         "path": "connor_backend::agent::worktree::WorktreeHelpers",
         "kind": "StaticMethod",
+        "name": "diff_against",
+        "signature": "pub fn diff_against(dir: &Path, base: &str) -> Result<(Vec<String>, String), WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
         "name": "enabled",
         "signature": "pub fn enabled() -> bool"
       },
@@ -3015,6 +3207,12 @@
         "kind": "StaticMethod",
         "name": "remove",
         "signature": "pub fn remove(root: &Path, worktree: &ThreadWorktree, force: bool) -> Result<(), WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "resolve_commit",
+        "signature": "pub fn resolve_commit(dir: &Path, rev: &str) -> Result<String, WorktreeError>"
       },
       {
         "path": "connor_backend::agent::worktree::WorktreeHelpers",
@@ -4043,6 +4241,12 @@
         "signature": "pub struct ComponentFindings"
       },
       {
+        "path": "connor_backend::check::scoped",
+        "kind": "Struct",
+        "name": "TouchedFindings",
+        "signature": "pub struct TouchedFindings"
+      },
+      {
         "path": "connor_backend::check::scoped::CheckHelpers",
         "kind": "StaticMethod",
         "name": "component_findings",
@@ -4053,6 +4257,12 @@
         "kind": "StaticMethod",
         "name": "run_component",
         "signature": "pub fn run_component(workspace_root: &Path, scip: &ScipIndex, target: &CheckTarget) -> Result<ComponentFindings, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::scoped::CheckHelpers",
+        "kind": "StaticMethod",
+        "name": "touched_findings",
+        "signature": "pub fn touched_findings(report: CheckReport, files: &[String]) -> TouchedFindings"
       },
       {
         "path": "connor_backend::check::scoped::CheckTarget",
@@ -4083,6 +4293,18 @@
         "kind": "Field",
         "name": "index",
         "signature": "pub index: Vec<IndexStatus, Global>"
+      },
+      {
+        "path": "connor_backend::check::scoped::TouchedFindings",
+        "kind": "Field",
+        "name": "components",
+        "signature": "pub components: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::check::scoped::TouchedFindings",
+        "kind": "Field",
+        "name": "diagnostics",
+        "signature": "pub diagnostics: Vec<Diagnostic, Global>"
       }
     ],
     "apps/backend/src/commands": [
@@ -4235,6 +4457,12 @@
         "kind": "Field",
         "name": "commands",
         "signature": "pub commands: Vec<&'static CommandSpec, Global>"
+      },
+      {
+        "path": "connor_backend::commands::CommandCatalog",
+        "kind": "Field",
+        "name": "custom",
+        "signature": "pub custom: CustomCommandSet"
       },
       {
         "path": "connor_backend::commands::CommandCatalog",
@@ -4395,6 +4623,18 @@
       {
         "path": "connor_backend::commands::CommandGroup",
         "kind": "EnumMember",
+        "name": "Review",
+        "signature": "Review"
+      },
+      {
+        "path": "connor_backend::commands::CommandGroup",
+        "kind": "EnumMember",
+        "name": "Setup",
+        "signature": "Setup"
+      },
+      {
+        "path": "connor_backend::commands::CommandGroup",
+        "kind": "EnumMember",
         "name": "Thread",
         "signature": "Thread"
       },
@@ -4420,7 +4660,7 @@
         "path": "connor_backend::commands::CommandHelpers",
         "kind": "StaticMethod",
         "name": "catalog_view",
-        "signature": "pub fn catalog_view() -> CommandCatalog"
+        "signature": "pub fn catalog_view(custom: CustomCommandSet) -> CommandCatalog"
       },
       {
         "path": "connor_backend::commands::CommandHelpers",
@@ -4637,6 +4877,126 @@
         "kind": "Method",
         "name": "has",
         "signature": "pub fn has(self, surface: Surface) -> bool"
+      },
+      {
+        "path": "connor_backend::commands::custom",
+        "kind": "Constant",
+        "name": "CUSTOM_DIR",
+        "signature": "pub const CUSTOM_DIR: &str"
+      },
+      {
+        "path": "connor_backend::commands::custom",
+        "kind": "Struct",
+        "name": "CustomCommand",
+        "signature": "pub struct CustomCommand"
+      },
+      {
+        "path": "connor_backend::commands::custom",
+        "kind": "Struct",
+        "name": "CustomCommandSet",
+        "signature": "pub struct CustomCommandSet"
+      },
+      {
+        "path": "connor_backend::commands::custom",
+        "kind": "Struct",
+        "name": "CustomCommands",
+        "signature": "pub struct CustomCommands"
+      },
+      {
+        "path": "connor_backend::commands::custom::CustomCommand",
+        "kind": "Field",
+        "name": "argument_hint",
+        "signature": "pub argument_hint: Option<String>"
+      },
+      {
+        "path": "connor_backend::commands::custom::CustomCommand",
+        "kind": "Field",
+        "name": "description",
+        "signature": "pub description: String"
+      },
+      {
+        "path": "connor_backend::commands::custom::CustomCommand",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: Option<String>"
+      },
+      {
+        "path": "connor_backend::commands::custom::CustomCommand",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::commands::custom::CustomCommand",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: Option<String>"
+      },
+      {
+        "path": "connor_backend::commands::custom::CustomCommand",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: String"
+      },
+      {
+        "path": "connor_backend::commands::custom::CustomCommand",
+        "kind": "Field",
+        "name": "template",
+        "signature": "pub template: String"
+      },
+      {
+        "path": "connor_backend::commands::custom::CustomCommand",
+        "kind": "Method",
+        "name": "summary",
+        "signature": "pub fn summary(&self) -> String"
+      },
+      {
+        "path": "connor_backend::commands::custom::CustomCommand",
+        "kind": "Method",
+        "name": "usage",
+        "signature": "pub fn usage(&self) -> String"
+      },
+      {
+        "path": "connor_backend::commands::custom::CustomCommandSet",
+        "kind": "Field",
+        "name": "commands",
+        "signature": "pub commands: Vec<CustomCommand, Global>"
+      },
+      {
+        "path": "connor_backend::commands::custom::CustomCommandSet",
+        "kind": "Field",
+        "name": "warnings",
+        "signature": "pub warnings: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::commands::custom::CustomCommandSet",
+        "kind": "Method",
+        "name": "complete",
+        "signature": "pub fn complete(&self, prefix: &str) -> Vec<&CustomCommand>"
+      },
+      {
+        "path": "connor_backend::commands::custom::CustomCommandSet",
+        "kind": "Method",
+        "name": "find",
+        "signature": "pub fn find(&self, name: &str) -> Option<&CustomCommand>"
+      },
+      {
+        "path": "connor_backend::commands::custom::CustomCommandSet",
+        "kind": "Method",
+        "name": "parse",
+        "signature": "pub fn parse<'a>(&'a self, input: &str) -> Option<(&'a CustomCommand, String)>"
+      },
+      {
+        "path": "connor_backend::commands::custom::CustomCommands",
+        "kind": "StaticMethod",
+        "name": "expand",
+        "signature": "pub fn expand(template: &str, args: &str) -> String"
+      },
+      {
+        "path": "connor_backend::commands::custom::CustomCommands",
+        "kind": "StaticMethod",
+        "name": "load",
+        "signature": "pub fn load(workspace_root: &Path, scope: &str) -> CustomCommandSet"
       },
       {
         "path": "connor_backend::commands::mode",
@@ -6157,6 +6517,198 @@
         "kind": "Field",
         "name": "placeholders",
         "signature": "pub placeholders: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::init::spec",
+        "kind": "Struct",
+        "name": "ApplyProposal",
+        "signature": "pub struct ApplyProposal"
+      },
+      {
+        "path": "connor_backend::init::spec",
+        "kind": "Struct",
+        "name": "InitTarget",
+        "signature": "pub struct InitTarget"
+      },
+      {
+        "path": "connor_backend::init::spec",
+        "kind": "Struct",
+        "name": "RefreshAsk",
+        "signature": "pub struct RefreshAsk"
+      },
+      {
+        "path": "connor_backend::init::spec",
+        "kind": "Struct",
+        "name": "RefreshInput",
+        "signature": "pub struct RefreshInput<'a>"
+      },
+      {
+        "path": "connor_backend::init::spec",
+        "kind": "Struct",
+        "name": "SpecInitHelpers",
+        "signature": "pub struct SpecInitHelpers"
+      },
+      {
+        "path": "connor_backend::init::spec",
+        "kind": "Struct",
+        "name": "SpecProposal",
+        "signature": "pub struct SpecProposal"
+      },
+      {
+        "path": "connor_backend::init::spec::ApplyProposal",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: String"
+      },
+      {
+        "path": "connor_backend::init::spec::ApplyProposal",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::init::spec::ApplyProposal",
+        "kind": "Field",
+        "name": "content",
+        "signature": "pub content: String"
+      },
+      {
+        "path": "connor_backend::init::spec::InitTarget",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::init::spec::InitTarget",
+        "kind": "Field",
+        "name": "existing",
+        "signature": "pub existing: Option<String>"
+      },
+      {
+        "path": "connor_backend::init::spec::InitTarget",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::init::spec::InitTarget",
+        "kind": "Field",
+        "name": "one_liner",
+        "signature": "pub one_liner: Option<String>"
+      },
+      {
+        "path": "connor_backend::init::spec::InitTarget",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: String"
+      },
+      {
+        "path": "connor_backend::init::spec::RefreshAsk",
+        "kind": "Field",
+        "name": "schema",
+        "signature": "pub schema: Value"
+      },
+      {
+        "path": "connor_backend::init::spec::RefreshAsk",
+        "kind": "Field",
+        "name": "system",
+        "signature": "pub system: String"
+      },
+      {
+        "path": "connor_backend::init::spec::RefreshAsk",
+        "kind": "Field",
+        "name": "user",
+        "signature": "pub user: String"
+      },
+      {
+        "path": "connor_backend::init::spec::RefreshInput",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: &'a InitTarget"
+      },
+      {
+        "path": "connor_backend::init::spec::RefreshInput",
+        "kind": "Field",
+        "name": "uses",
+        "signature": "pub uses: &'a [String]"
+      },
+      {
+        "path": "connor_backend::init::spec::RefreshInput",
+        "kind": "Field",
+        "name": "workspace_root",
+        "signature": "pub workspace_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::init::spec::SpecInitHelpers",
+        "kind": "StaticMethod",
+        "name": "apply",
+        "signature": "pub fn apply(workspace_root: &Path, apply: &ApplyProposal) -> Result<String, BackendError>"
+      },
+      {
+        "path": "connor_backend::init::spec::SpecInitHelpers",
+        "kind": "StaticMethod",
+        "name": "create",
+        "signature": "pub fn create(workspace_root: &Path, target: &InitTarget, uses: &[String]) -> Result<String, BackendError>"
+      },
+      {
+        "path": "connor_backend::init::spec::SpecInitHelpers",
+        "kind": "StaticMethod",
+        "name": "proposal",
+        "signature": "pub fn proposal(input: &RefreshInput<'_>, answer: &Value) -> Result<SpecProposal, BackendError>"
+      },
+      {
+        "path": "connor_backend::init::spec::SpecInitHelpers",
+        "kind": "StaticMethod",
+        "name": "real_uses",
+        "signature": "pub fn real_uses(workspace_root: &Path, scip: &ScipIndex, folder: &str) -> Result<Vec<String>, BackendError>"
+      },
+      {
+        "path": "connor_backend::init::spec::SpecInitHelpers",
+        "kind": "StaticMethod",
+        "name": "refresh_ask",
+        "signature": "pub fn refresh_ask(input: &RefreshInput<'_>) -> Result<RefreshAsk, BackendError>"
+      },
+      {
+        "path": "connor_backend::init::spec::SpecInitHelpers",
+        "kind": "StaticMethod",
+        "name": "target",
+        "signature": "pub fn target(workspace_root: &Path, scope: &str, component: Option<&str>) -> Result<InitTarget, BackendError>"
+      },
+      {
+        "path": "connor_backend::init::spec::SpecProposal",
+        "kind": "Field",
+        "name": "added_uses",
+        "signature": "pub added_uses: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::init::spec::SpecProposal",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: String"
+      },
+      {
+        "path": "connor_backend::init::spec::SpecProposal",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::init::spec::SpecProposal",
+        "kind": "Field",
+        "name": "content",
+        "signature": "pub content: String"
+      },
+      {
+        "path": "connor_backend::init::spec::SpecProposal",
+        "kind": "Field",
+        "name": "diff",
+        "signature": "pub diff: String"
+      },
+      {
+        "path": "connor_backend::init::spec::SpecProposal",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
       }
     ],
     "apps/backend/src/llm": [
@@ -6205,6 +6757,12 @@
       {
         "path": "connor_backend::llm",
         "kind": "Struct",
+        "name": "ImageRef",
+        "signature": "pub struct ImageRef"
+      },
+      {
+        "path": "connor_backend::llm",
+        "kind": "Struct",
         "name": "Message",
         "signature": "pub struct Message"
       },
@@ -6237,6 +6795,12 @@
         "kind": "Struct",
         "name": "Usage",
         "signature": "pub struct Usage"
+      },
+      {
+        "path": "connor_backend::llm::ContentBlock",
+        "kind": "EnumMember",
+        "name": "Image",
+        "signature": "Image(ImageRef)"
       },
       {
         "path": "connor_backend::llm::ContentBlock",
@@ -6299,6 +6863,60 @@
         "signature": "pub name: String"
       },
       {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Field",
+        "name": "bytes",
+        "signature": "pub bytes: u64"
+      },
+      {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Field",
+        "name": "data",
+        "signature": "pub data: Option<Arc<str, Global>>"
+      },
+      {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Field",
+        "name": "height",
+        "signature": "pub height: Option<u32>"
+      },
+      {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Field",
+        "name": "media_type",
+        "signature": "pub media_type: String"
+      },
+      {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Field",
+        "name": "sha256",
+        "signature": "pub sha256: String"
+      },
+      {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Field",
+        "name": "width",
+        "signature": "pub width: Option<u32>"
+      },
+      {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(&self) -> String"
+      },
+      {
         "path": "connor_backend::llm::LlmError",
         "kind": "EnumMember",
         "name": "Config",
@@ -6315,6 +6933,12 @@
         "kind": "EnumMember",
         "name": "Http",
         "signature": "Http"
+      },
+      {
+        "path": "connor_backend::llm::LlmError",
+        "kind": "EnumMember",
+        "name": "ImageRejected",
+        "signature": "ImageRejected"
       },
       {
         "path": "connor_backend::llm::LlmError",
@@ -6363,6 +6987,18 @@
         "kind": "Field",
         "name": "url",
         "signature": "pub url: String"
+      },
+      {
+        "path": "connor_backend::llm::LlmError::ImageRejected",
+        "kind": "Field",
+        "name": "body",
+        "signature": "pub body: String"
+      },
+      {
+        "path": "connor_backend::llm::LlmError::ImageRejected",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
       },
       {
         "path": "connor_backend::llm::LlmError::MissingKey",
@@ -7609,6 +8245,404 @@
         "signature": "pub timestamp_ms: u64"
       }
     ],
+    "apps/backend/src/review": [
+      {
+        "path": "connor_backend",
+        "kind": "Module",
+        "name": "review",
+        "signature": "pub mod review"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Enum",
+        "name": "ReviewError",
+        "signature": "pub enum ReviewError"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Enum",
+        "name": "Severity",
+        "signature": "pub enum Severity"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "AskReviewInput",
+        "signature": "pub struct AskReviewInput<'a>"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "ComponentIntent",
+        "signature": "pub struct ComponentIntent"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "ReviewFinding",
+        "signature": "pub struct ReviewFinding"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "ReviewHelpers",
+        "signature": "pub struct ReviewHelpers"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "ReviewMaterial",
+        "signature": "pub struct ReviewMaterial"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "ReviewReport",
+        "signature": "pub struct ReviewReport"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "ReviewTarget",
+        "signature": "pub struct ReviewTarget"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "SkippedFile",
+        "signature": "pub struct SkippedFile"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "TargetInput",
+        "signature": "pub struct TargetInput<'a>"
+      },
+      {
+        "path": "connor_backend::review::AskReviewInput",
+        "kind": "Field",
+        "name": "client",
+        "signature": "pub client: &'a ModelClient"
+      },
+      {
+        "path": "connor_backend::review::AskReviewInput",
+        "kind": "Field",
+        "name": "material",
+        "signature": "pub material: &'a ReviewMaterial"
+      },
+      {
+        "path": "connor_backend::review::AskReviewInput",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: &'a str"
+      },
+      {
+        "path": "connor_backend::review::ComponentIntent",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::review::ComponentIntent",
+        "kind": "Field",
+        "name": "spec",
+        "signature": "pub spec: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewError",
+        "kind": "EnumMember",
+        "name": "Check",
+        "signature": "Check"
+      },
+      {
+        "path": "connor_backend::review::ReviewError",
+        "kind": "EnumMember",
+        "name": "Diff",
+        "signature": "Diff"
+      },
+      {
+        "path": "connor_backend::review::ReviewError",
+        "kind": "EnumMember",
+        "name": "Model",
+        "signature": "Model"
+      },
+      {
+        "path": "connor_backend::review::ReviewError",
+        "kind": "EnumMember",
+        "name": "NoChanges",
+        "signature": "NoChanges"
+      },
+      {
+        "path": "connor_backend::review::ReviewError",
+        "kind": "EnumMember",
+        "name": "Target",
+        "signature": "Target"
+      },
+      {
+        "path": "connor_backend::review::ReviewError::Check",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewError::Diff",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewError::Model",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewError::NoChanges",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewError::Target",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewFinding",
+        "kind": "Field",
+        "name": "detail",
+        "signature": "pub detail: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewFinding",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewFinding",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: Option<usize>"
+      },
+      {
+        "path": "connor_backend::review::ReviewFinding",
+        "kind": "Field",
+        "name": "severity",
+        "signature": "pub severity: Severity"
+      },
+      {
+        "path": "connor_backend::review::ReviewFinding",
+        "kind": "Field",
+        "name": "suggestion",
+        "signature": "pub suggestion: Option<String>"
+      },
+      {
+        "path": "connor_backend::review::ReviewFinding",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewHelpers",
+        "kind": "StaticMethod",
+        "name": "ask",
+        "signature": "pub async fn ask(input: AskReviewInput<'_>) -> Result<Vec<ReviewFinding>, ReviewError>"
+      },
+      {
+        "path": "connor_backend::review::ReviewHelpers",
+        "kind": "StaticMethod",
+        "name": "gather",
+        "signature": "pub fn gather(target: &ReviewTarget, scip: &ScipIndex) -> Result<ReviewMaterial, ReviewError>"
+      },
+      {
+        "path": "connor_backend::review::ReviewHelpers",
+        "kind": "StaticMethod",
+        "name": "report",
+        "signature": "pub fn report(material: ReviewMaterial, findings: Vec<ReviewFinding>) -> ReviewReport"
+      },
+      {
+        "path": "connor_backend::review::ReviewHelpers",
+        "kind": "StaticMethod",
+        "name": "target",
+        "signature": "pub fn target(input: TargetInput<'_>) -> Result<ReviewTarget, ReviewError>"
+      },
+      {
+        "path": "connor_backend::review::ReviewMaterial",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewMaterial",
+        "kind": "Field",
+        "name": "check",
+        "signature": "pub check: Vec<Diagnostic, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewMaterial",
+        "kind": "Field",
+        "name": "components",
+        "signature": "pub components: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewMaterial",
+        "kind": "Field",
+        "name": "diff",
+        "signature": "pub diff: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewMaterial",
+        "kind": "Field",
+        "name": "files",
+        "signature": "pub files: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewMaterial",
+        "kind": "Field",
+        "name": "intents",
+        "signature": "pub intents: Vec<ComponentIntent, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewMaterial",
+        "kind": "Field",
+        "name": "label",
+        "signature": "pub label: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewMaterial",
+        "kind": "Field",
+        "name": "skipped",
+        "signature": "pub skipped: Vec<SkippedFile, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewReport",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewReport",
+        "kind": "Field",
+        "name": "check",
+        "signature": "pub check: Vec<Diagnostic, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewReport",
+        "kind": "Field",
+        "name": "components",
+        "signature": "pub components: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewReport",
+        "kind": "Field",
+        "name": "context_note",
+        "signature": "pub context_note: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewReport",
+        "kind": "Field",
+        "name": "files",
+        "signature": "pub files: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewReport",
+        "kind": "Field",
+        "name": "findings",
+        "signature": "pub findings: Vec<ReviewFinding, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewReport",
+        "kind": "Field",
+        "name": "label",
+        "signature": "pub label: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewReport",
+        "kind": "Field",
+        "name": "skipped",
+        "signature": "pub skipped: Vec<SkippedFile, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewTarget",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewTarget",
+        "kind": "Field",
+        "name": "dir",
+        "signature": "pub dir: PathBuf"
+      },
+      {
+        "path": "connor_backend::review::ReviewTarget",
+        "kind": "Field",
+        "name": "label",
+        "signature": "pub label: String"
+      },
+      {
+        "path": "connor_backend::review::Severity",
+        "kind": "EnumMember",
+        "name": "High",
+        "signature": "High"
+      },
+      {
+        "path": "connor_backend::review::Severity",
+        "kind": "EnumMember",
+        "name": "Low",
+        "signature": "Low"
+      },
+      {
+        "path": "connor_backend::review::Severity",
+        "kind": "EnumMember",
+        "name": "Medium",
+        "signature": "Medium"
+      },
+      {
+        "path": "connor_backend::review::Severity",
+        "kind": "Method",
+        "name": "as_str",
+        "signature": "pub fn as_str(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::review::SkippedFile",
+        "kind": "Field",
+        "name": "bytes",
+        "signature": "pub bytes: usize"
+      },
+      {
+        "path": "connor_backend::review::SkippedFile",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::review::SkippedFile",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::review::TargetInput",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: Option<&'a str>"
+      },
+      {
+        "path": "connor_backend::review::TargetInput",
+        "kind": "Field",
+        "name": "thread_root",
+        "signature": "pub thread_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::review::TargetInput",
+        "kind": "Field",
+        "name": "worktree",
+        "signature": "pub worktree: Option<&'a ThreadWorktree>"
+      }
+    ],
     "apps/backend/src/routes": [
       {
         "path": "connor_backend",
@@ -8392,6 +9426,12 @@
       },
       {
         "path": "connor_backend::routes::agent",
+        "kind": "Constant",
+        "name": "SEND_BODY_LIMIT",
+        "signature": "pub const SEND_BODY_LIMIT: usize"
+      },
+      {
+        "path": "connor_backend::routes::agent",
         "kind": "Enum",
         "name": "TranscriptEntry",
         "signature": "pub enum TranscriptEntry"
@@ -8435,6 +9475,12 @@
       {
         "path": "connor_backend::routes::agent",
         "kind": "Struct",
+        "name": "AgentImageBody",
+        "signature": "pub struct AgentImageBody"
+      },
+      {
+        "path": "connor_backend::routes::agent",
+        "kind": "Struct",
         "name": "AgentMessageBody",
         "signature": "pub struct AgentMessageBody"
       },
@@ -8467,6 +9513,12 @@
         "kind": "Struct",
         "name": "AgentRunResponse",
         "signature": "pub struct AgentRunResponse"
+      },
+      {
+        "path": "connor_backend::routes::agent",
+        "kind": "Struct",
+        "name": "AgentSendBody",
+        "signature": "pub struct AgentSendBody"
       },
       {
         "path": "connor_backend::routes::agent",
@@ -8565,6 +9617,24 @@
         "signature": "pub scope: Option<String>"
       },
       {
+        "path": "connor_backend::routes::agent::AgentImageBody",
+        "kind": "Field",
+        "name": "data",
+        "signature": "pub data: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentImageBody",
+        "kind": "Field",
+        "name": "media_type",
+        "signature": "pub media_type: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentImageBody",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: Option<String>"
+      },
+      {
         "path": "connor_backend::routes::agent::AgentMessageBody",
         "kind": "Field",
         "name": "text",
@@ -8647,6 +9717,18 @@
         "kind": "Field",
         "name": "thread",
         "signature": "pub thread: AgentThreadView"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentSendBody",
+        "kind": "Field",
+        "name": "images",
+        "signature": "pub images: Vec<AgentImageBody, Global>"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentSendBody",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
       },
       {
         "path": "connor_backend::routes::agent::AgentSummaryBody",
@@ -8813,6 +9895,12 @@
       {
         "path": "connor_backend::routes::agent::TranscriptEntry",
         "kind": "EnumMember",
+        "name": "Image",
+        "signature": "Image"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry",
+        "kind": "EnumMember",
         "name": "ToolCall",
         "signature": "ToolCall"
       },
@@ -8839,6 +9927,42 @@
         "kind": "Field",
         "name": "text",
         "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry::Image",
+        "kind": "Field",
+        "name": "bytes",
+        "signature": "pub bytes: u64"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry::Image",
+        "kind": "Field",
+        "name": "height",
+        "signature": "pub height: Option<u32>"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry::Image",
+        "kind": "Field",
+        "name": "media_type",
+        "signature": "pub media_type: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry::Image",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry::Image",
+        "kind": "Field",
+        "name": "sha256",
+        "signature": "pub sha256: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry::Image",
+        "kind": "Field",
+        "name": "width",
+        "signature": "pub width: Option<u32>"
       },
       {
         "path": "connor_backend::routes::agent::TranscriptEntry::ToolCall",
@@ -8923,6 +10047,78 @@
         "kind": "StaticMethod",
         "name": "serve",
         "signature": "pub async fn serve(uri: Uri) -> Response"
+      },
+      {
+        "path": "connor_backend::routes::commands",
+        "kind": "Struct",
+        "name": "CommandsQuery",
+        "signature": "pub struct CommandsQuery"
+      },
+      {
+        "path": "connor_backend::routes::commands",
+        "kind": "Struct",
+        "name": "ExpandBody",
+        "signature": "pub struct ExpandBody"
+      },
+      {
+        "path": "connor_backend::routes::commands",
+        "kind": "Struct",
+        "name": "ExpandedCommand",
+        "signature": "pub struct ExpandedCommand"
+      },
+      {
+        "path": "connor_backend::routes::commands::CommandsQuery",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::commands::ExpandBody",
+        "kind": "Field",
+        "name": "args",
+        "signature": "pub args: String"
+      },
+      {
+        "path": "connor_backend::routes::commands::ExpandBody",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::routes::commands::ExpandBody",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::commands::ExpandedCommand",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::commands::ExpandedCommand",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::routes::commands::ExpandedCommand",
+        "kind": "Field",
+        "name": "prompt",
+        "signature": "pub prompt: String"
+      },
+      {
+        "path": "connor_backend::routes::commands::ExpandedCommand",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::commands::ExpandedCommand",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: String"
       },
       {
         "path": "connor_backend::routes::facts",
@@ -9279,6 +10475,144 @@
         "signature": "pub usage_logs: Vec<UsageLogEntry, Global>"
       },
       {
+        "path": "connor_backend::routes::queue",
+        "kind": "Struct",
+        "name": "AskItemsInput",
+        "signature": "pub struct AskItemsInput<'a>"
+      },
+      {
+        "path": "connor_backend::routes::queue",
+        "kind": "Struct",
+        "name": "AskSubitemsInput",
+        "signature": "pub struct AskSubitemsInput<'a>"
+      },
+      {
+        "path": "connor_backend::routes::queue",
+        "kind": "Struct",
+        "name": "ProposedItems",
+        "signature": "pub struct ProposedItems"
+      },
+      {
+        "path": "connor_backend::routes::queue",
+        "kind": "Struct",
+        "name": "QueueHelpers",
+        "signature": "pub struct QueueHelpers"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskItemsInput",
+        "kind": "Field",
+        "name": "client",
+        "signature": "pub client: &'a ModelClient"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskItemsInput",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskItemsInput",
+        "kind": "Field",
+        "name": "request",
+        "signature": "pub request: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskItemsInput",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: &'a ScopedThread"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskItemsInput",
+        "kind": "Field",
+        "name": "workspace_root",
+        "signature": "pub workspace_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskSubitemsInput",
+        "kind": "Field",
+        "name": "client",
+        "signature": "pub client: &'a ModelClient"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskSubitemsInput",
+        "kind": "Field",
+        "name": "item",
+        "signature": "pub item: &'a ReviewItem"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskSubitemsInput",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskSubitemsInput",
+        "kind": "Field",
+        "name": "question",
+        "signature": "pub question: Option<&'a str>"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskSubitemsInput",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: &'a ScopedThread"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskSubitemsInput",
+        "kind": "Field",
+        "name": "workspace_root",
+        "signature": "pub workspace_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::routes::queue::ProposedItems",
+        "kind": "Field",
+        "name": "items",
+        "signature": "pub items: Vec<ReviewItem, Global>"
+      },
+      {
+        "path": "connor_backend::routes::queue::ProposedItems",
+        "kind": "Field",
+        "name": "reply",
+        "signature": "pub reply: String"
+      },
+      {
+        "path": "connor_backend::routes::queue::QueueHelpers",
+        "kind": "StaticMethod",
+        "name": "add_items",
+        "signature": "pub fn add_items(thread: &mut ScopedThread, proposed: ProposedItems) -> usize"
+      },
+      {
+        "path": "connor_backend::routes::queue::QueueHelpers",
+        "kind": "StaticMethod",
+        "name": "ask_items",
+        "signature": "pub async fn ask_items(input: AskItemsInput<'_>) -> ProposedItems"
+      },
+      {
+        "path": "connor_backend::routes::queue::QueueHelpers",
+        "kind": "StaticMethod",
+        "name": "ask_subitems",
+        "signature": "pub async fn ask_subitems(input: AskSubitemsInput<'_>) -> Vec<ReviewItem>"
+      },
+      {
+        "path": "connor_backend::routes::queue::QueueHelpers",
+        "kind": "StaticMethod",
+        "name": "open_scope",
+        "signature": "pub fn open_scope(root: &Path, scope: &str, goal: &str) -> Result<ScopedThread, BackendError>"
+      },
+      {
+        "path": "connor_backend::routes::queue::QueueHelpers",
+        "kind": "StaticMethod",
+        "name": "save_thread",
+        "signature": "pub fn save_thread(root: &Path, thread: &ScopedThread) -> Result<(), BackendError>"
+      },
+      {
+        "path": "connor_backend::routes::queue::QueueHelpers",
+        "kind": "StaticMethod",
+        "name": "submit",
+        "signature": "pub fn submit(root: &Path, thread: &mut ScopedThread) -> Result<bool, BackendError>"
+      },
+      {
         "path": "connor_backend::routes::requests",
         "kind": "Struct",
         "name": "AcceptedRequest",
@@ -9307,6 +10641,84 @@
         "kind": "Field",
         "name": "status",
         "signature": "pub status: Option<RequestStatus>"
+      },
+      {
+        "path": "connor_backend::routes::review",
+        "kind": "Struct",
+        "name": "AgentReviewBody",
+        "signature": "pub struct AgentReviewBody"
+      },
+      {
+        "path": "connor_backend::routes::review::AgentReviewBody",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::setup",
+        "kind": "Enum",
+        "name": "InitResult",
+        "signature": "pub enum InitResult"
+      },
+      {
+        "path": "connor_backend::routes::setup",
+        "kind": "Struct",
+        "name": "AppliedInit",
+        "signature": "pub struct AppliedInit"
+      },
+      {
+        "path": "connor_backend::routes::setup",
+        "kind": "Struct",
+        "name": "InitBody",
+        "signature": "pub struct InitBody"
+      },
+      {
+        "path": "connor_backend::routes::setup::AppliedInit",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::routes::setup::InitBody",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::setup::InitBody",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::setup::InitResult",
+        "kind": "EnumMember",
+        "name": "Created",
+        "signature": "Created"
+      },
+      {
+        "path": "connor_backend::routes::setup::InitResult",
+        "kind": "EnumMember",
+        "name": "Proposal",
+        "signature": "Proposal(SpecProposal)"
+      },
+      {
+        "path": "connor_backend::routes::setup::InitResult::Created",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::routes::setup::InitResult::Created",
+        "kind": "Field",
+        "name": "content",
+        "signature": "pub content: String"
+      },
+      {
+        "path": "connor_backend::routes::setup::InitResult::Created",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
       }
     ],
     "apps/backend/src/runtime": [
@@ -11593,6 +13005,42 @@
         "signature": "pub struct McpRestart"
       },
       {
+        "path": "connor_cli::tui::controller::commands::setup",
+        "kind": "Enum",
+        "name": "InitDone",
+        "signature": "pub enum InitDone"
+      },
+      {
+        "path": "connor_cli::tui::controller::commands::setup",
+        "kind": "Struct",
+        "name": "InitJob",
+        "signature": "pub struct InitJob"
+      },
+      {
+        "path": "connor_cli::tui::controller::commands::setup::InitDone",
+        "kind": "EnumMember",
+        "name": "Created",
+        "signature": "Created"
+      },
+      {
+        "path": "connor_cli::tui::controller::commands::setup::InitDone",
+        "kind": "EnumMember",
+        "name": "Proposal",
+        "signature": "Proposal(SpecProposal)"
+      },
+      {
+        "path": "connor_cli::tui::controller::commands::setup::InitDone::Created",
+        "kind": "Field",
+        "name": "content",
+        "signature": "pub content: String"
+      },
+      {
+        "path": "connor_cli::tui::controller::commands::setup::InitDone::Created",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
         "path": "connor_cli::tui::controller::input::Controller",
         "kind": "Method",
         "name": "editor_finished",
@@ -11944,7 +13392,13 @@
         "path": "connor_cli::tui::help::HelpView",
         "kind": "StaticMethod",
         "name": "all",
-        "signature": "pub fn all(surface: Surface) -> Vec<String>"
+        "signature": "pub fn all(surface: Surface, custom: &CustomCommandSet) -> Vec<String>"
+      },
+      {
+        "path": "connor_cli::tui::help::HelpView",
+        "kind": "StaticMethod",
+        "name": "custom",
+        "signature": "pub fn custom(cmd: &CustomCommand) -> Vec<String>"
       },
       {
         "path": "connor_cli::tui::help::HelpView",
@@ -12267,8 +13721,20 @@
       {
         "path": "connor_cli::tui::keys::Action",
         "kind": "EnumMember",
+        "name": "OverlayConfirm",
+        "signature": "OverlayConfirm"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
         "name": "OverlayDismiss",
         "signature": "OverlayDismiss"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "OverlayKey",
+        "signature": "OverlayKey(char)"
       },
       {
         "path": "connor_cli::tui::keys::Action",
@@ -12698,6 +14164,12 @@
       },
       {
         "path": "connor_cli::tui::state",
+        "kind": "Enum",
+        "name": "PopupItem",
+        "signature": "pub enum PopupItem<'a>"
+      },
+      {
+        "path": "connor_cli::tui::state",
         "kind": "Struct",
         "name": "App",
         "signature": "pub struct App"
@@ -12729,6 +14201,12 @@
       {
         "path": "connor_cli::tui::state",
         "kind": "Struct",
+        "name": "PopupPick",
+        "signature": "pub struct PopupPick"
+      },
+      {
+        "path": "connor_cli::tui::state",
+        "kind": "Struct",
         "name": "SecretPrompt",
         "signature": "pub struct SecretPrompt"
       },
@@ -12737,6 +14215,12 @@
         "kind": "Struct",
         "name": "Status",
         "signature": "pub struct Status"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Field",
+        "name": "custom",
+        "signature": "pub custom: CustomCommandSet"
       },
       {
         "path": "connor_cli::tui::state::App",
@@ -12862,13 +14346,13 @@
         "path": "connor_cli::tui::state::App",
         "kind": "Method",
         "name": "popup_matches",
-        "signature": "pub fn popup_matches(&self) -> Vec<&'static CommandSpec>"
+        "signature": "pub fn popup_matches(&self) -> Vec<PopupItem<'_>>"
       },
       {
         "path": "connor_cli::tui::state::App",
         "kind": "Method",
         "name": "popup_selection",
-        "signature": "pub fn popup_selection(&self) -> Option<&'static CommandSpec>"
+        "signature": "pub fn popup_selection(&self) -> Option<PopupPick>"
       },
       {
         "path": "connor_cli::tui::state::App",
@@ -12963,8 +14447,20 @@
       {
         "path": "connor_cli::tui::state::PickKind",
         "kind": "EnumMember",
+        "name": "Queue",
+        "signature": "Queue"
+      },
+      {
+        "path": "connor_cli::tui::state::PickKind",
+        "kind": "EnumMember",
         "name": "Requests",
         "signature": "Requests"
+      },
+      {
+        "path": "connor_cli::tui::state::PickKind",
+        "kind": "EnumMember",
+        "name": "ReviewFindings",
+        "signature": "ReviewFindings"
       },
       {
         "path": "connor_cli::tui::state::PickKind",
@@ -13007,6 +14503,66 @@
         "kind": "Field",
         "name": "selected",
         "signature": "pub selected: usize"
+      },
+      {
+        "path": "connor_cli::tui::state::PopupItem",
+        "kind": "EnumMember",
+        "name": "Builtin",
+        "signature": "Builtin(&'static CommandSpec)"
+      },
+      {
+        "path": "connor_cli::tui::state::PopupItem",
+        "kind": "EnumMember",
+        "name": "Custom",
+        "signature": "Custom(&'a CustomCommand)"
+      },
+      {
+        "path": "connor_cli::tui::state::PopupItem<'_>",
+        "kind": "Method",
+        "name": "name",
+        "signature": "pub fn name(&self) -> &str"
+      },
+      {
+        "path": "connor_cli::tui::state::PopupItem<'_>",
+        "kind": "Method",
+        "name": "needs_args",
+        "signature": "pub fn needs_args(&self) -> bool"
+      },
+      {
+        "path": "connor_cli::tui::state::PopupItem<'_>",
+        "kind": "Method",
+        "name": "summary",
+        "signature": "pub fn summary(&self) -> String"
+      },
+      {
+        "path": "connor_cli::tui::state::PopupItem<'_>",
+        "kind": "Method",
+        "name": "takes_args",
+        "signature": "pub fn takes_args(&self) -> bool"
+      },
+      {
+        "path": "connor_cli::tui::state::PopupItem<'_>",
+        "kind": "Method",
+        "name": "usage",
+        "signature": "pub fn usage(&self) -> String"
+      },
+      {
+        "path": "connor_cli::tui::state::PopupPick",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_cli::tui::state::PopupPick",
+        "kind": "Field",
+        "name": "needs_args",
+        "signature": "pub needs_args: bool"
+      },
+      {
+        "path": "connor_cli::tui::state::PopupPick",
+        "kind": "Field",
+        "name": "takes_args",
+        "signature": "pub takes_args: bool"
       },
       {
         "path": "connor_cli::tui::state::SecretPrompt",
@@ -13457,6 +15013,12 @@
         "kind": "StaticMethod",
         "name": "from_messages",
         "signature": "pub fn from_messages(messages: &[Message]) -> Self"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Transcript",
+        "kind": "StaticMethod",
+        "name": "image_line",
+        "signature": "pub fn image_line(image: &ImageRef) -> String"
       },
       {
         "path": "connor_cli::tui::tree",

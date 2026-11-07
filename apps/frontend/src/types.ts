@@ -210,7 +210,9 @@ export type TranscriptEntry =
   | { kind: 'user'; text: string }
   | { kind: 'assistant'; text: string; fork_at?: number }
   | { kind: 'tool_call'; id: string; name: string; input: unknown }
-  | { kind: 'tool_result'; id: string; content: string; is_error: boolean };
+  | { kind: 'tool_result'; id: string; content: string; is_error: boolean }
+  /** An attached image; the file is at `GET …/attachments/{sha256}`. */
+  | { kind: 'image'; sha256: string; media_type: string; name?: string | null; width?: number | null; height?: number | null; bytes: number };
 
 export interface AgentThreadHeader {
   id: string;
@@ -500,10 +502,29 @@ export interface CommandSpec {
   needsThread: boolean;
   /** Also runs while the agent works. */
   readOnly: boolean;
+  /** Set on a custom command (`.connor/commands/<name>.md`). */
+  custom?: CustomCommand;
+}
+
+/** A custom command file (`.connor/commands/<name>.md`) of the thread's scope. */
+export interface CustomCommand {
+  name: string;
+  /** Empty when the file gives none. */
+  description: string;
+  argumentHint: string | null;
+  /** `provider/model`: the thread switches to it before the prompt is sent. */
+  model: string | null;
+  /** Folder to run in; a different scope starts a new thread there. */
+  scope: string | null;
+  template: string;
+  /** Repo-relative path of the file. */
+  source: string;
 }
 
 /** GET /api/commands */
 export interface CommandCatalog {
   groups: { id: string; label: string }[];
   commands: CommandSpec[];
+  /** Custom commands of the thread's scope (`?thread=`), and skipped files. */
+  custom?: { commands: CustomCommand[]; warnings: string[] };
 }
