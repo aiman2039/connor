@@ -1,4 +1,4 @@
-//! Flow steps from `.connor.spec` must have code behind them (layout vs schematic).
+//! Flow steps from `.connor.md` must have code behind them (layout vs schematic).
 
 use std::collections::BTreeSet;
 

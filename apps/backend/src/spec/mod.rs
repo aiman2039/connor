@@ -1,8 +1,17 @@
-//! The `.connor.spec` DSL: a component's intent (allowed and forbidden dependencies,
-//! allows, flows). Language-agnostic; paths are real folders, `folder.symbol` names a
-//! public symbol in that folder. Types and signatures come from the code, never from here.
+//! The spec DSL: a component's intent (allowed and forbidden dependencies, allows, flows).
+//! Language-agnostic; paths are real folders, `folder.symbol` names a public symbol in that
+//! folder. Types and signatures come from the code, never from here.
 //!
-//! ```text
+//! The DSL lives in `.connor.md`, a Markdown file: free prose for humans and agents, plus
+//! exactly one fenced block with the info string `connor`. Only that block is read; line
+//! numbers are lines of the whole file.
+//!
+//! ````text
+//! # CLI
+//!
+//! The `connor` binary.
+//!
+//! ```connor
 //! # comment
 //! component apps/cli
 //! purpose "connor check and connor chat"
@@ -13,8 +22,10 @@
 //!   apps/cli.execute -> apps/backend/src/check.run
 //!   emits report
 //! ```
+//! ````
 
 mod editor;
+mod markdown;
 mod mermaid;
 mod migrate;
 mod parser;
@@ -27,9 +38,9 @@ pub use migrate::{MigrateHelpers, MigrateOutcome};
 pub use parser::SpecParser;
 
 /// File name of a component's spec, beside its `.connor.jsonc`.
-pub const SPEC_FILE: &str = ".connor.spec";
+pub const SPEC_FILE: &str = ".connor.md";
 
-/// A parsed `.connor.spec`. Every item keeps its 1-based line for diagnostics.
+/// A parsed spec. Every item keeps its 1-based line for diagnostics.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Spec {
     pub component: String,

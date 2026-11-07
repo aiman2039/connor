@@ -277,7 +277,7 @@ impl ExplorerHelpers {
     }
 
     /// Names the tree never shows: build output, VCS internals, secrets (`.env*`), OS noise
-    /// and Connor's own cache/state. Other dotfiles (`.connor.jsonc`, `.connor.spec`,
+    /// and Connor's own cache/state. Other dotfiles (`.connor.jsonc`, `.connor.md`,
     /// `.gitignore`, …) are shown.
     pub fn hidden(name: &str) -> bool {
         SKIP_NAMES.contains(&name)
@@ -674,7 +674,7 @@ mod tests {
 
     #[test]
     fn dotfiles_show_but_secrets_and_git_stay_hidden() {
-        for shown in [".connor.jsonc", ".connor.spec", ".gitignore"] {
+        for shown in [".connor.jsonc", ".connor.md", ".gitignore"] {
             assert!(!ExplorerHelpers::hidden(shown), "{shown}");
         }
         for hidden in [

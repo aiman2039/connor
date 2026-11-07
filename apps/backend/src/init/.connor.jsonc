@@ -1,7 +1,7 @@
 // connor init metadata (JSONC)
 {
   "title": "init",
-  "oneLiner": "`connor init`: bootstraps `.connor.jsonc`, `.connor.spec` and AGENTS.md in an existing repo.",
+  "oneLiner": "`connor init`: bootstraps `.connor.jsonc`, `.connor.md` and AGENTS.md in an existing repo.",
   "paragraph": "Adds a component for the root and every folder `connor check` reports as C0001. Titles come from folder names, oneLiners from manifest descriptions, and `uses` from the dependencies the check collects, so the result passes the check.",
   "spec": [
     "Never overwrites an existing file",

@@ -71,7 +71,7 @@ pub struct SpecSet {
 }
 
 impl CheckHelpers {
-    /// Writes `.connor.spec` for every component that has a valid `.connor.jsonc` and no spec,
+    /// Writes `.connor.md` for every component that has a valid `.connor.jsonc` and no spec,
     /// moving `declaredDeps` / `allow` into it. Returns the migrated folders.
     pub fn migrate_specs(workspace_root: &Path) -> Result<Vec<String>, BackendError> {
         let folders = ComponentHelpers::scan(workspace_root)?;
@@ -139,7 +139,7 @@ impl CheckHelpers {
         Ok(ApiHelpers::surface(&graph, &names))
     }
 
-    /// Each component folder and its declared `uses` (from `.connor.spec`, else `.connor.jsonc`
+    /// Each component folder and its declared `uses` (from `.connor.md`, else `.connor.jsonc`
     /// `declaredDeps`). No indexers; cheap enough to run on an old checkout.
     pub fn declared(workspace_root: &Path) -> Result<Vec<(String, Vec<String>)>, BackendError> {
         let folders = ComponentHelpers::scan(workspace_root)?;
@@ -157,7 +157,7 @@ impl CheckHelpers {
             .collect())
     }
 
-    /// Blocking: walks the repo and parses every `.connor.spec` (no indexers).
+    /// Blocking: walks the repo and parses every `.connor.md` (no indexers).
     pub fn specs(workspace_root: &Path) -> Result<SpecSet, BackendError> {
         let folders = ComponentHelpers::scan(workspace_root)?;
         let loaded = ComponentHelpers::load(workspace_root, &folders)?;
@@ -567,22 +567,46 @@ mod tests {
 
     const SPEC_ROOT: &str = "{ \"title\": \"T\", \"oneLiner\": \"O\" }";
 
+    /// A `.connor.md` with two prose lines before the block: DSL line `n` is file line `n + 3`.
+    fn md(dsl: &str) -> String {
+        format!("# T\n\n```connor\n{dsl}```\n")
+    }
+
     #[test]
     fn spec_errors_are_c0008_with_lines() {
         let dir = fixture(&[
             (".connor.jsonc", SPEC_ROOT),
-            (".connor.spec", "component .\nuses nope/../x\nflwo f\n"),
-            ("orphan/.connor.spec", "component orphan\n"),
+            (".connor.md", &md("component .\nuses nope/../x\nflwo f\n")),
+            ("orphan/.connor.md", &md("component orphan\n")),
+            ("none/.connor.jsonc", SPEC_ROOT),
+            ("none/.connor.md", "# None\n\ncomponent none\n"),
+            ("two/.connor.jsonc", SPEC_ROOT),
+            (
+                "two/.connor.md",
+                "```connor\ncomponent two\n```\n\n```connor\n```\n",
+            ),
         ]);
         let report = run(&dir);
         assert_eq!(
             codes(&report),
             [
-                (Code::C0008, ".connor.spec", Some(2)),
-                (Code::C0008, ".connor.spec", Some(3)),
-                (Code::C0008, "orphan/.connor.spec", None),
+                (Code::C0008, ".connor.md", Some(5)),
+                (Code::C0008, ".connor.md", Some(6)),
+                (Code::C0008, "none/.connor.md", Some(1)),
+                (Code::C0008, "orphan/.connor.md", None),
+                (Code::C0008, "two/.connor.md", Some(5)),
             ]
         );
+        let message = |file: &str| {
+            report
+                .diagnostics
+                .iter()
+                .find(|d| d.file == file)
+                .map(|d| d.message.clone())
+                .unwrap_or_default()
+        };
+        assert!(message("none/.connor.md").starts_with("no ```connor block"));
+        assert!(message("two/.connor.md").starts_with("only one ```connor block"));
     }
 
     #[test]
@@ -592,7 +616,7 @@ mod tests {
                 ".connor.jsonc",
                 "{ \"title\": \"T\", \"oneLiner\": \"O\", \"declaredDeps\": [\"a\"] }",
             ),
-            (".connor.spec", "component .\n"),
+            (".connor.md", &md("component .\n")),
         ]);
         assert_eq!(codes(&run(&dir)), [(Code::C0009, ".connor.jsonc", None)]);
     }
@@ -603,17 +627,19 @@ mod tests {
             (".connor.jsonc", SPEC_ROOT),
             ("a/.connor.jsonc", SPEC_ROOT),
             (
-                "a/.connor.spec",
-                "component a\nuses missing\nallow C0004 b reason \"later\"\nallow C9999 b reason \"x\"\n",
+                "a/.connor.md",
+                &md(
+                    "component a\nuses missing\nallow C0004 b reason \"later\"\nallow C9999 b reason \"x\"\n",
+                ),
             ),
         ]);
         let report = run(&dir);
         assert_eq!(
             codes(&report),
             [
-                (Code::C0003, "a/.connor.spec", Some(2)),
-                (Code::C0007, "a/.connor.spec", Some(3)),
-                (Code::C0006, "a/.connor.spec", Some(4)),
+                (Code::C0003, "a/.connor.md", Some(5)),
+                (Code::C0007, "a/.connor.md", Some(6)),
+                (Code::C0006, "a/.connor.md", Some(7)),
             ]
         );
         assert_eq!(
@@ -629,7 +655,7 @@ mod tests {
             return;
         }
         let dir = workspace("");
-        std::fs::write(dir.join("a/.connor.spec"), "component a\nnever b\n").unwrap();
+        std::fs::write(dir.join("a/.connor.md"), md("component a\nnever b\n")).unwrap();
         // `a` must not carry declaredDeps when it has a spec.
         std::fs::write(
             dir.join("a/.connor.jsonc"),
@@ -660,17 +686,17 @@ mod tests {
         )
         .unwrap();
         std::fs::write(
-            dir.join("a/.connor.spec"),
-            "component a\nuses b\nflow greet\n  a.run -> b.hello\n  a -> b\n  b.hello -> a.run\n  a.run -> b.missing\n  nope -> b\n",
+            dir.join("a/.connor.md"),
+            md("component a\nuses b\nflow greet\n  a.run -> b.hello\n  a -> b\n  b.hello -> a.run\n  a.run -> b.missing\n  nope -> b\n"),
         )
         .unwrap();
         let report = run(&dir);
         assert_eq!(
             codes(&report),
             [
-                (Code::C0011, "a/.connor.spec", Some(6)),
-                (Code::C0012, "a/.connor.spec", Some(7)),
-                (Code::C0012, "a/.connor.spec", Some(8)),
+                (Code::C0011, "a/.connor.md", Some(9)),
+                (Code::C0012, "a/.connor.md", Some(10)),
+                (Code::C0012, "a/.connor.md", Some(11)),
             ],
             "{:?}",
             report.diagnostics
@@ -704,8 +730,8 @@ mod tests {
         )
         .unwrap();
         std::fs::write(
-            dir.join("a/.connor.spec"),
-            "component a\nuses b\nallow C0011 planned reason \"not built yet\"\nflow planned\n  b.hello -> a.run\n",
+            dir.join("a/.connor.md"),
+            md("component a\nuses b\nallow C0011 planned reason \"not built yet\"\nflow planned\n  b.hello -> a.run\n"),
         )
         .unwrap();
         // The allow's target is the flow name; it lives in the component that owns the spec.
@@ -720,8 +746,8 @@ mod tests {
             (".connor.jsonc", SPEC_ROOT),
             ("a/.connor.jsonc", SPEC_ROOT),
             (
-                "a/.connor.spec",
-                "component a\nuses missing\nallow C0004 b reason \"later\"\n",
+                "a/.connor.md",
+                &md("component a\nuses missing\nallow C0004 b reason \"later\"\n"),
             ),
             ("loose/package.json", "{}"),
         ])
@@ -754,7 +780,7 @@ mod tests {
         std::fs::remove_dir_all(dir.join("loose")).unwrap();
         let report = first_failing(&dir).unwrap();
         // The C0004 allow is not reported as unused: stage 3 did not run.
-        assert_eq!(codes(&report), [(Code::C0003, "a/.connor.spec", Some(2))]);
+        assert_eq!(codes(&report), [(Code::C0003, "a/.connor.md", Some(5))]);
         assert_eq!(report.stopped_at, Some(Stage::Intent));
     }
 
@@ -797,7 +823,7 @@ mod tests {
             ),
             ("src/lib.rs", "pub mod a;\npub mod b;\n"),
             ("src/a/.connor.jsonc", SPEC_ROOT),
-            ("src/a/.connor.spec", a_spec),
+            ("src/a/.connor.md", &md(a_spec)),
             (
                 "src/a/mod.rs",
                 "pub fn name() -> &'static str {\n    crate::b::NAME\n}\n",

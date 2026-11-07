@@ -38,14 +38,19 @@ fn read(dir: &Path, file: &str) -> String {
     std::fs::read_to_string(dir.join(file)).unwrap()
 }
 
-const SPEC: &str = "# Component a\ncomponent a\npurpose \"A\"  # why\n\n# deps\nuses b\nallow C0004 b reason \"later\"  # temp\n# end\n";
+const SPEC: &str = "# A\n\nuses b in prose stays.\n\n```connor\n# Component a\ncomponent a\npurpose \"A\"  # why\n\n# deps\nuses b\nallow C0004 b reason \"later\"  # temp\n# end\n```\n\nTail.\n";
+
+/// A minimal `.connor.md` around `dsl`.
+fn md(dsl: &str) -> String {
+    format!("```connor\n{dsl}```\n")
+}
 
 /// `a` declares `b` and allows a C0004 on `b`, but has no code: C0005 and C0007.
 fn stale() -> PathBuf {
     fixture(&[
         (".connor.jsonc", META),
         ("a/.connor.jsonc", META),
-        ("a/.connor.spec", SPEC),
+        ("a/.connor.md", SPEC),
         ("b/.connor.jsonc", META),
     ])
 }
@@ -61,12 +66,12 @@ fn stale_uses_and_allow_are_removed_keeping_comments() {
         [
             Fixed {
                 code: Code::C0005,
-                file: "a/.connor.spec".to_string(),
+                file: "a/.connor.md".to_string(),
                 change: "removed `b` from `uses`".to_string(),
             },
             Fixed {
                 code: Code::C0007,
-                file: "a/.connor.spec".to_string(),
+                file: "a/.connor.md".to_string(),
                 change: "removed `allow C0004 b`".to_string(),
             },
         ]
@@ -74,8 +79,8 @@ fn stale_uses_and_allow_are_removed_keeping_comments() {
     assert!(FixHelpers::unresolved(&report, &plan).is_empty());
     FixHelpers::write(&dir, &plan).unwrap();
     assert_eq!(
-        read(&dir, "a/.connor.spec"),
-        "# Component a\ncomponent a\npurpose \"A\"  # why\n\n# deps\n# end\n"
+        read(&dir, "a/.connor.md"),
+        "# A\n\nuses b in prose stays.\n\n```connor\n# Component a\ncomponent a\npurpose \"A\"  # why\n\n# deps\n# end\n```\n\nTail.\n"
     );
     let again = check(&dir);
     assert!(again.diagnostics.is_empty(), "{:?}", again.diagnostics);
@@ -88,7 +93,7 @@ fn dry_run_diff_writes_nothing() {
     let dir = fixture(&[
         (".connor.jsonc", META),
         ("a/.connor.jsonc", META),
-        ("a/.connor.spec", SPEC),
+        ("a/.connor.md", SPEC),
         ("b/.connor.jsonc", META),
         ("web/package.json", "{ \"description\": \"The web app\" }"),
     ]);
@@ -96,18 +101,18 @@ fn dry_run_diff_writes_nothing() {
     let plan = plan(&dir, &report, false);
     let diff = FixHelpers::diff(&plan);
     assert!(
-        diff.contains("--- a/a/.connor.spec\n+++ b/a/.connor.spec\n"),
+        diff.contains("--- a/a/.connor.md\n+++ b/a/.connor.md\n"),
         "{diff}"
     );
     assert!(diff.contains("\n-uses b\n"), "{diff}");
     assert!(
-        diff.contains("--- /dev/null\n+++ b/web/.connor.spec\n"),
+        diff.contains("--- /dev/null\n+++ b/web/.connor.md\n"),
         "{diff}"
     );
     assert!(diff.contains("+component web\n"), "{diff}");
-    assert_eq!(read(&dir, "a/.connor.spec"), SPEC);
+    assert_eq!(read(&dir, "a/.connor.md"), SPEC);
     assert!(!dir.join("web/.connor.jsonc").exists());
-    assert!(!dir.join("web/.connor.spec").exists());
+    assert!(!dir.join("web/.connor.md").exists());
 }
 
 #[test]
@@ -124,9 +129,9 @@ fn c0001_creates_draft_metadata_with_init() {
         paths,
         [
             "tool/.connor.jsonc",
-            "tool/.connor.spec",
+            "tool/.connor.md",
             "web/.connor.jsonc",
-            "web/.connor.spec"
+            "web/.connor.md"
         ]
     );
     assert_eq!(
@@ -135,12 +140,12 @@ fn c0001_creates_draft_metadata_with_init() {
     );
     assert_eq!(
         plan.fixed[1].change,
-        "created draft `web/.connor.jsonc`, `web/.connor.spec`"
+        "created draft `web/.connor.jsonc`, `web/.connor.md`"
     );
     FixHelpers::write(&dir, &plan).unwrap();
     assert_eq!(
-        read(&dir, "web/.connor.spec"),
-        "component web\npurpose \"The web app\"\n"
+        read(&dir, "web/.connor.md"),
+        "# web\n\nThe web app\n\n```connor\ncomponent web\npurpose \"The web app\"\n```\n"
     );
     assert!(!dir.join("AGENTS.md").exists());
     let again = check(&dir);
@@ -149,18 +154,18 @@ fn c0001_creates_draft_metadata_with_init() {
 
 #[test]
 fn unparseable_spec_is_never_touched() {
-    let broken = "component a\nuses b\nflwo f\n";
+    let broken = &md("component a\nuses b\nflwo f\n");
     let dir = fixture(&[
         (".connor.jsonc", META),
         ("a/.connor.jsonc", META),
-        ("a/.connor.spec", broken),
+        ("a/.connor.md", broken),
         ("b/.connor.jsonc", META),
     ]);
     let mut report = check(&dir);
     assert_eq!(codes(&report.diagnostics), [Code::C0008]);
     // Even a finding that names the broken spec gets no edit.
     report.diagnostics.push(Diagnostic {
-        file: "a/.connor.spec".to_string(),
+        file: "a/.connor.md".to_string(),
         line: Some(2),
         code: Code::C0005,
         message: "declared dependency `b` is not used by `a`".to_string(),
@@ -171,7 +176,7 @@ fn unparseable_spec_is_never_touched() {
     });
     let plan = plan(&dir, &report, true);
     assert!(plan.changes.is_empty() && plan.fixed.is_empty());
-    assert_eq!(read(&dir, "a/.connor.spec"), broken);
+    assert_eq!(&read(&dir, "a/.connor.md"), broken);
 }
 
 fn undeclared(target: &str) -> Diagnostic {
@@ -189,11 +194,11 @@ fn undeclared(target: &str) -> Diagnostic {
 
 #[test]
 fn undeclared_uses_are_added_only_when_asked_and_never_for_never() {
-    let spec = "component a\n# no deps yet\nnever c\n";
+    let spec = &md("component a\n# no deps yet\nnever c\n");
     let dir = fixture(&[
         (".connor.jsonc", META),
         ("a/.connor.jsonc", META),
-        ("a/.connor.spec", spec),
+        ("a/.connor.md", spec),
         ("b/.connor.jsonc", META),
         ("c/.connor.jsonc", META),
     ]);
@@ -204,7 +209,7 @@ fn undeclared_uses_are_added_only_when_asked_and_never_for_never() {
     let plan = plan(&dir, &report, true);
     assert_eq!(
         plan.changes[0].after,
-        "component a\nuses b\n# no deps yet\nnever c\n"
+        md("component a\nuses b\n# no deps yet\nnever c\n")
     );
     assert_eq!(
         codes(&FixHelpers::unresolved(&report, &plan)),
@@ -233,7 +238,7 @@ fn real_index_fix_uses_declares_the_dependency() {
             "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n",
         ),
         ("a/.connor.jsonc", META),
-        ("a/.connor.spec", "component a\n"),
+        ("a/.connor.md", &md("component a\n")),
         (
             "a/Cargo.toml",
             "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nb = { path = \"../b\" }\n",
@@ -250,6 +255,6 @@ fn real_index_fix_uses_declares_the_dependency() {
     assert_eq!(codes(&report.diagnostics), [Code::C0004]);
     let plan = plan(&dir, &report, true);
     FixHelpers::write(&dir, &plan).unwrap();
-    assert_eq!(read(&dir, "a/.connor.spec"), "component a\nuses b\n");
+    assert_eq!(read(&dir, "a/.connor.md"), md("component a\nuses b\n"));
     assert!(check(&dir).diagnostics.is_empty());
 }

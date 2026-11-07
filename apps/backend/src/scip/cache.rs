@@ -324,7 +324,7 @@ mod tests {
         ("src/lib.rs", "pub fn a() -> u32 { 1 }\n"),
         ("README.md", "readme\n"),
         (".connor.jsonc", "{}\n"),
-        (".connor.spec", "component .\n"),
+        (".connor.md", "```connor\ncomponent .\n```\n"),
         ("web/package.json", "{}\n"),
         ("web/tsconfig.json", "{}\n"),
         ("web/src/app.ts", "export const a = 1;\n"),
@@ -373,7 +373,7 @@ mod tests {
         for (path, body) in [
             ("README.md", "changed\n"),
             (".connor.jsonc", "{ \"title\": \"x\" }\n"),
-            (".connor.spec", "component .\n# changed\n"),
+            (".connor.md", "```connor\ncomponent .\n# changed\n```\n"),
             ("web/README.md", "changed\n"),
             ("notes/new.md", "untracked\n"),
         ] {

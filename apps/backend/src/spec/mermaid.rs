@@ -121,12 +121,12 @@ mod tests {
 
     #[test]
     fn renders_flowchart_and_sequences() {
-        let cli = SpecParser::parse(
+        let cli = SpecParser::parse_dsl(
             "component apps/cli\nuses apps/backend\nnever apps/frontend\nflow check\n  apps/cli.execute -> apps/backend.run\n  apps/backend -> apps/backend/src/scip\n  emits report\n",
             "apps/cli",
         )
         .unwrap();
-        let backend = SpecParser::parse(
+        let backend = SpecParser::parse_dsl(
             "component apps/backend\nuses apps/backend/src/scip\n",
             "apps/backend",
         )

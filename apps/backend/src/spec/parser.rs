@@ -1,10 +1,15 @@
 use std::collections::BTreeSet;
 
+use super::markdown::SpecMarkdown;
 use super::{Endpoint, Flow, FlowStep, FolderRef, Spec, SpecAllow, SpecError};
 use crate::scope::ScopeHelpers;
 
-/// Parses `.connor.spec` text. Collects every error instead of stopping at the first.
+/// Parses spec DSL text. Collects every error instead of stopping at the first.
 pub struct SpecParser {
+    /// 1-based file line of the first DSL line (the `.connor.md` block offset).
+    first_line: usize,
+    /// 1-based file line of the `component` statement.
+    component_line: usize,
     errors: Vec<SpecError>,
     component: Option<String>,
     purpose: Option<String>,
@@ -15,9 +20,31 @@ pub struct SpecParser {
 }
 
 impl SpecParser {
-    /// `folder` is the repo-relative folder that holds the file; `component` must match it.
+    /// Parses a `.connor.md` text: the DSL in its one ```` ```connor ```` block. Lines in the
+    /// spec and in errors are lines of the whole file. `folder` is the repo-relative folder
+    /// that holds the file; `component` must match it.
     pub fn parse(text: &str, folder: &str) -> Result<Spec, Vec<SpecError>> {
+        let block = SpecMarkdown::block(text).map_err(|error| vec![error])?;
+        Self::parse_lines(
+            block.body.iter().map(String::as_str),
+            block.first_line(),
+            folder,
+        )
+    }
+
+    /// Parses plain DSL text (no Markdown); lines start at 1.
+    pub fn parse_dsl(text: &str, folder: &str) -> Result<Spec, Vec<SpecError>> {
+        Self::parse_lines(text.lines(), 1, folder)
+    }
+
+    fn parse_lines<'a>(
+        lines: impl Iterator<Item = &'a str>,
+        first_line: usize,
+        folder: &str,
+    ) -> Result<Spec, Vec<SpecError>> {
         let mut parser = Self {
+            first_line,
+            component_line: first_line,
             errors: Vec::new(),
             component: None,
             purpose: None,
@@ -26,8 +53,8 @@ impl SpecParser {
             allows: Vec::new(),
             flows: Vec::new(),
         };
-        for (index, raw) in text.lines().enumerate() {
-            parser.line(index + 1, raw);
+        for (index, raw) in lines.enumerate() {
+            parser.line(first_line + index, raw);
         }
         parser.finish(&ScopeHelpers::normalize_rel_folder(folder))
     }
@@ -53,7 +80,10 @@ impl SpecParser {
         match keyword {
             "component" if self.component.is_some() => self.error(line, 1, "`component` appears twice"),
             "component" => match Self::folder(rest) {
-                Some(folder) => self.component = Some(folder),
+                Some(folder) => {
+                    self.component = Some(folder);
+                    self.component_line = line;
+                }
                 None => self.error(line, rest_col, "expected a folder after `component`"),
             },
             "purpose" => match Self::quoted(rest) {
@@ -158,12 +188,12 @@ impl SpecParser {
 
     fn finish(mut self, folder: &str) -> Result<Spec, Vec<SpecError>> {
         let Some(component) = self.component.clone() else {
-            self.error(1, 1, "missing `component <folder>`");
+            self.error(self.first_line, 1, "missing `component <folder>`");
             return Err(self.errors);
         };
         if component != folder {
             self.error(
-                1,
+                self.component_line,
                 1,
                 &format!("`component {component}` does not match the file's folder `{folder}`"),
             );
@@ -327,7 +357,7 @@ flow chat
 
     #[test]
     fn parses_the_full_grammar() {
-        let spec = SpecParser::parse(FULL, "apps/cli").unwrap();
+        let spec = SpecParser::parse_dsl(FULL, "apps/cli").unwrap();
         assert_eq!(spec.component, "apps/cli");
         assert_eq!(spec.purpose.as_deref(), Some("connor check and \"chat\""));
         let uses: Vec<&str> = spec.uses.iter().map(|r| r.folder.as_str()).collect();
@@ -365,7 +395,7 @@ flow chat
     fn errors_have_lines_and_are_all_reported() {
         let text =
             "component a\nuses b,\nflwo x\n  a -> b\nallow C04 b reason \"r\"\npurpose unquoted\n";
-        let errors = SpecParser::parse(text, "a").unwrap_err();
+        let errors = SpecParser::parse_dsl(text, "a").unwrap_err();
         let lines: Vec<usize> = errors.iter().map(|e| e.line).collect();
         assert_eq!(lines, [2, 3, 4, 5, 6], "{errors:?}");
         assert!(errors[1].message.contains("unknown keyword `flwo`"));
@@ -374,8 +404,9 @@ flow chat
 
     #[test]
     fn validation_errors() {
-        let errors = SpecParser::parse("component a\nuses b, a\nnever b\nflow f\nflow f\n", "x")
-            .unwrap_err();
+        let errors =
+            SpecParser::parse_dsl("component a\nuses b, a\nnever b\nflow f\nflow f\n", "x")
+                .unwrap_err();
         let messages: Vec<&str> = errors.iter().map(|e| e.message.as_str()).collect();
         assert_eq!(
             messages,
@@ -389,15 +420,30 @@ flow chat
     }
 
     #[test]
+    fn markdown_lines_are_file_lines() {
+        let text =
+            "# A\n\nWhy `a` exists.\n\n```connor\n# comment\ncomponent a\nuses b\nflwo x\n```\n";
+        let errors = SpecParser::parse(text, "a").unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].line, 9);
+        let spec = SpecParser::parse(&text.replace("flwo x\n", ""), "a").unwrap();
+        assert_eq!(spec.uses[0].line, 8);
+        let wrong = SpecParser::parse(&text.replace("flwo x\n", ""), "z").unwrap_err();
+        assert_eq!(wrong[0].line, 7);
+        let none = SpecParser::parse("component a\n", "a").unwrap_err();
+        assert!(none[0].message.starts_with("no ```connor block"));
+    }
+
+    #[test]
     fn component_must_come_first_and_folders_are_safe() {
-        assert!(SpecParser::parse("uses a\ncomponent b\n", "b").is_err());
-        assert!(SpecParser::parse("", ".").is_err());
-        let errors = SpecParser::parse("component .\nuses ../outside\n", ".").unwrap_err();
+        assert!(SpecParser::parse_dsl("uses a\ncomponent b\n", "b").is_err());
+        assert!(SpecParser::parse_dsl("", ".").is_err());
+        let errors = SpecParser::parse_dsl("component .\nuses ../outside\n", ".").unwrap_err();
         assert!(
             errors[0]
                 .message
                 .contains("comma-separated list of folders")
         );
-        assert!(SpecParser::parse("component .\nuses a/b-c_d.e\n", ".").is_ok());
+        assert!(SpecParser::parse_dsl("component .\nuses a/b-c_d.e\n", ".").is_ok());
     }
 }

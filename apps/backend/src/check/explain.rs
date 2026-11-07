@@ -45,11 +45,11 @@ Fix: add `web/.connor.jsonc` with the two required fields:
 
     { "title": "Web", "oneLiner": "The browser app." }
 
-`connor check --fix` can fix this: it creates a draft `.connor.jsonc` and `.connor.spec`
+`connor check --fix` can fix this: it creates a draft `.connor.jsonc` and `.connor.md`
 for the folder, as `connor init` does. Replace the placeholder `oneLiner` when it
 reports one, and review the draft `uses`.
 
-Suppress: you can suppress this finding. Add the `allow` to the `.connor.spec` of the
+Suppress: you can suppress this finding. Add the `allow` to the `.connor.md` of the
 nearest parent component (the root component when there is no other). The target is
 the folder without `.connor.jsonc`:
 
@@ -99,13 +99,13 @@ with findings; `connor check --all` runs every stage.
 
 const C0003: &str = r#"C0003: a declared dependency is not a valid target.
 
-Each entry in `uses` (in `.connor.spec`) or `declaredDeps` (in `.connor.jsonc`) must name
+Each entry in `uses` (in `.connor.md`) or `declaredDeps` (in `.connor.jsonc`) must name
 another component folder. An entry is not valid when:
 
   - the folder has no `.connor.jsonc` file, so it is not a component;
   - the folder is inside the declaring component (the parent scope already
     includes it);
-  - the entry is the component itself (`declaredDeps` only; in `.connor.spec` this
+  - the entry is the component itself (`declaredDeps` only; in `.connor.md` this
     is C0008).
 
 Why it matters: an invalid entry declares nothing real. It hides typos and makes the
@@ -113,18 +113,20 @@ spec say something that the check cannot verify.
 
 Example:
 
-    a/.connor.spec:
+    a/.connor.md:
+      ```connor
       component a
       uses nope
+      ```
 
     error[C0003]: `uses` entry `nope` is not a component (no `.connor.jsonc` file)
-      --> a/.connor.spec:2
+      --> a/.connor.md:3
 
 Fix: remove the entry, correct the folder name, or add a `.connor.jsonc` file to the
 target folder to make it a component.
 
 Suppress: you can suppress this finding. Add the `allow` to the declaring component's
-`.connor.spec`. The target is the entry as written:
+`.connor.md`. The target is the entry as written:
 
     allow C0003 nope reason "component lands in the next change"
 
@@ -138,7 +140,7 @@ Connor finds the real dependencies between components from the code (references 
 the SCIP index to functions, types, constants, statics, and enum variants) and from
 `cargo metadata` (path dependencies between workspace packages). Each real dependency from one component to another must be in
 the first component's `uses` list (or `declaredDeps` when there is no
-`.connor.spec`).
+`.connor.md`).
 
 A component that uses code inside its own child folders does not need to declare it:
 the parent scope includes its children.
@@ -149,8 +151,10 @@ reviewers trust the spec, so it must match the code.
 
 Example:
 
-    a/.connor.spec:
+    a/.connor.md:
+      ```connor
       component a
+      ```
 
     a/src/lib.rs:
       pub fn run() -> u8 {
@@ -159,7 +163,7 @@ Example:
 
     error[C0004]: undeclared dependency: `a` uses `b` (calls `hello()`)
       --> a/src/lib.rs:2
-       = help: add `b` to `uses` in `a/.connor.spec`
+       = help: add `b` to `uses` in `a/.connor.md`
 
 Fix: when the dependency is intended, declare it:
 
@@ -169,11 +173,11 @@ Fix: when the dependency is intended, declare it:
 When it is not intended, remove the call, type use, constant use, or Cargo dependency.
 
 `connor check --fix --fix-uses` can fix this: it adds the folder to `uses` in
-`.connor.spec`. This changes intent, so plain `--fix` does not do it. It never adds a
+`.connor.md`. This changes intent, so plain `--fix` does not do it. It never adds a
 folder that the spec lists under `never` (that is C0010).
 
 Suppress: you can suppress this finding. Add the `allow` to the depending component's
-`.connor.spec`. The target is the folder it depends on. Use this only for an
+`.connor.md`. The target is the folder it depends on. Use this only for an
 intentional, temporary exception:
 
     allow C0004 b reason "migration until v2"
@@ -194,23 +198,25 @@ reported.
 
 Example:
 
-    a/.connor.spec:
+    a/.connor.md:
+      ```connor
       component a
       uses b
+      ```
 
     (no code in `a` refers to `b`)
 
     error[C0005]: declared dependency `b` is not used by `a`
-      --> a/.connor.spec:2
+      --> a/.connor.md:3
        = help: remove `b` from `uses`
 
 Fix: remove the entry from `uses`. Add it again when the code uses the component.
 
-`connor check --fix` can fix this: it removes the entry from `uses` in `.connor.spec`
+`connor check --fix` can fix this: it removes the entry from `uses` in `.connor.md`
 (and the whole line when it was the last entry).
 
 Suppress: you can suppress this finding. Add the `allow` to the declaring component's
-`.connor.spec`. The target is the declared folder:
+`.connor.md`. The target is the declared folder:
 
     allow C0005 b reason "first call lands in the next change"
 
@@ -225,7 +231,7 @@ An `allow` entry is not valid when:
   - its code is not a known code (C0001 to C0013);
   - its code cannot be suppressed (only C0001, C0003, C0004, C0005, C0010, and
     C0011 can be suppressed);
-  - it has no `target` or no `reason` (in `.connor.jsonc`; the `.connor.spec` parser
+  - it has no `target` or no `reason` (in `.connor.jsonc`; the `.connor.md` parser
     rejects these as C0008).
 
 Why it matters: an invalid `allow` suppresses nothing. Connor does not ignore it,
@@ -233,12 +239,14 @@ because then a typo would hide that the exception has no effect.
 
 Example:
 
-    a/.connor.spec:
+    a/.connor.md:
+      ```connor
       component a
       allow C0002 b reason "broken file is fine"
+      ```
 
     error[C0006]: `allow` for `C0002` `b` cannot suppress `C0002`; fix the finding instead
-      --> a/.connor.spec:2
+      --> a/.connor.md:3
 
 Fix: correct the code, add the missing `target` or `reason`, or delete the entry and
 fix the finding it tried to hide. The valid form is:
@@ -263,20 +271,22 @@ it comes back.
 
 Example:
 
-    a/.connor.spec:
+    a/.connor.md:
+      ```connor
       component a
       allow C0004 b reason "migration"
+      ```
 
     (`a` no longer uses `b`)
 
     error[C0007]: `allow` for `C0004` `b` matches no finding
-      --> a/.connor.spec:2
+      --> a/.connor.md:3
        = help: delete this `allow`
 
 Fix: delete the `allow` entry. When it should match a finding, make sure the code,
 the target folder, and the component that holds the entry are correct.
 
-`connor check --fix` can fix this: it removes the `allow` line from `.connor.spec`.
+`connor check --fix` can fix this: it removes the `allow` line from `.connor.md`.
 
 Suppress: you cannot suppress C0007. An `allow` for C0007 gives C0006.
 
@@ -286,39 +296,51 @@ stage is later. For example, an `allow` for C0004 is unused only when stage 3
 with findings; `connor check --all` runs every stage.
 "#;
 
-const C0008: &str = r#"C0008: a `.connor.spec` file is invalid or has no `.connor.jsonc` beside it.
+const C0008: &str = r#"C0008: a `.connor.md` file is invalid or has no `.connor.jsonc` beside it.
 
-A `.connor.spec` file holds a component's intent: `component`, `purpose`, `uses`,
-`never`, `allow`, and `flow`. Connor reports C0008 when:
+A `.connor.md` file is Markdown: free prose for humans and agents, plus exactly one
+fenced block with the info string `connor`. The block holds the component's intent:
+`component`, `purpose`, `uses`, `never`, `allow`, and `flow`. Connor reads only the
+block. Line numbers in findings are lines of the whole `.connor.md` file. Connor
+reports C0008 when:
 
-  - a line does not follow the grammar (unknown keyword, bad folder list, bad
+  - the file has no ```connor block (the fence must start at column 1), more than one,
+    or a block without a closing fence;
+  - a line in the block does not follow the grammar (unknown keyword, bad folder list, bad
     `allow` or flow step);
   - `component <folder>` is missing or does not match the file's folder;
   - a `uses` or `never` entry is the component itself;
   - a folder is in both `uses` and `never`;
   - a flow name is defined twice;
-  - the folder has a `.connor.spec` but no `.connor.jsonc` file.
+  - the folder has a `.connor.md` but no `.connor.jsonc` file.
 
 Why it matters: when the spec does not parse, Connor cannot check the component's
 intent. It ignores the whole file.
 
 Examples:
 
-    a/.connor.spec:
+    a/.connor.md:
+      ```connor
       component a
       uses b,
+      ```
 
     error[C0008]: expected a comma-separated list of folders
-      --> a/.connor.spec:2
+      --> a/.connor.md:3
 
-    orphan/.connor.spec   exists
+    orphan/.connor.md   exists
     orphan/.connor.jsonc  missing
 
-    error[C0008]: folder `orphan` has `.connor.spec` but no `.connor.jsonc`
-      --> orphan/.connor.spec
+    error[C0008]: folder `orphan` has `.connor.md` but no `.connor.jsonc`
+      --> orphan/.connor.md
 
-Fix: correct the line that the finding names. A valid spec looks like this:
+Fix: correct the line that the finding names. A valid `.connor.md` looks like this:
 
+    # CLI
+
+    The `connor` binary: check and chat.
+
+    ```connor
     component apps/cli
     purpose "connor check and connor chat"
     uses apps/backend
@@ -326,6 +348,7 @@ Fix: correct the line that the finding names. A valid spec looks like this:
     allow C0004 apps/backend/src/llm reason "migration until v2"
     flow check
       apps/cli.execute -> apps/backend/src/check.run
+    ```
 
 For an orphan spec, add a `.connor.jsonc` file with `title` and `oneLiner`.
 
@@ -336,9 +359,9 @@ Stage: 1 of 4 (metadata). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.
 "#;
 
-const C0009: &str = r#"C0009: dependencies or allows are declared in both `.connor.jsonc` and `.connor.spec`.
+const C0009: &str = r#"C0009: dependencies or allows are declared in both `.connor.jsonc` and `.connor.md`.
 
-When a component has a `.connor.spec`, the spec is the only source of its intent.
+When a component has a `.connor.md`, the spec is the only source of its intent.
 Connor reads `uses` and `allow` from the spec and does not read `declaredDeps` or
 `allow` from `.connor.jsonc`.
 
@@ -350,14 +373,16 @@ Example:
     a/.connor.jsonc:
       { "title": "A", "oneLiner": "a", "declaredDeps": ["b"] }
 
-    a/.connor.spec:
+    a/.connor.md:
+      ```connor
       component a
       uses b
+      ```
 
-    error[C0009]: dependencies are declared in both `.connor.jsonc` and `.connor.spec`
+    error[C0009]: dependencies are declared in both `.connor.jsonc` and `.connor.md`
       --> a/.connor.jsonc
 
-Fix: keep `uses` and `allow` in `.connor.spec`. Remove `declaredDeps` and `allow`
+Fix: keep `uses` and `allow` in `.connor.md`. Remove `declaredDeps` and `allow`
 from `.connor.jsonc`. For a component without a spec, `connor spec migrate` writes the
 spec and removes the keys from `.connor.jsonc` for you.
 
@@ -369,7 +394,7 @@ with findings; `connor check --all` runs every stage.
 
 const C0010: &str = r#"C0010: a real dependency goes to a folder the spec forbids.
 
-A `never <folder>` line in `.connor.spec` forbids dependencies on that folder and on
+A `never <folder>` line in `.connor.md` forbids dependencies on that folder and on
 every folder inside it. Connor reports each real dependency (call, type reference,
 or Cargo dependency) from the component to a forbidden folder.
 
@@ -378,9 +403,11 @@ uses the frontend". A C0010 means the code crosses that boundary.
 
 Example:
 
-    a/.connor.spec:
+    a/.connor.md:
+      ```connor
       component a
       never b
+      ```
 
     a/src/lib.rs:
       pub fn run() -> u8 {
@@ -394,7 +421,7 @@ Fix: remove the dependency from the code. When the boundary is wrong, change or
 remove the `never` line and add the folder to `uses`.
 
 Suppress: you can suppress this finding. Add the `allow` to the depending component's
-`.connor.spec`. The target is the folder it depends on:
+`.connor.md`. The target is the folder it depends on:
 
     allow C0010 b reason "legacy call, removal tracked in an issue"
 
@@ -404,7 +431,7 @@ with findings; `connor check --all` runs every stage.
 
 const C0011: &str = r#"C0011: a flow step has no code behind it (open circuit).
 
-A `flow` in `.connor.spec` lists steps `<from> -> <to>`. Each endpoint is a component
+A `flow` in `.connor.md` lists steps `<from> -> <to>`. Each endpoint is a component
 folder, or `<folder>.<symbol>` for a symbol in that folder. A step is closed when
 the code has a reference from `from` to `to`. A step between two plain folders also
 closes with a Cargo dependency.
@@ -415,21 +442,23 @@ that the code does not do.
 
 Example:
 
-    a/.connor.spec:
+    a/.connor.md:
+      ```connor
       component a
       uses b
       flow f
         a.run -> b.hello
+      ```
 
     (`run` in `a` does not call `hello` in `b`)
 
     error[C0011]: flow `f` step `a.run -> b.hello` has no code behind it
-      --> a/.connor.spec:4
+      --> a/.connor.md:5
 
 Fix: implement the call, or change or remove the step so the flow matches the code.
 
 Suppress: you can suppress this finding, for example while a flow is planned but not
-built yet. Add the `allow` to the `.connor.spec` that holds the flow. The target is
+built yet. Add the `allow` to the `.connor.md` that holds the flow. The target is
 the flow name:
 
     allow C0011 f reason "planned flow, built in the next change"
@@ -449,13 +478,15 @@ typo or a rename that the spec did not follow.
 
 Example:
 
-    a/.connor.spec:
+    a/.connor.md:
+      ```connor
       component a
       flow f
         a.run -> b.missing
+      ```
 
     error[C0012]: flow `f` step `a.run -> b.missing`: unknown symbol `missing` in `b`
-      --> a/.connor.spec:3
+      --> a/.connor.md:4
 
 Fix: use a component folder and a symbol defined in it. After a rename, update the
 step to the new name.
@@ -501,7 +532,7 @@ restore the old API. `connor check --fix` does not fix this: approving an API ch
 human decision.
 
 Suppress: you can suppress this finding while a change is in progress. Add the `allow` to
-the component's own `.connor.spec`. The target is the component folder:
+the component's own `.connor.md`. The target is the component folder:
 
     allow C0013 src/a reason "API rework in progress, snapshot when done"
 

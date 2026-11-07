@@ -15,7 +15,7 @@ pub struct Component {
     pub folder: String,
     /// `None` when the `.connor.jsonc` file failed to parse.
     pub meta: Option<ConnorFolderMeta>,
-    /// The parsed `.connor.spec`, when the folder has a valid one.
+    /// The parsed `.connor.md`, when the folder has a valid one.
     pub spec: Option<Spec>,
 }
 
@@ -26,7 +26,7 @@ pub struct Declared {
     pub line: Option<usize>,
 }
 
-/// A component's declared intent, from `.connor.spec` when present, else from `.connor.jsonc`.
+/// A component's declared intent, from `.connor.md` when present, else from `.connor.jsonc`.
 #[derive(Clone, Debug)]
 pub struct Intent {
     /// The file the entries come from (for diagnostics).
@@ -222,7 +222,7 @@ impl ComponentHelpers {
         })
     }
 
-    /// Parses `<folder>/.connor.spec`; errors become C0008 with their line.
+    /// Parses `<folder>/.connor.md`; errors become C0008 with their line.
     fn load_spec(
         workspace_root: &Path,
         folder: &str,
@@ -243,7 +243,7 @@ impl ComponentHelpers {
                     code: Code::C0008,
                     message: e.message,
                     help: Some(format!(
-                        "see the `.connor.spec` grammar (column {})",
+                        "see the spec grammar for the ```connor block (column {})",
                         e.column
                     )),
                     component: None,

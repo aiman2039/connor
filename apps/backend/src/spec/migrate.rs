@@ -1,20 +1,21 @@
 //! `connor spec migrate`: move intent from `.connor.jsonc` (`declaredDeps`, `allow`) into a new
-//! `.connor.spec`. `.connor.jsonc` is edited in place (comments and layout kept).
+//! `.connor.md`. `.connor.jsonc` is edited in place (comments and layout kept).
 
 use std::path::Path;
 
 use jsonc_parser::cst::CstRootNode;
 
 use super::SPEC_FILE;
+use super::markdown::{SpecDocument, SpecMarkdown};
 use crate::error::BackendError;
 use crate::scope::{ConnorFolderMeta, META_FILE, ScopeHelpers};
 
 /// What happened to one component.
 #[derive(Debug, PartialEq, Eq)]
 pub enum MigrateOutcome {
-    /// Wrote `.connor.spec` and removed the moved keys from `.connor.jsonc`.
+    /// Wrote `.connor.md` and removed the moved keys from `.connor.jsonc`.
     Migrated,
-    /// Already has a `.connor.spec`; nothing changed.
+    /// Already has a `.connor.md`; nothing changed.
     HasSpec,
 }
 
@@ -47,13 +48,30 @@ impl MigrateHelpers {
                 source,
             })
         };
-        write(&spec_path, &Self::spec_text(folder, meta))?;
+        write(&spec_path, &Self::spec_document(folder, meta))?;
         write(&connor_path, &edited)?;
         Ok(MigrateOutcome::Migrated)
     }
 
-    /// The spec equivalent of `meta`'s `oneLiner`, `declaredDeps` and `allow`.
-    pub fn spec_text(folder: &str, meta: &ConnorFolderMeta) -> String {
+    /// A `.connor.md` for `meta`: its `title` (else the folder) as the heading, its `oneLiner`
+    /// as prose, and the spec block.
+    pub fn spec_document(folder: &str, meta: &ConnorFolderMeta) -> String {
+        let folder = ScopeHelpers::normalize_rel_folder(folder);
+        let title = meta
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .unwrap_or(&folder);
+        SpecMarkdown::render(&SpecDocument {
+            title,
+            prose: meta.one_liner.as_deref(),
+            dsl: &Self::spec_text(&folder, meta),
+        })
+    }
+
+    /// The spec DSL equivalent of `meta`'s `oneLiner`, `declaredDeps` and `allow`.
+    fn spec_text(folder: &str, meta: &ConnorFolderMeta) -> String {
         let quote = |text: &str| format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""));
         let mut out = format!("component {}\n", ScopeHelpers::normalize_rel_folder(folder));
         if let Some(purpose) = meta.one_liner.as_deref().filter(|p| !p.trim().is_empty()) {
@@ -111,6 +129,7 @@ mod tests {
         let raw = "// keep me\n{\n  \"title\": \"A\",\n  \"oneLiner\": \"Does \\\"a\\\"\",\n  \"declaredDeps\": [\"z\", \"b/\"],\n  \"allow\": [{ \"code\": \"C0004\", \"target\": \"c\", \"reason\": \"later\" }],\n  \"status\": \"approved\"\n}\n";
         std::fs::write(dir.join("a/.connor.jsonc"), raw).unwrap();
         let meta = ConnorFolderMeta {
+            title: Some("A".to_string()),
             one_liner: Some("Does \"a\"".to_string()),
             declared_deps: vec!["z".to_string(), "b/".to_string()],
             allow: vec![AllowEntry {
@@ -124,10 +143,10 @@ mod tests {
             MigrateHelpers::migrate(&dir, "a", &meta).unwrap(),
             MigrateOutcome::Migrated
         );
-        let spec = std::fs::read_to_string(dir.join("a/.connor.spec")).unwrap();
+        let spec = std::fs::read_to_string(dir.join("a/.connor.md")).unwrap();
         assert_eq!(
             spec,
-            "component a\npurpose \"Does \\\"a\\\"\"\nuses b, z\nallow C0004 c reason \"later\"\n"
+            "# A\n\nDoes \"a\"\n\n```connor\ncomponent a\npurpose \"Does \\\"a\\\"\"\nuses b, z\nallow C0004 c reason \"later\"\n```\n"
         );
         assert!(crate::spec::SpecParser::parse(&spec, "a").is_ok());
         let connor = std::fs::read_to_string(dir.join("a/.connor.jsonc")).unwrap();

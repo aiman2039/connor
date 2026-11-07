@@ -171,8 +171,8 @@ mod tests {
 
         // An `allow` in the component's spec suppresses the finding.
         std::fs::write(
-            dir.join("src/a/.connor.spec"),
-            "component src/a\nallow C0013 src/a reason \"breaking change planned\"\n",
+            dir.join("src/a/.connor.md"),
+            "```connor\ncomponent src/a\nallow C0013 src/a reason \"breaking change planned\"\n```\n",
         )
         .unwrap();
         assert!(check(&dir).diagnostics.is_empty());

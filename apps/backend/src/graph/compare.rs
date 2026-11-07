@@ -8,6 +8,11 @@ use serde::Serialize;
 
 use crate::check::CheckHelpers;
 use crate::error::BackendError;
+use crate::spec::{SPEC_FILE, SpecParser};
+
+/// The spec file name before `.connor.md` (plain DSL, no Markdown). Only [`CompareHelpers`]
+/// reads it, and only in a base checkout: old commits still have this name.
+const LEGACY_SPEC_FILE: &str = ".connor.spec";
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -77,10 +82,31 @@ impl CompareHelpers {
                 ),
             });
         }
-        let before = CheckHelpers::declared(&tmp);
+        let before = CheckHelpers::declared(&tmp).map(|mut before| {
+            Self::legacy_uses(&tmp, &mut before);
+            before
+        });
         let _ = git(workspace_root, &["worktree", "remove", "--force", &tmp_str]);
         let after = CheckHelpers::declared(workspace_root)?;
         Ok(Self::diff(base, &sha, &before?, &after))
+    }
+
+    /// Read-only fallback for a base commit from before `.connor.md`: a component with only
+    /// a `.connor.spec` (plain DSL) gets its `uses` from that file. A file that does not
+    /// parse is skipped. The working tree never takes this path.
+    fn legacy_uses(root: &Path, declared: &mut [(String, Vec<String>)]) {
+        for (folder, uses) in declared.iter_mut() {
+            let dir = root.join(folder.as_str());
+            if dir.join(SPEC_FILE).exists() {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(dir.join(LEGACY_SPEC_FILE)) else {
+                continue;
+            };
+            if let Ok(spec) = SpecParser::parse_dsl(&text, folder) {
+                *uses = spec.uses.into_iter().map(|r| r.folder).collect();
+            }
+        }
     }
 
     fn diff(
@@ -145,8 +171,10 @@ mod tests {
         );
         write(
             "keep/.connor.jsonc",
-            "{ \"title\": \"K\", \"oneLiner\": \"k\", \"declaredDeps\": [\"old\"] }",
+            "{ \"title\": \"K\", \"oneLiner\": \"k\" }",
         );
+        // The base commit has the old plain-DSL file name.
+        write("keep/.connor.spec", "component keep\nuses old\n");
         run(&["add", "-A"]);
         run(&["commit", "-qm", "base"]);
         std::fs::remove_dir_all(dir.join("old")).unwrap();
@@ -154,15 +182,20 @@ mod tests {
             "new/.connor.jsonc",
             "{ \"title\": \"N\", \"oneLiner\": \"n\" }",
         );
+        std::fs::remove_file(dir.join("keep/.connor.spec")).unwrap();
         write(
-            "keep/.connor.jsonc",
-            "{ \"title\": \"K\", \"oneLiner\": \"k\" }",
+            "keep/.connor.md",
+            "# K\n\n```connor\ncomponent keep\nuses new\n```\n",
         );
-        write("keep/.connor.spec", "component keep\nuses new\n");
         let diff = CompareHelpers::compare(&dir, "HEAD").unwrap();
         assert_eq!(
             (diff.added_nodes, diff.removed_nodes),
             (vec!["new".to_string()], vec!["old".to_string()])
+        );
+        let edge = |to: &str| vec![["keep".to_string(), to.to_string()]];
+        assert_eq!(
+            (diff.added_edges, diff.removed_edges),
+            (edge("new"), edge("old"))
         );
         assert!(CompareHelpers::compare(&dir, "--upload-pack=x").is_err());
         assert!(CompareHelpers::compare(&dir, "nope").is_err());

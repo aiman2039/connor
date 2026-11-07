@@ -1,4 +1,4 @@
-//! `connor init`: bootstraps an existing repo. Adds a `.connor.jsonc` and a `.connor.spec` for
+//! `connor init`: bootstraps an existing repo. Adds a `.connor.jsonc` and a `.connor.md` for
 //! the root and every folder `connor check` reports as C0001, with `uses` taken from the
 //! real dependencies, plus a short root `AGENTS.md`. Never overwrites a file.
 
@@ -22,8 +22,8 @@ const AGENTS_FILE: &str = "AGENTS.md";
 const AGENTS_TEXT: &str = "# Agent Rules
 
 - Run `connor check` before you finish a change. It must exit 0.
-- Each component folder has a `.connor.jsonc` (title, oneLiner) and a `.connor.spec` (intent).
-- To change intent, edit `.connor.spec`: `uses` for allowed dependencies, `never` for forbidden ones.
+- Each component folder has a `.connor.jsonc` (title, oneLiner) and a `.connor.md` (notes, plus the intent in its ```connor block).
+- To change intent, edit the ```connor block in `.connor.md`: `uses` for allowed dependencies, `never` for forbidden ones.
 ";
 
 /// One file `connor init` creates.
@@ -134,7 +134,7 @@ impl InitHelpers {
         CheckHelpers::dependencies(workspace_root, scip, &folders)
     }
 
-    /// Adds the `.connor.jsonc` and `.connor.spec` of one new component, skipping existing files.
+    /// Adds the `.connor.jsonc` and `.connor.md` of one new component, skipping existing files.
     fn plan_component(
         workspace_root: &Path,
         component: &NewComponent,
@@ -160,6 +160,7 @@ impl InitHelpers {
         }
         if !dir.join(SPEC_FILE).exists() {
             let meta = ConnorFolderMeta {
+                title: Some(title.clone()),
                 one_liner: Some(one_liner),
                 declared_deps: edges
                     .iter()
@@ -170,7 +171,7 @@ impl InitHelpers {
             };
             plan.files.push(InitFile {
                 path: Self::rel_file(folder, SPEC_FILE),
-                content: MigrateHelpers::spec_text(folder, &meta),
+                content: MigrateHelpers::spec_document(folder, &meta),
             });
         }
     }
@@ -299,7 +300,10 @@ mod tests {
         let dir = fixture(&[
             ("web/package.json", "{ \"description\": \"The web app\" }"),
             ("tool/package.json", "{}"),
-            ("tool/.connor.spec", "component tool\n"),
+            (
+                "tool/.connor.md",
+                "# Tool\n\n```connor\ncomponent tool\n```\n",
+            ),
             (
                 "done/.connor.jsonc",
                 "{ \"title\": \"T\", \"oneLiner\": \"O\" }",
@@ -311,17 +315,17 @@ mod tests {
             paths(&plan),
             [
                 ".connor.jsonc",
-                ".connor.spec",
+                ".connor.md",
                 "tool/.connor.jsonc",
                 "web/.connor.jsonc",
-                "web/.connor.spec",
+                "web/.connor.md",
                 "AGENTS.md"
             ]
         );
         assert_eq!(plan.placeholders, [".connor.jsonc", "tool/.connor.jsonc"]);
         assert_eq!(
             plan.files[4].content,
-            "component web\npurpose \"The web app\"\n"
+            "# web\n\nThe web app\n\n```connor\ncomponent web\npurpose \"The web app\"\n```\n"
         );
         InitHelpers::write(&dir, &plan).unwrap();
         assert!(InitHelpers::write(&dir, &plan).is_err());
@@ -373,9 +377,12 @@ mod tests {
         let spec = plan
             .files
             .iter()
-            .find(|f| f.path == "a/.connor.spec")
+            .find(|f| f.path == "a/.connor.md")
             .unwrap();
-        assert_eq!(spec.content, "component a\npurpose \"Calls b\"\nuses b\n");
+        assert_eq!(
+            spec.content,
+            "# a\n\nCalls b\n\n```connor\ncomponent a\npurpose \"Calls b\"\nuses b\n```\n"
+        );
         InitHelpers::write(&dir, &plan).unwrap();
         let report = CheckHelpers::run(&dir, &scip, crate::check::CheckMode::AllStages).unwrap();
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);

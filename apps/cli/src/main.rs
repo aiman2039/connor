@@ -48,12 +48,12 @@ enum Commands {
     /// Model settings come from CONNOR_PROVIDER, CONNOR_MODEL, CONNOR_EFFORT and the
     /// provider API key. Logs go to stderr.
     Acp(AcpArgs),
-    /// Bootstrap an existing repo: a `.connor.jsonc` and `.connor.spec` for the root and every
+    /// Bootstrap an existing repo: a `.connor.jsonc` and `.connor.md` for the root and every
     /// folder `connor check` reports as C0001, plus a root AGENTS.md. Never overwrites.
     Init(InitArgs),
     /// Serve the web UI and API on 127.0.0.1 and print the URL to open (with a session token).
     Serve(ServeArgs),
-    /// Work with `.connor.spec` files.
+    /// Work with component specs (`.connor.md`).
     #[command(subcommand)]
     Spec(SpecCommands),
     /// The approved public-API baseline (`connor-api.json`): snapshot it, or diff against it.
@@ -69,7 +69,7 @@ enum SpecCommands {
         #[arg(long)]
         root: Option<PathBuf>,
     },
-    /// Write `.connor.spec` for components without one, moving `declaredDeps` and
+    /// Write `.connor.md` for components without one, moving `declaredDeps` and
     /// `allow` out of `.connor.jsonc` (comments and layout of `.connor.jsonc` are kept).
     Migrate {
         /// Repo root. Default: git top-level of the current directory.
@@ -400,7 +400,7 @@ impl SpecCommand {
         if set.invalid > 0 {
             let _ = writeln!(
                 std::io::stderr(),
-                "warning: {} .connor.spec file(s) failed to parse and were skipped; run `connor check`",
+                "warning: {} .connor.md file(s) failed to parse and were skipped; run `connor check`",
                 set.invalid
             );
         }
