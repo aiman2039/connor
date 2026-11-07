@@ -435,6 +435,9 @@ impl Controller {
     /// A new thread in the default scope; `goal` replaces the default goal.
     fn new_thread(&mut self, goal: Option<&str>) -> Result<(), String> {
         self.not_running("start a new thread")?;
+        self.models
+            .require_key(self.defaults.settings.provider)
+            .map_err(|err| format!("{err}; set it or start with another --provider"))?;
         let goal = goal.unwrap_or(&self.defaults.goal).to_string();
         let id = Self::new_id();
         let worktree = if self.defaults.worktree {

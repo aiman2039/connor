@@ -5429,6 +5429,12 @@
       {
         "path": "connor_backend::init::InitPlan",
         "kind": "Field",
+        "name": "gitignore",
+        "signature": "pub gitignore: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::init::InitPlan",
+        "kind": "Field",
         "name": "placeholders",
         "signature": "pub placeholders: Vec<String, Global>"
       }

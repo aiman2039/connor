@@ -24,12 +24,6 @@ then on `PATH`. In this repo:
 
 In your repo, add `@sourcegraph/scip-typescript` as a dev dependency and run `npm install`.
 
-## Relative `--root`
-
-`connor check --root some/dir` (a relative path) can fail with the rust-analyzer error
-above, even when rust-analyzer works. Run Connor from inside the repo, or pass an
-absolute path: `--root "$PWD/some/dir"`.
-
 ## 401: missing or wrong session token
 
     {"error":"missing or wrong session token; open the URL the server printed"}
@@ -95,12 +89,13 @@ then start a new thread (or use `--no-worktree`).
 
 OpenAI and OpenRouter have no default model. Pass `--model`, or set both `CONNOR_PROVIDER`
 and `CONNOR_MODEL` (`CONNOR_MODEL` applies only to the provider in `CONNOR_PROVIDER`).
-`connor tui` does not read `CONNOR_PROVIDER`; pass `--provider` there.
 
 ## `environment variable ANTHROPIC_API_KEY is not set`
 
 Set the key for the provider you use (see [agent.md](agent.md#providers)). `connor check`,
-`connor init`, `connor api` and `connor spec` need no key.
+`connor init`, `connor api` and `connor spec` need no key. `connor chat` and `connor tui`
+check the key before they create a thread or a worktree, so a missing key leaves nothing
+behind.
 
 ## Commands run without a sandbox (Linux)
 
