@@ -471,3 +471,47 @@ fn api_snapshot_then_diff_json() {
     assert_eq!(out.status.code(), Some(1));
     assert!(stdout(&out).starts_with("error[C0013]: public API of `.` changed"));
 }
+
+#[test]
+fn trace_import_prints_runtime_edges() {
+    let trace = [
+        r#"{"fields":{"message":"new"},"target":"a","filename":"a/src/lib.rs","line_number":1,"span":{"name":"handle"},"spans":[]}"#,
+        r#"{"fields":{"message":"new"},"target":"b","filename":"b/src/lib.rs","line_number":1,"span":{"name":"store"},"spans":[{"name":"handle"}]}"#,
+        r#"{"fields":{"message":"saved"},"target":"b","filename":"b/src/lib.rs","line_number":2,"span":{"name":"store"},"spans":[{"name":"handle"},{"name":"store"}]}"#,
+        r#"{"fields":{"message":"poll"},"target":"hyper","filename":"/x/hyper/lib.rs","span":{"name":"handle"},"spans":[{"name":"handle"}]}"#,
+    ]
+    .join("\n");
+    let dir = fixture(&[
+        (".connor.jsonc", VALID),
+        ("a/.connor.jsonc", VALID),
+        ("a/src/lib.rs", ""),
+        ("b/.connor.jsonc", VALID),
+        ("b/src/lib.rs", ""),
+        ("trace.jsonl", &trace),
+    ]);
+    let root = dir.to_str().unwrap();
+    let file = dir.join("trace.jsonl");
+    let file = file.to_str().unwrap();
+    let out = connor(&["trace", "import", file, "--root", root]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        stdout(&out),
+        "FROM  TO  COUNT  EXAMPLES\n\
+         a     b       1  store\n\
+         1 runtime edge(s) from 4 record(s); 1 unmapped, 0 skipped\n"
+    );
+    let out = connor(&["trace", "import", file, "--root", root, "--format", "json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let json: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "edges": [{ "from": "a", "to": "b", "count": 1, "examples": ["store"] }],
+            "unmapped": 1,
+            "records": 4,
+            "skipped": 0
+        })
+    );
+    let out = connor(&["trace", "import", "missing.jsonl", "--root", root]);
+    assert_eq!(out.status.code(), Some(2));
+}

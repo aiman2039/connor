@@ -3,8 +3,11 @@
 use connor_backend::agent::{Approval, PromptPreview};
 use connor_backend::commands::{CommandHelpers, CommandSpec, Surface};
 
+use super::diff::DiffNav;
 use super::editor::Editor;
+use super::history::HistorySearch;
 use super::keys::{Focus, KeyContext};
+use super::queue::MessageQueue;
 use super::transcript::Transcript;
 use super::tree::TreeRow;
 
@@ -29,6 +32,8 @@ pub struct Overlay {
     pub scroll: usize,
     /// Rows the user can pick (Enter, `d`); ↑↓ move the selection instead of scrolling.
     pub picker: Option<Picker>,
+    /// Set for the `/diff` view: its files and the selected one.
+    pub diff: Option<DiffNav>,
 }
 
 /// What a pick in an overlay acts on.
@@ -63,6 +68,7 @@ impl Overlay {
             lines,
             scroll: 0,
             picker: None,
+            diff: None,
         }
     }
 
@@ -74,8 +80,8 @@ impl Overlay {
 
     /// The context view, from [`AgentRunner::preview`](connor_backend::agent::AgentRunner::preview):
     /// parts of the system prompt with tokens, prompt wraps, `user_prompt_submit` hooks,
-    /// and the summary.
-    pub fn context(preview: &PromptPreview, summary: Option<&str>) -> Self {
+    /// the summary, and the `[context]` notes waiting for the next message.
+    pub fn context(preview: &PromptPreview, summary: Option<&str>, pending: Option<&str>) -> Self {
         let mut lines = vec![format!("System prompt ~{} tokens", preview.total_tokens)];
         for item in &preview.items {
             let kind = if item.rule { " (rule)" } else { "" };
@@ -121,6 +127,14 @@ impl Overlay {
             }
             None => lines.push("Summary: none".to_string()),
         }
+        lines.push(String::new());
+        match pending {
+            Some(pending) => {
+                lines.push("Pending context (goes with your next message):".to_string());
+                lines.extend(pending.lines().map(|l| format!("  {l}")));
+            }
+            None => lines.push("Pending context: none (/context add <text>)".to_string()),
+        }
         Self::new("Context", lines)
     }
 }
@@ -149,6 +163,10 @@ pub struct App {
     /// One-line error in the footer (e.g. an unknown command); cleared by the next key.
     pub flash: Option<String>,
     pub status: Status,
+    /// A message sent during a run, sent when the run ends.
+    pub queue: MessageQueue,
+    /// Ctrl+R reverse search, while open.
+    pub search: Option<HistorySearch>,
 }
 
 impl App {
@@ -160,6 +178,7 @@ impl App {
             running: self.status.running,
             popup: !self.popup_matches().is_empty(),
             input_empty: self.input.text().is_empty(),
+            search: self.search.is_some(),
         }
     }
 
@@ -171,6 +190,7 @@ impl App {
             && self.modal.is_none()
             && self.overlay.is_none()
             && !self.popup.closed
+            && self.search.is_none()
             && text.starts_with('/')
             && !text.starts_with("//")
             && !text.contains(char::is_whitespace);
@@ -220,6 +240,9 @@ impl App {
         if let Some(view) = &mut self.overlay {
             view.scroll = view.scroll.saturating_add_signed(delta);
             view.scroll = view.scroll.min(view.lines.len().saturating_sub(1));
+            if let Some(nav) = &mut view.diff {
+                nav.follow(view.scroll);
+            }
             return;
         }
         match self.focus {
@@ -276,7 +299,7 @@ mod tests {
             }],
             prompt_hooks: vec!["scripts/h.sh".into()],
         };
-        let view = Overlay::context(&preview, Some("did x"));
+        let view = Overlay::context(&preview, Some("did x"), Some("node a"));
         let text = view.lines.join("\n");
         for want in [
             "~1020 tokens",
@@ -284,6 +307,7 @@ mod tests {
             "user prefix: Be brief.",
             "scripts/h.sh",
             "  did x",
+            "Pending context (goes with your next message):\n  node a",
         ] {
             assert!(text.contains(want), "missing `{want}` in:\n{text}");
         }

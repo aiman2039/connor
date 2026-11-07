@@ -1,3 +1,4 @@
+import { compactedNote } from './historyCommands.js';
 import type { AgentEvent, AgentRunResponse, AgentThreadHeader, Approval, ChangeRequest, FlowNode, PromptPreview, PromptWrapFields, TranscriptEntry } from './types.js';
 
 /** Scope folder for an agent thread opened on a node: folders scope to themselves, files to their folder. */
@@ -44,8 +45,8 @@ export function runNotes(response: Pick<AgentRunResponse, 'end' | 'events'>): st
       const items = event.items as { source: string; tokens: number }[];
       notes.push(`Context ~${event.total_tokens} tokens: ${items.map((i) => `${i.source} ${i.tokens}`).join(', ')}`);
     }
-    if (event.type === 'compacted' && typeof event.removed_messages === 'number')
-      notes.push(`Compacted ${event.removed_messages} older message(s) into the summary`);
+    const compacted = event.type === 'compacted' ? compactedNote(event) : null;
+    if (compacted) notes.push(compacted);
     if (event.type === 'scope_changed' && typeof event.scope === 'string')
       notes.push(`Scope widened to ${event.scope}`);
     if (event.type === 'hook' && typeof event.event === 'string' && typeof event.outcome === 'string')

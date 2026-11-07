@@ -126,9 +126,12 @@ impl Transcript {
             }
             AgentEvent::Context { total_tokens, .. } => self.tokens.context = *total_tokens,
             AgentEvent::Compacted {
-                removed_messages, ..
+                removed_messages,
+                tokens_before,
+                tokens_after,
+                ..
             } => self.notice(format!(
-                "compacted {removed_messages} older message(s) into a summary (c shows it)"
+                "compacted: ~{tokens_before} → ~{tokens_after} tokens ({removed_messages} older message(s); /summary shows it)"
             )),
             AgentEvent::Hook {
                 event,

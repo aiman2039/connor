@@ -7,6 +7,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
 
+use super::diff::DiffHelpers;
 use super::keys::Focus;
 use super::lines::LineHelpers;
 use super::state::App;
@@ -112,11 +113,24 @@ impl Render {
     fn input(frame: &mut Frame<'_>, app: &App, area: Rect) {
         let focused = app.focus == Focus::Input;
         let title = if app.status.running {
-            " Message (running…) ".to_string()
+            " Message (running… Enter queues) ".to_string()
         } else {
             " Message ".to_string()
         };
-        let block = Self::pane(title, focused);
+        let mut block = Self::pane(title, focused);
+        if let Some(queued) = app.queue.text() {
+            let first = queued.lines().next().unwrap_or("");
+            let width = usize::from(area.width.saturating_sub(30)).max(8);
+            block = block.title_bottom(Line::styled(
+                format!(
+                    " queued: {} · /queue clear drops ",
+                    LineHelpers::cut(first, width)
+                ),
+                Style::new()
+                    .fg(Color::DarkGray)
+                    .add_modifier(Modifier::ITALIC),
+            ));
+        }
         let inner = block.inner(area);
         let (row, column) = app.input.cursor_position();
         let height = usize::from(inner.height.max(1));
@@ -138,18 +152,30 @@ impl Render {
     }
 
     fn footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
-        let keys = if app.modal.is_some() {
+        let search = app.search.as_ref().map(|search| {
+            let found = search.found.as_deref().map_or_else(
+                || "no match".to_string(),
+                |f| f.lines().next().unwrap_or("").to_string(),
+            );
+            format!(
+                "reverse search `{}`: {found} · Ctrl+R older · Enter use · Esc cancel",
+                search.query
+            )
+        });
+        let keys = if let Some(search) = &search {
+            search.as_str()
+        } else if app.modal.is_some() {
             "o allow once · a allow always · d deny"
         } else if app.overlay.is_some() {
             "↑↓ scroll · q/Esc close"
         } else if !app.popup_matches().is_empty() {
             "↑↓ select · Tab complete · Enter run · Esc close"
         } else if app.status.running {
-            "Esc/Ctrl+C cancel after this step · Tab focus · Ctrl+Q quit"
+            "Enter queue · Esc/Ctrl+C cancel after this step · Tab focus · Ctrl+Q quit"
         } else {
             match app.focus {
                 Focus::Input => {
-                    "Enter send · / commands · ? help · Alt+Enter newline · Tab focus · Ctrl+Q quit"
+                    "Enter send · / commands · ? help · ↑ history · Ctrl+R search · Ctrl+G editor · Alt+Enter newline · Tab focus · Ctrl+Q quit"
                 }
                 Focus::Threads => {
                     "↑↓ select · Enter open · n new · f fork · c context · Tab focus · q quit"
@@ -180,10 +206,10 @@ impl Render {
         }
         let width = usize::from(area.width);
         let first = match &app.flash {
-            Some(error) => {
+            Some(error) if search.is_none() => {
                 Line::styled(LineHelpers::cut(error, width), Style::new().fg(Color::Red))
             }
-            None => Line::styled(
+            _ => Line::styled(
                 LineHelpers::cut(keys, width),
                 Style::new().fg(Color::DarkGray),
             ),
@@ -200,6 +226,10 @@ impl Render {
             return;
         };
         let area = Self::centered(area, 90, 90);
+        if let Some(nav) = &view.diff {
+            DiffHelpers::draw(frame, view, nav, area);
+            return;
+        }
         let picked = view.picked().map(|(_, item)| item.line);
         // Keep the picked row on screen.
         let height = usize::from(area.height.saturating_sub(2)).max(1);
@@ -457,5 +487,26 @@ mod tests {
         );
         app.flash = Some("unknown command `/x`".into());
         assert!(screen(&app).contains("unknown command `/x`"));
+    }
+
+    #[test]
+    fn queued_message_and_reverse_search_show() {
+        let mut app = app();
+        app.status.running = true;
+        app.queue.push("then run the tests");
+        let text = screen(&app);
+        for want in ["queued: then run the tests", "Enter queues"] {
+            assert!(text.contains(want), "missing `{want}` in:\n{text}");
+        }
+        app.search = Some(crate::tui::history::HistorySearch {
+            query: "pars".into(),
+            found: Some("fix the parser".into()),
+            ..Default::default()
+        });
+        let text = screen(&app);
+        assert!(
+            text.contains("reverse search `pars`: fix the parser"),
+            "{text}"
+        );
     }
 }

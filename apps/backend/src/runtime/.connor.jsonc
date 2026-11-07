@@ -1,0 +1,12 @@
+// Runtime trace import metadata (JSONC)
+{
+  "title": "runtime",
+  "oneLiner": "Observed calls between components, from a `tracing` JSON-lines trace.",
+  "paragraph": "Reads the JSON lines that tracing_subscriber's JSON format writes (span list, file and target), maps each record to the deepest .connor.jsonc folder by file, else by target module path, and counts parent span to child span and span to event edges across components. Streams the trace; caps it at 50 MB.",
+  "spec": [
+    "Same trace and tree give the same edges",
+    "Same-component calls give no edge; records without a component are counted as unmapped"
+  ],
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "runtime::"]}]
+}

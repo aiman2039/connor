@@ -42,6 +42,7 @@ Requirements: Rust (toolchain from `rust-toolchain.toml`), Node 22 + npm.
     connor chat     # scoped agent in the terminal (line mode)
     connor tui      # full-screen terminal UI; see "Terminal UI"
     connor acp      # agent for editors (ACP over stdio); see "Use Connor in Zed"
+    connor trace import run.jsonl   # calls seen between components in a tracing trace; --format json; see "Runtime traces"
 
 ### Providers
 
@@ -71,6 +72,45 @@ Record and replay model calls (for tests, no network, no cost):
 and fails when the system prompt, message roles, or tool names differ.
 Example fixture and test: `apps/backend/tests/fixtures/replay/`, `apps/backend/tests/replay.rs`.
 
+### Runtime traces
+
+Connor draws the calls that really happened between components from a `tracing` trace.
+The traced app needs no Connor code; it only writes JSON lines with
+`tracing_subscriber` (feature `json`):
+
+```rust
+tracing_subscriber::fmt()
+    .json()
+    .with_span_list(true)    // root-first `spans` on each record: gives span -> child span edges
+    .with_file(true)         // `filename`: maps each record to its component
+    .with_line_number(true)
+    .with_span_events(tracing_subscriber::fmt::format::FmtSpan::NEW) // optional: a `new` record per span
+    .with_writer(std::fs::File::create("run.jsonl")?)
+    .init();
+```
+
+Each line is one record, for example
+`{"fields":{"message":"work"},"target":"app::store","filename":"crates/store/src/lib.rs","line_number":9,"span":{"name":"save"},"spans":[{"name":"handle"},{"name":"save"}]}`.
+
+- Component of a record: the deepest `.connor.jsonc` folder of `filename` (repo-relative,
+  absolute under the repo, or relative to the target's crate). Without `filename`, the
+  `target` module path: crate (`Cargo.toml` package or lib name) → `src/<modules>.rs`
+  → its component. Records outside the repo (dependencies) count as `unmapped`.
+- Component of a span: the component of its `new` record (`FmtSpan::NEW`), else the
+  component most of its own events map to. Span list entries carry only the name and
+  fields, so spans with one name in two components take the more common one.
+- Edges: parent span → child span, and enclosing span → event, when the two components
+  differ. Counts are per span instance (a `new` record, or a change in the span list
+  between records); interleaved threads in one file make counts approximate.
+
+`connor trace import run.jsonl` prints the edges table (`--format json` for JSON).
+`POST /api/graph/runtime` takes the trace as the body (or `{"path": "traces/run.jsonl"}`
+for a repo-relative file; at most 50 MB) and returns
+`{edges: [{from, to, count, examples}], unmapped, records, skipped}`. In the web UI,
+Overlays → Runtime → "Load trace…" draws the edges thick, dashed and teal with counts;
+"Undeclared" marks in red the runtime edges that the caller's `.connor.md` does not
+list in `uses`.
+
 ## Terminal UI
 
 `connor tui [--scope DIR] [--thread ID] [--goal G]` opens a full-screen UI (ratatui) over
@@ -94,11 +134,25 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | n | threads, transcript | new thread |
 | f | threads, transcript | fork the open thread after its last finished reply |
 | c | threads, transcript | context view: system prompt parts with tokens, prompt wraps, prompt hooks, summary |
+| d | threads, transcript | diff view of the open thread's worktree (same as `/diff`) |
+| ↑ ↓ PgUp PgDn / ← → / Enter | diff view | scroll / previous, next file / jump to the selected file |
 | o / a / d | permission prompt | allow once / allow always / deny |
 | Esc, Ctrl+C | during a run | cancel after the current step |
 | q, Ctrl+Q, Ctrl+C (idle) | | quit (during a run: cancel, then quit) |
 | / | input | command popup: ↑ ↓ select, Tab complete, Enter run, Esc close |
 | ? | empty input | help: every command and key |
+| Enter | input, during a run | queue the message (shown under the input); it is sent when the run ends |
+| ↑ / ↓ | input (first / last line) | earlier / later messages and commands of this thread |
+| Ctrl+R | input | reverse history search: type to filter, Ctrl+R older, Enter use, Esc cancel |
+| Ctrl+G | input | edit the input in `$VISUAL` / `$EDITOR` (fallback `vi`); a non-zero exit keeps the input |
+
+Queue: one queued message; a second one is added to it (blank line between). A run that
+pauses for a permission keeps the queue until the run ends after your decision. A
+cancelled or failed run puts the queued text back in the input. `/queue` shows it,
+`/queue clear` drops it. History: in memory and in `.connor-state/tui-history.jsonl`
+(git-ignored, last 500 entries, no repeats in a row). The web composer has the same
+queue (× drops it), ↑ / ↓ in a one-line input, and Ctrl+R (a search popup); its history
+is per browser (localStorage, last 200).
 
 ### Slash commands
 
@@ -119,6 +173,10 @@ in progress". In the web UI, type `/` at the start of the agent composer, or pre
 | `/clear` | clear the visible transcript only; the thread and its history stay (open it again to see all) |
 | `/threads` (`/resume`) | TUI: focus the thread list; web: open the thread picker |
 | `/quit` (`/exit`) | TUI only: quit (same as `q`) |
+| `/diff [path]` | the thread's worktree diff against its base: file list with +/- counts and the colored diff (TUI overlay; web: the Diff center view); `path` keeps one file or folder; also during a run |
+| `/worktree` | path, branch, base commit, whether the folder exists, uncommitted files, and the merge command |
+| `/worktree merge-command` | `git merge connor/<id>` (TUI: printed; web: copied). Connor never merges |
+| `/worktree remove [--force]` | delete the worktree folder, keep the branch; refuses uncommitted changes without `--force`, during a run, and for a delegated thread |
 | `/requests [accept\|dismiss <id>]` | open change requests (component, title, from); TUI overlay: Enter accepts (new thread scoped to the component, opened), `d` dismisses; web: center Requests view |
 | `/check [component]` | `connor check` (all stages) in the background for the component that holds the thread's scope, or the named one: code, file:line, message, help. Enter opens the file at the line (web: center editor; TUI: the code around it). The web says when the code index is stale |
 | `/scope [revoke <item>]` | the scope, components root → scope with their one-liners, what the agent writes without asking, and what "allow always" remembered (folders, commands, MCP tools). `revoke` takes the number or the text; a folder narrows the scope back. API: `GET`/`DELETE /api/agent/threads/{id}/grants` (`{kind, value}`) |

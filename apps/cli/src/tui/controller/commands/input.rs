@@ -5,8 +5,14 @@ use connor_backend::commands::ParsedCommand;
 use super::Controller;
 
 impl Controller {
-    #[allow(clippy::unused_self, reason = "no commands in this group yet")]
     pub(super) fn input_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
-        Err(Self::not_wired(cmd))
+        match cmd.name() {
+            "queue" => self.queue_command(cmd.arg(0)),
+            "editor" => {
+                self.external_editor();
+                Ok(())
+            }
+            _ => Err(Self::not_wired(cmd)),
+        }
     }
 }
