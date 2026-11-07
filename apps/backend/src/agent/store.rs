@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::thread::{AgentThread, PendingTools};
+use super::todo::TodoItem;
 use super::worktree::{ThreadWorktree, WorktreeHelpers};
 use crate::llm::{Message, Role, Usage};
 
@@ -75,6 +76,10 @@ struct ThreadState {
     compacted_messages: usize,
     #[serde(default)]
     usage: Usage,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    plan: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    todos: Vec<TodoItem>,
     /// The trailing user message that was not sent yet.
     tail: Option<Message>,
 }
@@ -197,6 +202,8 @@ impl ThreadStore {
             context_tokens,
             compacted_messages,
             usage,
+            plan,
+            todos,
             tail,
         } = *state;
         let mut thread = AgentThread::new(header.id.clone(), scope, header.goal.clone());
@@ -215,6 +222,8 @@ impl ThreadStore {
         thread.summary = summary;
         thread.context_tokens = context_tokens;
         thread.usage = usage;
+        thread.plan = plan;
+        thread.todos = todos;
         Ok((header, thread, saved))
     }
 
@@ -304,6 +313,8 @@ impl ThreadStore {
             context_tokens: thread.context_tokens,
             compacted_messages: thread.compacted_messages,
             usage: thread.usage,
+            plan: thread.plan,
+            todos: thread.todos.clone(),
             tail: thread.messages.get(final_len).cloned(),
         })))
     }
@@ -474,7 +485,13 @@ mod tests {
                 argv: vec!["make".to_string()],
             },
             child_thread: Some("child".to_string()),
+            user_command: true,
         });
+        thread.plan = true;
+        thread.todos = vec![TodoItem {
+            text: "write tests".to_string(),
+            status: crate::agent::TodoStatus::InProgress,
+        }];
         let saved = store.save(&thread, 0).unwrap();
         assert_eq!(saved, 2);
 
@@ -494,6 +511,8 @@ mod tests {
         assert_eq!(loaded.allowed_mcp_tools, thread.allowed_mcp_tools);
         assert_eq!(loaded.base_scope, thread.base_scope);
         assert_eq!(loaded.scope_grants, thread.scope_grants);
+        assert!(loaded.plan);
+        assert_eq!(loaded.todos, thread.todos);
     }
 
     #[test]

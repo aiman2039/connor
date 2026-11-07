@@ -539,6 +539,8 @@ impl RouteHelpers {
             .route("/agent/models", get(Self::list_agent_models))
             .route("/agent/threads/{id}/model", post(Self::set_agent_model))
             .route("/agent/threads/{id}/effort", post(Self::set_agent_effort))
+            .route("/agent/threads/{id}/plan", post(Self::set_agent_plan))
+            .route("/agent/threads/{id}/command", post(Self::run_agent_command))
             .route("/agent/threads/{id}/status", get(Self::agent_thread_status))
             .route(
                 "/agent/threads/{id}/preview",
@@ -2376,6 +2378,96 @@ mod tests {
             .0;
         assert!(reloaded.pending.is_none());
         assert_eq!(reloaded.transcript.len(), 4);
+    }
+
+    #[tokio::test]
+    async fn agent_plan_and_bang_command_routes() {
+        let root = repo();
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        std::fs::write(root.join("a/f.txt"), "x").unwrap();
+        let state = SharedState::new(root.clone(), scripted_turns(vec![]));
+        let created = RouteHelpers::create_agent_thread(
+            State(Arc::clone(&state)),
+            Json(agent::CreateAgentThreadBody {
+                scope: "a".to_string(),
+                goal: "g".to_string(),
+                worktree: Some(false),
+                provider: None,
+                model: None,
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert!(!created.plan && created.todos.is_empty());
+        let id = created.id;
+        let command = |argv: &[&str]| {
+            Json(agent::AgentCommandBody {
+                argv: argv.iter().map(|s| (*s).to_string()).collect(),
+            })
+        };
+
+        let ran = RouteHelpers::run_agent_command(
+            State(Arc::clone(&state)),
+            AxumPath(id.clone()),
+            command(&["ls", "a"]),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(ran.end, "done");
+        assert!(matches!(
+            ran.thread.transcript.last(),
+            Some(agent::TranscriptEntry::User { text }) if text.starts_with("[command] $ ls a")
+        ));
+
+        let paused = RouteHelpers::run_agent_command(
+            State(Arc::clone(&state)),
+            AxumPath(id.clone()),
+            command(&["touch", "a/new.txt"]),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(paused.end, "paused");
+        assert!(paused.thread.pending.is_some());
+        let resumed = RouteHelpers::decide_agent_permission(
+            State(Arc::clone(&state)),
+            AxumPath(id.clone()),
+            Json(agent::AgentDecisionBody {
+                decision: crate::agent::Decision::AllowOnce,
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(resumed.end, "done");
+        assert!(root.join("a/new.txt").exists());
+
+        let planned = RouteHelpers::set_agent_plan(
+            State(Arc::clone(&state)),
+            AxumPath(id.clone()),
+            Json(agent::AgentPlanBody { on: true }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert!(planned.plan);
+        let refused = RouteHelpers::run_agent_command(
+            State(Arc::clone(&state)),
+            AxumPath(id.clone()),
+            command(&["touch", "a/other.txt"]),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(refused.end, "done");
+        assert!(refused.thread.plan && !root.join("a/other.txt").exists());
+
+        let empty = RouteHelpers::run_agent_command(State(state), AxumPath(id), command(&[]))
+            .await
+            .unwrap_err();
+        assert!(matches!(empty, BackendError::BadRequest { .. }));
     }
 
     #[tokio::test]

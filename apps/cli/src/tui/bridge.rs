@@ -33,6 +33,8 @@ pub enum Job {
     Resume(Decision),
     /// `/compact [focus]`: summarize older turns now.
     Compact(Option<String>),
+    /// `!cmd`: run the argv through the agent's command gate.
+    Command(Vec<String>),
 }
 
 /// What every run shares.
@@ -100,6 +102,7 @@ impl Bridge {
             let result = match job {
                 Job::Send(text) => runner.send(&mut thread, &text, &mut on_event).await,
                 Job::Resume(decision) => runner.resume(&mut thread, decision, &mut on_event).await,
+                Job::Command(argv) => runner.command(&mut thread, argv, &mut on_event).await,
                 Job::Compact(focus) => runner
                     .compact(&mut thread, focus.as_deref(), &mut on_event)
                     .await
