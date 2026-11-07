@@ -15,6 +15,7 @@ import {
   heatByFolder,
   keepTraceEdges,
   pathEdgeKeys,
+  proposalsByVisiblePair,
   reachable,
   rolesOf,
   shortestPath,
@@ -228,6 +229,24 @@ describe('common folder', () => {
     expect(commonFolder(['apps/cli', 'crates/x'])).toBe('.');
     expect(commonFolder(['apps/cli'])).toBe('apps/cli');
     expect(commonFolder(['.', 'apps'])).toBe('.');
+  });
+});
+
+describe('proposals', () => {
+  it('groups unapproved proposals by visible pair', () => {
+    const folders: Record<string, string> = { fe: 'apps/frontend', routes: 'apps/backend/src/routes', be: 'apps/backend' };
+    const edges = [
+      { from: 'fe', to: 'routes', kind: 'proposed', label: 'HTTP', dataType: null, evidence: 'apps/frontend/src/api.ts:3' },
+      { from: 'fe', to: 'be', kind: 'data-flow', label: 'x', dataType: null, evidence: 'y:1' },
+    ];
+    const groups = proposalsByVisiblePair(edges, (id) => folders[id], ['.', 'apps/frontend', 'apps/backend']);
+    expect([...groups.values()]).toEqual([
+      {
+        from: 'apps/frontend',
+        to: 'apps/backend',
+        items: [{ fromFolder: 'apps/frontend', toFolder: 'apps/backend/src/routes', label: 'HTTP', dataType: null, evidence: 'apps/frontend/src/api.ts:3' }],
+      },
+    ]);
   });
 });
 

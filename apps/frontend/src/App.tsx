@@ -19,10 +19,12 @@ import {
   heatByFolder,
   keepTraceEdges,
   pathEdgeKeys,
+  proposalsByVisiblePair,
   reachable,
   rolesOf,
   shortestPath,
   type OverlayStatus,
+  type Proposal,
   violationOverlay,
 } from './chartView.js';
 import {
@@ -622,6 +624,14 @@ export default function App() {
     () => (diffData && graphMode === 'components' ? compareOverlay(diffData, visibleFolders) : null),
     [diffData, graphMode, visibleFolders],
   );
+  const folderById = useMemo(() => new Map(nodes.map((n) => [n.id, n.folder])), [nodes]);
+  const proposals = useMemo(
+    () =>
+      graphMode === 'components'
+        ? proposalsByVisiblePair(edges, (id) => folderById.get(id), visibleFolders)
+        : new Map<string, { from: string; to: string; items: Proposal[] }>(),
+    [graphMode, edges, folderById, visibleFolders],
+  );
   const findingCounts = useMemo(
     () => (overlayActive ? findingsByFolder(checkData.diagnostics, visibleFolders) : new Map<string, number>()),
     [overlayActive, checkData, visibleFolders],
@@ -712,6 +722,33 @@ export default function App() {
     [goToTrailIndex],
   );
 
+  async function proposeLinks(node: FlowNode) {
+    setBusy(`Asking the model for hidden links from ${node.folder}…`);
+    try {
+      const r = await api.proposeEdges(node.folder);
+      setWarning(
+        `${r.added} new proposal(s) from ${node.folder}` +
+          (r.rejected.length ? `; ${r.rejected.length} rejected by the validator` : '') +
+          (r.added ? ' — review the dashed amber edges' : ''),
+      );
+      await loadGraphMode('components');
+    } catch (e) {
+      setWarning(String(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function decideProposal(p: Proposal, approve: boolean) {
+    try {
+      await api.decideInferred(p.fromFolder, p.toFolder, p.evidence, approve);
+      setWarning(`${approve ? 'Approved' : 'Rejected'} ${p.fromFolder} → ${p.toFolder}`);
+      await loadGraphMode('components');
+    } catch (e) {
+      setWarning(String(e));
+    }
+  }
+
   const copyText = (text: string) => {
     void navigator.clipboard?.writeText(text).catch(() => {});
     setWarning(`Copied ${text}`);
@@ -768,6 +805,12 @@ export default function App() {
       { label: 'Open .connor', disabled: !isFolder || !node.hasConnorFile, onSelect: () => openFileAt(connorFile('.connor'), 1) },
       { label: 'Open .connor.spec', disabled: !isFolder || !node.hasConnorFile, onSelect: () => openFileAt(connorFile('.connor.spec'), 1) },
       { label: 'Copy path', onSelect: () => copyText(node.folder) },
+      {
+        label: 'Propose hidden links (model)',
+        hint: 'Ask the model for links the code index cannot see; you review each one',
+        disabled: !isFolder || graphMode !== 'components',
+        onSelect: () => void proposeLinks(node),
+      },
       { separator: true },
       { label: 'Hide', onSelect: () => setHiddenIds((prev) => new Set(prev).add(node.id)) },
     ];
@@ -904,8 +947,9 @@ export default function App() {
     };
   });
 
-  const baseEdges =
-    overlayActive || flowView || diffView ? visibleEdges.filter((e) => e.kind === 'contains') : visibleEdges;
+  const baseEdges = (
+    overlayActive || flowView || diffView ? visibleEdges.filter((e) => e.kind === 'contains') : visibleEdges
+  ).filter((e) => e.kind !== 'proposed');
   const nodeIdByFolder = new Map(visibleNodes.map((n) => [n.folder, n.id]));
   const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string; width: number }> = {
     ok: { color: '#5fd0a0', width: 1.6 },
@@ -998,7 +1042,24 @@ export default function App() {
       },
     ];
   });
-  const canvasEdges: Edge[] = [...rfEdges, ...overlayRfEdges, ...flowRfEdges, ...diffRfEdges];
+  const proposalRfEdges: Edge[] = [...proposals.values()].flatMap((g) => {
+    const source = nodeIdByFolder.get(g.from);
+    const target = nodeIdByFolder.get(g.to);
+    if (!source || !target) return [];
+    return [
+      {
+        id: `proposal-${g.from}-${g.to}`,
+        source,
+        target,
+        label: g.items.length > 1 ? `proposed ×${g.items.length}` : 'proposed',
+        type: 'smoothstep',
+        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: '#e0b050' },
+        style: { stroke: '#e0b050', strokeWidth: 1.8, strokeDasharray: '3 4' },
+        className: 'proposal-edge',
+      },
+    ];
+  });
+  const canvasEdges: Edge[] = [...rfEdges, ...overlayRfEdges, ...flowRfEdges, ...diffRfEdges, ...proposalRfEdges];
 
   const currentReviewItem = useMemo(() => {
     if (!activeThread || activeThread.reviewQueue.length === 0) return null;
@@ -1880,6 +1941,32 @@ export default function App() {
                             </ul>
                           </div>
                         )}
+                        {(() => {
+                          const group = proposals.get(`${from?.folder}\u2192${to?.folder}`);
+                          if (!group) return null;
+                          return (
+                            <div className="inspector-section">
+                              <h4>Proposed by the model · review</h4>
+                              <ul className="evidence-list">
+                                {group.items.map((p) => (
+                                  <li key={p.evidence + p.toFolder} className="proposal-item">
+                                    <div>
+                                      {p.fromFolder} → {p.toFolder}: {p.label}
+                                      {p.dataType ? <span className="muted"> ({p.dataType})</span> : null}
+                                    </div>
+                                    <button className="linkish mono" onClick={() => openFileAt(p.evidence.replace(/:\d+$/, ''), Number(/:(\d+)$/.exec(p.evidence)?.[1] ?? 1))}>
+                                      {p.evidence}
+                                    </button>
+                                    <div className="row">
+                                      <button className="primary" onClick={() => void decideProposal(p, true)}>Approve</button>
+                                      <button className="danger" onClick={() => void decideProposal(p, false)}>Reject</button>
+                                    </div>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          );
+                        })()}
                         {spec && spec.pairs.length > 1 && (
                           <div className="inspector-section">
                             <h4>Spec pairs</h4>

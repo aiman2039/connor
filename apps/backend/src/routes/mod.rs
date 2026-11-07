@@ -4,6 +4,7 @@ mod persist;
 pub use persist::PersistHelpers;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -228,6 +229,21 @@ pub struct FileSaveBody {
 }
 
 #[derive(Deserialize)]
+pub struct ProposeEdgesBody {
+    pub folder: String,
+}
+
+#[derive(Deserialize)]
+pub struct DecideInferredBody {
+    /// Source component folder.
+    pub folder: String,
+    /// Target component folder.
+    pub to: String,
+    pub evidence: String,
+    pub approve: bool,
+}
+
+#[derive(Deserialize)]
 pub struct CompareQuery {
     pub base: String,
 }
@@ -420,6 +436,8 @@ impl RouteHelpers {
             .route("/file", get(Self::file_preview).put(Self::file_save))
             .route("/heat", get(Self::change_heat))
             .route("/graph/compare", get(Self::compare_graph))
+            .route("/graph/infer", post(Self::propose_edges))
+            .route("/graph/inferred", post(Self::decide_inferred))
             .route(
                 "/agent/threads/{id}/messages",
                 post(Self::send_agent_message),
@@ -622,6 +640,158 @@ impl RouteHelpers {
             path: &query.path,
         })?;
         Ok(Json(level))
+    }
+
+    /// Asks the model for links static analysis cannot see from one component, validates
+    /// each (one repair round with the exact errors), and stores valid ones for review.
+    async fn propose_edges(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<ProposeEdgesBody>,
+    ) -> Result<Json<Value>, BackendError> {
+        let from = ScopeHelpers::normalize_rel_folder(&body.folder);
+        let components: BTreeSet<String> =
+            crate::check::CheckHelpers::declared(&state.workspace_root)?
+                .into_iter()
+                .map(|(folder, _)| folder)
+                .collect();
+        if !components.contains(&from) {
+            return Err(BackendError::BadRequest {
+                reason: format!("`{from}` is not a component"),
+            });
+        }
+        let schema = json!({
+            "type": "object",
+            "properties": { "edges": { "type": "array", "items": { "type": "object", "properties": {
+                "to": { "type": "string" }, "label": { "type": "string" },
+                "dataType": { "type": "string" }, "evidence": { "type": "string" } },
+                "required": ["to", "label", "evidence"] } } },
+            "required": ["edges"]
+        });
+        let sources = Self::component_sources(&state.workspace_root, &from, &components);
+        let system = "You find dependencies between components that static analysis cannot resolve: trait objects, closures, callbacks, message queues, HTTP or IPC calls, config-driven wiring. Never invent a link; only report what the cited line shows.";
+        let mut user = format!(
+            "Source component: `{from}`.\nComponents: {}.\nList links FROM `{from}` TO another component that a call-graph indexer would miss. Each edge: `to` (a component folder from the list), `label` (what crosses, short), optional `dataType`, and `evidence` = `path:line` of the line in `{from}` that shows it. Return an empty list when there are none.\n\n{sources}",
+            components.iter().cloned().collect::<Vec<_>>().join(", ")
+        );
+        let mut valid: Vec<crate::scope::InferredEdgeMeta> = Vec::new();
+        let mut rejected: Vec<Value> = Vec::new();
+        for round in 0..2 {
+            let reply = Self::ask_model(&state, system, &user, &schema)
+                .await
+                .map_err(|reason| BackendError::ModelUnavailable { reason })?;
+            let proposals: Vec<crate::scope::InferredEdgeMeta> = reply
+                .get("edges")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|e| {
+                    Some(crate::scope::InferredEdgeMeta {
+                        to: e.get("to")?.as_str()?.to_string(),
+                        label: e.get("label")?.as_str()?.to_string(),
+                        data_type: e
+                            .get("dataType")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        evidence: e.get("evidence")?.as_str()?.to_string(),
+                        approved: false,
+                    })
+                })
+                .collect();
+            rejected.clear();
+            for p in proposals {
+                let errors = crate::graph::InferredHelpers::validate(
+                    &state.workspace_root,
+                    &components,
+                    &from,
+                    &p,
+                );
+                if errors.is_empty() {
+                    if !valid.contains(&p) {
+                        valid.push(p);
+                    }
+                } else {
+                    rejected.push(json!({ "edge": p, "errors": errors }));
+                }
+            }
+            if rejected.is_empty() || round == 1 {
+                break;
+            }
+            user = format!(
+                "{user}\n\nThese proposals failed validation. Fix them (or drop them) and return the corrected list of only the fixed edges:\n{}",
+                serde_json::to_string_pretty(&rejected).unwrap_or_default()
+            );
+        }
+        let added = crate::graph::InferredHelpers::store(&state.workspace_root, &from, &valid)?;
+        Ok(Json(
+            json!({ "added": added, "proposals": valid, "rejected": rejected }),
+        ))
+    }
+
+    /// Line-numbered source files of a component (not its child components), capped.
+    fn component_sources(
+        root: &std::path::Path,
+        from: &str,
+        components: &BTreeSet<String>,
+    ) -> String {
+        const MAX_BYTES: usize = 60_000;
+        let child = |rel: &str| {
+            components.iter().any(|c| {
+                c != from && c.starts_with(&format!("{from}/")) && rel.starts_with(&format!("{c}/"))
+            })
+        };
+        let mut files: Vec<String> = ScopeHelpers::walk_folders(root)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|f| from == "." || f == from || f.starts_with(&format!("{from}/")))
+            .flat_map(|folder| {
+                std::fs::read_dir(root.join(&folder))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|e| e.path().is_file())
+                    .map(move |e| {
+                        let name = e.file_name().to_string_lossy().to_string();
+                        if folder == "." {
+                            name
+                        } else {
+                            format!("{folder}/{name}")
+                        }
+                    })
+            })
+            .filter(|f| [".rs", ".ts", ".tsx"].iter().any(|ext| f.ends_with(ext)) && !child(f))
+            .collect();
+        files.sort();
+        let mut out = String::new();
+        for file in files {
+            let Ok(text) = std::fs::read_to_string(root.join(&file)) else {
+                continue;
+            };
+            let mut numbered = String::new();
+            for (i, l) in text.lines().enumerate() {
+                let _ = writeln!(numbered, "{:>5} {l}", i + 1);
+            }
+            if out.len() + numbered.len() > MAX_BYTES {
+                out.push_str(&format!("(more files omitted; first omitted: {file})\n"));
+                break;
+            }
+            out.push_str(&format!("=== {file} ===\n{numbered}"));
+        }
+        out
+    }
+
+    async fn decide_inferred(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<DecideInferredBody>,
+    ) -> Result<Json<Value>, BackendError> {
+        crate::graph::InferredHelpers::decide(
+            &state.workspace_root,
+            &body.folder,
+            &body.to,
+            &body.evidence,
+            body.approve,
+        )?;
+        Ok(Json(json!({ "ok": true })))
     }
 
     async fn compare_graph(
@@ -2211,6 +2381,68 @@ mod tests {
             threads.len(),
             2,
             "main thread + saved thread, no duplicate main thread"
+        );
+    }
+
+    #[tokio::test]
+    async fn propose_edges_validates_repairs_and_stores_for_review() {
+        let root = repo();
+        std::fs::create_dir_all(root.join("a/src")).unwrap();
+        std::fs::create_dir_all(root.join("b")).unwrap();
+        std::fs::write(
+            root.join("a/.connor"),
+            "{ \"title\": \"A\", \"oneLiner\": \"a\" }",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("b/.connor"),
+            "{ \"title\": \"B\", \"oneLiner\": \"b\" }",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("a/src/q.rs"),
+            "fn send() {\n    queue.push(job);\n}\n",
+        )
+        .unwrap();
+        let first = r#"{"edges":[{"to":"b","label":"jobs queue","evidence":"a/src/q.rs:99"}]}"#;
+        let fixed = r#"{"edges":[{"to":"b","label":"jobs queue","evidence":"a/src/q.rs:2"}]}"#;
+        let state = SharedState::new(root.clone(), scripted(&[first, fixed]));
+        let out = RouteHelpers::propose_edges(
+            State(Arc::clone(&state)),
+            Json(ProposeEdgesBody {
+                folder: "a".to_string(),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(out["added"], 1, "{out}");
+        assert_eq!(out["rejected"], json!([]));
+        let meta = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
+        assert_eq!(
+            (
+                meta.inferred_edges[0].evidence.as_str(),
+                meta.inferred_edges[0].approved
+            ),
+            ("a/src/q.rs:2", false)
+        );
+        let _ = RouteHelpers::decide_inferred(
+            State(state),
+            Json(DecideInferredBody {
+                folder: "a".to_string(),
+                to: "b".to_string(),
+                evidence: "a/src/q.rs:2".to_string(),
+                approve: true,
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(
+            ScopeHelpers::read_connor_meta(&root, "a")
+                .unwrap()
+                .unwrap()
+                .inferred_edges[0]
+                .approved
         );
     }
 }

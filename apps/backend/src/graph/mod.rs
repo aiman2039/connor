@@ -1,8 +1,10 @@
 mod compare;
 mod heat;
+mod inferred;
 
 pub use compare::{CompareHelpers, GraphDiff};
 pub use heat::{HeatHelpers, HeatReport};
+pub use inferred::InferredHelpers;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Command;

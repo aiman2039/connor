@@ -85,7 +85,7 @@ pub struct AllowEntry {
     pub reason: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InferredEdgeMeta {
     pub to: String,
@@ -487,7 +487,13 @@ impl GraphScanHelpers {
                     edges.push(FlowEdge {
                         from: Self::slug_for(folder),
                         to: Self::slug_for(&inferred.to),
-                        kind: "data-flow".to_string(),
+                        // Unapproved model proposals are drawn but marked for review.
+                        kind: if inferred.approved {
+                            "data-flow"
+                        } else {
+                            "proposed"
+                        }
+                        .to_string(),
                         label: Some(inferred.label.clone()),
                         evidence: Some(inferred.evidence.clone()),
                         inferred: !inferred.approved,
