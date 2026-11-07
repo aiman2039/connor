@@ -623,6 +623,15 @@ impl RouteHelpers {
             .load(&id)
             .map_err(Self::store_error)?;
         let worktree = Self::require_worktree(&header)?;
+        // A delegated child works in its parent's checkout; removing it would delete the
+        // parent's worktree too.
+        if let (Some(_), Some(parent)) = (&header.delegated_by_call, &header.parent) {
+            return Err(BackendError::BadRequest {
+                reason: format!(
+                    "thread `{id}` was delegated by `{parent}` and shares its worktree; remove it from the parent thread"
+                ),
+            });
+        }
         WorktreeHelpers::remove(&root, worktree, force).map_err(Self::worktree_error)?;
         let mut view = Self::view(&root, &header, &thread);
         view.notices.push(format!(

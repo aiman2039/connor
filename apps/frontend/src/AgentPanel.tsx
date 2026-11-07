@@ -538,7 +538,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                   >
                     Copy merge
                   </button>
-                  {removing === 'idle' && (
+                  {removing === 'idle' && !threads.find((t) => t.id === thread.id)?.delegated_by_call && (
                     <button className="sm" disabled={!!busy} title="Delete the worktree folder; the branch is kept" onClick={() => setRemoving('confirm')}>
                       Remove
                     </button>
