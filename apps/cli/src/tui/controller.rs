@@ -12,11 +12,13 @@ use connor_backend::agent::{
     AgentRunner, AgentThread, Decision, ForkHelpers, ForkInput, NewWorktree, RunEnd, ThreadHeader,
     ThreadStore, ThreadWorktree, WorktreeHelpers,
 };
+use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, Surface};
 use connor_backend::config::HarnessConfig;
 use connor_backend::feedback::FeedbackLog;
 use connor_backend::llm::{ModelClient, ModelPool, ModelSettings, Provider};
 use connor_backend::routes::{PermissionFeedback, PermissionFeedbackInput};
+use connor_backend::scip::ScipIndex;
 use tokio::runtime::Handle;
 
 use super::bridge::{Bridge, BridgeInput, BridgeMsg, Finished, Job, RunInput};
@@ -89,6 +91,10 @@ pub struct Controller {
     /// Shared with the open thread's `cancel`; set by Esc / Ctrl+C during a run.
     cancel: Arc<AtomicBool>,
     quitting: bool,
+    /// `/check` running on a background thread.
+    check: Option<std::sync::mpsc::Receiver<Result<ComponentFindings, String>>>,
+    /// Code index for `/check`, kept between runs.
+    scip: Arc<ScipIndex>,
     /// Sent messages and commands (↑ ↓, Ctrl+R).
     history: InputHistory,
     /// ↑ ↓ browsing state.
@@ -133,6 +139,8 @@ impl Controller {
             open: None,
             cancel: Arc::new(AtomicBool::new(false)),
             quitting: false,
+            check: None,
+            scip: Arc::new(ScipIndex::new()),
             after_run: None,
             edit: None,
         };
@@ -163,6 +171,7 @@ impl Controller {
         while let Some(msg) = self.bridge.try_recv() {
             self.handle(msg);
         }
+        self.poll_check();
     }
 
     /// Waits for one bridge message and applies it (tests).
@@ -220,12 +229,12 @@ impl Controller {
             Action::Diff => self.show_diff(None)?,
             Action::PrevFile => self.move_file(-1),
             Action::NextFile => self.move_file(1),
-            Action::JumpFile => {
-                if let Some(view) = &mut self.app.overlay {
-                    view.jump_file();
-                }
-            }
+            Action::JumpFile => match &mut self.app.overlay {
+                Some(view) if view.diff.is_some() => view.jump_file(),
+                _ => self.overlay_pick()?,
+            },
             Action::CloseOverlay => self.app.overlay = None,
+            Action::OverlayDismiss => self.overlay_dismiss()?,
             Action::Help => self.show_help(None)?,
             Action::PopupUp => self.app.move_popup(-1),
             Action::PopupDown => self.app.move_popup(1),

@@ -230,11 +230,24 @@ impl Render {
             DiffHelpers::draw(frame, view, nav, area);
             return;
         }
+        let picked = view.picked().map(|(_, item)| item.line);
+        // Keep the picked row on screen.
+        let height = usize::from(area.height.saturating_sub(2)).max(1);
+        let scroll = picked.map_or(view.scroll, |line| {
+            view.scroll.min(line).max((line + 2).saturating_sub(height))
+        });
         let lines: Vec<Line<'_>> = view
             .lines
             .iter()
-            .skip(view.scroll)
-            .map(|l| Line::raw(l.as_str()))
+            .enumerate()
+            .skip(scroll)
+            .map(|(at, l)| {
+                if Some(at) == picked {
+                    Line::styled(l.as_str(), Style::new().add_modifier(Modifier::REVERSED))
+                } else {
+                    Line::raw(l.as_str())
+                }
+            })
             .collect();
         frame.render_widget(Clear, area);
         frame.render_widget(

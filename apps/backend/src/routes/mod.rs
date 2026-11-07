@@ -4,6 +4,7 @@ mod commands;
 mod facts;
 mod feedback;
 mod gate;
+mod grants;
 mod index;
 mod persist;
 mod requests;
@@ -13,6 +14,7 @@ pub use agent::{AgentModelOption, AgentModels};
 pub use assets::AssetHelpers;
 pub use feedback::{PermissionFeedback, PermissionFeedbackInput};
 pub use gate::AccessGate;
+use grants::CheckQuery;
 
 pub use persist::PersistHelpers;
 
@@ -567,6 +569,10 @@ impl RouteHelpers {
                 "/agent/threads/{id}/worktree",
                 post(Self::agent_thread_worktree),
             )
+            .route(
+                "/agent/threads/{id}/grants",
+                get(Self::agent_thread_grants).delete(Self::revoke_agent_grant),
+            )
             .route("/requests", get(Self::list_requests))
             .route("/requests/{id}/accept", post(Self::accept_request))
             .route("/requests/{id}/dismiss", post(Self::dismiss_request))
@@ -606,7 +612,14 @@ impl RouteHelpers {
 
     /// `connor check` for the chart overlays: findings, each component's declared intent,
     /// and the parsed specs (flows). Runs on a blocking thread; reuses the SCIP cache.
-    async fn run_check(State(state): State<Arc<SharedState>>) -> Result<Json<Value>, BackendError> {
+    /// `GET /api/check`: every finding. `?component=<folder>` keeps that component's
+    /// findings (it must be a component); `?scope=<folder>` keeps those of the component
+    /// that holds the folder. Both add `component` to the reply.
+    async fn run_check(
+        State(state): State<Arc<SharedState>>,
+        Query(query): Query<CheckQuery>,
+    ) -> Result<Json<Value>, BackendError> {
+        let target = query.target();
         let worker = Arc::clone(&state);
         let report = tokio::task::spawn_blocking(move || {
             crate::check::CheckHelpers::run(
@@ -619,6 +632,26 @@ impl RouteHelpers {
         .map_err(|err| BackendError::Provider {
             reason: format!("check task failed: {err}"),
         })??;
+        let Some(target) = target else {
+            return Ok(Json(Self::check_reply(&state, report)));
+        };
+        let components = report.components.clone();
+        let index = report.index.clone();
+        let found = crate::check::CheckHelpers::component_findings(report, &target)?;
+        let mut reply = Self::check_reply(
+            &state,
+            crate::check::CheckReport {
+                components,
+                diagnostics: found.diagnostics,
+                stopped_at: None,
+                index,
+            },
+        );
+        reply["component"] = json!(found.component);
+        Ok(Json(reply))
+    }
+
+    fn check_reply(state: &SharedState, report: crate::check::CheckReport) -> Value {
         let intents: Vec<Value> = report
             .components
             .iter()
@@ -637,12 +670,12 @@ impl RouteHelpers {
             .iter()
             .filter_map(|c| c.spec.as_ref())
             .collect();
-        Ok(Json(json!({
+        json!({
             "diagnostics": report.diagnostics,
             "intents": intents,
             "specs": specs,
             "index": state.scip.annotate(report.index),
-        })))
+        })
     }
 
     /// One structured ask against the configured model.
@@ -2837,7 +2870,10 @@ mod tests {
         std::fs::create_dir_all(root.join("b")).unwrap();
         std::fs::write(root.join("b/Cargo.toml"), "").unwrap();
         let state = SharedState::new(root, Err("no model".to_string()));
-        let out = RouteHelpers::run_check(State(state)).await.unwrap().0;
+        let out = RouteHelpers::run_check(State(state), Query(CheckQuery::default()))
+            .await
+            .unwrap()
+            .0;
         let a = out["intents"]
             .as_array()
             .unwrap()

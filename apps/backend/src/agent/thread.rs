@@ -28,6 +28,14 @@ pub struct AgentThread {
     /// MCP tools `(server, tool)` the user allowed for the rest of the thread.
     #[serde(default)]
     pub allowed_mcp_tools: BTreeSet<(String, String)>,
+    /// The scope before the first "allow always" on a write widened it; `None` = never
+    /// widened. Revoking every path grant restores it.
+    #[serde(default)]
+    pub base_scope: Option<String>,
+    /// Folders "allow always" on a write added to the scope. The scope is the common
+    /// ancestor of `base_scope` and these.
+    #[serde(default)]
+    pub scope_grants: BTreeSet<String>,
     /// Digest of the AGENTS.md chain last sent, to note rule changes in the history.
     pub rules_digest: Option<String>,
     /// Summary of turns removed by compaction; sent in the system prompt. User-editable.
@@ -60,6 +68,8 @@ impl AgentThread {
             allowed_commands: BTreeSet::new(),
             unsandboxed_commands: BTreeSet::new(),
             allowed_mcp_tools: BTreeSet::new(),
+            base_scope: None,
+            scope_grants: BTreeSet::new(),
             rules_digest: None,
             summary: None,
             context_tokens: 0,

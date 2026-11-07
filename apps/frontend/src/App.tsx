@@ -2459,6 +2459,7 @@ export default function App() {
                   onCenterChange={setAgentCenterOpen}
                   commands={commandCatalog}
                   command={agentCommand}
+                  onOpenFile={openFileAt}
                 />
               )}
 

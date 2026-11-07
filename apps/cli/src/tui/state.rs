@@ -30,8 +30,35 @@ pub struct Overlay {
     pub title: String,
     pub lines: Vec<String>,
     pub scroll: usize,
+    /// Rows the user can pick (Enter, `d`); ↑↓ move the selection instead of scrolling.
+    pub picker: Option<Picker>,
     /// Set for the `/diff` view: its files and the selected one.
     pub diff: Option<DiffNav>,
+}
+
+/// What a pick in an overlay acts on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickKind {
+    /// `/requests`: Enter accepts, `d` dismisses.
+    Requests,
+    /// `/check`: Enter shows the code around the finding.
+    Findings,
+}
+
+/// One pickable row of an overlay.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PickItem {
+    /// Index into [`Overlay::lines`].
+    pub line: usize,
+    /// A request id, or `file:line` for a finding.
+    pub id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picker {
+    pub kind: PickKind,
+    pub items: Vec<PickItem>,
+    pub selected: usize,
 }
 
 impl Overlay {
@@ -40,8 +67,15 @@ impl Overlay {
             title: title.to_string(),
             lines,
             scroll: 0,
+            picker: None,
             diff: None,
         }
+    }
+
+    /// The selected row's kind and item.
+    pub fn picked(&self) -> Option<(PickKind, &PickItem)> {
+        let picker = self.picker.as_ref()?;
+        Some((picker.kind, picker.items.get(picker.selected)?))
     }
 
     /// The context view, from [`AgentRunner::preview`](connor_backend::agent::AgentRunner::preview):
@@ -198,6 +232,11 @@ impl App {
 
     /// Up/Down/PageUp/PageDown in the focused pane or the open overlay.
     pub fn move_cursor(&mut self, delta: isize) {
+        if let Some(picker) = self.overlay.as_mut().and_then(|v| v.picker.as_mut()) {
+            let last = picker.items.len().saturating_sub(1);
+            picker.selected = picker.selected.saturating_add_signed(delta).min(last);
+            return;
+        }
         if let Some(view) = &mut self.overlay {
             view.scroll = view.scroll.saturating_add_signed(delta);
             view.scroll = view.scroll.min(view.lines.len().saturating_sub(1));

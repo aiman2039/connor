@@ -53,10 +53,13 @@ pub enum Action {
     /// Diff view: select the previous / next file and scroll to it.
     PrevFile,
     NextFile,
-    /// Diff view: scroll to the selected file.
+    /// Enter in an overlay: diff view: scroll to the selected file; `/requests`,
+    /// `/check`: act on the selected row.
     JumpFile,
     /// Close the open overlay (context, help).
     CloseOverlay,
+    /// `d` in an overlay with pickable rows: dismiss the row (`/requests`).
+    OverlayDismiss,
     /// `?` on an empty input: the help overlay.
     Help,
     PopupUp,
@@ -193,6 +196,7 @@ impl KeyMap {
     fn overlay(key: KeyEvent) -> Option<Action> {
         match key.code {
             KeyCode::Char('c' | 'q') => Some(Action::CloseOverlay),
+            KeyCode::Char('d') => Some(Action::OverlayDismiss),
             KeyCode::Up | KeyCode::Char('k') => Some(Action::Up),
             KeyCode::Down | KeyCode::Char('j') => Some(Action::Down),
             KeyCode::PageUp => Some(Action::PageUp),
@@ -391,6 +395,14 @@ mod tests {
         assert_eq!(
             KeyMap::action(overlay, key(KeyCode::Char('q'))),
             Some(Action::CloseOverlay)
+        );
+        assert_eq!(
+            KeyMap::action(overlay, key(KeyCode::Enter)),
+            Some(Action::JumpFile)
+        );
+        assert_eq!(
+            KeyMap::action(overlay, key(KeyCode::Char('d'))),
+            Some(Action::OverlayDismiss)
         );
     }
 

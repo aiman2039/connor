@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 
 import { alwaysLabel, clip, contextTabs, describeApproval, delegationLine, delegationOf, describeToolCall, diffLineClass, mergeCommand, requestOrigin, requestsLabel, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
 import { AgentCenterView, type AgentCenterTab } from './AgentCenterView.js';
+import { ConnorCenterView } from './ConnorCenterView.js';
+import { connorApi, pickGrant, splitAction, type ConnorView } from './connorCommands.js';
 import { AgentDiffView } from './AgentDiffView.js';
 import { contextChip, initialModel, modelKey, modelLabel, modelOptions, parseModelKey } from './agentModels.js';
 import { api } from './api.js';
@@ -96,10 +98,12 @@ interface Props {
   commands: CommandCatalog | null;
   /** Set by the ⌘K palette. */
   command: AgentCommandRequest | null;
+  /** Opens a file in the center editor at a line (`/check` findings). */
+  onOpenFile?: (path: string, line: number) => void;
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCenterChange, commands, command }: Props) {
+export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCenterChange, commands, command, onOpenFile }: Props) {
   const [threads, setThreads] = useState<AgentThreadHeader[]>([]);
   const [thread, setThread] = useState<AgentThreadView | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
@@ -135,6 +139,8 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   const [clearedAt, setClearedAt] = useState<{ id: string; at: number } | null>(null);
   /** `/threads`: each increment opens the thread picker. */
   const [threadPicker, setThreadPicker] = useState(0);
+  /** `/requests`, `/check`, `/scope`: shown in the center pane while no other agent view is. */
+  const [connorView, setConnorView] = useState<ConnorView | null>(null);
   /** `/summary edit`: each increment opens the History view's summary editor. */
   const [summaryEdit, setSummaryEdit] = useState(0);
   // Leaving the History view drops a pending `/summary edit`, so a later visit shows the summary.
@@ -170,12 +176,21 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   }, [refreshModels]);
 
   useEffect(() => {
-    onCenterChange((center !== null || diffView !== null) && thread !== null);
-  }, [center, diffView === null, thread === null, onCenterChange]);
-  // A context tab replaces the `/diff` view.
+    onCenterChange((center !== null || diffView !== null || connorView !== null) && thread !== null);
+  }, [center, diffView === null, connorView === null, thread === null, onCenterChange]);
+  // A context tab replaces the `/diff` and Connor views; those two replace each other.
   useEffect(() => {
-    if (center) setDiffView(null);
+    if (center) {
+      setDiffView(null);
+      setConnorView(null);
+    }
   }, [center]);
+  useEffect(() => {
+    if (diffView) setConnorView(null);
+  }, [diffView]);
+  useEffect(() => {
+    if (connorView) setDiffView(null);
+  }, [connorView]);
   useEffect(() => () => onCenterChange(false), [onCenterChange]);
 
   /** The model Select's value for a choice, or '' when there is none. */
@@ -662,6 +677,71 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
         .catch((e) => setError(describeError(e)));
     },
     // Connor group (#269)
+    requests: (args) => {
+      const { action, rest } = splitAction(args[0]);
+      if (!action) {
+        void refreshRequests();
+        setCenter(null);
+        setConnorView({ kind: 'requests' });
+        return;
+      }
+      if ((action !== 'accept' && action !== 'dismiss') || !rest) {
+        setError('Use /requests, /requests accept <id> or /requests dismiss <id>.');
+        return;
+      }
+      if (action === 'accept' && busy) {
+        setError('A run is in progress; /requests accept waits for it.');
+        return;
+      }
+      void (async () => {
+        const found = requests.find((r) => r.id === rest) ?? (await api.requests('open').catch(() => [])).find((r) => r.id === rest);
+        if (!found) {
+          setError(`No open change request \`${rest}\`; /requests lists them.`);
+        } else if (action === 'accept') {
+          setConnorView(null);
+          await acceptRequest(found);
+        } else {
+          await dismissRequest(found);
+        }
+      })();
+    },
+    check: (args) => {
+      setCenter(null);
+      setConnorView({ kind: 'check', component: args[0], nonce: Date.now() });
+    },
+    scope: (args) => {
+      const { action, rest } = splitAction(args[0]);
+      if (!action) {
+        setCenter(null);
+        setConnorView({ kind: 'scope', nonce: Date.now() });
+        return;
+      }
+      if (action !== 'revoke' || !rest) {
+        setError('Use /scope or /scope revoke <item>. The scope widens only through “allow always” on a write.');
+        return;
+      }
+      if (busy || !thread) {
+        setError('A run is in progress; /scope revoke waits for it.');
+        return;
+      }
+      const id = thread.id;
+      void (async () => {
+        try {
+          const grant = pickGrant((await connorApi.grants(id)).grants, rest);
+          if (!grant) {
+            setError(`No remembered approval \`${rest}\`; /scope lists them.`);
+            return;
+          }
+          await connorApi.revokeGrant(id, grant);
+          setNotes([`Revoked ${grant.kind} “${grant.label}”.`]);
+          await open(id);
+          setCenter(null);
+          setConnorView({ kind: 'scope', nonce: Date.now() });
+        } catch (e) {
+          setError(describeError(e));
+        }
+      })();
+    },
     // Input group (#270)
     queue: (args) => queueCommand(args[0]),
   };
@@ -1445,6 +1525,28 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
             commands={commands}
             helpFocus={helpFocus}
             summaryEdit={summaryEdit}
+          />,
+          centerSlot,
+        )}
+
+      {connorView && !center && thread && centerSlot &&
+        createPortal(
+          <ConnorCenterView
+            view={connorView}
+            thread={thread}
+            requests={requests}
+            busy={busy}
+            onAccept={(r) => {
+              setConnorView(null);
+              void acceptRequest(r);
+            }}
+            onDismiss={(r) => void dismissRequest(r)}
+            onOpenFile={(path, line) => {
+              setConnorView(null);
+              onOpenFile?.(path, line);
+            }}
+            onScopeChanged={() => void open(thread.id)}
+            onClose={() => setConnorView(null)}
           />,
           centerSlot,
         )}
