@@ -9,7 +9,7 @@ use super::thread::{
 use super::tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 use crate::config::{ConfigHelpers, HarnessConfig};
 use crate::llm::{ContentBlock, LlmError, ModelClient, ModelRequest, StopReason};
-use crate::scope::{HookEntry, HookEvent, ScopeHelpers};
+use crate::scope::{HookEntry, HookEvent, PromptWrap, ScopeHelpers};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {
@@ -188,16 +188,18 @@ impl AgentRunner<'_> {
             {
                 self.compact(thread, on_event).await?;
             }
-            let (system, items) = self.system_prompt(thread);
+            let wrap = PromptWrap::collect(self.workspace_root, &thread.scope);
+            let (system, items) = self.system_prompt(thread, &wrap);
             if step == 0 {
                 Self::report_context(items, on_event);
             }
+            let messages = Self::wrap_user_prompts(&thread.messages, &wrap);
             let response = self
                 .client
                 .complete(&ModelRequest {
                     model: self.model,
                     system: &system,
-                    messages: &thread.messages,
+                    messages: &messages,
                     tools: &tools,
                     max_tokens: self.max_tokens,
                 })
@@ -667,7 +669,35 @@ impl AgentRunner<'_> {
         (text.chars().count() as u64).div_ceil(4)
     }
 
-    fn system_prompt(&self, thread: &mut AgentThread) -> (String, Vec<ContextItem>) {
+    /// User prompts (user messages that start with text) with the configured prefix and
+    /// suffix. Applied to every request in the same way, so the history and the prompt
+    /// cache stay stable; the stored history keeps the plain text.
+    fn wrap_user_prompts(
+        messages: &[crate::llm::Message],
+        wrap: &PromptWrap,
+    ) -> Vec<crate::llm::Message> {
+        if wrap.user_prefix.is_empty() && wrap.user_suffix.is_empty() {
+            return messages.to_vec();
+        }
+        messages
+            .iter()
+            .map(|m| {
+                let mut m = m.clone();
+                if m.role == crate::llm::Role::User
+                    && let Some(ContentBlock::Text { text }) = m.content.first_mut()
+                {
+                    *text = wrap.wrap_user(text);
+                }
+                m
+            })
+            .collect()
+    }
+
+    fn system_prompt(
+        &self,
+        thread: &mut AgentThread,
+        wrap: &PromptWrap,
+    ) -> (String, Vec<ContextItem>) {
         let chain = ScopeHelpers::collect_agents_chain(self.workspace_root, &thread.scope);
         let digest: String = chain
             .iter()
@@ -686,14 +716,22 @@ impl AgentRunner<'_> {
         thread.rules_digest = Some(digest);
 
         // (source, text, counts against the rules budget)
-        let mut parts: Vec<(String, String, bool)> = vec![(
+        let mut parts: Vec<(String, String, bool)> = Vec::new();
+        if !wrap.system_prefix.is_empty() {
+            parts.push((
+                "system prefix".to_string(),
+                wrap.system_prefix.clone(),
+                true,
+            ));
+        }
+        parts.push((
             "instructions".to_string(),
             format!(
                 "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.\n\nACTIVE SCOPE: `{}`. You may read anywhere in the repo. Writes outside the scope and edits to `.connor` files pause for user approval. Follow the verification steps in the AGENTS.md rules below.",
                 thread.scope
             ),
             false,
-        )];
+        ));
         for rule in ConfigHelpers::rules() {
             if self.config.rules.contains(&rule.id) {
                 parts.push((
@@ -721,6 +759,13 @@ impl AgentRunner<'_> {
                     summary.trim()
                 ),
                 false,
+            ));
+        }
+        if !wrap.system_suffix.is_empty() {
+            parts.push((
+                "system suffix".to_string(),
+                wrap.system_suffix.clone(),
+                true,
             ));
         }
         let items = parts
@@ -1269,5 +1314,32 @@ mod tests {
         f.events.clear();
         f.send("again").await;
         assert!(f.events.iter().any(|e| matches!(e, AgentEvent::Notice { text } if text.contains("over the budget of 32000"))));
+    }
+
+    #[tokio::test]
+    async fn prompt_wrap_applies_to_requests_not_history() {
+        let mut f = Fixture::new(vec![text("ok")]);
+        std::fs::write(
+            f.root.join(".connor"),
+            r#"{ "title": "R", "oneLiner": "r", "prompt": { "systemPrefix": "SYS-PRE", "systemSuffix": "SYS-SUF", "userPrefix": "U-PRE", "userSuffix": "Answer briefly." } }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            f.root.join("a/.connor"),
+            r#"{ "title": "A", "oneLiner": "a", "prompt": { "userSuffix": "Stay in a/." } }"#,
+        )
+        .unwrap();
+        f.send("do it").await;
+        let request = &f.requests()[0];
+        assert!(request.system.starts_with("SYS-PRE\n\n"));
+        assert!(request.system.ends_with("\n\nSYS-SUF"));
+        assert!(matches!(
+            &request.messages[0].content[0],
+            ContentBlock::Text { text } if text == "U-PRE\n\ndo it\n\nAnswer briefly.\n\nStay in a/."
+        ));
+        assert!(
+            matches!(&f.thread.messages[0].content[0], ContentBlock::Text { text } if text == "do it")
+        );
+        assert!(f.events.iter().any(|e| matches!(e, AgentEvent::Context { items, .. } if items.iter().any(|i| i.source == "system prefix"))));
     }
 }
