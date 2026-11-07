@@ -1,0 +1,130 @@
+use connor_backend::check::CheckReport;
+
+pub struct RenderHelpers;
+
+impl RenderHelpers {
+    /// rustc-style text: one block per finding, then a one-line summary.
+    pub fn text(report: &CheckReport) -> String {
+        let mut out = String::new();
+        for d in &report.diagnostics {
+            out.push_str(&format!("error[{}]: {}\n", d.code, d.message));
+            match d.line {
+                Some(line) => out.push_str(&format!("  --> {}:{line}\n", d.file)),
+                None => out.push_str(&format!("  --> {}\n", d.file)),
+            }
+            if let Some(help) = &d.help {
+                out.push_str(&format!("   = help: {help}\n"));
+            }
+            out.push('\n');
+        }
+        let components = report.components.len();
+        out.push_str(&match report.diagnostics.len() {
+            0 => format!("ok: {components} components, no findings\n"),
+            1 => format!("error: 1 finding in {components} components\n"),
+            n => format!("error: {n} findings in {components} components\n"),
+        });
+        out
+    }
+
+    /// Stable JSON for agents and tools: component folders and diagnostics, both sorted.
+    pub fn json(report: &CheckReport) -> Result<String, serde_json::Error> {
+        let components: Vec<&str> = report
+            .components
+            .iter()
+            .map(|c| c.folder.as_str())
+            .collect();
+        let value = serde_json::json!({
+            "components": components,
+            "diagnostics": report.diagnostics,
+        });
+        let mut out = serde_json::to_string_pretty(&value)?;
+        out.push('\n');
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use connor_backend::check::{Code, Component, Diagnostic};
+
+    use super::*;
+
+    fn report(diagnostics: Vec<Diagnostic>) -> CheckReport {
+        CheckReport {
+            components: vec![Component {
+                folder: ".".to_string(),
+                meta: None,
+            }],
+            diagnostics,
+        }
+    }
+
+    fn sample() -> Vec<Diagnostic> {
+        vec![
+            Diagnostic {
+                file: ".connor".to_string(),
+                line: Some(3),
+                code: Code::C0002,
+                message: "invalid JSONC: Unexpected token".to_string(),
+                help: Some("`.connor` must be a JSONC object".to_string()),
+            },
+            Diagnostic {
+                file: "web/package.json".to_string(),
+                line: None,
+                code: Code::C0001,
+                message: "folder `web` has `package.json` but no `.connor` file".to_string(),
+                help: None,
+            },
+        ]
+    }
+
+    #[test]
+    fn text_clean() {
+        assert_eq!(
+            RenderHelpers::text(&report(vec![])),
+            "ok: 1 components, no findings\n"
+        );
+    }
+
+    #[test]
+    fn text_findings() {
+        let expected = "\
+error[C0002]: invalid JSONC: Unexpected token
+  --> .connor:3
+   = help: `.connor` must be a JSONC object
+
+error[C0001]: folder `web` has `package.json` but no `.connor` file
+  --> web/package.json
+
+error: 2 findings in 1 components
+";
+        assert_eq!(RenderHelpers::text(&report(sample())), expected);
+    }
+
+    #[test]
+    fn json_findings() {
+        let expected = r#"{
+  "components": [
+    "."
+  ],
+  "diagnostics": [
+    {
+      "code": "C0002",
+      "file": ".connor",
+      "help": "`.connor` must be a JSONC object",
+      "line": 3,
+      "message": "invalid JSONC: Unexpected token"
+    },
+    {
+      "code": "C0001",
+      "file": "web/package.json",
+      "help": null,
+      "line": null,
+      "message": "folder `web` has `package.json` but no `.connor` file"
+    }
+  ]
+}
+"#;
+        assert_eq!(RenderHelpers::json(&report(sample())).unwrap(), expected);
+    }
+}

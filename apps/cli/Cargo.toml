@@ -1,0 +1,19 @@
+[package]
+name = "connor-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Connor command-line interface (`connor check`)."
+
+[[bin]]
+name = "connor"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+connor-backend = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

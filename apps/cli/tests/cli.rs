@@ -1,0 +1,82 @@
+#![allow(clippy::unwrap_used, reason = "test assertions may panic")]
+//! End-to-end runs of the `connor` binary on fixture repos.
+
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+const VALID: &str = "{ \"title\": \"T\", \"oneLiner\": \"O\" }";
+
+fn fixture(files: &[(&str, &str)]) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "connor-cli-test-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (path, content) in files {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    dir
+}
+
+fn connor(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_connor"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn stdout(out: &Output) -> String {
+    String::from_utf8(out.stdout.clone()).unwrap()
+}
+
+#[test]
+fn clean_repo_exits_0() {
+    let dir = fixture(&[
+        (".connor", VALID),
+        ("a/.connor", VALID),
+        ("a/Cargo.toml", ""),
+    ]);
+    let out = connor(&["check", "--root", dir.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(stdout(&out), "ok: 2 components, no findings\n");
+}
+
+#[test]
+fn findings_exit_1_with_text() {
+    let dir = fixture(&[(".connor", VALID), ("b/Cargo.toml", "")]);
+    let out = connor(&["check", "--root", dir.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1));
+    let text = stdout(&out);
+    assert!(
+        text.starts_with("error[C0001]: folder `b` has `Cargo.toml`"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("error: 1 finding in 1 components\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn findings_exit_1_with_json() {
+    let dir = fixture(&[(".connor", VALID), ("b/Cargo.toml", "")]);
+    let out = connor(&["check", "--root", dir.to_str().unwrap(), "--format", "json"]);
+    assert_eq!(out.status.code(), Some(1));
+    let value: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    assert_eq!(value["components"], serde_json::json!(["."]));
+    assert_eq!(value["diagnostics"][0]["code"], "C0001");
+    assert_eq!(value["diagnostics"][0]["file"], "b/Cargo.toml");
+}
+
+#[test]
+fn missing_root_exits_2() {
+    let out = connor(&["check", "--root", "/nonexistent/connor-root"]);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("is not a directory"), "{err}");
+}
