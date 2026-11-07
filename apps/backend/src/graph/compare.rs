@@ -1,0 +1,172 @@
+//! Compare the components graph at a base commit with the working tree.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::process::Command;
+
+use serde::Serialize;
+
+use super::{GraphHelpers, GraphMode, VersionedGraph};
+use crate::error::BackendError;
+use crate::scip::ScipIndex;
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphDiff {
+    pub base: String,
+    pub base_commit: String,
+    /// Component folders.
+    pub added_nodes: Vec<String>,
+    pub removed_nodes: Vec<String>,
+    /// `[from folder, to folder]` dependency edges (containment excluded).
+    pub added_edges: Vec<[String; 2]>,
+    pub removed_edges: Vec<[String; 2]>,
+}
+
+pub struct CompareHelpers;
+
+impl CompareHelpers {
+    /// Builds both sides without SCIP (folder scan, cargo metadata, imports) so they are
+    /// comparable and fast. `base` is any git revision (`HEAD~10`, a sha, a branch).
+    pub fn compare(workspace_root: &Path, base: &str) -> Result<GraphDiff, BackendError> {
+        if base.is_empty() || base.starts_with('-') || base.chars().any(char::is_whitespace) {
+            return Err(BackendError::BadRequest {
+                reason: format!("invalid revision `{base}`"),
+            });
+        }
+        let git = |dir: &Path, args: &[&str]| {
+            Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .map_err(|err| BackendError::Provider {
+                    reason: format!("cannot run git: {err}"),
+                })
+        };
+        let sha = git(
+            workspace_root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{base}^{{commit}}"),
+            ],
+        )?;
+        if !sha.status.success() {
+            return Err(BackendError::BadRequest {
+                reason: format!("unknown revision `{base}`"),
+            });
+        }
+        let sha = String::from_utf8_lossy(&sha.stdout).trim().to_string();
+        let tmp = std::env::temp_dir().join(format!(
+            "connor-compare-{}-{}",
+            std::process::id(),
+            &sha[..12.min(sha.len())]
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let tmp_str = tmp.display().to_string();
+        let added = git(
+            workspace_root,
+            &["worktree", "add", "--detach", "--quiet", &tmp_str, &sha],
+        )?;
+        if !added.status.success() {
+            return Err(BackendError::Provider {
+                reason: format!(
+                    "git worktree add failed: {}",
+                    String::from_utf8_lossy(&added.stderr).trim()
+                ),
+            });
+        }
+        let scip = ScipIndex::without_indexers();
+        let base_graph = GraphHelpers::build(&tmp, GraphMode::Components, &scip);
+        let _ = git(workspace_root, &["worktree", "remove", "--force", &tmp_str]);
+        let head_graph = GraphHelpers::build(workspace_root, GraphMode::Components, &scip)?;
+        Ok(Self::diff(base, &sha, &base_graph?, &head_graph))
+    }
+
+    fn diff(base: &str, sha: &str, before: &VersionedGraph, after: &VersionedGraph) -> GraphDiff {
+        let nodes = |g: &VersionedGraph| {
+            g.nodes
+                .iter()
+                .map(|n| n.folder.clone())
+                .collect::<BTreeSet<_>>()
+        };
+        let edges = |g: &VersionedGraph| {
+            let folder = |id: &str| {
+                g.nodes
+                    .iter()
+                    .find(|n| n.id == id)
+                    .map(|n| n.folder.clone())
+            };
+            g.edges
+                .iter()
+                .filter(|e| e.kind != "contains")
+                .filter_map(|e| Some([folder(&e.from)?, folder(&e.to)?]))
+                .collect::<BTreeSet<_>>()
+        };
+        let (nb, na, eb, ea) = (nodes(before), nodes(after), edges(before), edges(after));
+        GraphDiff {
+            base: base.to_string(),
+            base_commit: sha.to_string(),
+            added_nodes: na.difference(&nb).cloned().collect(),
+            removed_nodes: nb.difference(&na).cloned().collect(),
+            added_edges: ea.difference(&eb).cloned().collect(),
+            removed_edges: eb.difference(&ea).cloned().collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compares_working_tree_with_a_commit() {
+        let dir = std::env::temp_dir().join(format!("connor-compare-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let run = |args: &[&str]| {
+            assert!(
+                Command::new("git")
+                    .args(args)
+                    .current_dir(&dir)
+                    .output()
+                    .unwrap()
+                    .status
+                    .success(),
+                "{args:?}"
+            );
+        };
+        run(&["init", "-q"]);
+        run(&["config", "user.email", "t@t"]);
+        run(&["config", "user.name", "t"]);
+        let write = |p: &str, c: &str| {
+            let path = dir.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, c).unwrap();
+        };
+        write(".connor", "{ \"title\": \"R\", \"oneLiner\": \"r\" }");
+        write("old/.connor", "{ \"title\": \"O\", \"oneLiner\": \"o\" }");
+        run(&["add", "-A"]);
+        run(&["commit", "-qm", "base"]);
+        std::fs::remove_dir_all(dir.join("old")).unwrap();
+        write("new/.connor", "{ \"title\": \"N\", \"oneLiner\": \"n\" }");
+        let diff = CompareHelpers::compare(&dir, "HEAD").unwrap();
+        assert_eq!(
+            (diff.added_nodes, diff.removed_nodes),
+            (vec!["new".to_string()], vec!["old".to_string()])
+        );
+        assert!(CompareHelpers::compare(&dir, "--upload-pack=x").is_err());
+        assert!(CompareHelpers::compare(&dir, "nope").is_err());
+        let worktrees = Command::new("git")
+            .args(["worktree", "list"])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&worktrees.stdout).lines().count(),
+            1,
+            "temporary worktree removed"
+        );
+    }
+}

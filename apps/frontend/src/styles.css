@@ -1708,3 +1708,13 @@ pre {
 .muted {
   color: var(--muted);
 }
+
+/* --- Compare --- */
+.brief-node.diff-added {
+  outline: 2px dashed #5fd0a0;
+  outline-offset: 2px;
+}
+.compare-base {
+  width: 90px;
+}
+

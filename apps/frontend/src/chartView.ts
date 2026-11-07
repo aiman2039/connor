@@ -1,4 +1,4 @@
-import type { CheckDiagnostic, ComponentIntent, FlowEdge, SpecFlow, SpecView } from './types.js';
+import type { CheckDiagnostic, ComponentIntent, FlowEdge, GraphDiff, SpecFlow, SpecView } from './types.js';
 
 /** Stable identity of a directed edge between two nodes. */
 export function edgeKey(edge: Pick<FlowEdge, 'from' | 'to'>): string {
@@ -260,5 +260,32 @@ export function heatByFolder(
   }
   const max = Math.max(0, ...rolled.values());
   return new Map([...rolled].map(([f, n]) => [f, max > 0 ? n / max : 0]));
+}
+
+/** A diff edge rolled up to visible nodes. */
+export interface DiffEdge {
+  from: string;
+  to: string;
+  change: 'added' | 'removed';
+}
+
+/** Added/removed dependency edges between visible nodes (an edge both added and removed
+ *  between the same visible pair shows as added) and the visible nodes that are new. */
+export function compareOverlay(
+  diff: Pick<GraphDiff, 'addedNodes' | 'addedEdges' | 'removedEdges'>,
+  visible: readonly string[],
+): { edges: DiffEdge[]; addedNodes: Set<string> } {
+  const out = new Map<string, DiffEdge>();
+  const add = (pair: readonly [string, string], change: DiffEdge['change']) => {
+    const from = visibleOwner(pair[0], visible);
+    const to = visibleOwner(pair[1], visible);
+    if (!from || !to || from === to) return;
+    const key = `${from}\u2192${to}`;
+    if (!out.has(key) || change === 'added') out.set(key, { from, to, change });
+  };
+  diff.removedEdges.forEach((e) => add(e, 'removed'));
+  diff.addedEdges.forEach((e) => add(e, 'added'));
+  const addedNodes = new Set(diff.addedNodes.filter((f) => visible.includes(f)));
+  return { edges: [...out.values()], addedNodes };
 }
 
