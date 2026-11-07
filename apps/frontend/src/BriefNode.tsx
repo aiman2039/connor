@@ -13,6 +13,8 @@ export interface BriefNodeData {
   childCount: number;
   commentCount: number;
   impacted: boolean;
+  /** `connor check` findings for this node (violations overlay); 0 when off. */
+  findings: number;
   direction: 'DOWN' | 'RIGHT';
   onDrillIn?: () => void;
   [key: string]: unknown;
@@ -61,6 +63,11 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         <h4 title={d.title}>{d.title}</h4>
         {isSymbol && d.line !== null && <span className="brief-line">:{d.line}</span>}
         {d.commentCount > 0 && <span className="brief-count">{d.commentCount}</span>}
+        {d.findings > 0 && (
+          <span className="brief-findings" title="connor check findings in this component">
+            ⚠ {d.findings}
+          </span>
+        )}
       </div>
 
       {isFolder && <div className="folder-tag">{d.folder}</div>}

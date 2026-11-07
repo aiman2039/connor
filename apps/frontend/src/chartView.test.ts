@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { edgeKey, keepTraceEdges } from './chartView.js';
+import {
+  edgeKey,
+  findingFolder,
+  findingsByFolder,
+  keepTraceEdges,
+  violationOverlay,
+  visibleOwner,
+} from './chartView.js';
+import type { CheckDiagnostic } from './types.js';
 
 describe('trace edges', () => {
   const edges = [
@@ -16,5 +24,57 @@ describe('trace edges', () => {
 
   it('keeps everything without a trace', () => {
     expect(keepTraceEdges(edges, null)).toEqual(edges);
+  });
+});
+
+
+const finding = (code: string, component: string | null, target: string | null, file = 'x/.connor.spec'): CheckDiagnostic => ({
+  file,
+  line: null,
+  code,
+  message: '',
+  help: null,
+  component,
+  target,
+});
+
+describe('violations overlay', () => {
+  const visible = ['.', 'apps/backend', 'apps/cli', 'apps/frontend'];
+
+  it('rolls nested components up to the nearest visible folder', () => {
+    expect(visibleOwner('apps/backend/src/check', visible)).toBe('apps/backend');
+    expect(visibleOwner('crates/x', visible)).toBe('.');
+    expect(visibleOwner('apps/cli', ['apps/backend'])).toBeNull();
+  });
+
+  it('colors declared, unused, undeclared and forbidden dependencies; worst wins', () => {
+    const intents = [
+      { component: 'apps/cli', file: 'apps/cli/.connor.spec', uses: ['apps/backend/src/check', 'apps/backend/src/llm'], never: ['apps/frontend'] },
+      { component: 'apps/backend/src/check', file: '', uses: ['apps/backend/src/scope'], never: [] },
+    ];
+    const diagnostics = [
+      finding('C0005', 'apps/cli', 'apps/backend/src/llm'),
+      finding('C0010', 'apps/cli', 'apps/frontend'),
+      finding('C0004', 'apps/frontend', 'apps/cli'),
+    ];
+    expect(violationOverlay(intents, diagnostics, visible)).toEqual([
+      { from: 'apps/cli', to: 'apps/backend', status: 'unused', pairs: ['apps/cli → apps/backend/src/check', 'apps/cli → apps/backend/src/llm'] },
+      { from: 'apps/cli', to: 'apps/frontend', status: 'forbidden', pairs: ['apps/cli → apps/frontend'] },
+      { from: 'apps/frontend', to: 'apps/cli', status: 'undeclared', pairs: ['apps/frontend → apps/cli'] },
+    ]);
+  });
+
+  it('counts findings per visible folder', () => {
+    const diagnostics = [
+      finding('C0004', 'apps/backend/src/llm', 'x'),
+      finding('C0002', null, null, 'apps/cli/.connor'),
+      finding('C0001', null, null, 'Cargo.toml'),
+    ];
+    expect(findingFolder(diagnostics[1]!)).toBe('apps/cli');
+    expect([...findingsByFolder(diagnostics, visible)]).toEqual([
+      ['apps/backend', 1],
+      ['apps/cli', 1],
+      ['.', 1],
+    ]);
   });
 });

@@ -1641,3 +1641,17 @@ pre {
   color: var(--danger);
   overflow-wrap: anywhere;
 }
+
+/* --- Violations overlay --- */
+.brief-findings {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 8px;
+  color: #1a0f0f;
+  background: var(--danger);
+  font-weight: 600;
+}
+.overlay-edge .react-flow__edge-text {
+  font-size: 10px;
+}
+
