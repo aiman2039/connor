@@ -56,6 +56,24 @@ impl CheckHelpers {
         Ok(migrated)
     }
 
+    /// Each component folder and its declared `uses` (from `.connor.spec`, else `.connor`
+    /// `declaredDeps`). No indexers; cheap enough to run on an old checkout.
+    pub fn declared(workspace_root: &Path) -> Result<Vec<(String, Vec<String>)>, BackendError> {
+        let folders = ComponentHelpers::scan(workspace_root)?;
+        let loaded = ComponentHelpers::load(workspace_root, &folders)?;
+        Ok(loaded
+            .components
+            .iter()
+            .map(|c| {
+                let uses = c
+                    .intent()
+                    .map(|i| i.uses.into_iter().map(|d| d.folder).collect())
+                    .unwrap_or_default();
+                (c.folder.clone(), uses)
+            })
+            .collect())
+    }
+
     /// Blocking: walks the repo and parses every `.connor.spec` (no indexers).
     pub fn specs(workspace_root: &Path) -> Result<SpecSet, BackendError> {
         let folders = ComponentHelpers::scan(workspace_root)?;
