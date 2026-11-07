@@ -3562,3 +3562,29 @@ button.sm.plan-toggle.on {
   color: var(--faint);
   text-decoration: line-through;
 }
+
+/* Review group (#263 P2): /review in the center pane. */
+.review-head {
+  justify-content: space-between;
+}
+.review-file {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.review-file h3 {
+  margin: 4px 0 0;
+  font-size: var(--fs-mono);
+}
+.review-severity.high {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+.review-severity.medium {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+.review-severity.low {
+  color: var(--muted);
+  background: var(--panel-2);
+}

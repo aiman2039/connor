@@ -8,12 +8,14 @@ mod input;
 mod inspect;
 mod mode;
 mod model;
+mod review;
 mod share;
 mod thread;
 mod worktree;
 
 use connor_backend::commands::{CommandGroup, CommandHelpers, CommandSpec, ParsedCommand, Surface};
 pub(super) use inspect::McpRestart;
+pub(super) use review::ReviewJobs;
 
 use super::Controller;
 use crate::tui::help::HelpView;
@@ -33,6 +35,7 @@ impl Controller {
             CommandGroup::Inspect => self.inspect_command(cmd),
             CommandGroup::Input => self.input_command(cmd),
             CommandGroup::Mode => self.mode_command(cmd),
+            CommandGroup::Review => self.review_command(cmd),
         }
     }
 

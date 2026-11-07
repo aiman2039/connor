@@ -1,0 +1,244 @@
+//! `/review` and `/bisect` through the controller, with a scripted model.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::time::Duration;
+
+use connor_backend::agent::ThreadStore;
+use connor_backend::llm::{ModelSettings, Provider};
+use connor_backend::routes::PersistHelpers;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use serde_json::json;
+
+use crate::tui::TuiCommand;
+use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
+use crate::tui::keys::KeyMap;
+use crate::tui::state::PickKind;
+use crate::tui::transcript::Entry;
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+}
+
+/// A git repo with components `.` and `a`; `.connor-state` is ignored.
+fn repo() -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "connor-tui-review-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("a")).unwrap();
+    std::fs::write(dir.join(".gitignore"), ".connor-state/\n").unwrap();
+    std::fs::write(dir.join(".connor.jsonc"), "{}").unwrap();
+    std::fs::write(dir.join("a/.connor.jsonc"), r#"{ "title": "a" }"#).unwrap();
+    std::fs::write(dir.join("a/f.txt"), "one\n").unwrap();
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["config", "user.email", "t@t"],
+        &["config", "user.name", "t"],
+        &["config", "commit.gpgsign", "false"],
+        &["add", "-A"],
+        &["commit", "-qm", "base"],
+    ] {
+        git(&dir, args);
+    }
+    dir.canonicalize().unwrap()
+}
+
+fn reply(value: &serde_json::Value) -> serde_json::Value {
+    json!({ "content": [{ "type": "text", "text": value.to_string() }], "stop": "end_turn" })
+}
+
+fn controller(root: &Path, replies: Vec<serde_json::Value>) -> Controller {
+    let turns = serde_json::from_value(serde_json::Value::Array(replies)).unwrap();
+    Controller::new(ControllerInput {
+        handle: tokio::runtime::Handle::current(),
+        root: root.to_path_buf(),
+        defaults: NewThreadDefaults {
+            scope: "a".into(),
+            goal: "tidy a".into(),
+            settings: ModelSettings::new(Provider::Anthropic, None, "high").unwrap(),
+            worktree: false,
+        },
+        clients: ClientSource::Fixed(Arc::new(TuiCommand::scripted(turns))),
+        max_steps: 10,
+        compact_at_tokens: 0,
+    })
+}
+
+fn press(c: &mut Controller, code: KeyCode) {
+    let key = KeyEvent::new(code, KeyModifiers::NONE);
+    if let Some(action) = KeyMap::action(c.app.key_context(), key) {
+        c.dispatch(action);
+    }
+}
+
+fn type_line(c: &mut Controller, line: &str) {
+    for ch in line.chars() {
+        press(c, KeyCode::Char(ch));
+    }
+    press(c, KeyCode::Enter);
+}
+
+fn notices(c: &Controller) -> Vec<String> {
+    c.app
+        .transcript
+        .entries
+        .iter()
+        .filter_map(|e| match e {
+            Entry::Notice(n) => Some(n.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Ticks until the overlay's picker has `kind` and `ready` holds.
+async fn wait_for(
+    c: &mut Controller,
+    kind: PickKind,
+    ready: impl Fn(&Controller) -> bool,
+) -> Result<(), String> {
+    for _ in 0..500 {
+        c.drain();
+        let shown = c
+            .app
+            .overlay
+            .as_ref()
+            .and_then(|v| v.picker.as_ref())
+            .is_some_and(|p| p.kind == kind);
+        if shown && ready(c) {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    Err(format!(
+        "no {kind:?} overlay; overlay {:?}; notices {:?}",
+        c.app.overlay.as_ref().map(|v| v.lines.clone()),
+        notices(c)
+    ))
+}
+
+fn overlay_text(c: &Controller) -> String {
+    c.app.overlay.as_ref().unwrap().lines.join("\n")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn review_shows_findings_snippets_and_sends_them_as_context() {
+    let root = repo();
+    std::fs::write(root.join("a/f.txt"), "one\ntwo\n").unwrap();
+    let findings = json!({ "findings": [
+        { "file": "a/f.txt", "line": 2, "severity": "low", "title": "Typo", "detail": "two?" },
+        { "file": "a/f.txt", "line": 1, "severity": "high", "title": "Wrong value", "detail": "one is wrong", "suggestion": "use 1" }
+    ]});
+    let mut c = controller(&root, vec![reply(&findings)]);
+    type_line(&mut c, "/new");
+
+    // A thread in the main tree needs a base.
+    type_line(&mut c, "/review");
+    assert!(c.app.flash.as_deref().unwrap().contains("/review <rev>"));
+    press(&mut c, KeyCode::Esc);
+    let _ = c.app.input.take();
+
+    type_line(&mut c, "/review HEAD");
+    assert!(overlay_text(&c).contains("Reviewing the working tree vs HEAD"));
+    wait_for(&mut c, PickKind::ReviewFindings, |_| true)
+        .await
+        .unwrap();
+    let text = overlay_text(&c);
+    assert!(text.contains("2 finding(s)"), "{text}");
+    let high = text.find("[HIGH] L1 Wrong value").unwrap();
+    let low = text.find("[low] L2 Typo").unwrap();
+    assert!(high < low, "most severe first: {text}");
+    assert!(text.contains("fix: use 1"), "{text}");
+
+    press(&mut c, KeyCode::Enter);
+    let snippet = c.app.overlay.as_ref().unwrap();
+    assert_eq!(snippet.title, "a/f.txt:1");
+    assert!(snippet.lines.iter().any(|l| l.starts_with(">    1  one")));
+    press(&mut c, KeyCode::Esc);
+
+    type_line(&mut c, "/review send");
+    let id = c.app.status.thread_id.clone().unwrap();
+    let (_, thread, _) = ThreadStore::new(&root).load(&id).unwrap();
+    let pending = thread.pending_context().unwrap();
+    assert!(
+        pending.contains("1. [high] a/f.txt:1 — Wrong value"),
+        "{pending}"
+    );
+    assert!(pending.contains("Suggestion: use 1"), "{pending}");
+    assert!(notices(&c).iter().any(|n| n.contains("fix these")));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bisect_fills_answers_splits_and_submits_the_scope_queue() {
+    let root = repo();
+    let items = json!({
+        "assistantReply": "Two steps.",
+        "items": [
+            { "title": "Name", "prompt": "Pick a name", "options": ["keep", "rename"], "targetFiles": ["a/.connor.jsonc"] },
+            { "title": "Tests", "prompt": "Add tests?", "options": ["yes", "no"], "targetFiles": ["a/.connor.jsonc"] }
+        ]
+    });
+    let subitems = json!({ "subitems": [
+        { "title": "Unit", "prompt": "Unit tests", "options": ["yes"] },
+        { "title": "E2E", "prompt": "End to end", "options": ["later"] }
+    ]});
+    let mut c = controller(&root, vec![reply(&items), reply(&subitems)]);
+    type_line(&mut c, "/new");
+
+    type_line(&mut c, "/bisect");
+    wait_for(&mut c, PickKind::Queue, |_| true).await.unwrap();
+    let text = overlay_text(&c);
+    assert!(text.contains("Scope `a` · 2 item(s), 0 answered"), "{text}");
+    assert!(text.contains("#1 [ ] 1. Name"), "{text}");
+    assert!(text.contains("1) keep  2) rename"), "{text}");
+
+    // 2 picks the second option of the selected (first) item.
+    press(&mut c, KeyCode::Char('2'));
+    assert!(overlay_text(&c).contains("answer: rename"));
+
+    // A free answer by number (the overlay closes for typing).
+    press(&mut c, KeyCode::Esc);
+    type_line(&mut c, "/bisect answer 2 yes, unit only");
+    assert!(overlay_text(&c).contains("answer: yes, unit only"));
+
+    // `b` splits the selected item with the model.
+    press(&mut c, KeyCode::Down);
+    press(&mut c, KeyCode::Char('b'));
+    wait_for(&mut c, PickKind::Queue, |c| {
+        overlay_text(c).contains("3 item(s)")
+    })
+    .await
+    .unwrap();
+    let text = overlay_text(&c);
+    assert!(text.contains("#2 [ ] Unit"), "{text}");
+    assert!(text.contains("#3 [ ] E2E"), "{text}");
+
+    press(&mut c, KeyCode::Char('s'));
+    assert!(
+        notices(&c).iter().any(|n| n.contains("batch submitted")),
+        "{:?}",
+        notices(&c)
+    );
+    let meta = std::fs::read_to_string(root.join("a/.connor.jsonc")).unwrap();
+    assert!(meta.contains("1. Name: rename"), "{meta}");
+    let saved = PersistHelpers::load(&root).unwrap();
+    assert_eq!(saved.threads.len(), 1);
+    assert_eq!(saved.threads[0].scope_folder, "a");
+    assert_eq!(saved.threads[0].review_queue.len(), 3);
+
+    // Reopening shows the saved queue without asking the model again.
+    press(&mut c, KeyCode::Esc);
+    type_line(&mut c, "/bisect");
+    assert!(overlay_text(&c).contains("[locked] 1. Name"));
+    let _ = std::fs::remove_dir_all(&root);
+}

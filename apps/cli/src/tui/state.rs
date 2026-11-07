@@ -50,6 +50,10 @@ pub enum PickKind {
     Rewind,
     /// `/components`: Enter starts a new thread scoped to the component.
     Components,
+    /// `/review`: Enter shows the code of a finding, `s` sends the findings as context.
+    ReviewFindings,
+    /// `/bisect`: 1-9 pick an option, `b` splits the item, `s` submits the batch.
+    Queue,
 }
 
 /// One pickable row of an overlay.

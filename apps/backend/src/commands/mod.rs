@@ -16,6 +16,7 @@ mod input;
 mod inspect;
 mod mode;
 mod model;
+mod review;
 mod thread;
 mod worktree;
 
@@ -75,10 +76,11 @@ pub enum CommandGroup {
     Inspect,
     Input,
     Mode,
+    Review,
 }
 
 impl CommandGroup {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Thread,
         Self::Model,
         Self::History,
@@ -87,6 +89,7 @@ impl CommandGroup {
         Self::Inspect,
         Self::Input,
         Self::Mode,
+        Self::Review,
     ];
 
     pub fn label(self) -> &'static str {
@@ -99,6 +102,7 @@ impl CommandGroup {
             Self::Inspect => "Inspect",
             Self::Input => "Input",
             Self::Mode => "Mode",
+            Self::Review => "Review",
         }
     }
 }
@@ -322,6 +326,7 @@ const GROUPS: &[(CommandGroup, &[CommandSpec])] = &[
     (CommandGroup::Inspect, inspect::COMMANDS),
     (CommandGroup::Input, input::COMMANDS),
     (CommandGroup::Mode, mode::COMMANDS),
+    (CommandGroup::Review, review::COMMANDS),
 ];
 
 /// Largest edit distance a "did you mean" suggestion may have.

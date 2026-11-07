@@ -76,6 +76,7 @@ import { Icon } from './Icon.js';
 import { Popover } from './Popover.js';
 import { Resizer, clampWidth } from './Resizer.js';
 import type { Spacing } from './layout.js';
+import { queueAsk, type QueueRequest } from './reviewCommands.js';
 import type { NodeDetail } from './BriefNode.js';
 import { Select } from './Select.js';
 import { ToastStack } from './ToastStack.js';
@@ -668,6 +669,23 @@ export default function App() {
       setLevel((prev) => ({ ...prev, nodes: prev.nodes.map(patchNode) }));
       patchUi(selected.id, { status: 'draft' });
       setSource(res.source);
+    } catch (e) {
+      notifyError(e);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  /** `/bisect` from the agent panel: the scope's queue in the Queue tab; the model adds items when asked or empty. */
+  async function openQueueForScope(queue: QueueRequest) {
+    try {
+      const scoped = await api.createThread(`Scope: ${displayScope(queue.scope)}`, queue.scope, queue.goal);
+      syncThread(scoped);
+      setRightTab('queue');
+      const ask = queueAsk(queue, scoped.reviewQueue.length, displayScope(queue.scope));
+      if (!ask) return;
+      setBusy('Asking for review items…');
+      syncThread(await api.chatTurn(scoped.id, ask, config));
     } catch (e) {
       notifyError(e);
     } finally {
@@ -2477,6 +2495,7 @@ export default function App() {
                   command={agentCommand}
                   onOpenFile={openFileAt}
                   onOpenOnChart={openOnChart}
+                  onOpenQueue={(q) => void openQueueForScope(q)}
                 />
               )}
 

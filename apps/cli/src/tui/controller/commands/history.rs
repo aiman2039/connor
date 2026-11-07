@@ -232,7 +232,7 @@ impl Controller {
 
     /// Changes the open, idle thread and saves it. Refused while a permission prompt
     /// is open (as `PUT …/context` is).
-    fn change_thread(
+    pub(in crate::tui::controller) fn change_thread(
         &mut self,
         what: &str,
         change: impl FnOnce(&mut AgentThread),

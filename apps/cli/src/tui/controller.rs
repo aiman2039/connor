@@ -99,6 +99,8 @@ pub struct Controller {
     scip: Arc<ScipIndex>,
     /// `/mcp restart` running on the runtime.
     mcp_restart: Option<commands::McpRestart>,
+    /// `/review` and `/bisect`: jobs on the runtime and what they returned.
+    review: commands::ReviewJobs,
     /// Sent messages and commands (↑ ↓, Ctrl+R).
     history: InputHistory,
     /// ↑ ↓ browsing state.
@@ -158,6 +160,7 @@ impl Controller {
             check: None,
             scip: Arc::new(ScipIndex::new()),
             mcp_restart: None,
+            review: commands::ReviewJobs::default(),
             after_run: None,
             edit: None,
             files: None,
@@ -207,6 +210,7 @@ impl Controller {
         }
         self.poll_check();
         self.poll_mcp_restart();
+        self.poll_review();
     }
 
     /// Waits for one bridge message and applies it (tests).
@@ -272,6 +276,7 @@ impl Controller {
             },
             Action::CloseOverlay => self.app.overlay = None,
             Action::OverlayDismiss => self.overlay_dismiss()?,
+            Action::OverlayKey(c) => self.overlay_key(c)?,
             Action::Help => self.show_help(None)?,
             Action::PopupUp => self.app.move_popup(-1),
             Action::PopupDown => self.app.move_popup(1),

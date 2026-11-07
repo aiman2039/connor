@@ -6,6 +6,7 @@ import { AgentCenterView, type AgentCenterTab } from './AgentCenterView.js';
 import { ConnorCenterView } from './ConnorCenterView.js';
 import { connorApi, pickGrant, splitAction, type ConnorView } from './connorCommands.js';
 import { InspectCenterView } from './InspectCenterView.js';
+import { bisectRequest, parseReviewArg, reviewApi, type QueueRequest, type ReviewState } from './reviewCommands.js';
 import { inspectApi, parseMcpArg, parseSpecArg, specTarget, type InspectView } from './inspectCommands.js';
 import { AgentDiffView } from './AgentDiffView.js';
 import { contextChip, initialModel, modelKey, modelLabel, modelOptions, parseModelKey } from './agentModels.js';
@@ -138,10 +139,12 @@ interface Props {
   onOpenFile?: (path: string, line: number) => void;
   /** Shows a component folder on the chart (`/components`). */
   onOpenOnChart?: (folder: string) => void;
+  /** `/bisect`: opens the Queue tab for a scope (and asks the model for items). */
+  onOpenQueue?: (request: QueueRequest) => void;
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCenterChange, commands, command, onOpenFile, onOpenOnChart }: Props) {
+export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCenterChange, commands, command, onOpenFile, onOpenOnChart, onOpenQueue }: Props) {
   const [threads, setThreads] = useState<AgentThreadHeader[]>([]);
   const [thread, setThread] = useState<AgentThreadView | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
@@ -181,6 +184,8 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   const [connorView, setConnorView] = useState<ConnorView | null>(null);
   /** `/mcp`, `/hooks`, `/components`, `/feedback`: shown in the center pane like `connorView`. */
   const [inspectView, setInspectView] = useState<InspectView | null>(null);
+  /** `/review`: the running or last review (shown as a Connor view). */
+  const [review, setReview] = useState<{ id: string; state: ReviewState } | null>(null);
   /** `/summary edit`: each increment opens the History view's summary editor. */
   const [summaryEdit, setSummaryEdit] = useState(0);
   // Leaving the History view drops a pending `/summary edit`, so a later visit shows the summary.
@@ -866,6 +871,27 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
         }
       })();
     },
+    // Review group (#263 P2)
+    review: (args) => {
+      if (!thread) return;
+      const parsed = parseReviewArg(args[0]);
+      if (parsed.kind === 'send') return void sendReview();
+      const id = thread.id;
+      setReview({ id, state: { status: 'running', label: parsed.base ? `the changes vs ${parsed.base}` : thread.worktree ? `branch ${thread.worktree.branch}` : 'the changes' } });
+      setCenter(null);
+      setConnorView({ kind: 'review', nonce: Date.now() });
+      void reviewApi
+        .review(id, parsed.base)
+        .then((report) => setReview((r) => (r?.id === id ? { id, state: { status: 'done', report } } : r)))
+        .catch((e) => setReview((r) => (r?.id === id ? { id, state: { status: 'error', error: describeError(e) } } : r)));
+    },
+    bisect: (args) => {
+      if (!thread) return;
+      const { queue, note } = bisectRequest(args[0], thread.scope, thread.goal);
+      if (!onOpenQueue) return setError('The review queue is not available here.');
+      if (note) setNotes([note]);
+      onOpenQueue(queue);
+    },
     // Input group (#270)
     queue: (args) => queueCommand(args[0]),
     // Rewind, copy and export (#263 P1)
@@ -963,6 +989,21 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
       void setPlan(on);
     },
   };
+
+  /** `/review` "Send to agent": the findings go with the next message as a `[context]` note. */
+  async function sendReview() {
+    if (!thread) return;
+    const done = review?.id === thread.id && review.state.status === 'done' ? review.state.report : null;
+    if (!done) return setError('No review for this thread yet; run /review first.');
+    if (runningRef.current) return setError('A run is in progress; the review is sent when it ends.');
+    try {
+      setThread(await api.addAgentContext(thread.id, done.contextNote));
+      setConnorView(null);
+      setNotes([`Review findings added as context to your next message (${done.findings.length} finding(s)); say “fix these”.`]);
+    } catch (e) {
+      setError(describeError(e));
+    }
+  }
 
   /** Shows an inspect view in the center pane (it needs an open thread). */
   function showInspect(kind: InspectView['kind']) {
@@ -1980,6 +2021,8 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
             }}
             onScopeChanged={() => void open(thread.id)}
             onClose={() => setConnorView(null)}
+            review={review?.id === thread.id ? review.state : null}
+            onSendReview={() => void sendReview()}
           />,
           centerSlot,
         )}
