@@ -33,6 +33,7 @@ import {
   type Proposal,
   violationOverlay,
 } from './chartView.js';
+import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, runtimeOverlay, runtimeSummary } from './runtimeView.js';
 import {
   ReactFlow,
   Background,
@@ -55,6 +56,7 @@ import {
   type FilePreview,
   type GraphDiff,
   type HeatReport,
+  type RuntimeReport,
   type ConnectedProvider,
   type ExploredLevel,
   type FlowEdge,
@@ -224,6 +226,11 @@ export default function App() {
   const [heatData, setHeatData] = useState<HeatReport | null>(null);
   /** Graph diff against a base revision; `null` when off. */
   const [diffData, setDiffData] = useState<GraphDiff | null>(null);
+  /** Imported runtime trace edges; `null` when off. */
+  const [runtimeData, setRuntimeData] = useState<RuntimeReport | null>(null);
+  /** Runtime compare: mark runtime edges the specs do not declare in `uses`. */
+  const [runtimeCompare, setRuntimeCompare] = useState(false);
+  const traceInputRef = useRef<HTMLInputElement>(null);
   const [compareBase, setCompareBase] = useState('HEAD~10');
   const graphModeRef = useRef<GraphMode>('components');
 
@@ -384,6 +391,7 @@ export default function App() {
     selectedFlow && 'flow',
     diffData && 'compare',
     heatData && 'heat',
+    runtimeData && 'runtime',
     showViolations && 'violations',
     showStale && graphMode === 'components' && 'stale',
     traceOrder.length > 0 && 'trace',
@@ -508,6 +516,32 @@ export default function App() {
         notify(`Heat: ${h.range}, ${Object.keys(h.components).length} component(s) changed`);
       })
       .catch((e) => notifyError(e));
+  }
+
+  /** Posts a `tracing` JSON-lines file and draws the runtime edges it gives. */
+  function loadTrace(file: File) {
+    setBusy(`Reading ${file.name}…`);
+    api
+      .runtime(file)
+      .then((report) => {
+        setRuntimeData(report);
+        const compare =
+          runtimeCompare && checkData ? runtimeOverlay(report.edges, visibleFolders, checkData.intents) : null;
+        notify(runtimeSummary(report, compare), report.edges.length ? 'info' : 'warn');
+      })
+      .catch((e) => notifyError(e))
+      .finally(() => setBusy(''));
+  }
+
+  async function toggleRuntimeCompare() {
+    if (runtimeCompare) {
+      setRuntimeCompare(false);
+      return;
+    }
+    const data = checkData ?? (await refreshCheck());
+    if (!data) return;
+    setRuntimeCompare(true);
+    if (runtimeData) notify(runtimeSummary(runtimeData, runtimeOverlay(runtimeData.edges, visibleFolders, data.intents)));
   }
 
   function toggleCompare() {
@@ -769,6 +803,13 @@ export default function App() {
   const diffView = useMemo(
     () => (diffData && graphMode === 'components' ? compareOverlay(diffData, visibleFolders) : null),
     [diffData, graphMode, visibleFolders],
+  );
+  const runtimeView = useMemo(
+    () =>
+      runtimeData && graphMode === 'components'
+        ? runtimeOverlay(runtimeData.edges, visibleFolders, runtimeCompare ? (checkData?.intents ?? null) : null)
+        : null,
+    [runtimeData, runtimeCompare, checkData, graphMode, visibleFolders],
   );
   const folderById = useMemo(() => new Map(nodes.map((n) => [n.id, n.folder])), [nodes]);
   const proposals = useMemo(
@@ -1192,7 +1233,7 @@ export default function App() {
   });
 
   const baseEdges = (
-    overlayActive || flowView || diffView ? visibleEdges.filter((e) => e.kind === 'contains') : visibleEdges
+    overlayActive || flowView || diffView || runtimeView ? visibleEdges.filter((e) => e.kind === 'contains') : visibleEdges
   ).filter((e) => e.kind !== 'proposed');
   const nodeIdByFolder = new Map(visibleNodes.map((n) => [n.folder, n.id]));
   const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string; width: number }> = {
@@ -1287,6 +1328,25 @@ export default function App() {
       },
     ];
   });
+  const runtimeRfEdges: Edge[] = (runtimeView ?? []).flatMap((r) => {
+    const source = nodeIdByFolder.get(r.from);
+    const target = nodeIdByFolder.get(r.to);
+    if (!source || !target) return [];
+    const style = runtimeEdgeStyle(r);
+    return [
+      {
+        id: `runtime-${r.from}-${r.to}`,
+        source,
+        target,
+        label: runtimeEdgeLabel(r),
+        ariaLabel: runtimeEdgeTitle(r),
+        type: 'smoothstep',
+        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: style.color },
+        style: { stroke: style.color, strokeWidth: style.width, strokeDasharray: style.dash },
+        className: `runtime-edge${r.undeclared.length ? ' runtime-undeclared' : ''}`,
+      },
+    ];
+  });
   const proposalRfEdges: Edge[] = [...proposals.values()].flatMap((g) => {
     const source = nodeIdByFolder.get(g.from);
     const target = nodeIdByFolder.get(g.to);
@@ -1304,7 +1364,7 @@ export default function App() {
       },
     ];
   });
-  const canvasEdges: Edge[] = [...rfEdges, ...overlayRfEdges, ...flowRfEdges, ...diffRfEdges, ...proposalRfEdges].map(
+  const canvasEdges: Edge[] = [...rfEdges, ...overlayRfEdges, ...flowRfEdges, ...diffRfEdges, ...runtimeRfEdges, ...proposalRfEdges].map(
     (e) =>
       selectedEdge && e.source === selectedEdge.from && e.target === selectedEdge.to
         ? {
@@ -1753,6 +1813,48 @@ export default function App() {
                       >
                         Refresh stale ({staleList.length})
                       </button>
+                    </div>
+
+                    <span className="overlay-label">Runtime</span>
+                    <div className="overlay-row">
+                      <input
+                        ref={traceInputRef}
+                        type="file"
+                        accept=".jsonl,.json,.log,.ndjson,application/x-ndjson,application/json,text/plain"
+                        hidden
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (file) loadTrace(file);
+                        }}
+                      />
+                      <button
+                        className={runtimeData ? 'on' : ''}
+                        disabled={graphMode !== 'components' || Boolean(busy)}
+                        title="Load a JSON-lines trace from tracing_subscriber (fmt().json().with_span_list(true).with_file(true)) and draw the calls seen between components"
+                        onClick={() => traceInputRef.current?.click()}
+                      >
+                        Load trace…
+                      </button>
+                      <button
+                        className={runtimeCompare ? 'on' : ''}
+                        aria-pressed={runtimeCompare}
+                        disabled={graphMode !== 'components' || checking}
+                        title="Mark runtime edges that the caller's .connor.md does not declare in `uses` (red = undeclared at runtime)"
+                        onClick={() => void toggleRuntimeCompare()}
+                      >
+                        Undeclared
+                      </button>
+                      {runtimeData && (
+                        <button
+                          onClick={() => {
+                            setRuntimeData(null);
+                            setRuntimeCompare(false);
+                          }}
+                        >
+                          Clear
+                        </button>
+                      )}
                     </div>
 
                     <span className="overlay-label">Trace</span>

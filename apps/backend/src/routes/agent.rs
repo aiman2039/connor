@@ -126,10 +126,8 @@ pub(super) struct NewAgentThread<'a> {
     pub goal: String,
     /// `Some(false)` = main tree; otherwise the default (own worktree when possible).
     pub worktree: Option<bool>,
-    /// Added as a `[context]` note to the first message.
-    pub context: Option<String>,
-    /// Provider and model asked for; `None` = the server's.
-    pub model: Option<RequestedModel>,
+    /// Provider and model asked for; fields left out = the server's.
+    pub model: RequestedModel,
 }
 
 /// Provider and model as a request names them; either may be left out.
@@ -286,14 +284,13 @@ impl RouteHelpers {
                 scope: &scope,
                 goal,
                 worktree,
-                context: None,
-                model: Some(RequestedModel { provider, model }),
+                model: RequestedModel { provider, model },
             },
         )?;
         Ok(Json(Self::view(&root, &header, &thread)))
     }
 
-    /// Creates and saves a thread. Shared by thread create and change-request accept.
+    /// Creates and saves a thread. (Change-request accept: `RequestStore::accept`.)
     pub(super) fn new_agent_thread(
         state: &SharedState,
         input: NewAgentThread<'_>,
@@ -302,10 +299,9 @@ impl RouteHelpers {
             scope,
             goal,
             worktree,
-            context,
             model,
         } = input;
-        let choice = Self::choose_model(state, model.unwrap_or_default(), None)?;
+        let choice = Self::choose_model(state, model, None)?;
         let scope = ScopeHelpers::normalize_rel_folder(scope);
         if !state.workspace_root.join(&scope).is_dir() {
             return Err(BackendError::BadRequest {
@@ -332,10 +328,7 @@ impl RouteHelpers {
             worktree,
             delegated_by_call: None,
         };
-        let mut thread = AgentThread::new(id, scope, goal);
-        if let Some(text) = context.filter(|t| !t.trim().is_empty()) {
-            thread.add_context(&text);
-        }
+        let thread = AgentThread::new(id, scope, goal);
         ThreadStore::new(&root)
             .create(&header, &thread)
             .map_err(Self::store_error)?;
@@ -835,7 +828,7 @@ impl RouteHelpers {
     /// Resolves the provider and model a request asks for. Unset fields come from
     /// `inherit` (a fork's source), else the server default; a provider without a default
     /// model gets its first curated one. The provider must have a key.
-    fn choose_model(
+    pub(super) fn choose_model(
         state: &SharedState,
         requested: RequestedModel,
         inherit: Option<&ThreadHeader>,

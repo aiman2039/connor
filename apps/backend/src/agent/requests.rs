@@ -1,13 +1,17 @@
 //! Change requests: an agent asks for a change in another component instead of editing
 //! across the boundary. One JSON file per request, `.connor-state/requests/<id>.json`
 //! (git-ignored), always in the main tree. The user opens a request as a new thread
-//! scoped to that component, or dismisses it.
+//! scoped to that component, or dismisses it. The web routes and `connor chat` both
+//! accept and dismiss through [`RequestStore`], so they behave the same.
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::worktree::WorktreeHelpers;
+use super::store::{ThreadHeader, ThreadStore};
+use super::thread::AgentThread;
+use super::worktree::{NewWorktree, ThreadWorktree, WorktreeError, WorktreeHelpers};
+use crate::scope::META_FILE;
 
 const REQUESTS_DIR: &str = ".connor-state/requests";
 
@@ -84,9 +88,35 @@ pub enum RequestError {
     Corrupt { path: String, reason: String },
     #[error("change request `{id}` not found")]
     NotFound { id: String },
+    #[error("change request `{id}` is not open")]
+    NotOpen { id: String },
+    #[error("`{component}` is no longer a component folder (no `{META_FILE}`)")]
+    NotComponent { component: String },
+    #[error("cannot open a thread for change request `{id}`: {reason}")]
+    Thread { id: String, reason: String },
+}
+
+/// Input for [`RequestStore::accept`].
+pub struct AcceptRequest {
+    /// An open request, from [`RequestStore::acceptable`].
+    pub request: ChangeRequest,
+    /// Provider id of the new thread (`anthropic`, `openai`, `openrouter`).
+    pub provider: String,
+    pub model: String,
+    /// `false` = the main tree; `true` = its own worktree when possible.
+    pub worktree: bool,
+}
+
+/// What [`RequestStore::accept`] made: the request (now accepted) and its new thread.
+pub struct AcceptedRequest {
+    pub request: ChangeRequest,
+    pub header: ThreadHeader,
+    pub thread: AgentThread,
 }
 
 pub struct RequestStore {
+    /// The main repo root.
+    root: PathBuf,
     dir: PathBuf,
 }
 
@@ -94,6 +124,7 @@ impl RequestStore {
     /// `root` = the main repo root.
     pub fn new(root: &Path) -> Self {
         Self {
+            root: root.to_path_buf(),
             dir: root.join(REQUESTS_DIR),
         }
     }
@@ -144,6 +175,110 @@ impl RequestStore {
             .collect();
         requests.sort_by(|a, b| (b.created_ms, &b.id).cmp(&(a.created_ms, &a.id)));
         requests
+    }
+
+    /// The request, when it is open and its component folder still has a `.connor.jsonc`.
+    pub fn acceptable(&self, id: &str) -> Result<ChangeRequest, RequestError> {
+        let request = self.load_open(id)?;
+        if !self.root.join(&request.component).join(META_FILE).is_file() {
+            return Err(RequestError::NotComponent {
+                component: request.component,
+            });
+        }
+        Ok(request)
+    }
+
+    /// Opens the request as a new thread scoped to its component: goal = title, the details
+    /// (and where the request came from) as a `[context]` note. Marks the request accepted.
+    pub fn accept(&self, input: AcceptRequest) -> Result<AcceptedRequest, RequestError> {
+        let AcceptRequest {
+            mut request,
+            provider,
+            model,
+            worktree,
+        } = input;
+        let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let worktree = self
+            .new_worktree(&id, worktree)
+            .map_err(|err| RequestError::Thread {
+                id: request.id.clone(),
+                reason: err.to_string(),
+            })?;
+        let header = ThreadHeader {
+            id: id.clone(),
+            goal: request.title.clone(),
+            provider,
+            model,
+            effort: None,
+            created_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+            parent: None,
+            worktree,
+            delegated_by_call: None,
+        };
+        let mut thread = AgentThread::new(id, request.component.clone(), request.title.clone());
+        thread.add_context(&Self::context_note(&request));
+        ThreadStore::new(&self.root)
+            .create(&header, &thread)
+            .map_err(|err| RequestError::Thread {
+                id: request.id.clone(),
+                reason: err.to_string(),
+            })?;
+        request.status = RequestStatus::Accepted;
+        request.thread_id = Some(header.id.clone());
+        self.save(&request)?;
+        Ok(AcceptedRequest {
+            request,
+            header,
+            thread,
+        })
+    }
+
+    /// Closes an open request without a thread.
+    pub fn dismiss(&self, id: &str) -> Result<ChangeRequest, RequestError> {
+        let mut request = self.load_open(id)?;
+        request.status = RequestStatus::Dismissed;
+        self.save(&request)?;
+        Ok(request)
+    }
+
+    fn load_open(&self, id: &str) -> Result<ChangeRequest, RequestError> {
+        let request = self.load(id)?;
+        if request.status != RequestStatus::Open {
+            return Err(RequestError::NotOpen { id: id.to_string() });
+        }
+        Ok(request)
+    }
+
+    /// `wanted = false`: the main tree.
+    fn new_worktree(
+        &self,
+        thread_id: &str,
+        wanted: bool,
+    ) -> Result<Option<ThreadWorktree>, WorktreeError> {
+        if !wanted {
+            return Ok(None);
+        }
+        WorktreeHelpers::create(NewWorktree {
+            root: &self.root,
+            thread_id,
+            from: None,
+        })
+    }
+
+    fn context_note(request: &ChangeRequest) -> String {
+        let ChangeRequest {
+            id,
+            from_thread,
+            from_scope,
+            title,
+            details,
+            ..
+        } = request;
+        format!(
+            "Change request `{id}` from thread `{from_thread}` (scope `{from_scope}`): {title}\n{details}"
+        )
     }
 
     /// Ids are ours (hex); anything else could leave the folder.

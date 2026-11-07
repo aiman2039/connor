@@ -18,7 +18,10 @@ pub use checks::{CheckRun, ChecksHelpers};
 pub use fork::{ForkHelpers, ForkInput};
 pub use hooks::HookHelpers;
 pub use mcp::{McpServerState, McpState};
-pub use requests::{ChangeRequest, NewRequest, RequestError, RequestStatus, RequestStore};
+pub use requests::{
+    AcceptRequest, AcceptedRequest, ChangeRequest, NewRequest, RequestError, RequestStatus,
+    RequestStore,
+};
 pub use runner::{AgentError, AgentRunner, PromptPreview, WrapSource};
 pub use sandbox::Sandbox;
 pub use status::{StatusHelpers, StatusInput, StatusWorktree, ThreadStatus};

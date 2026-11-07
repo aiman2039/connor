@@ -6,9 +6,9 @@ use std::process::ExitCode;
 
 use clap::ValueEnum;
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest, Decision, NewWorktree,
-    RequestStatus, RequestStore, RunEnd, ThreadHeader, ThreadStore, ThreadWorktree,
-    WorktreeHelpers,
+    AcceptRequest, AcceptedRequest, AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest,
+    Decision, NewWorktree, RequestStatus, RequestStore, RunEnd, ThreadHeader, ThreadStore,
+    ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::feedback::FeedbackLog;
@@ -62,8 +62,16 @@ pub struct ChatArgs {
     #[arg(long)]
     list: bool,
     /// List open change requests (filed by agents with `request_change`) and exit.
+    /// Also: `/requests`, `/accept <id>`, `/dismiss <id>` in interactive mode.
     #[arg(long)]
     requests: bool,
+    /// Open change request ID as a new thread scoped to its component (goal = its title,
+    /// details as a `[context]` note), mark it accepted, then chat in that thread.
+    #[arg(long, value_name = "ID", conflicts_with = "resume")]
+    accept_request: Option<String>,
+    /// Dismiss open change request ID and exit.
+    #[arg(long, value_name = "ID")]
+    dismiss_request: Option<String>,
     /// Run a new thread in the main tree instead of its own git worktree and branch.
     /// `CONNOR_WORKTREES=off` does the same for every new thread.
     #[arg(long)]
@@ -120,7 +128,11 @@ impl ChatCommand {
             return Ok(ExitCode::SUCCESS);
         }
         if args.requests {
-            Self::requests(&root);
+            Requests::list(&root);
+            return Ok(ExitCode::SUCCESS);
+        }
+        if let Some(id) = &args.dismiss_request {
+            Requests::dismiss(&root, id)?;
             return Ok(ExitCode::SUCCESS);
         }
         if let Some(id) = &args.diff {
@@ -155,6 +167,7 @@ impl ChatCommand {
             thread,
             saved,
             usage: Usage::default(),
+            worktree: !args.no_worktree,
             shown: RequestStore::new(&root)
                 .list(None)
                 .into_iter()
@@ -213,25 +226,6 @@ impl ChatCommand {
         Ok(())
     }
 
-    fn requests(root: &Path) {
-        let open = RequestStore::new(root).list(Some(RequestStatus::Open));
-        if open.is_empty() {
-            Out::line("no open change requests");
-        }
-        for r in &open {
-            Out::line(&format!(
-                "{}  `{}`  {}  (from thread {}, scope `{}`)",
-                r.id, r.component, r.title, r.from_thread, r.from_scope
-            ));
-            if !r.details.is_empty() {
-                Out::line(&format!(
-                    "    {}",
-                    Render::short(&r.details, SHOWN_RESULT_CHARS)
-                ));
-            }
-        }
-    }
-
     fn open_thread(
         args: &ChatArgs,
         store: &ThreadStore,
@@ -241,6 +235,17 @@ impl ChatCommand {
             let (header, thread, saved) = store.load(id).map_err(|err| err.to_string())?;
             let header = Self::switch_model(args, store, header)?;
             return Ok((header, thread, saved));
+        }
+        if let Some(id) = &args.accept_request {
+            let settings = Self::settings(args)?;
+            let accepted = Requests::accept(AcceptInput {
+                root,
+                id,
+                provider: settings.provider.as_str().to_string(),
+                model: settings.model,
+                worktree: !args.no_worktree,
+            })?;
+            return Ok((accepted.header, accepted.thread, 0));
         }
         let scope = connor_backend::scope::ScopeHelpers::normalize_rel_folder(&args.scope);
         if !root.join(&scope).is_dir() {
@@ -389,6 +394,8 @@ struct Session<'a> {
     thread: AgentThread,
     saved: usize,
     usage: Usage,
+    /// New threads (`/accept`) get their own worktree; `false` with `--no-worktree`.
+    worktree: bool,
     /// Change requests already shown (or filed before this session).
     shown: std::collections::HashSet<String>,
 }
@@ -416,7 +423,17 @@ impl Session<'_> {
                         .unwrap_or("(no summary yet; /compact makes one)"),
                 ),
                 "/handoff" => self.handoff().await?,
-                text => self.turn(text).await?,
+                "/requests" => Requests::list(self.root),
+                "/accept" | "/dismiss" => Out::line("usage: /accept <id> or /dismiss <id>"),
+                text => match text.split_once(char::is_whitespace) {
+                    Some(("/accept", id)) => self.accept(id.trim()),
+                    Some(("/dismiss", id)) => {
+                        if let Err(err) = Requests::dismiss(self.root, id.trim()) {
+                            Out::line(&format!("! {err}"));
+                        }
+                    }
+                    _ => self.turn(text).await?,
+                },
             }
         }
     }
@@ -470,8 +487,8 @@ impl Session<'_> {
             .collect();
         for r in filed.iter().rev() {
             Out::line(&format!(
-                "⇢ change request {} for `{}`: {} (open it from the UI; list: `connor chat --requests`)",
-                r.id, r.component, r.title
+                "⇢ change request {} for `{}`: {} (open it: `/accept {}`; list: `/requests`)",
+                r.id, r.component, r.title, r.id
             ));
         }
         self.shown.extend(filed.into_iter().map(|r| r.id));
@@ -542,6 +559,35 @@ impl Session<'_> {
         Ok(())
     }
 
+    /// Opens change request `id` as a new thread on this session's model and switches to
+    /// it. A refused request is shown; the session goes on.
+    fn accept(&mut self, id: &str) {
+        let accepted = Requests::accept(AcceptInput {
+            root: self.root,
+            id,
+            provider: self.header.provider.clone(),
+            model: self.header.model.clone(),
+            worktree: self.worktree,
+        });
+        let AcceptedRequest { header, thread, .. } = match accepted {
+            Ok(accepted) => accepted,
+            Err(err) => return Out::line(&format!("! {err}")),
+        };
+        let thread_root = match WorktreeHelpers::thread_root(self.root, header.worktree.as_ref()) {
+            Ok(path) => path,
+            Err(err) => return Out::line(&format!("! {err}")),
+        };
+        Out::line(&format!(
+            "thread {} · scope `{}` · {} {}",
+            header.id, thread.scope, header.provider, header.model
+        ));
+        Out::worktree(header.worktree.as_ref());
+        self.thread_root = thread_root;
+        self.header = header;
+        self.thread = thread;
+        self.saved = 0;
+    }
+
     /// The handoff's worktree: branched from this thread's branch tip when it has one.
     /// Uncommitted changes stay in this thread's worktree.
     fn follow_worktree(&self, id: &str) -> Result<Option<ThreadWorktree>, String> {
@@ -580,6 +626,88 @@ impl Session<'_> {
             .store
             .save(&self.thread, self.saved)
             .map_err(|err| err.to_string())?;
+        Ok(())
+    }
+}
+
+/// Input for [`Requests::accept`].
+struct AcceptInput<'a> {
+    /// Canonical repo root.
+    root: &'a Path,
+    id: &'a str,
+    provider: String,
+    model: String,
+    worktree: bool,
+}
+
+/// Change requests from the terminal; accept and dismiss go through [`RequestStore`], the
+/// same code as the web routes.
+struct Requests;
+
+impl Requests {
+    fn list(root: &Path) {
+        let open = RequestStore::new(root).list(Some(RequestStatus::Open));
+        if open.is_empty() {
+            Out::line("no open change requests");
+        }
+        for r in &open {
+            Out::line(&format!(
+                "{}  `{}`  {}  (from thread {}, scope `{}`)",
+                r.id, r.component, r.title, r.from_thread, r.from_scope
+            ));
+            if !r.details.is_empty() {
+                Out::line(&format!(
+                    "    {}",
+                    Render::short(&r.details, SHOWN_RESULT_CHARS)
+                ));
+            }
+        }
+    }
+
+    /// Opens the request as a new thread scoped to its component and marks it accepted.
+    fn accept(input: AcceptInput<'_>) -> Result<AcceptedRequest, String> {
+        let AcceptInput {
+            root,
+            id,
+            provider,
+            model,
+            worktree,
+        } = input;
+        let store = RequestStore::new(root);
+        let request = store.acceptable(id).map_err(|err| err.to_string())?;
+        let accepted = store
+            .accept(AcceptRequest {
+                request,
+                provider,
+                model,
+                worktree,
+            })
+            .map_err(|err| err.to_string())?;
+        let ChangeRequest {
+            id,
+            component,
+            title,
+            ..
+        } = &accepted.request;
+        Out::line(&format!(
+            "accepted change request {id} for `{component}`: {title} → thread {}",
+            accepted.header.id
+        ));
+        Ok(accepted)
+    }
+
+    fn dismiss(root: &Path, id: &str) -> Result<(), String> {
+        let ChangeRequest {
+            id,
+            component,
+            title,
+            ..
+        } = RequestStore::new(root)
+            .dismiss(id)
+            .map_err(|err| err.to_string())?;
+        Out::line(&format!(
+            "dismissed change request {id} for `{component}`: {title}"
+        ));
         Ok(())
     }
 }
