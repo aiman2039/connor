@@ -5902,7 +5902,7 @@
         "path": "connor_backend::routes::GraphApiResponse",
         "kind": "Field",
         "name": "index",
-        "signature": "pub index: Vec<IndexStatus, Global>"
+        "signature": "pub index: Vec<LiveIndexStatus, Global>"
       },
       {
         "path": "connor_backend::routes::GraphApiResponse",
@@ -6935,6 +6935,12 @@
       {
         "path": "connor_backend::scip::ScipIndex",
         "kind": "Method",
+        "name": "annotate",
+        "signature": "pub fn annotate(&self, statuses: Vec<IndexStatus>) -> Vec<LiveIndexStatus>"
+      },
+      {
+        "path": "connor_backend::scip::ScipIndex",
+        "kind": "Method",
         "name": "load",
         "signature": "pub fn load(&self, workspace_root: &Path) -> Result<Arc<ScipGraph>, BackendError>"
       },
@@ -6942,7 +6948,13 @@
         "path": "connor_backend::scip::ScipIndex",
         "kind": "Method",
         "name": "status",
-        "signature": "pub fn status(&self) -> Vec<IndexStatus>"
+        "signature": "pub fn status(&self) -> Vec<LiveIndexStatus>"
+      },
+      {
+        "path": "connor_backend::scip::ScipIndex",
+        "kind": "Method",
+        "name": "watching",
+        "signature": "pub fn watching(&self) -> bool"
       },
       {
         "path": "connor_backend::scip::ScipIndex",
@@ -7057,6 +7069,36 @@
         "kind": "Field",
         "name": "symbol",
         "signature": "pub symbol: String"
+      },
+      {
+        "path": "connor_backend::scip::background",
+        "kind": "Struct",
+        "name": "LiveIndexStatus",
+        "signature": "pub struct LiveIndexStatus"
+      },
+      {
+        "path": "connor_backend::scip::background::LiveIndexStatus",
+        "kind": "Field",
+        "name": "last_error",
+        "signature": "pub last_error: Option<String>"
+      },
+      {
+        "path": "connor_backend::scip::background::LiveIndexStatus",
+        "kind": "Field",
+        "name": "rebuilding",
+        "signature": "pub rebuilding: bool"
+      },
+      {
+        "path": "connor_backend::scip::background::LiveIndexStatus",
+        "kind": "Field",
+        "name": "stale",
+        "signature": "pub stale: bool"
+      },
+      {
+        "path": "connor_backend::scip::background::LiveIndexStatus",
+        "kind": "Field",
+        "name": "status",
+        "signature": "pub status: IndexStatus"
       },
       {
         "path": "connor_backend::scip::cache",
@@ -7219,6 +7261,12 @@
         "kind": "StaticMethod",
         "name": "ts_key",
         "signature": "pub fn ts_key(sources: &SourceMap, project: &str, indexer_version: &str) -> String"
+      },
+      {
+        "path": "connor_backend::scip::watch::ScipIndex",
+        "kind": "Method",
+        "name": "watch",
+        "signature": "pub fn watch(&self, workspace_root: &Path) -> Result<usize, String>"
       }
     ],
     "apps/backend/src/scope": [

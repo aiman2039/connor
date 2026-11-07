@@ -111,7 +111,7 @@ impl SourceHelpers {
     }
 
     /// True for a path some indexer reads, outside skipped and hidden folders.
-    fn is_input(path: &str) -> bool {
+    pub(super) fn is_input(path: &str) -> bool {
         if CARGO_CONFIG.contains(&path) {
             return true;
         }
