@@ -1,0 +1,537 @@
+//! Per-indexer index cache: `.connor-cache/scip/<indexer>/<key>.scip`.
+//!
+//! Each index has its own key, built only from that indexer's inputs, so an edit to a
+//! Markdown, spec or frontend file does not re-run rust-analyzer, and a Rust edit does not
+//! re-run scip-typescript.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant, SystemTime};
+
+use protobuf::Message;
+use serde::Serialize;
+
+use super::sources::{SourceHelpers, SourceMap};
+use super::{SCIP_TYPESCRIPT_VERSION, ScipHelpers};
+use crate::scope::ScopeHelpers;
+
+/// A temp index older than this belongs to a crashed run and is removed.
+const STALE_TMP: Duration = Duration::from_hours(1);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IndexerKind {
+    Rust,
+    /// Repo-relative project folder, `.` for the root.
+    Ts {
+        project: String,
+    },
+}
+
+/// One index to load: which indexer, its key, and where its documents live.
+#[derive(Clone, Debug)]
+pub struct IndexPlan {
+    pub kind: IndexerKind,
+    /// `rust` or `ts <project>`.
+    pub label: String,
+    pub key: String,
+    /// Cache folder name: `rust` or `ts-<project>`.
+    pub dir_name: String,
+    /// Workspace-relative prefix of the index's document paths.
+    pub prefix: String,
+}
+
+/// How one index of a [`super::ScipGraph`] was obtained.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexStatus {
+    /// `rust` or `ts <project>`.
+    pub indexer: String,
+    /// Cache key: changes only when this indexer's inputs change.
+    pub key: String,
+    /// Wall time to get the index (run the indexer or read the cache, then decode).
+    pub built_ms: u64,
+    /// True when the index came from the cache without running the indexer.
+    pub from_cache: bool,
+}
+
+pub struct IndexCacheHelpers;
+
+impl IndexCacheHelpers {
+    /// The indexes for the current sources: Rust when a root `Cargo.toml` exists, then one
+    /// per TypeScript project.
+    pub fn plan(workspace_root: &Path) -> Vec<IndexPlan> {
+        let sources = SourceHelpers::list(workspace_root);
+        let mut plans = Vec::new();
+        if workspace_root.join("Cargo.toml").exists() {
+            plans.push(Self::rust_plan(workspace_root, &sources));
+        }
+        for project in ScipHelpers::ts_projects(workspace_root) {
+            plans.push(Self::ts_plan(&sources, project));
+        }
+        plans
+    }
+
+    fn rust_plan(workspace_root: &Path, sources: &SourceMap) -> IndexPlan {
+        IndexPlan {
+            kind: IndexerKind::Rust,
+            label: "rust".to_string(),
+            key: SourceHelpers::rust_key(sources, &Self::rust_analyzer_version(workspace_root)),
+            dir_name: "rust".to_string(),
+            prefix: String::new(),
+        }
+    }
+
+    fn ts_plan(sources: &SourceMap, project: String) -> IndexPlan {
+        let name = if project == "." {
+            "root".to_string()
+        } else {
+            project.replace('/', "__")
+        };
+        IndexPlan {
+            label: format!("ts {project}"),
+            key: SourceHelpers::ts_key(sources, &project, SCIP_TYPESCRIPT_VERSION),
+            dir_name: format!("ts-{name}"),
+            prefix: if project == "." {
+                String::new()
+            } else {
+                project.clone()
+            },
+            kind: IndexerKind::Ts { project },
+        }
+    }
+
+    /// `rust-analyzer --version` in the repo (its toolchain), `unknown` when it does not run.
+    fn rust_analyzer_version(workspace_root: &Path) -> String {
+        Command::new("rust-analyzer")
+            .arg("--version")
+            .current_dir(workspace_root)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map_or_else(
+                || "unknown".to_string(),
+                |o| String::from_utf8_lossy(&o.stdout).trim().to_string(),
+            )
+    }
+
+    /// One fingerprint for the whole set of indexes, for the in-memory cache.
+    pub fn fingerprint(plans: &[IndexPlan]) -> String {
+        let mut material = String::new();
+        for plan in plans {
+            material.push_str(&format!("{} {}\n", plan.label, plan.key));
+        }
+        ScopeHelpers::sha256_hex(&material)[..16].to_string()
+    }
+
+    pub fn cache_root(workspace_root: &Path) -> PathBuf {
+        workspace_root.join(".connor-cache/scip")
+    }
+
+    pub fn file(workspace_root: &Path, plan: &IndexPlan) -> PathBuf {
+        Self::cache_root(workspace_root)
+            .join(&plan.dir_name)
+            .join(format!("{}.scip", plan.key))
+    }
+
+    /// The decoded index for `plan`, from the cache or a fresh indexer run. A cached file
+    /// that does not decode is removed and rebuilt once.
+    pub fn load(
+        workspace_root: &Path,
+        plan: &IndexPlan,
+    ) -> Result<(scip::types::Index, IndexStatus), String> {
+        let started = Instant::now();
+        let target = Self::file(workspace_root, plan);
+        let cached = target.is_file();
+        if !cached {
+            Self::build(workspace_root, plan, &target)?;
+        }
+        let (index, from_cache) = match Self::read(&target) {
+            Ok(index) => {
+                if cached {
+                    Self::touch(&target);
+                }
+                (index, cached)
+            }
+            Err(reason) if cached => {
+                tracing::warn!(
+                    "{}: cached index is unreadable ({reason}); rebuilding",
+                    plan.label
+                );
+                let _ = std::fs::remove_file(&target);
+                Self::build(workspace_root, plan, &target)?;
+                (Self::read(&target)?, false)
+            }
+            Err(reason) => return Err(format!("{}: {reason}", plan.label)),
+        };
+        let status = IndexStatus {
+            indexer: plan.label.clone(),
+            key: plan.key.clone(),
+            built_ms: started.elapsed().as_millis() as u64,
+            from_cache,
+        };
+        Ok((index, status))
+    }
+
+    /// Decodes an index file. An empty file or one without metadata counts as corrupt:
+    /// both indexers always write metadata.
+    fn read(path: &Path) -> Result<scip::types::Index, String> {
+        let bytes =
+            std::fs::read(path).map_err(|err| format!("cannot read {}: {err}", path.display()))?;
+        if bytes.is_empty() {
+            return Err(format!("{} is empty", path.display()));
+        }
+        let index = scip::types::Index::parse_from_bytes(&bytes)
+            .map_err(|err| format!("SCIP parse failed for {}: {err}", path.display()))?;
+        if index.metadata.is_none() {
+            return Err(format!("{} has no SCIP metadata", path.display()));
+        }
+        Ok(index)
+    }
+
+    /// Marks a cache hit as recently used, so pruning keeps the last used previous key.
+    fn touch(path: &Path) {
+        if let Ok(file) = std::fs::File::options().append(true).open(path) {
+            let _ = file.set_modified(SystemTime::now());
+        }
+    }
+
+    fn build(workspace_root: &Path, plan: &IndexPlan, target: &Path) -> Result<(), String> {
+        if let Some(dir) = target.parent() {
+            std::fs::create_dir_all(dir)
+                .map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
+        }
+        match &plan.kind {
+            IndexerKind::Rust => {
+                let mut command = Command::new("rust-analyzer");
+                command.args(["scip", "."]).current_dir(workspace_root);
+                Self::run_indexer(command, target)
+                    .map_err(|err| format!("rust-analyzer scip: {err}"))
+            }
+            IndexerKind::Ts { project } => {
+                let project_dir = workspace_root.join(project);
+                let Some(bin) = ScipHelpers::ts_indexer(workspace_root, &project_dir) else {
+                    return Err(format!(
+                        "scip-typescript not found for `{project}`; run `npm install` there (with \
+                         `@sourcegraph/scip-typescript` as a dev dependency) or install it globally"
+                    ));
+                };
+                let mut command = Command::new(&bin);
+                command.arg("index").current_dir(&project_dir);
+                Self::run_indexer(command, target)
+                    .map_err(|err| format!("scip-typescript in `{project}`: {err}"))
+            }
+        }
+    }
+
+    /// Runs an indexer into a temp file and renames it on success, so a crash never
+    /// leaves a partial index in the cache.
+    fn run_indexer(mut command: Command, target: &Path) -> Result<(), String> {
+        if target.exists() {
+            return Ok(());
+        }
+        // Unique per process: the server and the CLI may index the same sources at once.
+        let tmp = target.with_extension(format!("scip.{}.tmp", std::process::id()));
+        let output = command
+            .arg("--output")
+            .arg(&tmp)
+            .output()
+            .map_err(|err| err.to_string())?;
+        if output.status.success() && !tmp.exists() && target.exists() {
+            return Ok(());
+        }
+        if !output.status.success() || !tmp.exists() {
+            let _ = std::fs::remove_file(&tmp);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let tail: Vec<&str> = stderr.lines().rev().take(3).collect();
+            return Err(format!(
+                "exit {}: {}",
+                output.status,
+                tail.into_iter().rev().collect::<Vec<_>>().join(" | ")
+            ));
+        }
+        std::fs::rename(&tmp, target).map_err(|err| err.to_string())
+    }
+
+    /// Removes cache folders of indexers not in `plans` (and the old one-folder-per-commit
+    /// layout). In each indexer folder keeps the current key and the most recently used
+    /// previous key, so switching branches back and forth stays fast.
+    pub fn prune(workspace_root: &Path, plans: &[IndexPlan]) {
+        let root = Self::cache_root(workspace_root);
+        let current: BTreeSet<&str> = plans.iter().map(|p| p.dir_name.as_str()).collect();
+        if let Ok(read) = std::fs::read_dir(&root) {
+            for entry in read.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if entry.path().is_dir() && !current.contains(name.as_str()) {
+                    let _ = std::fs::remove_dir_all(entry.path());
+                }
+            }
+        }
+        for plan in plans {
+            Self::prune_dir(&root.join(&plan.dir_name), &plan.key);
+        }
+    }
+
+    fn prune_dir(dir: &Path, key: &str) {
+        let Ok(read) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let keep = format!("{key}.scip");
+        let now = SystemTime::now();
+        let mut previous: Vec<(SystemTime, PathBuf)> = Vec::new();
+        for entry in read.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let modified = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(SystemTime::UNIX_EPOCH);
+            if name.ends_with(".tmp") {
+                // Another process may still write it; remove only when it is old.
+                if now.duration_since(modified).unwrap_or_default() > STALE_TMP {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            } else if name != keep {
+                previous.push((modified, entry.path()));
+            }
+        }
+        previous.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
+        for (_, path) in previous.into_iter().skip(1) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(name: &str, files: &[(&str, &str)]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("connor-scip-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (path, body) in files {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, body).unwrap();
+        }
+        dir
+    }
+
+    const REPO: &[(&str, &str)] = &[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"fx\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        ("src/lib.rs", "pub fn a() -> u32 { 1 }\n"),
+        ("README.md", "readme\n"),
+        (".connor.jsonc", "{}\n"),
+        (".connor.spec", "component .\n"),
+        ("web/package.json", "{}\n"),
+        ("web/tsconfig.json", "{}\n"),
+        ("web/src/app.ts", "export const a = 1;\n"),
+        ("web/README.md", "web readme\n"),
+    ];
+
+    fn keys(dir: &Path) -> (String, String) {
+        let plans = IndexCacheHelpers::plan(dir);
+        let key = |label: &str| {
+            plans
+                .iter()
+                .find(|p| p.label == label)
+                .map(|p| p.key.clone())
+                .unwrap()
+        };
+        (key("rust"), key("ts web"))
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let status = Command::new("git")
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap()
+            .status;
+        assert!(status.success(), "git {args:?}");
+    }
+
+    /// Edits the fixture and checks which keys move. Runs with and without git.
+    fn assert_keys_follow_inputs(dir: &Path) {
+        let (rust, ts) = keys(dir);
+        assert_eq!(
+            keys(dir),
+            (rust.clone(), ts.clone()),
+            "stable without changes"
+        );
+
+        for (path, body) in [
+            ("README.md", "changed\n"),
+            (".connor.jsonc", "{ \"title\": \"x\" }\n"),
+            (".connor.spec", "component .\n# changed\n"),
+            ("web/README.md", "changed\n"),
+            ("notes/new.md", "untracked\n"),
+        ] {
+            std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(path), body).unwrap();
+        }
+        assert_eq!(
+            keys(dir),
+            (rust.clone(), ts.clone()),
+            "non-code edits keep both keys"
+        );
+
+        std::fs::write(dir.join("src/lib.rs"), "pub fn b() -> u32 { 2 }\n").unwrap();
+        let (rust2, ts2) = keys(dir);
+        assert_ne!(rust2, rust, "a Rust edit changes the Rust key");
+        assert_eq!(ts2, ts, "a Rust edit keeps the TS key");
+
+        std::fs::write(dir.join("web/src/app.ts"), "export const b = 2;\n").unwrap();
+        let (rust3, ts3) = keys(dir);
+        assert_eq!(rust3, rust2, "a TS edit keeps the Rust key");
+        assert_ne!(ts3, ts2, "a TS edit changes the TS key");
+
+        std::fs::write(dir.join("src/new.rs"), "pub fn c() {}\n").unwrap();
+        assert_ne!(keys(dir).0, rust3, "a new Rust file changes the Rust key");
+
+        std::fs::write(dir.join("src/lib.rs"), "pub fn a() -> u32 { 1 }\n").unwrap();
+        std::fs::write(dir.join("web/src/app.ts"), "export const a = 1;\n").unwrap();
+        std::fs::remove_file(dir.join("src/new.rs")).unwrap();
+        assert_eq!(
+            keys(dir),
+            (rust, ts),
+            "the same content gives the same keys again"
+        );
+    }
+
+    #[test]
+    fn keys_follow_only_their_inputs_without_git() {
+        let dir = fixture("keys-nogit", REPO);
+        assert_keys_follow_inputs(&dir);
+    }
+
+    #[test]
+    fn keys_follow_only_their_inputs_with_git() {
+        let dir = fixture("keys-git", REPO);
+        git(&dir, &["init", "-q"]);
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-q", "-m", "init"]);
+        assert_keys_follow_inputs(&dir);
+
+        let (rust, ts) = keys(&dir);
+        std::fs::write(dir.join("src/lib.rs"), "pub fn z() {}\n").unwrap();
+        git(&dir, &["commit", "-q", "-am", "z"]);
+        let committed = keys(&dir);
+        std::fs::write(dir.join("src/lib.rs"), "pub fn a() -> u32 { 1 }\n").unwrap();
+        assert_eq!(
+            keys(&dir),
+            (rust, ts),
+            "an uncommitted edit back to old content gives the old key"
+        );
+        assert_ne!(committed.0, keys(&dir).0);
+    }
+
+    /// A Rust plan with key `key` and its cache folder created.
+    fn plan_in(dir: &Path, key: &str) -> IndexPlan {
+        let plan = IndexPlan {
+            kind: IndexerKind::Rust,
+            label: "rust".to_string(),
+            key: key.to_string(),
+            dir_name: "rust".to_string(),
+            prefix: String::new(),
+        };
+        std::fs::create_dir_all(IndexCacheHelpers::cache_root(dir).join(&plan.dir_name)).unwrap();
+        plan
+    }
+
+    #[test]
+    fn prune_keeps_current_and_last_used_previous_key() {
+        let dir = fixture("prune", &[]);
+        let plan = plan_in(&dir, "current");
+        let rust_dir = IndexCacheHelpers::cache_root(&dir).join("rust");
+        let old_layout = IndexCacheHelpers::cache_root(&dir).join("0123456789abcdef");
+        std::fs::create_dir_all(&old_layout).unwrap();
+        let at = |secs: u64| SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + secs);
+        for (name, time) in [
+            ("oldest.scip", at(0)),
+            ("previous.scip", at(20)),
+            ("older.scip", at(10)),
+            ("current.scip", at(5)),
+            ("x.scip.1.tmp", at(0)),
+            ("y.scip.2.tmp", SystemTime::now()),
+        ] {
+            let path = rust_dir.join(name);
+            std::fs::write(&path, "x").unwrap();
+            std::fs::File::options()
+                .append(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
+        }
+        IndexCacheHelpers::prune(&dir, std::slice::from_ref(&plan));
+        let mut left: Vec<String> = std::fs::read_dir(&rust_dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["current.scip", "previous.scip", "y.scip.2.tmp"]);
+        assert!(!old_layout.exists(), "old layout folders are removed");
+    }
+
+    #[test]
+    fn corrupt_cached_index_is_rebuilt_once() {
+        let dir = fixture("corrupt", &[]);
+        let plan = plan_in(&dir, "k");
+        let target = IndexCacheHelpers::file(&dir, &plan);
+        std::fs::write(&target, b"\xff\xff\xff not protobuf").unwrap();
+        assert!(
+            IndexCacheHelpers::read(&target).is_err(),
+            "detected as corrupt"
+        );
+        std::fs::write(&target, b"").unwrap();
+        assert!(
+            IndexCacheHelpers::read(&target).is_err(),
+            "an empty file is corrupt"
+        );
+
+        // No Cargo workspace here, so the rebuild fails: the corrupt file must be gone and
+        // the error must come from the rebuild, not from the stale file.
+        std::fs::write(&target, b"\xff\xff\xff not protobuf").unwrap();
+        let err = IndexCacheHelpers::load(&dir, &plan).unwrap_err();
+        assert!(err.starts_with("rust-analyzer scip"), "{err}");
+        assert!(!target.exists(), "the corrupt file is removed");
+    }
+
+    #[test]
+    fn corrupt_cached_index_is_replaced_by_a_real_build() {
+        if Command::new("rust-analyzer")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let dir = fixture("corrupt-ra", REPO);
+        let plan = IndexCacheHelpers::plan(&dir)
+            .into_iter()
+            .find(|p| p.kind == IndexerKind::Rust)
+            .unwrap();
+        let target = IndexCacheHelpers::file(&dir, &plan);
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, b"\xff\xff\xff not protobuf").unwrap();
+        let Ok((index, status)) = IndexCacheHelpers::load(&dir, &plan) else {
+            return; // rust-analyzer present but cannot index here (no toolchain).
+        };
+        assert!(!status.from_cache, "rebuilt");
+        assert!(!index.documents.is_empty());
+        let (_, again) = IndexCacheHelpers::load(&dir, &plan).unwrap();
+        assert!(again.from_cache, "the rebuilt index is cached");
+    }
+}

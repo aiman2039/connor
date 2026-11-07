@@ -30,6 +30,8 @@ pub struct CheckReport {
     /// The stage the run stopped after, when later stages did not run. `None` when
     /// every stage ran.
     pub stopped_at: Option<Stage>,
+    /// How each SCIP index was obtained; empty when no stage needed the code facts.
+    pub index: Vec<crate::scip::IndexStatus>,
 }
 
 /// How many stages one check run reports.
@@ -190,6 +192,9 @@ impl CheckHelpers {
             components,
             diagnostics: reported,
             stopped_at,
+            index: cache
+                .map(|facts| facts.graph.index.clone())
+                .unwrap_or_default(),
         })
     }
 

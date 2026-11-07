@@ -77,6 +77,9 @@ struct CheckArgs {
     /// first stage with findings (1 metadata, 2 intent, 3 dependencies, 4 flows).
     #[arg(long)]
     all: bool,
+    /// Also print how each SCIP index was obtained (cached or rebuilt, with time).
+    #[arg(long, short)]
+    verbose: bool,
 }
 
 #[derive(clap::Args)]
@@ -123,6 +126,7 @@ impl CheckCommand {
             format,
             explain,
             all,
+            verbose,
         } = args;
         if let Some(code) = explain {
             return Self::explain(code);
@@ -136,6 +140,9 @@ impl CheckCommand {
         let report =
             CheckHelpers::run(&root, &ScipIndex::new(), mode).map_err(|err| err.to_string())?;
         let output = match format {
+            Format::Text if *verbose => {
+                RenderHelpers::text(&report) + &RenderHelpers::index_line(&report)
+            }
             Format::Text => RenderHelpers::text(&report),
             Format::Json => RenderHelpers::json(&report).map_err(|err| err.to_string())?,
         };

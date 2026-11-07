@@ -1,0 +1,281 @@
+//! Indexer inputs and their content ids, and the per-indexer cache keys built from them.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use sha2::{Digest, Sha256};
+
+use crate::scope::ScopeHelpers;
+
+/// Git pathspecs that cover every indexer input. [`SourceHelpers::is_input`] filters exactly.
+const INPUT_PATHSPECS: &[&str] = &[
+    "*.rs",
+    "*.ts",
+    "*.tsx",
+    "*.mts",
+    "*.cts",
+    "*.js",
+    "*.jsx",
+    "*.mjs",
+    "*.cjs",
+    "*Cargo.toml",
+    "*Cargo.lock",
+    "*rust-toolchain",
+    "*rust-toolchain.toml",
+    "*.json",
+    "*.lock",
+    "*.lockb",
+    "*pnpm-lock.yaml",
+    ".cargo/config",
+    ".cargo/config.toml",
+];
+
+/// File names (any folder) that change what rust-analyzer produces, besides `*.rs`.
+const RUST_FILES: &[&str] = &[
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain",
+    "rust-toolchain.toml",
+];
+
+/// Cargo configuration at the repo root (in a hidden folder, so listed explicitly).
+const CARGO_CONFIG: &[&str] = &[".cargo/config", ".cargo/config.toml"];
+
+const TS_EXTENSIONS: &[&str] = &[".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
+
+/// Package manifests and lockfiles. They count for a TS project in its own folder tree and
+/// in its parent folders (hoisted workspaces).
+const TS_PACKAGE_FILES: &[&str] = &[
+    "package.json",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lock",
+    "bun.lockb",
+];
+
+/// Folders the walks skip, as in [`ScopeHelpers::walk_folders`].
+const SKIPPED_DIRS: &[&str] = &["target", "node_modules"];
+
+/// Indexer inputs: repo-relative path to a content id. In a git repo the id is the git blob
+/// id (worktree content), so the same content gives the same key on any branch.
+pub type SourceMap = BTreeMap<String, String>;
+
+pub struct SourceHelpers;
+
+impl SourceHelpers {
+    /// Every indexer input under `workspace_root`. Respects `.gitignore`; skips hidden
+    /// folders, `node_modules` and `target`.
+    pub fn list(workspace_root: &Path) -> SourceMap {
+        Self::git_sources(workspace_root).unwrap_or_else(|| Self::walked_sources(workspace_root))
+    }
+
+    /// Key of the Rust index: rust-analyzer's version and every Rust input.
+    pub fn rust_key(sources: &SourceMap, rust_analyzer_version: &str) -> String {
+        let header = format!("rust\n{rust_analyzer_version}\n");
+        Self::key(&header, sources, Self::is_rust_input)
+    }
+
+    /// Key of one TypeScript project's index: the indexer version, the project's sources
+    /// and configs, and package files and `tsconfig*.json` in its parent folders.
+    pub fn ts_key(sources: &SourceMap, project: &str, indexer_version: &str) -> String {
+        let header = format!("ts {project}\n{indexer_version}\n");
+        Self::key(&header, sources, |path| Self::is_ts_input(path, project))
+    }
+
+    fn key(header: &str, sources: &SourceMap, include: impl Fn(&str) -> bool) -> String {
+        let mut material = header.to_string();
+        for (path, id) in sources.iter().filter(|(path, _)| include(path)) {
+            material.push_str(&format!("{path} {id}\n"));
+        }
+        ScopeHelpers::sha256_hex(&material)[..16].to_string()
+    }
+
+    fn is_rust_input(path: &str) -> bool {
+        let name = Self::file_name(path);
+        path.ends_with(".rs") || RUST_FILES.contains(&name) || CARGO_CONFIG.contains(&path)
+    }
+
+    fn is_ts_input(path: &str, project: &str) -> bool {
+        let name = Self::file_name(path);
+        let config = TS_PACKAGE_FILES.contains(&name)
+            || (name.starts_with("tsconfig") && name.ends_with(".json"));
+        let inside = project == "." || path.starts_with(&format!("{project}/"));
+        let dir = Self::parent_folder(path);
+        let in_parent = dir == "." || project == dir || project.starts_with(&format!("{dir}/"));
+        (inside && (config || TS_EXTENSIONS.iter().any(|ext| path.ends_with(ext))))
+            || (in_parent && config)
+    }
+
+    /// True for a path some indexer reads, outside skipped and hidden folders.
+    fn is_input(path: &str) -> bool {
+        if CARGO_CONFIG.contains(&path) {
+            return true;
+        }
+        let mut parts: Vec<&str> = path.split('/').collect();
+        parts.pop();
+        let skipped = parts
+            .iter()
+            .any(|part| part.starts_with('.') || SKIPPED_DIRS.contains(part));
+        !skipped && (Self::is_rust_input(path) || Self::is_ts_input(path, "."))
+    }
+
+    fn file_name(path: &str) -> &str {
+        path.rsplit('/').next().unwrap_or(path)
+    }
+
+    /// Folder of `path`, `.` for a root file.
+    fn parent_folder(path: &str) -> &str {
+        path.rsplit_once('/').map_or(".", |(dir, _)| dir)
+    }
+
+    /// `None` when `workspace_root` is not in a git work tree or a git command fails.
+    /// Tracked files use their index blob id; changed and untracked files are hashed
+    /// with `git hash-object`; deleted files drop out.
+    fn git_sources(workspace_root: &Path) -> Option<SourceMap> {
+        let staged = Self::git(workspace_root, &["ls-files", "-s", "-z", "--"])?;
+        let changed = Self::git(
+            workspace_root,
+            &[
+                "diff",
+                "--name-only",
+                "--relative",
+                "--no-ext-diff",
+                "-z",
+                "--",
+            ],
+        )?;
+        let untracked = Self::git(
+            workspace_root,
+            &["ls-files", "--others", "--exclude-standard", "-z", "--"],
+        )?;
+        let mut sources = SourceMap::new();
+        for entry in staged.split('\0') {
+            // `<mode> <blob> <stage>\t<path>`
+            let Some((meta, path)) = entry.split_once('\t') else {
+                continue;
+            };
+            if let Some(blob) = meta.split(' ').nth(1) {
+                sources.insert(path.to_string(), blob.to_string());
+            }
+        }
+        let rehash: BTreeSet<&str> = changed
+            .split('\0')
+            .chain(untracked.split('\0'))
+            .filter(|path| !path.is_empty())
+            .collect();
+        let (present, deleted): (Vec<&str>, Vec<&str>) = rehash
+            .into_iter()
+            .partition(|path| workspace_root.join(path).is_file() && !path.contains('\n'));
+        for path in deleted {
+            sources.remove(path);
+        }
+        let blobs = Self::hash_objects(workspace_root, &present)?;
+        for (path, blob) in present.into_iter().zip(blobs) {
+            sources.insert(path.to_string(), blob);
+        }
+        sources.retain(|path, _| Self::is_input(path));
+        Some(sources)
+    }
+
+    fn git(workspace_root: &Path, args: &[&str]) -> Option<String> {
+        let output = Command::new("git")
+            .args(args)
+            .args(INPUT_PATHSPECS)
+            .current_dir(workspace_root)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())?;
+        Some(String::from_utf8_lossy(&output.stdout).to_string())
+    }
+
+    /// Git blob ids of worktree files, in input order.
+    fn hash_objects(workspace_root: &Path, paths: &[&str]) -> Option<Vec<String>> {
+        if paths.is_empty() {
+            return Some(Vec::new());
+        }
+        let mut child = Command::new("git")
+            .args(["hash-object", "--stdin-paths"])
+            .current_dir(workspace_root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let mut stdin = child.stdin.take()?;
+        let input = paths.join("\n") + "\n";
+        // Write from a thread: git may fill its stdout pipe before it reads all input.
+        let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
+        let output = child.wait_with_output().ok()?;
+        writer.join().ok()?.ok()?;
+        let blobs: Vec<String> = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect();
+        (output.status.success() && blobs.len() == paths.len()).then_some(blobs)
+    }
+
+    /// Outside git: every input file with the SHA-256 of its content.
+    fn walked_sources(workspace_root: &Path) -> SourceMap {
+        let mut sources = SourceMap::new();
+        let mut candidates: Vec<String> = CARGO_CONFIG.iter().map(|p| (*p).to_string()).collect();
+        for folder in ScopeHelpers::walk_folders(workspace_root).unwrap_or_default() {
+            let Ok(entries) = std::fs::read_dir(workspace_root.join(&folder)) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                candidates.push(if folder == "." {
+                    name
+                } else {
+                    format!("{folder}/{name}")
+                });
+            }
+        }
+        for path in candidates {
+            let full = workspace_root.join(&path);
+            if Self::is_input(&path)
+                && full.is_file()
+                && let Ok(content) = std::fs::read(&full)
+            {
+                sources.insert(path, Self::sha256_bytes(&content));
+            }
+        }
+        sources
+    }
+
+    fn sha256_bytes(content: &[u8]) -> String {
+        let mut out = String::with_capacity(64);
+        for byte in Sha256::digest(content) {
+            out.push_str(&format!("{byte:02x}"));
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rust_and_ts_inputs_are_split() {
+        assert!(SourceHelpers::is_input("crates/a/src/lib.rs"));
+        assert!(SourceHelpers::is_input(".cargo/config.toml"));
+        assert!(!SourceHelpers::is_input(".github/x.js"));
+        assert!(!SourceHelpers::is_input("web/node_modules/x/index.js"));
+        assert!(SourceHelpers::is_rust_input("Cargo.lock"));
+        assert!(!SourceHelpers::is_rust_input("web/app.ts"));
+        assert!(SourceHelpers::is_ts_input("web/src/app.tsx", "web"));
+        assert!(SourceHelpers::is_ts_input("web/tsconfig.node.json", "web"));
+        assert!(!SourceHelpers::is_ts_input("web/data.json", "web"));
+        assert!(!SourceHelpers::is_ts_input("other/app.ts", "web"));
+        assert!(
+            SourceHelpers::is_ts_input("package-lock.json", "web"),
+            "a hoisted lockfile counts"
+        );
+        assert!(SourceHelpers::is_ts_input("tools/app.ts", "."));
+    }
+}
