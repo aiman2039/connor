@@ -48,6 +48,9 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - name: No native select (themed Select only)
+        run: sh scripts/checks/no-native-select.sh
+        working-directory: .
 
   connor-check:
     name: connor check (architecture rules)
