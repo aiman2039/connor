@@ -61,6 +61,13 @@ impl EventMapper {
             } => Some(Self::thought(format!(
                 "Compacted {removed_messages} older message(s) into a summary."
             ))),
+            AgentEvent::Pruned {
+                results,
+                chars_before,
+                chars_after,
+            } => Some(Self::thought(format!(
+                "Pruned {results} old tool result(s) ({chars_before} → {chars_after} chars)."
+            ))),
             AgentEvent::Hook {
                 event,
                 command,

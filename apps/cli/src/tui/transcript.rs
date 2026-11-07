@@ -133,6 +133,13 @@ impl Transcript {
             } => self.notice(format!(
                 "compacted: ~{tokens_before} → ~{tokens_after} tokens ({removed_messages} older message(s); /summary shows it)"
             )),
+            AgentEvent::Pruned {
+                results,
+                chars_before,
+                chars_after,
+            } => self.notice(format!(
+                "pruned {results} old tool result(s) ({chars_before} → {chars_after} chars)"
+            )),
             AgentEvent::Hook {
                 event,
                 command,

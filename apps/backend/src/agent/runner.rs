@@ -8,6 +8,7 @@ use super::delegate::DelegateEnd;
 use super::grants::GrantHelpers;
 use super::hooks::{HookHelpers, HookOutcome};
 use super::mcp::{McpStart, McpTools};
+use super::prune::{KEEP_STEPS, PruneHelpers};
 use super::thread::{
     AgentEvent, AgentThread, ContextItem, Decision, PendingTools, RunEnd, ToolCall,
 };
@@ -50,6 +51,15 @@ const RULES_BUDGET_TOKENS: u64 = 32_000;
 const SUMMARY_RESULT_CHARS: usize = 2_000;
 /// Why a cancelled run stopped (see [`AgentThread::cancel`]).
 const CANCELLED: &str = "cancelled by the user";
+
+/// Where compaction cuts the history.
+enum CompactCut {
+    /// Before this message, the latest user prompt.
+    Prompt(usize),
+    /// Inside the current turn: messages before `at` (a tool-results message) go into the
+    /// summary with it; `at` becomes a note that repeats `prompt`, the user's request.
+    MidTurn { at: usize, prompt: String },
+}
 
 /// Where a tool step ended.
 enum StepEnd {
@@ -257,11 +267,8 @@ impl AgentRunner<'_> {
                 });
                 return Ok(RunEnd::Blocked(CANCELLED.to_string()));
             }
-            if self.compact_at_tokens > 0
-                && thread.context_tokens > self.compact_at_tokens
-                && Self::compact_cut(thread) > 0
-            {
-                self.compact(thread, None, on_event).await?;
+            if self.compact_at_tokens > 0 && thread.context_tokens > self.compact_at_tokens {
+                self.relieve_context(thread, on_event).await?;
             }
             let wrap = PromptWrap::collect(self.workspace_root, &thread.scope);
             let (system, items) = self.system_prompt(thread, &wrap);
@@ -616,10 +623,52 @@ impl AgentRunner<'_> {
             .unwrap_or_default()
     }
 
-    /// Replaces the turns before the latest user prompt with a model-written summary
-    /// (merged with any earlier summary). Tool calls and their results stay paired because
-    /// the cut is at a user text message. `focus` (e.g. "keep the API decisions") tells the
-    /// summary what to keep in detail. Returns `false` when there is nothing to compact.
+    /// Over the threshold: prune old tool results of the current turn first (no model
+    /// call), then compact when the estimate is still over.
+    async fn relieve_context(
+        &self,
+        thread: &mut AgentThread,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<(), AgentError> {
+        Self::prune(thread, self.compact_at_tokens * 7 / 10, on_event);
+        if thread.context_tokens > self.compact_at_tokens && Self::compact_cut(thread).is_some() {
+            self.compact(thread, None, on_event).await?;
+        }
+        Ok(())
+    }
+
+    /// Shortens old tool results of the current turn until the estimated context is under
+    /// `target_tokens`, and records the edits for the store.
+    fn prune(
+        thread: &mut AgentThread,
+        target_tokens: u64,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) {
+        let need_chars = thread.context_tokens.saturating_sub(target_tokens) * 4;
+        let report = PruneHelpers::prune(&mut thread.messages, KEEP_STEPS, need_chars as usize);
+        if report.results == 0 {
+            return;
+        }
+        for &index in &report.messages {
+            thread.rewritten_messages.insert(
+                thread.compacted_messages + index,
+                thread.messages[index].content.clone(),
+            );
+        }
+        let removed = (report.chars_before - report.chars_after) as u64;
+        thread.context_tokens = thread.context_tokens.saturating_sub(removed / 4);
+        on_event(AgentEvent::Pruned {
+            results: report.results,
+            chars_before: report.chars_before,
+            chars_after: report.chars_after,
+        });
+    }
+
+    /// Replaces older history with a model-written summary (merged with any earlier
+    /// summary): the turns before the latest user prompt, or, when the current turn is the
+    /// whole history, its earlier tool steps (see [`CompactCut::MidTurn`]). Tool calls and
+    /// their results stay paired. `focus` (e.g. "keep the API decisions") tells the summary
+    /// what to keep in detail. Returns `false` when there is nothing to compact.
     pub async fn compact(
         &self,
         thread: &mut AgentThread,
@@ -629,20 +678,48 @@ impl AgentRunner<'_> {
         if thread.pending.is_some() {
             return Err(AgentError::AwaitingApproval);
         }
-        let cut = Self::compact_cut(thread);
-        if cut == 0 {
+        let Some(cut) = Self::compact_cut(thread) else {
             on_event(AgentEvent::Notice {
                 text: "nothing to compact: the latest prompt is the first message".to_string(),
             });
             return Ok(false);
-        }
+        };
         let tokens_before = Self::history_tokens(thread);
-        let transcript = Self::transcript(thread.summary.as_deref(), &thread.messages[..cut]);
+        let summary = self.summarize(thread, focus, &cut).await?;
+        let removed_messages = Self::apply_cut(thread, &cut);
+        thread.summary = Some(summary.clone());
+        thread.context_tokens = 0;
+        on_event(AgentEvent::Compacted {
+            summary,
+            removed_messages,
+            tokens_before,
+            tokens_after: Self::history_tokens(thread),
+        });
+        Ok(true)
+    }
+
+    /// Asks the model for the summary of the messages `cut` removes.
+    async fn summarize(
+        &self,
+        thread: &mut AgentThread,
+        focus: Option<&str>,
+        cut: &CompactCut,
+    ) -> Result<String, AgentError> {
+        let (removed, mid_turn) = match cut {
+            CompactCut::Prompt(at) => (&thread.messages[..*at], String::new()),
+            CompactCut::MidTurn { at, prompt } => (
+                &thread.messages[..=*at],
+                format!(
+                    "\n\nThe cut is in the middle of the current turn: the conversation ends with earlier tool steps of a task that is still running. Keep what they found and changed. The user's latest prompt, verbatim:\n<prompt>\n{prompt}\n</prompt>"
+                ),
+            ),
+        };
+        let transcript = Self::transcript(thread.summary.as_deref(), removed);
         let request = crate::llm::Message {
             role: crate::llm::Role::User,
             content: vec![ContentBlock::Text {
                 text: format!(
-                    "{}\n\n<conversation>\n{transcript}\n</conversation>",
+                    "{}{mid_turn}\n\n<conversation>\n{transcript}\n</conversation>",
                     Self::summary_prompt(focus)
                 ),
             }],
@@ -669,17 +746,29 @@ impl AgentRunner<'_> {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        thread.messages.drain(..cut);
-        thread.compacted_messages += cut;
-        thread.summary = Some(summary.trim().to_string());
-        thread.context_tokens = 0;
-        on_event(AgentEvent::Compacted {
-            summary: summary.trim().to_string(),
-            removed_messages: cut,
-            tokens_before,
-            tokens_after: Self::history_tokens(thread),
-        });
-        Ok(true)
+        Ok(summary.trim().to_string())
+    }
+
+    /// Drops the messages `cut` removes; returns how many. A mid-turn cut replaces the
+    /// tool results at the cut with a user note that repeats the prompt, so the history
+    /// still starts with a user message and every tool result keeps its call.
+    fn apply_cut(thread: &mut AgentThread, cut: &CompactCut) -> usize {
+        let at = match cut {
+            CompactCut::Prompt(at) => *at,
+            CompactCut::MidTurn { at, prompt } => {
+                let note = PruneHelpers::mid_turn_note(prompt);
+                thread
+                    .rewritten_messages
+                    .insert(thread.compacted_messages + at, note.clone());
+                thread.messages[*at].content = note;
+                *at
+            }
+        };
+        thread.messages.drain(..at);
+        thread.compacted_messages += at;
+        let first = thread.compacted_messages;
+        thread.rewritten_messages.retain(|&index, _| index >= first);
+        at
     }
 
     /// The summary instructions, with the user's focus when given.
@@ -700,17 +789,19 @@ impl AgentRunner<'_> {
         ))
     }
 
-    /// Index of the latest user prompt (a user message starting with text); turns before
-    /// it can be compacted. `0` = nothing to compact.
-    fn compact_cut(thread: &AgentThread) -> usize {
-        thread
-            .messages
-            .iter()
-            .rposition(|m| {
-                m.role == crate::llm::Role::User
-                    && matches!(m.content.first(), Some(ContentBlock::Text { .. }))
-            })
-            .unwrap_or(0)
+    /// Where compaction cuts: at the latest user prompt when turns come before it, else
+    /// at a finished tool step inside the current turn that leaves the last
+    /// [`KEEP_STEPS`] steps. `None` = nothing to compact.
+    fn compact_cut(thread: &AgentThread) -> Option<CompactCut> {
+        match PruneHelpers::latest_prompt(&thread.messages) {
+            Some(at) if at > 0 => Some(CompactCut::Prompt(at)),
+            _ => PruneHelpers::mid_turn_cut(&thread.messages, KEEP_STEPS).map(|at| {
+                CompactCut::MidTurn {
+                    at,
+                    prompt: PruneHelpers::turn_prompt(&thread.messages),
+                }
+            }),
+        }
     }
 
     /// Plain-text rendering of messages for the summarizer (no provider raw items).
@@ -1667,6 +1758,147 @@ mod tests {
         // Without a focus the prompt has no focus line.
         assert!(!AgentRunner::summary_prompt(None).contains("FOCUS"));
         assert!(!AgentRunner::summary_prompt(Some("  ")).contains("FOCUS"));
+    }
+
+    /// A long single turn: `steps` reads of a 200-line file; the last read reports
+    /// `last_input` tokens. Then `tail` responses.
+    fn long_turn(steps: usize, last_input: u64, tail: Vec<ModelResponse>) -> Fixture {
+        let mut responses: Vec<ModelResponse> = (0..steps)
+            .map(|i| call(&format!("c{i}"), "read_file", json!({ "path": "a/big.txt" })))
+            .collect();
+        if let Some(last) = responses.last_mut() {
+            last.usage.input_tokens = last_input;
+        }
+        responses.extend(tail);
+        let f = Fixture::new(responses);
+        let big: String = (0..200).map(|i| format!("line {i} of the output\n")).collect();
+        std::fs::write(f.root.join("a/big.txt"), big).unwrap();
+        f
+    }
+
+    async fn send_with_threshold(f: &mut Fixture, text: &str, compact_at_tokens: u64) {
+        let runner = AgentRunner {
+            max_steps: 10,
+            compact_at_tokens,
+            ..runner(&f.client, &f.root, &f.config)
+        };
+        let events = &mut f.events;
+        runner
+            .send(&mut f.thread, text, &mut |e| events.push(e))
+            .await
+            .unwrap();
+    }
+
+    /// Starts with a user text, roles alternate, and every tool result answers a call of
+    /// the message before it (valid for Anthropic and OpenAI).
+    fn assert_valid_history(messages: &[Message]) {
+        assert_eq!(messages[0].role, Role::User);
+        assert!(matches!(messages[0].content[0], ContentBlock::Text { .. }));
+        for pair in messages.windows(2) {
+            assert_ne!(pair[0].role, pair[1].role);
+        }
+        for (i, message) in messages.iter().enumerate() {
+            for block in &message.content {
+                if let ContentBlock::ToolResult { tool_use_id, .. } = block {
+                    assert!(messages[i - 1].content.iter().any(
+                        |b| matches!(b, ContentBlock::ToolUse { id, .. } if id == tool_use_id)
+                    ));
+                }
+            }
+        }
+    }
+
+    fn pruned_event(events: &[AgentEvent]) -> Option<usize> {
+        events.iter().find_map(|e| match e {
+            AgentEvent::Pruned { results, .. } => Some(*results),
+            _ => None,
+        })
+    }
+
+    #[tokio::test]
+    async fn long_turn_over_the_threshold_prunes_old_results_without_a_model_call() {
+        let mut f = long_turn(6, 3_500, vec![text("done")]);
+        send_with_threshold(&mut f, "do the task", 3_000).await;
+        // 6 steps, the last 4 stay: 2 results pruned, which is enough; no summary call.
+        assert_eq!(pruned_event(&f.events), Some(2));
+        assert!(
+            !f.events
+                .iter()
+                .any(|e| matches!(e, AgentEvent::Compacted { .. }))
+        );
+        let requests = f.requests();
+        assert_eq!(requests.len(), 7);
+        let last = &requests[6].messages;
+        assert!(tool_results(&last[2])[0].0.contains("pruned by Connor"));
+        assert!(tool_results(&last[4])[0].0.contains("pruned by Connor"));
+        assert!(!tool_results(&last[6])[0].0.contains("pruned by Connor"));
+        assert_valid_history(last);
+        assert_eq!(
+            f.thread.rewritten_messages.keys().copied().collect::<Vec<_>>(),
+            vec![2, 4]
+        );
+    }
+
+    #[tokio::test]
+    async fn long_turn_still_over_after_pruning_is_compacted_inside_the_turn() {
+        let mut f = long_turn(6, 9_000, vec![text("SUMMARY mid"), text("done")]);
+        let store = ThreadStore::new(&f.root);
+        store
+            .create(&saved_header("t1", None, None), &f.thread)
+            .unwrap();
+        send_with_threshold(&mut f, "do the task", 3_000).await;
+        assert_eq!(pruned_event(&f.events), Some(2));
+        assert!(f.events.iter().any(|e| matches!(
+            e,
+            AgentEvent::Compacted {
+                removed_messages: 4,
+                ..
+            }
+        )));
+        let requests = f.requests();
+        let summary = format!("{:?}", requests[6].messages);
+        assert!(summary.contains("middle of the current turn"), "{summary}");
+        assert!(summary.contains("<prompt>\\ndo the task\\n</prompt>"), "{summary}");
+        assert!(summary.contains("Assistant called read_file"));
+        // The model continues from the note (with the prompt), then the last 4 steps.
+        let last = &requests[7].messages;
+        assert_valid_history(last);
+        assert_eq!(last.len(), 1 + 4 * 2);
+        assert!(matches!(
+            &last[0].content[0],
+            ContentBlock::Text { text } if text.starts_with(super::super::prune::MID_TURN_NOTE)
+                && text.ends_with("do the task")
+        ));
+        assert!(requests[7].system.contains("SUMMARY mid"));
+        assert_eq!(f.thread.compacted_messages, 4);
+        // Saved after the run (the cut messages were never saved), then loaded.
+        let saved = store.save(&f.thread, 0).unwrap();
+        let (_, loaded, loaded_saved) = store.load("t1").unwrap();
+        assert_eq!(loaded_saved, saved);
+        assert_eq!(loaded.messages, f.thread.messages);
+        assert_eq!(loaded.compacted_messages, 4);
+        assert_eq!(loaded.summary.as_deref(), Some("SUMMARY mid"));
+    }
+
+    #[tokio::test]
+    async fn manual_compact_of_a_single_long_turn_cuts_inside_it() {
+        let mut f = long_turn(6, 0, vec![text("done"), text("S")]);
+        send_with_threshold(&mut f, "do the task", 0).await;
+        let runner = runner(&f.client, &f.root, &f.config);
+        let compacted = runner
+            .compact(&mut f.thread, None, &mut |_| {})
+            .await
+            .unwrap();
+        assert!(compacted);
+        assert_eq!(f.thread.summary.as_deref(), Some("S"));
+        assert_eq!(f.thread.compacted_messages, 4);
+        assert_valid_history(&f.thread.messages);
+        // Too few steps left for another cut.
+        let compacted = runner
+            .compact(&mut f.thread, None, &mut |_| {})
+            .await
+            .unwrap();
+        assert!(!compacted);
     }
 
     #[tokio::test]

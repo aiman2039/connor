@@ -24,6 +24,13 @@ export function parseContextArg(arg?: string): ContextAction {
   return { kind: 'error', error: `\`/context ${line}\`: use \`/context\`, \`/context add <text>\` or \`/context clear\`.` };
 }
 
+/** The note for a `pruned` run event: old tool results shortened without a model call. */
+export function prunedNote(event: Record<string, unknown>): string | null {
+  if (typeof event.results !== 'number' || typeof event.chars_before !== 'number' || typeof event.chars_after !== 'number')
+    return null;
+  return `Pruned ${event.results} old tool result(s) (${event.chars_before} → ${event.chars_after} chars)`;
+}
+
 /** The note for a `compacted` run event: sizes before and after when the server sends them. */
 export function compactedNote(event: Record<string, unknown>): string | null {
   if (typeof event.removed_messages !== 'number') return null;

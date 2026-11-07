@@ -742,6 +742,13 @@ impl Render {
                 "⇣ compacted: ~{tokens_before} → ~{tokens_after} tokens ({removed_messages} older message(s) into a {}-char summary; /summary to read)",
                 summary.len()
             )),
+            AgentEvent::Pruned {
+                results,
+                chars_before,
+                chars_after,
+            } => Out::line(&format!(
+                "⇣ pruned {results} old tool result(s) ({chars_before} → {chars_after} chars)"
+            )),
             AgentEvent::Notice { text } => Out::line(&format!("! {text}")),
             AgentEvent::Check { run } => Out::line(&if run.ok {
                 format!("✓ check `{}` ({})", run.command, run.component)
