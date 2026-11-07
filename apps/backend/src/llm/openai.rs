@@ -1,11 +1,11 @@
 //! OpenAI Responses API adapter (`POST /v1/responses`), stateless (`store: false`).
-//! Reasoning items come back encrypted and are replayed verbatim.
+//! Output items (including encrypted reasoning) are replayed verbatim as input items.
 
 use serde_json::{Value, json};
 
 use super::{
-    ContentBlock, HttpHelpers, LlmError, Message, ModelRequest, ModelResponse, Provider, Role,
-    StopReason, Usage,
+    ContentBlock, HttpHelpers, LlmError, Message, ModelRequest, ModelResponse, Provider, RawTurn,
+    Role, StopReason, Usage,
 };
 
 const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
@@ -20,11 +20,10 @@ impl OpenAiClient {
     /// Reads `OPENAI_API_KEY`, and `OPENAI_BASE_URL` when set (for proxies).
     pub fn from_env() -> Result<Self, LlmError> {
         let api_key = HttpHelpers::env_key("OPENAI_API_KEY")?;
-        let base = std::env::var("OPENAI_BASE_URL")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
-        let url = format!("{}/responses", base.trim_end_matches('/'));
+        let url = format!(
+            "{}/responses",
+            HttpHelpers::base_url("OPENAI_BASE_URL", DEFAULT_BASE_URL)
+        );
         Ok(Self {
             http: HttpHelpers::client(&url)?,
             url,
@@ -76,51 +75,54 @@ impl OpenAiMapping {
     fn input_items(messages: &[Message]) -> Vec<Value> {
         let mut items = Vec::new();
         for message in messages {
+            if let Some(raw) = message.raw_for(Provider::OpenAi) {
+                items.extend(raw.iter().cloned());
+                continue;
+            }
             for block in &message.content {
-                match block {
-                    ContentBlock::Text { text } => items.push(match message.role {
-                        Role::User => json!({
-                            "type": "message",
-                            "role": "user",
-                            "content": [{ "type": "input_text", "text": text }],
-                        }),
-                        Role::Assistant => json!({
-                            "type": "message",
-                            "role": "assistant",
-                            "content": [{ "type": "output_text", "text": text }],
-                        }),
-                    }),
-                    ContentBlock::ToolUse { id, name, input } => items.push(json!({
-                        "type": "function_call",
-                        "call_id": id,
-                        "name": name,
-                        "arguments": match input {
-                            Value::String(raw) => raw.clone(),
-                            other => other.to_string(),
-                        },
-                    })),
-                    ContentBlock::ToolResult {
-                        tool_use_id,
-                        content,
-                        is_error,
-                    } => items.push(json!({
-                        "type": "function_call_output",
-                        "call_id": tool_use_id,
-                        "output": if *is_error {
-                            format!("error: {content}")
-                        } else {
-                            content.clone()
-                        },
-                    })),
-                    ContentBlock::Opaque {
-                        provider: Provider::OpenAi,
-                        value,
-                    } => items.push(value.clone()),
-                    ContentBlock::Opaque { .. } => {}
-                }
+                items.push(Self::canonical_item(message.role, block));
             }
         }
         items
+    }
+
+    fn canonical_item(role: Role, block: &ContentBlock) -> Value {
+        match block {
+            ContentBlock::Text { text } => match role {
+                Role::User => json!({
+                    "type": "message",
+                    "role": "user",
+                    "content": [{ "type": "input_text", "text": text }],
+                }),
+                Role::Assistant => json!({
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{ "type": "output_text", "text": text }],
+                }),
+            },
+            ContentBlock::ToolUse { id, name, input } => json!({
+                "type": "function_call",
+                "call_id": id,
+                "name": name,
+                "arguments": match input {
+                    Value::String(raw) => raw.clone(),
+                    other => other.to_string(),
+                },
+            }),
+            ContentBlock::ToolResult {
+                tool_use_id,
+                content,
+                is_error,
+            } => json!({
+                "type": "function_call_output",
+                "call_id": tool_use_id,
+                "output": if *is_error {
+                    format!("error: {content}")
+                } else {
+                    content.clone()
+                },
+            }),
+        }
     }
 
     fn parse_response(value: &Value) -> Result<ModelResponse, LlmError> {
@@ -143,32 +145,39 @@ impl OpenAiMapping {
                     {
                         match part.get("type").and_then(Value::as_str) {
                             Some("output_text") => content.push(ContentBlock::Text {
-                                text: Self::str_field(part, "text"),
+                                text: HttpHelpers::str_field(part, "text"),
                             }),
-                            Some("refusal") => refusal = Some(Self::str_field(part, "refusal")),
+                            Some("refusal") => {
+                                refusal = Some(HttpHelpers::str_field(part, "refusal"));
+                            }
                             _ => {}
                         }
                     }
                 }
                 Some("function_call") => {
-                    let raw = Self::str_field(item, "arguments");
+                    let raw = HttpHelpers::str_field(item, "arguments");
                     content.push(ContentBlock::ToolUse {
-                        id: Self::str_field(item, "call_id"),
-                        name: Self::str_field(item, "name"),
+                        id: HttpHelpers::str_field(item, "call_id"),
+                        name: HttpHelpers::str_field(item, "name"),
                         input: serde_json::from_str(&raw).unwrap_or(Value::String(raw)),
                     });
                 }
-                _ => content.push(ContentBlock::Opaque {
-                    provider: Provider::OpenAi,
-                    value: item.clone(),
-                }),
+                _ => {}
             }
         }
         let stop = Self::stop_reason(value, &content, refusal);
         Ok(ModelResponse {
-            content,
+            message: Message {
+                role: Role::Assistant,
+                content,
+                raw: Some(RawTurn {
+                    provider: Provider::OpenAi,
+                    items: output.clone(),
+                }),
+            },
             stop,
             usage: Self::usage(value),
+            notices: Vec::new(),
         })
     }
 
@@ -201,14 +210,6 @@ impl OpenAiMapping {
             cache_write_tokens: 0,
         }
     }
-
-    fn str_field(value: &Value, key: &str) -> String {
-        value
-            .get(key)
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string()
-    }
 }
 
 #[cfg(test)]
@@ -224,36 +225,35 @@ mod tests {
         }]
     }
 
+    fn text(role: Role, text: &str) -> Message {
+        Message {
+            role,
+            content: vec![ContentBlock::Text {
+                text: text.to_string(),
+            }],
+            raw: None,
+        }
+    }
+
     #[test]
-    fn request_maps_history_tools_and_replays_reasoning() {
-        let reasoning = json!({ "type": "reasoning", "id": "rs_1", "encrypted_content": "enc" });
+    fn request_replays_own_raw_items_and_maps_the_rest() {
+        let own_raw = vec![
+            json!({ "type": "reasoning", "id": "rs_1", "encrypted_content": "enc" }),
+            json!({ "type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "read_file", "arguments": "{\"path\":\"a.rs\"}" }),
+        ];
         let messages = vec![
-            Message {
-                role: Role::User,
-                content: vec![ContentBlock::Text {
-                    text: "fix it".to_string(),
-                }],
-            },
+            text(Role::User, "fix it"),
             Message {
                 role: Role::Assistant,
-                content: vec![
-                    ContentBlock::Opaque {
-                        provider: Provider::OpenAi,
-                        value: reasoning.clone(),
-                    },
-                    ContentBlock::Opaque {
-                        provider: Provider::Anthropic,
-                        value: json!({ "type": "thinking" }),
-                    },
-                    ContentBlock::Text {
-                        text: "reading".to_string(),
-                    },
-                    ContentBlock::ToolUse {
-                        id: "call_1".to_string(),
-                        name: "read_file".to_string(),
-                        input: json!({ "path": "a.rs" }),
-                    },
-                ],
+                content: vec![ContentBlock::ToolUse {
+                    id: "call_1".to_string(),
+                    name: "read_file".to_string(),
+                    input: json!({ "path": "a.rs" }),
+                }],
+                raw: Some(RawTurn {
+                    provider: Provider::OpenAi,
+                    items: own_raw.clone(),
+                }),
             },
             Message {
                 role: Role::User,
@@ -262,6 +262,17 @@ mod tests {
                     content: "no such file".to_string(),
                     is_error: true,
                 }],
+                raw: None,
+            },
+            Message {
+                role: Role::Assistant,
+                content: vec![ContentBlock::Text {
+                    text: "from claude".to_string(),
+                }],
+                raw: Some(RawTurn {
+                    provider: Provider::Anthropic,
+                    items: vec![json!({ "type": "thinking", "thinking": "", "signature": "s" })],
+                }),
             },
         ];
         let tools = tools();
@@ -277,10 +288,10 @@ mod tests {
             "instructions": "RULES",
             "input": [
                 { "type": "message", "role": "user", "content": [{ "type": "input_text", "text": "fix it" }] },
-                reasoning,
-                { "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "reading" }] },
-                { "type": "function_call", "call_id": "call_1", "name": "read_file", "arguments": "{\"path\":\"a.rs\"}" },
+                own_raw[0],
+                own_raw[1],
                 { "type": "function_call_output", "call_id": "call_1", "output": "error: no such file" },
+                { "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "from claude" }] },
             ],
             "tools": [{
                 "type": "function",
@@ -296,35 +307,31 @@ mod tests {
     }
 
     #[test]
-    fn response_with_tool_call_parses_blocks_and_usage() {
+    fn response_with_tool_call_parses_blocks_raw_and_usage() {
+        let output = json!([
+            { "type": "reasoning", "id": "rs_2", "encrypted_content": "e2" },
+            { "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "let me look" }] },
+            { "type": "function_call", "call_id": "call_9", "name": "read_file", "arguments": "{\"path\":\"b.rs\"}" },
+            { "type": "function_call", "call_id": "call_10", "name": "read_file", "arguments": "{bad" },
+        ]);
         let value = json!({
             "status": "completed",
-            "output": [
-                { "type": "reasoning", "id": "rs_2", "encrypted_content": "e2" },
-                { "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "let me look" }] },
-                { "type": "function_call", "call_id": "call_9", "name": "read_file", "arguments": "{\"path\":\"b.rs\"}" },
-                { "type": "function_call", "call_id": "call_10", "name": "read_file", "arguments": "{bad" },
-            ],
+            "output": output,
             "usage": { "input_tokens": 120, "output_tokens": 30, "input_tokens_details": { "cached_tokens": 100 } },
         });
         let response = OpenAiMapping::parse_response(&value).unwrap();
         assert_eq!(response.stop, StopReason::ToolUse);
+        assert_eq!(response.usage.cache_read_tokens, 100);
         assert_eq!(
-            response.usage,
-            Usage {
-                input_tokens: 120,
-                output_tokens: 30,
-                cache_read_tokens: 100,
-                cache_write_tokens: 0,
-            }
+            response.message.raw,
+            Some(RawTurn {
+                provider: Provider::OpenAi,
+                items: output.as_array().unwrap().clone(),
+            })
         );
         assert_eq!(
-            response.content,
+            response.message.content,
             vec![
-                ContentBlock::Opaque {
-                    provider: Provider::OpenAi,
-                    value: json!({ "type": "reasoning", "id": "rs_2", "encrypted_content": "e2" }),
-                },
                 ContentBlock::Text {
                     text: "let me look".to_string()
                 },
