@@ -6,113 +6,26 @@ inside one component at a time, asking before it writes outside it.
 
 Alpha: the API, file formats and commands may still change.
 
-## Build
+## Quick start
 
-Requirements: Rust (toolchain from `rust-toolchain.toml`), Node 22 + npm.
+Requirements: Rust (toolchain from `rust-toolchain.toml`), Node 22 + npm,
+`rustup component add rust-analyzer`.
 
-    scripts/release.sh            # web UI, then target/release/connor (UI embedded)
-    scripts/release.sh --install  # also copy to ~/.cargo/bin/connor
+    scripts/release.sh --install   # build the web UI and target/release/connor; copy to ~/.cargo/bin
 
-`connor check` also needs `rustup component add rust-analyzer` for Rust code.
+    cd your-repo
+    connor init     # .connor.jsonc + .connor.md per component, and AGENTS.md
+    connor check    # architecture findings; exit 1 on findings
+    connor serve    # web UI; open the printed URL (it carries the session token)
 
-## Use
+## Docs
 
-    connor init     # component metadata, .connor.md drafts and AGENTS.md for a repo
-    connor check    # architecture findings (exit 1), first failing stage; --all, --format json, -v (index cache state), --explain C0004
-    connor check --fix   # mechanical fixes (C0001 drafts, stale uses/allow); --dry-run diff, --fix-uses adds C0004 to uses
-    connor api snapshot  # approve the public Rust API of every component: writes connor-api.json
-    connor api diff      # items added / removed / changed since connor-api.json (exit 1 on drift); --format json
-    connor serve    # web UI + API on 127.0.0.1:3001; open the printed URL (session token)
-    connor chat     # scoped agent in the terminal (line mode)
-    connor tui      # full-screen terminal UI; see "Terminal UI"
-    connor acp      # agent for editors (ACP over stdio); see "Use Connor in Zed"
-
-### Providers
-
-The default model comes from the environment: `CONNOR_PROVIDER`, `CONNOR_MODEL`, and
-`CONNOR_EFFORT` (Anthropic only, default `high`).
-
-| `CONNOR_PROVIDER` | Key | Base URL (optional) | `CONNOR_MODEL` |
-| --- | --- | --- | --- |
-| `anthropic` (default) | `ANTHROPIC_API_KEY` | `ANTHROPIC_BASE_URL` | default `claude-opus-5-5` |
-| `openai` | `OPENAI_API_KEY` | `OPENAI_BASE_URL` | required, e.g. `gpt-5` |
-| `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_BASE_URL` (default `https://openrouter.ai/api/v1`) | required, OpenRouter id, e.g. `anthropic/claude-sonnet-5-5` |
-
-`openrouter` uses the OpenAI-compatible Responses API and sends the `HTTP-Referer` and
-`X-Title: Connor` headers.
-
-Each agent thread has its own provider and model. Every provider with a key is
-available: pick it in the web UI (the model chip, New thread, Fork), or with the API
-(`GET /api/agent/models`; `provider` + `model` on `POST /api/agent/threads` and on fork;
-`POST /api/agent/threads/{id}/model` between turns). After a change the history goes to
-the new model as it is. `connor chat --provider openrouter --model openai/gpt-5-nano`
-overrides the environment for that run (with `--resume` it moves the thread).
-`connor acp` uses the environment default.
-
-Record and replay model calls (for tests, no network, no cost):
-`CONNOR_RECORD=<dir>` writes each call (request + response) to `<dir>/0001.json`, …;
-`CONNOR_REPLAY=<dir>` returns those responses in order instead of calling a provider
-and fails when the system prompt, message roles, or tool names differ.
-Example fixture and test: `apps/backend/tests/fixtures/replay/`, `apps/backend/tests/replay.rs`.
-
-## Terminal UI
-
-`connor tui [--scope DIR] [--thread ID] [--goal G]` opens a full-screen UI (ratatui) over
-the same agent loop and thread store as `connor chat` and the web UI. Left: saved threads
-as a tree (forks under their parent). Center: the transcript (one line per tool call with
-its status: `…` running, `?` waits for you, `✓`, `✗`). Bottom: the message input and a
-footer with keys, model, scope, worktree branch and token use. The model runs in the
-background; events show as they arrive. Without `--thread`, the first message starts a
-new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps`,
-`--compact-at`, `--no-worktree`, `--root` as for `connor chat`.
-
-| Key | Where | Action |
-| --- | --- | --- |
-| Enter | input | send |
-| Alt+Enter, Ctrl+J (Shift+Enter where the terminal reports it) | input | new line |
-| Tab / Shift+Tab | anywhere | next / previous pane |
-| ↑ ↓ (j k) | threads, transcript | select |
-| Enter | threads | open the thread |
-| Enter | transcript | expand / collapse a tool result |
-| PgUp / PgDn | input, transcript | scroll the transcript |
-| n | threads, transcript | new thread |
-| f | threads, transcript | fork the open thread after its last finished reply |
-| c | threads, transcript | context view: system prompt parts with tokens, prompt wraps, prompt hooks, summary |
-| o / a / d | permission prompt | allow once / allow always / deny |
-| Esc, Ctrl+C | during a run | cancel after the current step |
-| q, Ctrl+Q, Ctrl+C (idle) | | quit (during a run: cancel, then quit) |
-
-## Use Connor in Zed
-
-`connor acp` runs Connor as an [Agent Client Protocol](https://agentclientprotocol.com)
-agent (ACP v1, JSON-RPC on stdin/stdout; logs on stderr). Any ACP editor can use it.
-In Zed, add a custom agent to `settings.json` (Agent Settings → External Agents →
-Add Custom Agent opens this entry; key names checked against the Zed docs on 2026-11-07):
-
-```json
-{
-  "agent_servers": {
-    "Connor": {
-      "type": "custom",
-      "command": "connor",
-      "args": ["acp"],
-      "env": { "ANTHROPIC_API_KEY": "…" }
-    }
-  }
-}
-```
-
-- A new thread in the editor is a Connor thread: the repo root is the git top-level of
-  the project folder, the scope is that folder (the whole repo when you open the root).
-- By default the thread works in its own git worktree (`.connor-state/worktrees/<id>`,
-  branch `connor/<id>`), not in your checkout; the first reply says where. Merge the branch
-  or open a pull request to take the work. `CONNOR_WORKTREES=off` in `env` works in place.
-- Writes outside the scope, non-allowlisted commands and MCP calls show the editor's
-  permission prompt: allow once, allow always (widen scope / allow for the session), deny.
-- Connor uses its own tools only (scope gate, sandbox); it does not use the editor's file
-  system or terminal. MCP servers come from `.connor.jsonc`; servers configured in the
-  editor are ignored. Images and audio in prompts are not supported.
-- `connor acp --max-steps N --compact-at TOKENS` as for `connor chat`.
+- [Getting started](docs/getting-started.md): install, `connor init`, first check, `connor serve`.
+- [Components](docs/components.md): `.connor.jsonc`, `.connor.md` and the `connor` block.
+- [connor check](docs/check.md): stages, codes C0001–C0013, `--fix`, `connor api`, CI.
+- [The agent](docs/agent.md): scope, worktrees, forks, delegation, hooks, MCP, providers.
+- [Interfaces](docs/interfaces.md): web UI, `connor chat`, `connor tui`, Zed (`connor acp`).
+- [Troubleshooting](docs/troubleshooting.md).
 
 ## Develop
 
