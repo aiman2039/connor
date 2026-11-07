@@ -12,6 +12,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKEND_PORT=3001
 FRONTEND_PORT="${FRONTEND_PORT:-5173}"
+CONNOR_PROVIDER="openai"
+CONNOR_MODEL="openai/gpt-5-nano"
+OPENAI_BASE_URL="https://openrouter.ai/api/v1"
+OPENAI_API_KEY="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"
 
 cd "$ROOT"
 
