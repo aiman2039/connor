@@ -177,7 +177,13 @@ impl ConfigHelpers {
 
     #[must_use]
     pub fn default_source() -> String {
-        "opencode".to_string()
+        "model".to_string()
+    }
+
+    /// True when a flow should call the configured model. `opencode` is the legacy name.
+    #[must_use]
+    pub fn uses_model(source: &str) -> bool {
+        matches!(source, "model" | "opencode")
     }
 
     /// Rebuilds the system prompt on every turn. Never stored in conversation history.

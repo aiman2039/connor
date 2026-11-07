@@ -31,6 +31,20 @@ impl ModelSettings {
         })
     }
 
+    /// Reads `CONNOR_PROVIDER` (anthropic|openai, default anthropic), `CONNOR_MODEL`, and
+    /// `CONNOR_EFFORT` (default high).
+    pub fn from_env() -> Result<Self, LlmError> {
+        let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+        let provider = match var("CONNOR_PROVIDER") {
+            None => Provider::Anthropic,
+            Some(raw) => Provider::parse(&raw).ok_or_else(|| LlmError::Config {
+                reason: format!("CONNOR_PROVIDER `{raw}` is not `anthropic` or `openai`"),
+            })?,
+        };
+        let effort = var("CONNOR_EFFORT").unwrap_or_else(|| Self::DEFAULT_EFFORT.to_string());
+        Self::new(provider, var("CONNOR_MODEL"), &effort)
+    }
+
     /// Builds the client. Fails when the provider's API key is not set.
     pub fn client(&self) -> Result<ModelClient, LlmError> {
         match self.provider {
