@@ -1,3 +1,4 @@
+import type { RefreshResult } from './chartView.js';
 import type {
   AgentDecision,
   CheckResponse,
@@ -143,6 +144,10 @@ export const api = {
   dismissRequest: (id: string) => post<ChangeRequest>(`/api/requests/${id}/dismiss`),
   check: () => get<CheckResponse>('/api/check'),
   heat: () => get<HeatReport>('/api/heat'),
+  refreshStale: (components?: string[]) =>
+    post<RefreshResult>('/api/graph/refresh', components ? { components } : {}),
+  approveFacts: (component: string) =>
+    post<{ ok: boolean; component: string; factsHash: string }>('/api/graph/approve-facts', { component }),
   proposeEdges: (folder: string) =>
     post<{ added: number; rejected: { errors: string[] }[] }>('/api/graph/infer', { folder }),
   decideInferred: (folder: string, to: string, evidence: string, approve: boolean) =>

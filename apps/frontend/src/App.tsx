@@ -17,13 +17,16 @@ import {
   findingsByFolder,
   flowKey,
   flowOverlay,
+  dimmedForStale,
   heatByFolder,
   keepTraceEdges,
   pathEdgeKeys,
   proposalsByVisiblePair,
   reachable,
+  refreshSummary,
   rolesOf,
   shortestPath,
+  staleFolders,
   type OverlayStatus,
   type Proposal,
   violationOverlay,
@@ -150,6 +153,8 @@ export default function App() {
   const [checkData, setCheckData] = useState<CheckResponse | null>(null);
   const [checking, setChecking] = useState(false);
   const [showViolations, setShowViolations] = useState(false);
+  /** Stale overlay: fade the components whose code facts did not change. */
+  const [showStale, setShowStale] = useState(false);
   /** `component:flow` of the declared flow drawn on the chart; '' for none. */
   const [selectedFlow, setSelectedFlow] = useState('');
   /** Component roles to show; empty = all. */
@@ -285,6 +290,7 @@ export default function App() {
     diffData && 'compare',
     heatData && 'heat',
     showViolations && 'violations',
+    showStale && graphMode === 'components' && 'stale',
     traceOrder.length > 0 && 'trace',
   ].filter((x): x is string => Boolean(x));
   const routeNodes = useMemo(() => new Set(routePath ?? []), [routePath]);
@@ -797,6 +803,34 @@ export default function App() {
     }
   }
 
+  /** Stale components of the components view (any drill level shows the same set). */
+  const staleList = useMemo(() => (graphMode === 'components' ? staleFolders(rootNodes) : []), [graphMode, rootNodes]);
+
+  /** Asks the model to rewrite the descriptions of `folders` (default: every stale one). */
+  async function refreshDescriptions(folders?: string[]) {
+    setBusy(folders ? `Refreshing ${folders.join(', ')} with the model…` : `Refreshing ${staleList.length} stale description(s)…`);
+    try {
+      const summary = refreshSummary(await api.refreshStale(folders));
+      notify(summary.text, summary.level);
+      await loadGraphMode('components');
+    } catch (e) {
+      notifyError(e);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  /** Accepts the current code facts of `node` without changing its description. */
+  async function markFactsReviewed(node: FlowNode) {
+    try {
+      await api.approveFacts(node.folder);
+      notify(`Marked facts of ${node.folder} as reviewed`);
+      await loadGraphMode('components');
+    } catch (e) {
+      notifyError(e);
+    }
+  }
+
   async function decideProposal(p: Proposal, approve: boolean) {
     try {
       await api.decideInferred(p.fromFolder, p.toFolder, p.evidence, approve);
@@ -869,6 +903,18 @@ export default function App() {
         hint: 'Ask the model for links the code index cannot see; you review each one',
         disabled: !isFolder || graphMode !== 'components',
         onSelect: () => void proposeLinks(node),
+      },
+      {
+        label: 'Refresh description (model)',
+        hint: node.stale ? `Stale: ${node.staleReason ?? 'facts changed'}` : 'Rewrite the description from the current code; saved as draft',
+        disabled: !isFolder || graphMode !== 'components',
+        onSelect: () => void refreshDescriptions([node.folder]),
+      },
+      {
+        label: 'Mark facts as reviewed',
+        hint: 'The description still matches the code; clear the stale badge',
+        disabled: !isFolder || graphMode !== 'components',
+        onSelect: () => void markFactsReviewed(node),
       },
       { separator: true },
       { label: 'Hide', onSelect: () => setHiddenIds((prev) => new Set(prev).add(node.id)) },
@@ -956,6 +1002,7 @@ export default function App() {
     { label: `${showViolations ? 'Hide' : 'Show'} violations`, disabled: graphMode !== 'components', onSelect: () => void toggleViolations() },
     { label: `${heatData ? 'Hide' : 'Show'} change heat`, disabled: graphMode !== 'components', onSelect: toggleHeat },
     { label: `${diffData ? 'Hide' : 'Show'} compare with ${compareBase}`, disabled: graphMode !== 'components', onSelect: toggleCompare },
+    { label: `Refresh stale (${staleList.length})`, disabled: staleList.length === 0, onSelect: () => void refreshDescriptions() },
     { separator: true },
     { label: `Show ${hiddenIds.size} hidden node(s)`, disabled: hiddenIds.size === 0, onSelect: () => setHiddenIds(new Set()) },
   ];
@@ -1018,6 +1065,9 @@ export default function App() {
         impacted: impact.has(n.id),
         upstream: upstream.has(n.id),
         onRoute: routeNodes.has(n.id),
+        stale: graphMode === 'components' && n.stale,
+        staleReason: n.staleReason ?? null,
+        dimmed: graphMode === 'components' && dimmedForStale(n, showStale),
         findings: findingCounts.get(n.folder) ?? 0,
         heat: heat.get(n.folder) ?? 0,
         added: diffView?.addedNodes.has(n.folder) ?? false,
@@ -1543,6 +1593,26 @@ export default function App() {
                         title="Overlay `connor check`: green = declared and used, amber = declared but unused, red = undeclared, red dotted = forbidden by `never`"
                       >
                         {checking ? 'Checking…' : 'Violations'}
+                      </button>
+                    </div>
+
+                    <span className="overlay-label">Stale</span>
+                    <div className="overlay-row">
+                      <button
+                        className={showStale ? 'on' : ''}
+                        aria-pressed={showStale}
+                        disabled={graphMode !== 'components'}
+                        title="Fade components whose code facts did not change since their description was reviewed"
+                        onClick={() => setShowStale((v) => !v)}
+                      >
+                        Stale
+                      </button>
+                      <button
+                        disabled={graphMode !== 'components' || staleList.length === 0 || Boolean(busy)}
+                        title={staleList.length ? `Ask the model to rewrite: ${staleList.join(', ')}` : 'No stale components'}
+                        onClick={() => void refreshDescriptions()}
+                      >
+                        Refresh stale ({staleList.length})
                       </button>
                     </div>
 

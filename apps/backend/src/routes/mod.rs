@@ -1,5 +1,6 @@
 mod agent;
 mod assets;
+mod facts;
 mod feedback;
 mod gate;
 mod persist;
@@ -489,6 +490,8 @@ impl RouteHelpers {
             .route("/graph/compare", get(Self::compare_graph))
             .route("/graph/infer", post(Self::propose_edges))
             .route("/graph/inferred", post(Self::decide_inferred))
+            .route("/graph/refresh", post(Self::refresh_stale))
+            .route("/graph/approve-facts", post(Self::approve_facts))
             .route("/feedback", get(Self::get_feedback))
             .route("/agent/threads/{id}/fork", post(Self::fork_agent_thread))
             .route("/agent/threads/{id}/context", post(Self::add_agent_context))
@@ -1169,6 +1172,7 @@ impl RouteHelpers {
                     has_agents_md: false,
                     has_connor_file: false,
                     stale: false,
+                    stale_reason: None,
                     x: 280.0 * (index as f64 + 1.0),
                     y: 260.0,
                     kind: "folder".to_string(),
@@ -2060,7 +2064,7 @@ mod tests {
         ContentBlock, Message, ModelResponse, Provider, Role, ScriptedClient, StopReason, Usage,
     };
 
-    fn repo() -> PathBuf {
+    pub(super) fn repo() -> PathBuf {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "connor-routes-test-{}-{}",
@@ -2077,7 +2081,7 @@ mod tests {
         dir
     }
 
-    fn scripted(replies: &[&str]) -> Result<ModelHandle, String> {
+    pub(super) fn scripted(replies: &[&str]) -> Result<ModelHandle, String> {
         let responses = replies
             .iter()
             .map(|text| ModelResponse {
@@ -2545,7 +2549,7 @@ mod tests {
 
     /// Sends one request through the real router (path matching, extractors, error
     /// status codes) and returns the status and the JSON body (`Null` when not JSON).
-    async fn call(
+    pub(super) async fn call(
         state: Arc<SharedState>,
         method: &str,
         uri: &str,
@@ -2574,7 +2578,7 @@ mod tests {
         )
     }
 
-    fn write(root: &std::path::Path, rel: &str, text: &str) {
+    pub(super) fn write(root: &std::path::Path, rel: &str, text: &str) {
         let path = root.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();

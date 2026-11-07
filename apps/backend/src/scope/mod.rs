@@ -50,6 +50,10 @@ pub struct ConnorFolderMeta {
     /// threads scoped here or below. A deeper folder replaces a server of the same name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mcp: BTreeMap<String, McpServerConfig>,
+    /// Fingerprint of the code facts (edges, files, symbols, manifest dependencies) the
+    /// description was last reviewed against. Differs from the current one = stale.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub facts_hash: Option<String>,
 }
 
 /// One `.connor.jsonc` `mcp` entry: a stdio MCP server.
@@ -238,7 +242,11 @@ pub struct FlowNode {
     pub spec: Vec<String>,
     pub has_agents_md: bool,
     pub has_connor_file: bool,
+    /// The code facts changed since the description was reviewed (components mode).
     pub stale: bool,
+    /// Short reason for `stale`, e.g. "edges 3→4, files changed".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale_reason: Option<String>,
     pub x: f64,
     pub y: f64,
     /// `folder`, `file`, or a symbol kind such as `fn`, `struct`, `class`.
@@ -786,6 +794,7 @@ impl GraphScanHelpers {
                 has_agents_md,
                 has_connor_file,
                 stale: false,
+                stale_reason: None,
                 x: 0.0,
                 y: 0.0,
                 kind: "folder".to_string(),

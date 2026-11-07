@@ -2163,6 +2163,19 @@ button.sm {
   font-size: 10px;
 }
 
+/* --- Stale components --- */
+.brief-stale {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: var(--radius);
+  color: var(--warn);
+  background: var(--warn-bg);
+  font-weight: 600;
+}
+.brief-node.dimmed {
+  opacity: 0.35;
+}
+
 /* --- Declared flows --- */
 .brief-node.in-flow {
   outline: 2px solid #6ea8fe;
