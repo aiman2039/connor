@@ -1995,3 +1995,7 @@ pre {
   margin: 4px 6px;
   background: var(--line-2);
 }
+
+.react-flow__edge.edge-selected .react-flow__edge-text {
+  fill: #ffd166;
+}

@@ -850,16 +850,21 @@ export default function App() {
     ];
   };
 
+  /** Shows one edge in the inspector; clears node and tree selection so the inspector shows it. */
+  const selectEdge = (from: string, to: string) => {
+    setSelectedId(null);
+    setSelectedIds(new Set());
+    setTreeSelected(null);
+    setSelectedEdge({ from, to });
+    setRightTab('inspector');
+  };
+
   const edgeMenu = (from: string, to: string): MenuItem[] => {
     const evidence = edgeDetails(edges, from, to).evidence;
     return [
       {
         label: 'Show edge details',
-        onSelect: () => {
-          setSelectedId(null);
-          setSelectedEdge({ from, to });
-          setRightTab('inspector');
-        },
+        onSelect: () => selectEdge(from, to),
       },
       {
         label: evidence[0] ? `Open ${evidence[0].file}${evidence[0].line !== null ? `:${evidence[0].line}` : ''}` : 'Open source line',
@@ -1059,7 +1064,18 @@ export default function App() {
       },
     ];
   });
-  const canvasEdges: Edge[] = [...rfEdges, ...overlayRfEdges, ...flowRfEdges, ...diffRfEdges, ...proposalRfEdges];
+  const canvasEdges: Edge[] = [...rfEdges, ...overlayRfEdges, ...flowRfEdges, ...diffRfEdges, ...proposalRfEdges].map(
+    (e) =>
+      selectedEdge && e.source === selectedEdge.from && e.target === selectedEdge.to
+        ? {
+            ...e,
+            zIndex: 1000,
+            className: `${e.className ?? ''} edge-selected`.trim(),
+            style: { ...e.style, stroke: '#ffd166', strokeWidth: 3 },
+            markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: '#ffd166' },
+          }
+        : e,
+  );
 
   const currentReviewItem = useMemo(() => {
     if (!activeThread || activeThread.reviewQueue.length === 0) return null;
@@ -1520,12 +1536,8 @@ export default function App() {
                     });
                   }
                 }}
-                onEdgeClick={(_, e) => {
-                  setSelectedId(null);
-                  setSelectedIds(new Set());
-                  setSelectedEdge({ from: e.source, to: e.target });
-                  setRightTab('inspector');
-                }}
+                onEdgeClick={(_, e) => selectEdge(e.source, e.target)}
+                defaultEdgeOptions={{ interactionWidth: 28 }}
                 selectionOnDrag
                 selectionMode={SelectionMode.Partial}
                 panOnDrag={[1]}
