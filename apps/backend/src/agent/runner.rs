@@ -521,7 +521,7 @@ impl AgentRunner<'_> {
         let mut parts = vec![
             "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.".to_string(),
             format!(
-                "ACTIVE SCOPE: `{}`. You may read anywhere in the repo. Writes outside the scope and edits to `.connor` files pause for user approval. Run `cargo run -q -p connor-cli -- check` before finishing.",
+                "ACTIVE SCOPE: `{}`. You may read anywhere in the repo. Writes outside the scope and edits to `.connor` files pause for user approval. Follow the verification steps in the AGENTS.md rules below.",
                 thread.scope
             ),
         ];
