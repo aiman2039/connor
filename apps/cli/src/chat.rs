@@ -513,7 +513,7 @@ impl Session<'_> {
         let mut usage = Usage::default();
         self.runner
             .runner(&self.thread_root)
-            .compact(&mut self.thread, &mut |event| {
+            .compact(&mut self.thread, None, &mut |event| {
                 Render::event(&event, &mut usage);
             })
             .await
@@ -762,8 +762,10 @@ impl Render {
             AgentEvent::Compacted {
                 summary,
                 removed_messages,
+                tokens_before,
+                tokens_after,
             } => Out::line(&format!(
-                "⇣ compacted {removed_messages} older message(s) into a summary ({} chars; /summary to read)",
+                "⇣ compacted: ~{tokens_before} → ~{tokens_after} tokens ({removed_messages} older message(s) into a {}-char summary; /summary to read)",
                 summary.len()
             )),
             AgentEvent::Notice { text } => Out::line(&format!("! {text}")),

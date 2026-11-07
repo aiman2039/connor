@@ -44,8 +44,8 @@ impl Overlay {
 
     /// The context view, from [`AgentRunner::preview`](connor_backend::agent::AgentRunner::preview):
     /// parts of the system prompt with tokens, prompt wraps, `user_prompt_submit` hooks,
-    /// and the summary.
-    pub fn context(preview: &PromptPreview, summary: Option<&str>) -> Self {
+    /// the summary, and the `[context]` notes waiting for the next message.
+    pub fn context(preview: &PromptPreview, summary: Option<&str>, pending: Option<&str>) -> Self {
         let mut lines = vec![format!("System prompt ~{} tokens", preview.total_tokens)];
         for item in &preview.items {
             let kind = if item.rule { " (rule)" } else { "" };
@@ -90,6 +90,14 @@ impl Overlay {
                 lines.extend(summary.lines().map(|l| format!("  {l}")));
             }
             None => lines.push("Summary: none".to_string()),
+        }
+        lines.push(String::new());
+        match pending {
+            Some(pending) => {
+                lines.push("Pending context (goes with your next message):".to_string());
+                lines.extend(pending.lines().map(|l| format!("  {l}")));
+            }
+            None => lines.push("Pending context: none (/context add <text>)".to_string()),
         }
         Self::new("Context", lines)
     }
@@ -244,7 +252,7 @@ mod tests {
             }],
             prompt_hooks: vec!["scripts/h.sh".into()],
         };
-        let view = Overlay::context(&preview, Some("did x"));
+        let view = Overlay::context(&preview, Some("did x"), Some("node a"));
         let text = view.lines.join("\n");
         for want in [
             "~1020 tokens",
@@ -252,6 +260,7 @@ mod tests {
             "user prefix: Be brief.",
             "scripts/h.sh",
             "  did x",
+            "Pending context (goes with your next message):\n  node a",
         ] {
             assert!(text.contains(want), "missing `{want}` in:\n{text}");
         }

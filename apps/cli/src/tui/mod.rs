@@ -4,12 +4,14 @@
 //! - `bridge`: runs [`AgentRunner`](connor_backend::agent::AgentRunner) on a background task.
 //! - `state`, `transcript`, `tree`, `editor`: view state and pure reducers.
 //! - `keys`: key → action. `render`, `lines`, `help`: drawing. `terminal`: setup and restore.
+//! - `external`: text edited in `$VISUAL` / `$EDITOR` while the full screen is left.
 //! - Slash commands: parsed by `connor_backend::commands`, run in `controller::commands`.
 
 mod bridge;
 mod controller;
 mod diff;
 mod editor;
+mod external;
 mod help;
 mod keys;
 mod lines;
@@ -36,6 +38,7 @@ use crossterm::event::{self, Event, KeyEventKind};
 
 use crate::RootHelpers;
 use controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
+use external::ExternalEditor;
 use keys::KeyMap;
 use render::Render;
 use terminal::TerminalGuard;
@@ -142,6 +145,10 @@ impl TuiCommand {
                 && let Some(action) = KeyMap::action(controller.app.key_context(), key)
             {
                 controller.dispatch(action);
+            }
+            if let Some(request) = controller.take_edit() {
+                let text = guard.suspend(|| ExternalEditor::edit(&request.text))?;
+                controller.finish_edit(&request, text);
             }
         }
         Ok(())

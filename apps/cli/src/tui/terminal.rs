@@ -2,11 +2,15 @@
 
 use std::io::stdout;
 
+use crossterm::cursor::Show;
 use crossterm::event::{
     KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
 use crossterm::execute;
-use crossterm::terminal::supports_keyboard_enhancement;
+use crossterm::terminal::{
+    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+    supports_keyboard_enhancement,
+};
 use ratatui::DefaultTerminal;
 
 /// Raw mode and the alternate screen while alive.
@@ -30,6 +34,28 @@ impl TerminalGuard {
             .is_ok();
         Self::chain_panic_hook(enhanced);
         Ok(Self { terminal, enhanced })
+    }
+
+    /// Leaves the full screen while `run` runs (e.g. `$EDITOR`), then enters it again
+    /// and redraws.
+    pub fn suspend<T>(&mut self, run: impl FnOnce() -> T) -> Result<T, String> {
+        let io = |err: std::io::Error| format!("terminal: {err}");
+        if self.enhanced {
+            let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
+        }
+        execute!(stdout(), LeaveAlternateScreen, Show).map_err(io)?;
+        disable_raw_mode().map_err(io)?;
+        let out = run();
+        enable_raw_mode().map_err(io)?;
+        execute!(stdout(), EnterAlternateScreen).map_err(io)?;
+        if self.enhanced {
+            let _ = execute!(
+                stdout(),
+                PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+            );
+        }
+        self.terminal.clear().map_err(io)?;
+        Ok(out)
     }
 
     fn chain_panic_hook(enhanced: bool) {

@@ -42,10 +42,12 @@ interface Props {
   commands: CommandCatalog | null;
   /** `/help <command>`: the command shown first. */
   helpFocus: string | null;
+  /** `/summary edit`: each increment opens the History view's summary editor. */
+  summaryEdit?: number;
 }
 
 /** The agent's context and settings, roomy, in the center pane where the chart is. */
-export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, commands, helpFocus }: Props) {
+export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, commands, helpFocus, summaryEdit = 0 }: Props) {
   // Escape goes back to the chart, unless a menu is open or the user is typing.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -93,7 +95,7 @@ export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTa
         ) : !preview && tab !== 'history' ? (
           <div className="muted">Loading…</div>
         ) : (
-          <ContextView tab={tab} thread={thread} preview={preview} busy={busy} onCompact={onCompact} onSaveSummary={onSaveSummary} />
+          <ContextView tab={tab} thread={thread} preview={preview} busy={busy} onCompact={onCompact} onSaveSummary={onSaveSummary} summaryEdit={summaryEdit} />
         )}
       </div>
     </div>
@@ -107,6 +109,7 @@ function ContextView({
   busy,
   onCompact,
   onSaveSummary,
+  summaryEdit,
 }: {
   tab: ContextTab;
   thread: AgentThreadView;
@@ -114,9 +117,16 @@ function ContextView({
   busy: string;
   onCompact: () => void;
   onSaveSummary: (summary: string) => Promise<void>;
+  summaryEdit: number;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   useEffect(() => setDraft(null), [thread.id]);
+  // `/summary edit`: open the editor with the current summary.
+  useEffect(() => {
+    if (summaryEdit > 0) setDraft(thread.summary ?? '');
+    // Only a new request opens it; summary changes while editing keep the draft.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [summaryEdit]);
 
   if (tab === 'history') {
     return (

@@ -8,6 +8,7 @@ import { contextChip, initialModel, modelKey, modelLabel, modelOptions, parseMod
 import { api } from './api.js';
 import { CommandList } from './CommandMenu.js';
 import { commandBlocked, completeCommands, completion, findCommand, moveSelection, needsArgs, parseCommandLine, popupQuery, suggestCommand } from './commands.js';
+import { parseContextArg, parseSummaryArg } from './historyCommands.js';
 import { worktreeAction, worktreeLines } from './diffView.js';
 import { effortLine, parseModelArg } from './modelCommands.js';
 import { describeError } from './toasts.js';
@@ -132,6 +133,12 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   const [clearedAt, setClearedAt] = useState<{ id: string; at: number } | null>(null);
   /** `/threads`: each increment opens the thread picker. */
   const [threadPicker, setThreadPicker] = useState(0);
+  /** `/summary edit`: each increment opens the History view's summary editor. */
+  const [summaryEdit, setSummaryEdit] = useState(0);
+  // Leaving the History view drops a pending `/summary edit`, so a later visit shows the summary.
+  useEffect(() => {
+    if (center !== 'history') setSummaryEdit(0);
+  }, [center]);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
   const refreshModels = useCallback(async () => {
@@ -467,6 +474,65 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     },
     status: () => setCenter('status'),
     // History group (#267)
+    compact: (args) => {
+      if (!thread) return;
+      void run(args[0] ? `Compacting (focus: ${clip(args[0], 40)})…` : 'Compacting…', () => api.compactAgent(thread.id, args[0])).then(() => setCenter('history'));
+    },
+    summary: (args) => {
+      const action = parseSummaryArg(args[0]);
+      if (action.kind === 'error') {
+        // Keep the typed line so it can be fixed.
+        setInput(`/summary ${args[0] ?? ''}`);
+        return setError(action.error);
+      }
+      setCenter('history');
+      if (action.kind === 'edit') {
+        if (busy) return setError('`/summary edit` waits for the run to end.');
+        setSummaryEdit((n) => n + 1);
+      }
+    },
+    handoff: () => {
+      if (!thread) return;
+      const from = thread;
+      void (async () => {
+        setError('');
+        try {
+          // As `connor chat /handoff`: compact first when there is history but no summary.
+          if (!from.summary && from.transcript.length > 0) {
+            setBusy('Compacting before the handoff…');
+            await api.compactAgent(from.id);
+          }
+          setBusy('Handing off…');
+          const fresh = await api.handoffAgent(from.id);
+          setThread(fresh);
+          setNotes([`Handed off from ${threadTitle(from)}${fresh.summary ? ' with its summary' : ''}.`]);
+          await refreshList();
+        } catch (e) {
+          setError(describeError(e));
+        } finally {
+          setBusy('');
+        }
+      })();
+    },
+    context: (args) => {
+      const action = parseContextArg(args[0]);
+      if (action.kind === 'error') {
+        // Keep the typed line so it can be fixed.
+        setInput(`/context ${args[0] ?? ''}`);
+        return setError(action.error);
+      }
+      if (action.kind === 'view') return setCenter('system');
+      if (!thread) return;
+      if (busy) return setError(`\`/context ${action.kind}\` waits for the run to end.`);
+      if (action.kind === 'clear') return void saveContext('');
+      void api
+        .addAgentContext(thread.id, action.text)
+        .then((updated) => {
+          setThread(updated);
+          setContextBox({ draft: null });
+        })
+        .catch((e) => setError(describeError(e)));
+    },
     // Worktree group (#268)
     diff: (args) => {
       if (!thread) return;
@@ -1249,6 +1315,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
             }
             commands={commands}
             helpFocus={helpFocus}
+            summaryEdit={summaryEdit}
           />,
           centerSlot,
         )}

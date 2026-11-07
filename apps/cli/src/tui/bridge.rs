@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use connor_backend::agent::{AgentEvent, AgentRunner, AgentThread, Decision, RunEnd, ThreadStore};
 use connor_backend::config::HarnessConfig;
-use connor_backend::llm::ModelClient;
+use connor_backend::llm::{ModelClient, StopReason};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -31,6 +31,8 @@ pub struct Finished {
 pub enum Job {
     Send(String),
     Resume(Decision),
+    /// `/compact [focus]`: summarize older turns now.
+    Compact(Option<String>),
 }
 
 /// What every run shares.
@@ -98,6 +100,10 @@ impl Bridge {
             let result = match job {
                 Job::Send(text) => runner.send(&mut thread, &text, &mut on_event).await,
                 Job::Resume(decision) => runner.resume(&mut thread, decision, &mut on_event).await,
+                Job::Compact(focus) => runner
+                    .compact(&mut thread, focus.as_deref(), &mut on_event)
+                    .await
+                    .map(|_| RunEnd::Done(StopReason::EndTurn)),
             };
             let (saved, result) = match ThreadStore::new(&root).save(&thread, saved) {
                 Ok(saved) => (saved, result.map_err(|err| err.to_string())),

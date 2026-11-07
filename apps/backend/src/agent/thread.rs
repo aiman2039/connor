@@ -36,6 +36,10 @@ pub struct AgentThread {
     /// Tokens the last model call used (input incl. cache + output), to trigger compaction.
     #[serde(default)]
     pub context_tokens: u64,
+    /// Leading messages of the thread log that compaction replaced with the summary; the
+    /// store skips them on load.
+    #[serde(default)]
+    pub compacted_messages: usize,
     /// Tokens of every model call of this thread, summed (compaction included).
     #[serde(default)]
     pub usage: Usage,
@@ -59,6 +63,7 @@ impl AgentThread {
             rules_digest: None,
             summary: None,
             context_tokens: 0,
+            compacted_messages: 0,
             usage: Usage::default(),
             cancel: None,
         }
@@ -264,6 +269,9 @@ pub enum AgentEvent {
     Compacted {
         summary: String,
         removed_messages: usize,
+        /// Estimated tokens of the summary and the history before and after.
+        tokens_before: u64,
+        tokens_after: u64,
     },
     /// A hook blocked, failed, or added context. Silent continues are not reported.
     Hook {
