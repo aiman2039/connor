@@ -218,8 +218,10 @@ export interface AgentThreadHeader {
   provider: string;
   model: string;
   created_ms: number;
-  /** The thread this one was forked or handed off from. */
+  /** The thread this one was forked or handed off from, or that delegated to it. */
   parent?: string;
+  /** The parent's `delegate` tool call that started this thread (a delegated sub-agent). */
+  delegated_by_call?: string;
 }
 
 export interface AgentThreadView {
@@ -234,6 +236,8 @@ export interface AgentThreadView {
   /** Things to tell the user about this response (e.g. what a fork did not carry over). */
   notices?: string[];
   pending: Approval | null;
+  /** The delegated child thread that asks for `pending`; the decision resumes it. */
+  pendingChild?: string | null;
   transcript: TranscriptEntry[];
   summary: string | null;
   contextTokens: number;

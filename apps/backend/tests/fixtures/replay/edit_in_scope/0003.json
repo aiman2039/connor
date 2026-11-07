@@ -46,9 +46,9 @@
             "id": "call_2",
             "name": "edit_file",
             "input": {
-              "new_string": "hello world",
+              "path": "a/f.txt",
               "old_string": "hello",
-              "path": "a/f.txt"
+              "new_string": "hello world"
             }
           }
         ]
@@ -70,54 +70,54 @@
         "name": "read_file",
         "description": "Read a text file in the repo. Returns numbered lines. Use offset/limit for large files.",
         "input_schema": {
-          "additionalProperties": false,
+          "type": "object",
           "properties": {
-            "limit": {
-              "description": "Number of lines",
-              "type": "integer"
+            "path": {
+              "type": "string",
+              "description": "Repo-relative path"
             },
             "offset": {
-              "description": "First line, 1-based",
-              "type": "integer"
+              "type": "integer",
+              "description": "First line, 1-based"
             },
-            "path": {
-              "description": "Repo-relative path",
-              "type": "string"
+            "limit": {
+              "type": "integer",
+              "description": "Number of lines"
             }
           },
           "required": [
             "path"
           ],
-          "type": "object"
+          "additionalProperties": false
         }
       },
       {
         "name": "list_dir",
         "description": "List a folder in the repo. Folders end with `/`.",
         "input_schema": {
-          "additionalProperties": false,
+          "type": "object",
           "properties": {
             "path": {
-              "description": "Repo-relative folder, `.` for the root",
-              "type": "string"
+              "type": "string",
+              "description": "Repo-relative folder, `.` for the root"
             }
           },
           "required": [
             "path"
           ],
-          "type": "object"
+          "additionalProperties": false
         }
       },
       {
         "name": "write_file",
         "description": "Create or overwrite a file. Writes outside the active scope need user approval.",
         "input_schema": {
-          "additionalProperties": false,
+          "type": "object",
           "properties": {
-            "content": {
+            "path": {
               "type": "string"
             },
-            "path": {
+            "content": {
               "type": "string"
             }
           },
@@ -125,22 +125,22 @@
             "path",
             "content"
           ],
-          "type": "object"
+          "additionalProperties": false
         }
       },
       {
         "name": "edit_file",
         "description": "Replace one exact, unique occurrence of old_string with new_string. Read the file first.",
         "input_schema": {
-          "additionalProperties": false,
+          "type": "object",
           "properties": {
-            "new_string": {
+            "path": {
               "type": "string"
             },
             "old_string": {
               "type": "string"
             },
-            "path": {
+            "new_string": {
               "type": "string"
             }
           },
@@ -149,63 +149,63 @@
             "old_string",
             "new_string"
           ],
-          "type": "object"
+          "additionalProperties": false
         }
       },
       {
         "name": "run_command",
         "description": "Run a program with arguments (argv, no shell) from the repo root. Verify commands such as `cargo test`, `cargo clippy`, `connor check`, `git diff`, `rg` run directly; others need user approval.",
         "input_schema": {
-          "additionalProperties": false,
+          "type": "object",
           "properties": {
             "argv": {
+              "type": "array",
               "items": {
                 "type": "string"
               },
-              "minItems": 1,
-              "type": "array"
+              "minItems": 1
             }
           },
           "required": [
             "argv"
           ],
-          "type": "object"
+          "additionalProperties": false
         }
       },
       {
         "name": "load_rules",
         "description": "Load the rules (AGENTS.md, CLAUDE.md, .cursor/rules, AGENTS.override.md, .connor.jsonc rules) of a folder below the active scope before you work there. Rules of the scope and its parents are already in the system prompt.",
         "input_schema": {
-          "additionalProperties": false,
+          "type": "object",
           "properties": {
             "path": {
-              "description": "Repo-relative folder",
-              "type": "string"
+              "type": "string",
+              "description": "Repo-relative folder"
             }
           },
           "required": [
             "path"
           ],
-          "type": "object"
+          "additionalProperties": false
         }
       },
       {
         "name": "request_change",
         "description": "Ask for a change in another component (a folder with `.connor.jsonc` outside the active scope) instead of editing it. The user decides whether to open it as a new thread scoped to that component.",
         "input_schema": {
-          "additionalProperties": false,
+          "type": "object",
           "properties": {
             "component": {
-              "description": "Repo-relative component folder",
-              "type": "string"
-            },
-            "details": {
-              "description": "Why, what exactly, and how you will use it",
-              "type": "string"
+              "type": "string",
+              "description": "Repo-relative component folder"
             },
             "title": {
-              "description": "One line: the change you need",
-              "type": "string"
+              "type": "string",
+              "description": "One line: the change you need"
+            },
+            "details": {
+              "type": "string",
+              "description": "Why, what exactly, and how you will use it"
             }
           },
           "required": [
@@ -213,7 +213,29 @@
             "title",
             "details"
           ],
-          "type": "object"
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "delegate",
+        "description": "Hand a self-contained task to a sub-agent scoped to a child component (a folder with `.connor.jsonc` inside your active scope, not the scope itself). It runs to the end with that component's rules and returns its final message and the files it wrote. For a component outside your scope, use `request_change` instead.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "component": {
+              "type": "string",
+              "description": "Repo-relative child component folder"
+            },
+            "task": {
+              "type": "string",
+              "description": "What the sub-agent must do and report back"
+            }
+          },
+          "required": [
+            "component",
+            "task"
+          ],
+          "additionalProperties": false
         }
       }
     ],

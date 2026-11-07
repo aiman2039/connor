@@ -123,6 +123,22 @@ impl WorktreeHelpers {
         Ok(Some(worktree))
     }
 
+    /// The main repo root for a thread root: `<root>` for `<root>/.connor-state/worktrees/<id>`,
+    /// else `thread_root` itself.
+    pub fn main_root(thread_root: &Path) -> PathBuf {
+        let worktrees = Path::new(WORKTREES_DIR);
+        thread_root
+            .parent()
+            .filter(|parent| parent.ends_with(worktrees))
+            .and_then(|_| {
+                thread_root
+                    .ancestors()
+                    .nth(worktrees.components().count() + 1)
+            })
+            .unwrap_or(thread_root)
+            .to_path_buf()
+    }
+
     /// The folder the thread works in: its worktree, or `root` for threads without one.
     /// A missing worktree folder is pruned and restored from the thread's branch.
     pub fn thread_root(

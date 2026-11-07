@@ -4,6 +4,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::checks::ChecksHelpers;
+use super::delegate::DelegateEnd;
 use super::hooks::{HookHelpers, HookOutcome};
 use super::mcp::{McpStart, McpTools};
 use super::thread::{
@@ -55,10 +56,14 @@ enum StepEnd {
     Paused(Approval),
 }
 
-/// One tool call's result, or the approval it waits for.
+/// One tool call's result, or the approval it waits for (asked by a delegated child
+/// thread when `child_thread` is set).
 enum CallEnd {
     Done(ContentBlock),
-    NeedsApproval(Approval),
+    NeedsApproval {
+        approval: Approval,
+        child_thread: Option<String>,
+    },
 }
 
 /// What the hooks for one event decided: the first block wins; contexts accumulate.
@@ -85,11 +90,13 @@ pub struct WrapSource {
 }
 
 /// How one tool call runs: its approval gate, and whether `pre_tool` hooks still run
-/// (they already ran when resuming a call that paused for approval).
+/// (they already ran when resuming a call that paused for approval). `resume_child`: a
+/// `delegate` call whose child thread paused; the decision goes to that thread.
 #[derive(Clone, Copy)]
-struct CallMode {
+struct CallMode<'m> {
     gate: Gate,
     pre_hooks: bool,
+    resume_child: Option<(&'m str, Decision)>,
 }
 
 #[derive(Default)]
@@ -147,26 +154,38 @@ impl AgentRunner<'_> {
             calls,
             mut results,
             approval,
+            child_thread,
         } = pending;
         let mcp = self.mcp(thread, on_event).await;
         let Some((first, rest)) = calls.split_first() else {
             return self.drive(thread, &mcp, on_event).await;
         };
-        match decision {
-            Decision::Deny => {
+        let decided = match (decision, child_thread.as_deref()) {
+            // A delegated child asked: the child applies the decision.
+            (_, Some(child)) => {
+                let hooks = self.hooks(thread, on_event);
+                let mode = CallMode {
+                    gate: Gate::Check,
+                    pre_hooks: false,
+                    resume_child: Some((child, decision)),
+                };
+                self.execute_call(thread, &hooks, &mcp, first, mode, on_event)
+                    .await
+            }
+            (Decision::Deny, None) => {
                 let content = ToolHelpers::denied(&approval, &thread.scope);
                 on_event(AgentEvent::ToolResult {
                     id: first.id.clone(),
                     content: content.clone(),
                     is_error: true,
                 });
-                results.push(ContentBlock::ToolResult {
+                CallEnd::Done(ContentBlock::ToolResult {
                     tool_use_id: first.id.clone(),
                     content,
                     is_error: true,
-                });
+                })
             }
-            Decision::AllowOnce | Decision::AllowAlways => {
+            (Decision::AllowOnce | Decision::AllowAlways, None) => {
                 if decision == Decision::AllowAlways {
                     Self::remember(thread, &approval, on_event);
                 }
@@ -177,35 +196,35 @@ impl AgentRunner<'_> {
                 } else {
                     Gate::Approved
                 };
-                match self
-                    .execute_call(
-                        thread,
-                        &hooks,
-                        &mcp,
-                        first,
-                        CallMode {
-                            gate,
-                            pre_hooks: false,
-                        },
-                        on_event,
-                    )
+                let mode = CallMode {
+                    gate,
+                    pre_hooks: false,
+                    resume_child: None,
+                };
+                self.execute_call(thread, &hooks, &mcp, first, mode, on_event)
                     .await
-                {
-                    CallEnd::Done(result) => results.push(result),
-                    // e.g. an approved command that the sandbox then stopped: ask again.
-                    CallEnd::NeedsApproval(next) => {
-                        on_event(AgentEvent::PermissionRequest {
-                            tool_call_id: first.id.clone(),
-                            approval: next.clone(),
-                        });
-                        thread.pending = Some(PendingTools {
-                            calls,
-                            results,
-                            approval: next.clone(),
-                        });
-                        return Ok(RunEnd::Paused(next));
-                    }
-                }
+            }
+        };
+        match decided {
+            CallEnd::Done(result) => results.push(result),
+            // e.g. an approved command that the sandbox then stopped, or the next request
+            // of a delegated child: ask again.
+            CallEnd::NeedsApproval {
+                approval: next,
+                child_thread,
+            } => {
+                on_event(AgentEvent::PermissionRequest {
+                    tool_call_id: first.id.clone(),
+                    approval: next.clone(),
+                    child_thread: child_thread.clone(),
+                });
+                thread.pending = Some(PendingTools {
+                    calls,
+                    results,
+                    approval: next.clone(),
+                    child_thread,
+                });
+                return Ok(RunEnd::Paused(next));
             }
         }
         let hooks = self.hooks(thread, on_event);
@@ -347,21 +366,27 @@ impl AgentRunner<'_> {
                     CallMode {
                         gate,
                         pre_hooks: true,
+                        resume_child: None,
                     },
                     on_event,
                 )
                 .await
             {
                 CallEnd::Done(result) => results.push(result),
-                CallEnd::NeedsApproval(approval) => {
+                CallEnd::NeedsApproval {
+                    approval,
+                    child_thread,
+                } => {
                     on_event(AgentEvent::PermissionRequest {
                         tool_call_id: call.id.clone(),
                         approval: approval.clone(),
+                        child_thread: child_thread.clone(),
                     });
                     thread.pending = Some(PendingTools {
                         calls: calls[index..].to_vec(),
                         results,
                         approval: approval.clone(),
+                        child_thread,
                     });
                     return StepEnd::Paused(approval);
                 }
@@ -378,10 +403,14 @@ impl AgentRunner<'_> {
         hooks: &[HookEntry],
         mcp: &McpTools,
         call: &ToolCall,
-        mode: CallMode,
+        mode: CallMode<'_>,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> CallEnd {
-        let CallMode { gate, pre_hooks } = mode;
+        let CallMode {
+            gate,
+            pre_hooks,
+            resume_child,
+        } = mode;
         let tool = json!({ "id": call.id, "name": call.name, "input": call.input });
         let (mut content, is_error, blocked) = 'run: {
             if pre_hooks {
@@ -399,6 +428,22 @@ impl AgentRunner<'_> {
                     break 'run (format!("blocked by hook: {reason}"), true, true);
                 }
             }
+            if call.name == "delegate" {
+                match self.delegate(thread, call, resume_child, on_event).await {
+                    DelegateEnd::Paused {
+                        approval,
+                        child_thread,
+                    } => {
+                        return CallEnd::NeedsApproval {
+                            approval,
+                            child_thread: Some(child_thread),
+                        };
+                    }
+                    DelegateEnd::Done { content, is_error } => {
+                        break 'run (content, is_error, false);
+                    }
+                }
+            }
             let ctx = ToolContext {
                 workspace_root: self.workspace_root,
                 scope: &thread.scope,
@@ -409,7 +454,12 @@ impl AgentRunner<'_> {
                 None => ToolHelpers::execute(&ctx, &call.name, &call.input, gate).await,
             };
             match outcome {
-                ToolOutcome::NeedsApproval(approval) => return CallEnd::NeedsApproval(approval),
+                ToolOutcome::NeedsApproval(approval) => {
+                    return CallEnd::NeedsApproval {
+                        approval,
+                        child_thread: None,
+                    };
+                }
                 ToolOutcome::Done { content, is_error } => (content, is_error, false),
             }
         };
@@ -1120,7 +1170,7 @@ mod tests {
         assert!(requests[0].system.contains("ACTIVE SCOPE: `a`"));
         assert!(requests[0].system.contains("GOAL: Fix a"));
         assert!(!requests[0].system.contains("structured JSON"));
-        assert_eq!(requests[0].tool_names.len(), 7);
+        assert_eq!(requests[0].tool_names.len(), 8);
         assert_eq!(f.thread.messages.len(), 4);
         assert_eq!(
             tool_results(&f.thread.messages[2]),
@@ -1693,9 +1743,9 @@ done
             })
         );
         let names = &f.requests()[0].tool_names;
-        assert_eq!(names.len(), 8, "{names:?}");
+        assert_eq!(names.len(), 9, "{names:?}");
         assert_eq!(
-            names[7], "mcp__fake__echo",
+            names[8], "mcp__fake__echo",
             "`other` is not on the allowlist"
         );
         assert!(mcp_calls(&f.root).is_empty());
@@ -1768,7 +1818,7 @@ done
             ]),
         );
         assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
-        assert_eq!(f.requests()[0].tool_names.len(), 7);
+        assert_eq!(f.requests()[0].tool_names.len(), 8);
         let notice = f.events.iter().find_map(|e| match e {
             AgentEvent::Notice { text } if text.contains("MCP server `fake`") => Some(text),
             _ => None,
@@ -1778,5 +1828,270 @@ done
             "{:?}",
             f.events
         );
+    }
+
+    // --- delegate ---
+
+    use crate::agent::store::{ThreadHeader, ThreadStore};
+    use crate::agent::thread::DelegationStatus;
+
+    fn saved_header(id: &str, parent: Option<&str>, call: Option<&str>) -> ThreadHeader {
+        ThreadHeader {
+            id: id.to_string(),
+            goal: "g".to_string(),
+            provider: "anthropic".to_string(),
+            model: "m".to_string(),
+            created_ms: 1,
+            parent: parent.map(str::to_string),
+            worktree: None,
+            delegated_by_call: call.map(str::to_string),
+        }
+    }
+
+    /// `a/c` is a child component of the scope `a`; `b` is another component.
+    fn delegate_fixture(responses: Vec<ModelResponse>) -> Fixture {
+        let f = Fixture::new(responses);
+        std::fs::create_dir_all(f.root.join("a/c")).unwrap();
+        std::fs::write(f.root.join("a/c/.connor.jsonc"), "{}\n").unwrap();
+        std::fs::write(f.root.join("b/.connor.jsonc"), "{}\n").unwrap();
+        ThreadStore::new(&f.root)
+            .create(&saved_header("t1", None, None), &f.thread)
+            .unwrap();
+        f
+    }
+
+    fn delegate_call(id: &str, component: &str) -> ModelResponse {
+        call(
+            id,
+            "delegate",
+            json!({ "component": component, "task": "add x" }),
+        )
+    }
+
+    fn delegated(events: &[AgentEvent]) -> Vec<(String, DelegationStatus)> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                AgentEvent::Delegated {
+                    component, status, ..
+                } => Some((component.clone(), *status)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn delegate_runs_a_child_thread_and_returns_its_summary() {
+        let mut f = delegate_fixture(vec![
+            delegate_call("d1", "a/c"),
+            call(
+                "c1",
+                "write_file",
+                json!({ "path": "a/c/x.txt", "content": "x" }),
+            ),
+            text("child added x"),
+            text("parent done"),
+        ]);
+        assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
+        let results = tool_results(&f.thread.messages[2]);
+        assert_eq!(results.len(), 1);
+        let (content, is_error) = &results[0];
+        assert!(!is_error, "{content}");
+        assert!(content.starts_with("child added x\n\n[delegated] thread `"));
+        assert!(content.contains("on `a/c`: done; 2 model calls; files written: a/c/x.txt"));
+        assert_eq!(
+            std::fs::read_to_string(f.root.join("a/c/x.txt")).unwrap(),
+            "x"
+        );
+        assert_eq!(
+            delegated(&f.events),
+            [
+                ("a/c".to_string(), DelegationStatus::Started),
+                ("a/c".to_string(), DelegationStatus::Done)
+            ]
+        );
+        // The child's events stay in its own thread.
+        assert!(
+            !f.events
+                .iter()
+                .any(|e| matches!(e, AgentEvent::Message { text } if text == "child added x"))
+        );
+        let requests = f.requests();
+        assert!(requests[1].system.contains("ACTIVE SCOPE: `a/c`"));
+        assert!(requests[1].system.contains("GOAL: add x"));
+
+        let store = ThreadStore::new(&f.root);
+        let child = store
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|h| h.id != "t1")
+            .unwrap();
+        assert_eq!(child.parent.as_deref(), Some("t1"));
+        assert_eq!(child.delegated_by_call.as_deref(), Some("d1"));
+        assert_eq!(
+            (child.provider.as_str(), child.model.as_str()),
+            ("anthropic", "m")
+        );
+        let (_, thread, _) = store.load(&child.id).unwrap();
+        assert_eq!(thread.scope, "a/c");
+        assert_eq!(thread.messages.len(), 4);
+    }
+
+    #[tokio::test]
+    async fn delegate_outside_the_scope_points_to_request_change() {
+        let mut f = delegate_fixture(vec![
+            delegate_call("d1", "b"),
+            delegate_call("d2", "a"),
+            text("ok"),
+        ]);
+        assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
+        let outside = tool_results(&f.thread.messages[2]);
+        assert!(outside[0].1);
+        assert!(outside[0].0.contains("request_change"), "{}", outside[0].0);
+        let own = tool_results(&f.thread.messages[4]);
+        assert!(own[0].1);
+        assert!(own[0].0.contains("your own scope"), "{}", own[0].0);
+        assert_eq!(ThreadStore::new(&f.root).list().unwrap().len(), 1);
+        assert!(delegated(&f.events).is_empty());
+    }
+
+    #[tokio::test]
+    async fn child_approval_pauses_the_parent_and_resume_continues_the_child() {
+        let mut f = delegate_fixture(vec![
+            delegate_call("d1", "a/c"),
+            call(
+                "c1",
+                "write_file",
+                json!({ "path": "a/outside.txt", "content": "y" }),
+            ),
+            text("child wrote it"),
+            text("parent done"),
+        ]);
+        let end = f.send("go").await;
+        assert!(
+            matches!(&end, RunEnd::Paused(Approval::Write { path, .. }) if path == "a/outside.txt")
+        );
+        let pending = f.thread.pending.clone().unwrap();
+        let child_id = pending.child_thread.clone().unwrap();
+        assert_eq!(pending.calls[0].id, "d1");
+        assert!(f.events.iter().any(|e| matches!(
+            e,
+            AgentEvent::PermissionRequest { tool_call_id, child_thread: Some(c), .. }
+                if tool_call_id == "d1" && *c == child_id
+        )));
+        assert_eq!(
+            delegated(&f.events).last().map(|d| d.1),
+            Some(DelegationStatus::Paused)
+        );
+
+        // A restart: the parent is reloaded from the store and still points at the child.
+        let store = ThreadStore::new(&f.root);
+        store.save(&f.thread, 0).unwrap();
+        let (_, reloaded, _) = store.load("t1").unwrap();
+        assert_eq!(reloaded.pending, f.thread.pending);
+        f.thread = reloaded;
+
+        assert_eq!(
+            f.resume(Decision::AllowOnce).await,
+            RunEnd::Done(StopReason::EndTurn)
+        );
+        assert_eq!(
+            std::fs::read_to_string(f.root.join("a/outside.txt")).unwrap(),
+            "y"
+        );
+        let results = tool_results(&f.thread.messages[2]);
+        assert!(!results[0].1, "{}", results[0].0);
+        assert!(results[0].0.starts_with("child wrote it"));
+        assert_eq!(f.thread.scope, "a");
+        let (_, child, _) = store.load(&child_id).unwrap();
+        assert!(child.pending.is_none());
+        assert_eq!(child.scope, "a/c");
+        assert_eq!(
+            delegated(&f.events).last().map(|d| d.1),
+            Some(DelegationStatus::Done)
+        );
+    }
+
+    #[tokio::test]
+    async fn resume_of_a_lost_child_is_an_error_result() {
+        let mut f = delegate_fixture(vec![
+            delegate_call("d1", "a/c"),
+            call("c1", "run_command", json!({ "argv": ["touch", "a/c/y"] })),
+            text("parent sees the error"),
+        ]);
+        f.send("go").await;
+        let child_id = f
+            .thread
+            .pending
+            .as_ref()
+            .unwrap()
+            .child_thread
+            .clone()
+            .unwrap();
+        std::fs::remove_file(
+            f.root
+                .join(format!(".connor-state/threads/{child_id}.jsonl")),
+        )
+        .unwrap();
+        assert_eq!(
+            f.resume(Decision::AllowOnce).await,
+            RunEnd::Done(StopReason::EndTurn)
+        );
+        assert_eq!(
+            tool_results(&f.thread.messages[2]),
+            [(
+                format!("delegation interrupted; open thread {child_id}"),
+                true
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn delegation_depth_is_limited() {
+        let mut f = Fixture::new(vec![delegate_call("d1", "a/c"), text("ok")]);
+        std::fs::create_dir_all(f.root.join("a/c")).unwrap();
+        std::fs::write(f.root.join("a/c/.connor.jsonc"), "{}\n").unwrap();
+        let store = ThreadStore::new(&f.root);
+        let empty = AgentThread::new("x".to_string(), ".".to_string(), String::new());
+        store
+            .create(&saved_header("root", None, None), &empty)
+            .unwrap();
+        store
+            .create(&saved_header("mid", Some("root"), Some("x1")), &empty)
+            .unwrap();
+        store
+            .create(&saved_header("t1", Some("mid"), Some("x2")), &empty)
+            .unwrap();
+        assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
+        let results = tool_results(&f.thread.messages[2]);
+        assert!(results[0].1);
+        assert!(results[0].0.contains("depth limit (2)"), "{}", results[0].0);
+        assert_eq!(store.list().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn delegations_per_turn_are_limited() {
+        let calls = (1..=4)
+            .map(|i| ContentBlock::ToolUse {
+                id: format!("d{i}"),
+                name: "delegate".to_string(),
+                input: json!({ "component": "a/c", "task": format!("task {i}") }),
+            })
+            .collect();
+        let mut f = delegate_fixture(vec![
+            reply(calls, StopReason::ToolUse),
+            text("one"),
+            text("two"),
+            text("three"),
+            text("done"),
+        ]);
+        assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
+        let results = tool_results(&f.thread.messages[2]);
+        assert_eq!(results.len(), 4);
+        assert!(results[..3].iter().all(|r| !r.1));
+        assert!(results[3].1);
+        assert!(results[3].0.contains("at most 3"), "{}", results[3].0);
+        assert_eq!(ThreadStore::new(&f.root).list().unwrap().len(), 4);
     }
 }
