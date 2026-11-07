@@ -1,0 +1,14 @@
+// Spec DSL metadata (JSONC)
+{
+  "title": "spec",
+  "oneLiner": "The .connor.spec DSL: parser and AST for a component's intent (uses, never, allow, flows).",
+  "paragraph": "Language-agnostic, line-based DSL beside .connor. Paths are real folders; folder.symbol names a public symbol. Holds intent only; types come from the code. Parse errors carry line and column.",
+  "spec": [
+    "All errors are reported, not only the first",
+    "No dependency on the check module (check depends on spec)"
+  ],
+  "declaredDeps": [
+    "apps/backend/src/scope"
+  ],
+  "status": "approved"
+}

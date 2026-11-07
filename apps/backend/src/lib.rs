@@ -23,3 +23,4 @@ pub mod providers;
 pub mod routes;
 pub mod scip;
 pub mod scope;
+pub mod spec;
