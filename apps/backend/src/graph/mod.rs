@@ -400,7 +400,7 @@ impl GraphHelpers {
         let loaded = scip.load(workspace_root);
         let (source, warning) = match &loaded {
             Ok(graph) => {
-                let scip_edges = Self::component_type_edges(&nodes, &graph);
+                let scip_edges = Self::component_type_edges(&nodes, graph);
                 // SCIP-resolved edges replace text-matched imports for the same pair.
                 let covered: BTreeSet<(String, String)> = scip_edges
                     .iter()
