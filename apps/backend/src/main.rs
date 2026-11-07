@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 
 use connor_backend::llm::ModelSettings;
-use connor_backend::routes::{ModelHandle, RouteHelpers, SharedState};
+use connor_backend::routes::{ModelHandle, PersistHelpers, RouteHelpers, SharedState};
 use connor_backend::scope::GraphScanHelpers;
 use tokio::net::TcpListener;
 
@@ -26,6 +26,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(reason) => tracing::warn!("model unavailable: {reason}"),
     }
     let state = SharedState::new(workspace_root.clone(), model);
+    PersistHelpers::spawn(std::sync::Arc::clone(&state));
     let app = RouteHelpers::build_router(state);
 
     let port: u16 = std::env::var("PORT")
