@@ -320,7 +320,8 @@ The default model comes from the environment.
 | `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_BASE_URL` (default `https://openrouter.ai/api/v1`) | required, e.g. `anthropic/claude-sonnet-5-5` |
 
 `CONNOR_EFFORT` sets the Anthropic effort (`low`, `medium`, `high`, `xhigh`, `max`;
-default `high`).
+default `high`). `connor chat` and `connor tui` read the same variables; `--provider`,
+`--model` and `--effort` override them.
 
     export ANTHROPIC_API_KEY=...
     connor chat "Explain this repo"

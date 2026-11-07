@@ -1,6 +1,7 @@
 //! `connor init`: bootstraps an existing repo. Adds a `.connor.jsonc` and a `.connor.md` for
 //! the root and every folder `connor check` reports as C0001, with `uses` taken from the
-//! real dependencies, plus a short root `AGENTS.md`. Never overwrites a file.
+//! real dependencies, plus a short root `AGENTS.md`. Never overwrites a file. Appends
+//! Connor's local folders to `.gitignore` when they are missing there.
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -18,6 +19,11 @@ use crate::spec::{MigrateHelpers, SPEC_FILE};
 pub const PLACEHOLDER: &str = "TODO: one line";
 
 const AGENTS_FILE: &str = "AGENTS.md";
+
+const GITIGNORE_FILE: &str = ".gitignore";
+
+/// Connor's local folders (state and index cache); never committed.
+const GITIGNORE_LINES: [&str; 2] = [".connor-state/", ".connor-cache/"];
 
 const AGENTS_TEXT: &str = "# Agent Rules
 
@@ -40,6 +46,8 @@ pub struct InitPlan {
     pub files: Vec<InitFile>,
     /// `.connor.jsonc` files that got the placeholder `oneLiner`; a human should fill them.
     pub placeholders: Vec<String>,
+    /// Connor folders (`.connor-state/`, `.connor-cache/`) to append to `.gitignore`.
+    pub gitignore: Vec<String>,
 }
 
 /// A new component's `.connor.jsonc` values.
@@ -68,6 +76,7 @@ impl InitHelpers {
                 content: AGENTS_TEXT.to_string(),
             });
         }
+        plan.gitignore = Self::missing_gitignore_lines(workspace_root);
         Ok(plan)
     }
 
@@ -86,7 +95,52 @@ impl InitHelpers {
                 .and_then(|mut out| out.write_all(file.content.as_bytes()))
                 .map_err(io)?;
         }
-        Ok(())
+        Self::append_gitignore(workspace_root)
+    }
+
+    /// [`GITIGNORE_LINES`] not in `.gitignore` (a missing file has none). A line counts
+    /// with or without the leading and the trailing `/`.
+    fn missing_gitignore_lines(workspace_root: &Path) -> Vec<String> {
+        let text = std::fs::read_to_string(workspace_root.join(GITIGNORE_FILE)).unwrap_or_default();
+        let bare = |line: &str| {
+            line.trim()
+                .trim_start_matches('/')
+                .trim_end_matches('/')
+                .to_string()
+        };
+        let present: BTreeSet<String> = text.lines().map(bare).collect();
+        GITIGNORE_LINES
+            .into_iter()
+            .filter(|line| !present.contains(&bare(line)))
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// Appends the missing [`GITIGNORE_LINES`] (creates `.gitignore` when needed) and keeps
+    /// a trailing newline. Does nothing when no line is missing.
+    fn append_gitignore(workspace_root: &Path) -> Result<(), BackendError> {
+        let missing = Self::missing_gitignore_lines(workspace_root);
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let path = workspace_root.join(GITIGNORE_FILE);
+        let io = |source| BackendError::Io {
+            path: path.display().to_string(),
+            source,
+        };
+        let mut text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(err) => return Err(io(err)),
+        };
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        for line in missing {
+            text.push_str(&line);
+            text.push('\n');
+        }
+        std::fs::write(&path, text).map_err(io)
     }
 
     /// The root (when it has no `.connor.jsonc`) plus every C0001 folder, sorted.
@@ -334,6 +388,38 @@ mod tests {
         let report =
             CheckHelpers::run(&dir, &ScipIndex::new(), crate::check::CheckMode::AllStages).unwrap();
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    }
+
+    #[test]
+    fn gitignore_gets_only_missing_lines_once() {
+        let dir = fixture(&[
+            (".connor.jsonc", "{ \"title\": \"T\", \"oneLiner\": \"O\" }"),
+            ("AGENTS.md", "# rules\n"),
+            (".gitignore", "target\n/.connor-cache"),
+        ]);
+        let plan = InitHelpers::plan(&dir, &ScipIndex::new()).unwrap();
+        assert!(plan.files.is_empty(), "{:?}", paths(&plan));
+        assert_eq!(plan.gitignore, [".connor-state/"]);
+        InitHelpers::write(&dir, &plan).unwrap();
+        let expected = "target\n/.connor-cache\n.connor-state/\n";
+        let read = || std::fs::read_to_string(dir.join(".gitignore")).unwrap();
+        assert_eq!(read(), expected);
+        let again = InitHelpers::plan(&dir, &ScipIndex::new()).unwrap();
+        assert!(again.gitignore.is_empty());
+        InitHelpers::write(&dir, &plan).unwrap();
+        assert_eq!(read(), expected);
+    }
+
+    #[test]
+    fn gitignore_is_created_when_missing() {
+        let dir = fixture(&[("AGENTS.md", "# rules\n")]);
+        let plan = InitHelpers::plan(&dir, &ScipIndex::new()).unwrap();
+        assert_eq!(plan.gitignore, [".connor-state/", ".connor-cache/"]);
+        InitHelpers::write(&dir, &plan).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join(".gitignore")).unwrap(),
+            ".connor-state/\n.connor-cache/\n"
+        );
     }
 
     #[test]

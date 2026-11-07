@@ -59,8 +59,7 @@ C0013:
 
     allow C0004 crates/legacy reason "migration until v2"
 
-Note: `connor check --explain C0006` lists the codes that can be suppressed without
-C0013. `allow C0013` works (it suppresses the finding).
+`connor check --explain C0006` lists every code that can be suppressed.
 
 ## Output as JSON
 
