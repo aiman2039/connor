@@ -8,6 +8,10 @@
 //! - Caching: a breakpoint on the system prompt (covers tools + system) and top-level
 //!   automatic caching for the growing history.
 //! - Server-side refusal fallback (`fallbacks: "default"`).
+//!
+//! `fallbacks` and `block_binding` (and their beta headers) exist only on the first-party
+//! Claude API. Through a proxy (`ANTHROPIC_BASE_URL`, e.g. OpenRouter) they are left out:
+//! a rule change then fails the turn instead of dropping stale thinking.
 
 use serde_json::{Value, json};
 
@@ -25,6 +29,8 @@ pub struct AnthropicClient {
     url: String,
     api_key: String,
     effort: String,
+    /// True for `api.anthropic.com`; enables first-party-only request fields.
+    first_party: bool,
 }
 
 impl AnthropicClient {
@@ -32,26 +38,27 @@ impl AnthropicClient {
     /// `low`, `medium`, `high`, `xhigh`, `max`.
     pub fn from_env(effort: &str) -> Result<Self, LlmError> {
         let api_key = HttpHelpers::env_key("ANTHROPIC_API_KEY")?;
-        let url = format!(
-            "{}/messages",
-            HttpHelpers::base_url("ANTHROPIC_BASE_URL", DEFAULT_BASE_URL)
-        );
+        let base = HttpHelpers::base_url("ANTHROPIC_BASE_URL", DEFAULT_BASE_URL);
+        let url = format!("{base}/messages");
         Ok(Self {
             http: HttpHelpers::client(&url)?,
             url,
             api_key,
             effort: effort.to_string(),
+            first_party: base == DEFAULT_BASE_URL,
         })
     }
 
     pub async fn complete(&self, request: &ModelRequest<'_>) -> Result<ModelResponse, LlmError> {
-        let body = AnthropicMapping::request_body(request, &self.effort);
-        let builder = self
+        let body = AnthropicMapping::request_body(request, &self.effort, self.first_party);
+        let mut builder = self
             .http
             .post(&self.url)
             .header("x-api-key", &self.api_key)
-            .header("anthropic-version", API_VERSION)
-            .header("anthropic-beta", BETAS);
+            .header("anthropic-version", API_VERSION);
+        if self.first_party {
+            builder = builder.header("anthropic-beta", BETAS);
+        }
         let value = HttpHelpers::post_json(builder, &self.url, &body).await?;
         AnthropicMapping::parse_response(&value, request.model)
     }
@@ -60,7 +67,7 @@ impl AnthropicClient {
 struct AnthropicMapping;
 
 impl AnthropicMapping {
-    fn request_body(request: &ModelRequest<'_>, effort: &str) -> Value {
+    fn request_body(request: &ModelRequest<'_>, effort: &str, first_party: bool) -> Value {
         let ModelRequest {
             model,
             system,
@@ -72,14 +79,14 @@ impl AnthropicMapping {
             "model": model,
             "max_tokens": max_tokens,
             "messages": Self::messages(messages),
-            "thinking": {
-                "type": "adaptive",
-                "block_binding": { "prefix_mismatch_behavior": "drop_block" },
-            },
+            "thinking": { "type": "adaptive" },
             "output_config": { "effort": effort },
-            "fallbacks": "default",
             "cache_control": { "type": "ephemeral" },
         });
+        if first_party {
+            body["thinking"]["block_binding"] = json!({ "prefix_mismatch_behavior": "drop_block" });
+            body["fallbacks"] = json!("default");
+        }
         if !system.trim().is_empty() {
             body["system"] = json!([{
                 "type": "text",
@@ -300,6 +307,7 @@ mod tests {
                 max_tokens: 16000,
             },
             "high",
+            true,
         );
         let expected = json!({
             "model": "claude-opus-5-5",
@@ -331,9 +339,28 @@ mod tests {
                 max_tokens: 10,
             },
             "low",
+            false,
         );
         assert!(body.get("system").is_none());
         assert!(body.get("tools").is_none());
+    }
+
+    #[test]
+    fn proxy_requests_leave_out_first_party_fields() {
+        let body = AnthropicMapping::request_body(
+            &ModelRequest {
+                model: "m",
+                system: "S",
+                messages: &[],
+                tools: &[],
+                max_tokens: 10,
+            },
+            "low",
+            false,
+        );
+        assert_eq!(body["thinking"], json!({ "type": "adaptive" }));
+        assert!(body.get("fallbacks").is_none());
+        assert_eq!(body["output_config"], json!({ "effort": "low" }));
     }
 
     #[test]
