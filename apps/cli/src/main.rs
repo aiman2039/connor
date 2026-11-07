@@ -17,6 +17,7 @@ use chat::{ChatArgs, ChatCommand};
 use clap::{Parser, Subcommand, ValueEnum};
 use connor_backend::check::{CheckHelpers, Code};
 use connor_backend::init::InitHelpers;
+use connor_backend::routes::{AccessGate, RouteHelpers};
 use connor_backend::scip::ScipIndex;
 use connor_backend::spec::MermaidHelpers;
 use render::RenderHelpers;
@@ -37,6 +38,8 @@ enum Commands {
     /// Bootstrap an existing repo: a `.connor` and `.connor.spec` for the root and every
     /// folder `connor check` reports as C0001, plus a root AGENTS.md. Never overwrites.
     Init(InitArgs),
+    /// Serve the web UI and API on 127.0.0.1 and print the URL to open (with a session token).
+    Serve(ServeArgs),
     /// Work with `.connor.spec` files.
     #[command(subcommand)]
     Spec(SpecCommands),
@@ -97,6 +100,7 @@ fn main() -> ExitCode {
         Commands::Check(args) => CheckCommand::execute(&args),
         Commands::Chat(args) => ChatCommand::execute(&args),
         Commands::Init(args) => InitCommand::execute(&args),
+        Commands::Serve(args) => ServeCommand::execute(&args),
         Commands::Spec(SpecCommands::Mermaid { root }) => SpecCommand::mermaid(root.as_deref()),
         Commands::Spec(SpecCommands::Migrate { root }) => SpecCommand::migrate(root.as_deref()),
     };
@@ -244,6 +248,43 @@ impl SpecCommand {
         std::io::stdout()
             .write_all(MermaidHelpers::render(&set.specs).as_bytes())
             .map_err(|err| format!("cannot write output: {err}"))?;
+        Ok(ExitCode::SUCCESS)
+    }
+}
+
+#[derive(clap::Args)]
+struct ServeArgs {
+    /// Repo root. Default: git top-level of the current directory.
+    #[arg(long)]
+    root: Option<PathBuf>,
+    /// Port on 127.0.0.1.
+    #[arg(long, default_value_t = 3001)]
+    port: u16,
+}
+
+struct ServeCommand;
+
+impl ServeCommand {
+    /// Runs until interrupted. `CONNOR_TOKEN` fixes the token; `off` disables it.
+    fn execute(args: &ServeArgs) -> Result<ExitCode, String> {
+        let root = RootHelpers::resolve(args.root.as_deref())?;
+        let root = root
+            .canonicalize()
+            .map_err(|err| format!("cannot resolve `{}`: {err}", root.display()))?;
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|err| format!("cannot start runtime: {err}"))?;
+        runtime
+            .block_on(RouteHelpers::serve(
+                root,
+                args.port,
+                AccessGate::from_env(),
+                |url| {
+                    let _ = writeln!(std::io::stdout(), "Connor is running: open {url}");
+                },
+            ))
+            .map_err(|err| err.to_string())?;
         Ok(ExitCode::SUCCESS)
     }
 }
