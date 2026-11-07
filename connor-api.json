@@ -746,7 +746,7 @@
         "path": "connor_backend::agent::runner::AgentRunner<'_>",
         "kind": "Method",
         "name": "compact",
-        "signature": "pub async fn compact(&self, thread: &mut AgentThread, on_event: &mut dyn FnMut(AgentEvent) + Send) -> Result<bool, AgentError>"
+        "signature": "pub async fn compact(&self, thread: &mut AgentThread, focus: Option<&str>, on_event: &mut dyn FnMut(AgentEvent) + Send) -> Result<bool, AgentError>"
       },
       {
         "path": "connor_backend::agent::runner::AgentRunner<'_>",
@@ -1193,6 +1193,18 @@
         "signature": "pub summary: String"
       },
       {
+        "path": "connor_backend::agent::thread::AgentEvent::Compacted",
+        "kind": "Field",
+        "name": "tokens_after",
+        "signature": "pub tokens_after: u64"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::Compacted",
+        "kind": "Field",
+        "name": "tokens_before",
+        "signature": "pub tokens_before: u64"
+      },
+      {
         "path": "connor_backend::agent::thread::AgentEvent::Context",
         "kind": "Field",
         "name": "items",
@@ -1359,6 +1371,12 @@
         "kind": "Field",
         "name": "cancel",
         "signature": "pub cancel: Option<Arc<Atomic<bool>, Global>>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
+        "name": "compacted_messages",
+        "signature": "pub compacted_messages: usize"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -6935,6 +6953,12 @@
       {
         "path": "connor_backend::routes::agent",
         "kind": "Struct",
+        "name": "AgentCompactBody",
+        "signature": "pub struct AgentCompactBody"
+      },
+      {
+        "path": "connor_backend::routes::agent",
+        "kind": "Struct",
         "name": "AgentContextBody",
         "signature": "pub struct AgentContextBody"
       },
@@ -7009,6 +7033,12 @@
         "kind": "Struct",
         "name": "WorktreeView",
         "signature": "pub struct WorktreeView"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentCompactBody",
+        "kind": "Field",
+        "name": "focus",
+        "signature": "pub focus: Option<String>"
       },
       {
         "path": "connor_backend::routes::agent::AgentContextBody",
@@ -9549,6 +9579,12 @@
       {
         "path": "connor_cli::tui::bridge::Job",
         "kind": "EnumMember",
+        "name": "Compact",
+        "signature": "Compact(Option<String>)"
+      },
+      {
+        "path": "connor_cli::tui::bridge::Job",
+        "kind": "EnumMember",
         "name": "Resume",
         "signature": "Resume(Decision)"
       },
@@ -9745,6 +9781,18 @@
         "signature": "pub worktree: bool"
       },
       {
+        "path": "connor_cli::tui::controller::commands::history::Controller",
+        "kind": "Method",
+        "name": "finish_edit",
+        "signature": "pub fn finish_edit(&mut self, request: &EditRequest, text: Result<String, String>)"
+      },
+      {
+        "path": "connor_cli::tui::controller::commands::history::Controller",
+        "kind": "Method",
+        "name": "take_edit",
+        "signature": "pub fn take_edit(&mut self) -> Option<EditRequest>"
+      },
+      {
         "path": "connor_cli::tui::editor",
         "kind": "Struct",
         "name": "Editor",
@@ -9815,6 +9863,54 @@
         "kind": "Method",
         "name": "text",
         "signature": "pub fn text(&self) -> &str"
+      },
+      {
+        "path": "connor_cli::tui::external",
+        "kind": "Enum",
+        "name": "EditTarget",
+        "signature": "pub enum EditTarget"
+      },
+      {
+        "path": "connor_cli::tui::external",
+        "kind": "Struct",
+        "name": "EditRequest",
+        "signature": "pub struct EditRequest"
+      },
+      {
+        "path": "connor_cli::tui::external",
+        "kind": "Struct",
+        "name": "ExternalEditor",
+        "signature": "pub struct ExternalEditor"
+      },
+      {
+        "path": "connor_cli::tui::external::EditRequest",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: EditTarget"
+      },
+      {
+        "path": "connor_cli::tui::external::EditRequest",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
+        "path": "connor_cli::tui::external::EditTarget",
+        "kind": "EnumMember",
+        "name": "Context",
+        "signature": "Context"
+      },
+      {
+        "path": "connor_cli::tui::external::EditTarget",
+        "kind": "EnumMember",
+        "name": "Summary",
+        "signature": "Summary"
+      },
+      {
+        "path": "connor_cli::tui::external::ExternalEditor",
+        "kind": "StaticMethod",
+        "name": "edit",
+        "signature": "pub fn edit(text: &str) -> Result<String, String>"
       },
       {
         "path": "connor_cli::tui::help",
@@ -10306,7 +10402,7 @@
         "path": "connor_cli::tui::state::Overlay",
         "kind": "StaticMethod",
         "name": "context",
-        "signature": "pub fn context(preview: &PromptPreview, summary: Option<&str>) -> Self"
+        "signature": "pub fn context(preview: &PromptPreview, summary: Option<&str>, pending: Option<&str>) -> Self"
       },
       {
         "path": "connor_cli::tui::state::Overlay",
@@ -10373,6 +10469,12 @@
         "kind": "Field",
         "name": "terminal",
         "signature": "pub terminal: Terminal<CrosstermBackend<Stdout>>"
+      },
+      {
+        "path": "connor_cli::tui::terminal::TerminalGuard",
+        "kind": "Method",
+        "name": "suspend",
+        "signature": "pub fn suspend<T>(&mut self, run: impl FnOnce() -> T) -> Result<T, String>"
       },
       {
         "path": "connor_cli::tui::terminal::TerminalGuard",
