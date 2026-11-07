@@ -111,7 +111,7 @@ impl Controller {
     /// a run, for a delegated thread, and with uncommitted changes unless `force`.
     fn remove_worktree(&mut self, force: bool) -> Result<(), String> {
         self.not_running("remove the worktree")?;
-        let header = self.open_header()?;
+        let header = self.required_header()?;
         Self::not_delegated(header)?;
         let Some(worktree) = header.worktree.clone() else {
             self.app.transcript.notice(NO_WORKTREE.to_string());
@@ -146,7 +146,7 @@ impl Controller {
         Ok(())
     }
 
-    fn open_header(&self) -> Result<&ThreadHeader, String> {
+    fn required_header(&self) -> Result<&ThreadHeader, String> {
         self.open
             .as_ref()
             .map(|o| &o.header)
@@ -155,7 +155,7 @@ impl Controller {
 
     /// The open thread's worktree; `None` for a thread that works in place.
     fn open_worktree(&self) -> Result<Option<ThreadWorktree>, String> {
-        Ok(self.open_header()?.worktree.clone())
+        Ok(self.required_header()?.worktree.clone())
     }
 }
 

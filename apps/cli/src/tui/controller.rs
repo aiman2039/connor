@@ -14,7 +14,7 @@ use connor_backend::agent::{
 use connor_backend::commands::{CommandHelpers, CommandLine, Surface};
 use connor_backend::config::HarnessConfig;
 use connor_backend::feedback::FeedbackLog;
-use connor_backend::llm::{ModelClient, ModelSettings, Provider};
+use connor_backend::llm::{ModelClient, ModelPool, ModelSettings, Provider};
 use connor_backend::routes::{PermissionFeedback, PermissionFeedbackInput};
 use tokio::runtime::Handle;
 
@@ -70,7 +70,9 @@ pub struct Controller {
     store: ThreadStore,
     config: Arc<HarnessConfig>,
     defaults: NewThreadDefaults,
-    clients: ClientSource,
+    /// Clients per provider and effort; its default effort is the one from the command line.
+    models: ModelPool,
+    compact_at_tokens: u64,
     bridge: Bridge,
     open: Option<OpenThread>,
     /// Shared with the open thread's `cancel`; set by Esc / Ctrl+C during a run.
@@ -102,7 +104,8 @@ impl Controller {
             root,
             config,
             defaults,
-            clients,
+            models: Self::pool(clients),
+            compact_at_tokens,
             bridge,
             open: None,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -384,11 +387,13 @@ impl Controller {
         } else {
             None
         };
+        let effort = &self.defaults.settings.effort;
         let header = ThreadHeader {
             id: id.clone(),
             goal: goal.clone(),
             provider: self.defaults.settings.provider.as_str().to_string(),
             model: self.defaults.settings.model.clone(),
+            effort: (effort != self.models.default_effort()).then(|| effort.clone()),
             created_ms: Self::now_ms(),
             parent: None,
             worktree,
@@ -520,16 +525,25 @@ impl Controller {
         self.app.overlay = Some(Overlay::context(&preview, thread.summary.as_deref()));
     }
 
+    /// The client for the thread's provider at its effort.
     fn client_for(&self, header: &ThreadHeader) -> Result<Arc<ModelClient>, String> {
-        match &self.clients {
-            ClientSource::Fixed(client) => Ok(client.clone()),
-            ClientSource::Provider { effort } => {
-                let provider = Provider::parse(&header.provider)
-                    .ok_or_else(|| format!("unknown provider `{}`", header.provider))?;
-                ModelSettings::new(provider, Some(header.model.clone()), effort)
-                    .and_then(|settings| settings.client())
-                    .map(Arc::new)
-                    .map_err(|err| err.to_string())
+        let provider = Provider::parse(&header.provider)
+            .ok_or_else(|| format!("unknown provider `{}`", header.provider))?;
+        self.models
+            .client_with_effort(provider, header.effort.as_deref())
+            .map_err(|err| err.to_string())
+    }
+
+    /// A fixed client serves every provider and effort.
+    fn pool(clients: ClientSource) -> ModelPool {
+        match clients {
+            ClientSource::Provider { effort } => ModelPool::from_env(&effort),
+            ClientSource::Fixed(client) => {
+                let pool = ModelPool::offline();
+                for provider in Provider::ALL {
+                    pool.insert(provider, client.clone());
+                }
+                pool
             }
         }
     }

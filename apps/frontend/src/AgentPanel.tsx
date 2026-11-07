@@ -9,6 +9,7 @@ import { api } from './api.js';
 import { CommandList } from './CommandMenu.js';
 import { commandBlocked, completeCommands, completion, findCommand, moveSelection, needsArgs, parseCommandLine, popupQuery, suggestCommand } from './commands.js';
 import { worktreeAction, worktreeLines } from './diffView.js';
+import { effortLine, parseModelArg } from './modelCommands.js';
 import { describeError } from './toasts.js';
 import { Icon } from './Icon.js';
 import { Select } from './Select.js';
@@ -437,7 +438,34 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     fork: () => thread && void fork({ goal: '', scope: thread.scope, mode: 'full', model: keyOf(threadModel) }),
     clear: () => thread && setClearedAt({ id: thread.id, at: thread.transcript.length }),
     threads: () => setThreadPicker((n) => n + 1),
-    // Model group (#266)
+    // Model group (#266): no argument shows (read-only, also during a run); an argument changes the thread.
+    model: (args) => {
+      if (!thread) return;
+      if (!args[0]) return setCenter('settings');
+      if (busy) return setError('A run is in progress; `/model <provider/model>` waits for it.');
+      const choice = parseModelArg(args[0], thread.provider);
+      if ('error' in choice) return setError(choice.error);
+      void pickModel(choice);
+    },
+    effort: (args) => {
+      if (!thread) return;
+      if (!args[0]) {
+        void api
+          .agentStatus(thread.id)
+          .then((s) => setNotes([effortLine(s)]))
+          .catch((e) => setError(describeError(e)));
+        return;
+      }
+      if (busy) return setError('A run is in progress; `/effort <level>` waits for it.');
+      void api
+        .setAgentEffort(thread.id, args[0])
+        .then((t) => {
+          setThread(t);
+          setNotes([`Effort ${t.effort} for this thread.`]);
+        })
+        .catch((e) => setError(describeError(e)));
+    },
+    status: () => setCenter('status'),
     // History group (#267)
     // Worktree group (#268)
     diff: (args) => {

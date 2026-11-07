@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::thread::{AgentThread, PendingTools};
 use super::worktree::{ThreadWorktree, WorktreeHelpers};
-use crate::llm::{Message, Role};
+use crate::llm::{Message, Role, Usage};
 
 /// Facts about a thread, written first. A later header record (a model change) replaces it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +22,10 @@ pub struct ThreadHeader {
     pub goal: String,
     pub provider: String,
     pub model: String,
+    /// Reasoning effort for this thread (`low` … `max`); `None` = the default
+    /// (`CONNOR_EFFORT` / `--effort`). Only Anthropic uses it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     pub created_ms: u64,
     /// The thread this one was forked from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -62,6 +66,8 @@ struct ThreadState {
     summary: Option<String>,
     #[serde(default)]
     context_tokens: u64,
+    #[serde(default)]
+    usage: Usage,
     /// The trailing user message that was not sent yet.
     tail: Option<Message>,
 }
@@ -178,6 +184,7 @@ impl ThreadStore {
             rules_digest,
             summary,
             context_tokens,
+            usage,
             tail,
         } = state;
         let mut thread = AgentThread::new(header.id.clone(), scope, header.goal.clone());
@@ -190,6 +197,7 @@ impl ThreadStore {
         thread.rules_digest = rules_digest;
         thread.summary = summary;
         thread.context_tokens = context_tokens;
+        thread.usage = usage;
         Ok((header, thread, saved))
     }
 
@@ -275,6 +283,7 @@ impl ThreadStore {
             rules_digest: thread.rules_digest.clone(),
             summary: thread.summary.clone(),
             context_tokens: thread.context_tokens,
+            usage: thread.usage,
             tail: thread.messages.get(final_len).cloned(),
         }))
     }
@@ -335,6 +344,7 @@ mod tests {
             goal: "g".to_string(),
             provider: "anthropic".to_string(),
             model: "claude-opus-5-5".to_string(),
+            effort: None,
             created_ms: 1,
             parent: None,
             worktree: None,

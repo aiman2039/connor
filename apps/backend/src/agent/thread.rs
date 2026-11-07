@@ -36,6 +36,9 @@ pub struct AgentThread {
     /// Tokens the last model call used (input incl. cache + output), to trigger compaction.
     #[serde(default)]
     pub context_tokens: u64,
+    /// Tokens of every model call of this thread, summed (compaction included).
+    #[serde(default)]
+    pub usage: Usage,
     /// Set by a frontend (ACP `session/cancel`) to stop the run: tool calls not yet run are
     /// answered "cancelled" and no further model call is made. Not saved.
     #[serde(skip)]
@@ -56,6 +59,7 @@ impl AgentThread {
             rules_digest: None,
             summary: None,
             context_tokens: 0,
+            usage: Usage::default(),
             cancel: None,
         }
     }
