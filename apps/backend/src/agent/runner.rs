@@ -1764,14 +1764,23 @@ mod tests {
     /// `last_input` tokens. Then `tail` responses.
     fn long_turn(steps: usize, last_input: u64, tail: Vec<ModelResponse>) -> Fixture {
         let mut responses: Vec<ModelResponse> = (0..steps)
-            .map(|i| call(&format!("c{i}"), "read_file", json!({ "path": "a/big.txt" })))
+            .map(|i| {
+                call(
+                    &format!("c{i}"),
+                    "read_file",
+                    json!({ "path": "a/big.txt" }),
+                )
+            })
             .collect();
         if let Some(last) = responses.last_mut() {
             last.usage.input_tokens = last_input;
         }
         responses.extend(tail);
         let f = Fixture::new(responses);
-        let big: String = (0..200).map(|i| format!("line {i} of the output\n")).collect();
+        let big = (0..200)
+            .map(|i| format!("line {i} of the output"))
+            .collect::<Vec<_>>()
+            .join("\n");
         std::fs::write(f.root.join("a/big.txt"), big).unwrap();
         f
     }
@@ -1834,7 +1843,11 @@ mod tests {
         assert!(!tool_results(&last[6])[0].0.contains("pruned by Connor"));
         assert_valid_history(last);
         assert_eq!(
-            f.thread.rewritten_messages.keys().copied().collect::<Vec<_>>(),
+            f.thread
+                .rewritten_messages
+                .keys()
+                .copied()
+                .collect::<Vec<_>>(),
             vec![2, 4]
         );
     }
@@ -1858,7 +1871,10 @@ mod tests {
         let requests = f.requests();
         let summary = format!("{:?}", requests[6].messages);
         assert!(summary.contains("middle of the current turn"), "{summary}");
-        assert!(summary.contains("<prompt>\\ndo the task\\n</prompt>"), "{summary}");
+        assert!(
+            summary.contains("<prompt>\\ndo the task\\n</prompt>"),
+            "{summary}"
+        );
         assert!(summary.contains("Assistant called read_file"));
         // The model continues from the note (with the prompt), then the last 4 steps.
         let last = &requests[7].messages;

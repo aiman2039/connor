@@ -247,7 +247,13 @@ mod tests {
         assert!(report.chars_after < report.chars_before);
         assert!(result(&messages[2]).contains(PRUNE_MARK));
         assert!(result(&messages[2]).starts_with("line 0 of"));
-        assert!(result(&messages[2]).ends_with(&format!("…]\n{}", (180..200).map(|i| format!("line {i} of the output")).collect::<Vec<_>>().join("\n"))));
+        assert!(result(&messages[2]).ends_with(&format!(
+                "…]\n{}",
+                (180..200)
+                    .map(|i| format!("line {i} of the output"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            )));
         assert!(result(&messages[2]).contains("line 19 of the output\n[… 160 lines / "));
         for i in [6, 8, 10, 12] {
             assert_eq!(messages[i], before[i]);

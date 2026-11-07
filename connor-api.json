@@ -1537,6 +1537,12 @@
       {
         "path": "connor_backend::agent::thread::AgentEvent",
         "kind": "EnumMember",
+        "name": "Pruned",
+        "signature": "Pruned"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent",
+        "kind": "EnumMember",
         "name": "ScopeChanged",
         "signature": "ScopeChanged"
       },
@@ -1691,6 +1697,24 @@
         "signature": "pub tool_call_id: String"
       },
       {
+        "path": "connor_backend::agent::thread::AgentEvent::Pruned",
+        "kind": "Field",
+        "name": "chars_after",
+        "signature": "pub chars_after: usize"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::Pruned",
+        "kind": "Field",
+        "name": "chars_before",
+        "signature": "pub chars_before: usize"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::Pruned",
+        "kind": "Field",
+        "name": "results",
+        "signature": "pub results: usize"
+      },
+      {
         "path": "connor_backend::agent::thread::AgentEvent::ScopeChanged",
         "kind": "Field",
         "name": "scope",
@@ -1803,6 +1827,12 @@
         "kind": "Field",
         "name": "pending",
         "signature": "pub pending: Option<PendingTools>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
+        "name": "rewritten_messages",
+        "signature": "pub rewritten_messages: BTreeMap<usize, Vec<ContentBlock, Global>, Global>"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
