@@ -2754,3 +2754,27 @@ button.toast-close {
     transform: rotate(360deg);
   }
 }
+
+/* File editor close confirmation */
+.file-editor-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: var(--fs-sm);
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--line);
+}
+
+/* Layout popover rows */
+.popover-rows {
+  display: grid;
+  gap: 8px;
+  min-width: 260px;
+}
+.popover-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

@@ -3693,6 +3693,12 @@
         "signature": "pub positions: BTreeMap<String, (f64, f64), Global>"
       },
       {
+        "path": "connor_backend::graph::LayoutSaveInput",
+        "kind": "Field",
+        "name": "replace",
+        "signature": "pub replace: bool"
+      },
+      {
         "path": "connor_backend::graph::LayoutSaveRequest",
         "kind": "Field",
         "name": "mode",
@@ -3703,6 +3709,12 @@
         "kind": "Field",
         "name": "positions",
         "signature": "pub positions: &'a BTreeMap<String, (f64, f64), Global>"
+      },
+      {
+        "path": "connor_backend::graph::LayoutSaveRequest",
+        "kind": "Field",
+        "name": "replace",
+        "signature": "pub replace: bool"
       },
       {
         "path": "connor_backend::graph::LayoutSaveRequest",

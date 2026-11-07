@@ -714,6 +714,7 @@ impl RouteHelpers {
                 mode,
                 positions: &body.positions,
                 valid_ids: &valid_ids,
+                replace: body.replace,
             })
         })
         .await

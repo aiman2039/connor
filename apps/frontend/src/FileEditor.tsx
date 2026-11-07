@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { EditorView, basicSetup } from 'codemirror';
 import { EditorState, type Extension } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
@@ -18,6 +18,8 @@ export interface FileEditorProps {
   symbols: FlowNode[];
   /** Line to reveal when it changes (evidence links, outline clicks from outside). */
   revealLine: number | null;
+  /** Back to the chart. */
+  onClose?: () => void;
 }
 
 /** Language support by file name. `.connor.jsonc` is JSONC; `.connor.spec` stays plain. */
@@ -32,13 +34,35 @@ export function languageFor(path: string): Extension[] {
 }
 
 /** File editor for the center pane: syntax highlighting, save with Ctrl/⌘+S, conflict-safe. */
-export default function FileEditor({ path, symbols, revealLine }: FileEditorProps) {
+export default function FileEditor({ path, symbols, revealLine, onClose }: FileEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const [file, setFile] = useState<FilePreview | null>(null);
   /** Bumps on every load from disk; the editor is rebuilt only then (not on save). */
   const [loads, setLoads] = useState(0);
   const [dirty, setDirty] = useState(false);
+  /** Asked once when closing with unsaved changes. */
+  const [confirmClose, setConfirmClose] = useState(false);
+
+  const close = useCallback(() => {
+    if (!onClose) return;
+    if (dirty && !confirmClose) {
+      setConfirmClose(true);
+      return;
+    }
+    onClose();
+  }, [onClose, dirty, confirmClose]);
+
+  // Escape closes the file (outside the text, or anywhere when nothing is unsaved).
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('.context-menu, .select-list, .popover-panel')) return;
+      close();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [close]);
   const [status, setStatus] = useState('');
 
   const save = async () => {
@@ -121,6 +145,11 @@ export default function FileEditor({ path, symbols, revealLine }: FileEditorProp
   return (
     <div className="file-editor">
       <div className="file-editor-bar">
+        {onClose && (
+          <button className="icon ghost" title="Close file and go back to the chart (Esc)" aria-label="Close file" onClick={close}>
+            ✕
+          </button>
+        )}
         <span className="mono">{path}</span>
         {file && <span className="muted">{file.size} bytes</span>}
         {file?.truncated && <span className="muted">· too large to edit (read-only)</span>}
@@ -132,6 +161,17 @@ export default function FileEditor({ path, symbols, revealLine }: FileEditorProp
           Save
         </button>
       </div>
+      {confirmClose && (
+        <div className="file-editor-confirm" role="alert">
+          Unsaved changes in {path.split('/').pop()}.
+          <button className="sm" onClick={() => setConfirmClose(false)}>
+            Keep editing
+          </button>
+          <button className="sm danger" onClick={() => onClose?.()}>
+            Discard and close
+          </button>
+        </div>
+      )}
       <div className="file-editor-body">
         {outline.length > 0 && (
           <ul className="file-outline">

@@ -8,7 +8,26 @@ function loadElk(): Promise<ElkInstance> {
   return elkPromise;
 }
 
-const NODE_WIDTH = 210;
+/** Card width in BriefNode (CSS); measured sizes win when known. */
+const NODE_WIDTH = 228;
+
+export type Spacing = 'compact' | 'normal' | 'wide';
+
+/** ELK spacing for each setting. Wide also bundles parallel edges to cut crossings. */
+export function spacingOptions(spacing: Spacing): Record<string, string> {
+  const k = spacing === 'compact' ? 0.7 : spacing === 'wide' ? 1.6 : 1;
+  const px = (n: number) => String(Math.round(n * k));
+  return {
+    'elk.spacing.componentComponent': px(80),
+    'elk.spacing.nodeNode': px(56),
+    'elk.spacing.edgeNode': px(24),
+    'elk.spacing.edgeEdge': px(12),
+    'elk.layered.spacing.nodeNodeBetweenLayers': px(96),
+    'elk.layered.spacing.edgeNodeBetweenLayers': px(36),
+    'elk.layered.spacing.edgeEdgeBetweenLayers': px(16),
+    'elk.layered.mergeEdges': spacing === 'wide' ? 'true' : 'false',
+  };
+}
 
 function heightFor(node: FlowNode): number {
   if (node.kind === 'folder') return 112;
@@ -27,7 +46,15 @@ export async function layoutWithElk(
   edges: FlowEdge[],
   direction: 'DOWN' | 'RIGHT' = 'DOWN',
   saved?: SavedPositions,
+  opts: { spacing?: Spacing; sizes?: Map<string, { width: number; height: number }> } = {},
 ): Promise<Map<string, { x: number; y: number }>> {
+  const spacing = opts.spacing ?? 'normal';
+  // Real card sizes (never smaller than the estimate, so zoomed-out compact cards do not
+  // pack the layout tighter than the full cards).
+  const size = (n: FlowNode) => {
+    const m = opts.sizes?.get(n.id);
+    return { width: Math.max(m?.width ?? 0, NODE_WIDTH), height: Math.max(m?.height ?? 0, heightFor(n)) };
+  };
   const sortedNodes = [...nodes].sort((a, b) => a.id.localeCompare(b.id));
   const nodeIds = new Set(sortedNodes.map((n) => n.id));
   const validEdges = edges
@@ -44,19 +71,12 @@ export async function layoutWithElk(
       'elk.randomSeed': '1',
       'elk.edgeRouting': 'ORTHOGONAL',
       'elk.separateConnectedComponents': 'true',
-      'elk.spacing.componentComponent': '80',
-      'elk.spacing.nodeNode': '56',
-      'elk.layered.spacing.nodeNodeBetweenLayers': '96',
-      'elk.layered.spacing.edgeNodeBetweenLayers': '36',
+      ...spacingOptions(spacing),
       'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
       'elk.layered.crossingMinimization.strategy': 'LAYER_SWEEP',
       'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
     },
-    children: sortedNodes.map((n) => ({
-      id: n.id,
-      width: NODE_WIDTH,
-      height: heightFor(n),
-    })),
+    children: sortedNodes.map((n) => ({ id: n.id, ...size(n) })),
     edges: validEdges.map((e, idx) => ({
       id: `e-${idx}-${e.from}-${e.to}`,
       sources: [e.from],
