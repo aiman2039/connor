@@ -1386,6 +1386,13 @@ mod tests {
             "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
         )
         .unwrap();
+        for folder in ["crates/a", "crates/b", "web"] {
+            std::fs::write(
+                dir.join(folder).join(".connor"),
+                "{ \"title\": \"T\", \"oneLiner\": \"O\" }",
+            )
+            .unwrap();
+        }
         std::fs::write(dir.join("crates/a/src/lib.rs"), "pub fn a() { b::b(); }\n").unwrap();
         std::fs::write(dir.join("crates/b/src/lib.rs"), "pub fn b() {}\n").unwrap();
         // rustfmt splits long `.route(` calls; both forms must be found.
@@ -1404,6 +1411,19 @@ mod tests {
 
     fn build(dir: &Path, mode: GraphMode) -> VersionedGraph {
         GraphHelpers::build(dir, mode, &ScipIndex::without_indexers()).unwrap()
+    }
+
+    #[test]
+    fn components_are_connor_folders_only() {
+        let dir = fixture();
+        std::fs::create_dir_all(dir.join("tools/gen/src")).unwrap();
+        std::fs::write(dir.join("tools/gen/Cargo.toml"), "[package]\n").unwrap();
+        std::fs::create_dir_all(dir.join("crates/a/src/inner")).unwrap();
+        std::fs::write(dir.join("crates/a/src/inner/mod.rs"), "").unwrap();
+        let graph = build(&dir, GraphMode::Components);
+        let mut folders: Vec<&str> = graph.nodes.iter().map(|n| n.folder.as_str()).collect();
+        folders.sort_unstable();
+        assert_eq!(folders, [".", "crates/a", "crates/b", "web"]);
     }
 
     #[test]
