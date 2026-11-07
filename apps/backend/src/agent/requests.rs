@@ -205,6 +205,7 @@ impl RequestStore {
                 reason: err.to_string(),
             })?;
         let header = ThreadHeader {
+            title: None,
             id: id.clone(),
             goal: request.title.clone(),
             provider,

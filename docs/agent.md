@@ -205,6 +205,11 @@ Stdin is a JSON object with `event`, `threadId`, `scope`, `goal`, plus `prompt`
 `scripts/hooks/connor-check.sh` in this repo is an opt-in `turn_end` hook that sends the
 agent back when `connor check` has findings. It is not on by default because it is slow.
 
+`/hooks` (TUI and web, `GET /api/agent/threads/{id}/hooks`) lists the thread's hooks with
+the folder that lists each one and its last result: blocked, context, failed or ok, when,
+and the first line of the text. The last result is kept in memory per process (the web
+server and `connor tui` each have their own) and is keyed by event, command and tools.
+
 ## Component checks
 
 `checks` in `.connor.jsonc` verify a component:
@@ -269,6 +274,11 @@ Rules of folders below the scope are not loaded up front; the model loads them w
 - Start timeout 20 s (`startTimeoutSecs`), call timeout 60 s (`callTimeoutSecs`). A server
   that does not start is shown as a notice.
 - In Zed (`connor acp`), MCP servers configured in the editor are ignored.
+- `/mcp` shows each server's state: running (with its tools), starting, stopped (not
+  started yet; servers start with the thread's first run in this process) or failed (with
+  the last start error and the end of its stderr). `/mcp restart <name>` stops it and
+  starts it again from the current config. API: `GET /api/agent/threads/{id}/mcp`,
+  `POST /api/agent/threads/{id}/mcp/{name}/restart`.
 
 ## Compaction and handoff
 
@@ -323,8 +333,16 @@ Before you send, see exactly what the model gets:
 Each decision you make on a suggestion (approve or reject an inferred edge, a review
 answer, allow once / allow always / deny) appends one JSON line to
 `.connor-state/feedback/decisions.jsonl`. It stays local and holds no file contents, tool
-output or secrets. Read it with `GET /api/feedback?limit=N`. Turn it off with
-`CONNOR_FEEDBACK=off`.
+output or secrets. Read it with `/feedback` (counts by source and decision, and the last
+20 records) or `GET /api/feedback?limit=N`. Turn it off with `CONNOR_FEEDBACK=off`.
+
+## Goal and title
+
+`/goal` shows the thread's goal; `/goal <text>` changes it. The model gets the new goal
+from its next call. `/rename <title>` gives the thread a title for thread lists and trees
+(title, else goal, else the first message); the model does not see it, and `/rename -`
+removes it. Both append a header record to the thread log; the last one wins. API:
+`POST /api/agent/threads/{id}/goal {goal}`, `POST /api/agent/threads/{id}/title {title}`.
 
 ## Providers
 

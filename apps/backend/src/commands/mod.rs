@@ -13,6 +13,7 @@
 mod connor;
 mod history;
 mod input;
+mod inspect;
 mod mode;
 mod model;
 mod thread;
@@ -71,17 +72,19 @@ pub enum CommandGroup {
     History,
     Worktree,
     Connor,
+    Inspect,
     Input,
     Mode,
 }
 
 impl CommandGroup {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Thread,
         Self::Model,
         Self::History,
         Self::Worktree,
         Self::Connor,
+        Self::Inspect,
         Self::Input,
         Self::Mode,
     ];
@@ -93,6 +96,7 @@ impl CommandGroup {
             Self::History => "History and context",
             Self::Worktree => "Worktree",
             Self::Connor => "Connor",
+            Self::Inspect => "Inspect",
             Self::Input => "Input",
             Self::Mode => "Mode",
         }
@@ -315,6 +319,7 @@ const GROUPS: &[(CommandGroup, &[CommandSpec])] = &[
     (CommandGroup::History, history::COMMANDS),
     (CommandGroup::Worktree, worktree::COMMANDS),
     (CommandGroup::Connor, connor::COMMANDS),
+    (CommandGroup::Inspect, inspect::COMMANDS),
     (CommandGroup::Input, input::COMMANDS),
     (CommandGroup::Mode, mode::COMMANDS),
 ];

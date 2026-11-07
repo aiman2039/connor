@@ -235,6 +235,8 @@ pub struct AgentThreadView {
     pub id: String,
     pub scope: String,
     pub goal: String,
+    /// The thread's own name (`/rename`); `None` = lists show the goal.
+    pub title: Option<String>,
     pub provider: String,
     pub model: String,
     /// The thread's own effort (`/effort`); `None` = the server default.
@@ -341,6 +343,7 @@ impl RouteHelpers {
             Self::new_worktree(&root, &id, None)?
         };
         let header = ThreadHeader {
+            title: None,
             id: id.clone(),
             goal: goal.clone(),
             provider: choice.provider.as_str().to_string(),
@@ -498,6 +501,7 @@ impl RouteHelpers {
         .map_err(|reason| BackendError::BadRequest { reason })?;
         let (worktree, notices) = Self::follow_worktree(&root, &new_id, &source_header)?;
         let header = ThreadHeader {
+            title: None,
             id: new_id.clone(),
             goal: thread.goal.clone(),
             created_ms: std::time::SystemTime::now()
@@ -1011,6 +1015,7 @@ impl RouteHelpers {
             id: header.id.clone(),
             scope: thread.scope.clone(),
             goal: thread.goal.clone(),
+            title: header.title.clone(),
             provider: header.provider.clone(),
             model: header.model.clone(),
             effort: header.effort.clone(),

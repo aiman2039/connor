@@ -3391,6 +3391,23 @@ body.resizing {
   margin-left: 8px;
 }
 
+/* Inspect commands (#263 P1): /mcp, /hooks, /components, /feedback in the center pane. */
+.inspect-list {
+  display: grid;
+  gap: 6px;
+  outline: none;
+}
+.inspect-list .agent-request.active {
+  border-color: var(--accent-line);
+}
+.inspect-pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
 /* Markdown split view: editor left, live preview right */
 .file-editor-host.split-left,
 .markdown-body.split-right {

@@ -2238,6 +2238,7 @@ done
 
     fn saved_header(id: &str, parent: Option<&str>, call: Option<&str>) -> ThreadHeader {
         ThreadHeader {
+            title: None,
             id: id.to_string(),
             goal: "g".to_string(),
             provider: "anthropic".to_string(),

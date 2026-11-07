@@ -95,6 +95,8 @@ pub struct Controller {
     check: Option<std::sync::mpsc::Receiver<Result<ComponentFindings, String>>>,
     /// Code index for `/check`, kept between runs.
     scip: Arc<ScipIndex>,
+    /// `/mcp restart` running on the runtime.
+    mcp_restart: Option<commands::McpRestart>,
     /// Sent messages and commands (↑ ↓, Ctrl+R).
     history: InputHistory,
     /// ↑ ↓ browsing state.
@@ -141,6 +143,7 @@ impl Controller {
             quitting: false,
             check: None,
             scip: Arc::new(ScipIndex::new()),
+            mcp_restart: None,
             after_run: None,
             edit: None,
         };
@@ -172,6 +175,7 @@ impl Controller {
             self.handle(msg);
         }
         self.poll_check();
+        self.poll_mcp_restart();
     }
 
     /// Waits for one bridge message and applies it (tests).
@@ -457,6 +461,7 @@ impl Controller {
         };
         let effort = &self.defaults.settings.effort;
         let header = ThreadHeader {
+            title: None,
             id: id.clone(),
             goal: goal.clone(),
             provider: self.defaults.settings.provider.as_str().to_string(),

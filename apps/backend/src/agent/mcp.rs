@@ -44,6 +44,13 @@ type ThreadServers = Arc<tokio::sync::Mutex<BTreeMap<String, Arc<McpServer>>>>;
 static STARTED: LazyLock<Mutex<HashMap<(PathBuf, String), ThreadServers>>> =
     LazyLock::new(Default::default);
 
+/// (thread root, thread id, server name).
+type ServerKey = (PathBuf, String, String);
+
+/// The last start failure per server of a thread, for `/mcp`. A successful start
+/// removes it.
+static START_ERRORS: LazyLock<Mutex<HashMap<ServerKey, String>>> = LazyLock::new(Default::default);
+
 /// One running MCP server and the tools it gives to the model.
 struct McpServer {
     config: McpServerConfig,
@@ -71,11 +78,12 @@ pub struct McpStart<'a> {
 #[serde(rename_all = "snake_case")]
 pub enum McpState {
     Running,
-    /// A run is starting the thread's servers now.
+    /// A run (or `/mcp restart`) is starting the thread's servers now.
     Starting,
-    /// Not started yet (servers start with the thread's first run in this process), or
-    /// it failed to start or exited. A start failure is a notice of that run.
+    /// Not started yet: servers start with the thread's first run in this process.
     Stopped,
+    /// It did not start, or it exited. `error` says why.
+    Failed,
 }
 
 /// One configured MCP server of a thread.
@@ -83,6 +91,16 @@ pub enum McpState {
 pub struct McpServerState {
     pub name: String,
     pub state: McpState,
+    /// Program and arguments from `.connor.jsonc`.
+    pub command: Vec<String>,
+    /// Why it failed (the start error with the end of its stderr), for [`McpState::Failed`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The tools it gives to the model (after the `tools` allowlist); empty unless running.
+    pub tools: Vec<String>,
+    /// The `tools` allowlist from `.connor.jsonc`; `None` = all tools.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allowed: Option<Vec<String>>,
 }
 
 /// The MCP tools of one thread for one run.
@@ -117,9 +135,9 @@ impl McpTools {
             if let Some(old) = started.remove(&name) {
                 old.stop().await;
             }
-            match McpServer::start(workspace_root, &config).await {
+            match Self::start_one(workspace_root, thread_id, &name, &config).await {
                 Ok(server) => {
-                    started.insert(name, Arc::new(server));
+                    started.insert(name, server);
                 }
                 Err(reason) => {
                     notices.push(format!("MCP server `{name}` is not available: {reason}"));
@@ -128,6 +146,110 @@ impl McpTools {
         }
         let tools = Self::expose(&started, &mut notices);
         (tools, notices)
+    }
+
+    /// Stops the thread's server `name` (if it runs) and starts it again from the current
+    /// config. A run in progress keeps the old connection until it ends.
+    pub async fn restart(input: McpStart<'_>, name: &str) -> Result<McpServerState, String> {
+        let McpStart {
+            workspace_root,
+            thread_id,
+            scope,
+        } = input;
+        let (configs, _) = Self::collect(workspace_root, scope);
+        let config = configs.get(name).cloned().ok_or_else(|| {
+            let known: Vec<&str> = configs.keys().map(String::as_str).collect();
+            if known.is_empty() {
+                "no MCP server is configured for this thread".to_string()
+            } else {
+                format!(
+                    "no MCP server `{name}` for this thread (configured: {})",
+                    known.join(", ")
+                )
+            }
+        })?;
+        let entry = Self::thread_entry(workspace_root, thread_id, true)
+            .ok_or("cannot keep the server for this thread")?;
+        let mut started = entry.lock().await;
+        if let Some(old) = started.remove(name) {
+            old.stop().await;
+        }
+        if let Ok(server) = Self::start_one(workspace_root, thread_id, name, &config).await {
+            started.insert(name.to_string(), server);
+        }
+        let error = Self::start_error(workspace_root, thread_id, name);
+        Ok(Self::state_of(name, &config, Some(&started), error))
+    }
+
+    /// Starts one server and records (or clears) its start error for `/mcp`.
+    async fn start_one(
+        workspace_root: &Path,
+        thread_id: &str,
+        name: &str,
+        config: &McpServerConfig,
+    ) -> Result<Arc<McpServer>, String> {
+        let key = (
+            workspace_root.to_path_buf(),
+            thread_id.to_string(),
+            name.to_string(),
+        );
+        let result = McpServer::start(workspace_root, config).await;
+        let mut errors = START_ERRORS.lock().unwrap_or_else(PoisonError::into_inner);
+        match result {
+            Ok(server) => {
+                errors.remove(&key);
+                Ok(Arc::new(server))
+            }
+            Err(reason) => {
+                errors.insert(key, reason.clone());
+                Err(reason)
+            }
+        }
+    }
+
+    fn start_error(workspace_root: &Path, thread_id: &str, name: &str) -> Option<String> {
+        let key = (
+            workspace_root.to_path_buf(),
+            thread_id.to_string(),
+            name.to_string(),
+        );
+        START_ERRORS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+            .cloned()
+    }
+
+    /// One server's state. `started` is `None` while a run starts the thread's servers.
+    fn state_of(
+        name: &str,
+        config: &McpServerConfig,
+        started: Option<&BTreeMap<String, Arc<McpServer>>>,
+        error: Option<String>,
+    ) -> McpServerState {
+        let (state, error, tools) = match started.map(|s| s.get(name)) {
+            None => (McpState::Starting, None, Vec::new()),
+            Some(Some(server)) if server.is_alive() => (
+                McpState::Running,
+                None,
+                server.tools.iter().map(|t| t.name.to_string()).collect(),
+            ),
+            Some(Some(_)) => (
+                McpState::Failed,
+                Some(error.unwrap_or_else(|| "the server exited".to_string())),
+                Vec::new(),
+            ),
+            Some(None) if error.is_some() => (McpState::Failed, error, Vec::new()),
+            Some(None) => (McpState::Stopped, None, Vec::new()),
+        };
+        McpServerState {
+            name: name.to_string(),
+            state,
+            command: config.command.clone(),
+            error,
+            tools,
+            allowed: config.tools.clone(),
+        }
     }
 
     /// The servers configured for `scope`, root first; deeper folders replace same names.
@@ -161,22 +283,18 @@ impl McpTools {
         } = input;
         let (configs, warnings) = Self::collect(workspace_root, scope);
         let entry = Self::thread_entry(workspace_root, thread_id, false);
-        let started = entry.as_ref().map(|e| e.try_lock());
+        let none = BTreeMap::new();
+        let guard = entry.as_ref().map(|e| e.try_lock());
+        let started = match &guard {
+            None => Some(&none),
+            Some(Ok(servers)) => Some(&**servers),
+            Some(Err(_)) => None,
+        };
         let servers = configs
-            .keys()
-            .map(|name| {
-                let state = match &started {
-                    None => McpState::Stopped,
-                    Some(Err(_)) => McpState::Starting,
-                    Some(Ok(servers)) => match servers.get(name) {
-                        Some(server) if server.is_alive() => McpState::Running,
-                        _ => McpState::Stopped,
-                    },
-                };
-                McpServerState {
-                    name: name.clone(),
-                    state,
-                }
+            .iter()
+            .map(|(name, config)| {
+                let error = Self::start_error(workspace_root, thread_id, name);
+                Self::state_of(name, config, started, error)
             })
             .collect();
         (servers, warnings)
@@ -473,6 +591,85 @@ mod tests {
         assert_eq!(db.tools, None, "the deeper entry replaces the whole server");
         let (root_only, _) = McpTools::collect(&dir, ".");
         assert_eq!(root_only["db"].command, ["db-server", "--ro"]);
+    }
+
+    /// A minimal stdio MCP server (one JSON-RPC message per line) with tools `echo` and
+    /// `other`.
+    const FAKE_MCP: &str = r#"
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      ver=$(printf '%s\n' "$line" | sed -n 's/.*"protocolVersion":"\([^"]*\)".*/\1/p')
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"%s","capabilities":{"tools":{}},"serverInfo":{"name":"fake","version":"1"}}}\n' "$id" "$ver" ;;
+    *'"method":"tools/list"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"echo","inputSchema":{"type":"object"}},{"name":"other","inputSchema":{"type":"object"}}]}}\n' "$id" ;;
+    *'"id":'*)
+      printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"no such method"}}\n' "$id" ;;
+  esac
+done
+"#;
+
+    #[tokio::test]
+    async fn status_shows_failures_and_restart_starts_the_server_again() {
+        let dir = std::env::temp_dir().join(format!("connor-mcp-status-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("fake-mcp.sh"), FAKE_MCP).unwrap();
+        let write_meta = |good: bool| {
+            let fake = vec![
+                "sh".to_string(),
+                dir.join("fake-mcp.sh").display().to_string(),
+            ];
+            let bad = vec![
+                "sh".to_string(),
+                "-c".to_string(),
+                "echo 'bad token' >&2; exit 3".to_string(),
+            ];
+            std::fs::write(
+                dir.join(META_FILE),
+                json!({ "mcp": {
+                    "fake": { "command": if good { fake } else { bad }, "tools": ["echo"] },
+                    "idle": { "command": ["idle-server"] } } })
+                .to_string(),
+            )
+            .unwrap();
+        };
+        let start = || McpStart {
+            workspace_root: &dir,
+            thread_id: "t-status",
+            scope: ".",
+        };
+        write_meta(false);
+        let (servers, _) = McpTools::status(start());
+        assert_eq!(servers[0].name, "fake");
+        assert_eq!(servers[0].state, McpState::Stopped, "not started yet");
+        assert_eq!(servers[0].allowed, Some(vec!["echo".to_string()]));
+
+        let (tools, notices) = McpTools::start(start()).await;
+        assert!(tools.specs().is_empty());
+        assert_eq!(notices.len(), 2, "{notices:?}");
+        let (servers, _) = McpTools::status(start());
+        let fake = &servers[0];
+        assert_eq!(fake.state, McpState::Failed);
+        assert!(
+            fake.error.as_deref().unwrap_or("").contains("bad token"),
+            "{fake:?}"
+        );
+        assert_eq!(servers[1].name, "idle");
+        assert_eq!(servers[1].state, McpState::Failed);
+
+        write_meta(true);
+        let restarted = McpTools::restart(start(), "fake").await.unwrap();
+        assert_eq!(restarted.state, McpState::Running, "{restarted:?}");
+        assert_eq!(restarted.error, None);
+        assert_eq!(restarted.tools, ["echo"]);
+        let (servers, _) = McpTools::status(start());
+        assert_eq!(servers[0].state, McpState::Running);
+        assert_eq!(servers[0].tools, ["echo"]);
+
+        let err = McpTools::restart(start(), "nope").await.unwrap_err();
+        assert!(err.contains("configured: fake, idle"), "{err}");
     }
 
     #[test]

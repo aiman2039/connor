@@ -4,11 +4,17 @@
 //! stdin. Exit 0 = continue; stdout may be a JSON object `{"decision":"block","reason":…}`
 //! or `{"context":…}`, or plain text used as context. Exit 2 = block, stderr is the reason.
 //! Any other exit, a timeout, or a spawn error is reported and never blocks (fail-open).
+//!
+//! The last result of each hook (by event, command and tools filter) is kept in memory for
+//! `/hooks`; it covers the runs of this process only.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
+use serde::Serialize;
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 
@@ -16,6 +22,53 @@ use crate::scope::{HookEntry, HookEvent, META_FILE, ScopeHelpers};
 
 const DEFAULT_TIMEOUT_SECS: u64 = 30;
 const MAX_TEXT_BYTES: usize = 10_000;
+/// Characters of a hook's reason or context kept for `/hooks`.
+const LAST_TEXT_CHARS: usize = 200;
+
+/// A hook's identity for its last result: event, argv and tools filter.
+type HookKey = (&'static str, Vec<String>, Vec<String>);
+
+/// The last result of each hook run in this process.
+static LAST_RUNS: LazyLock<Mutex<HashMap<HookKey, HookRun>>> = LazyLock::new(Default::default);
+
+/// How a hook run ended, for `/hooks`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HookResult {
+    /// It blocked the prompt, the tool call or the turn end.
+    Blocked,
+    /// It continued and added context.
+    Context,
+    /// It could not decide (crash, timeout, missing program); the loop continued.
+    Failed,
+    /// It continued without context.
+    Ok,
+}
+
+/// The last run of one hook in this process.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HookRun {
+    pub result: HookResult,
+    pub at_ms: u64,
+    /// The first line of the reason or context, cut to 200 characters; empty for `ok`.
+    pub text: String,
+}
+
+/// One configured hook of a thread and its last result.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HookView {
+    /// The folder whose `.connor.jsonc` lists it (`.` = the repo root).
+    pub folder: String,
+    pub event: HookEvent,
+    pub command: Vec<String>,
+    /// Only these tools (`pre_tool` / `post_tool`); empty = all.
+    pub tools: Vec<String>,
+    pub timeout_secs: u64,
+    /// `None` = it has not run in this process.
+    pub last: Option<HookRun>,
+}
 
 /// What a hook decided.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,11 +91,52 @@ impl HookHelpers {
     /// Hooks from every `.connor.jsonc` on the path root → `scope`, in that order. A `.connor.jsonc`
     /// that fails to parse contributes no hooks and a warning (`connor check` reports it).
     pub fn collect(workspace_root: &Path, scope: &str) -> (Vec<HookEntry>, Vec<String>) {
+        let (sourced, warnings) = Self::collect_sourced(workspace_root, scope);
+        (
+            sourced.into_iter().map(|(_, hook)| hook).collect(),
+            warnings,
+        )
+    }
+
+    /// The hooks of [`Self::collect`] with their folder and their last result in this
+    /// process (`/hooks`).
+    pub fn list(workspace_root: &Path, scope: &str) -> (Vec<HookView>, Vec<String>) {
+        let (sourced, warnings) = Self::collect_sourced(workspace_root, scope);
+        let last = LAST_RUNS.lock().unwrap_or_else(PoisonError::into_inner);
+        let views = sourced
+            .into_iter()
+            .map(|(folder, hook)| {
+                let run = last.get(&Self::key(&hook)).cloned();
+                let HookEntry {
+                    event,
+                    command,
+                    tools,
+                    timeout_secs,
+                } = hook;
+                HookView {
+                    folder,
+                    event,
+                    command,
+                    tools,
+                    timeout_secs: timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS),
+                    last: run,
+                }
+            })
+            .collect();
+        (views, warnings)
+    }
+
+    fn collect_sourced(
+        workspace_root: &Path,
+        scope: &str,
+    ) -> (Vec<(String, HookEntry)>, Vec<String>) {
         let mut hooks = Vec::new();
         let mut warnings = Vec::new();
         for folder in ScopeHelpers::folder_chain(scope) {
             match ScopeHelpers::read_connor_meta(workspace_root, &folder) {
-                Ok(Some(meta)) => hooks.extend(meta.hooks),
+                Ok(Some(meta)) => {
+                    hooks.extend(meta.hooks.into_iter().map(|h| (folder.clone(), h)));
+                }
                 Ok(None) => {}
                 Err(err) => {
                     warnings.push(format!("hooks in `{folder}/{META_FILE}` ignored: {err}"));
@@ -52,8 +146,56 @@ impl HookHelpers {
         (hooks, warnings)
     }
 
-    /// Runs one hook. `payload` is a JSON object; `"event"` is added to it.
+    /// Runs one hook and keeps its result for `/hooks`. `payload` is a JSON object;
+    /// `"event"` is added to it.
     pub async fn run(workspace_root: &Path, hook: &HookEntry, payload: &Value) -> HookOutcome {
+        let outcome = Self::run_once(workspace_root, hook, payload).await;
+        Self::remember(hook, &outcome);
+        outcome
+    }
+
+    fn key(hook: &HookEntry) -> HookKey {
+        (
+            hook.event.as_str(),
+            hook.command.clone(),
+            hook.tools.clone(),
+        )
+    }
+
+    fn remember(hook: &HookEntry, outcome: &HookOutcome) {
+        let (result, text) = match outcome {
+            HookOutcome::Continue { context: None } => (HookResult::Ok, ""),
+            HookOutcome::Continue {
+                context: Some(context),
+            } => (HookResult::Context, context.as_str()),
+            HookOutcome::Block { reason } => (HookResult::Blocked, reason.as_str()),
+            HookOutcome::Failed { reason } => (HookResult::Failed, reason.as_str()),
+        };
+        let run = HookRun {
+            result,
+            at_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+            text: Self::short(text),
+        };
+        LAST_RUNS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(Self::key(hook), run);
+    }
+
+    /// The first non-blank line, cut to [`LAST_TEXT_CHARS`]; `…` marks a cut.
+    fn short(text: &str) -> String {
+        let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+        let first = lines.next().unwrap_or_default();
+        let mut short: String = first.chars().take(LAST_TEXT_CHARS).collect();
+        if first.chars().count() > LAST_TEXT_CHARS || lines.next().is_some() {
+            short.push('…');
+        }
+        short
+    }
+
+    async fn run_once(workspace_root: &Path, hook: &HookEntry, payload: &Value) -> HookOutcome {
         let Some((program, args)) = hook.command.split_first() else {
             return HookOutcome::Failed {
                 reason: "hook has an empty command".to_string(),
@@ -334,6 +476,47 @@ mod tests {
         assert!(
             matches!(out, HookOutcome::Failed { reason } if reason.contains("could not start"))
         );
+    }
+
+    #[tokio::test]
+    async fn list_shows_the_folder_and_the_last_result_of_each_hook() {
+        let dir = repo(&[]);
+        std::fs::create_dir_all(dir.join("a")).unwrap();
+        let block = dir.join("block.sh");
+        let note = dir.join("note.sh");
+        std::fs::write(
+            &block,
+            "echo 'no writes today' >&2; echo second >&2; exit 2",
+        )
+        .unwrap();
+        std::fs::write(&note, "echo 'see the style guide'").unwrap();
+        let root_meta = serde_json::json!({ "hooks": [
+            { "event": "pre_tool", "command": ["sh", block.display().to_string()], "tools": ["write_file"] } ] });
+        let a_meta = serde_json::json!({ "hooks": [
+            { "event": "turn_end", "command": ["sh", note.display().to_string()], "timeoutSecs": 5 },
+            { "event": "post_tool", "command": ["/nonexistent/never-run"] } ] });
+        std::fs::write(dir.join(".connor.jsonc"), root_meta.to_string()).unwrap();
+        std::fs::write(dir.join("a/.connor.jsonc"), a_meta.to_string()).unwrap();
+        let (hooks, warnings) = HookHelpers::collect(&dir, "a");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        for hook in &hooks[..2] {
+            HookHelpers::run(&dir, hook, &serde_json::json!({})).await;
+        }
+        let (views, _) = HookHelpers::list(&dir, "a");
+        assert_eq!(views.len(), 3);
+        assert_eq!(views[0].folder, ".");
+        assert_eq!(views[0].tools, ["write_file"]);
+        assert_eq!(views[0].timeout_secs, DEFAULT_TIMEOUT_SECS);
+        let last = views[0].last.as_ref().unwrap();
+        assert_eq!(last.result, HookResult::Blocked);
+        assert_eq!(last.text, "no writes today…");
+        assert!(last.at_ms > 0);
+        assert_eq!(views[1].folder, "a");
+        assert_eq!(views[1].timeout_secs, 5);
+        let last = views[1].last.as_ref().unwrap();
+        assert_eq!(last.result, HookResult::Context);
+        assert_eq!(last.text, "see the style guide");
+        assert_eq!(views[2].last, None, "never ran in this process");
     }
 
     #[test]

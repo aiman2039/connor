@@ -6,6 +6,7 @@ mod feedback;
 mod gate;
 mod grants;
 mod index;
+mod inspect;
 mod persist;
 mod requests;
 mod runtime;
@@ -578,6 +579,7 @@ impl RouteHelpers {
             .route("/requests", get(Self::list_requests))
             .route("/requests/{id}/accept", post(Self::accept_request))
             .route("/requests/{id}/dismiss", post(Self::dismiss_request))
+            .merge(Self::inspect_routes())
             .with_state(state);
 
         // No CORS layer: the UI is same-origin (embedded, or behind the Vite proxy).
