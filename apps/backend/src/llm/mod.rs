@@ -8,6 +8,8 @@
 mod anthropic;
 mod openai;
 mod scripted;
+mod settings;
+mod structured;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -15,6 +17,8 @@ use serde_json::Value;
 pub use anthropic::AnthropicClient;
 pub use openai::OpenAiClient;
 pub use scripted::{RecordedRequest, ScriptedClient};
+pub use settings::ModelSettings;
+pub use structured::{JsonAskInput, StructuredHelpers};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -126,6 +130,8 @@ pub struct ModelResponse {
 
 #[derive(Debug, thiserror::Error)]
 pub enum LlmError {
+    #[error("invalid model settings: {reason}")]
+    Config { reason: String },
     #[error("environment variable `{var}` is not set")]
     MissingKey { var: &'static str },
     #[error("request to {url} failed: {reason}")]
