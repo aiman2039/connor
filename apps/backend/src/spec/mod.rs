@@ -1,0 +1,80 @@
+//! The `.connor.spec` DSL: a component's intent (allowed and forbidden dependencies,
+//! allows, flows). Language-agnostic; paths are real folders, `folder.symbol` names a
+//! public symbol in that folder. Types and signatures come from the code, never from here.
+//!
+//! ```text
+//! # comment
+//! component apps/cli
+//! purpose "connor check and connor chat"
+//! uses apps/backend, apps/backend/src/check
+//! never apps/frontend
+//! allow C0004 apps/backend/src/llm reason "migration until v2"
+//! flow check
+//!   apps/cli.execute -> apps/backend/src/check.run
+//!   emits report
+//! ```
+
+mod parser;
+
+use serde::Serialize;
+
+pub use parser::SpecParser;
+
+/// File name of a component's spec, beside its `.connor`.
+pub const SPEC_FILE: &str = ".connor.spec";
+
+/// A parsed `.connor.spec`. Every item keeps its 1-based line for diagnostics.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Spec {
+    pub component: String,
+    pub purpose: Option<String>,
+    pub uses: Vec<FolderRef>,
+    pub never: Vec<FolderRef>,
+    pub allows: Vec<SpecAllow>,
+    pub flows: Vec<Flow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FolderRef {
+    pub folder: String,
+    pub line: usize,
+}
+
+/// `allow <code> <target> reason "<text>"`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SpecAllow {
+    pub code: String,
+    pub target: String,
+    pub reason: String,
+    pub line: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Flow {
+    pub name: String,
+    pub line: usize,
+    pub steps: Vec<FlowStep>,
+    pub emits: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FlowStep {
+    pub from: Endpoint,
+    pub to: Endpoint,
+    pub line: usize,
+}
+
+/// `folder` or `folder.symbol` (root: `.` or `.symbol`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Endpoint {
+    pub folder: String,
+    pub symbol: Option<String>,
+}
+
+/// A parse or validation error at a 1-based line and column.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SpecError {
+    pub line: usize,
+    pub column: usize,
+    pub message: String,
+}
