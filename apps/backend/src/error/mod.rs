@@ -23,6 +23,10 @@ pub enum BackendError {
     Jsonc { path: String, reason: String },
     #[error("provider error: {reason}")]
     Provider { reason: String },
+    #[error("model unavailable: {reason}")]
+    ModelUnavailable { reason: String },
+    #[error("conflict: {reason}")]
+    Conflict { reason: String },
     #[error("code index unavailable: {reason}")]
     Index { reason: String },
     #[error("cannot walk '{path}': {reason}")]
@@ -36,7 +40,8 @@ impl IntoResponse for BackendError {
                 StatusCode::BAD_REQUEST
             }
             Self::NotFound { .. } => StatusCode::NOT_FOUND,
-            Self::ScopeApprovalRequired { .. } => StatusCode::CONFLICT,
+            Self::ScopeApprovalRequired { .. } | Self::Conflict { .. } => StatusCode::CONFLICT,
+            Self::ModelUnavailable { .. } => StatusCode::SERVICE_UNAVAILABLE,
             Self::Io { .. } | Self::Provider { .. } | Self::Walk { .. } | Self::Index { .. } => {
                 StatusCode::INTERNAL_SERVER_ERROR
             }

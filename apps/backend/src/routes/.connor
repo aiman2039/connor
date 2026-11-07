@@ -8,6 +8,7 @@
     "Persists approved batch specs into per-folder .connor JSONC"
   ],
   "declaredDeps": [
+    "apps/backend/src/agent",
     "apps/backend/src/bisect",
     "apps/backend/src/config",
     "apps/backend/src/error",

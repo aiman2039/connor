@@ -41,7 +41,7 @@ impl AgentRunner<'_> {
         &self,
         thread: &mut AgentThread,
         text: &str,
-        on_event: &mut dyn FnMut(AgentEvent),
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
         if thread.pending.is_some() {
             return Err(AgentError::AwaitingApproval);
@@ -57,7 +57,7 @@ impl AgentRunner<'_> {
         &self,
         thread: &mut AgentThread,
         decision: Decision,
-        on_event: &mut dyn FnMut(AgentEvent),
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
         let pending = thread.pending.take().ok_or(AgentError::NothingPending)?;
         let PendingTools {
@@ -101,7 +101,7 @@ impl AgentRunner<'_> {
     async fn drive(
         &self,
         thread: &mut AgentThread,
-        on_event: &mut dyn FnMut(AgentEvent),
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
         let tools = ToolHelpers::specs();
         for _ in 0..self.max_steps {
@@ -149,7 +149,7 @@ impl AgentRunner<'_> {
         thread: &mut AgentThread,
         calls: &[ToolCall],
         mut results: Vec<ContentBlock>,
-        on_event: &mut dyn FnMut(AgentEvent),
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> StepEnd {
         for (index, call) in calls.iter().enumerate() {
             let gate = if Self::command_allowed(thread, call) {
@@ -196,7 +196,7 @@ impl AgentRunner<'_> {
         thread: &AgentThread,
         call: &ToolCall,
         gate: Gate,
-        on_event: &mut dyn FnMut(AgentEvent),
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> ContentBlock {
         let ctx = ToolContext {
             workspace_root: self.workspace_root,
@@ -223,7 +223,7 @@ impl AgentRunner<'_> {
     fn remember(
         thread: &mut AgentThread,
         approval: &Approval,
-        on_event: &mut dyn FnMut(AgentEvent),
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) {
         match approval {
             Approval::Write { path, .. } => {
@@ -276,7 +276,10 @@ impl AgentRunner<'_> {
     }
 
     /// Emits the assistant's text and tool calls; returns the calls.
-    fn emit_turn(content: &[ContentBlock], on_event: &mut dyn FnMut(AgentEvent)) -> Vec<ToolCall> {
+    fn emit_turn(
+        content: &[ContentBlock],
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Vec<ToolCall> {
         let mut calls = Vec::new();
         for block in content {
             match block {
