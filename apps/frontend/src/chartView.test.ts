@@ -7,6 +7,9 @@ import {
   flowKey,
   flowOverlay,
   keepTraceEdges,
+  pathEdgeKeys,
+  reachable,
+  shortestPath,
   violationOverlay,
   visibleOwner,
 } from './chartView.js';
@@ -104,6 +107,31 @@ describe('declared flows', () => {
     ]);
     expect([...nodes].sort()).toEqual(['apps/backend', 'apps/cli']);
     expect(flowKey({ component: 'apps/cli' }, flow)).toBe('apps/cli:check');
+  });
+});
+
+describe('focus and route', () => {
+  const edges = [
+    { from: 'a', to: 'b' },
+    { from: 'b', to: 'c' },
+    { from: 'a', to: 'd' },
+    { from: 'd', to: 'c' },
+    { from: 'c', to: 'a' }, // cycle back to the start
+    { from: 'x', to: 'b' },
+  ];
+
+  it('walks downstream and upstream without the start node', () => {
+    expect([...reachable(edges, 'b', 'down')].sort()).toEqual(['a', 'c', 'd']);
+    expect([...reachable(edges, 'b', 'up')].sort()).toEqual(['a', 'c', 'd', 'x']);
+    expect(reachable(edges, 'zz', 'down').size).toBe(0);
+  });
+
+  it('finds the shortest route deterministically, or none', () => {
+    expect(shortestPath(edges, 'a', 'c')).toEqual(['a', 'b', 'c']);
+    expect(shortestPath(edges, 'x', 'd')).toEqual(['x', 'b', 'c', 'a', 'd']);
+    expect(shortestPath(edges, 'c', 'x')).toBeNull();
+    expect(shortestPath(edges, 'a', 'a')).toEqual(['a']);
+    expect([...pathEdgeKeys(['a', 'b', 'c'])]).toEqual([edgeKey({ from: 'a', to: 'b' }), edgeKey({ from: 'b', to: 'c' })]);
   });
 });
 

@@ -145,3 +145,61 @@ export function flowOverlay(
   });
   return { edges, nodes };
 }
+
+/** Nodes reachable from `start` following edges forward (`down`) or backward (`up`),
+ *  excluding `start`. */
+export function reachable(
+  edges: readonly Pick<FlowEdge, 'from' | 'to'>[],
+  start: string,
+  direction: 'down' | 'up',
+): Set<string> {
+  const out = new Set<string>();
+  const queue = [start];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const e of edges) {
+      const [here, next] = direction === 'down' ? [e.from, e.to] : [e.to, e.from];
+      if (here === cur && next !== start && !out.has(next)) {
+        out.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return out;
+}
+
+/** Shortest directed path from `from` to `to` (node ids, both ends included), or `null`.
+ *  Neighbors are visited in sorted order, so ties resolve the same way every time. */
+export function shortestPath(
+  edges: readonly Pick<FlowEdge, 'from' | 'to'>[],
+  from: string,
+  to: string,
+): string[] | null {
+  if (from === to) return [from];
+  const next = new Map<string, string[]>();
+  for (const e of edges) next.set(e.from, [...(next.get(e.from) ?? []), e.to]);
+  for (const list of next.values()) list.sort();
+  const prev = new Map<string, string>([[from, from]]);
+  const queue = [from];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const n of next.get(cur) ?? []) {
+      if (prev.has(n)) continue;
+      prev.set(n, cur);
+      if (n === to) {
+        const path = [to];
+        while (path[0] !== from) path.unshift(prev.get(path[0]!)!);
+        return path;
+      }
+      queue.push(n);
+    }
+  }
+  return null;
+}
+
+/** Edge keys along a path of node ids. */
+export function pathEdgeKeys(path: readonly string[]): Set<string> {
+  const keys = new Set<string>();
+  for (let i = 1; i < path.length; i++) keys.add(edgeKey({ from: path[i - 1]!, to: path[i]! }));
+  return keys;
+}

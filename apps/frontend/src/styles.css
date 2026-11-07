@@ -1665,3 +1665,12 @@ pre {
   font-weight: 600;
 }
 
+/* --- Focus and route --- */
+.brief-node.upstream {
+  border-color: #b58cff;
+}
+.brief-node.on-route {
+  outline: 2px solid #f0a35e;
+  outline-offset: 2px;
+}
+
