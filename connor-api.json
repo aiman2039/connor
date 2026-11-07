@@ -2921,6 +2921,542 @@
         "signature": "pub fn explain(self) -> &'static str"
       }
     ],
+    "apps/backend/src/commands": [
+      {
+        "path": "connor_backend",
+        "kind": "Module",
+        "name": "commands",
+        "signature": "pub mod commands"
+      },
+      {
+        "path": "connor_backend::commands",
+        "kind": "Enum",
+        "name": "ArgKind",
+        "signature": "pub enum ArgKind"
+      },
+      {
+        "path": "connor_backend::commands",
+        "kind": "Enum",
+        "name": "CommandError",
+        "signature": "pub enum CommandError"
+      },
+      {
+        "path": "connor_backend::commands",
+        "kind": "Enum",
+        "name": "CommandGroup",
+        "signature": "pub enum CommandGroup"
+      },
+      {
+        "path": "connor_backend::commands",
+        "kind": "Enum",
+        "name": "CommandLine",
+        "signature": "pub enum CommandLine"
+      },
+      {
+        "path": "connor_backend::commands",
+        "kind": "Enum",
+        "name": "Surface",
+        "signature": "pub enum Surface"
+      },
+      {
+        "path": "connor_backend::commands",
+        "kind": "Struct",
+        "name": "ArgSpec",
+        "signature": "pub struct ArgSpec"
+      },
+      {
+        "path": "connor_backend::commands",
+        "kind": "Struct",
+        "name": "CommandCatalog",
+        "signature": "pub struct CommandCatalog"
+      },
+      {
+        "path": "connor_backend::commands",
+        "kind": "Struct",
+        "name": "CommandHelpers",
+        "signature": "pub struct CommandHelpers"
+      },
+      {
+        "path": "connor_backend::commands",
+        "kind": "Struct",
+        "name": "CommandSpec",
+        "signature": "pub struct CommandSpec"
+      },
+      {
+        "path": "connor_backend::commands",
+        "kind": "Struct",
+        "name": "GroupView",
+        "signature": "pub struct GroupView"
+      },
+      {
+        "path": "connor_backend::commands",
+        "kind": "Struct",
+        "name": "ParsedCommand",
+        "signature": "pub struct ParsedCommand"
+      },
+      {
+        "path": "connor_backend::commands",
+        "kind": "Struct",
+        "name": "Surfaces",
+        "signature": "pub struct Surfaces"
+      },
+      {
+        "path": "connor_backend::commands::ArgKind",
+        "kind": "EnumMember",
+        "name": "Command",
+        "signature": "Command"
+      },
+      {
+        "path": "connor_backend::commands::ArgKind",
+        "kind": "EnumMember",
+        "name": "Component",
+        "signature": "Component"
+      },
+      {
+        "path": "connor_backend::commands::ArgKind",
+        "kind": "EnumMember",
+        "name": "Model",
+        "signature": "Model"
+      },
+      {
+        "path": "connor_backend::commands::ArgKind",
+        "kind": "EnumMember",
+        "name": "Path",
+        "signature": "Path"
+      },
+      {
+        "path": "connor_backend::commands::ArgKind",
+        "kind": "EnumMember",
+        "name": "Text",
+        "signature": "Text"
+      },
+      {
+        "path": "connor_backend::commands::ArgKind",
+        "kind": "EnumMember",
+        "name": "Thread",
+        "signature": "Thread"
+      },
+      {
+        "path": "connor_backend::commands::ArgSpec",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: ArgKind"
+      },
+      {
+        "path": "connor_backend::commands::ArgSpec",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: &'static str"
+      },
+      {
+        "path": "connor_backend::commands::ArgSpec",
+        "kind": "Field",
+        "name": "required",
+        "signature": "pub required: bool"
+      },
+      {
+        "path": "connor_backend::commands::ArgSpec",
+        "kind": "StaticMethod",
+        "name": "optional",
+        "signature": "pub const fn optional(name: &'static str, kind: ArgKind) -> Self"
+      },
+      {
+        "path": "connor_backend::commands::ArgSpec",
+        "kind": "StaticMethod",
+        "name": "required",
+        "signature": "pub const fn required(name: &'static str, kind: ArgKind) -> Self"
+      },
+      {
+        "path": "connor_backend::commands::CommandCatalog",
+        "kind": "Field",
+        "name": "commands",
+        "signature": "pub commands: Vec<&'static CommandSpec, Global>"
+      },
+      {
+        "path": "connor_backend::commands::CommandCatalog",
+        "kind": "Field",
+        "name": "groups",
+        "signature": "pub groups: Vec<GroupView, Global>"
+      },
+      {
+        "path": "connor_backend::commands::CommandError",
+        "kind": "EnumMember",
+        "name": "Empty",
+        "signature": "Empty"
+      },
+      {
+        "path": "connor_backend::commands::CommandError",
+        "kind": "EnumMember",
+        "name": "MissingArg",
+        "signature": "MissingArg"
+      },
+      {
+        "path": "connor_backend::commands::CommandError",
+        "kind": "EnumMember",
+        "name": "NotHere",
+        "signature": "NotHere"
+      },
+      {
+        "path": "connor_backend::commands::CommandError",
+        "kind": "EnumMember",
+        "name": "OpenQuote",
+        "signature": "OpenQuote"
+      },
+      {
+        "path": "connor_backend::commands::CommandError",
+        "kind": "EnumMember",
+        "name": "TooManyArgs",
+        "signature": "TooManyArgs"
+      },
+      {
+        "path": "connor_backend::commands::CommandError",
+        "kind": "EnumMember",
+        "name": "Unknown",
+        "signature": "Unknown"
+      },
+      {
+        "path": "connor_backend::commands::CommandError::MissingArg",
+        "kind": "Field",
+        "name": "arg",
+        "signature": "pub arg: &'static str"
+      },
+      {
+        "path": "connor_backend::commands::CommandError::MissingArg",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: &'static str"
+      },
+      {
+        "path": "connor_backend::commands::CommandError::MissingArg",
+        "kind": "Field",
+        "name": "usage",
+        "signature": "pub usage: String"
+      },
+      {
+        "path": "connor_backend::commands::CommandError::NotHere",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: &'static str"
+      },
+      {
+        "path": "connor_backend::commands::CommandError::NotHere",
+        "kind": "Field",
+        "name": "surface",
+        "signature": "pub surface: &'static str"
+      },
+      {
+        "path": "connor_backend::commands::CommandError::OpenQuote",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: &'static str"
+      },
+      {
+        "path": "connor_backend::commands::CommandError::TooManyArgs",
+        "kind": "Field",
+        "name": "max",
+        "signature": "pub max: usize"
+      },
+      {
+        "path": "connor_backend::commands::CommandError::TooManyArgs",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: &'static str"
+      },
+      {
+        "path": "connor_backend::commands::CommandError::TooManyArgs",
+        "kind": "Field",
+        "name": "usage",
+        "signature": "pub usage: String"
+      },
+      {
+        "path": "connor_backend::commands::CommandError::Unknown",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::commands::CommandError::Unknown",
+        "kind": "Field",
+        "name": "suggestion",
+        "signature": "pub suggestion: Option<&'static str>"
+      },
+      {
+        "path": "connor_backend::commands::CommandGroup",
+        "kind": "Constant",
+        "name": "ALL",
+        "signature": "pub const ALL: [Self; {const}]"
+      },
+      {
+        "path": "connor_backend::commands::CommandGroup",
+        "kind": "EnumMember",
+        "name": "Connor",
+        "signature": "Connor"
+      },
+      {
+        "path": "connor_backend::commands::CommandGroup",
+        "kind": "EnumMember",
+        "name": "History",
+        "signature": "History"
+      },
+      {
+        "path": "connor_backend::commands::CommandGroup",
+        "kind": "EnumMember",
+        "name": "Input",
+        "signature": "Input"
+      },
+      {
+        "path": "connor_backend::commands::CommandGroup",
+        "kind": "EnumMember",
+        "name": "Model",
+        "signature": "Model"
+      },
+      {
+        "path": "connor_backend::commands::CommandGroup",
+        "kind": "EnumMember",
+        "name": "Thread",
+        "signature": "Thread"
+      },
+      {
+        "path": "connor_backend::commands::CommandGroup",
+        "kind": "EnumMember",
+        "name": "Worktree",
+        "signature": "Worktree"
+      },
+      {
+        "path": "connor_backend::commands::CommandGroup",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::commands::CommandHelpers",
+        "kind": "StaticMethod",
+        "name": "catalog",
+        "signature": "pub fn catalog() -> Vec<&'static CommandSpec>"
+      },
+      {
+        "path": "connor_backend::commands::CommandHelpers",
+        "kind": "StaticMethod",
+        "name": "catalog_view",
+        "signature": "pub fn catalog_view() -> CommandCatalog"
+      },
+      {
+        "path": "connor_backend::commands::CommandHelpers",
+        "kind": "StaticMethod",
+        "name": "complete",
+        "signature": "pub fn complete(prefix: &str, surface: Surface) -> Vec<&'static CommandSpec>"
+      },
+      {
+        "path": "connor_backend::commands::CommandHelpers",
+        "kind": "StaticMethod",
+        "name": "find",
+        "signature": "pub fn find(name: &str) -> Option<&'static CommandSpec>"
+      },
+      {
+        "path": "connor_backend::commands::CommandHelpers",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(input: &str, surface: Surface) -> Result<CommandLine, CommandError>"
+      },
+      {
+        "path": "connor_backend::commands::CommandHelpers",
+        "kind": "StaticMethod",
+        "name": "suggest",
+        "signature": "pub fn suggest(name: &str, surface: Surface) -> Option<&'static str>"
+      },
+      {
+        "path": "connor_backend::commands::CommandLine",
+        "kind": "EnumMember",
+        "name": "Command",
+        "signature": "Command(ParsedCommand)"
+      },
+      {
+        "path": "connor_backend::commands::CommandLine",
+        "kind": "EnumMember",
+        "name": "Message",
+        "signature": "Message(String)"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Field",
+        "name": "aliases",
+        "signature": "pub aliases: &'static [&'static str]"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Field",
+        "name": "args",
+        "signature": "pub args: &'static [ArgSpec]"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Field",
+        "name": "details",
+        "signature": "pub details: &'static str"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Field",
+        "name": "group",
+        "signature": "pub group: CommandGroup"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: &'static str"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Field",
+        "name": "needs_thread",
+        "signature": "pub needs_thread: bool"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Field",
+        "name": "read_only",
+        "signature": "pub read_only: bool"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Field",
+        "name": "summary",
+        "signature": "pub summary: &'static str"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Field",
+        "name": "surfaces",
+        "signature": "pub surfaces: Surfaces"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Method",
+        "name": "aliases",
+        "signature": "pub const fn aliases(self, aliases: &'static [&'static str]) -> Self"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Method",
+        "name": "args",
+        "signature": "pub const fn args(self, args: &'static [ArgSpec]) -> Self"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Method",
+        "name": "details",
+        "signature": "pub const fn details(self, details: &'static str) -> Self"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Method",
+        "name": "needs_thread",
+        "signature": "pub const fn needs_thread(self) -> Self"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Method",
+        "name": "read_only",
+        "signature": "pub const fn read_only(self) -> Self"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Method",
+        "name": "tui_only",
+        "signature": "pub const fn tui_only(self) -> Self"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Method",
+        "name": "usage",
+        "signature": "pub fn usage(&self) -> String"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "Method",
+        "name": "web_only",
+        "signature": "pub const fn web_only(self) -> Self"
+      },
+      {
+        "path": "connor_backend::commands::CommandSpec",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub const fn new(name: &'static str, group: CommandGroup, summary: &'static str) -> Self"
+      },
+      {
+        "path": "connor_backend::commands::GroupView",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: CommandGroup"
+      },
+      {
+        "path": "connor_backend::commands::GroupView",
+        "kind": "Field",
+        "name": "label",
+        "signature": "pub label: &'static str"
+      },
+      {
+        "path": "connor_backend::commands::ParsedCommand",
+        "kind": "Field",
+        "name": "args",
+        "signature": "pub args: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::commands::ParsedCommand",
+        "kind": "Field",
+        "name": "spec",
+        "signature": "pub spec: &'static CommandSpec"
+      },
+      {
+        "path": "connor_backend::commands::ParsedCommand",
+        "kind": "Method",
+        "name": "arg",
+        "signature": "pub fn arg(&self, index: usize) -> Option<&str>"
+      },
+      {
+        "path": "connor_backend::commands::ParsedCommand",
+        "kind": "Method",
+        "name": "name",
+        "signature": "pub fn name(&self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::commands::Surface",
+        "kind": "EnumMember",
+        "name": "Tui",
+        "signature": "Tui"
+      },
+      {
+        "path": "connor_backend::commands::Surface",
+        "kind": "EnumMember",
+        "name": "Web",
+        "signature": "Web"
+      },
+      {
+        "path": "connor_backend::commands::Surface",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::commands::Surfaces",
+        "kind": "Field",
+        "name": "tui",
+        "signature": "pub tui: bool"
+      },
+      {
+        "path": "connor_backend::commands::Surfaces",
+        "kind": "Field",
+        "name": "web",
+        "signature": "pub web: bool"
+      },
+      {
+        "path": "connor_backend::commands::Surfaces",
+        "kind": "Method",
+        "name": "has",
+        "signature": "pub fn has(self, surface: Surface) -> bool"
+      }
+    ],
     "apps/backend/src/config": [
       {
         "path": "connor_backend",
@@ -9123,6 +9659,24 @@
         "signature": "pub fn text(&self) -> &str"
       },
       {
+        "path": "connor_cli::tui::help",
+        "kind": "Struct",
+        "name": "HelpView",
+        "signature": "pub struct HelpView"
+      },
+      {
+        "path": "connor_cli::tui::help::HelpView",
+        "kind": "StaticMethod",
+        "name": "all",
+        "signature": "pub fn all(surface: Surface) -> Vec<String>"
+      },
+      {
+        "path": "connor_cli::tui::help::HelpView",
+        "kind": "StaticMethod",
+        "name": "one",
+        "signature": "pub fn one(spec: &CommandSpec) -> Vec<String>"
+      },
+      {
         "path": "connor_cli::tui::keys",
         "kind": "Enum",
         "name": "Action",
@@ -9157,6 +9711,24 @@
         "kind": "EnumMember",
         "name": "Cancel",
         "signature": "Cancel"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "CloseOverlay",
+        "signature": "CloseOverlay"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "ClosePopup",
+        "signature": "ClosePopup"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Complete",
+        "signature": "Complete"
       },
       {
         "path": "connor_cli::tui::keys::Action",
@@ -9199,6 +9771,12 @@
         "kind": "EnumMember",
         "name": "Fork",
         "signature": "Fork"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Help",
+        "signature": "Help"
       },
       {
         "path": "connor_cli::tui::keys::Action",
@@ -9247,6 +9825,18 @@
         "kind": "EnumMember",
         "name": "PageUp",
         "signature": "PageUp"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "PopupDown",
+        "signature": "PopupDown"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "PopupUp",
+        "signature": "PopupUp"
       },
       {
         "path": "connor_cli::tui::keys::Action",
@@ -9323,6 +9913,12 @@
       {
         "path": "connor_cli::tui::keys::KeyContext",
         "kind": "Field",
+        "name": "input_empty",
+        "signature": "pub input_empty: bool"
+      },
+      {
+        "path": "connor_cli::tui::keys::KeyContext",
+        "kind": "Field",
         "name": "modal",
         "signature": "pub modal: bool"
       },
@@ -9331,6 +9927,12 @@
         "kind": "Field",
         "name": "overlay",
         "signature": "pub overlay: bool"
+      },
+      {
+        "path": "connor_cli::tui::keys::KeyContext",
+        "kind": "Field",
+        "name": "popup",
+        "signature": "pub popup: bool"
       },
       {
         "path": "connor_cli::tui::keys::KeyContext",
@@ -9407,8 +10009,14 @@
       {
         "path": "connor_cli::tui::state",
         "kind": "Struct",
-        "name": "ContextView",
-        "signature": "pub struct ContextView"
+        "name": "Overlay",
+        "signature": "pub struct Overlay"
+      },
+      {
+        "path": "connor_cli::tui::state",
+        "kind": "Struct",
+        "name": "Popup",
+        "signature": "pub struct Popup"
       },
       {
         "path": "connor_cli::tui::state",
@@ -9419,8 +10027,8 @@
       {
         "path": "connor_cli::tui::state::App",
         "kind": "Field",
-        "name": "context",
-        "signature": "pub context: Option<ContextView>"
+        "name": "flash",
+        "signature": "pub flash: Option<String>"
       },
       {
         "path": "connor_cli::tui::state::App",
@@ -9439,6 +10047,18 @@
         "kind": "Field",
         "name": "modal",
         "signature": "pub modal: Option<Approval>"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Field",
+        "name": "overlay",
+        "signature": "pub overlay: Option<Overlay>"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Field",
+        "name": "popup",
+        "signature": "pub popup: Popup"
       },
       {
         "path": "connor_cli::tui::state::App",
@@ -9479,6 +10099,24 @@
       {
         "path": "connor_cli::tui::state::App",
         "kind": "Method",
+        "name": "move_popup",
+        "signature": "pub fn move_popup(&mut self, delta: isize)"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Method",
+        "name": "popup_matches",
+        "signature": "pub fn popup_matches(&self) -> Vec<&'static CommandSpec>"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Method",
+        "name": "popup_selection",
+        "signature": "pub fn popup_selection(&self) -> Option<&'static CommandSpec>"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Method",
         "name": "selected_thread",
         "signature": "pub fn selected_thread(&self) -> Option<&str>"
       },
@@ -9489,22 +10127,46 @@
         "signature": "pub fn set_threads(&mut self, rows: Vec<TreeRow>, current: Option<&str>)"
       },
       {
-        "path": "connor_cli::tui::state::ContextView",
+        "path": "connor_cli::tui::state::Overlay",
         "kind": "Field",
         "name": "lines",
         "signature": "pub lines: Vec<String, Global>"
       },
       {
-        "path": "connor_cli::tui::state::ContextView",
+        "path": "connor_cli::tui::state::Overlay",
         "kind": "Field",
         "name": "scroll",
         "signature": "pub scroll: usize"
       },
       {
-        "path": "connor_cli::tui::state::ContextView",
+        "path": "connor_cli::tui::state::Overlay",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: String"
+      },
+      {
+        "path": "connor_cli::tui::state::Overlay",
         "kind": "StaticMethod",
-        "name": "build",
-        "signature": "pub fn build(preview: &PromptPreview, summary: Option<&str>) -> Self"
+        "name": "context",
+        "signature": "pub fn context(preview: &PromptPreview, summary: Option<&str>) -> Self"
+      },
+      {
+        "path": "connor_cli::tui::state::Overlay",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(title: &str, lines: Vec<String>) -> Self"
+      },
+      {
+        "path": "connor_cli::tui::state::Popup",
+        "kind": "Field",
+        "name": "closed",
+        "signature": "pub closed: bool"
+      },
+      {
+        "path": "connor_cli::tui::state::Popup",
+        "kind": "Field",
+        "name": "selected",
+        "signature": "pub selected: usize"
       },
       {
         "path": "connor_cli::tui::state::Status",
@@ -9721,6 +10383,12 @@
         "kind": "Method",
         "name": "apply",
         "signature": "pub fn apply(&mut self, event: &AgentEvent)"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Transcript",
+        "kind": "Method",
+        "name": "clear_view",
+        "signature": "pub fn clear_view(&mut self)"
       },
       {
         "path": "connor_cli::tui::transcript::Transcript",

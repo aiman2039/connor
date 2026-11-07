@@ -120,7 +120,7 @@ dependencies = [
 
 [[package]]
 name = "anthropic-compat"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "openai-compat",
  "serde_json",
@@ -468,7 +468,7 @@ dependencies = [
 
 [[package]]
 name = "connor-backend"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "agent-client-protocol",
  "anthropic-compat",
@@ -492,6 +492,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "similar",
+ "strsim",
  "thiserror 2.0.21",
  "tokio",
  "toml",
@@ -506,7 +507,7 @@ dependencies = [
 
 [[package]]
 name = "connor-cli"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "clap",
  "connor-backend",
@@ -560,7 +561,7 @@ dependencies = [
 
 [[package]]
 name = "credentials"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "axum",
  "base64",
@@ -1359,7 +1360,7 @@ dependencies = [
 
 [[package]]
 name = "inference-relay"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -1803,7 +1804,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "openai-compat"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",

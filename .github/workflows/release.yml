@@ -1,0 +1,159 @@
+name: Release
+
+# Push a tag `v<version>` (the workspace version in Cargo.toml) to build the `connor`
+# binaries and publish a GitHub Release. Run it by hand (workflow_dispatch) with a tag
+# for a dry run: it builds and uploads the archives as workflow artifacts, no release.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag (or branch) to build, e.g. v0.1.0-alpha.1. Dry run, no release.
+        required: true
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  REF: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            target: aarch64-apple-darwin
+          # Cross-compiled on Apple silicon; the Intel macOS runners are being retired.
+          - os: macos-14
+            target: x86_64-apple-darwin
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+
+      - name: Version (tag must match Cargo.toml)
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          crate=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          tag="${REF#v}"
+          if [ "$tag" != "$crate" ]; then
+            if [ "${{ github.event_name }}" = "push" ]; then
+              echo "::error::tag $REF does not match the workspace version $crate in Cargo.toml"
+              exit 1
+            fi
+            echo "::warning::dry run: $REF does not match workspace version $crate; using $crate"
+          fi
+          echo "version=$crate" >> "$GITHUB_OUTPUT"
+
+      - name: Toolchain (rust-toolchain.toml) + target
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-${{ matrix.target }}
+          cache-on-failure: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+
+      - name: Web UI (embedded into the binary)
+        working-directory: apps/frontend
+        run: |
+          npm ci
+          npm run build
+          test -f dist/index.html
+
+      - name: cargo build --release
+        run: cargo build --release --locked -p connor-cli --target ${{ matrix.target }}
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          bin=./target/${{ matrix.target }}/release/connor
+          file "$bin"
+          if [ "${{ matrix.target }}" = x86_64-apple-darwin ]; then
+            # Cross-compiled on Apple silicon: runs only when Rosetta is installed.
+            "$bin" --version || echo "::warning::could not run the x86_64 binary (no Rosetta?)"
+          else
+            "$bin" --version
+          fi
+
+      - name: Package
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="connor-${{ steps.version.outputs.version }}-${{ matrix.target }}"
+          mkdir -p "dist/$name"
+          cp "target/${{ matrix.target }}/release/connor" "dist/$name/"
+          cp README.md THIRD_PARTY_NOTICES.md "dist/$name/"
+          [ -f LICENSE ] && cp LICENSE "dist/$name/"
+          cd dist
+          tar -czf "$name.tar.gz" "$name"
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          else
+            shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+          fi
+          cat "$name.tar.gz.sha256"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            dist/${{ steps.package.outputs.name }}.tar.gz
+            dist/${{ steps.package.outputs.name }}.tar.gz.sha256
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ls -l assets
+          version="${REF#v}"
+          # Pre-release while < 1.0 or for any -alpha/-beta/-rc suffix.
+          prerelease=""
+          case "$version" in
+            0.*|*-*) prerelease="--prerelease" ;;
+          esac
+          gh release create "$REF" assets/* \
+            --verify-tag \
+            --title "Connor $version" \
+            --generate-notes \
+            $prerelease

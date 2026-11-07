@@ -3,11 +3,13 @@
 //! - `controller`: applies key actions and run messages to the state and the store.
 //! - `bridge`: runs [`AgentRunner`](connor_backend::agent::AgentRunner) on a background task.
 //! - `state`, `transcript`, `tree`, `editor`: view state and pure reducers.
-//! - `keys`: key → action. `render`, `lines`: drawing. `terminal`: setup and restore.
+//! - `keys`: key → action. `render`, `lines`, `help`: drawing. `terminal`: setup and restore.
+//! - Slash commands: parsed by `connor_backend::commands`, run in `controller::commands`.
 
 mod bridge;
 mod controller;
 mod editor;
+mod help;
 mod keys;
 mod lines;
 mod render;

@@ -1,0 +1,56 @@
+//! Thread group (#265): help, new, fork, clear, threads, quit.
+
+use super::{ArgKind, ArgSpec, CommandGroup, CommandSpec};
+
+pub(super) const COMMANDS: &[CommandSpec] = &[
+    CommandSpec::new(
+        "help",
+        CommandGroup::Thread,
+        "List commands, or show one command",
+    )
+    .args(&[ArgSpec::optional("command", ArgKind::Command)])
+    .details("`/help` lists every command by group. `/help <command>` shows its usage and notes.")
+    .read_only(),
+    CommandSpec::new(
+        "new",
+        CommandGroup::Thread,
+        "Start a new thread in the current scope",
+    )
+    .args(&[ArgSpec::optional("goal", ArgKind::Text)])
+    .details(
+        "The optional goal is re-sent every turn. The new thread gets its own worktree when worktrees are on.",
+    ),
+    CommandSpec::new(
+        "fork",
+        CommandGroup::Thread,
+        "Fork this thread after its last finished reply",
+    )
+    .details(
+        "The fork keeps the full history. Its worktree branches from this thread's branch tip; uncommitted changes stay here.",
+    )
+    .needs_thread(),
+    CommandSpec::new(
+        "clear",
+        CommandGroup::Thread,
+        "Clear the visible transcript (history is kept)",
+    )
+    .details(
+        "Only the view is cleared. The thread, its history and what the model sees do not change. Open the thread again to see all of it.",
+    )
+    .read_only(),
+    CommandSpec::new(
+        "threads",
+        CommandGroup::Thread,
+        "Open the thread list to pick a thread",
+    )
+    .aliases(&["resume"])
+    .read_only(),
+    CommandSpec::new(
+        "quit",
+        CommandGroup::Thread,
+        "Quit (stops a run after its current step)",
+    )
+    .aliases(&["exit"])
+    .tui_only()
+    .read_only(),
+];
