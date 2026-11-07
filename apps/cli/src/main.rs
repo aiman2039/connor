@@ -6,6 +6,7 @@
 //! `check --fix --dry-run`: 0 = nothing to fix and no findings, 1 = otherwise.
 //! `check --explain <CODE>`: 0 = page printed, 2 = unknown code.
 //! `chat`: 0 = ok, 2 = could not run.
+//! `tui`: 0 = ok, 2 = could not run.
 //! `acp`: 0 = the editor closed the connection, 2 = could not run.
 //! `init`: 0 = ok (remaining findings are printed as next steps), 2 = could not run.
 //! `api diff`: 0 = no drift, 1 = drift, 2 = no baseline or could not run.
@@ -13,6 +14,7 @@
 mod api;
 mod chat;
 mod render;
+mod tui;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -30,6 +32,7 @@ use connor_backend::routes::{AccessGate, RouteHelpers};
 use connor_backend::scip::ScipIndex;
 use connor_backend::spec::MermaidHelpers;
 use render::{FixView, RenderHelpers};
+use tui::{TuiArgs, TuiCommand};
 
 #[derive(Parser)]
 #[command(name = "connor", version, about = "Connor scoped agent harness")]
@@ -44,6 +47,8 @@ enum Commands {
     Check(CheckArgs),
     /// Work with Connor's agent in one scoped folder. Writes outside the scope ask first.
     Chat(Box<ChatArgs>),
+    /// Full-screen terminal UI: thread tree, transcript, permission prompts, context view.
+    Tui(Box<TuiArgs>),
     /// Run as an Agent Client Protocol agent on stdin/stdout, for editors such as Zed.
     /// Model settings come from CONNOR_PROVIDER, CONNOR_MODEL, CONNOR_EFFORT and the
     /// provider API key. Logs go to stderr.
@@ -154,6 +159,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Commands::Check(args) => CheckCommand::execute(&args),
         Commands::Chat(args) => ChatCommand::execute(&args),
+        Commands::Tui(args) => TuiCommand::execute(&args),
         Commands::Acp(args) => AcpCommand::execute(&args),
         Commands::Init(args) => InitCommand::execute(&args),
         Commands::Serve(args) => ServeCommand::execute(&args),
