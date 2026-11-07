@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentPanel, type AgentScopeRequest } from './AgentPanel.js';
 import { scopeForNode } from './agentView.js';
 import {
+  compareOverlay,
   edgeKey,
   evidenceFor,
   filterByRole,
@@ -35,6 +36,7 @@ import {
   defaultConfig,
   type CheckResponse,
   type FilePreview,
+  type GraphDiff,
   type HeatReport,
   type ConnectedProvider,
   type ExploredLevel,
@@ -134,6 +136,9 @@ export default function App() {
   const [roleFilter, setRoleFilter] = useState<Set<string>>(new Set());
   /** Change heat (git); `null` when off. */
   const [heatData, setHeatData] = useState<HeatReport | null>(null);
+  /** Graph diff against a base revision; `null` when off. */
+  const [diffData, setDiffData] = useState<GraphDiff | null>(null);
+  const [compareBase, setCompareBase] = useState('HEAD~10');
   const graphModeRef = useRef<GraphMode>('components');
 
   // Scoped Threads & One-by-One Queue state
@@ -559,6 +564,10 @@ export default function App() {
     () => (heatData && graphMode === 'components' ? heatByFolder(heatData.components, visibleFolders) : new Map<string, number>()),
     [heatData, graphMode, visibleFolders],
   );
+  const diffView = useMemo(
+    () => (diffData && graphMode === 'components' ? compareOverlay(diffData, visibleFolders) : null),
+    [diffData, graphMode, visibleFolders],
+  );
   const findingCounts = useMemo(
     () => (overlayActive ? findingsByFolder(checkData.diagnostics, visibleFolders) : new Map<string, number>()),
     [overlayActive, checkData, visibleFolders],
@@ -691,6 +700,7 @@ export default function App() {
         onRoute: routeNodes.has(n.id),
         findings: findingCounts.get(n.folder) ?? 0,
         heat: heat.get(n.folder) ?? 0,
+        added: diffView?.addedNodes.has(n.folder) ?? false,
         inFlow: flowView?.nodes.has(n.folder) ?? false,
         direction: layoutDir,
         onDrillIn: () => drillIntoNode(n),
@@ -699,7 +709,7 @@ export default function App() {
   });
 
   const baseEdges =
-    overlayActive || flowView ? visibleEdges.filter((e) => e.kind === 'contains') : visibleEdges;
+    overlayActive || flowView || diffView ? visibleEdges.filter((e) => e.kind === 'contains') : visibleEdges;
   const nodeIdByFolder = new Map(visibleNodes.map((n) => [n.folder, n.id]));
   const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string; width: number }> = {
     ok: { color: '#5fd0a0', width: 1.6 },
@@ -775,7 +785,24 @@ export default function App() {
       },
     ];
   });
-  const canvasEdges: Edge[] = [...rfEdges, ...overlayRfEdges, ...flowRfEdges];
+  const diffRfEdges: Edge[] = (diffView?.edges ?? []).flatMap((d) => {
+    const source = nodeIdByFolder.get(d.from);
+    const target = nodeIdByFolder.get(d.to);
+    if (!source || !target) return [];
+    const color = d.change === 'added' ? '#5fd0a0' : '#ff7a7a';
+    return [
+      {
+        id: `diff-${d.from}-${d.to}`,
+        source,
+        target,
+        label: d.change,
+        type: 'smoothstep',
+        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color },
+        style: { stroke: color, strokeWidth: 2.2, strokeDasharray: d.change === 'removed' ? '6 4' : undefined },
+      },
+    ];
+  });
+  const canvasEdges: Edge[] = [...rfEdges, ...overlayRfEdges, ...flowRfEdges, ...diffRfEdges];
 
   const currentReviewItem = useMemo(() => {
     if (!activeThread || activeThread.reviewQueue.length === 0) return null;
@@ -1087,6 +1114,39 @@ export default function App() {
                     )),
                   )}
                 </select>
+                <input
+                  className="compare-base"
+                  value={compareBase}
+                  disabled={graphMode !== 'components'}
+                  title="Base revision for Compare (e.g. HEAD~10, a sha, a branch)"
+                  onChange={(e) => setCompareBase(e.target.value)}
+                />
+                <button
+                  className={diffData ? 'on' : ''}
+                  disabled={graphMode !== 'components' || !compareBase.trim()}
+                  title="Diff the components graph at the base revision with the working tree"
+                  onClick={() => {
+                    if (diffData) {
+                      setDiffData(null);
+                      return;
+                    }
+                    setBusy(`Comparing with ${compareBase}…`);
+                    api
+                      .compare(compareBase.trim())
+                      .then((d) => {
+                        setDiffData(d);
+                        setWarning(
+                          `vs ${d.base} (${d.baseCommit.slice(0, 8)}): +${d.addedNodes.length} / -${d.removedNodes.length} components` +
+                            (d.removedNodes.length ? ` (removed: ${d.removedNodes.join(', ')})` : '') +
+                            `, +${d.addedEdges.length} / -${d.removedEdges.length} dependencies`,
+                        );
+                      })
+                      .catch((e) => setWarning(String(e)))
+                      .finally(() => setBusy(''));
+                  }}
+                >
+                  Compare
+                </button>
                 <button
                   className={heatData ? 'on' : ''}
                   disabled={graphMode !== 'components'}

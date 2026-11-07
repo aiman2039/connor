@@ -1,5 +1,7 @@
+mod compare;
 mod heat;
 
+pub use compare::{CompareHelpers, GraphDiff};
 pub use heat::{HeatHelpers, HeatReport};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};

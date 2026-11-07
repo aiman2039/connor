@@ -212,6 +212,11 @@ impl ChildSpec {
 }
 
 #[derive(Deserialize)]
+pub struct CompareQuery {
+    pub base: String,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviseBody {
     #[serde(default)]
@@ -398,6 +403,7 @@ impl RouteHelpers {
             .route("/check", get(Self::run_check))
             .route("/file", get(Self::file_preview))
             .route("/heat", get(Self::change_heat))
+            .route("/graph/compare", get(Self::compare_graph))
             .route(
                 "/agent/threads/{id}/messages",
                 post(Self::send_agent_message),
@@ -588,6 +594,21 @@ impl RouteHelpers {
             path: &query.path,
         })?;
         Ok(Json(level))
+    }
+
+    async fn compare_graph(
+        State(state): State<Arc<SharedState>>,
+        Query(query): Query<CompareQuery>,
+    ) -> Result<Json<crate::graph::GraphDiff>, BackendError> {
+        let root = state.workspace_root.clone();
+        let diff = tokio::task::spawn_blocking(move || {
+            crate::graph::CompareHelpers::compare(&root, &query.base)
+        })
+        .await
+        .map_err(|err| BackendError::Provider {
+            reason: format!("compare task failed: {err}"),
+        })??;
+        Ok(Json(diff))
     }
 
     async fn change_heat(

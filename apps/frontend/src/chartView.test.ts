@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  compareOverlay,
   edgeKey,
   evidenceFor,
   findingFolder,
@@ -174,6 +175,21 @@ describe('change heat', () => {
       ['apps/backend', 1],
       ['apps/cli', 0.5],
     ]);
+  });
+});
+
+describe('compare overlay', () => {
+  it('rolls diff edges up and marks new visible nodes', () => {
+    const { edges, addedNodes } = compareOverlay(
+      {
+        addedNodes: ['apps/backend/src/llm', 'apps/cli'],
+        addedEdges: [['apps/cli', 'apps/backend/src/llm']],
+        removedEdges: [['apps/cli', 'apps/backend/src/check'], ['apps/backend/src/a', 'apps/backend/src/b']],
+      },
+      ['.', 'apps/backend', 'apps/cli'],
+    );
+    expect(edges).toEqual([{ from: 'apps/cli', to: 'apps/backend', change: 'added' }]);
+    expect([...addedNodes]).toEqual(['apps/cli']);
   });
 });
 

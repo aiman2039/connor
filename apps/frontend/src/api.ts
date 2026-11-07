@@ -2,6 +2,7 @@ import type {
   AgentDecision,
   CheckResponse,
   FilePreview,
+  GraphDiff,
   HeatReport,
   AgentRunResponse,
   AgentThreadHeader,
@@ -110,5 +111,6 @@ export const api = {
     post<AgentRunResponse>(`/api/agent/threads/${id}/decision`, { decision }),
   check: () => get<CheckResponse>('/api/check'),
   heat: () => get<HeatReport>('/api/heat'),
+  compare: (base: string) => get<GraphDiff>(`/api/graph/compare?base=${encodeURIComponent(base)}`),
   file: (path: string) => get<FilePreview>(`/api/file?path=${encodeURIComponent(path)}`),
 };

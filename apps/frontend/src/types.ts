@@ -294,3 +294,12 @@ export interface HeatReport {
   range: string;
   components: Record<string, number>;
 }
+
+export interface GraphDiff {
+  base: string;
+  baseCommit: string;
+  addedNodes: string[];
+  removedNodes: string[];
+  addedEdges: [string, string][];
+  removedEdges: [string, string][];
+}
