@@ -2,6 +2,11 @@
 //! the root and every folder `connor check` reports as C0001, with `uses` taken from the
 //! real dependencies, plus a short root `AGENTS.md`. Never overwrites a file. Appends
 //! Connor's local folders to `.gitignore` when they are missing there.
+//!
+//! [`SpecInitHelpers`] is `/init` for one component: the same draft for a missing
+//! `.connor.md`, or a confirmed prose refresh of an existing one.
+
+mod spec;
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -14,6 +19,10 @@ use crate::error::BackendError;
 use crate::scip::ScipIndex;
 use crate::scope::{ConnorFolderMeta, META_FILE};
 use crate::spec::{MigrateHelpers, SPEC_FILE};
+
+pub use spec::{
+    ApplyProposal, InitTarget, RefreshAsk, RefreshInput, SpecInitHelpers, SpecProposal,
+};
 
 /// `oneLiner` and `purpose` when the manifest has no description.
 pub const PLACEHOLDER: &str = "TODO: one line";

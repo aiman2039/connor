@@ -22,6 +22,8 @@ import { worktreeAction, worktreeLines } from './diffView.js';
 import { effortLine, parseModelArg } from './modelCommands.js';
 import { parseBang, planArg, todoMark, todoSummary } from './modeCommands.js';
 import { describeError } from './toasts.js';
+import { InitProposalView } from './InitProposalView.js';
+import { customRunPlan, initNote, parseInitArg, setupApi, type SpecProposal } from './setupCommands.js';
 import { Icon } from './Icon.js';
 import { Select } from './Select.js';
 import type { AgentDecision, AgentModelChoice, AgentModels, AgentRunResponse, AgentThreadHeader, AgentThreadView, ChangeRequest, CommandCatalog, CommandSpec, PromptPreview, WorktreeDiff } from './types.js';
@@ -144,7 +146,7 @@ interface Props {
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCenterChange, commands, command, onOpenFile, onOpenOnChart, onOpenQueue }: Props) {
+export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onOpenQueue }: Props) {
   const [threads, setThreads] = useState<AgentThreadHeader[]>([]);
   const [thread, setThread] = useState<AgentThreadView | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
@@ -184,6 +186,11 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   const [connorView, setConnorView] = useState<ConnorView | null>(null);
   /** `/mcp`, `/hooks`, `/components`, `/feedback`: shown in the center pane like `connorView`. */
   const [inspectView, setInspectView] = useState<InspectView | null>(null);
+  /** The catalog with the custom commands of the open thread's scope; the root's until it loads. */
+  const [threadCommands, setThreadCommands] = useState<CommandCatalog | null>(null);
+  const commands = threadCommands ?? rootCommands;
+  /** `/init` on an existing `.connor.md`: the proposal shown in the center pane. */
+  const [initView, setInitView] = useState<SpecProposal | null>(null);
   /** `/review`: the running or last review (shown as a Connor view). */
   const [review, setReview] = useState<{ id: string; state: ReviewState } | null>(null);
   /** `/summary edit`: each increment opens the History view's summary editor. */
@@ -242,8 +249,25 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   useEffect(() => setImages([]), [thread?.id]);
 
   useEffect(() => {
-    onCenterChange((center !== null || diffView !== null || connorView !== null || inspectView !== null) && thread !== null);
-  }, [center, diffView === null, connorView === null, inspectView === null, thread === null, onCenterChange]);
+    onCenterChange((center !== null || diffView !== null || connorView !== null || inspectView !== null || initView !== null) && thread !== null);
+  }, [center, diffView === null, connorView === null, inspectView === null, initView === null, thread === null, onCenterChange]);
+  // Another center view replaces the `/init` proposal (it is discarded).
+  useEffect(() => {
+    if (center || diffView || connorView || inspectView) setInitView(null);
+  }, [center, diffView, connorView, inspectView]);
+  // Custom commands (`.connor/commands`) follow the thread's scope; typing `/` reads them again.
+  const slashTyped = input.startsWith('/') && !input.startsWith('//');
+  useEffect(() => {
+    if (!thread?.id) return setThreadCommands(null);
+    let live = true;
+    setupApi
+      .catalog(thread.id)
+      .then((c) => live && setThreadCommands(c))
+      .catch(() => live && setThreadCommands(null));
+    return () => {
+      live = false;
+    };
+  }, [thread?.id, slashTyped]);
   // A context tab replaces the `/diff`, Connor and inspect views; those replace each other.
   useEffect(() => {
     if (center) {
@@ -988,7 +1012,79 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
       if (typeof on !== 'boolean') return setError(on.error);
       void setPlan(on);
     },
+    // Setup group (#263 P2): custom commands run in `submit` (`runCustom`).
+    init: (args) => {
+      const parsed = parseInitArg(args[0]);
+      if ('error' in parsed) return setError(parsed.error);
+      void runInit(parsed.component);
+    },
   };
+
+  /** A custom command: the server expands it; a different `scope` starts a new thread
+   *  there, a `model` switches the thread; then the prompt is sent as the user message. */
+  async function runCustom(name: string, args: string) {
+    if (!thread) return;
+    setError('');
+    try {
+      const expanded = await setupApi.expand(thread.id, name, args);
+      const plan = customRunPlan(expanded, thread.scope);
+      let target = thread;
+      if (plan.newScope) {
+        setBusy(`Starting a thread in ${plan.newScope}…`);
+        target = await api.createAgentThread(plan.newScope, `/${expanded.name} ${args}`.trim(), parseModelKey(keyOf(threadModel)) ?? undefined);
+        setThread(target);
+      }
+      if (plan.model) {
+        const choice = parseModelArg(plan.model, target.provider);
+        if ('error' in choice) throw new Error(`/${expanded.name}: ${choice.error}`);
+        target = await api.setAgentModel(target.id, choice);
+        setThread(target);
+      }
+      runPrefixNotes.current.push(...plan.notes, `/${expanded.name}: custom command from ${expanded.source}.`);
+      const id = target.id;
+      await run('Agent working…', () => sendWithMentions(id, expanded.prompt));
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy('');
+      void refreshList();
+    }
+  }
+
+  /** `/init [component]`: writes a missing `.connor.md`, or shows the model's proposal. */
+  async function runInit(component: string | undefined) {
+    setBusy('Reading the code for /init…');
+    setError('');
+    try {
+      const result = await setupApi.init(thread?.id, component);
+      const note = initNote(result);
+      if (note) setNotes([note]);
+      if (result.kind === 'proposal' && result.diff) {
+        setCenter(null);
+        setDiffView(null);
+        setConnorView(null);
+        setInspectView(null);
+        setInitView(result);
+      }
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function applyInit(proposal: SpecProposal) {
+    setBusy('Writing…');
+    try {
+      const { file } = await setupApi.applyInit(proposal);
+      setInitView(null);
+      setNotes([`/init wrote ${file}.`]);
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy('');
+    }
+  }
 
   /** `/review` "Send to agent": the findings go with the next message as a `[context]` note. */
   async function sendReview() {
@@ -1056,7 +1152,8 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     }
     const { spec, args } = line.command;
     const blocked = commandBlocked(spec, { busy: !!busy, hasThread: !!thread });
-    const handler = commandHandlers[spec.name];
+    const custom = spec.custom;
+    const handler = custom ? (a: string[]) => void runCustom(custom.name, a[0] ?? '') : commandHandlers[spec.name];
     if (blocked || !handler) {
       setError(blocked ?? `\`/${spec.name}\` is not available in the web UI yet.`);
       return;
@@ -2052,6 +2149,9 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
           />,
           centerSlot,
         )}
+
+      {initView && !center && centerSlot &&
+        createPortal(<InitProposalView proposal={initView} busy={!!busy} onApply={() => void applyInit(initView)} onClose={() => setInitView(null)} />, centerSlot)}
 
       {diffView && !center && thread?.id === diffView.id && centerSlot &&
         createPortal(

@@ -232,8 +232,54 @@ in progress". In the web UI, type `/` at the start of the agent composer, or pre
 | `/feedback` | the local feedback log: counts by source and decision, and the last 20 records (when, source, decision, subject, scope, thread). API: `GET /api/feedback?limit=N` |
 | `/goal [text]` | show the thread's goal, or change it; the model sees the new goal from its next call. API: `POST /api/agent/threads/{id}/goal {goal}` |
 | `/rename <title>` | a title for thread lists and trees (title, else goal, else first message); the model does not see it. `/rename -` removes it. API: `POST /api/agent/threads/{id}/title {title}` |
+| `/init [component]` | draft or refresh the `.connor.md` of the component that holds the scope, or the named one; see [`/init`](components.md#init) |
+| `/<custom> [arguments]` | a [custom command](#custom-commands) from `.connor/commands/<custom>.md` |
+
 | `/review [base]` | the thread's model reviews the thread's changes: the worktree against the commit it started from, or the thread's checkout against the git rev `base` (a thread in the main tree needs one, e.g. `/review HEAD`). Connor sends the diff (whole files only, at most 20 KB per file and 60 KB in total; larger files are listed as "not reviewed"), the `connor check` findings (all stages) of the components the diff touches, and those components' ```` ```connor ```` blocks; the model returns findings `{file, line, severity: high\|medium\|low, title, detail, suggestion}` (bugs and scope or architecture violations, no style nits). TUI: overlay grouped by file, most severe first; Enter shows the code, `s` (or `/review send`) adds the findings as a `[context]` note for the next message. Web: center Review view with severity chips, a click opens the file (main tree) at the line, the check findings below, and **Send to agent**. Not during a run. API: `POST /api/agent/threads/{id}/review {base?}` → `{label, base, files, skipped, components, check, findings, contextNote}`; "Send to agent" posts `contextNote` to `…/context` |
 | `/bisect [request]` | the One-by-One review queue of the thread's scope (one queue per scope, the same one the web **Queue** tab shows). When the queue is empty, or with a request, the model adds 2–4 items for the request (default: the thread's goal). Web: opens the Queue tab (answer, split, submit there). TUI: overlay with each item's status, options and staged answer; 1-9 pick an option for the selected item, `b` splits it (the model, else Part A / Part B in place), `s` submits the batch (answers are saved as `spec` lines in the scope's `.connor.jsonc`; a target outside the scope pauses the submit until it is approved in the web Queue tab); `/bisect answer <n> <text>` stages a free answer, `/bisect split <n> [question]`, `/bisect submit`. The TUI reads and writes the queue in `.connor-state/web.json`; a running `connor serve` keeps its own copy and overwrites that file when its queue changes, so use one surface at a time. Not during a run |
+
+### Custom commands
+
+A Markdown file in `.connor/commands/` is a slash command named after the file:
+`.connor/commands/bugs.md` is `/bugs`. The format is the one Claude Code
+(`.claude/commands`) and opencode (`.opencode/commands`) use, so those files work when
+copied. Optional YAML frontmatter, then the prompt:
+
+```markdown
+---
+description: Review one file for bugs
+argument-hint: <file> [focus]
+model: anthropic/claude-sonnet-4-5
+scope: apps/backend
+---
+Review $1 for bugs. Focus on: $2.
+Read the tests next to it first. Full request: $ARGUMENTS
+```
+
+- `description`: the line in the `/` popup, the ⌘K palette and `/help` (marked custom).
+- `argument-hint`: what to type after the name (shown in usage lines).
+- `model` (`provider/model`): the thread switches to this model before the prompt is
+  sent, and the UI says so. The thread stays on it (as after `/model`).
+- `scope` (a component folder, from the repo root): when it differs from the thread's
+  scope, the command starts a new thread scoped there (the UI says so) and runs in it.
+- Other keys (`allowed-tools`, `agent`, `subtask`, …) are ignored.
+
+The body is the prompt. `$ARGUMENTS` is all the text after the name; `$1`, `$2`, … are
+its words (quotes keep spaces; a missing word is empty). When the body has no
+placeholder, the arguments are added at the end as `Arguments: …`. `` !`cmd` `` and
+`@file` inside the body are not expanded (type `@path` in the arguments to attach a
+file). Running the command sends the prompt as your message in the open thread.
+
+Where Connor looks: `.connor/commands/` at the repo root and in each folder from the root
+down to the thread's scope, so `apps/cli/.connor/commands/*.md` serve threads scoped at
+`apps/cli` or below. On a name clash the deeper folder wins. A built-in command always
+wins: a file named like a built-in or an alias (`help.md`) is skipped. A file is also
+skipped when its name is not `a-z`, `0-9` and `-`, its frontmatter has a line that is not `key: value`, its
+prompt is empty, its `model` has no `/`, or it is over 64 KB. `/help` lists skipped files
+with the reason. Files are read again on each use (typing `/`, Enter), so edits show at
+once. Custom commands do not run during a run. They use the main tree, not the thread's
+worktree. API: `GET /api/commands?thread=<id>` (`custom: {commands, warnings}`) and
+`POST /api/commands/expand {thread, name, args}` → `{name, prompt, model, scope, source}`.
 
 ### `@path` mentions
 

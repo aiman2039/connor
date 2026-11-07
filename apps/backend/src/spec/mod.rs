@@ -33,6 +33,7 @@ mod parser;
 use serde::Serialize;
 
 pub use editor::SpecEditor;
+pub use markdown::{SpecBlock, SpecMarkdown};
 pub use mermaid::MermaidHelpers;
 pub use migrate::{MigrateHelpers, MigrateOutcome};
 pub use parser::SpecParser;

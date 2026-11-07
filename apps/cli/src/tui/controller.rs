@@ -99,6 +99,10 @@ pub struct Controller {
     scip: Arc<ScipIndex>,
     /// `/mcp restart` running on the runtime.
     mcp_restart: Option<commands::McpRestart>,
+    /// `/init` running on the runtime.
+    init: Option<commands::InitJob>,
+    /// The `/init` proposal the overlay shows; `y` writes it.
+    init_proposal: Option<connor_backend::init::SpecProposal>,
     /// `/review` and `/bisect`: jobs on the runtime and what they returned.
     review: commands::ReviewJobs,
     /// Sent messages and commands (↑ ↓, Ctrl+R).
@@ -160,6 +164,8 @@ impl Controller {
             check: None,
             scip: Arc::new(ScipIndex::new()),
             mcp_restart: None,
+            init: None,
+            init_proposal: None,
             review: commands::ReviewJobs::default(),
             after_run: None,
             edit: None,
@@ -210,6 +216,7 @@ impl Controller {
         }
         self.poll_check();
         self.poll_mcp_restart();
+        self.poll_init();
         self.poll_review();
     }
 
@@ -274,7 +281,11 @@ impl Controller {
                 Some(view) if view.diff.is_some() => view.jump_file(),
                 _ => self.overlay_pick()?,
             },
-            Action::CloseOverlay => self.app.overlay = None,
+            Action::CloseOverlay => {
+                self.app.overlay = None;
+                self.init_proposal = None;
+            }
+            Action::OverlayConfirm => self.overlay_confirm()?,
             Action::OverlayDismiss => self.overlay_dismiss()?,
             Action::OverlayKey(c) => self.overlay_key(c)?,
             Action::Help => self.show_help(None)?,
@@ -338,15 +349,18 @@ impl Controller {
     /// Enter: runs the popup's command, a `/command` line, or sends the message.
     /// A command error goes to the footer and keeps the input.
     fn submit(&mut self) -> Result<(), String> {
-        if let Some(spec) = self.app.popup_selection() {
-            if spec.args.iter().any(|a| a.required) {
+        if let Some(pick) = self.app.popup_selection() {
+            if pick.needs_args {
                 self.complete();
                 return Ok(());
             }
-            self.app.input.restore(format!("/{}", spec.name));
+            self.app.input.restore(format!("/{}", pick.name));
         }
         if let Some(line) = ShellHelpers::parse(self.app.input.text()) {
             return self.submit_shell(line);
+        }
+        if let Some(custom) = self.custom_line() {
+            return self.submit_custom(custom);
         }
         match CommandHelpers::parse(self.app.input.text(), Surface::Tui) {
             Ok(CommandLine::Message(text)) => {
@@ -376,15 +390,21 @@ impl Controller {
 
     /// Tab in the popup: `/name ` (with a space when it takes arguments).
     fn complete(&mut self) {
-        if let Some(spec) = self.app.popup_selection() {
-            let space = if spec.args.is_empty() { "" } else { " " };
-            self.app.input.restore(format!("/{}{space}", spec.name));
+        if let Some(pick) = self.app.popup_selection() {
+            let space = if pick.takes_args { " " } else { "" };
+            self.app.input.restore(format!("/{}{space}", pick.name));
             self.app.popup.selected = 0;
         }
     }
 
+    /// Typing reopens the popup; while the input is a `/name`, the custom commands of
+    /// the scope are read again so a new or edited file shows at once.
     fn reopen_popup(&mut self) {
         self.app.popup = Popup::default();
+        let text = self.app.input.text();
+        if text.starts_with('/') && !text.starts_with("//") && !text.contains(char::is_whitespace) {
+            self.reload_custom();
+        }
     }
 
     /// Sends `text`, or queues it during a run (the caller records history).
