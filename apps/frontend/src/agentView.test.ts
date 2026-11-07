@@ -50,4 +50,44 @@ describe('agent view helpers', () => {
       'Stopped at the step limit. Send a message to continue.',
     ]);
   });
+
+  it('describes unsandboxed retries', () => {
+    const retry = { kind: 'unsandboxed' as const, argv: ['npm', 'install'], output: 'EPERM: /x' };
+    expect(describeApproval(retry)).toBe(
+      'The sandbox blocked a write by `npm install`. Run it without the sandbox?\nEPERM: /x',
+    );
+    expect(alwaysLabel(retry)).toBe('Always run unsandboxed');
+  });
+
+  it('scopes a file without a folder to the root', () => {
+    expect(scopeForNode({ kind: 'file', folder: '' })).toBe('.');
+    expect(scopeForNode({ kind: 'file', folder: '/x.rs' })).toBe('.');
+  });
+
+  it('trims before clipping and caps long tool calls', () => {
+    expect(clip('  abc  ', 3)).toBe('abc');
+    expect(clip('', 0)).toBe('');
+    const entry = { kind: 'tool_call' as const, id: 'c1', name: 'write_file', input: { content: 'x'.repeat(500) } };
+    const text = describeToolCall(entry, 20);
+    expect(text).toBe(`write_file {"content…`);
+    expect(text).toHaveLength(21);
+  });
+
+  it('notes a blocked prompt and skips malformed events', () => {
+    const notes = runNotes({
+      end: 'blocked',
+      events: [
+        { type: 'notice', text: 42 },
+        { type: 'context', items: 'nope', total_tokens: 1 },
+        { type: 'compacted', removed_messages: '3' },
+        { type: 'scope_changed' },
+        { type: 'hook', event: 'turn_end', command: 'check.sh', outcome: 'continue' },
+      ] as never,
+    });
+    expect(notes).toEqual([
+      'Hook turn_end (check.sh) continue',
+      'A prompt hook blocked this message; nothing was sent.',
+    ]);
+    expect(runNotes({ end: 'done', events: [] })).toEqual([]);
+  });
 });

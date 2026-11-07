@@ -1074,4 +1074,260 @@ mod tests {
             .1;
         assert_eq!(rules, "- Never touch b/\n- Run tests\n");
     }
+
+    fn temp_root(tag: &str) -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "connor-scope-{tag}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write(root: &Path, rel: &str, text: &str) {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn folders_normalize_and_chain_from_the_root() {
+        for (raw, normalized) in [
+            ("", "."),
+            (".", "."),
+            ("/", "."),
+            (" a/b/ ", "a/b"),
+            ("/a/", "a"),
+        ] {
+            assert_eq!(
+                ScopeHelpers::normalize_rel_folder(raw),
+                normalized,
+                "{raw:?}"
+            );
+        }
+        assert_eq!(ScopeHelpers::folder_chain("."), ["."]);
+        assert_eq!(ScopeHelpers::folder_chain(""), ["."]);
+        assert_eq!(
+            ScopeHelpers::folder_chain("a/b/c/"),
+            [".", "a", "a/b", "a/b/c"]
+        );
+    }
+
+    #[test]
+    fn walk_skips_ignored_hidden_and_build_folders() {
+        let root = temp_root("walk");
+        write(&root, ".gitignore", "ignored/\n");
+        for file in [
+            "a/b/x.rs",
+            "c/y.rs",
+            "ignored/z.rs",
+            ".hidden/h.rs",
+            "target/debug/t",
+            "node_modules/pkg/index.js",
+            "c/target/t",
+            "c/node_modules/n.js",
+        ] {
+            write(&root, file, "");
+        }
+        assert_eq!(
+            ScopeHelpers::walk_folders(&root).unwrap(),
+            [".", "a", "a/b", "c"]
+        );
+    }
+
+    #[test]
+    fn connor_meta_reads_jsonc_and_saves_with_a_header() {
+        let root = temp_root("meta");
+        assert!(
+            ScopeHelpers::read_connor_meta(&root, "a")
+                .unwrap()
+                .is_none()
+        );
+
+        write(
+            &root,
+            "a/.connor",
+            "// my note\n{\n  \"title\": \"A\", // trailing\n  \"declaredDeps\": [\"b\",],\n  \"custom\": 1\n}\n",
+        );
+        let meta = ScopeHelpers::read_connor_meta(&root, "/a/")
+            .unwrap()
+            .unwrap();
+        assert_eq!(meta.title.as_deref(), Some("A"));
+        assert_eq!(meta.declared_deps, ["b"]);
+
+        ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
+            workspace_root: &root,
+            folder: "a",
+            meta: &meta,
+        })
+        .unwrap();
+        let saved = std::fs::read_to_string(root.join("a/.connor")).unwrap();
+        assert!(
+            saved.starts_with("// Connor component metadata for folder 'a' (JSONC)\n"),
+            "{saved}"
+        );
+        // Today a save rewrites the file from the typed struct: user comments and
+        // unknown fields are not kept.
+        assert!(
+            !saved.contains("my note") && !saved.contains("custom"),
+            "{saved}"
+        );
+        // Empty optional sections are not written.
+        for absent in ["allow", "prompt", "rules", "hooks"] {
+            assert!(
+                !saved.contains(&format!("\"{absent}\"")),
+                "{absent}: {saved}"
+            );
+        }
+        let again = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
+        assert_eq!(
+            serde_json::to_value(&again).unwrap(),
+            serde_json::to_value(&meta).unwrap()
+        );
+    }
+
+    #[test]
+    fn connor_meta_save_creates_folders_and_round_trips_every_field() {
+        let root = temp_root("meta-full");
+        let meta: ConnorFolderMeta = serde_json::from_value(serde_json::json!({
+            "title": "Root",
+            "oneLiner": "one",
+            "paragraph": "para",
+            "spec": ["s"],
+            "status": "draft",
+            "declaredDeps": ["x"],
+            "inferredEdges": [{ "to": "x", "label": "l", "dataType": null, "evidence": "f.rs:1", "approved": true }],
+            "allow": [{ "code": "C0004", "target": "x", "reason": "temporary" }],
+            "prompt": { "systemPrefix": "sp", "userSuffix": "us" },
+            "rules": ["r"],
+            "hooks": [{ "event": "turn_end", "command": ["true"] }],
+        }))
+        .unwrap();
+        ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
+            workspace_root: &root,
+            folder: "new/deep",
+            meta: &meta,
+        })
+        .unwrap();
+        let back = ScopeHelpers::read_connor_meta(&root, "new/deep")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(&back).unwrap(),
+            serde_json::to_value(&meta).unwrap()
+        );
+    }
+
+    #[test]
+    fn connor_meta_reports_bad_files() {
+        let root = temp_root("meta-bad");
+        write(&root, ".connor", "");
+        let empty = ScopeHelpers::read_connor_meta(&root, ".").unwrap().unwrap();
+        assert!(empty.title.is_none() && empty.spec.is_empty());
+        write(&root, "a/.connor", "{ \"title\": ");
+        write(&root, "b/.connor", "{ \"title\": 1 }");
+        for folder in ["a", "b"] {
+            let err = ScopeHelpers::read_connor_meta(&root, folder).unwrap_err();
+            assert!(matches!(err, BackendError::Jsonc { .. }), "{folder}: {err}");
+        }
+    }
+
+    #[test]
+    fn prompt_wraps_merge_root_first_and_wrap_user_text() {
+        let root = temp_root("prompt");
+        write(
+            &root,
+            ".connor",
+            r#"{ "prompt": { "userPrefix": " root pre ", "systemSuffix": "root sys" } }"#,
+        );
+        write(
+            &root,
+            "a/.connor",
+            r#"{ "prompt": { "userPrefix": "a pre", "userSuffix": "  " } }"#,
+        );
+        write(
+            &root,
+            "a/b/.connor",
+            r#"{ "prompt": { "userSuffix": "b post" } }"#,
+        );
+        let wrap = PromptWrap::collect(&root, "a/b");
+        assert_eq!(
+            wrap,
+            PromptWrap {
+                system_prefix: String::new(),
+                system_suffix: "root sys".to_string(),
+                user_prefix: "root pre\n\na pre".to_string(),
+                user_suffix: "b post".to_string(),
+            }
+        );
+        assert_eq!(wrap.wrap_user("hi"), "root pre\n\na pre\n\nhi\n\nb post");
+        assert_eq!(PromptWrap::default().wrap_user("hi"), "hi");
+        assert!(PromptWrap::collect(&root, "c").user_suffix.is_empty());
+    }
+
+    #[test]
+    fn write_gate_allows_in_scope_and_pauses_outside() {
+        let root = PathBuf::from("/ws");
+        let approved = BTreeSet::from(["b/ok.rs".to_string()]);
+        let gate = |scope: &str, path: &str| {
+            ScopeHelpers::check_write_gate(&WriteCheckInput {
+                workspace_root: &root,
+                active_scope_folder: scope,
+                candidate_path: path,
+                approved_once_paths: &approved,
+            })
+        };
+        for (scope, path) in [
+            ("a", "a/x.rs"),
+            ("a/", "a"),
+            ("a", "/ws/a/x.rs"),
+            (".", "anything/x.rs"),
+            ("a", "b/ok.rs"),
+        ] {
+            assert_eq!(
+                gate(scope, path),
+                WriteGateDecision::Allowed,
+                "{scope} {path}"
+            );
+        }
+        assert_eq!(
+            gate("a", "ab/x.rs"),
+            WriteGateDecision::RequiresApproval {
+                target_path: "ab/x.rs".to_string(),
+                active_scope: "a".to_string(),
+                reason: "Write target is outside the active component scope folder.".to_string(),
+            }
+        );
+        for path in ["../x.rs", "/elsewhere/x.rs"] {
+            let WriteGateDecision::RequiresApproval { reason, .. } = gate(".", path) else {
+                panic!("{path} must need approval");
+            };
+            assert_eq!(reason, "Path is outside the workspace root.");
+        }
+    }
+
+    #[test]
+    fn graph_scan_helpers_slug_and_parse_manifests() {
+        assert_eq!(GraphScanHelpers::slug_for("."), "root");
+        assert_eq!(GraphScanHelpers::slug_for("a/b/"), "a__b");
+        let toml = "[package]\nname = \"x\"\ndescription = \"Does things\"\n";
+        assert_eq!(
+            GraphScanHelpers::extract_toml_field(toml, "description").as_deref(),
+            Some("Does things")
+        );
+        assert_eq!(GraphScanHelpers::extract_toml_field(toml, "version"), None);
+        let all = ["a".to_string(), "a/b".to_string(), "c".to_string()];
+        assert_eq!(GraphScanHelpers::find_parent_component(".", &all), None);
+        assert_eq!(
+            GraphScanHelpers::find_parent_component("a/b/c", &all).as_deref(),
+            Some("a/b")
+        );
+        assert_eq!(
+            GraphScanHelpers::find_parent_component("c", &all).as_deref(),
+            Some(".")
+        );
+    }
 }

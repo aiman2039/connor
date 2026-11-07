@@ -2489,4 +2489,438 @@ mod tests {
                 .approved
         );
     }
+
+    /// Sends one request through the real router (path matching, extractors, error
+    /// status codes) and returns the status and the JSON body (`Null` when not JSON).
+    async fn call(
+        state: Arc<SharedState>,
+        method: &str,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (axum::http::StatusCode, Value) {
+        use tower::ServiceExt as _;
+        let mut request = axum::http::Request::builder().method(method).uri(uri);
+        let body = match body {
+            Some(value) => {
+                request = request.header("content-type", "application/json");
+                axum::body::Body::from(value.to_string())
+            }
+            None => axum::body::Body::empty(),
+        };
+        let response = RouteHelpers::build_router(state, AccessGate::disabled())
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    fn write(root: &std::path::Path, rel: &str, text: &str) {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn git(root: &std::path::Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[tokio::test]
+    async fn router_serves_health_and_config_defaults() {
+        let root = repo();
+        let state = SharedState::new(root.clone(), Err("no key".to_string()));
+        let (status, body) = call(Arc::clone(&state), "GET", "/api/health", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(
+            body,
+            json!({
+                "ok": true,
+                "workspaceRoot": root.display().to_string(),
+                "model": { "ok": false, "detail": "no key" },
+            })
+        );
+        let (status, body) = call(state, "GET", "/api/config/defaults", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let mut keys: Vec<&String> = body.as_object().unwrap().keys().collect();
+        keys.sort();
+        assert_eq!(keys, ["defaultConfig", "hooks", "rules", "skills"]);
+    }
+
+    #[tokio::test]
+    async fn file_api_round_trips_and_refuses_stale_saves() {
+        let root = repo();
+        write(&root, "a/x.txt", "one");
+        let state = SharedState::new(root.clone(), Err("no model".to_string()));
+
+        let (status, preview) =
+            call(Arc::clone(&state), "GET", "/api/file?path=a/x.txt", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let first_sha = ScopeHelpers::sha256_hex("one");
+        assert_eq!(
+            preview,
+            json!({
+                "path": "a/x.txt",
+                "sha": first_sha,
+                "size": 3,
+                "binary": false,
+                "truncated": false,
+                "text": "one",
+            })
+        );
+
+        let save = |text: &str, sha: &str| json!({ "path": "./a/x.txt", "text": text, "sha": sha });
+        let (status, saved) = call(
+            Arc::clone(&state),
+            "PUT",
+            "/api/file",
+            Some(save("two", &first_sha)),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(saved, json!({ "sha": ScopeHelpers::sha256_hex("two") }));
+        assert_eq!(
+            std::fs::read_to_string(root.join("a/x.txt")).unwrap(),
+            "two"
+        );
+
+        // The editor still holds the first SHA: the save must not overwrite "two".
+        let (status, conflict) = call(
+            Arc::clone(&state),
+            "PUT",
+            "/api/file",
+            Some(save("three", &first_sha)),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::CONFLICT);
+        assert!(
+            conflict["error"]
+                .as_str()
+                .unwrap()
+                .contains("changed since it was opened"),
+            "{conflict}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("a/x.txt")).unwrap(),
+            "two"
+        );
+
+        // A save never creates a file.
+        let (status, _) = call(
+            state,
+            "PUT",
+            "/api/file",
+            Some(json!({ "path": "a/new.txt", "text": "x", "sha": "" })),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+        assert!(!root.join("a/new.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn file_api_refuses_paths_outside_the_repo_and_hidden_files() {
+        let root = repo();
+        let name = root.file_name().unwrap().to_string_lossy().to_string();
+        let outside = root.with_file_name(format!("{name}-outside.txt"));
+        std::fs::write(&outside, "keep").unwrap();
+        write(&root, ".env", "SECRET=1");
+        write(&root, ".git/config", "[core]");
+        write(&root, "a/x.txt", "x");
+        let state = SharedState::new(root.clone(), Err("no model".to_string()));
+        let escape = format!("../{name}-outside.txt");
+        let nested_escape = format!("a/../../{name}-outside.txt");
+        let absolute = outside.display().to_string();
+        for bad in [
+            escape.as_str(),
+            nested_escape.as_str(),
+            absolute.as_str(),
+            ".env",
+            ".git/config",
+            "a",
+            "",
+            "a//x.txt",
+        ] {
+            let (status, body) = call(
+                Arc::clone(&state),
+                "GET",
+                &format!("/api/file?path={bad}"),
+                None,
+            )
+            .await;
+            assert_eq!(status, axum::http::StatusCode::BAD_REQUEST, "GET {bad}");
+            assert!(
+                body["error"].as_str().unwrap().starts_with("invalid path"),
+                "{bad}: {body}"
+            );
+            let sha = ScopeHelpers::sha256_hex("keep");
+            let (status, _) = call(
+                Arc::clone(&state),
+                "PUT",
+                "/api/file",
+                Some(json!({ "path": bad, "text": "pwned", "sha": sha })),
+            )
+            .await;
+            assert_eq!(status, axum::http::StatusCode::BAD_REQUEST, "PUT {bad}");
+        }
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep");
+        assert_eq!(
+            std::fs::read_to_string(root.join(".env")).unwrap(),
+            "SECRET=1"
+        );
+        let _ = std::fs::remove_file(outside);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn file_api_refuses_symlinks_that_leave_the_repo() {
+        let root = repo();
+        let name = root.file_name().unwrap().to_string_lossy().to_string();
+        let outside_dir = root.with_file_name(format!("{name}-outside"));
+        std::fs::create_dir_all(&outside_dir).unwrap();
+        std::fs::write(outside_dir.join("secret.txt"), "keep").unwrap();
+        std::os::unix::fs::symlink(outside_dir.join("secret.txt"), root.join("link.txt")).unwrap();
+        std::os::unix::fs::symlink(&outside_dir, root.join("linked")).unwrap();
+        let state = SharedState::new(root, Err("no model".to_string()));
+        for path in ["link.txt", "linked/secret.txt"] {
+            let (status, _) = call(
+                Arc::clone(&state),
+                "GET",
+                &format!("/api/file?path={path}"),
+                None,
+            )
+            .await;
+            assert_eq!(status, axum::http::StatusCode::BAD_REQUEST, "GET {path}");
+            let (status, _) = call(
+                Arc::clone(&state),
+                "PUT",
+                "/api/file",
+                Some(json!({ "path": path, "text": "pwned", "sha": ScopeHelpers::sha256_hex("keep") })),
+            )
+            .await;
+            assert_eq!(status, axum::http::StatusCode::BAD_REQUEST, "PUT {path}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(outside_dir.join("secret.txt")).unwrap(),
+            "keep"
+        );
+        let _ = std::fs::remove_dir_all(outside_dir);
+    }
+
+    #[tokio::test]
+    async fn file_api_previews_binary_files_but_refuses_to_save_them() {
+        let root = repo();
+        std::fs::write(root.join("blob.bin"), [1_u8, 0, 2]).unwrap();
+        let state = SharedState::new(root.clone(), Err("no model".to_string()));
+        let (status, preview) =
+            call(Arc::clone(&state), "GET", "/api/file?path=blob.bin", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(
+            (&preview["binary"], &preview["text"], &preview["size"]),
+            (&json!(true), &json!(""), &json!(3))
+        );
+        let (status, body) = call(
+            state,
+            "PUT",
+            "/api/file",
+            Some(json!({ "path": "blob.bin", "text": "x", "sha": preview["sha"] })),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+        assert!(
+            body["error"].as_str().unwrap().contains("is binary"),
+            "{body}"
+        );
+        assert_eq!(std::fs::read(root.join("blob.bin")).unwrap(), [1, 0, 2]);
+    }
+
+    #[tokio::test]
+    async fn check_api_returns_findings_intents_and_specs() {
+        let root = repo();
+        write(
+            &root,
+            "a/.connor",
+            "{ \"title\": \"A\", \"oneLiner\": \"a\" }",
+        );
+        write(&root, "a/.connor.spec", "component a\nuses .\n");
+        write(&root, "b/Cargo.toml", "");
+        let state = SharedState::new(root, Err("no model".to_string()));
+        let (status, body) = call(state, "GET", "/api/check", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let mut keys: Vec<&String> = body.as_object().unwrap().keys().collect();
+        keys.sort();
+        assert_eq!(keys, ["diagnostics", "intents", "specs"]);
+        let missing = body["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["code"] == "C0001")
+            .unwrap();
+        let mut fields: Vec<&String> = missing.as_object().unwrap().keys().collect();
+        fields.sort();
+        assert_eq!(
+            fields,
+            [
+                "code",
+                "component",
+                "file",
+                "help",
+                "line",
+                "message",
+                "target"
+            ]
+        );
+        assert_eq!(
+            body["intents"],
+            json!([
+                // Without a `.connor.spec`, the intent comes from `.connor` (no deps).
+                { "component": ".", "file": ".connor", "uses": [], "never": [] },
+                { "component": "a", "file": "a/.connor.spec", "uses": ["."], "never": [] },
+            ])
+        );
+        assert_eq!(body["specs"][0]["component"], "a");
+    }
+
+    #[tokio::test]
+    async fn graph_api_builds_components_and_files_for_a_fixture_repo() {
+        let root = repo();
+        write(
+            &root,
+            "a/.connor",
+            "{ \"title\": \"A\", \"oneLiner\": \"a\" }",
+        );
+        write(&root, "a/src/lib.rs", "pub fn a() {}\n");
+        write(
+            &root,
+            "b/.connor",
+            "{ \"title\": \"B\", \"oneLiner\": \"b\" }",
+        );
+        write(&root, "b/index.ts", "export const b = 1;\n");
+        write(&root, "notes/readme.md", "not a component");
+        let state = SharedState::new(root.clone(), Err("no model".to_string()));
+
+        let (status, graph) = call(Arc::clone(&state), "GET", "/api/graph", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(graph["version"], crate::graph::GRAPH_VERSION);
+        assert_eq!(graph["mode"], "components");
+        assert_eq!(graph["commit"], "unknown", "the fixture is not a git repo");
+        assert_eq!(graph["workspaceRoot"], root.display().to_string());
+        let folders = |g: &Value| -> Vec<String> {
+            let mut out: Vec<String> = g["nodes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| n["folder"].as_str().unwrap().to_string())
+                .collect();
+            out.sort();
+            out
+        };
+        assert_eq!(folders(&graph), [".", "a", "b"]);
+
+        // Unknown modes fall back to components.
+        let (_, fallback) = call(Arc::clone(&state), "GET", "/api/graph?mode=bogus", None).await;
+        assert_eq!(fallback["mode"], "components");
+        assert_eq!(folders(&fallback), folders(&graph));
+
+        let (status, files) = call(state, "GET", "/api/graph?mode=files", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(files["mode"], "files");
+        let file_nodes: Vec<&str> = files["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|n| n["kind"] == "file")
+            .map(|n| n["folder"].as_str().unwrap())
+            .collect();
+        assert!(file_nodes.contains(&"a/src/lib.rs"), "{file_nodes:?}");
+        assert!(file_nodes.contains(&"b/index.ts"), "{file_nodes:?}");
+    }
+
+    #[tokio::test]
+    async fn explore_api_lists_folders_and_refuses_escapes() {
+        let root = repo();
+        write(&root, "a/x.rs", "pub fn x() {}\n");
+        let state = SharedState::new(root, Err("no model".to_string()));
+        let (status, level) = call(Arc::clone(&state), "GET", "/api/explore", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(
+            (&level["path"], &level["kind"]),
+            (&json!("."), &json!("folder"))
+        );
+        let (status, file) =
+            call(Arc::clone(&state), "GET", "/api/explore?path=a/x.rs", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(file["kind"], "file");
+        let (status, _) = call(Arc::clone(&state), "GET", "/api/explore?path=../x", None).await;
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+        let (status, _) = call(state, "GET", "/api/explore?path=missing", None).await;
+        assert_eq!(status, axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn heat_api_counts_changed_files_or_reports_nothing_outside_git() {
+        let root = repo();
+        write(&root, "a/.connor", "{}");
+        write(&root, "a/x.rs", "1");
+        let state = SharedState::new(root.clone(), Err("no model".to_string()));
+        let (status, cold) = call(Arc::clone(&state), "GET", "/api/heat", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(cold, json!({ "range": "working tree", "components": {} }));
+
+        git(&root, &["init", "-q"]);
+        git(&root, &["config", "user.email", "t@t"]);
+        git(&root, &["config", "user.name", "t"]);
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "one"]);
+        write(&root, "a/x.rs", "2");
+        git(&root, &["commit", "-qam", "two"]);
+        write(&root, "a/y.rs", "new");
+        let (status, hot) = call(state, "GET", "/api/heat", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(
+            hot,
+            json!({ "range": "HEAD~1..working tree", "components": { "a": 2 } })
+        );
+    }
+
+    #[tokio::test]
+    async fn generate_records_usage_that_the_usage_api_totals() {
+        let state = SharedState::new(repo(), Err("no model".to_string()));
+        let (status, _) = call(
+            Arc::clone(&state),
+            "POST",
+            "/api/generate",
+            Some(json!({ "goal": "g" })),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let (status, usage) = call(state, "GET", "/api/usage", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let logs = usage["logs"].as_array().unwrap();
+        assert_eq!(logs.len(), 1);
+        assert_eq!(usage["totals"]["requests"], 1);
+        assert_eq!(usage["totals"]["inputTokens"], logs[0]["inputTokens"]);
+        assert_eq!(logs[0]["model"], "unavailable");
+    }
+
+    #[tokio::test]
+    async fn unknown_threads_are_not_found() {
+        let state = SharedState::new(repo(), Err("no model".to_string()));
+        let (status, body) = call(state, "POST", "/api/threads/nope/bisect/submit", None).await;
+        assert_eq!(status, axum::http::StatusCode::NOT_FOUND, "{body}");
+    }
 }

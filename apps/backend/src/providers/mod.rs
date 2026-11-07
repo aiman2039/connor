@@ -471,3 +471,173 @@ impl ProviderHelpers {
         totals
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn entry(input: u64, output: u64, cached: u64) -> UsageLogEntry {
+        UsageLogEntry {
+            id: String::new(),
+            timestamp_ms: 0,
+            model: "m".to_string(),
+            source: "s".to_string(),
+            scope_folder: ".".to_string(),
+            input_tokens: input,
+            output_tokens: output,
+            cached_tokens: cached,
+            injected_agents_files: Vec::new(),
+            compiled_system_prompt: String::new(),
+        }
+    }
+
+    #[test]
+    fn chat_completions_become_responses_wire() {
+        let out = ProviderHelpers::normalize_to_responses_wire(
+            ProviderId::OpenAi,
+            &json!({
+                "model": "gpt-5",
+                "messages": [
+                    { "role": "system", "content": "Be brief." },
+                    { "role": "user", "content": "hi" }
+                ]
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                &out["model"],
+                &out["instructions"],
+                &out["stream"],
+                &out["store"]
+            ),
+            (
+                &json!("gpt-5"),
+                &json!("Be brief."),
+                &json!(true),
+                &json!(false)
+            )
+        );
+        let input = out["input"].as_array().unwrap();
+        assert_eq!(input.len(), 1);
+        assert_eq!(
+            (&input[0]["type"], &input[0]["role"]),
+            (&json!("message"), &json!("user"))
+        );
+    }
+
+    #[test]
+    fn anthropic_messages_become_responses_wire() {
+        let out = ProviderHelpers::normalize_to_responses_wire(
+            ProviderId::Anthropic,
+            &json!({
+                "model": "claude-x",
+                "max_tokens": 64,
+                "system": [{ "type": "text", "text": "Be brief." }],
+                "messages": [{ "role": "user", "content": "hi" }]
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                &out["model"],
+                &out["instructions"],
+                &out["max_output_tokens"]
+            ),
+            (&json!("claude-x"), &json!("Be brief."), &json!(64))
+        );
+        assert_eq!(out["input"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn invalid_payloads_are_bad_requests() {
+        for (provider, body) in [
+            (ProviderId::OpenAi, json!({ "messages": [] })),
+            (ProviderId::OpenAi, json!({ "model": "m" })),
+            (
+                ProviderId::Anthropic,
+                json!({ "model": "m", "max_tokens": 1, "top_k": 3, "messages": [] }),
+            ),
+            (
+                ProviderId::Anthropic,
+                json!({ "model": "m", "max_tokens": 1, "system": 5, "messages": [] }),
+            ),
+        ] {
+            let err = ProviderHelpers::normalize_to_responses_wire(provider, &body).unwrap_err();
+            assert!(
+                matches!(err, BackendError::BadRequest { .. }),
+                "{body}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn usage_totals_sum_every_entry() {
+        let empty = ProviderHelpers::summarize_usage(&[]);
+        assert_eq!(
+            empty.into_iter().collect::<Vec<_>>(),
+            [
+                ("cachedTokens".to_string(), 0),
+                ("inputTokens".to_string(), 0),
+                ("outputTokens".to_string(), 0),
+                ("requests".to_string(), 0)
+            ]
+        );
+        let totals = ProviderHelpers::summarize_usage(&[entry(10, 2, 5), entry(30, 4, 0)]);
+        assert_eq!(totals["requests"], 2);
+        assert_eq!(totals["inputTokens"], 40);
+        assert_eq!(totals["outputTokens"], 6);
+        assert_eq!(totals["cachedTokens"], 5);
+    }
+
+    #[test]
+    fn usage_entries_estimate_tokens_from_the_prompt() {
+        let chain = vec![
+            ("AGENTS.md".to_string(), "x".to_string(), "sha".to_string()),
+            (
+                "a/AGENTS.md".to_string(),
+                "y".to_string(),
+                "sha".to_string(),
+            ),
+        ];
+        let input = |prompt: &'static str| RecordUsageInput {
+            model: "m",
+            source: "model",
+            scope_folder: "a",
+            compiled_system_prompt: prompt,
+            agents_chain: &chain,
+        };
+        let short = ProviderHelpers::record_usage_entry(&input("tiny"));
+        assert_eq!((short.input_tokens, short.cached_tokens), (32, 24));
+        assert_eq!(short.injected_agents_files, ["AGENTS.md", "a/AGENTS.md"]);
+        assert_eq!(
+            (short.model.as_str(), short.scope_folder.as_str()),
+            ("m", "a")
+        );
+        let long_prompt = "x".repeat(400);
+        let long = ProviderHelpers::record_usage_entry(&RecordUsageInput {
+            compiled_system_prompt: &long_prompt,
+            ..input("")
+        });
+        assert_eq!(
+            (long.input_tokens, long.cached_tokens, long.output_tokens),
+            (100, 75, 185)
+        );
+        assert_ne!(short.id, long.id);
+    }
+
+    #[test]
+    fn catalog_ids_are_unique_and_prefixed_by_provider() {
+        let models = ProviderHelpers::catalog_models();
+        let mut ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), models.len());
+        assert!(
+            models
+                .iter()
+                .all(|m| m.id.starts_with(&format!("{}/", m.provider)))
+        );
+    }
+}
