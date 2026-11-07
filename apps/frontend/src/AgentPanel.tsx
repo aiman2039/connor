@@ -3,12 +3,16 @@ import { createPortal } from 'react-dom';
 
 import { alwaysLabel, clip, contextTabs, describeApproval, delegationLine, delegationOf, describeToolCall, diffLineClass, mergeCommand, requestOrigin, requestsLabel, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
 import { AgentCenterView, type AgentCenterTab } from './AgentCenterView.js';
+import { AgentDiffView } from './AgentDiffView.js';
 import { contextChip, initialModel, modelKey, modelLabel, modelOptions, parseModelKey } from './agentModels.js';
 import { api } from './api.js';
 import { CommandList } from './CommandMenu.js';
 import { canRecall, loadHistory, pushHistory, queueAfterRun, queuePush, recallNewer, recallOlder, runOutcome, saveHistory, threadHistory, type HistoryEntry, type QueuedMessage, type Recall, type RunOutcome } from './composerInput.js';
 import { HistorySearch } from './HistorySearch.js';
 import { commandBlocked, completeCommands, completion, findCommand, moveSelection, needsArgs, parseCommandLine, popupQuery, suggestCommand } from './commands.js';
+import { parseContextArg, parseSummaryArg } from './historyCommands.js';
+import { worktreeAction, worktreeLines } from './diffView.js';
+import { effortLine, parseModelArg } from './modelCommands.js';
 import { describeError } from './toasts.js';
 import { Icon } from './Icon.js';
 import { Select } from './Select.js';
@@ -115,6 +119,8 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   const [selectionDraft, setSelectionDraft] = useState<SelectionDraft | null>(null);
   const [listed, setListed] = useState(false);
   const [diff, setDiff] = useState<WorktreeDiff | null>(null);
+  /** `/diff`: the diff shown in the center pane, for thread `id`. */
+  const [diffView, setDiffView] = useState<{ id: string; diff: WorktreeDiff; path: string | null } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   /** `confirm`: asked once; `dirty`: the server refused because of uncommitted changes. */
   const [removing, setRemoving] = useState<'idle' | 'confirm' | 'dirty'>('idle');
@@ -129,6 +135,12 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   const [clearedAt, setClearedAt] = useState<{ id: string; at: number } | null>(null);
   /** `/threads`: each increment opens the thread picker. */
   const [threadPicker, setThreadPicker] = useState(0);
+  /** `/summary edit`: each increment opens the History view's summary editor. */
+  const [summaryEdit, setSummaryEdit] = useState(0);
+  // Leaving the History view drops a pending `/summary edit`, so a later visit shows the summary.
+  useEffect(() => {
+    if (center !== 'history') setSummaryEdit(0);
+  }, [center]);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   /** Sent messages and commands in this browser (↑ ↓, Ctrl+R). */
   const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory());
@@ -158,8 +170,12 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   }, [refreshModels]);
 
   useEffect(() => {
-    onCenterChange(center !== null && thread !== null);
-  }, [center, thread === null, onCenterChange]);
+    onCenterChange((center !== null || diffView !== null) && thread !== null);
+  }, [center, diffView === null, thread === null, onCenterChange]);
+  // A context tab replaces the `/diff` view.
+  useEffect(() => {
+    if (center) setDiffView(null);
+  }, [center]);
   useEffect(() => () => onCenterChange(false), [onCenterChange]);
 
   /** The model Select's value for a choice, or '' when there is none. */
@@ -517,9 +533,134 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     fork: () => thread && void fork({ goal: '', scope: thread.scope, mode: 'full', model: keyOf(threadModel) }),
     clear: () => thread && setClearedAt({ id: thread.id, at: thread.transcript.length }),
     threads: () => setThreadPicker((n) => n + 1),
-    // Model group (#266)
+    // Model group (#266): no argument shows (read-only, also during a run); an argument changes the thread.
+    model: (args) => {
+      if (!thread) return;
+      if (!args[0]) return setCenter('settings');
+      if (busy) return setError('A run is in progress; `/model <provider/model>` waits for it.');
+      const choice = parseModelArg(args[0], thread.provider);
+      if ('error' in choice) return setError(choice.error);
+      void pickModel(choice);
+    },
+    effort: (args) => {
+      if (!thread) return;
+      if (!args[0]) {
+        void api
+          .agentStatus(thread.id)
+          .then((s) => setNotes([effortLine(s)]))
+          .catch((e) => setError(describeError(e)));
+        return;
+      }
+      if (busy) return setError('A run is in progress; `/effort <level>` waits for it.');
+      void api
+        .setAgentEffort(thread.id, args[0])
+        .then((t) => {
+          setThread(t);
+          setNotes([`Effort ${t.effort} for this thread.`]);
+        })
+        .catch((e) => setError(describeError(e)));
+    },
+    status: () => setCenter('status'),
     // History group (#267)
+    compact: (args) => {
+      if (!thread) return;
+      void run(args[0] ? `Compacting (focus: ${clip(args[0], 40)})…` : 'Compacting…', () => api.compactAgent(thread.id, args[0])).then(() => setCenter('history'));
+    },
+    summary: (args) => {
+      const action = parseSummaryArg(args[0]);
+      if (action.kind === 'error') {
+        // Keep the typed line so it can be fixed.
+        setInput(`/summary ${args[0] ?? ''}`);
+        return setError(action.error);
+      }
+      setCenter('history');
+      if (action.kind === 'edit') {
+        if (busy) return setError('`/summary edit` waits for the run to end.');
+        setSummaryEdit((n) => n + 1);
+      }
+    },
+    handoff: () => {
+      if (!thread) return;
+      const from = thread;
+      void (async () => {
+        setError('');
+        try {
+          // As `connor chat /handoff`: compact first when there is history but no summary.
+          if (!from.summary && from.transcript.length > 0) {
+            setBusy('Compacting before the handoff…');
+            await api.compactAgent(from.id);
+          }
+          setBusy('Handing off…');
+          const fresh = await api.handoffAgent(from.id);
+          setThread(fresh);
+          setNotes([`Handed off from ${threadTitle(from)}${fresh.summary ? ' with its summary' : ''}.`]);
+          await refreshList();
+        } catch (e) {
+          setError(describeError(e));
+        } finally {
+          setBusy('');
+        }
+      })();
+    },
+    context: (args) => {
+      const action = parseContextArg(args[0]);
+      if (action.kind === 'error') {
+        // Keep the typed line so it can be fixed.
+        setInput(`/context ${args[0] ?? ''}`);
+        return setError(action.error);
+      }
+      if (action.kind === 'view') return setCenter('system');
+      if (!thread) return;
+      if (busy) return setError(`\`/context ${action.kind}\` waits for the run to end.`);
+      if (action.kind === 'clear') return void saveContext('');
+      void api
+        .addAgentContext(thread.id, action.text)
+        .then((updated) => {
+          setThread(updated);
+          setContextBox({ draft: null });
+        })
+        .catch((e) => setError(describeError(e)));
+    },
     // Worktree group (#268)
+    diff: (args) => {
+      if (!thread) return;
+      const wt = thread.worktree;
+      if (!wt) return setNotes(['This thread works in place (no worktree): its changes are in the main tree (git diff).']);
+      if (!wt.exists) return setError('The worktree folder was removed; the next run restores it from the branch.');
+      const id = thread.id;
+      api
+        .agentDiff(id)
+        .then((d) => {
+          setCenter(null);
+          setDiffView({ id, diff: d, path: args[0] ?? null });
+        })
+        .catch((e) => setError(describeError(e)));
+    },
+    worktree: (args) => {
+      if (!thread) return;
+      const wt = thread.worktree;
+      if (!wt) return setNotes(['This thread works in place (no worktree): its changes are in the main tree.']);
+      const parsed = worktreeAction(args);
+      if ('error' in parsed) return setError(parsed.error);
+      if (parsed.action === 'merge-command') {
+        const cmd = mergeCommand(wt.branch);
+        void navigator.clipboard?.writeText(cmd).catch(() => {});
+        return setNotes([`Copied: ${cmd}`]);
+      }
+      if (parsed.action === 'remove') {
+        if (busy) return setError('The agent is working; `/worktree remove` waits for it to finish.');
+        const parent = threads.find((t) => t.id === thread.id)?.delegated_by_call ? thread.parent : null;
+        if (parent) return setError(`This thread was delegated by ${parent} and shares its worktree; remove it from the parent thread.`);
+        setDiffView(null);
+        // Uncommitted changes without --force: the server refuses and the worktree row asks again.
+        return void removeWorktree(parsed.force);
+      }
+      if (!wt.exists) return setNotes(worktreeLines(wt, null));
+      api
+        .agentDiff(thread.id)
+        .then((d) => setNotes(worktreeLines(wt, d.uncommitted)))
+        .catch((e) => setError(describeError(e)));
+    },
     // Connor group (#269)
     // Input group (#270)
     queue: (args) => queueCommand(args[0]),
@@ -586,6 +727,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   const shownFrom = thread && clearedAt?.id === thread.id ? Math.min(clearedAt.at, thread.transcript.length) : 0;
 
   const closeCenter = useCallback(() => setCenter(null), []);
+  const closeDiffView = useCallback(() => setDiffView(null), []);
 
   function decide(decision: AgentDecision) {
     if (!thread) return;
@@ -1302,7 +1444,14 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
             }
             commands={commands}
             helpFocus={helpFocus}
+            summaryEdit={summaryEdit}
           />,
+          centerSlot,
+        )}
+
+      {diffView && !center && thread?.id === diffView.id && centerSlot &&
+        createPortal(
+          <AgentDiffView diff={diffView.diff} path={diffView.path} label={thread.goal || thread.id} onClose={closeDiffView} />,
           centerSlot,
         )}
 

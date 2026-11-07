@@ -5,10 +5,12 @@
 //! - `state`, `transcript`, `tree`, `editor`, `history`, `queue`: view state and pure
 //!   reducers. `external`: Ctrl+G opens the input in `$VISUAL` / `$EDITOR`.
 //! - `keys`: key → action. `render`, `lines`, `help`: drawing. `terminal`: setup and restore.
+//! - `external`: text edited in `$VISUAL` / `$EDITOR` while the full screen is left.
 //! - Slash commands: parsed by `connor_backend::commands`, run in `controller::commands`.
 
 mod bridge;
 mod controller;
+mod diff;
 mod editor;
 mod external;
 mod help;
@@ -149,6 +151,16 @@ impl TuiCommand {
             }
             if let Some(text) = controller.take_editor_request() {
                 Self::edit_externally(guard, controller, &text)?;
+            }
+            if let Some(request) = controller.take_edit() {
+                let text = guard.suspended(|| {
+                    ExternalEditor::from_env()
+                        .edit(&request.text)
+                        .and_then(|edited| {
+                            edited.ok_or_else(|| "the editor failed; nothing was saved".to_string())
+                        })
+                })?;
+                controller.finish_edit(&request, text);
             }
         }
         Ok(())

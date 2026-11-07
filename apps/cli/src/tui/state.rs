@@ -3,6 +3,7 @@
 use connor_backend::agent::{Approval, PromptPreview};
 use connor_backend::commands::{CommandHelpers, CommandSpec, Surface};
 
+use super::diff::DiffNav;
 use super::editor::Editor;
 use super::history::HistorySearch;
 use super::keys::{Focus, KeyContext};
@@ -29,6 +30,8 @@ pub struct Overlay {
     pub title: String,
     pub lines: Vec<String>,
     pub scroll: usize,
+    /// Set for the `/diff` view: its files and the selected one.
+    pub diff: Option<DiffNav>,
 }
 
 impl Overlay {
@@ -37,13 +40,14 @@ impl Overlay {
             title: title.to_string(),
             lines,
             scroll: 0,
+            diff: None,
         }
     }
 
     /// The context view, from [`AgentRunner::preview`](connor_backend::agent::AgentRunner::preview):
     /// parts of the system prompt with tokens, prompt wraps, `user_prompt_submit` hooks,
-    /// and the summary.
-    pub fn context(preview: &PromptPreview, summary: Option<&str>) -> Self {
+    /// the summary, and the `[context]` notes waiting for the next message.
+    pub fn context(preview: &PromptPreview, summary: Option<&str>, pending: Option<&str>) -> Self {
         let mut lines = vec![format!("System prompt ~{} tokens", preview.total_tokens)];
         for item in &preview.items {
             let kind = if item.rule { " (rule)" } else { "" };
@@ -88,6 +92,14 @@ impl Overlay {
                 lines.extend(summary.lines().map(|l| format!("  {l}")));
             }
             None => lines.push("Summary: none".to_string()),
+        }
+        lines.push(String::new());
+        match pending {
+            Some(pending) => {
+                lines.push("Pending context (goes with your next message):".to_string());
+                lines.extend(pending.lines().map(|l| format!("  {l}")));
+            }
+            None => lines.push("Pending context: none (/context add <text>)".to_string()),
         }
         Self::new("Context", lines)
     }
@@ -189,6 +201,9 @@ impl App {
         if let Some(view) = &mut self.overlay {
             view.scroll = view.scroll.saturating_add_signed(delta);
             view.scroll = view.scroll.min(view.lines.len().saturating_sub(1));
+            if let Some(nav) = &mut view.diff {
+                nav.follow(view.scroll);
+            }
             return;
         }
         match self.focus {
@@ -245,7 +260,7 @@ mod tests {
             }],
             prompt_hooks: vec!["scripts/h.sh".into()],
         };
-        let view = Overlay::context(&preview, Some("did x"));
+        let view = Overlay::context(&preview, Some("did x"), Some("node a"));
         let text = view.lines.join("\n");
         for want in [
             "~1020 tokens",
@@ -253,6 +268,7 @@ mod tests {
             "user prefix: Be brief.",
             "scripts/h.sh",
             "  did x",
+            "Pending context (goes with your next message):\n  node a",
         ] {
             assert!(text.contains(want), "missing `{want}` in:\n{text}");
         }

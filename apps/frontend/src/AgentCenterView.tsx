@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 
 import { ruleTokens } from './agentView.js';
 import { customModel, groupModels, modelLabel, sameModel } from './agentModels.js';
+import { AgentStatusView } from './AgentStatusView.js';
 import { commandUsage, findCommand, groupCommands } from './commands.js';
 import { Select } from './Select.js';
 import type { ContextTab } from './agentView.js';
 import type { AgentModelChoice, AgentModels, AgentThreadView, CommandCatalog, PromptPreview } from './types.js';
 
 /** What the agent center view shows: one of the composer's context tabs, settings, or the command help. */
-export type AgentCenterTab = ContextTab | 'settings' | 'help';
+export type AgentCenterTab = ContextTab | 'settings' | 'help' | 'status';
 
 /** Every provider Connor knows and the variable that holds its key. */
 const PROVIDER_KEYS: [string, string][] = [
@@ -41,10 +42,12 @@ interface Props {
   commands: CommandCatalog | null;
   /** `/help <command>`: the command shown first. */
   helpFocus: string | null;
+  /** `/summary edit`: each increment opens the History view's summary editor. */
+  summaryEdit?: number;
 }
 
 /** The agent's context and settings, roomy, in the center pane where the chart is. */
-export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, commands, helpFocus }: Props) {
+export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, commands, helpFocus, summaryEdit = 0 }: Props) {
   // Escape goes back to the chart, unless a menu is open or the user is typing.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -62,6 +65,7 @@ export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTa
     ...tabs,
     { id: 'settings', label: 'Settings', title: 'Provider and model for this thread' },
     { id: 'help', label: 'Commands', title: 'Slash commands (/help, ⌘K)' },
+    { id: 'status', label: 'Status', title: 'Model, effort, tokens, sandbox and MCP servers (/status)' },
   ];
 
   return (
@@ -86,10 +90,12 @@ export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTa
           <SettingsView thread={thread} models={models} busy={busy} onPickModel={onPickModel} />
         ) : tab === 'help' ? (
           <HelpView commands={commands} focus={helpFocus} />
+        ) : tab === 'status' ? (
+          <AgentStatusView thread={thread} />
         ) : !preview && tab !== 'history' ? (
           <div className="muted">Loading…</div>
         ) : (
-          <ContextView tab={tab} thread={thread} preview={preview} busy={busy} onCompact={onCompact} onSaveSummary={onSaveSummary} />
+          <ContextView tab={tab} thread={thread} preview={preview} busy={busy} onCompact={onCompact} onSaveSummary={onSaveSummary} summaryEdit={summaryEdit} />
         )}
       </div>
     </div>
@@ -103,6 +109,7 @@ function ContextView({
   busy,
   onCompact,
   onSaveSummary,
+  summaryEdit,
 }: {
   tab: ContextTab;
   thread: AgentThreadView;
@@ -110,9 +117,16 @@ function ContextView({
   busy: string;
   onCompact: () => void;
   onSaveSummary: (summary: string) => Promise<void>;
+  summaryEdit: number;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   useEffect(() => setDraft(null), [thread.id]);
+  // `/summary edit`: open the editor with the current summary.
+  useEffect(() => {
+    if (summaryEdit > 0) setDraft(thread.summary ?? '');
+    // Only a new request opens it; summary changes while editing keep the draft.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [summaryEdit]);
 
   if (tab === 'history') {
     return (

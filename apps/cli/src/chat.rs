@@ -268,6 +268,7 @@ impl ChatCommand {
             goal: args.goal.clone(),
             provider: settings.provider.as_str().to_string(),
             model: settings.model,
+            effort: None,
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
@@ -352,7 +353,8 @@ impl ChatCommand {
         }
         let provider = Provider::parse(&header.provider)
             .ok_or_else(|| format!("unknown provider `{}` in thread", header.provider))?;
-        ModelSettings::new(provider, Some(header.model.clone()), &args.effort)
+        let effort = header.effort.as_deref().unwrap_or(&args.effort);
+        ModelSettings::new(provider, Some(header.model.clone()), effort)
             .and_then(|settings| settings.client())
             .map_err(|err| err.to_string())
     }
@@ -511,7 +513,7 @@ impl Session<'_> {
         let mut usage = Usage::default();
         self.runner
             .runner(&self.thread_root)
-            .compact(&mut self.thread, &mut |event| {
+            .compact(&mut self.thread, None, &mut |event| {
                 Render::event(&event, &mut usage);
             })
             .await
@@ -529,6 +531,7 @@ impl Session<'_> {
         let worktree = self.follow_worktree(&id)?;
         let header = ThreadHeader {
             id: id.clone(),
+            effort: None,
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
@@ -759,8 +762,10 @@ impl Render {
             AgentEvent::Compacted {
                 summary,
                 removed_messages,
+                tokens_before,
+                tokens_after,
             } => Out::line(&format!(
-                "⇣ compacted {removed_messages} older message(s) into a summary ({} chars; /summary to read)",
+                "⇣ compacted: ~{tokens_before} → ~{tokens_after} tokens ({removed_messages} older message(s) into a {}-char summary; /summary to read)",
                 summary.len()
             )),
             AgentEvent::Notice { text } => Out::line(&format!("! {text}")),

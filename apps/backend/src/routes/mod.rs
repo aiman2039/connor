@@ -9,6 +9,7 @@ mod persist;
 mod requests;
 mod runtime;
 
+pub use agent::{AgentModelOption, AgentModels};
 pub use assets::AssetHelpers;
 pub use feedback::{PermissionFeedback, PermissionFeedbackInput};
 pub use gate::AccessGate;
@@ -535,6 +536,8 @@ impl RouteHelpers {
             )
             .route("/agent/models", get(Self::list_agent_models))
             .route("/agent/threads/{id}/model", post(Self::set_agent_model))
+            .route("/agent/threads/{id}/effort", post(Self::set_agent_effort))
+            .route("/agent/threads/{id}/status", get(Self::agent_thread_status))
             .route(
                 "/agent/threads/{id}/preview",
                 post(Self::preview_agent_message),
@@ -2572,6 +2575,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn effort_route_stores_a_per_thread_effort_and_status_shows_it() {
+        let state = SharedState::new(repo(), scripted(&["hi"]));
+        add_client(&state, Provider::OpenRouter, &[]);
+        let created =
+            RouteHelpers::create_agent_thread(State(Arc::clone(&state)), create_body(None, None))
+                .await
+                .unwrap()
+                .0;
+        assert_eq!(created.effort, None);
+        let effort = |id: &str, effort: &str| {
+            RouteHelpers::set_agent_effort(
+                State(Arc::clone(&state)),
+                AxumPath(id.to_string()),
+                Json(agent::AgentEffortBody {
+                    effort: effort.to_string(),
+                }),
+            )
+        };
+        let set = effort(&created.id, "Low").await.unwrap().0;
+        assert_eq!(set.effort.as_deref(), Some("low"));
+        let bad = effort(&created.id, "turbo").await.unwrap_err();
+        assert!(matches!(bad, BackendError::BadRequest { .. }));
+        // Saved on the thread: a reload and a model switch keep it.
+        let root = RouteHelpers::canonical_root(&state).unwrap();
+        let (header, _, _) = crate::agent::ThreadStore::new(&root)
+            .load(&created.id)
+            .unwrap();
+        assert_eq!(header.effort.as_deref(), Some("low"));
+        send(&state, &created.id, "go").await.unwrap();
+
+        let status = RouteHelpers::agent_thread_status(
+            State(Arc::clone(&state)),
+            AxumPath(created.id.clone()),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(status.effort.as_deref(), Some("low"));
+        assert!(status.effort_set);
+        assert_eq!(status.compact_at_tokens, 150_000);
+
+        // OpenRouter ignores effort, so setting one is refused.
+        let other = RouteHelpers::create_agent_thread(
+            State(Arc::clone(&state)),
+            create_body(Some("openrouter"), Some("openai/gpt-5-nano")),
+        )
+        .await
+        .unwrap()
+        .0;
+        let refused = effort(&other.id, "low").await.unwrap_err();
+        assert!(refused.to_string().contains("no reasoning effort"));
+    }
+
+    #[tokio::test]
     async fn models_route_lists_keyed_providers_and_the_default() {
         let state = SharedState::new(repo(), scripted(&[]));
         add_client(&state, Provider::OpenRouter, &[]);
@@ -3390,6 +3447,99 @@ mod tests {
             2,
             "source unchanged"
         );
+    }
+
+    #[tokio::test]
+    async fn compact_takes_a_focus_and_context_is_added_and_cleared() {
+        let root = repo();
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        let model = scripted(&["a1", "a2", "SUMMARY"]);
+        let client = model.as_ref().unwrap().client.clone();
+        let state = SharedState::new(root, model);
+        let (_, created) = call(
+            Arc::clone(&state),
+            "POST",
+            "/api/agent/threads",
+            Some(json!({ "scope": "a", "goal": "g" })),
+        )
+        .await;
+        let id = created["id"].as_str().unwrap().to_string();
+        for text in ["q1", "q2"] {
+            let (status, sent) = call(
+                Arc::clone(&state),
+                "POST",
+                &format!("/api/agent/threads/{id}/messages"),
+                Some(json!({ "text": text })),
+            )
+            .await;
+            assert_eq!(status, 200, "{sent}");
+        }
+        let compact_uri = format!("/api/agent/threads/{id}/compact");
+        let (status, compacted) = call(
+            Arc::clone(&state),
+            "POST",
+            &compact_uri,
+            Some(json!({ "focus": "keep the API decisions" })),
+        )
+        .await;
+        assert_eq!(status, 200, "{compacted}");
+        assert_eq!(compacted["thread"]["summary"], json!("SUMMARY"));
+        let event = compacted["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["type"] == "compacted")
+            .unwrap();
+        assert!(event["tokens_before"].is_u64() && event["tokens_after"].is_u64());
+        let ModelClient::Scripted(scripted) = client.as_ref() else {
+            unreachable!()
+        };
+        let request = format!("{:?}", scripted.requests()[2].messages);
+        assert!(request.contains("FOCUS (from the user): keep the API decisions"));
+        // No body still works; the compaction was saved, so nothing is left to compact
+        // (a second model call would fail: the script is empty).
+        let (status, again) = call(Arc::clone(&state), "POST", &compact_uri, None).await;
+        assert_eq!(status, 200, "{again}");
+        assert_eq!(
+            again["thread"]["transcript"],
+            compacted["thread"]["transcript"]
+        );
+        assert_eq!(
+            compacted["thread"]["transcript"].as_array().unwrap().len(),
+            2
+        );
+
+        let context_uri = format!("/api/agent/threads/{id}/context");
+        for text in ["the API is v2", "keep it small"] {
+            let (status, _) = call(
+                Arc::clone(&state),
+                "POST",
+                &context_uri,
+                Some(json!({ "text": text })),
+            )
+            .await;
+            assert_eq!(status, 200);
+        }
+        let (_, view) = call(
+            Arc::clone(&state),
+            "GET",
+            &format!("/api/agent/threads/{id}"),
+            None,
+        )
+        .await;
+        assert_eq!(
+            view["pendingContext"],
+            json!("the API is v2\n\nkeep it small")
+        );
+        let (status, cleared) = call(
+            Arc::clone(&state),
+            "PUT",
+            &context_uri,
+            Some(json!({ "text": "" })),
+        )
+        .await;
+        assert_eq!(status, 200, "{cleared}");
+        assert_eq!(cleared["pendingContext"], Value::Null);
     }
 
     #[tokio::test]

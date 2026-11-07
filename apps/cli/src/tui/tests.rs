@@ -421,7 +421,7 @@ async fn ctrl_g_edits_the_input_in_the_editor() {
     let mut c = scripted_controller(&root, json!([]));
     type_text(&mut c, "draft");
     ctrl(&mut c, 'g');
-    let text = c.take_editor_request().expect("Ctrl+G asks for the editor");
+    let text = c.take_editor_request().unwrap();
     assert!(c.take_editor_request().is_none());
 
     // What the main loop does between suspend and resume, with a fake `$EDITOR`.

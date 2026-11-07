@@ -7,6 +7,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
 
+use super::diff::DiffHelpers;
 use super::keys::Focus;
 use super::lines::LineHelpers;
 use super::state::App;
@@ -225,6 +226,10 @@ impl Render {
             return;
         };
         let area = Self::centered(area, 90, 90);
+        if let Some(nav) = &view.diff {
+            DiffHelpers::draw(frame, view, nav, area);
+            return;
+        }
         let lines: Vec<Line<'_>> = view
             .lines
             .iter()

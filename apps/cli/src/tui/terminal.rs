@@ -37,6 +37,14 @@ impl TerminalGuard {
         Ok(Self { terminal, enhanced })
     }
 
+    /// Leaves the full screen while `run` runs (e.g. `$EDITOR`), then enters it again.
+    pub fn suspended<T>(&mut self, run: impl FnOnce() -> T) -> Result<T, String> {
+        self.suspend()?;
+        let out = run();
+        self.resume()?;
+        Ok(out)
+    }
+
     /// Leaves the full screen (for `$EDITOR`); [`Self::resume`] enters it again.
     pub fn suspend(&mut self) -> Result<(), String> {
         if self.enhanced {

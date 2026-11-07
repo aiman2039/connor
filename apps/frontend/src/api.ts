@@ -26,6 +26,7 @@ import type {
   PendingBrowserOAuth,
   PendingDeviceOAuth,
   ScopedThread,
+  ThreadStatus,
   TraceResult,
   UsageLogEntry,
 } from './types.js';
@@ -127,6 +128,8 @@ export const api = {
   commands: () => get<CommandCatalog>('/api/commands'),
   setAgentModel: (id: string, model: AgentModelChoice) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/model`, model),
+  setAgentEffort: (id: string, effort: string) => post<AgentThreadView>(`/api/agent/threads/${id}/effort`, { effort }),
+  agentStatus: (id: string) => get<ThreadStatus>(`/api/agent/threads/${id}/status`),
   replaceAgentContext: (id: string, text: string) =>
     put<AgentThreadView>(`/api/agent/threads/${id}/context`, { text }),
   agentThread: (id: string) => get<AgentThreadView>(`/api/agent/threads/${id}`),
@@ -141,7 +144,9 @@ export const api = {
   agentDiff: (id: string) => get<WorktreeDiff>(`/api/agent/threads/${id}/diff`),
   removeAgentWorktree: (id: string, force = false) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/worktree`, { action: 'remove', force }),
-  compactAgent: (id: string) => post<AgentRunResponse>(`/api/agent/threads/${id}/compact`),
+  /** `focus`: what the summary must keep in detail (`/compact <focus>`). */
+  compactAgent: (id: string, focus?: string) =>
+    post<AgentRunResponse>(`/api/agent/threads/${id}/compact`, focus?.trim() ? { focus: focus.trim() } : undefined),
   setAgentSummary: (id: string, summary: string) =>
     put<AgentThreadView>(`/api/agent/threads/${id}/summary`, { summary }),
   handoffAgent: (id: string) => post<AgentThreadView>(`/api/agent/threads/${id}/handoff`),
