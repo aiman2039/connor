@@ -395,6 +395,7 @@ impl RouteHelpers {
                 get(Self::list_agent_threads).post(Self::create_agent_thread),
             )
             .route("/agent/threads/{id}", get(Self::get_agent_thread))
+            .route("/check", get(Self::run_check))
             .route(
                 "/agent/threads/{id}/messages",
                 post(Self::send_agent_message),
@@ -425,6 +426,42 @@ impl RouteHelpers {
             "workspaceRoot": state.workspace_root.display().to_string(),
             "model": { "ok": ok, "detail": detail },
         }))
+    }
+
+    /// `connor check` for the chart overlays: findings, each component's declared intent,
+    /// and the parsed specs (flows). Runs on a blocking thread; reuses the SCIP cache.
+    async fn run_check(State(state): State<Arc<SharedState>>) -> Result<Json<Value>, BackendError> {
+        let worker = Arc::clone(&state);
+        let report = tokio::task::spawn_blocking(move || {
+            crate::check::CheckHelpers::run(&worker.workspace_root, &worker.scip)
+        })
+        .await
+        .map_err(|err| BackendError::Provider {
+            reason: format!("check task failed: {err}"),
+        })??;
+        let intents: Vec<Value> = report
+            .components
+            .iter()
+            .filter_map(|c| {
+                let intent = c.intent()?;
+                Some(json!({
+                    "component": c.folder,
+                    "file": intent.file,
+                    "uses": intent.uses.iter().map(|d| d.folder.clone()).collect::<Vec<_>>(),
+                    "never": intent.never.iter().map(|d| d.folder.clone()).collect::<Vec<_>>(),
+                }))
+            })
+            .collect();
+        let specs: Vec<&crate::spec::Spec> = report
+            .components
+            .iter()
+            .filter_map(|c| c.spec.as_ref())
+            .collect();
+        Ok(Json(json!({
+            "diagnostics": report.diagnostics,
+            "intents": intents,
+            "specs": specs,
+        })))
     }
 
     /// One structured ask against the configured model.
@@ -2022,5 +2059,43 @@ mod tests {
         assert_eq!(meta.one_liner.as_deref(), Some("Parses config files"));
         assert_eq!(meta.declared_deps, ["lib"]);
         assert_eq!(meta.status.as_deref(), Some("draft"));
+    }
+
+    #[tokio::test]
+    async fn check_route_reports_intents_specs_and_findings() {
+        let root = repo();
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        std::fs::write(
+            root.join("a/.connor"),
+            "{ \"title\": \"A\", \"oneLiner\": \"a\" }",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("a/.connor.spec"),
+            "component a\nuses .\nnever b\nflow f\n  a -> .\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join("b")).unwrap();
+        std::fs::write(root.join("b/Cargo.toml"), "").unwrap();
+        let state = SharedState::new(root, Err("no model".to_string()));
+        let out = RouteHelpers::run_check(State(state)).await.unwrap().0;
+        let a = out["intents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["component"] == "a")
+            .unwrap();
+        assert_eq!(
+            (a["uses"].clone(), a["never"].clone()),
+            (json!(["."]), json!(["b"]))
+        );
+        assert_eq!(out["specs"][0]["flows"][0]["name"], "f");
+        let codes: Vec<&str> = out["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["code"].as_str().unwrap())
+            .collect();
+        assert!(codes.contains(&"C0001"), "{codes:?}"); // b/Cargo.toml without .connor
     }
 }

@@ -1,4 +1,4 @@
-import type { FlowEdge } from './types.js';
+import type { CheckDiagnostic, ComponentIntent, FlowEdge } from './types.js';
 
 /** Stable identity of a directed edge between two nodes. */
 export function edgeKey(edge: Pick<FlowEdge, 'from' | 'to'>): string {
@@ -12,4 +12,91 @@ export function keepTraceEdges<T extends Pick<FlowEdge, 'from' | 'to'>>(
   traceEdges: ReadonlySet<string> | null,
 ): T[] {
   return traceEdges ? edges.filter((e) => traceEdges.has(edgeKey(e))) : edges;
+}
+
+/** How a dependency between two components relates to the spec. Worse statuses win. */
+export type OverlayStatus = 'ok' | 'unused' | 'undeclared' | 'forbidden';
+const RANK: Record<OverlayStatus, number> = { ok: 0, unused: 1, undeclared: 2, forbidden: 3 };
+
+export interface OverlayEdge {
+  /** Visible folders (nested components roll up to their nearest visible ancestor). */
+  from: string;
+  to: string;
+  status: OverlayStatus;
+  /** Underlying component pairs, e.g. `apps/cli → apps/backend/src/spec`. */
+  pairs: string[];
+}
+
+/** True when `path` is `folder` or inside it (`.` contains everything). */
+export function within(path: string, folder: string): boolean {
+  return folder === '.' || path === folder || path.startsWith(`${folder}/`);
+}
+
+/** Path depth: `.` is 0, `a/b` is 2. */
+function depth(folder: string): number {
+  return folder === '.' ? 0 : folder.split('/').length;
+}
+
+/** The deepest visible folder that contains `folder`; `null` if none does. */
+export function visibleOwner(folder: string, visible: readonly string[]): string | null {
+  let best: string | null = null;
+  for (const v of visible) {
+    if (within(folder, v) && (best === null || depth(v) > depth(best))) best = v;
+  }
+  return best;
+}
+
+/** Folder a finding belongs to: its component, else the folder of its file. */
+export function findingFolder(d: Pick<CheckDiagnostic, 'component' | 'file'>): string {
+  if (d.component) return d.component;
+  const cut = d.file.lastIndexOf('/');
+  return cut > 0 ? d.file.slice(0, cut) : '.';
+}
+
+/** Declared and real dependencies, colored by their check status and rolled up to the
+ *  visible nodes. Edges that stay inside one visible node are dropped. */
+export function violationOverlay(
+  intents: readonly ComponentIntent[],
+  diagnostics: readonly CheckDiagnostic[],
+  visible: readonly string[],
+): OverlayEdge[] {
+  const pairs = new Map<string, OverlayStatus>();
+  const set = (from: string, to: string, status: OverlayStatus) => {
+    const key = `${from}→${to}`;
+    const prev = pairs.get(key);
+    if (!prev || RANK[status] > RANK[prev]) pairs.set(key, status);
+  };
+  for (const intent of intents) for (const to of intent.uses) set(intent.component, to, 'ok');
+  for (const d of diagnostics) {
+    if (!d.component || !d.target) continue;
+    if (d.code === 'C0005') set(d.component, d.target, 'unused');
+    if (d.code === 'C0004') set(d.component, d.target, 'undeclared');
+    if (d.code === 'C0010') set(d.component, d.target, 'forbidden');
+  }
+  const rolled = new Map<string, OverlayEdge>();
+  for (const [key, status] of pairs) {
+    const [from, to] = key.split('→') as [string, string];
+    const vFrom = visibleOwner(from, visible);
+    const vTo = visibleOwner(to, visible);
+    if (!vFrom || !vTo || vFrom === vTo) continue;
+    const rkey = `${vFrom}→${vTo}`;
+    const edge = rolled.get(rkey) ?? { from: vFrom, to: vTo, status, pairs: [] };
+    if (RANK[status] > RANK[edge.status]) edge.status = status;
+    edge.pairs.push(`${from} → ${to}`);
+    rolled.set(rkey, edge);
+  }
+  return [...rolled.values()].sort((a, b) => (a.from + a.to).localeCompare(b.from + b.to));
+}
+
+/** Number of findings per visible folder. */
+export function findingsByFolder(
+  diagnostics: readonly CheckDiagnostic[],
+  visible: readonly string[],
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const d of diagnostics) {
+    const owner = visibleOwner(findingFolder(d), visible);
+    if (owner) counts.set(owner, (counts.get(owner) ?? 0) + 1);
+  }
+  return counts;
 }

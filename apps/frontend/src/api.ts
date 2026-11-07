@@ -1,5 +1,6 @@
 import type {
   AgentDecision,
+  CheckResponse,
   AgentRunResponse,
   AgentThreadHeader,
   AgentThreadView,
@@ -105,4 +106,5 @@ export const api = {
     post<AgentRunResponse>(`/api/agent/threads/${id}/messages`, { text }),
   decideAgent: (id: string, decision: AgentDecision) =>
     post<AgentRunResponse>(`/api/agent/threads/${id}/decision`, { decision }),
+  check: () => get<CheckResponse>('/api/check'),
 };

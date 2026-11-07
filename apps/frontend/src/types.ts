@@ -237,3 +237,45 @@ export interface AgentRunResponse {
   events: AgentEvent[];
   thread: AgentThreadView;
 }
+
+// --- connor check (/api/check) ---
+
+export interface CheckDiagnostic {
+  file: string;
+  line: number | null;
+  code: string;
+  message: string;
+  help: string | null;
+  component: string | null;
+  target: string | null;
+}
+
+export interface ComponentIntent {
+  component: string;
+  file: string;
+  uses: string[];
+  never: string[];
+}
+
+export interface SpecEndpoint {
+  folder: string;
+  symbol: string | null;
+}
+
+export interface SpecFlow {
+  name: string;
+  line: number;
+  steps: { from: SpecEndpoint; to: SpecEndpoint; line: number }[];
+  emits: string[];
+}
+
+export interface SpecView {
+  component: string;
+  flows: SpecFlow[];
+}
+
+export interface CheckResponse {
+  diagnostics: CheckDiagnostic[];
+  intents: ComponentIntent[];
+  specs: SpecView[];
+}

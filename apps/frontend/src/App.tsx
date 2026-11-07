@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentPanel, type AgentScopeRequest } from './AgentPanel.js';
 import { scopeForNode } from './agentView.js';
-import { edgeKey, keepTraceEdges } from './chartView.js';
+import {
+  edgeKey,
+  findingsByFolder,
+  keepTraceEdges,
+  type OverlayStatus,
+  violationOverlay,
+} from './chartView.js';
 import {
   ReactFlow,
   Background,
@@ -17,6 +23,7 @@ import {
   RULES,
   SKILLS,
   defaultConfig,
+  type CheckResponse,
   type ConnectedProvider,
   type ExploredLevel,
   type FlowEdge,
@@ -120,6 +127,9 @@ export default function App() {
   const [traceOrder, setTraceOrder] = useState<string[]>([]);
   /** Edges the active trace walked; `null` when no trace is shown. */
   const [traceEdges, setTraceEdges] = useState<Set<string> | null>(null);
+  /** `connor check` result for the violations overlay; `null` when the overlay is off. */
+  const [checkData, setCheckData] = useState<CheckResponse | null>(null);
+  const [checking, setChecking] = useState(false);
   const graphModeRef = useRef<GraphMode>('components');
 
   // Scoped Threads & One-by-One Queue state
@@ -255,6 +265,21 @@ export default function App() {
       if (g.warning) setWarning(g.warning);
     } catch (e) {
       setWarning(String(e));
+    }
+  }
+
+  async function toggleViolations() {
+    if (checkData) {
+      setCheckData(null);
+      return;
+    }
+    setChecking(true);
+    try {
+      setCheckData(await api.check());
+    } catch (e) {
+      setWarning(String(e));
+    } finally {
+      setChecking(false);
     }
   }
 
@@ -456,6 +481,18 @@ export default function App() {
     showDataFlowEdges,
   ]);
 
+  // Violations overlay (components view): declared vs real dependencies, per visible node.
+  const overlayActive = checkData !== null && graphMode === 'components';
+  const visibleFolders = useMemo(() => visibleNodes.map((n) => n.folder), [visibleNodes]);
+  const overlayEdges = useMemo(
+    () => (overlayActive ? violationOverlay(checkData.intents, checkData.diagnostics, visibleFolders) : []),
+    [overlayActive, checkData, visibleFolders],
+  );
+  const findingCounts = useMemo(
+    () => (overlayActive ? findingsByFolder(checkData.diagnostics, visibleFolders) : new Map<string, number>()),
+    [overlayActive, checkData, visibleFolders],
+  );
+
   /** Loads one drill-down level, or the component root when `index` is 0. */
   const goToTrailIndex = useCallback(
     async (nextTrail: TrailEntry[], index: number) => {
@@ -579,13 +616,41 @@ export default function App() {
         childCount: n.childCount || rootChildCounts[n.slug] || 0,
         commentCount: u.comments.length,
         impacted: impact.has(n.id),
+        findings: findingCounts.get(n.folder) ?? 0,
         direction: layoutDir,
         onDrillIn: () => drillIntoNode(n),
       },
     };
   });
 
-  const rfEdges: Edge[] = visibleEdges.map((e, i) => {
+  const baseEdges = overlayActive ? visibleEdges.filter((e) => e.kind === 'contains') : visibleEdges;
+  const nodeIdByFolder = new Map(visibleNodes.map((n) => [n.folder, n.id]));
+  const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string; width: number }> = {
+    ok: { color: '#5fd0a0', width: 1.6 },
+    unused: { color: '#e0b050', dash: '6 4', width: 1.6 },
+    undeclared: { color: '#ff7a7a', width: 2.2 },
+    forbidden: { color: '#ff7a7a', dash: '2 3', width: 2.6 },
+  };
+  const overlayRfEdges: Edge[] = overlayEdges.flatMap((o) => {
+    const source = nodeIdByFolder.get(o.from);
+    const target = nodeIdByFolder.get(o.to);
+    if (!source || !target) return [];
+    const style = OVERLAY_STYLE[o.status];
+    return [
+      {
+        id: `overlay-${o.from}-${o.to}`,
+        source,
+        target,
+        label: o.pairs.length > 1 ? `${o.status} ×${o.pairs.length}` : o.status,
+        type: 'smoothstep',
+        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: style.color },
+        style: { stroke: style.color, strokeWidth: style.width, strokeDasharray: style.dash },
+        className: `overlay-edge overlay-${o.status}`,
+      },
+    ];
+  });
+
+  const rfEdges: Edge[] = baseEdges.map((e, i) => {
     const isImpacted =
       selectedId !== null &&
       (e.from === selectedId || (impact.has(e.to) && impact.has(e.from)));
@@ -610,6 +675,7 @@ export default function App() {
       className: isImpacted ? 'impact-edge' : '',
     };
   });
+  const canvasEdges: Edge[] = [...rfEdges, ...overlayRfEdges];
 
   const currentReviewItem = useMemo(() => {
     if (!activeThread || activeThread.reviewQueue.length === 0) return null;
@@ -862,6 +928,14 @@ export default function App() {
                     Tree
                   </button>
                 </div>
+                <button
+                  className={checkData ? 'on' : ''}
+                  disabled={checking || graphMode !== 'components'}
+                  onClick={() => void toggleViolations()}
+                  title="Overlay `connor check`: green = declared and used, amber = declared but unused, red = undeclared, red dotted = forbidden by `never`"
+                >
+                  {checking ? 'Checking…' : 'Violations'}
+                </button>
                 <div className="seg">
                   {(['files', 'functions', 'components'] as GraphMode[]).map((m) => (
                     <button
@@ -896,7 +970,7 @@ export default function App() {
 
             <ReactFlow
               nodes={rfNodes}
-              edges={rfEdges}
+              edges={canvasEdges}
               nodeTypes={nodeTypes}
               fitView
               fitViewOptions={{ padding: 0.18, maxZoom: 1.15 }}
