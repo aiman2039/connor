@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentPanel, type AgentScopeRequest } from './AgentPanel.js';
 import { scopeForNode } from './agentView.js';
+import { edgeKey, keepTraceEdges } from './chartView.js';
 import {
   ReactFlow,
   Background,
@@ -117,6 +118,8 @@ export default function App() {
     () => new Map(),
   );
   const [traceOrder, setTraceOrder] = useState<string[]>([]);
+  /** Edges the active trace walked; `null` when no trace is shown. */
+  const [traceEdges, setTraceEdges] = useState<Set<string> | null>(null);
   const graphModeRef = useRef<GraphMode>('components');
 
   // Scoped Threads & One-by-One Queue state
@@ -233,7 +236,7 @@ export default function App() {
   async function loadGraphMode(mode: GraphMode) {
     graphModeRef.current = mode;
     setGraphMode(mode);
-    setTraceOrder([]);
+    clearTrace();
     setTrail([ROOT_TRAIL]);
     setLevel({ path: '', kind: 'root', nodes: [], edges: [] });
     levelCache.current = {};
@@ -255,11 +258,17 @@ export default function App() {
     }
   }
 
+  function clearTrace() {
+    setTraceOrder([]);
+    setTraceEdges(null);
+  }
+
   async function runTrace() {
     if (!selectedId) return;
     try {
       const res = await api.trace(selectedId, graphMode);
       setTraceOrder(res.order);
+      setTraceEdges(new Set(res.edges.map(edgeKey)));
       setWarning(
         `Trace (${res.order.length} nodes): ${res.nodes.map((n) => n.title).join(' -> ')}`,
       );
@@ -429,13 +438,23 @@ export default function App() {
 
   // Filter visible edges by active layer toggles
   const visibleEdges = useMemo(() => {
-    return edges.filter((e) => {
+    const onPath = level.kind === 'root' && traceOrder.length > 0 ? traceEdges : null;
+    return keepTraceEdges(edges, onPath).filter((e) => {
       if (!visibleIds.has(e.from) || !visibleIds.has(e.to)) return false;
       if (e.kind === 'contains') return showHierarchyEdges;
       if (e.inferred || e.kind === 'data-flow') return showDataFlowEdges;
       return showDependencyEdges;
     });
-  }, [edges, visibleIds, showHierarchyEdges, showDependencyEdges, showDataFlowEdges]);
+  }, [
+    edges,
+    visibleIds,
+    level.kind,
+    traceOrder.length,
+    traceEdges,
+    showHierarchyEdges,
+    showDependencyEdges,
+    showDataFlowEdges,
+  ]);
 
   /** Loads one drill-down level, or the component root when `index` is 0. */
   const goToTrailIndex = useCallback(
@@ -863,7 +882,7 @@ export default function App() {
                 </button>
                 <button onClick={() => void exportArchify()}>Export archify</button>
                 {traceOrder.length > 0 && (
-                  <button onClick={() => setTraceOrder([])}>Clear trace</button>
+                  <button onClick={() => clearTrace()}>Clear trace</button>
                 )}
                 <button onClick={() => setLayoutDir((d) => (d === 'DOWN' ? 'RIGHT' : 'DOWN'))}>
                   {layoutDir === 'DOWN' ? '↓ TB' : '→ LR'}
