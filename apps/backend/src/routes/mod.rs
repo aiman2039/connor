@@ -3,6 +3,7 @@ mod assets;
 mod facts;
 mod feedback;
 mod gate;
+mod index;
 mod persist;
 mod requests;
 
@@ -361,7 +362,7 @@ pub struct GraphApiResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
     /// How each SCIP index behind the graph was obtained; empty when the mode uses none.
-    pub index: Vec<crate::scip::IndexStatus>,
+    pub index: Vec<crate::scip::LiveIndexStatus>,
 }
 
 impl From<VersionedGraph> for GraphApiResponse {
@@ -414,6 +415,7 @@ impl RouteHelpers {
         let state = SharedState::new(workspace_root.clone(), model);
         PersistHelpers::spawn(Arc::clone(&state));
         Self::warm_scip(&state);
+        Self::watch_index(&state);
         let app = Self::build_router(state, gate.clone());
         let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
         let listener =
@@ -485,6 +487,7 @@ impl RouteHelpers {
             )
             .route("/agent/threads/{id}", get(Self::get_agent_thread))
             .route("/check", get(Self::run_check))
+            .route("/index", get(Self::index_status))
             .route("/file", get(Self::file_preview).put(Self::file_save))
             .route("/heat", get(Self::change_heat))
             .route("/graph/compare", get(Self::compare_graph))
@@ -598,7 +601,7 @@ impl RouteHelpers {
             "diagnostics": report.diagnostics,
             "intents": intents,
             "specs": specs,
-            "index": report.index,
+            "index": state.scip.annotate(report.index),
         })))
     }
 

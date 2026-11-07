@@ -1,10 +1,14 @@
+mod background;
 mod cache;
 mod sources;
+mod watch;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
+use background::IndexShared;
+pub use background::LiveIndexStatus;
 pub use cache::IndexStatus;
 use cache::{IndexCacheHelpers, IndexPlan};
 
@@ -115,9 +119,11 @@ struct SymbolInfo {
 }
 
 /// Owns the parsed SCIP graph for the current sources. One build runs at a time.
+/// With a watcher ([`ScipIndex::watch`], server only) indexes rebuild in the background
+/// and a load during a rebuild returns the last good graph.
 pub struct ScipIndex {
     run_indexers: bool,
-    cached: Mutex<Option<Arc<ScipGraph>>>,
+    shared: Arc<IndexShared>,
 }
 
 impl Default for ScipIndex {
@@ -131,7 +137,7 @@ impl ScipIndex {
     pub fn new() -> Self {
         Self {
             run_indexers: true,
-            cached: Mutex::new(None),
+            shared: Arc::default(),
         }
     }
 
@@ -140,12 +146,13 @@ impl ScipIndex {
     pub fn without_indexers() -> Self {
         Self {
             run_indexers: false,
-            cached: Mutex::new(None),
+            shared: Arc::default(),
         }
     }
 
     /// Returns the graph for the current sources. Builds indexes when the sources changed.
-    /// Blocking: call from `spawn_blocking`.
+    /// When a watcher runs and a graph exists, returns that graph at once (maybe stale)
+    /// and lets the watcher rebuild. Blocking: call from `spawn_blocking`.
     pub fn load(&self, workspace_root: &Path) -> Result<Arc<ScipGraph>, BackendError> {
         if !self.run_indexers {
             return Err(BackendError::Provider {
@@ -154,26 +161,37 @@ impl ScipIndex {
         }
         let plans = IndexCacheHelpers::plan(workspace_root);
         let fingerprint = IndexCacheHelpers::fingerprint(&plans);
-        let mut cached = self.cached.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(graph) = cached.as_ref()
-            && graph.fingerprint == fingerprint
-        {
-            return Ok(Arc::clone(graph));
+        if let Some(graph) = self.shared.usable(&plans, &fingerprint) {
+            return Ok(graph);
+        }
+        let _build = self.shared.build_guard();
+        if let Some(graph) = self.shared.usable(&plans, &fingerprint) {
+            return Ok(graph);
         }
         let graph = Arc::new(ScipHelpers::build_graph(
             workspace_root,
             &plans,
             &fingerprint,
         )?);
-        *cached = Some(Arc::clone(&graph));
+        self.shared.store(&plans, Arc::clone(&graph));
         Ok(graph)
     }
 
-    /// How the indexes of the last loaded graph were obtained; empty before the first load.
-    /// Waits while a build runs.
-    pub fn status(&self) -> Vec<IndexStatus> {
-        let cached = self.cached.lock().unwrap_or_else(PoisonError::into_inner);
-        cached.as_ref().map(|g| g.index.clone()).unwrap_or_default()
+    /// Each index of the last loaded graph, how it was obtained, and whether it is stale,
+    /// rebuilding or failed its last rebuild. Indexes not built yet come last. Never waits
+    /// for a build.
+    pub fn status(&self) -> Vec<LiveIndexStatus> {
+        self.shared.status()
+    }
+
+    /// Adds the stale, rebuilding and last-error state to statuses from a loaded graph.
+    pub fn annotate(&self, statuses: Vec<IndexStatus>) -> Vec<LiveIndexStatus> {
+        self.shared.annotate(statuses)
+    }
+
+    /// True while a watcher rebuilds this index in the background.
+    pub fn watching(&self) -> bool {
+        self.shared.watching()
     }
 }
 
