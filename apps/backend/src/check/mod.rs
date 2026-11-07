@@ -3,15 +3,18 @@
 //! A component is a folder with a `.connor` file. Every finding is an error.
 
 mod components;
+mod deps;
 mod diagnostic;
 
 use std::path::Path;
 
 pub use components::Component;
 use components::ComponentHelpers;
+use deps::DependencyHelpers;
 pub use diagnostic::{Code, Diagnostic};
 
 use crate::error::BackendError;
+use crate::scip::ScipIndex;
 
 /// Result of one check run. Both lists are sorted, so output is deterministic.
 #[derive(Clone, Debug)]
@@ -23,12 +26,20 @@ pub struct CheckReport {
 pub struct CheckHelpers;
 
 impl CheckHelpers {
-    /// Blocking: walks the repo and reads every `.connor` file.
-    pub fn run(workspace_root: &Path) -> Result<CheckReport, BackendError> {
+    /// Blocking: walks the repo, reads every `.connor` file, runs `cargo metadata`
+    /// and the SCIP indexers.
+    pub fn run(workspace_root: &Path, scip: &ScipIndex) -> Result<CheckReport, BackendError> {
         let folders = ComponentHelpers::scan(workspace_root)?;
         let mut diagnostics = ComponentHelpers::missing_connor(&folders);
         let loaded = ComponentHelpers::load(workspace_root, &folders)?;
         diagnostics.extend(loaded.diagnostics);
+        let component_folders: Vec<&str> = loaded
+            .components
+            .iter()
+            .map(|c| c.folder.as_str())
+            .collect();
+        let edges = DependencyHelpers::collect(workspace_root, scip, &component_folders)?;
+        diagnostics.extend(DependencyHelpers::check(&loaded.components, &edges));
         diagnostics.sort();
         Ok(CheckReport {
             components: loaded.components,
@@ -61,6 +72,10 @@ mod tests {
         dir
     }
 
+    fn run(dir: &Path) -> CheckReport {
+        CheckHelpers::run(dir, &ScipIndex::new()).unwrap()
+    }
+
     fn codes(report: &CheckReport) -> Vec<(Code, &str, Option<usize>)> {
         report
             .diagnostics
@@ -73,12 +88,15 @@ mod tests {
     fn clean_repo_has_no_findings() {
         let dir = fixture(&[
             (".connor", VALID),
-            ("Cargo.toml", "[workspace]\n"),
+            ("Cargo.toml", "[workspace]\nmembers = [\"crates/a\"]\n"),
             ("crates/a/.connor", VALID),
-            ("crates/a/Cargo.toml", "[package]\n"),
-            ("crates/a/src/lib.rs", ""),
+            (
+                "crates/a/Cargo.toml",
+                "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            ("crates/a/src/lib.rs", "pub fn a() {}\n"),
         ]);
-        let report = CheckHelpers::run(&dir).unwrap();
+        let report = run(&dir);
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
         let folders: Vec<&str> = report
             .components
@@ -96,7 +114,7 @@ mod tests {
             ("crates/b/Cargo.toml", "[package]\n"),
             ("web/package.json", "{}"),
         ]);
-        let report = CheckHelpers::run(&dir).unwrap();
+        let report = run(&dir);
         assert_eq!(
             codes(&report),
             [
@@ -116,14 +134,14 @@ mod tests {
             ("web/node_modules/x/package.json", "{}"),
             (".hidden/Cargo.toml", "[package]\n"),
         ]);
-        let report = CheckHelpers::run(&dir).unwrap();
+        let report = run(&dir);
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     }
 
     #[test]
     fn invalid_jsonc_is_c0002_with_line() {
         let dir = fixture(&[(".connor", "{\n  \"title\": \"T\",\n  \"oneLiner\": ,\n}\n")]);
-        let report = CheckHelpers::run(&dir).unwrap();
+        let report = run(&dir);
         assert_eq!(codes(&report), [(Code::C0002, ".connor", Some(3))]);
         assert!(report.components[0].meta.is_none());
     }
@@ -131,7 +149,7 @@ mod tests {
     #[test]
     fn wrong_field_type_is_c0002() {
         let dir = fixture(&[(".connor", "{ \"title\": 5, \"oneLiner\": \"O\" }")]);
-        let report = CheckHelpers::run(&dir).unwrap();
+        let report = run(&dir);
         assert_eq!(codes(&report), [(Code::C0002, ".connor", None)]);
     }
 
@@ -141,7 +159,7 @@ mod tests {
             (".connor", "{ \"title\": \"  \" }"),
             ("empty/.connor", "// only a comment\n"),
         ]);
-        let report = CheckHelpers::run(&dir).unwrap();
+        let report = run(&dir);
         let messages: Vec<(&str, &str)> = report
             .diagnostics
             .iter()
@@ -166,11 +184,66 @@ mod tests {
             ("a/package.json", "{}"),
             ("m/.connor", "{"),
         ];
-        let first = CheckHelpers::run(&fixture(&files)).unwrap().diagnostics;
-        let second = CheckHelpers::run(&fixture(&files)).unwrap().diagnostics;
+        let first = run(&fixture(&files)).diagnostics;
+        let second = run(&fixture(&files)).diagnostics;
         assert_eq!(first, second);
         let mut sorted = first.clone();
         sorted.sort();
         assert_eq!(first, sorted);
+    }
+
+    fn workspace(a_deps: &str) -> PathBuf {
+        let a_connor =
+            format!("{{ \"title\": \"A\", \"oneLiner\": \"O\", \"declaredDeps\": [{a_deps}] }}");
+        fixture(&[
+            (".connor", VALID),
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n",
+            ),
+            ("a/.connor", &a_connor),
+            (
+                "a/Cargo.toml",
+                "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nb = { path = \"../b\" }\n",
+            ),
+            ("a/src/lib.rs", "pub fn run() -> u8 {\n    b::hello()\n}\n"),
+            ("b/.connor", VALID),
+            (
+                "b/Cargo.toml",
+                "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            ("b/src/lib.rs", "pub fn hello() -> u8 {\n    1\n}\n"),
+        ])
+    }
+
+    fn rust_analyzer_available() -> bool {
+        std::process::Command::new("rust-analyzer")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    }
+
+    #[test]
+    fn real_index_reports_undeclared_call() {
+        if !rust_analyzer_available() {
+            eprintln!("skipped: rust-analyzer not installed");
+            return;
+        }
+        let report = run(&workspace(""));
+        assert_eq!(codes(&report), [(Code::C0004, "a/src/lib.rs", Some(2))]);
+        assert_eq!(
+            report.diagnostics[0].message,
+            "undeclared dependency: `a` uses `b` (calls `hello()`)"
+        );
+    }
+
+    #[test]
+    fn real_index_accepts_declared_call() {
+        if !rust_analyzer_available() {
+            eprintln!("skipped: rust-analyzer not installed");
+            return;
+        }
+        let report = run(&workspace("\"b\""));
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     }
 }

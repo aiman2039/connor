@@ -7,6 +7,12 @@ pub enum Code {
     C0001,
     /// A `.connor` file is invalid or misses a required field.
     C0002,
+    /// A `declaredDeps` entry is not a valid dependency target.
+    C0003,
+    /// A real dependency that `declaredDeps` does not list.
+    C0004,
+    /// A `declaredDeps` entry with no real dependency behind it.
+    C0005,
 }
 
 impl std::fmt::Display for Code {
