@@ -56,7 +56,8 @@ pub struct ToolContext<'a> {
 }
 
 /// Something only the user can allow.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Approval {
     /// A write to this repo-relative path.
     Write { path: String, reason: String },
