@@ -1,11 +1,11 @@
-//! Text edited outside the terminal UI, in `$VISUAL` or `$EDITOR` (`/summary edit`,
-//! `/context add` with no text). The controller asks for an edit; the main loop leaves
-//! the full screen, runs the editor, and gives the text back.
+//! Text edited in `$VISUAL` / `$EDITOR` (fallback `vi`): Ctrl+G for the input, and
+//! `/summary edit` / `/context add` for commands. The caller leaves the
+//! full-screen terminal first and enters it again after.
 
-use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 
-/// What the edited text becomes.
+/// What text edited in `$EDITOR` from a command becomes (`/summary edit`, `/context add`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditTarget {
     /// The open thread's summary (empty removes it).
@@ -14,58 +14,119 @@ pub enum EditTarget {
     Context,
 }
 
-/// An edit the controller asked for, with the text the editor starts from.
+/// An edit a command asked for, with the text the editor starts from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditRequest {
     pub target: EditTarget,
     pub text: String,
 }
 
-/// Editor used when neither `$VISUAL` nor `$EDITOR` is set.
-const FALLBACK_EDITOR: &str = "vi";
-
-pub struct ExternalEditor;
+pub struct ExternalEditor {
+    /// A shell command line; the file path is added as its last argument.
+    pub command: String,
+}
 
 impl ExternalEditor {
-    /// Writes `text` to a temp file, waits for the editor, and returns the saved text.
-    pub fn edit(text: &str) -> Result<String, String> {
-        let path =
-            std::env::temp_dir().join(format!("connor-edit-{}.md", uuid::Uuid::new_v4().simple()));
+    /// `$VISUAL`, else `$EDITOR`, else `vi`; blank values are skipped.
+    pub fn from_env() -> Self {
+        Self::pick(std::env::var("VISUAL").ok(), std::env::var("EDITOR").ok())
+    }
+
+    fn pick(visual: Option<String>, editor: Option<String>) -> Self {
+        let command = [visual, editor]
+            .into_iter()
+            .flatten()
+            .find(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "vi".to_string());
+        Self { command }
+    }
+
+    /// Writes `text` to a temp file, runs the editor on it, and reads it back.
+    /// `Ok(None)`: the editor exited non-zero; keep the input as it was.
+    pub fn edit(&self, text: &str) -> Result<Option<String>, String> {
+        let path = Self::temp_path();
         std::fs::write(&path, text)
             .map_err(|err| format!("cannot write {}: {err}", path.display()))?;
-        let result = Self::run(&Self::command(), &path).and_then(|()| {
-            std::fs::read_to_string(&path)
-                .map_err(|err| format!("cannot read {}: {err}", path.display()))
-        });
+        let result = self.run(&path);
         let _ = std::fs::remove_file(&path);
         result
     }
 
-    /// `$VISUAL`, then `$EDITOR`, then `vi`; split on whitespace (`code -w` works).
-    fn command() -> Vec<String> {
-        let line = ["VISUAL", "EDITOR"]
-            .iter()
-            .filter_map(|name| std::env::var(name).ok())
-            .find(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| FALLBACK_EDITOR.to_string());
-        line.split_whitespace().map(str::to_string).collect()
-    }
-
-    fn run(command: &[String], path: &Path) -> Result<(), String> {
-        let (program, args) = command
-            .split_first()
-            .ok_or("no editor; set $VISUAL or $EDITOR")?;
-        let status = Command::new(program)
-            .args(args)
+    fn run(&self, path: &std::path::Path) -> Result<Option<String>, String> {
+        // `sh -c '<editor> "$1"'` lets the editor value carry flags (`code -w`).
+        let status = Command::new("sh")
+            .arg("-c")
+            .arg(format!("{} \"$1\"", self.command))
+            .arg("connor-editor")
             .arg(path)
             .status()
-            .map_err(|err| format!("cannot start the editor `{program}`: {err}"))?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(format!(
-                "the editor `{program}` failed ({status}); nothing was saved"
-            ))
+            .map_err(|err| format!("cannot start `{}`: {err}", self.command))?;
+        if !status.success() {
+            return Ok(None);
         }
+        let edited = std::fs::read_to_string(path)
+            .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
+        Ok(Some(Self::trim_final_newline(edited)))
+    }
+
+    /// Editors add a final newline; the input does not want it.
+    fn trim_final_newline(mut text: String) -> String {
+        if text.ends_with('\n') {
+            text.pop();
+            if text.ends_with('\r') {
+                text.pop();
+            }
+        }
+        text
+    }
+
+    fn temp_path() -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        std::env::temp_dir().join(format!("connor-message-{}-{nanos}.md", std::process::id()))
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    /// A fake editor: a script that appends a line, or fails.
+    pub fn fake_editor(dir: &std::path::Path, ok: bool) -> String {
+        std::fs::create_dir_all(dir).unwrap();
+        let script = dir.join(if ok { "ed-ok.sh" } else { "ed-fail.sh" });
+        let body = if ok {
+            "#!/bin/sh\nprintf '%s\\n' ' and more' >> \"$1\"\n"
+        } else {
+            "#!/bin/sh\necho junk > \"$1\"\nexit 3\n"
+        };
+        std::fs::write(&script, body).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        script.display().to_string()
+    }
+
+    #[test]
+    fn picks_visual_then_editor_then_vi() {
+        let pick = |v: Option<&str>, e: Option<&str>| {
+            ExternalEditor::pick(v.map(str::to_string), e.map(str::to_string)).command
+        };
+        assert_eq!(pick(Some("nvim"), Some("nano")), "nvim");
+        assert_eq!(pick(Some(" "), Some("nano")), "nano");
+        assert_eq!(pick(None, None), "vi");
+    }
+
+    #[test]
+    fn edits_the_text_and_keeps_it_on_a_failed_exit() {
+        let dir = std::env::temp_dir().join(format!("connor-ed-test-{}", std::process::id()));
+        let ok = ExternalEditor::pick(None, Some(fake_editor(&dir, true)));
+        assert_eq!(ok.edit("draft").unwrap().as_deref(), Some("draft and more"));
+        let fail = ExternalEditor::pick(None, Some(fake_editor(&dir, false)));
+        assert_eq!(fail.edit("draft").unwrap(), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

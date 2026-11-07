@@ -12,6 +12,19 @@ const KEYS: &[(&str, &str)] = &[
     ),
     ("//text", "send a message that starts with /"),
     ("? (empty input)", "this help"),
+    (
+        "Enter (during a run)",
+        "queue the message; it is sent when the run ends (/queue)",
+    ),
+    (
+        "↑ ↓ (input)",
+        "earlier messages of this thread (on the first / last line)",
+    ),
+    (
+        "Ctrl+R",
+        "search the history (Ctrl+R older, Enter use, Esc cancel)",
+    ),
+    ("Ctrl+G", "edit the input in $VISUAL / $EDITOR"),
     ("Esc, Ctrl+C", "cancel a run after its current step"),
     ("Tab, Shift+Tab", "move focus between panes"),
     ("PgUp, PgDn", "scroll the transcript"),

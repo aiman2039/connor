@@ -239,3 +239,215 @@ async fn slash_popup_completes_and_commands_run_instead_of_sending() {
     assert!(c.done());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+fn scripted_controller(root: &std::path::Path, turns: serde_json::Value) -> Controller {
+    let turns: Vec<ScriptedTurn> = serde_json::from_value(turns).unwrap();
+    Controller::new(ControllerInput {
+        handle: tokio::runtime::Handle::current(),
+        root: root.to_path_buf(),
+        defaults: NewThreadDefaults {
+            scope: "a".into(),
+            goal: "g".into(),
+            settings: ModelSettings::new(Provider::Anthropic, None, "high").unwrap(),
+            worktree: false,
+        },
+        clients: ClientSource::Fixed(Arc::new(TuiCommand::scripted(turns))),
+        max_steps: 10,
+        compact_at_tokens: 0,
+    })
+}
+
+fn reply(text: &str) -> serde_json::Value {
+    json!({ "content": [{ "type": "text", "text": text }], "stop": "end_turn" })
+}
+
+fn ctrl(c: &mut Controller, ch: char) {
+    let key = KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL);
+    if let Some(action) = KeyMap::action(c.app.key_context(), key) {
+        c.dispatch(action);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn queued_message_waits_for_the_permission_and_is_sent_when_the_run_ends() {
+    let root = repo();
+    let mut c = scripted_controller(
+        &root,
+        json!([
+            { "content": [{ "type": "tool_use", "id": "c1", "name": "write_file",
+                            "input": { "path": "b/x.txt", "content": "hi" } }],
+              "stop": "tool_use" },
+            reply("done"),
+            reply("tests pass"),
+        ]),
+    );
+    type_text(&mut c, "write it");
+    press(&mut c, KeyCode::Enter);
+    assert!(c.app.status.running);
+
+    // Enter during the run queues; a second message is added to the first.
+    type_text(&mut c, "then test");
+    press(&mut c, KeyCode::Enter);
+    type_text(&mut c, "and lint");
+    press(&mut c, KeyCode::Enter);
+    assert_eq!(c.app.queue.text(), Some("then test\n\nand lint"));
+    assert!(c.app.input.text().is_empty());
+    type_text(&mut c, "/queue");
+    press(&mut c, KeyCode::Esc);
+    press(&mut c, KeyCode::Enter);
+    assert!(c.app.transcript.entries.iter().any(|e| matches!(
+        e,
+        Entry::Notice(n) if n.contains("queued (2 message(s)") && n.contains("and lint")
+    )));
+
+    // The run pauses for a permission: the queue waits.
+    settle(&mut c).await;
+    assert!(c.app.modal.is_some());
+    assert!(c.app.queue.text().is_some());
+
+    // Allow; the run ends; the queued message goes out as the next turn.
+    press(&mut c, KeyCode::Char('o'));
+    settle(&mut c).await;
+    assert!(c.app.queue.text().is_none());
+    let entries = &c.app.transcript.entries;
+    assert!(entries.contains(&Entry::User("then test\n\nand lint".into())));
+    assert_eq!(entries.last(), Some(&Entry::Assistant("tests pass".into())));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancel_puts_the_queued_message_back_and_queue_clear_drops_it() {
+    let root = repo();
+    let mut c = scripted_controller(&root, json!([reply("one"), reply("two")]));
+    type_text(&mut c, "first");
+    press(&mut c, KeyCode::Enter);
+    type_text(&mut c, "later");
+    press(&mut c, KeyCode::Enter);
+    type_text(&mut c, "/queue clear");
+    press(&mut c, KeyCode::Enter);
+    assert_eq!(c.app.flash.as_deref(), Some("dropped the queued message"));
+    assert!(c.app.queue.text().is_none());
+
+    type_text(&mut c, "again");
+    press(&mut c, KeyCode::Enter);
+    press(&mut c, KeyCode::Esc);
+    assert!(c.app.status.cancelling);
+    settle(&mut c).await;
+    assert_eq!(c.app.input.text(), "again");
+    assert!(c.app.queue.text().is_none());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn arrows_cycle_this_threads_history_and_ctrl_r_searches_it() {
+    let root = repo();
+    let mut c = scripted_controller(&root, json!([reply("1"), reply("2"), reply("3")]));
+    for text in ["fix the parser", "add a test", "run the parser tests"] {
+        type_text(&mut c, text);
+        press(&mut c, KeyCode::Enter);
+        settle(&mut c).await;
+    }
+    type_text(&mut c, "/help");
+    press(&mut c, KeyCode::Esc);
+    press(&mut c, KeyCode::Enter);
+    c.app.overlay = None;
+
+    // ↑ from a draft: newest first; ↓ walks back to the draft.
+    type_text(&mut c, "dra");
+    press(&mut c, KeyCode::Up);
+    assert_eq!(c.app.input.text(), "/help");
+    assert!(
+        c.app.popup_matches().is_empty(),
+        "a recalled command keeps the popup closed"
+    );
+    press(&mut c, KeyCode::Up);
+    assert_eq!(c.app.input.text(), "run the parser tests");
+    for _ in 0..3 {
+        press(&mut c, KeyCode::Up);
+    }
+    assert_eq!(c.app.input.text(), "fix the parser", "stops at the oldest");
+    press(&mut c, KeyCode::Down);
+    assert_eq!(c.app.input.text(), "add a test");
+    for _ in 0..3 {
+        press(&mut c, KeyCode::Down);
+    }
+    assert_eq!(c.app.input.text(), "dra");
+
+    // Multi-line input: ↑ moves the cursor first; history only from the first line.
+    c.dispatch(Action::Newline);
+    type_text(&mut c, "x");
+    press(&mut c, KeyCode::Up);
+    assert_eq!(c.app.input.text(), "dra\nx");
+    press(&mut c, KeyCode::Up);
+    assert_eq!(c.app.input.text(), "/help");
+    c.app.input.take();
+
+    // The `/` popup keeps ↑ ↓ while it is open.
+    press(&mut c, KeyCode::Char('/'));
+    press(&mut c, KeyCode::Down);
+    assert_eq!((c.app.input.text(), c.app.popup.selected), ("/", 1));
+    c.app.input.take();
+
+    // Ctrl+R: type to filter, Ctrl+R for older, Esc restores, Enter keeps.
+    type_text(&mut c, "keep me");
+    ctrl(&mut c, 'r');
+    type_text(&mut c, "parser");
+    assert_eq!(c.app.input.text(), "run the parser tests");
+    ctrl(&mut c, 'r');
+    assert_eq!(c.app.input.text(), "fix the parser");
+    press(&mut c, KeyCode::Esc);
+    assert!(c.app.search.is_none());
+    assert_eq!(c.app.input.text(), "keep me");
+    ctrl(&mut c, 'r');
+    type_text(&mut c, "add");
+    press(&mut c, KeyCode::Enter);
+    assert!(c.app.search.is_none() && !c.app.status.running);
+    assert_eq!(c.app.input.text(), "add a test");
+    c.app.input.take();
+
+    // History is saved and comes back in a new session for the same thread.
+    let id = c.app.status.thread_id.clone().unwrap();
+    let mut again = scripted_controller(&root, json!([]));
+    again.open_thread(&id).unwrap();
+    press(&mut again, KeyCode::Up);
+    assert_eq!(again.app.input.text(), "/help");
+    assert!(root.join(".connor-state/tui-history.jsonl").is_file());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ctrl_g_edits_the_input_in_the_editor() {
+    let root = repo();
+    let mut c = scripted_controller(&root, json!([]));
+    type_text(&mut c, "draft");
+    ctrl(&mut c, 'g');
+    let text = c.take_editor_request().unwrap();
+    assert!(c.take_editor_request().is_none());
+
+    // What the main loop does between suspend and resume, with a fake `$EDITOR`.
+    let editor = super::external::tests::fake_editor(&root.join("bin"), true);
+    let result = super::external::ExternalEditor { command: editor }.edit(&text);
+    c.editor_finished(result);
+    assert_eq!(c.app.input.text(), "draft and more");
+
+    let failing = super::external::tests::fake_editor(&root.join("bin"), false);
+    ctrl(&mut c, 'g');
+    let text = c.take_editor_request().unwrap();
+    let result = super::external::ExternalEditor { command: failing }.edit(&text);
+    c.editor_finished(result);
+    assert_eq!(c.app.input.text(), "draft and more");
+    assert!(
+        c.app
+            .flash
+            .as_deref()
+            .is_some_and(|f| f.contains("unchanged"))
+    );
+
+    // `/editor` does the same as Ctrl+G.
+    c.app.input.take();
+    type_text(&mut c, "/editor");
+    press(&mut c, KeyCode::Esc);
+    press(&mut c, KeyCode::Enter);
+    assert_eq!(c.take_editor_request().as_deref(), Some(""));
+    let _ = std::fs::remove_dir_all(&root);
+}

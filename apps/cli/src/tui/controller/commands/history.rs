@@ -62,7 +62,7 @@ impl Controller {
     }
 
     /// Called by `finish` when a run ends; runs what `/compact` or `/handoff` left.
-    pub(in crate::tui::controller) fn after_run(&mut self, ok: bool) {
+    pub(in crate::tui::controller) fn after_history_job(&mut self, ok: bool) {
         let Some(next) = self.after_run.take().filter(|_| ok) else {
             return;
         };

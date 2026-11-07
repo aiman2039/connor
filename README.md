@@ -141,6 +141,18 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | q, Ctrl+Q, Ctrl+C (idle) | | quit (during a run: cancel, then quit) |
 | / | input | command popup: ↑ ↓ select, Tab complete, Enter run, Esc close |
 | ? | empty input | help: every command and key |
+| Enter | input, during a run | queue the message (shown under the input); it is sent when the run ends |
+| ↑ / ↓ | input (first / last line) | earlier / later messages and commands of this thread |
+| Ctrl+R | input | reverse history search: type to filter, Ctrl+R older, Enter use, Esc cancel |
+| Ctrl+G | input | edit the input in `$VISUAL` / `$EDITOR` (fallback `vi`); a non-zero exit keeps the input |
+
+Queue: one queued message; a second one is added to it (blank line between). A run that
+pauses for a permission keeps the queue until the run ends after your decision. A
+cancelled or failed run puts the queued text back in the input. `/queue` shows it,
+`/queue clear` drops it. History: in memory and in `.connor-state/tui-history.jsonl`
+(git-ignored, last 500 entries, no repeats in a row). The web composer has the same
+queue (× drops it), ↑ / ↓ in a one-line input, and Ctrl+R (a search popup); its history
+is per browser (localStorage, last 200).
 
 ### Slash commands
 

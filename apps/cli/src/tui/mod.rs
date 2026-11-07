@@ -2,7 +2,8 @@
 //!
 //! - `controller`: applies key actions and run messages to the state and the store.
 //! - `bridge`: runs [`AgentRunner`](connor_backend::agent::AgentRunner) on a background task.
-//! - `state`, `transcript`, `tree`, `editor`: view state and pure reducers.
+//! - `state`, `transcript`, `tree`, `editor`, `history`, `queue`: view state and pure
+//!   reducers. `external`: Ctrl+G opens the input in `$VISUAL` / `$EDITOR`.
 //! - `keys`: key → action. `render`, `lines`, `help`: drawing. `terminal`: setup and restore.
 //! - `external`: text edited in `$VISUAL` / `$EDITOR` while the full screen is left.
 //! - Slash commands: parsed by `connor_backend::commands`, run in `controller::commands`.
@@ -13,8 +14,10 @@ mod diff;
 mod editor;
 mod external;
 mod help;
+mod history;
 mod keys;
 mod lines;
+mod queue;
 mod render;
 mod state;
 mod terminal;
@@ -146,11 +149,33 @@ impl TuiCommand {
             {
                 controller.dispatch(action);
             }
+            if let Some(text) = controller.take_editor_request() {
+                Self::edit_externally(guard, controller, &text)?;
+            }
             if let Some(request) = controller.take_edit() {
-                let text = guard.suspend(|| ExternalEditor::edit(&request.text))?;
+                let text = guard.suspended(|| {
+                    ExternalEditor::from_env()
+                        .edit(&request.text)
+                        .and_then(|edited| {
+                            edited.ok_or_else(|| "the editor failed; nothing was saved".to_string())
+                        })
+                })?;
                 controller.finish_edit(&request, text);
             }
         }
+        Ok(())
+    }
+
+    /// Ctrl+G: leaves the full screen, runs `$VISUAL` / `$EDITOR` on the input, comes back.
+    fn edit_externally(
+        guard: &mut TerminalGuard,
+        controller: &mut Controller,
+        text: &str,
+    ) -> Result<(), String> {
+        guard.suspend()?;
+        let result = ExternalEditor::from_env().edit(text);
+        guard.resume()?;
+        controller.editor_finished(result);
         Ok(())
     }
 

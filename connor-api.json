@@ -10117,6 +10117,18 @@
         "signature": "pub fn take_edit(&mut self) -> Option<EditRequest>"
       },
       {
+        "path": "connor_cli::tui::controller::input::Controller",
+        "kind": "Method",
+        "name": "editor_finished",
+        "signature": "pub fn editor_finished(&mut self, result: Result<Option<String>, String>)"
+      },
+      {
+        "path": "connor_cli::tui::controller::input::Controller",
+        "kind": "Method",
+        "name": "take_editor_request",
+        "signature": "pub fn take_editor_request(&mut self) -> Option<String>"
+      },
+      {
         "path": "connor_cli::tui::diff",
         "kind": "Enum",
         "name": "LineKind",
@@ -10269,6 +10281,12 @@
       {
         "path": "connor_cli::tui::editor::Editor",
         "kind": "Method",
+        "name": "down",
+        "signature": "pub fn down(&mut self)"
+      },
+      {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
         "name": "end",
         "signature": "pub fn end(&mut self)"
       },
@@ -10289,6 +10307,18 @@
         "kind": "Method",
         "name": "left",
         "signature": "pub fn left(&mut self)"
+      },
+      {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
+        "name": "on_first_line",
+        "signature": "pub fn on_first_line(&self) -> bool"
+      },
+      {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
+        "name": "on_last_line",
+        "signature": "pub fn on_last_line(&self) -> bool"
       },
       {
         "path": "connor_cli::tui::editor::Editor",
@@ -10315,10 +10345,22 @@
         "signature": "pub fn text(&self) -> &str"
       },
       {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
+        "name": "up",
+        "signature": "pub fn up(&mut self)"
+      },
+      {
         "path": "connor_cli::tui::external",
         "kind": "Enum",
         "name": "EditTarget",
         "signature": "pub enum EditTarget"
+      },
+      {
+        "path": "connor_cli::tui::external",
+        "kind": "Module",
+        "name": "tests",
+        "signature": "pub mod tests"
       },
       {
         "path": "connor_cli::tui::external",
@@ -10358,9 +10400,27 @@
       },
       {
         "path": "connor_cli::tui::external::ExternalEditor",
-        "kind": "StaticMethod",
+        "kind": "Field",
+        "name": "command",
+        "signature": "pub command: String"
+      },
+      {
+        "path": "connor_cli::tui::external::ExternalEditor",
+        "kind": "Method",
         "name": "edit",
-        "signature": "pub fn edit(text: &str) -> Result<String, String>"
+        "signature": "pub fn edit(&self, text: &str) -> Result<Option<String>, String>"
+      },
+      {
+        "path": "connor_cli::tui::external::ExternalEditor",
+        "kind": "StaticMethod",
+        "name": "from_env",
+        "signature": "pub fn from_env() -> Self"
+      },
+      {
+        "path": "connor_cli::tui::external::tests",
+        "kind": "Function",
+        "name": "fake_editor",
+        "signature": "pub fn fake_editor(dir: &std::path::Path, ok: bool) -> String"
       },
       {
         "path": "connor_cli::tui::help",
@@ -10379,6 +10439,120 @@
         "kind": "StaticMethod",
         "name": "one",
         "signature": "pub fn one(spec: &CommandSpec) -> Vec<String>"
+      },
+      {
+        "path": "connor_cli::tui::history",
+        "kind": "Constant",
+        "name": "HISTORY_CAP",
+        "signature": "pub const HISTORY_CAP: usize"
+      },
+      {
+        "path": "connor_cli::tui::history",
+        "kind": "Struct",
+        "name": "HistoryEntry",
+        "signature": "pub struct HistoryEntry"
+      },
+      {
+        "path": "connor_cli::tui::history",
+        "kind": "Struct",
+        "name": "HistorySearch",
+        "signature": "pub struct HistorySearch"
+      },
+      {
+        "path": "connor_cli::tui::history",
+        "kind": "Struct",
+        "name": "InputHistory",
+        "signature": "pub struct InputHistory"
+      },
+      {
+        "path": "connor_cli::tui::history",
+        "kind": "Struct",
+        "name": "Recall",
+        "signature": "pub struct Recall"
+      },
+      {
+        "path": "connor_cli::tui::history::HistoryEntry",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
+        "path": "connor_cli::tui::history::HistoryEntry",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: Option<String>"
+      },
+      {
+        "path": "connor_cli::tui::history::HistorySearch",
+        "kind": "Field",
+        "name": "found",
+        "signature": "pub found: Option<String>"
+      },
+      {
+        "path": "connor_cli::tui::history::HistorySearch",
+        "kind": "Field",
+        "name": "original",
+        "signature": "pub original: String"
+      },
+      {
+        "path": "connor_cli::tui::history::HistorySearch",
+        "kind": "Field",
+        "name": "query",
+        "signature": "pub query: String"
+      },
+      {
+        "path": "connor_cli::tui::history::HistorySearch",
+        "kind": "Field",
+        "name": "skip",
+        "signature": "pub skip: usize"
+      },
+      {
+        "path": "connor_cli::tui::history::InputHistory",
+        "kind": "Method",
+        "name": "entries",
+        "signature": "pub fn entries(&self) -> &[HistoryEntry]"
+      },
+      {
+        "path": "connor_cli::tui::history::InputHistory",
+        "kind": "Method",
+        "name": "for_thread",
+        "signature": "pub fn for_thread(&self, thread: Option<&str>) -> Vec<&str>"
+      },
+      {
+        "path": "connor_cli::tui::history::InputHistory",
+        "kind": "Method",
+        "name": "push",
+        "signature": "pub fn push(&mut self, thread: Option<&str>, text: &str)"
+      },
+      {
+        "path": "connor_cli::tui::history::InputHistory",
+        "kind": "Method",
+        "name": "search",
+        "signature": "pub fn search(&self, query: &str) -> Vec<&str>"
+      },
+      {
+        "path": "connor_cli::tui::history::InputHistory",
+        "kind": "StaticMethod",
+        "name": "load",
+        "signature": "pub fn load(root: &Path) -> Self"
+      },
+      {
+        "path": "connor_cli::tui::history::Recall",
+        "kind": "Field",
+        "name": "draft",
+        "signature": "pub draft: String"
+      },
+      {
+        "path": "connor_cli::tui::history::Recall",
+        "kind": "Field",
+        "name": "pos",
+        "signature": "pub pos: usize"
+      },
+      {
+        "path": "connor_cli::tui::history::Recall",
+        "kind": "Field",
+        "name": "shown",
+        "signature": "pub shown: String"
       },
       {
         "path": "connor_cli::tui::keys",
@@ -10467,6 +10641,12 @@
       {
         "path": "connor_cli::tui::keys::Action",
         "kind": "EnumMember",
+        "name": "ExternalEditor",
+        "signature": "ExternalEditor"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
         "name": "FocusNext",
         "signature": "FocusNext"
       },
@@ -10493,6 +10673,18 @@
         "kind": "EnumMember",
         "name": "Home",
         "signature": "Home"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "InputDown",
+        "signature": "InputDown"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "InputUp",
+        "signature": "InputUp"
       },
       {
         "path": "connor_cli::tui::keys::Action",
@@ -10577,6 +10769,36 @@
         "kind": "EnumMember",
         "name": "Right",
         "signature": "Right"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Search",
+        "signature": "Search"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "SearchAccept",
+        "signature": "SearchAccept"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "SearchBackspace",
+        "signature": "SearchBackspace"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "SearchCancel",
+        "signature": "SearchCancel"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "SearchType",
+        "signature": "SearchType(char)"
       },
       {
         "path": "connor_cli::tui::keys::Action",
@@ -10669,6 +10891,12 @@
         "signature": "pub running: bool"
       },
       {
+        "path": "connor_cli::tui::keys::KeyContext",
+        "kind": "Field",
+        "name": "search",
+        "signature": "pub search: bool"
+      },
+      {
         "path": "connor_cli::tui::keys::KeyMap",
         "kind": "StaticMethod",
         "name": "action",
@@ -10715,6 +10943,90 @@
         "kind": "StaticMethod",
         "name": "wrap",
         "signature": "pub fn wrap(text: &str, width: usize) -> Vec<String>"
+      },
+      {
+        "path": "connor_cli::tui::queue",
+        "kind": "Enum",
+        "name": "QueueStep",
+        "signature": "pub enum QueueStep"
+      },
+      {
+        "path": "connor_cli::tui::queue",
+        "kind": "Enum",
+        "name": "RunOutcome",
+        "signature": "pub enum RunOutcome"
+      },
+      {
+        "path": "connor_cli::tui::queue",
+        "kind": "Struct",
+        "name": "MessageQueue",
+        "signature": "pub struct MessageQueue"
+      },
+      {
+        "path": "connor_cli::tui::queue::MessageQueue",
+        "kind": "Method",
+        "name": "after_run",
+        "signature": "pub fn after_run(&mut self, outcome: RunOutcome) -> QueueStep"
+      },
+      {
+        "path": "connor_cli::tui::queue::MessageQueue",
+        "kind": "Method",
+        "name": "clear",
+        "signature": "pub fn clear(&mut self) -> Option<String>"
+      },
+      {
+        "path": "connor_cli::tui::queue::MessageQueue",
+        "kind": "Method",
+        "name": "count",
+        "signature": "pub fn count(&self) -> usize"
+      },
+      {
+        "path": "connor_cli::tui::queue::MessageQueue",
+        "kind": "Method",
+        "name": "push",
+        "signature": "pub fn push(&mut self, text: &str)"
+      },
+      {
+        "path": "connor_cli::tui::queue::MessageQueue",
+        "kind": "Method",
+        "name": "text",
+        "signature": "pub fn text(&self) -> Option<&str>"
+      },
+      {
+        "path": "connor_cli::tui::queue::QueueStep",
+        "kind": "EnumMember",
+        "name": "Restore",
+        "signature": "Restore(String)"
+      },
+      {
+        "path": "connor_cli::tui::queue::QueueStep",
+        "kind": "EnumMember",
+        "name": "Send",
+        "signature": "Send(String)"
+      },
+      {
+        "path": "connor_cli::tui::queue::QueueStep",
+        "kind": "EnumMember",
+        "name": "Wait",
+        "signature": "Wait"
+      },
+      {
+        "path": "connor_cli::tui::queue::RunOutcome",
+        "kind": "EnumMember",
+        "name": "Ended",
+        "signature": "Ended"
+      },
+      {
+        "path": "connor_cli::tui::queue::RunOutcome",
+        "kind": "EnumMember",
+        "name": "Paused",
+        "signature": "Paused"
+      },
+      {
+        "path": "connor_cli::tui::queue::RunOutcome",
+        "kind": "EnumMember",
+        "name": "Stopped",
+        "signature": "Stopped"
       },
       {
         "path": "connor_cli::tui::render",
@@ -10787,6 +11099,18 @@
         "kind": "Field",
         "name": "popup",
         "signature": "pub popup: Popup"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Field",
+        "name": "queue",
+        "signature": "pub queue: MessageQueue"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Field",
+        "name": "search",
+        "signature": "pub search: Option<HistorySearch>"
       },
       {
         "path": "connor_cli::tui::state::App",
@@ -10953,8 +11277,20 @@
       {
         "path": "connor_cli::tui::terminal::TerminalGuard",
         "kind": "Method",
+        "name": "resume",
+        "signature": "pub fn resume(&mut self) -> Result<(), String>"
+      },
+      {
+        "path": "connor_cli::tui::terminal::TerminalGuard",
+        "kind": "Method",
         "name": "suspend",
-        "signature": "pub fn suspend<T>(&mut self, run: impl FnOnce() -> T) -> Result<T, String>"
+        "signature": "pub fn suspend(&mut self) -> Result<(), String>"
+      },
+      {
+        "path": "connor_cli::tui::terminal::TerminalGuard",
+        "kind": "Method",
+        "name": "suspended",
+        "signature": "pub fn suspended<T>(&mut self, run: impl FnOnce() -> T) -> Result<T, String>"
       },
       {
         "path": "connor_cli::tui::terminal::TerminalGuard",

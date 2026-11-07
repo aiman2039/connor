@@ -5,7 +5,9 @@ use connor_backend::commands::{CommandHelpers, CommandSpec, Surface};
 
 use super::diff::DiffNav;
 use super::editor::Editor;
+use super::history::HistorySearch;
 use super::keys::{Focus, KeyContext};
+use super::queue::MessageQueue;
 use super::transcript::Transcript;
 use super::tree::TreeRow;
 
@@ -127,6 +129,10 @@ pub struct App {
     /// One-line error in the footer (e.g. an unknown command); cleared by the next key.
     pub flash: Option<String>,
     pub status: Status,
+    /// A message sent during a run, sent when the run ends.
+    pub queue: MessageQueue,
+    /// Ctrl+R reverse search, while open.
+    pub search: Option<HistorySearch>,
 }
 
 impl App {
@@ -138,6 +144,7 @@ impl App {
             running: self.status.running,
             popup: !self.popup_matches().is_empty(),
             input_empty: self.input.text().is_empty(),
+            search: self.search.is_some(),
         }
     }
 
@@ -149,6 +156,7 @@ impl App {
             && self.modal.is_none()
             && self.overlay.is_none()
             && !self.popup.closed
+            && self.search.is_none()
             && text.starts_with('/')
             && !text.starts_with("//")
             && !text.contains(char::is_whitespace);

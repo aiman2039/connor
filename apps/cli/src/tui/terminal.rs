@@ -1,4 +1,5 @@
-//! Enters and leaves the full-screen terminal; restores it on drop and on panic.
+//! Enters and leaves the full-screen terminal; restores it on drop and on panic, and
+//! suspends it while `$EDITOR` runs.
 
 use std::io::stdout;
 
@@ -36,26 +37,36 @@ impl TerminalGuard {
         Ok(Self { terminal, enhanced })
     }
 
-    /// Leaves the full screen while `run` runs (e.g. `$EDITOR`), then enters it again
-    /// and redraws.
-    pub fn suspend<T>(&mut self, run: impl FnOnce() -> T) -> Result<T, String> {
-        let io = |err: std::io::Error| format!("terminal: {err}");
+    /// Leaves the full screen while `run` runs (e.g. `$EDITOR`), then enters it again.
+    pub fn suspended<T>(&mut self, run: impl FnOnce() -> T) -> Result<T, String> {
+        self.suspend()?;
+        let out = run();
+        self.resume()?;
+        Ok(out)
+    }
+
+    /// Leaves the full screen (for `$EDITOR`); [`Self::resume`] enters it again.
+    pub fn suspend(&mut self) -> Result<(), String> {
         if self.enhanced {
             let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
         }
-        execute!(stdout(), LeaveAlternateScreen, Show).map_err(io)?;
-        disable_raw_mode().map_err(io)?;
-        let out = run();
-        enable_raw_mode().map_err(io)?;
-        execute!(stdout(), EnterAlternateScreen).map_err(io)?;
+        execute!(stdout(), LeaveAlternateScreen, Show)
+            .and_then(|()| disable_raw_mode())
+            .map_err(|err| format!("cannot leave the terminal UI: {err}"))
+    }
+
+    pub fn resume(&mut self) -> Result<(), String> {
+        enable_raw_mode()
+            .and_then(|()| execute!(stdout(), EnterAlternateScreen))
+            .and_then(|()| self.terminal.clear())
+            .map_err(|err| format!("cannot restore the terminal UI: {err}"))?;
         if self.enhanced {
             let _ = execute!(
                 stdout(),
                 PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
             );
         }
-        self.terminal.clear().map_err(io)?;
-        Ok(out)
+        Ok(())
     }
 
     fn chain_panic_hook(enhanced: bool) {
