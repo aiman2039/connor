@@ -31,6 +31,22 @@ pub struct CheckReport {
 
 pub struct CheckHelpers;
 
+/// A folder `connor check` reports as C0001 (a manifest, no `.connor`, not allowed).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Uncovered {
+    pub folder: String,
+    /// Repo-relative path of the manifest that marks the folder.
+    pub manifest: String,
+}
+
+/// The repo's component folders and the folders `connor check` wants to be components.
+#[derive(Clone, Debug)]
+pub struct FolderLayout {
+    /// Folders with a `.connor` file, sorted (`.` first).
+    pub components: Vec<String>,
+    pub uncovered: Vec<Uncovered>,
+}
+
 /// Valid specs of all components, plus how many specs failed to parse.
 pub struct SpecSet {
     pub specs: Vec<crate::spec::Spec>,
@@ -55,6 +71,39 @@ impl CheckHelpers {
             }
         }
         Ok(migrated)
+    }
+
+    /// Component folders and the C0001 folders, as `connor check` sees them. No indexers.
+    pub fn layout(workspace_root: &Path) -> Result<FolderLayout, BackendError> {
+        let folders = ComponentHelpers::scan(workspace_root)?;
+        let loaded = ComponentHelpers::load(workspace_root, &folders)?;
+        let missing = ComponentHelpers::missing_connor(&folders);
+        let uncovered = AllowHelpers::apply(&loaded.components, missing)
+            .into_iter()
+            .filter(|d| d.code == Code::C0001)
+            .filter_map(|d| {
+                Some(Uncovered {
+                    folder: d.target?,
+                    manifest: d.file,
+                })
+            })
+            .collect();
+        Ok(FolderLayout {
+            components: loaded.components.into_iter().map(|c| c.folder).collect(),
+            uncovered,
+        })
+    }
+
+    /// Blocking: the real (from, to) dependencies between `folders`, as `connor check`
+    /// collects them (SCIP and `cargo metadata`). Sorted, one per pair.
+    pub fn dependencies(
+        workspace_root: &Path,
+        scip: &ScipIndex,
+        folders: &[&str],
+    ) -> Result<Vec<(String, String)>, BackendError> {
+        let graph = DependencyHelpers::load_scip(workspace_root, scip)?;
+        let edges = DependencyHelpers::collect(workspace_root, &graph, folders)?;
+        Ok(edges.into_iter().map(|e| (e.from, e.to)).collect())
     }
 
     /// Each component folder and its declared `uses` (from `.connor.spec`, else `.connor`
