@@ -8,6 +8,7 @@ mod index;
 mod persist;
 mod requests;
 
+pub use agent::{AgentModelOption, AgentModels};
 pub use assets::AssetHelpers;
 pub use feedback::{PermissionFeedback, PermissionFeedbackInput};
 pub use gate::AccessGate;
@@ -528,6 +529,8 @@ impl RouteHelpers {
             )
             .route("/agent/models", get(Self::list_agent_models))
             .route("/agent/threads/{id}/model", post(Self::set_agent_model))
+            .route("/agent/threads/{id}/effort", post(Self::set_agent_effort))
+            .route("/agent/threads/{id}/status", get(Self::agent_thread_status))
             .route(
                 "/agent/threads/{id}/preview",
                 post(Self::preview_agent_message),
@@ -2562,6 +2565,60 @@ mod tests {
             err.to_string()
                 .contains("no key for anthropic; set ANTHROPIC_API_KEY")
         );
+    }
+
+    #[tokio::test]
+    async fn effort_route_stores_a_per_thread_effort_and_status_shows_it() {
+        let state = SharedState::new(repo(), scripted(&["hi"]));
+        add_client(&state, Provider::OpenRouter, &[]);
+        let created =
+            RouteHelpers::create_agent_thread(State(Arc::clone(&state)), create_body(None, None))
+                .await
+                .unwrap()
+                .0;
+        assert_eq!(created.effort, None);
+        let effort = |id: &str, effort: &str| {
+            RouteHelpers::set_agent_effort(
+                State(Arc::clone(&state)),
+                AxumPath(id.to_string()),
+                Json(agent::AgentEffortBody {
+                    effort: effort.to_string(),
+                }),
+            )
+        };
+        let set = effort(&created.id, "Low").await.unwrap().0;
+        assert_eq!(set.effort.as_deref(), Some("low"));
+        let bad = effort(&created.id, "turbo").await.unwrap_err();
+        assert!(matches!(bad, BackendError::BadRequest { .. }));
+        // Saved on the thread: a reload and a model switch keep it.
+        let root = RouteHelpers::canonical_root(&state).unwrap();
+        let (header, _, _) = crate::agent::ThreadStore::new(&root)
+            .load(&created.id)
+            .unwrap();
+        assert_eq!(header.effort.as_deref(), Some("low"));
+        send(&state, &created.id, "go").await.unwrap();
+
+        let status = RouteHelpers::agent_thread_status(
+            State(Arc::clone(&state)),
+            AxumPath(created.id.clone()),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(status.effort.as_deref(), Some("low"));
+        assert!(status.effort_set);
+        assert_eq!(status.compact_at_tokens, 150_000);
+
+        // OpenRouter ignores effort, so setting one is refused.
+        let other = RouteHelpers::create_agent_thread(
+            State(Arc::clone(&state)),
+            create_body(Some("openrouter"), Some("openai/gpt-5-nano")),
+        )
+        .await
+        .unwrap()
+        .0;
+        let refused = effort(&other.id, "low").await.unwrap_err();
+        assert!(refused.to_string().contains("no reasoning effort"));
     }
 
     #[tokio::test]

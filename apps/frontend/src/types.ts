@@ -230,6 +230,8 @@ export interface AgentThreadView {
   goal: string;
   provider: string;
   model: string;
+  /** The thread's own reasoning effort (`/effort`); null = the server default. */
+  effort?: string | null;
   parent: string | null;
   /** The thread's git worktree; null = it runs in the main tree. */
   worktree?: AgentWorktree | null;
@@ -243,6 +245,31 @@ export interface AgentThreadView {
   contextTokens: number;
   /** `[context]` notes waiting for the next message; editable until it is sent. */
   pendingContext?: string | null;
+}
+
+/** GET /api/agent/threads/{id}/status (`/status`). */
+export interface ThreadStatus {
+  threadId: string;
+  goal: string;
+  scope: string;
+  provider: string;
+  model: string;
+  /** null when the provider has no effort setting. */
+  effort: string | null;
+  /** True when the thread chose its effort; false = the server default. */
+  effortSet: boolean;
+  /** The variable to set when the provider has no key. */
+  missingKey: string | null;
+  worktree: { path: string; branch: string } | null;
+  /** Tokens the last model call used. */
+  contextTokens: number;
+  /** Every model call of the thread, summed. */
+  usage: { input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number };
+  /** 0 = never compacts automatically. */
+  compactAtTokens: number;
+  sandbox: string;
+  mcp: { name: string; state: 'running' | 'starting' | 'stopped' }[];
+  notes: string[];
 }
 
 /** A provider and one of its model ids. */

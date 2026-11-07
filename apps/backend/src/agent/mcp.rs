@@ -17,6 +17,7 @@ use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock, ResourceC
 use rmcp::service::RunningService;
 use rmcp::transport::TokioChildProcess;
 use rmcp::{RoleClient, ServiceExt};
+use serde::Serialize;
 use serde_json::Value;
 use tokio::io::AsyncReadExt;
 
@@ -63,6 +64,25 @@ pub struct McpStart<'a> {
     pub workspace_root: &'a Path,
     pub thread_id: &'a str,
     pub scope: &'a str,
+}
+
+/// Whether a configured MCP server runs for a thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpState {
+    Running,
+    /// A run is starting the thread's servers now.
+    Starting,
+    /// Not started yet (servers start with the thread's first run in this process), or
+    /// it failed to start or exited. A start failure is a notice of that run.
+    Stopped,
+}
+
+/// One configured MCP server of a thread.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct McpServerState {
+    pub name: String,
+    pub state: McpState,
 }
 
 /// The MCP tools of one thread for one run.
@@ -128,6 +148,37 @@ impl McpTools {
                 }
             }
         }
+        (servers, warnings)
+    }
+
+    /// The servers configured for the thread and whether each runs in this process now.
+    /// Also returns warnings for configs that cannot be read.
+    pub fn status(input: McpStart<'_>) -> (Vec<McpServerState>, Vec<String>) {
+        let McpStart {
+            workspace_root,
+            thread_id,
+            scope,
+        } = input;
+        let (configs, warnings) = Self::collect(workspace_root, scope);
+        let entry = Self::thread_entry(workspace_root, thread_id, false);
+        let started = entry.as_ref().map(|e| e.try_lock());
+        let servers = configs
+            .keys()
+            .map(|name| {
+                let state = match &started {
+                    None => McpState::Stopped,
+                    Some(Err(_)) => McpState::Starting,
+                    Some(Ok(servers)) => match servers.get(name) {
+                        Some(server) if server.is_alive() => McpState::Running,
+                        _ => McpState::Stopped,
+                    },
+                };
+                McpServerState {
+                    name: name.clone(),
+                    state,
+                }
+            })
+            .collect();
         (servers, warnings)
     }
 

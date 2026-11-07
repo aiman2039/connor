@@ -81,6 +81,7 @@ mod tests {
             },
             provider: "anthropic".into(),
             model: "m".into(),
+            effort: None,
             created_ms,
             parent: parent.map(str::to_string),
             worktree: None,

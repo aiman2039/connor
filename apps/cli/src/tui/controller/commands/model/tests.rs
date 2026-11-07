@@ -1,0 +1,263 @@
+//! `/model`, `/effort` and `/status` through the controller, with a scripted client.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use connor_backend::agent::ThreadStore;
+use connor_backend::llm::{
+    ContentBlock, Message, ModelClient, ModelResponse, ModelSettings, Provider, Role,
+    ScriptedClient, StopReason, Usage,
+};
+
+use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
+use crate::tui::keys::Action;
+use crate::tui::transcript::Entry;
+
+fn repo() -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "connor-tui-model-test-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("a")).unwrap();
+    dir.canonicalize().unwrap()
+}
+
+/// Two replies, each reporting token use.
+fn controller(root: &Path) -> Controller {
+    let reply = |text: &str| ModelResponse {
+        message: Message {
+            role: Role::Assistant,
+            content: vec![ContentBlock::Text {
+                text: text.to_string(),
+            }],
+            raw: None,
+        },
+        stop: StopReason::EndTurn,
+        usage: Usage {
+            input_tokens: 1_000,
+            output_tokens: 20,
+            cache_read_tokens: 5,
+            cache_write_tokens: 0,
+        },
+        notices: Vec::new(),
+    };
+    let client = ModelClient::Scripted(ScriptedClient::new(vec![reply("one"), reply("two")]));
+    Controller::new(ControllerInput {
+        handle: tokio::runtime::Handle::current(),
+        root: root.to_path_buf(),
+        defaults: NewThreadDefaults {
+            scope: "a".into(),
+            goal: "g".into(),
+            settings: ModelSettings::new(Provider::Anthropic, None, "high").unwrap(),
+            worktree: false,
+        },
+        clients: ClientSource::Fixed(Arc::new(client)),
+        max_steps: 10,
+        compact_at_tokens: 150_000,
+    })
+}
+
+fn submit(c: &mut Controller, line: &str) {
+    c.app.input.restore(line.to_string());
+    c.dispatch(Action::Send);
+}
+
+async fn settle(c: &mut Controller) {
+    while c.app.status.running {
+        assert!(c.next().await, "bridge closed during a run");
+    }
+}
+
+fn last_notice(c: &Controller) -> String {
+    c.app
+        .transcript
+        .entries
+        .iter()
+        .rev()
+        .find_map(|e| match e {
+            Entry::Notice(text) => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn overlay(c: &Controller) -> (String, String) {
+    let overlay = c.app.overlay.as_ref().expect("an overlay is open");
+    (overlay.title.clone(), overlay.lines.join("\n"))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn model_before_a_thread_sets_the_next_thread() {
+    let root = repo();
+    let mut c = controller(&root);
+
+    submit(&mut c, "/model");
+    let (title, text) = overlay(&c);
+    assert_eq!(title, "Models");
+    assert!(
+        text.contains("Current: anthropic/claude-opus-5-5"),
+        "{text}"
+    );
+    assert!(
+        text.contains("* anthropic/claude-opus-5-5 (default)"),
+        "{text}"
+    );
+    assert!(text.contains("  openai/gpt-5"), "{text}");
+    assert!(text.contains("next new thread"), "{text}");
+
+    submit(&mut c, "/model openai/gpt-5-mini");
+    assert_eq!(c.app.flash, None);
+    assert_eq!(c.app.status.model, "openai gpt-5-mini");
+    assert!(last_notice(&c).contains("new threads start on openai/gpt-5-mini"));
+
+    submit(&mut c, "hello");
+    settle(&mut c).await;
+    let headers = ThreadStore::new(&root).list().unwrap();
+    assert_eq!(
+        (headers[0].provider.as_str(), headers[0].model.as_str()),
+        ("openai", "gpt-5-mini")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn model_switches_and_saves_the_open_thread() {
+    let root = repo();
+    let mut c = controller(&root);
+    submit(&mut c, "hello");
+    settle(&mut c).await;
+    let id = c.app.status.thread_id.clone().unwrap();
+
+    submit(&mut c, "/model openrouter/anthropic/claude-sonnet-5-5");
+    assert_eq!(c.app.flash, None);
+    assert_eq!(c.app.status.model, "openrouter anthropic/claude-sonnet-5-5");
+    // A bare id keeps the provider.
+    submit(&mut c, "/model google/gemini-2.5-pro");
+    assert_eq!(c.app.status.model, "openrouter google/gemini-2.5-pro");
+    let (header, _, _) = ThreadStore::new(&root).load(&id).unwrap();
+    assert_eq!(
+        (header.provider.as_str(), header.model.as_str()),
+        ("openrouter", "google/gemini-2.5-pro")
+    );
+
+    // The overlay marks the thread's model.
+    submit(&mut c, "/model");
+    let (_, text) = overlay(&c);
+    assert!(
+        text.contains("Current: openrouter/google/gemini-2.5-pro"),
+        "{text}"
+    );
+    assert!(
+        text.contains("* openrouter/google/gemini-2.5-pro"),
+        "{text}"
+    );
+
+    // Two words are two arguments: the catalog refuses them and keeps the input.
+    submit(&mut c, "/model gpt 5");
+    assert!(c.app.flash.as_deref().unwrap().contains("at most 1"));
+    assert_eq!(c.app.input.text(), "/model gpt 5");
+
+    // The next turn runs on the saved thread with the new model.
+    c.app.input.take();
+    submit(&mut c, "again");
+    settle(&mut c).await;
+    assert!(
+        c.app
+            .transcript
+            .entries
+            .contains(&Entry::Assistant("two".into()))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn effort_is_shown_set_per_thread_and_checked() {
+    let root = repo();
+    let mut c = controller(&root);
+
+    submit(&mut c, "/effort");
+    assert!(last_notice(&c).contains("effort: high (default)"));
+    submit(&mut c, "/effort low");
+    assert!(last_notice(&c).contains("effort low for new threads"));
+    submit(&mut c, "/effort");
+    assert!(last_notice(&c).contains("effort: low (for new threads)"));
+
+    submit(&mut c, "hello");
+    settle(&mut c).await;
+    let id = c.app.status.thread_id.clone().unwrap();
+    let store = ThreadStore::new(&root);
+    assert_eq!(store.header(&id).unwrap().effort.as_deref(), Some("low"));
+
+    submit(&mut c, "/effort MAX");
+    assert!(last_notice(&c).contains("effort max for this thread"));
+    assert_eq!(store.header(&id).unwrap().effort.as_deref(), Some("max"));
+    submit(&mut c, "/effort");
+    assert!(last_notice(&c).contains("effort: max (this thread)"));
+
+    submit(&mut c, "/effort turbo");
+    let flash = c.app.flash.clone().unwrap();
+    assert!(flash.contains("not one of low, medium, high"), "{flash}");
+
+    // OpenAI has no effort setting.
+    c.app.input.take();
+    submit(&mut c, "/model openai/gpt-5");
+    submit(&mut c, "/effort low");
+    let flash = c.app.flash.clone().unwrap();
+    assert!(
+        flash.contains("openai provider has no reasoning effort"),
+        "{flash}"
+    );
+    c.app.input.take();
+    submit(&mut c, "/effort");
+    assert!(last_notice(&c).contains("the openai provider has no reasoning effort"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn status_shows_the_thread_and_works_during_a_run() {
+    let root = repo();
+    let mut c = controller(&root);
+
+    submit(&mut c, "/status");
+    let (title, text) = overlay(&c);
+    assert_eq!(title, "Status");
+    assert!(text.contains("No thread is open"), "{text}");
+    assert!(
+        text.contains("Model      anthropic/claude-opus-5-5"),
+        "{text}"
+    );
+
+    submit(&mut c, "hello");
+    settle(&mut c).await;
+    submit(&mut c, "/usage");
+    let (_, text) = overlay(&c);
+    let id = c.app.status.thread_id.clone().unwrap();
+    assert!(text.contains(&format!("Thread     {id}")), "{text}");
+    assert!(text.contains("Scope      a"), "{text}");
+    assert!(text.contains("Worktree   none (main tree)"), "{text}");
+    assert!(text.contains("Effort     high (default)"), "{text}");
+    assert!(text.contains("compacts above 150,000"), "{text}");
+    assert!(
+        text.contains("Tokens     in 1,000 (cache read 5, cache write 0) · out 20"),
+        "{text}"
+    );
+    assert!(text.contains("no price table"), "{text}");
+    assert!(text.contains("MCP        none configured"), "{text}");
+
+    // During a run: `/cost` (read-only) opens, `/model x` waits for the run.
+    submit(&mut c, "again");
+    assert!(c.app.status.running);
+    submit(&mut c, "/cost");
+    assert_eq!(overlay(&c).0, "Status");
+    submit(&mut c, "/model openai/gpt-5");
+    assert!(c.app.flash.as_deref().unwrap().contains("during a run"));
+    c.app.input.take();
+    settle(&mut c).await;
+
+    // Totals add up over both calls and survive a reload.
+    submit(&mut c, "/status");
+    let (_, text) = overlay(&c);
+    assert!(text.contains("in 2,000 (cache read 10"), "{text}");
+    let (_, thread, _) = ThreadStore::new(&root).load(&id).unwrap();
+    assert_eq!(thread.usage.output_tokens, 40);
+}
