@@ -289,3 +289,8 @@ export interface CheckResponse {
   intents: ComponentIntent[];
   specs: SpecView[];
 }
+
+export interface HeatReport {
+  range: string;
+  components: Record<string, number>;
+}

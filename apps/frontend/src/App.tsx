@@ -8,6 +8,7 @@ import {
   findingsByFolder,
   flowKey,
   flowOverlay,
+  heatByFolder,
   keepTraceEdges,
   pathEdgeKeys,
   reachable,
@@ -34,6 +35,7 @@ import {
   defaultConfig,
   type CheckResponse,
   type FilePreview,
+  type HeatReport,
   type ConnectedProvider,
   type ExploredLevel,
   type FlowEdge,
@@ -130,6 +132,8 @@ export default function App() {
   const [selectedFlow, setSelectedFlow] = useState('');
   /** Component roles to show; empty = all. */
   const [roleFilter, setRoleFilter] = useState<Set<string>>(new Set());
+  /** Change heat (git); `null` when off. */
+  const [heatData, setHeatData] = useState<HeatReport | null>(null);
   const graphModeRef = useRef<GraphMode>('components');
 
   // Scoped Threads & One-by-One Queue state
@@ -551,6 +555,10 @@ export default function App() {
     }
     return null;
   }, [selectedFlow, checkData, graphMode, visibleFolders]);
+  const heat = useMemo(
+    () => (heatData && graphMode === 'components' ? heatByFolder(heatData.components, visibleFolders) : new Map<string, number>()),
+    [heatData, graphMode, visibleFolders],
+  );
   const findingCounts = useMemo(
     () => (overlayActive ? findingsByFolder(checkData.diagnostics, visibleFolders) : new Map<string, number>()),
     [overlayActive, checkData, visibleFolders],
@@ -682,6 +690,7 @@ export default function App() {
         upstream: upstream.has(n.id),
         onRoute: routeNodes.has(n.id),
         findings: findingCounts.get(n.folder) ?? 0,
+        heat: heat.get(n.folder) ?? 0,
         inFlow: flowView?.nodes.has(n.folder) ?? false,
         direction: layoutDir,
         onDrillIn: () => drillIntoNode(n),
@@ -1078,6 +1087,26 @@ export default function App() {
                     )),
                   )}
                 </select>
+                <button
+                  className={heatData ? 'on' : ''}
+                  disabled={graphMode !== 'components'}
+                  title="Shade components by files changed in the last 10 commits plus uncommitted work"
+                  onClick={() => {
+                    if (heatData) {
+                      setHeatData(null);
+                      return;
+                    }
+                    api
+                      .heat()
+                      .then((h) => {
+                        setHeatData(h);
+                        setWarning(`Heat: ${h.range}, ${Object.keys(h.components).length} component(s) changed`);
+                      })
+                      .catch((e) => setWarning(String(e)));
+                  }}
+                >
+                  Heat
+                </button>
                 <button
                   className={showViolations ? 'on' : ''}
                   disabled={checking || graphMode !== 'components'}

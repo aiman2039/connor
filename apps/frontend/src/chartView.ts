@@ -248,3 +248,17 @@ export function snippet(text: string, line: number, radius = 4): string {
   return out.join('\n');
 }
 
+/** Changed-file counts rolled up to visible folders, scaled to 0..1 (hottest = 1). */
+export function heatByFolder(
+  counts: Readonly<Record<string, number>>,
+  visible: readonly string[],
+): Map<string, number> {
+  const rolled = new Map<string, number>();
+  for (const [folder, n] of Object.entries(counts)) {
+    const owner = visibleOwner(folder, visible);
+    if (owner) rolled.set(owner, (rolled.get(owner) ?? 0) + n);
+  }
+  const max = Math.max(0, ...rolled.values());
+  return new Map([...rolled].map(([f, n]) => [f, max > 0 ? n / max : 0]));
+}
+
