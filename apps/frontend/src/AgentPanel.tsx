@@ -1,0 +1,206 @@
+import { useCallback, useEffect, useState } from 'react';
+
+import { alwaysLabel, describeApproval, describeToolCall, runNotes } from './agentView.js';
+import { api } from './api.js';
+import type { AgentDecision, AgentRunResponse, AgentThreadHeader, AgentThreadView } from './types.js';
+
+export interface AgentScopeRequest {
+  scope: string;
+  goal: string;
+  /** Changes on every request so the same scope can be opened twice. */
+  nonce: number;
+}
+
+interface Props {
+  /** Set by "Agent here" on a node: start a new thread with this scope. */
+  request: AgentScopeRequest | null;
+  /** Server model label, shown so the user knows what runs. */
+  modelLabel: string;
+}
+
+/** Native agent threads: scoped tool use with permission prompts. */
+export function AgentPanel({ request, modelLabel }: Props) {
+  const [threads, setThreads] = useState<AgentThreadHeader[]>([]);
+  const [thread, setThread] = useState<AgentThreadView | null>(null);
+  const [notes, setNotes] = useState<string[]>([]);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+
+  const refreshList = useCallback(async () => {
+    try {
+      setThreads(await api.agentThreads());
+    } catch (e) {
+      setError(String(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshList();
+  }, [refreshList]);
+
+  useEffect(() => {
+    if (!request) return;
+    void (async () => {
+      setBusy('Creating thread…');
+      setError('');
+      try {
+        const created = await api.createAgentThread(request.scope, request.goal);
+        setThread(created);
+        setNotes([]);
+        await refreshList();
+      } catch (e) {
+        setError(String(e));
+      } finally {
+        setBusy('');
+      }
+    })();
+  }, [request, refreshList]);
+
+  async function open(id: string) {
+    setError('');
+    try {
+      setThread(await api.agentThread(id));
+      setNotes([]);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function run(label: string, call: () => Promise<AgentRunResponse>) {
+    setBusy(label);
+    setError('');
+    try {
+      const response = await call();
+      setThread(response.thread);
+      setNotes(runNotes(response));
+    } catch (e) {
+      setError(String(e));
+      if (thread) {
+        // The server saves the thread even when the model call fails; show what it kept.
+        void open(thread.id);
+      }
+    } finally {
+      setBusy('');
+    }
+  }
+
+  function send() {
+    const text = input.trim();
+    if (!thread || !text) return;
+    setInput('');
+    void run('Agent working…', () => api.sendAgentMessage(thread.id, text));
+  }
+
+  function decide(decision: AgentDecision) {
+    if (!thread) return;
+    void run('Continuing…', () => api.decideAgent(thread.id, decision));
+  }
+
+  return (
+    <div className="agent-panel">
+      <div className="agent-head">
+        <select value={thread?.id ?? ''} onChange={(e) => e.target.value && void open(e.target.value)}>
+          <option value="">{threads.length ? 'Open a thread…' : 'No agent threads yet'}</option>
+          {threads.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.id} · {t.goal || 'no goal'}
+            </option>
+          ))}
+        </select>
+        <span className="mono" title="Set with CONNOR_PROVIDER / CONNOR_MODEL">
+          {modelLabel || 'model: checking…'}
+        </span>
+      </div>
+
+      {!thread && (
+        <div className="empty-state">
+          <h3>No agent thread</h3>
+          <p>Select a node and click “Agent here” in the Inspector to start one scoped to it.</p>
+        </div>
+      )}
+
+      {thread && (
+        <>
+          <div className="chat-head">
+            <h3>{thread.goal || 'Agent thread'}</h3>
+            <span className="mono">
+              scope {thread.scope} · {thread.model}
+            </span>
+          </div>
+
+          <div className="chat-log agent-log">
+            {thread.transcript.map((entry, i) => {
+              switch (entry.kind) {
+                case 'user':
+                case 'assistant':
+                  return (
+                    <div key={i} className={`chat-msg ${entry.kind}`}>
+                      <span className="chat-role">{entry.kind}</span>
+                      <span className="agent-text">{entry.text}</span>
+                    </div>
+                  );
+                case 'tool_call':
+                  return (
+                    <div key={i} className="agent-tool mono">
+                      → {describeToolCall(entry)}
+                    </div>
+                  );
+                case 'tool_result':
+                  return (
+                    <details key={i} className={`agent-result${entry.is_error ? ' bad' : ''}`}>
+                      <summary className="mono">
+                        {entry.is_error ? '✗' : '✓'} {entry.content.split('\n')[0]?.slice(0, 120)}
+                      </summary>
+                      <pre>{entry.content}</pre>
+                    </details>
+                  );
+              }
+            })}
+          </div>
+
+          {notes.map((note, i) => (
+            <div key={i} className="agent-note">
+              {note}
+            </div>
+          ))}
+
+          {thread.pending && (
+            <div className="card approval-banner">
+              <h3>Permission needed</h3>
+              <p>{describeApproval(thread.pending)}</p>
+              <div className="row">
+                <button className="primary" disabled={!!busy} onClick={() => decide('allow_once')}>
+                  Allow once
+                </button>
+                <button disabled={!!busy} onClick={() => decide('allow_always')}>
+                  {alwaysLabel(thread.pending)}
+                </button>
+                <button className="danger" disabled={!!busy} onClick={() => decide('deny')}>
+                  Deny
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="agent-input">
+            <textarea
+              value={input}
+              placeholder={thread.pending ? 'Answer the permission request first' : 'Ask the agent…'}
+              disabled={!!busy || !!thread.pending}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send();
+              }}
+            />
+            <button className="primary" disabled={!!busy || !!thread.pending || !input.trim()} onClick={send}>
+              {busy || 'Send'}
+            </button>
+          </div>
+        </>
+      )}
+
+      {error && <div className="agent-error">{error}</div>}
+    </div>
+  );
+}

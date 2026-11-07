@@ -1575,3 +1575,69 @@ pre {
     grid-template-columns: 1fr;
   }
 }
+
+/* --- Agent panel (native agent loop) --- */
+.agent-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.agent-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.agent-head select {
+  flex: 1;
+  min-width: 0;
+}
+.agent-log {
+  max-height: 55vh;
+  overflow-y: auto;
+}
+.agent-text {
+  white-space: pre-wrap;
+}
+.agent-tool {
+  font-size: 11px;
+  color: var(--accent-ink);
+  padding: 2px 10px;
+  overflow-wrap: anywhere;
+}
+.agent-result {
+  font-size: 11px;
+  padding: 2px 10px;
+  color: var(--muted);
+}
+.agent-result.bad summary {
+  color: var(--danger);
+}
+.agent-result pre {
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.agent-note {
+  font-size: 11px;
+  color: var(--warn);
+}
+.agent-input {
+  display: flex;
+  gap: 6px;
+}
+.agent-input textarea {
+  flex: 1;
+  min-height: 56px;
+  resize: vertical;
+}
+.agent-error {
+  font-size: 11px;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}

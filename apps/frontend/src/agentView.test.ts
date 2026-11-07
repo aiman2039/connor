@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+
+import { alwaysLabel, clip, describeApproval, describeToolCall, runNotes, scopeForNode } from './agentView.js';
+
+describe('agent view helpers', () => {
+  it('scopes folders to themselves and files to their folder', () => {
+    expect(scopeForNode({ kind: 'folder', folder: 'apps/cli' })).toBe('apps/cli');
+    expect(scopeForNode({ kind: 'file', folder: 'apps/cli/src/main.rs' })).toBe('apps/cli/src');
+    expect(scopeForNode({ kind: 'file', folder: 'Cargo.toml' })).toBe('.');
+    expect(scopeForNode({ kind: 'folder', folder: '' })).toBe('.');
+  });
+
+  it('describes approvals', () => {
+    const write = { kind: 'write' as const, path: 'b/x.rs', reason: 'outside scope `a`' };
+    const command = { kind: 'command' as const, argv: ['cargo', 'fmt'] };
+    expect(describeApproval(write)).toBe('Write b/x.rs: outside scope `a`');
+    expect(describeApproval(command)).toBe('Run `cargo fmt` (not on the verify allowlist)');
+    expect(alwaysLabel(write)).toBe('Widen scope');
+    expect(alwaysLabel(command)).toBe('Always allow this command');
+  });
+
+  it('clips tool calls', () => {
+    const entry = { kind: 'tool_call' as const, id: 'c1', name: 'read_file', input: { path: 'a.rs' } };
+    expect(describeToolCall(entry)).toBe('read_file {"path":"a.rs"}');
+    expect(clip('abcdef', 3)).toBe('abc…');
+  });
+
+  it('collects run notes', () => {
+    const notes = runNotes({
+      end: 'step_limit',
+      events: [
+        { type: 'notice', text: 'turn served by fallback model `x`' },
+        { type: 'scope_changed', scope: '.' },
+        { type: 'usage', usage: {} },
+      ],
+    });
+    expect(notes).toEqual([
+      'turn served by fallback model `x`',
+      'Scope widened to .',
+      'Stopped at the step limit. Send a message to continue.',
+    ]);
+  });
+});
