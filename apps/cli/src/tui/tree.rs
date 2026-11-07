@@ -84,6 +84,7 @@ mod tests {
             created_ms,
             parent: parent.map(str::to_string),
             worktree: None,
+            delegated_by_call: None,
         }
     }
 

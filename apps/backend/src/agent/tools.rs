@@ -176,6 +176,14 @@ impl ToolHelpers {
                     "details": { "type": "string", "description": "Why, what exactly, and how you will use it" } },
                     "required": ["component", "title", "details"], "additionalProperties": false }),
             ),
+            spec(
+                "delegate",
+                "Hand a self-contained task to a sub-agent scoped to a child component (a folder with `.connor.jsonc` inside your active scope, not the scope itself). It runs to the end with that component's rules and returns its final message and the files it wrote. For a component outside your scope, use `request_change` instead.",
+                json!({ "type": "object", "properties": {
+                    "component": { "type": "string", "description": "Repo-relative child component folder" },
+                    "task": { "type": "string", "description": "What the sub-agent must do and report back" } },
+                    "required": ["component", "task"], "additionalProperties": false }),
+            ),
         ]
     }
 
@@ -193,6 +201,7 @@ impl ToolHelpers {
             "edit_file" => Self::edit_file(ctx, input, gate),
             "run_command" => Self::run_command(ctx, input, gate).await,
             "request_change" => Self::request_change(ctx, input),
+            "delegate" => Err("`delegate` runs only inside the agent loop".to_string()),
             other => Err(format!("unknown tool `{other}`")),
         };
         result.unwrap_or_else(ToolOutcome::error)
@@ -358,6 +367,32 @@ impl ToolHelpers {
             "filed change request `{}` for `{component}`. The user decides whether to open it as a thread scoped to `{component}`; do not edit `{component}` yourself. Continue with the work in your scope.",
             request.id
         )))
+    }
+
+    /// The child component a `delegate` call may hand work to: a folder with
+    /// `.connor.jsonc` strictly inside the scope. Returns its repo-relative path.
+    pub(super) fn delegate_target(ctx: &ToolContext<'_>, raw: &str) -> Result<String, String> {
+        let (component, path) = Self::resolve(ctx, raw)?;
+        let scope = ScopeHelpers::normalize_rel_folder(ctx.scope);
+        if component == scope {
+            return Err(format!(
+                "`{component}` is your own scope; do the work directly"
+            ));
+        }
+        if !Self::in_scope(ctx.scope, &component) {
+            return Err(format!(
+                "`{component}` is not a child component of your scope `{scope}`; you may delegate only inside your scope. For a change in another component, call `request_change`."
+            ));
+        }
+        if !path.join(META_FILE).is_file() {
+            let hint = Self::owner(ctx.workspace_root, &component)
+                .map(|owner| format!("; the component that owns it is `{owner}`"))
+                .unwrap_or_default();
+            return Err(format!(
+                "`{component}` is not a component folder (no `{META_FILE}`){hint}"
+            ));
+        }
+        Ok(component)
     }
 
     /// Deepest folder at or above `rel` with a `.connor.jsonc`.

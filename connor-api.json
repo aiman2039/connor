@@ -841,6 +841,12 @@
       {
         "path": "connor_backend::agent::store::ThreadHeader",
         "kind": "Field",
+        "name": "delegated_by_call",
+        "signature": "pub delegated_by_call: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadHeader",
+        "kind": "Field",
         "name": "goal",
         "signature": "pub goal: String"
       },
@@ -883,6 +889,12 @@
       {
         "path": "connor_backend::agent::store::ThreadStore",
         "kind": "Method",
+        "name": "header",
+        "signature": "pub fn header(&self, id: &str) -> Result<ThreadHeader, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadStore",
+        "kind": "Method",
         "name": "list",
         "signature": "pub fn list(&self) -> Result<Vec<ThreadHeader>, StoreError>"
       },
@@ -907,6 +919,12 @@
       {
         "path": "connor_backend::agent::store::ThreadStore",
         "kind": "StaticMethod",
+        "name": "for_thread_root",
+        "signature": "pub fn for_thread_root(thread_root: &Path) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadStore",
+        "kind": "StaticMethod",
         "name": "new",
         "signature": "pub fn new(workspace_root: &Path) -> Self"
       },
@@ -921,6 +939,12 @@
         "kind": "Enum",
         "name": "Decision",
         "signature": "pub enum Decision"
+      },
+      {
+        "path": "connor_backend::agent::thread",
+        "kind": "Enum",
+        "name": "DelegationStatus",
+        "signature": "pub enum DelegationStatus"
       },
       {
         "path": "connor_backend::agent::thread",
@@ -969,6 +993,12 @@
         "kind": "EnumMember",
         "name": "Context",
         "signature": "Context"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent",
+        "kind": "EnumMember",
+        "name": "Delegated",
+        "signature": "Delegated"
       },
       {
         "path": "connor_backend::agent::thread::AgentEvent",
@@ -1061,6 +1091,30 @@
         "signature": "pub total_tokens: u64"
       },
       {
+        "path": "connor_backend::agent::thread::AgentEvent::Delegated",
+        "kind": "Field",
+        "name": "child_thread",
+        "signature": "pub child_thread: String"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::Delegated",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::Delegated",
+        "kind": "Field",
+        "name": "status",
+        "signature": "pub status: DelegationStatus"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::Delegated",
+        "kind": "Field",
+        "name": "tool_call_id",
+        "signature": "pub tool_call_id: String"
+      },
+      {
         "path": "connor_backend::agent::thread::AgentEvent::Done",
         "kind": "Field",
         "name": "stop",
@@ -1107,6 +1161,12 @@
         "kind": "Field",
         "name": "approval",
         "signature": "pub approval: Approval"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::PermissionRequest",
+        "kind": "Field",
+        "name": "child_thread",
+        "signature": "pub child_thread: Option<String>"
       },
       {
         "path": "connor_backend::agent::thread::AgentEvent::PermissionRequest",
@@ -1307,6 +1367,36 @@
         "signature": "Deny"
       },
       {
+        "path": "connor_backend::agent::thread::DelegationStatus",
+        "kind": "EnumMember",
+        "name": "Done",
+        "signature": "Done"
+      },
+      {
+        "path": "connor_backend::agent::thread::DelegationStatus",
+        "kind": "EnumMember",
+        "name": "Failed",
+        "signature": "Failed"
+      },
+      {
+        "path": "connor_backend::agent::thread::DelegationStatus",
+        "kind": "EnumMember",
+        "name": "Paused",
+        "signature": "Paused"
+      },
+      {
+        "path": "connor_backend::agent::thread::DelegationStatus",
+        "kind": "EnumMember",
+        "name": "Started",
+        "signature": "Started"
+      },
+      {
+        "path": "connor_backend::agent::thread::DelegationStatus",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(self) -> &'static str"
+      },
+      {
         "path": "connor_backend::agent::thread::PendingTools",
         "kind": "Field",
         "name": "approval",
@@ -1317,6 +1407,12 @@
         "kind": "Field",
         "name": "calls",
         "signature": "pub calls: Vec<ToolCall, Global>"
+      },
+      {
+        "path": "connor_backend::agent::thread::PendingTools",
+        "kind": "Field",
+        "name": "child_thread",
+        "signature": "pub child_thread: Option<String>"
       },
       {
         "path": "connor_backend::agent::thread::PendingTools",
@@ -1743,6 +1839,12 @@
         "kind": "StaticMethod",
         "name": "is_dirty",
         "signature": "pub fn is_dirty(root: &Path, worktree: &ThreadWorktree) -> Result<bool, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "main_root",
+        "signature": "pub fn main_root(thread_root: &Path) -> PathBuf"
       },
       {
         "path": "connor_backend::agent::worktree::WorktreeHelpers",
@@ -6425,6 +6527,12 @@
         "kind": "Field",
         "name": "pending",
         "signature": "pub pending: Option<Approval>"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentThreadView",
+        "kind": "Field",
+        "name": "pending_child",
+        "signature": "pub pending_child: Option<String>"
       },
       {
         "path": "connor_backend::routes::agent::AgentThreadView",

@@ -318,6 +318,7 @@ impl Controller {
             created_ms: Self::now_ms(),
             parent: None,
             worktree,
+            delegated_by_call: None,
         };
         let thread = AgentThread::new(id, self.defaults.scope.clone(), self.defaults.goal.clone());
         self.store
@@ -348,6 +349,7 @@ impl Controller {
             created_ms: Self::now_ms(),
             parent: Some(from.clone()),
             worktree,
+            delegated_by_call: None,
             ..source_header
         };
         self.store

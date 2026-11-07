@@ -268,6 +268,7 @@ impl ChatCommand {
                 .map_or(0, |d| d.as_millis() as u64),
             parent: None,
             worktree,
+            delegated_by_call: None,
         };
         let thread = AgentThread::new(id, scope, args.goal.clone());
         store
@@ -516,6 +517,7 @@ impl Session<'_> {
                 .map_or(0, |d| d.as_millis() as u64),
             parent: Some(self.header.id.clone()),
             worktree,
+            delegated_by_call: None,
             ..self.header.clone()
         };
         let thread_root = WorktreeHelpers::thread_root(self.root, header.worktree.as_ref())
@@ -600,7 +602,20 @@ impl Render {
                     Self::short(content, SHOWN_RESULT_CHARS)
                 ));
             }
+            AgentEvent::PermissionRequest {
+                child_thread: Some(child),
+                ..
+            } => Out::line(&format!("⤷ asked by delegated thread {child}")),
             AgentEvent::PermissionRequest { .. } => {}
+            AgentEvent::Delegated {
+                child_thread,
+                component,
+                status,
+                ..
+            } => Out::line(&format!(
+                "⇢ delegated to `{component}` (thread {child_thread}) {}",
+                status.label()
+            )),
             AgentEvent::ScopeChanged { scope } => Out::line(&format!("scope widened to `{scope}`")),
             AgentEvent::Context {
                 items,

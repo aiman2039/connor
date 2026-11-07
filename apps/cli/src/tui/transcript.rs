@@ -111,6 +111,15 @@ impl Transcript {
                     tool.status = ToolStatus::Waiting;
                 }
             }
+            AgentEvent::Delegated {
+                child_thread,
+                component,
+                status,
+                ..
+            } => self.notice(format!(
+                "delegated to `{component}` (thread {child_thread}) {}",
+                status.label()
+            )),
             AgentEvent::ScopeChanged { scope } => {
                 self.scope = Some(scope.clone());
                 self.notice(format!("scope widened to `{scope}`"));
@@ -248,6 +257,7 @@ mod tests {
             approval: Approval::Command {
                 argv: vec!["ls".into()],
             },
+            child_thread: None,
         });
         let tool = tool_at(&t, 1);
         assert_eq!(tool.status, ToolStatus::Waiting);

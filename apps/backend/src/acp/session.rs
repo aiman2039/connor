@@ -83,6 +83,7 @@ impl SessionHelpers {
                 .map_or(0, |d| d.as_millis() as u64),
             parent: None,
             worktree,
+            delegated_by_call: None,
         };
         let thread = AgentThread::new(id, scope, String::new());
         let store = ThreadStore::new(&root);

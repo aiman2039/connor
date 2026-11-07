@@ -1,0 +1,355 @@
+//! `delegate { component, task }`: a sub-agent scoped to a child component.
+//!
+//! The child is a normal saved thread (`parent` = the caller, `delegated_by_call` = the
+//! call id) on the caller's provider, model and worktree, with a narrower scope and its
+//! own step limit. It runs to the end inside the tool call. When it needs approval, the
+//! caller pauses with that request (tagged with the child id) and the decision resumes
+//! the child. The caller gets the child's final message and a one-line summary, never
+//! the child's transcript.
+//!
+//! Persistence: the child is saved after each of its runs, and the caller's pending state
+//! names the child, so a paused delegation survives a restart. A child that cannot be
+//! loaded on resume gives the error result "delegation interrupted; open thread <id>".
+
+use std::future::Future;
+use std::pin::Pin;
+
+use serde_json::Value;
+
+use super::checks::ChecksHelpers;
+use super::runner::{AgentError, AgentRunner};
+use super::store::{StoreError, ThreadHeader, ThreadStore};
+use super::thread::{AgentEvent, AgentThread, Decision, DelegationStatus, RunEnd, ToolCall};
+use super::tools::{Approval, ToolContext, ToolHelpers};
+use crate::llm::{ContentBlock, Role, StopReason};
+
+/// Model calls per child run (`send` or `resume`).
+pub(super) const DELEGATE_MAX_STEPS: usize = 20;
+/// Delegated threads may nest this deep: a child may delegate once more.
+pub(super) const DELEGATE_MAX_DEPTH: usize = 2;
+/// `delegate` calls per user turn of one thread.
+pub(super) const DELEGATE_MAX_PER_TURN: usize = 3;
+/// The child's final message is cut to this many characters in the caller's result.
+const RESULT_CHARS: usize = 8_000;
+
+/// How a `delegate` call ended.
+pub(super) enum DelegateEnd {
+    Done {
+        content: String,
+        is_error: bool,
+    },
+    /// The child waits for the user; the caller pauses with this request.
+    Paused {
+        approval: Approval,
+        child_thread: String,
+    },
+}
+
+impl DelegateEnd {
+    fn error(content: impl Into<String>) -> Self {
+        Self::Done {
+            content: content.into(),
+            is_error: true,
+        }
+    }
+}
+
+/// A child thread about to start.
+struct Plan {
+    header: ThreadHeader,
+    thread: AgentThread,
+    task: String,
+}
+
+/// The `delegate` future, boxed: the child run calls back into the tool loop.
+type DelegateRun<'f> = Pin<Box<dyn Future<Output = DelegateEnd> + Send + 'f>>;
+
+impl AgentRunner<'_> {
+    /// Starts a child for `call`, or (with `resume`) passes the user's decision to the
+    /// child that paused this call.
+    pub(super) fn delegate<'f>(
+        &'f self,
+        parent: &'f AgentThread,
+        call: &'f ToolCall,
+        resume: Option<(&'f str, Decision)>,
+        on_event: &'f mut (dyn FnMut(AgentEvent) + Send),
+    ) -> DelegateRun<'f> {
+        Box::pin(async move {
+            let store = ThreadStore::for_thread_root(self.workspace_root);
+            match resume {
+                Some((child_id, decision)) => {
+                    self.resume_child(&store, parent, call, child_id, decision, on_event)
+                        .await
+                }
+                None => self.start_child(&store, parent, call, on_event).await,
+            }
+        })
+    }
+
+    async fn start_child(
+        &self,
+        store: &ThreadStore,
+        parent: &AgentThread,
+        call: &ToolCall,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> DelegateEnd {
+        let Plan {
+            header,
+            mut thread,
+            task,
+        } = match self.plan(store, parent, call) {
+            Ok(plan) => plan,
+            Err(reason) => return DelegateEnd::error(reason),
+        };
+        if let Err(err) = store.create(&header, &thread) {
+            return DelegateEnd::error(format!("cannot start the delegated thread: {err}"));
+        }
+        Self::report(call, &thread, DelegationStatus::Started, on_event);
+        thread.cancel.clone_from(&parent.cancel);
+        let child = self.child_runner();
+        let result = child
+            .send(&mut thread, &task, &mut |_: AgentEvent| {})
+            .await;
+        Self::finish(store, call, thread, 0, result, on_event)
+    }
+
+    async fn resume_child(
+        &self,
+        store: &ThreadStore,
+        parent: &AgentThread,
+        call: &ToolCall,
+        child_id: &str,
+        decision: Decision,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> DelegateEnd {
+        let Ok((_, mut thread, saved)) = store.load(child_id) else {
+            return DelegateEnd::error(format!("delegation interrupted; open thread {child_id}"));
+        };
+        if thread.pending.is_none() {
+            // The user answered in the child thread itself; report where it stands.
+            return Self::finish(
+                store,
+                call,
+                thread,
+                saved,
+                Ok(RunEnd::Done(StopReason::EndTurn)),
+                on_event,
+            );
+        }
+        thread.cancel.clone_from(&parent.cancel);
+        let child = self.child_runner();
+        let result = child
+            .resume(&mut thread, decision, &mut |_: AgentEvent| {})
+            .await;
+        Self::finish(store, call, thread, saved, result, on_event)
+    }
+
+    /// Validates the call and builds the child header and thread (not saved yet).
+    fn plan(
+        &self,
+        store: &ThreadStore,
+        parent: &AgentThread,
+        call: &ToolCall,
+    ) -> Result<Plan, String> {
+        let arg = |key: &str| {
+            call.input
+                .get(key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string)
+                .ok_or_else(|| format!("missing string argument `{key}`"))
+        };
+        let (raw, task) = (arg("component")?, arg("task")?);
+        let component = ToolHelpers::delegate_target(
+            &ToolContext {
+                workspace_root: self.workspace_root,
+                scope: &parent.scope,
+                thread_id: &parent.id,
+            },
+            &raw,
+        )?;
+        let parent_header = store.header(&parent.id).map_err(|err| match err {
+            StoreError::NotFound { .. } => {
+                "delegate needs a saved thread; this thread is not in the thread store".to_string()
+            }
+            other => other.to_string(),
+        })?;
+        Self::check_depth(store, &parent_header)?;
+        Self::check_turn_budget(parent, &call.id)?;
+        let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let header = ThreadHeader {
+            id: id.clone(),
+            goal: task.clone(),
+            created_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+            parent: Some(parent.id.clone()),
+            delegated_by_call: Some(call.id.clone()),
+            ..parent_header
+        };
+        let thread = AgentThread::new(id, component, task.clone());
+        Ok(Plan {
+            header,
+            thread,
+            task,
+        })
+    }
+
+    /// The caller's depth (`0` = not delegated) must leave room for one more level.
+    fn check_depth(store: &ThreadStore, header: &ThreadHeader) -> Result<(), String> {
+        let mut depth = 0;
+        let mut current = header.clone();
+        while current.delegated_by_call.is_some() && depth < DELEGATE_MAX_DEPTH {
+            depth += 1;
+            let Some(parent) = current.parent.as_deref() else {
+                break;
+            };
+            match store.header(parent) {
+                Ok(next) => current = next,
+                Err(_) => break,
+            }
+        }
+        if depth >= DELEGATE_MAX_DEPTH {
+            return Err(format!(
+                "delegation depth limit ({DELEGATE_MAX_DEPTH}) reached: this thread is already a delegated thread at depth {depth}; do the work directly, or call `request_change`"
+            ));
+        }
+        Ok(())
+    }
+
+    /// At most [`DELEGATE_MAX_PER_TURN`] `delegate` calls since the latest user prompt.
+    fn check_turn_budget(parent: &AgentThread, call_id: &str) -> Result<(), String> {
+        let start = parent
+            .messages
+            .iter()
+            .rposition(|m| {
+                m.role == Role::User && matches!(m.content.first(), Some(ContentBlock::Text { .. }))
+            })
+            .unwrap_or(0);
+        let earlier = parent.messages[start..]
+            .iter()
+            .flat_map(|m| &m.content)
+            .filter_map(|b| match b {
+                ContentBlock::ToolUse { id, name, .. } if name == "delegate" => Some(id.as_str()),
+                _ => None,
+            })
+            .take_while(|id| *id != call_id)
+            .count();
+        if earlier >= DELEGATE_MAX_PER_TURN {
+            return Err(format!(
+                "delegation limit reached: at most {DELEGATE_MAX_PER_TURN} `delegate` calls per turn; do the rest directly or in the next turn"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Same client, model, and root; the child's own step limit.
+    fn child_runner(&self) -> AgentRunner<'_> {
+        AgentRunner {
+            max_steps: DELEGATE_MAX_STEPS,
+            ..*self
+        }
+    }
+
+    /// Saves the child and turns its run into the caller's tool result.
+    fn finish(
+        store: &ThreadStore,
+        call: &ToolCall,
+        thread: AgentThread,
+        saved: usize,
+        result: Result<RunEnd, AgentError>,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> DelegateEnd {
+        let save_error = store.save(&thread, saved).err();
+        let (outcome, ok) = match result {
+            Ok(RunEnd::Paused(approval)) if save_error.is_none() => {
+                Self::report(call, &thread, DelegationStatus::Paused, on_event);
+                return DelegateEnd::Paused {
+                    approval,
+                    child_thread: thread.id,
+                };
+            }
+            Ok(RunEnd::Paused(_)) => (
+                "paused, but its state could not be saved".to_string(),
+                false,
+            ),
+            Ok(RunEnd::Done(StopReason::EndTurn)) => ("done".to_string(), true),
+            Ok(RunEnd::Done(stop)) => (format!("stopped ({stop:?})"), false),
+            Ok(RunEnd::StepLimit) => (
+                format!("stopped at the step limit ({DELEGATE_MAX_STEPS} model calls)"),
+                false,
+            ),
+            Ok(RunEnd::Blocked(reason)) => (format!("blocked: {reason}"), false),
+            Err(err) => (format!("failed: {err}"), false),
+        };
+        let outcome = match save_error {
+            Some(err) => format!("{outcome} (thread not saved: {err})"),
+            None => outcome,
+        };
+        let status = if ok {
+            DelegationStatus::Done
+        } else {
+            DelegationStatus::Failed
+        };
+        Self::report(call, &thread, status, on_event);
+        DelegateEnd::Done {
+            content: Self::summary(&thread, &outcome),
+            is_error: !ok,
+        }
+    }
+
+    /// The child's last assistant text plus one summary line.
+    fn summary(thread: &AgentThread, outcome: &str) -> String {
+        let last = thread
+            .messages
+            .iter()
+            .rev()
+            .filter(|m| m.role == Role::Assistant)
+            .find_map(|m| {
+                let text: Vec<&str> = m
+                    .content
+                    .iter()
+                    .filter_map(|b| match b {
+                        ContentBlock::Text { text } if !text.trim().is_empty() => Some(text.trim()),
+                        _ => None,
+                    })
+                    .collect();
+                (!text.is_empty()).then(|| text.join("\n"))
+            })
+            .unwrap_or_else(|| "(no final message)".to_string());
+        let mut text: String = last.chars().take(RESULT_CHARS).collect();
+        if last.chars().count() > RESULT_CHARS {
+            text.push_str(" […]");
+        }
+        let steps = thread
+            .messages
+            .iter()
+            .filter(|m| m.role == Role::Assistant)
+            .count();
+        let files = ChecksHelpers::touched(thread);
+        let files = if files.is_empty() {
+            "none".to_string()
+        } else {
+            files.join(", ")
+        };
+        format!(
+            "{text}\n\n[delegated] thread `{}` on `{}`: {outcome}; {steps} model calls; files written: {files}",
+            thread.id, thread.scope
+        )
+    }
+
+    fn report(
+        call: &ToolCall,
+        thread: &AgentThread,
+        status: DelegationStatus,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) {
+        on_event(AgentEvent::Delegated {
+            tool_call_id: call.id.clone(),
+            child_thread: thread.id.clone(),
+            component: thread.scope.clone(),
+            status,
+        });
+    }
+}

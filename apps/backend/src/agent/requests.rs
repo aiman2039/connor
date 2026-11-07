@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::worktree::WORKTREES_DIR;
+use super::worktree::WorktreeHelpers;
 
 const REQUESTS_DIR: &str = ".connor-state/requests";
 
@@ -101,17 +101,7 @@ impl RequestStore {
     /// The store of the main tree, also when `thread_root` is a thread worktree
     /// (`<root>/.connor-state/worktrees/<id>`).
     pub fn for_thread_root(thread_root: &Path) -> Self {
-        let worktrees = Path::new(WORKTREES_DIR);
-        let main = thread_root
-            .parent()
-            .filter(|parent| parent.ends_with(worktrees))
-            .and_then(|_| {
-                thread_root
-                    .ancestors()
-                    .nth(worktrees.components().count() + 1)
-            })
-            .unwrap_or(thread_root);
-        Self::new(main)
+        Self::new(&WorktreeHelpers::main_root(thread_root))
     }
 
     /// Writes the request (create or replace).

@@ -177,6 +177,8 @@ pub struct AgentThreadView {
     /// The thread this one was forked or handed off from.
     pub parent: Option<String>,
     pub pending: Option<Approval>,
+    /// The delegated child thread that asks for `pending`; the decision resumes it.
+    pub pending_child: Option<String>,
     pub transcript: Vec<TranscriptEntry>,
     /// Summary of compacted turns (editable).
     pub summary: Option<String>,
@@ -281,6 +283,7 @@ impl RouteHelpers {
                 .map_or(0, |d| d.as_millis() as u64),
             parent: None,
             worktree,
+            delegated_by_call: None,
         };
         let mut thread = AgentThread::new(id, scope, goal);
         if let Some(text) = context.filter(|t| !t.trim().is_empty()) {
@@ -371,6 +374,7 @@ impl RouteHelpers {
                 .map_or(0, |d| d.as_millis() as u64),
             parent: Some(old_header.id.clone()),
             worktree,
+            delegated_by_call: None,
             ..old_header
         };
         let mut thread = AgentThread::new(new_id, old.scope, old.goal);
@@ -433,6 +437,7 @@ impl RouteHelpers {
                 .map_or(0, |d| d.as_millis() as u64),
             parent: Some(source_header.id.clone()),
             worktree,
+            delegated_by_call: None,
             provider: choice.provider.as_str().to_string(),
             model: choice.model,
         };
@@ -874,6 +879,7 @@ impl RouteHelpers {
             model: header.model.clone(),
             parent: header.parent.clone(),
             pending: thread.pending.as_ref().map(|p| p.approval.clone()),
+            pending_child: thread.pending.as_ref().and_then(|p| p.child_thread.clone()),
             transcript,
             summary: thread.summary.clone(),
             context_tokens: thread.context_tokens,
