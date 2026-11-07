@@ -48,8 +48,41 @@ pub enum Action {
     NewThread,
     Fork,
     ToggleContext,
+    /// Panes: the `/diff` view of the open thread.
+    Diff,
+    /// Diff view: select the previous / next file and scroll to it.
+    PrevFile,
+    NextFile,
+    /// Enter in an overlay: diff view: scroll to the selected file; `/requests`,
+    /// `/check`: act on the selected row.
+    JumpFile,
+    /// Close the open overlay (context, help).
+    CloseOverlay,
+    /// `d` in an overlay with pickable rows: dismiss the row (`/requests`).
+    OverlayDismiss,
+    /// `?` on an empty input: the help overlay.
+    Help,
+    PopupUp,
+    PopupDown,
+    /// Tab in the `/` popup: put the selected command in the input.
+    Complete,
+    ClosePopup,
     Decide(Decision),
     Send,
+    /// ↑ in the input: the line above, or an older history entry on the first line.
+    InputUp,
+    /// ↓ in the input: the line below, or a newer history entry on the last line.
+    InputDown,
+    /// Ctrl+R: start reverse history search, or the next older match.
+    Search,
+    SearchType(char),
+    SearchBackspace,
+    /// Enter in the search: keep the match in the input.
+    SearchAccept,
+    /// Esc in the search: put the input back.
+    SearchCancel,
+    /// Ctrl+G: edit the input in `$VISUAL` / `$EDITOR`.
+    ExternalEditor,
     Insert(char),
     Newline,
     Backspace,
@@ -66,9 +99,14 @@ pub struct KeyContext {
     pub focus: Focus,
     /// A permission prompt is open.
     pub modal: bool,
-    /// The context view is open.
+    /// The context or help view is open.
     pub overlay: bool,
     pub running: bool,
+    /// The `/` popup lists at least one command.
+    pub popup: bool,
+    pub input_empty: bool,
+    /// Ctrl+R reverse search is open.
+    pub search: bool,
 }
 
 pub struct KeyMap;
@@ -89,10 +127,19 @@ impl KeyMap {
         if ctx.modal {
             return Self::modal(key);
         }
+        if ctx.search {
+            return Self::search(key);
+        }
+        if ctx.popup
+            && ctx.focus == Focus::Input
+            && let Some(action) = Self::popup(key)
+        {
+            return Some(action);
+        }
         if key.code == KeyCode::Esc {
             return match (ctx.running, ctx.overlay) {
                 (true, _) => Some(Action::Cancel),
-                (false, true) => Some(Action::ToggleContext),
+                (false, true) => Some(Action::CloseOverlay),
                 (false, false) => None,
             };
         }
@@ -105,8 +152,35 @@ impl KeyMap {
             _ => {}
         }
         match ctx.focus {
+            Focus::Input if ctx.input_empty && key.code == KeyCode::Char('?') => Some(Action::Help),
             Focus::Input => Self::input(key),
             Focus::Threads | Focus::Transcript => Self::pane(ctx.focus, key),
+        }
+    }
+
+    /// ↑↓ select, Tab completes, Esc closes; Enter falls through to Send, which runs
+    /// the selected command.
+    fn popup(key: KeyEvent) -> Option<Action> {
+        match key.code {
+            KeyCode::Up => Some(Action::PopupUp),
+            KeyCode::Down => Some(Action::PopupDown),
+            KeyCode::Tab => Some(Action::Complete),
+            KeyCode::Esc => Some(Action::ClosePopup),
+            _ => None,
+        }
+    }
+
+    /// Reverse search: type to filter, Ctrl+R older, Enter keeps, Esc cancels.
+    fn search(key: KeyEvent) -> Option<Action> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Char('r') if ctrl => Some(Action::Search),
+            KeyCode::Char(_) if ctrl => None,
+            KeyCode::Char(c) => Some(Action::SearchType(c)),
+            KeyCode::Backspace => Some(Action::SearchBackspace),
+            KeyCode::Enter => Some(Action::SearchAccept),
+            KeyCode::Esc => Some(Action::SearchCancel),
+            _ => None,
         }
     }
 
@@ -121,10 +195,14 @@ impl KeyMap {
 
     fn overlay(key: KeyEvent) -> Option<Action> {
         match key.code {
-            KeyCode::Char('c' | 'q') => Some(Action::ToggleContext),
+            KeyCode::Char('c' | 'q') => Some(Action::CloseOverlay),
+            KeyCode::Char('d') => Some(Action::OverlayDismiss),
             KeyCode::Up | KeyCode::Char('k') => Some(Action::Up),
             KeyCode::Down | KeyCode::Char('j') => Some(Action::Down),
             KeyCode::PageUp => Some(Action::PageUp),
+            KeyCode::Left | KeyCode::Char('h') => Some(Action::PrevFile),
+            KeyCode::Right | KeyCode::Char('l') => Some(Action::NextFile),
+            KeyCode::Enter => Some(Action::JumpFile),
             KeyCode::PageDown => Some(Action::PageDown),
             _ => None,
         }
@@ -136,6 +214,7 @@ impl KeyMap {
             KeyCode::Char('c') => Some(Action::ToggleContext),
             KeyCode::Char('n') => Some(Action::NewThread),
             KeyCode::Char('f') => Some(Action::Fork),
+            KeyCode::Char('d') => Some(Action::Diff),
             KeyCode::Up | KeyCode::Char('k') => Some(Action::Up),
             KeyCode::Down | KeyCode::Char('j') => Some(Action::Down),
             KeyCode::PageUp => Some(Action::PageUp),
@@ -159,6 +238,8 @@ impl KeyMap {
             KeyCode::Char('j') if ctrl => Some(Action::Newline),
             KeyCode::Char('a') if ctrl => Some(Action::Home),
             KeyCode::Char('e') if ctrl => Some(Action::End),
+            KeyCode::Char('r') if ctrl => Some(Action::Search),
+            KeyCode::Char('g') if ctrl => Some(Action::ExternalEditor),
             KeyCode::Char(_) if ctrl => None,
             KeyCode::Char(c) => Some(Action::Insert(c)),
             KeyCode::Backspace => Some(Action::Backspace),
@@ -167,6 +248,8 @@ impl KeyMap {
             KeyCode::Right => Some(Action::Right),
             KeyCode::Home => Some(Action::Home),
             KeyCode::End => Some(Action::End),
+            KeyCode::Up => Some(Action::InputUp),
+            KeyCode::Down => Some(Action::InputDown),
             KeyCode::PageUp => Some(Action::PageUp),
             KeyCode::PageDown => Some(Action::PageDown),
             _ => None,
@@ -184,6 +267,9 @@ mod tests {
             modal: false,
             overlay: false,
             running: false,
+            popup: false,
+            input_empty: true,
+            search: false,
         }
     }
 
@@ -247,6 +333,122 @@ mod tests {
         assert_eq!(
             KeyMap::action(ctx(Focus::Threads), ctrl_c),
             Some(Action::Quit)
+        );
+    }
+
+    #[test]
+    fn popup_takes_arrows_tab_and_esc_and_question_mark_opens_help() {
+        let popup = KeyContext {
+            popup: true,
+            input_empty: false,
+            ..ctx(Focus::Input)
+        };
+        assert_eq!(
+            KeyMap::action(popup, key(KeyCode::Down)),
+            Some(Action::PopupDown)
+        );
+        assert_eq!(
+            KeyMap::action(popup, key(KeyCode::Up)),
+            Some(Action::PopupUp)
+        );
+        assert_eq!(
+            KeyMap::action(popup, key(KeyCode::Tab)),
+            Some(Action::Complete)
+        );
+        assert_eq!(
+            KeyMap::action(popup, key(KeyCode::Esc)),
+            Some(Action::ClosePopup)
+        );
+        assert_eq!(
+            KeyMap::action(popup, key(KeyCode::Enter)),
+            Some(Action::Send)
+        );
+        assert_eq!(
+            KeyMap::action(popup, key(KeyCode::Char('h'))),
+            Some(Action::Insert('h'))
+        );
+        // Without the popup Tab moves focus; `?` opens help only on an empty input.
+        let typing = KeyContext {
+            input_empty: false,
+            ..ctx(Focus::Input)
+        };
+        assert_eq!(
+            KeyMap::action(typing, key(KeyCode::Tab)),
+            Some(Action::FocusNext)
+        );
+        assert_eq!(
+            KeyMap::action(typing, key(KeyCode::Char('?'))),
+            Some(Action::Insert('?'))
+        );
+        assert_eq!(
+            KeyMap::action(ctx(Focus::Input), key(KeyCode::Char('?'))),
+            Some(Action::Help)
+        );
+        let overlay = KeyContext {
+            overlay: true,
+            ..ctx(Focus::Input)
+        };
+        assert_eq!(
+            KeyMap::action(overlay, key(KeyCode::Esc)),
+            Some(Action::CloseOverlay)
+        );
+        assert_eq!(
+            KeyMap::action(overlay, key(KeyCode::Char('q'))),
+            Some(Action::CloseOverlay)
+        );
+        assert_eq!(
+            KeyMap::action(overlay, key(KeyCode::Enter)),
+            Some(Action::JumpFile)
+        );
+        assert_eq!(
+            KeyMap::action(overlay, key(KeyCode::Char('d'))),
+            Some(Action::OverlayDismiss)
+        );
+    }
+
+    #[test]
+    fn arrows_recall_history_unless_the_popup_is_open_and_search_takes_keys() {
+        let input = ctx(Focus::Input);
+        assert_eq!(
+            KeyMap::action(input, key(KeyCode::Up)),
+            Some(Action::InputUp)
+        );
+        assert_eq!(
+            KeyMap::action(input, key(KeyCode::Down)),
+            Some(Action::InputDown)
+        );
+        let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+        assert_eq!(KeyMap::action(input, ctrl('r')), Some(Action::Search));
+        assert_eq!(
+            KeyMap::action(input, ctrl('g')),
+            Some(Action::ExternalEditor)
+        );
+        assert_eq!(
+            KeyMap::action(ctx(Focus::Threads), key(KeyCode::Up)),
+            Some(Action::Up)
+        );
+        let search = KeyContext {
+            search: true,
+            running: true,
+            ..input
+        };
+        assert_eq!(
+            KeyMap::action(search, key(KeyCode::Char('x'))),
+            Some(Action::SearchType('x'))
+        );
+        assert_eq!(KeyMap::action(search, ctrl('r')), Some(Action::Search));
+        assert_eq!(
+            KeyMap::action(search, key(KeyCode::Esc)),
+            Some(Action::SearchCancel)
+        );
+        assert_eq!(
+            KeyMap::action(search, key(KeyCode::Enter)),
+            Some(Action::SearchAccept)
+        );
+        // Shift+Tab still moves focus (plan mode is not here yet).
+        assert_eq!(
+            KeyMap::action(input, key(KeyCode::BackTab)),
+            Some(Action::FocusPrev)
         );
     }
 }

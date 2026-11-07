@@ -5,6 +5,7 @@ import type {
   FilePreview,
   GraphDiff,
   HeatReport,
+  RuntimeReport,
   AgentRunResponse,
   AgentThreadHeader,
   AgentThreadView,
@@ -12,6 +13,7 @@ import type {
   AgentModelChoice,
   AgentModels,
   ChangeRequest,
+  CommandCatalog,
   WorktreeDiff,
   PromptPreview,
   ConnectedProvider,
@@ -24,6 +26,7 @@ import type {
   PendingBrowserOAuth,
   PendingDeviceOAuth,
   ScopedThread,
+  ThreadStatus,
   TraceResult,
   UsageLogEntry,
 } from './types.js';
@@ -122,8 +125,11 @@ export const api = {
   createAgentThread: (scope: string, goal: string, model?: AgentModelChoice) =>
     post<AgentThreadView>('/api/agent/threads', { scope, goal, ...(model ?? {}) }),
   agentModels: () => get<AgentModels>('/api/agent/models'),
+  commands: () => get<CommandCatalog>('/api/commands'),
   setAgentModel: (id: string, model: AgentModelChoice) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/model`, model),
+  setAgentEffort: (id: string, effort: string) => post<AgentThreadView>(`/api/agent/threads/${id}/effort`, { effort }),
+  agentStatus: (id: string) => get<ThreadStatus>(`/api/agent/threads/${id}/status`),
   replaceAgentContext: (id: string, text: string) =>
     put<AgentThreadView>(`/api/agent/threads/${id}/context`, { text }),
   agentThread: (id: string) => get<AgentThreadView>(`/api/agent/threads/${id}`),
@@ -138,7 +144,9 @@ export const api = {
   agentDiff: (id: string) => get<WorktreeDiff>(`/api/agent/threads/${id}/diff`),
   removeAgentWorktree: (id: string, force = false) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/worktree`, { action: 'remove', force }),
-  compactAgent: (id: string) => post<AgentRunResponse>(`/api/agent/threads/${id}/compact`),
+  /** `focus`: what the summary must keep in detail (`/compact <focus>`). */
+  compactAgent: (id: string, focus?: string) =>
+    post<AgentRunResponse>(`/api/agent/threads/${id}/compact`, focus?.trim() ? { focus: focus.trim() } : undefined),
   setAgentSummary: (id: string, summary: string) =>
     put<AgentThreadView>(`/api/agent/threads/${id}/summary`, { summary }),
   handoffAgent: (id: string) => post<AgentThreadView>(`/api/agent/threads/${id}/handoff`),
@@ -151,6 +159,16 @@ export const api = {
   dismissRequest: (id: string) => post<ChangeRequest>(`/api/requests/${id}/dismiss`),
   check: () => get<CheckResponse>('/api/check'),
   heat: () => get<HeatReport>('/api/heat'),
+  /** Posts a `tracing` JSON-lines trace as is (no JSON wrapper). */
+  runtime: async (trace: Blob): Promise<RuntimeReport> => {
+    const res = await fetch('/api/graph/runtime', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-ndjson' },
+      body: trace,
+    });
+    if (!res.ok) throw new Error(`/api/graph/runtime failed (${res.status}): ${await res.text()}`);
+    return res.json() as Promise<RuntimeReport>;
+  },
   refreshStale: (components?: string[]) =>
     post<RefreshResult>('/api/graph/refresh', components ? { components } : {}),
   approveFacts: (component: string) =>

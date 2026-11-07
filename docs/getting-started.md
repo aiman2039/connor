@@ -21,7 +21,16 @@ Connor is alpha. Commands and file formats can change.
 
 ## Install
 
-There is no release binary yet. Build from source:
+Prebuilt binaries (web UI embedded) for macOS arm64, macOS x86_64 and Linux x86_64 are
+published on GitHub Releases; `scripts/install.sh` downloads the right one, checks its
+sha256 and copies `connor` to `~/.local/bin`:
+
+    curl -fsSL https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.sh | sh
+
+While the repository is private, anonymous downloads fail: use
+`gh release download <tag> -R aiman2039/connor -p '*<target>.tar.gz'` and unpack it.
+
+Or build from source:
 
     git clone https://github.com/aiman2039/connor
     cd connor
@@ -33,7 +42,7 @@ build; `connor serve` then shows "The Connor web UI is not built".
 
 Check the install:
 
-    connor --version     # connor 0.1.0
+    connor --version     # connor 0.1.0-alpha.1
     connor --help
 
 ## Add Connor to a repo

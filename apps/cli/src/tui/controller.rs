@@ -1,4 +1,8 @@
 //! Applies actions and bridge messages to the view state and the saved threads.
+//! Slash commands run in [`commands`].
+
+mod commands;
+mod input;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,15 +12,21 @@ use connor_backend::agent::{
     AgentRunner, AgentThread, Decision, ForkHelpers, ForkInput, NewWorktree, RunEnd, ThreadHeader,
     ThreadStore, ThreadWorktree, WorktreeHelpers,
 };
+use connor_backend::check::ComponentFindings;
+use connor_backend::commands::{CommandHelpers, CommandLine, Surface};
 use connor_backend::config::HarnessConfig;
 use connor_backend::feedback::FeedbackLog;
-use connor_backend::llm::{ModelClient, ModelSettings, Provider};
+use connor_backend::llm::{ModelClient, ModelPool, ModelSettings, Provider};
 use connor_backend::routes::{PermissionFeedback, PermissionFeedbackInput};
+use connor_backend::scip::ScipIndex;
 use tokio::runtime::Handle;
 
 use super::bridge::{Bridge, BridgeInput, BridgeMsg, Finished, Job, RunInput};
+use super::external::EditRequest;
+use super::history::{InputHistory, Recall};
 use super::keys::{Action, Focus};
-use super::state::{App, ContextView, Status};
+use super::queue::RunOutcome;
+use super::state::{App, Overlay, Popup, Status};
 use super::transcript::{Entry, Transcript};
 use super::tree::TreeHelpers;
 
@@ -51,6 +61,13 @@ pub struct ControllerInput {
     pub compact_at_tokens: u64,
 }
 
+/// What to do when the current run ends well (set by `/compact` and `/handoff`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AfterRun {
+    ShowSummary,
+    Handoff,
+}
+
 /// The thread on screen. `thread` is `None` while a run holds it.
 struct OpenThread {
     header: ThreadHeader,
@@ -66,12 +83,27 @@ pub struct Controller {
     store: ThreadStore,
     config: Arc<HarnessConfig>,
     defaults: NewThreadDefaults,
-    clients: ClientSource,
+    /// Clients per provider and effort; its default effort is the one from the command line.
+    models: ModelPool,
+    compact_at_tokens: u64,
     bridge: Bridge,
     open: Option<OpenThread>,
     /// Shared with the open thread's `cancel`; set by Esc / Ctrl+C during a run.
     cancel: Arc<AtomicBool>,
     quitting: bool,
+    /// `/check` running on a background thread.
+    check: Option<std::sync::mpsc::Receiver<Result<ComponentFindings, String>>>,
+    /// Code index for `/check`, kept between runs.
+    scip: Arc<ScipIndex>,
+    /// Sent messages and commands (↑ ↓, Ctrl+R).
+    history: InputHistory,
+    /// ↑ ↓ browsing state.
+    recall: Option<Recall>,
+    /// Ctrl+G: the text the main loop should open in `$EDITOR`.
+    editor_request: Option<String>,
+    after_run: Option<AfterRun>,
+    /// An edit in `$EDITOR` the main loop runs next (see [`Controller::take_edit`]).
+    edit: Option<EditRequest>,
 }
 
 impl Controller {
@@ -94,15 +126,23 @@ impl Controller {
         });
         let mut controller = Self {
             app: App::default(),
+            history: InputHistory::load(&root),
+            recall: None,
+            editor_request: None,
             store: ThreadStore::new(&root),
             root,
             config,
             defaults,
-            clients,
+            models: Self::pool(clients),
+            compact_at_tokens,
             bridge,
             open: None,
             cancel: Arc::new(AtomicBool::new(false)),
             quitting: false,
+            check: None,
+            scip: Arc::new(ScipIndex::new()),
+            after_run: None,
+            edit: None,
         };
         controller.app.status = controller.status();
         controller.app.transcript.notice(format!(
@@ -119,6 +159,7 @@ impl Controller {
     }
 
     pub fn dispatch(&mut self, action: Action) {
+        self.app.flash = None;
         let result = self.apply(action);
         if let Err(reason) = result {
             self.app.transcript.notice(reason);
@@ -130,6 +171,7 @@ impl Controller {
         while let Some(msg) = self.bridge.try_recv() {
             self.handle(msg);
         }
+        self.poll_check();
     }
 
     /// Waits for one bridge message and applies it (tests).
@@ -176,7 +218,7 @@ impl Controller {
             }
             Action::Toggle => self.app.transcript.toggle_selected(),
             Action::NewThread => {
-                self.new_thread()?;
+                self.new_thread(None)?;
                 self.app.focus = Focus::Input;
             }
             Action::Fork => {
@@ -184,11 +226,39 @@ impl Controller {
                 self.app.focus = Focus::Input;
             }
             Action::ToggleContext => self.toggle_context(),
+            Action::Diff => self.show_diff(None)?,
+            Action::PrevFile => self.move_file(-1),
+            Action::NextFile => self.move_file(1),
+            Action::JumpFile => match &mut self.app.overlay {
+                Some(view) if view.diff.is_some() => view.jump_file(),
+                _ => self.overlay_pick()?,
+            },
+            Action::CloseOverlay => self.app.overlay = None,
+            Action::OverlayDismiss => self.overlay_dismiss()?,
+            Action::Help => self.show_help(None)?,
+            Action::PopupUp => self.app.move_popup(-1),
+            Action::PopupDown => self.app.move_popup(1),
+            Action::Complete => self.complete(),
+            Action::ClosePopup => self.app.popup.closed = true,
             Action::Decide(decision) => self.decide(decision)?,
-            Action::Send => self.send()?,
-            Action::Insert(c) => self.app.input.insert(c),
+            Action::Send => self.submit()?,
+            Action::InputUp => self.input_up(),
+            Action::InputDown => self.input_down(),
+            Action::Search => self.search(),
+            Action::SearchType(c) => self.search_type(Some(c)),
+            Action::SearchBackspace => self.search_type(None),
+            Action::SearchAccept => self.search_accept(),
+            Action::SearchCancel => self.search_cancel(),
+            Action::ExternalEditor => self.external_editor(),
+            Action::Insert(c) => {
+                self.app.input.insert(c);
+                self.reopen_popup();
+            }
             Action::Newline => self.app.input.insert('\n'),
-            Action::Backspace => self.app.input.backspace(),
+            Action::Backspace => {
+                self.app.input.backspace();
+                self.reopen_popup();
+            }
             Action::Delete => self.app.input.delete(),
             Action::Left => self.app.input.left(),
             Action::Right => self.app.input.right(),
@@ -215,16 +285,66 @@ impl Controller {
         }
     }
 
-    fn send(&mut self) -> Result<(), String> {
-        if self.app.status.running {
-            return Err("a run is in progress; wait, or press Esc to cancel it".to_string());
+    /// Enter: runs the popup's command, a `/command` line, or sends the message.
+    /// A command error goes to the footer and keeps the input.
+    fn submit(&mut self) -> Result<(), String> {
+        if let Some(spec) = self.app.popup_selection() {
+            if spec.args.iter().any(|a| a.required) {
+                self.complete();
+                return Ok(());
+            }
+            self.app.input.restore(format!("/{}", spec.name));
         }
-        let text = self.app.input.take();
+        match CommandHelpers::parse(self.app.input.text(), Surface::Tui) {
+            Ok(CommandLine::Message(text)) => {
+                let typed = self.app.input.take();
+                let sent = self.send(text);
+                if sent.is_ok() {
+                    self.remember(&typed);
+                }
+                sent
+            }
+            Ok(CommandLine::Command(cmd)) => {
+                let typed = self.app.input.take();
+                self.remember(&typed);
+                self.app.popup = Popup::default();
+                if let Err(reason) = self.run_command(&cmd) {
+                    self.app.input.restore(typed);
+                    self.app.flash = Some(reason);
+                }
+                Ok(())
+            }
+            Err(err) => {
+                self.app.flash = Some(err.to_string());
+                Ok(())
+            }
+        }
+    }
+
+    /// Tab in the popup: `/name ` (with a space when it takes arguments).
+    fn complete(&mut self) {
+        if let Some(spec) = self.app.popup_selection() {
+            let space = if spec.args.is_empty() { "" } else { " " };
+            self.app.input.restore(format!("/{}{space}", spec.name));
+            self.app.popup.selected = 0;
+        }
+    }
+
+    fn reopen_popup(&mut self) {
+        self.app.popup = Popup::default();
+    }
+
+    /// Sends `text`, or queues it during a run (the caller records history).
+    fn send(&mut self, text: String) -> Result<(), String> {
         if text.trim().is_empty() {
             return Ok(());
         }
+        if self.app.status.running {
+            self.queue_message(&text);
+            return Ok(());
+        }
         if self.open.is_none() {
-            self.new_thread()?;
+            self.new_thread(None)?;
         }
         if let Some(open) = &self.open
             && let Err(reason) = &open.client
@@ -259,9 +379,12 @@ impl Controller {
     fn start(&mut self, job: Job) -> Result<(), String> {
         let open = self.open.as_mut().ok_or("no thread is open")?;
         let client = open.client.clone()?;
+        // `/worktree remove` may have deleted the folder; this restores it from the branch.
+        open.thread_root = WorktreeHelpers::thread_root(&self.root, open.header.worktree.as_ref())
+            .map_err(|err| err.to_string())?;
         let thread = open.thread.take().ok_or("a run is in progress")?;
         self.cancel.store(false, Ordering::SeqCst);
-        self.app.context = None;
+        self.app.overlay = None;
         self.app.status.running = true;
         self.app.status.cancelling = false;
         self.bridge.start(RunInput {
@@ -281,6 +404,7 @@ impl Controller {
             saved,
             result,
         } = finished;
+        let outcome = Self::outcome(&result, self.app.status.cancelling || self.quitting);
         self.app.status.running = false;
         self.app.status.cancelling = false;
         match &result {
@@ -295,10 +419,23 @@ impl Controller {
         }
         self.app.status.scope = self.scope();
         self.refresh_threads();
+        self.after_history_job(result.is_ok());
+        self.after_run(outcome);
     }
 
-    fn new_thread(&mut self) -> Result<(), String> {
+    /// How the run ended, for the queue: a cancelled run never sends the queue.
+    fn outcome(result: &Result<RunEnd, String>, cancelled: bool) -> RunOutcome {
+        match result {
+            Ok(RunEnd::Paused(_)) => RunOutcome::Paused,
+            Ok(RunEnd::Done(_) | RunEnd::StepLimit) if !cancelled => RunOutcome::Ended,
+            _ => RunOutcome::Stopped,
+        }
+    }
+
+    /// A new thread in the default scope; `goal` replaces the default goal.
+    fn new_thread(&mut self, goal: Option<&str>) -> Result<(), String> {
         self.not_running("start a new thread")?;
+        let goal = goal.unwrap_or(&self.defaults.goal).to_string();
         let id = Self::new_id();
         let worktree = if self.defaults.worktree {
             WorktreeHelpers::create(NewWorktree {
@@ -310,17 +447,19 @@ impl Controller {
         } else {
             None
         };
+        let effort = &self.defaults.settings.effort;
         let header = ThreadHeader {
             id: id.clone(),
-            goal: self.defaults.goal.clone(),
+            goal: goal.clone(),
             provider: self.defaults.settings.provider.as_str().to_string(),
             model: self.defaults.settings.model.clone(),
+            effort: (effort != self.models.default_effort()).then(|| effort.clone()),
             created_ms: Self::now_ms(),
             parent: None,
             worktree,
             delegated_by_call: None,
         };
-        let thread = AgentThread::new(id, self.defaults.scope.clone(), self.defaults.goal.clone());
+        let thread = AgentThread::new(id, self.defaults.scope.clone(), goal);
         self.store
             .create(&header, &thread)
             .map_err(|err| err.to_string())?;
@@ -403,7 +542,11 @@ impl Controller {
         }
         self.app.transcript = transcript;
         self.app.modal = thread.pending.as_ref().map(|p| p.approval.clone());
-        self.app.context = None;
+        self.app.overlay = None;
+        self.recall = None;
+        if let Some(text) = self.app.queue.clear() {
+            self.restore_queued(text);
+        }
         self.open = Some(OpenThread {
             header,
             thread: Some(thread),
@@ -417,7 +560,7 @@ impl Controller {
     }
 
     fn toggle_context(&mut self) {
-        if self.app.context.take().is_some() {
+        if self.app.overlay.take().is_some() {
             return;
         }
         let draft;
@@ -443,19 +586,32 @@ impl Controller {
             }
         };
         let preview = AgentRunner::preview(root, &self.config, thread, "");
-        self.app.context = Some(ContextView::build(&preview, thread.summary.as_deref()));
+        self.app.overlay = Some(Overlay::context(
+            &preview,
+            thread.summary.as_deref(),
+            thread.pending_context().as_deref(),
+        ));
     }
 
+    /// The client for the thread's provider at its effort.
     fn client_for(&self, header: &ThreadHeader) -> Result<Arc<ModelClient>, String> {
-        match &self.clients {
-            ClientSource::Fixed(client) => Ok(client.clone()),
-            ClientSource::Provider { effort } => {
-                let provider = Provider::parse(&header.provider)
-                    .ok_or_else(|| format!("unknown provider `{}`", header.provider))?;
-                ModelSettings::new(provider, Some(header.model.clone()), effort)
-                    .and_then(|settings| settings.client())
-                    .map(Arc::new)
-                    .map_err(|err| err.to_string())
+        let provider = Provider::parse(&header.provider)
+            .ok_or_else(|| format!("unknown provider `{}`", header.provider))?;
+        self.models
+            .client_with_effort(provider, header.effort.as_deref())
+            .map_err(|err| err.to_string())
+    }
+
+    /// A fixed client serves every provider and effort.
+    fn pool(clients: ClientSource) -> ModelPool {
+        match clients {
+            ClientSource::Provider { effort } => ModelPool::from_env(&effort),
+            ClientSource::Fixed(client) => {
+                let pool = ModelPool::offline();
+                for provider in Provider::ALL {
+                    pool.insert(provider, client.clone());
+                }
+                pool
             }
         }
     }

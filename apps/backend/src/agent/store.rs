@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::thread::{AgentThread, PendingTools};
 use super::worktree::{ThreadWorktree, WorktreeHelpers};
-use crate::llm::{Message, Role};
+use crate::llm::{Message, Role, Usage};
 
 /// Facts about a thread, written first. A later header record (a model change) replaces it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +22,10 @@ pub struct ThreadHeader {
     pub goal: String,
     pub provider: String,
     pub model: String,
+    /// Reasoning effort for this thread (`low` … `max`); `None` = the default
+    /// (`CONNOR_EFFORT` / `--effort`). Only Anthropic uses it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     pub created_ms: u64,
     /// The thread this one was forked from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -44,7 +48,7 @@ const HEADER_LINE: &str = "{\"type\":\"header\"";
 enum Record {
     Header(ThreadHeader),
     Message { message: Message },
-    State(ThreadState),
+    State(Box<ThreadState>),
 }
 
 /// Everything about a thread except its final messages.
@@ -57,11 +61,20 @@ struct ThreadState {
     unsandboxed_commands: BTreeSet<Vec<String>>,
     #[serde(default)]
     allowed_mcp_tools: BTreeSet<(String, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    base_scope: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    scope_grants: BTreeSet<String>,
     rules_digest: Option<String>,
     #[serde(default)]
     summary: Option<String>,
     #[serde(default)]
     context_tokens: u64,
+    /// Leading message records that compaction removed (skipped on load).
+    #[serde(default)]
+    compacted_messages: usize,
+    #[serde(default)]
+    usage: Usage,
     /// The trailing user message that was not sent yet.
     tail: Option<Message>,
 }
@@ -116,19 +129,21 @@ impl ThreadStore {
         Self::append_raw(&path, &lines)
     }
 
-    /// Appends messages `saved..` that became final and a state record. Returns the new
-    /// `saved` count to pass next time.
+    /// Appends the messages that became final since `saved` and a state record. Returns
+    /// the new `saved` count to pass next time. `saved` counts message records in the log,
+    /// including those compaction removed from `thread.messages`.
     pub fn save(&self, thread: &AgentThread, saved: usize) -> Result<usize, StoreError> {
         let final_len = Self::final_len(thread);
+        let first_new = saved.saturating_sub(thread.compacted_messages);
         let mut lines = String::new();
-        for message in thread.messages.iter().take(final_len).skip(saved) {
+        for message in thread.messages.iter().take(final_len).skip(first_new) {
             lines.push_str(&Self::line(&Record::Message {
                 message: message.clone(),
             }));
         }
         lines.push_str(&Self::state_line(thread, final_len));
         Self::append_raw(&self.path(&thread.id), &lines)?;
-        Ok(final_len)
+        Ok(thread.compacted_messages + final_len)
     }
 
     /// Records a changed header (provider and model) for an existing thread. The log keeps
@@ -175,21 +190,31 @@ impl ThreadStore {
             allowed_commands,
             unsandboxed_commands,
             allowed_mcp_tools,
+            base_scope,
+            scope_grants,
             rules_digest,
             summary,
             context_tokens,
+            compacted_messages,
+            usage,
             tail,
-        } = state;
+        } = *state;
         let mut thread = AgentThread::new(header.id.clone(), scope, header.goal.clone());
+        let compacted_messages = compacted_messages.min(messages.len());
+        messages.drain(..compacted_messages);
+        thread.compacted_messages = compacted_messages;
         thread.messages = messages;
         thread.messages.extend(tail);
         thread.pending = pending;
         thread.allowed_commands = allowed_commands;
         thread.unsandboxed_commands = unsandboxed_commands;
         thread.allowed_mcp_tools = allowed_mcp_tools;
+        thread.base_scope = base_scope;
+        thread.scope_grants = scope_grants;
         thread.rules_digest = rules_digest;
         thread.summary = summary;
         thread.context_tokens = context_tokens;
+        thread.usage = usage;
         Ok((header, thread, saved))
     }
 
@@ -266,17 +291,21 @@ impl ThreadStore {
     }
 
     fn state_line(thread: &AgentThread, final_len: usize) -> String {
-        Self::line(&Record::State(ThreadState {
+        Self::line(&Record::State(Box::new(ThreadState {
             scope: thread.scope.clone(),
             pending: thread.pending.clone(),
             allowed_commands: thread.allowed_commands.clone(),
             unsandboxed_commands: thread.unsandboxed_commands.clone(),
             allowed_mcp_tools: thread.allowed_mcp_tools.clone(),
+            base_scope: thread.base_scope.clone(),
+            scope_grants: thread.scope_grants.clone(),
             rules_digest: thread.rules_digest.clone(),
             summary: thread.summary.clone(),
             context_tokens: thread.context_tokens,
+            compacted_messages: thread.compacted_messages,
+            usage: thread.usage,
             tail: thread.messages.get(final_len).cloned(),
-        }))
+        })))
     }
 
     fn line(record: &Record) -> String {
@@ -335,11 +364,49 @@ mod tests {
             goal: "g".to_string(),
             provider: "anthropic".to_string(),
             model: "claude-opus-5-5".to_string(),
+            effort: None,
             created_ms: 1,
             parent: None,
             worktree: None,
             delegated_by_call: None,
         }
+    }
+
+    #[test]
+    fn compaction_is_kept_across_saves_and_loads() {
+        let msg = |role: Role, text: &str| Message {
+            role,
+            content: vec![ContentBlock::Text {
+                text: text.to_string(),
+            }],
+            raw: None,
+        };
+        let store = store();
+        let mut thread = AgentThread::new("c".into(), "a".into(), "g".into());
+        store.create(&header("c"), &thread).unwrap();
+        thread.messages.push(msg(Role::User, "q1"));
+        thread.messages.push(msg(Role::Assistant, "a1"));
+        let saved = store.save(&thread, 0).unwrap();
+        // A new prompt, then compaction in the same run (as automatic compaction does).
+        thread.messages.push(msg(Role::User, "q2"));
+        thread.messages.drain(..2);
+        thread.compacted_messages = 2;
+        thread.summary = Some("s".into());
+        thread.messages.push(msg(Role::Assistant, "a2"));
+        let saved = store.save(&thread, saved).unwrap();
+        assert_eq!(saved, 4);
+        let (_, loaded, loaded_saved) = store.load("c").unwrap();
+        assert_eq!(loaded_saved, 4);
+        assert_eq!(loaded.compacted_messages, 2);
+        assert_eq!(loaded.messages, thread.messages);
+        // Later turns append after the compacted ones.
+        let mut thread = loaded;
+        thread.messages.push(msg(Role::User, "q3"));
+        thread.messages.push(msg(Role::Assistant, "a3"));
+        store.save(&thread, loaded_saved).unwrap();
+        let (_, loaded, _) = store.load("c").unwrap();
+        assert_eq!(loaded.messages.len(), 4);
+        assert_eq!(loaded.messages, thread.messages);
     }
 
     #[test]
@@ -390,6 +457,8 @@ mod tests {
         store.create(&header("t1"), &thread).unwrap();
         thread.messages = vec![user("one"), assistant(), user("two")];
         thread.scope = ".".to_string();
+        thread.base_scope = Some("a".to_string());
+        thread.scope_grants.insert("b".to_string());
         thread.allowed_commands.insert(vec!["make".to_string()]);
         thread
             .allowed_mcp_tools
@@ -423,6 +492,8 @@ mod tests {
         assert_eq!(loaded.pending, thread.pending);
         assert_eq!(loaded.allowed_commands, thread.allowed_commands);
         assert_eq!(loaded.allowed_mcp_tools, thread.allowed_mcp_tools);
+        assert_eq!(loaded.base_scope, thread.base_scope);
+        assert_eq!(loaded.scope_grants, thread.scope_grants);
     }
 
     #[test]

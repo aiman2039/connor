@@ -28,6 +28,14 @@ pub struct AgentThread {
     /// MCP tools `(server, tool)` the user allowed for the rest of the thread.
     #[serde(default)]
     pub allowed_mcp_tools: BTreeSet<(String, String)>,
+    /// The scope before the first "allow always" on a write widened it; `None` = never
+    /// widened. Revoking every path grant restores it.
+    #[serde(default)]
+    pub base_scope: Option<String>,
+    /// Folders "allow always" on a write added to the scope. The scope is the common
+    /// ancestor of `base_scope` and these.
+    #[serde(default)]
+    pub scope_grants: BTreeSet<String>,
     /// Digest of the AGENTS.md chain last sent, to note rule changes in the history.
     pub rules_digest: Option<String>,
     /// Summary of turns removed by compaction; sent in the system prompt. User-editable.
@@ -36,6 +44,13 @@ pub struct AgentThread {
     /// Tokens the last model call used (input incl. cache + output), to trigger compaction.
     #[serde(default)]
     pub context_tokens: u64,
+    /// Leading messages of the thread log that compaction replaced with the summary; the
+    /// store skips them on load.
+    #[serde(default)]
+    pub compacted_messages: usize,
+    /// Tokens of every model call of this thread, summed (compaction included).
+    #[serde(default)]
+    pub usage: Usage,
     /// Set by a frontend (ACP `session/cancel`) to stop the run: tool calls not yet run are
     /// answered "cancelled" and no further model call is made. Not saved.
     #[serde(skip)]
@@ -53,9 +68,13 @@ impl AgentThread {
             allowed_commands: BTreeSet::new(),
             unsandboxed_commands: BTreeSet::new(),
             allowed_mcp_tools: BTreeSet::new(),
+            base_scope: None,
+            scope_grants: BTreeSet::new(),
             rules_digest: None,
             summary: None,
             context_tokens: 0,
+            compacted_messages: 0,
+            usage: Usage::default(),
             cancel: None,
         }
     }
@@ -260,6 +279,9 @@ pub enum AgentEvent {
     Compacted {
         summary: String,
         removed_messages: usize,
+        /// Estimated tokens of the summary and the history before and after.
+        tokens_before: u64,
+        tokens_after: u64,
     },
     /// A hook blocked, failed, or added context. Silent continues are not reported.
     Hook {

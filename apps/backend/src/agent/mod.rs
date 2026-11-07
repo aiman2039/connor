@@ -3,11 +3,13 @@
 mod checks;
 mod delegate;
 mod fork;
+mod grants;
 mod hooks;
 mod mcp;
 mod requests;
 mod runner;
 mod sandbox;
+mod status;
 mod store;
 mod thread;
 mod tools;
@@ -15,10 +17,16 @@ mod worktree;
 
 pub use checks::{CheckRun, ChecksHelpers};
 pub use fork::{ForkHelpers, ForkInput};
+pub use grants::{Grant, GrantError, GrantHelpers, GrantKind, ScopeLink, ScopeView};
 pub use hooks::HookHelpers;
-pub use requests::{ChangeRequest, NewRequest, RequestError, RequestStatus, RequestStore};
+pub use mcp::{McpServerState, McpState};
+pub use requests::{
+    AcceptRequest, AcceptedRequest, ChangeRequest, NewRequest, RequestError, RequestStatus,
+    RequestStore,
+};
 pub use runner::{AgentError, AgentRunner, PromptPreview, WrapSource};
 pub use sandbox::Sandbox;
+pub use status::{StatusHelpers, StatusInput, StatusWorktree, ThreadStatus};
 pub use store::{StoreError, ThreadHeader, ThreadStore};
 pub use thread::{
     AgentEvent, AgentThread, ContextItem, Decision, DelegationStatus, PendingTools, RunEnd,

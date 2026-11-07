@@ -374,3 +374,163 @@ fn threads_work_in_a_worktree_with_diff_and_remove() {
         stdout(&plain)
     );
 }
+
+/// Writes an open change request for component `b` (with a `.connor.jsonc`).
+fn open_request(dir: &Path, id: &str, title: &str) {
+    std::fs::write(dir.join("b/.connor.jsonc"), "{}").unwrap();
+    let requests = dir.join(".connor-state/requests");
+    std::fs::create_dir_all(&requests).unwrap();
+    let request = serde_json::json!({
+        "id": id, "created_ms": 1, "from_thread": "t0", "from_scope": "a",
+        "component": "b", "title": title, "details": "a needs y", "status": "open"
+    });
+    std::fs::write(requests.join(format!("{id}.json")), request.to_string()).unwrap();
+}
+
+fn request_file(dir: &Path, id: &str) -> serde_json::Value {
+    let path = dir.join(format!(".connor-state/requests/{id}.json"));
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn thread_log(dir: &Path, id: &str) -> String {
+    std::fs::read_to_string(dir.join(format!(".connor-state/threads/{id}.jsonl"))).unwrap()
+}
+
+/// The thread id from an `accepted change request … → thread <id>` line.
+fn accepted_thread(text: &str) -> String {
+    text.lines()
+        .find(|l| l.contains("accepted change request "))
+        .and_then(|l| l.rsplit("→ thread ").next())
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn accept_request_opens_a_scoped_thread_with_the_note() {
+    let dir = repo();
+    open_request(&dir, "r1", "Add y");
+    let done = serde_json::json!([
+        { "content": [{ "type": "text", "text": "on it" }], "stop": "end_turn" }
+    ]);
+    let file = script(&dir, "s.json", &done);
+    let out = chat(
+        &dir,
+        &[
+            "--accept-request",
+            "r1",
+            "--scripted",
+            file.to_str().unwrap(),
+            "go",
+        ],
+        "",
+    );
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let id = accepted_thread(&text);
+    assert!(
+        text.starts_with(&format!(
+            "accepted change request r1 for `b`: Add y → thread {id}\nthread {id} · scope `b` · anthropic claude-opus-5-5\nworktree: none"
+        )),
+        "{text}"
+    );
+    assert!(text.contains("\non it\n"), "{text}");
+    let request = request_file(&dir, "r1");
+    assert_eq!(request["status"], "accepted");
+    assert_eq!(request["thread_id"], serde_json::json!(id));
+    let log = thread_log(&dir, &id);
+    assert!(
+        log.contains(
+            "[context] Change request `r1` from thread `t0` (scope `a`): Add y\\na needs y"
+        ),
+        "{log}"
+    );
+    assert!(log.contains(r#""goal":"Add y""#), "{log}");
+
+    // Not open any more, or unknown: refused.
+    let again = chat(&dir, &["--accept-request", "r1", "x"], "");
+    assert_eq!(again.status.code(), Some(2));
+    let err = String::from_utf8(again.stderr).unwrap();
+    assert!(err.contains("change request `r1` is not open"), "{err}");
+    let unknown = chat(&dir, &["--accept-request", "nope", "x"], "");
+    assert_eq!(unknown.status.code(), Some(2));
+    let err = String::from_utf8(unknown.stderr).unwrap();
+    assert!(err.contains("change request `nope` not found"), "{err}");
+}
+
+#[test]
+fn dismiss_request_closes_it_once() {
+    let dir = repo();
+    open_request(&dir, "r2", "Drop z");
+    let out = chat(&dir, &["--dismiss-request", "r2"], "");
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert_eq!(text, "dismissed change request r2 for `b`: Drop z\n");
+    assert_eq!(request_file(&dir, "r2")["status"], "dismissed");
+    let again = chat(&dir, &["--dismiss-request", "r2"], "");
+    assert_eq!(again.status.code(), Some(2));
+    assert!(
+        String::from_utf8(again.stderr)
+            .unwrap()
+            .contains("change request `r2` is not open")
+    );
+    let accept = chat(&dir, &["--accept-request", "r2", "x"], "");
+    assert_eq!(accept.status.code(), Some(2));
+    assert_eq!(
+        stdout(&chat(&dir, &["--requests"], "")),
+        "no open change requests\n"
+    );
+}
+
+#[test]
+fn session_commands_list_accept_and_dismiss_requests() {
+    let dir = repo();
+    open_request(&dir, "r3", "Add y");
+    open_request(&dir, "r4", "Drop z");
+    let done = serde_json::json!([
+        { "content": [{ "type": "text", "text": "on it" }], "stop": "end_turn" }
+    ]);
+    let file = script(&dir, "s.json", &done);
+    let out = chat(
+        &dir,
+        &[
+            "--scope",
+            "a",
+            "--no-worktree",
+            "--scripted",
+            file.to_str().unwrap(),
+        ],
+        "/requests\n/dismiss r4\n/dismiss r4\n/accept r3\ngo\n/accept r3\n/requests\n",
+    );
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let first = thread_id(&out);
+    assert!(text.contains("r3  `b`  Add y  (from thread t0"), "{text}");
+    assert!(text.contains("r4  `b`  Drop z  (from thread t0"), "{text}");
+    assert!(
+        text.contains("dismissed change request r4 for `b`: Drop z\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("! change request `r4` is not open\n"),
+        "{text}"
+    );
+    let id = accepted_thread(&text);
+    assert_ne!(id, first);
+    assert!(
+        text.contains(&format!(
+            "thread {id} · scope `b` · anthropic claude-opus-5-5\nworktree: none"
+        )),
+        "{text}"
+    );
+    assert!(text.contains("\non it\n"), "{text}");
+    assert!(
+        text.contains("! change request `r3` is not open\n"),
+        "{text}"
+    );
+    assert!(text.contains("no open change requests\n"), "{text}");
+    assert_eq!(request_file(&dir, "r3")["thread_id"], serde_json::json!(id));
+    assert_eq!(request_file(&dir, "r4")["status"], "dismissed");
+    let log = thread_log(&dir, &id);
+    assert!(log.contains("[context] Change request `r3`"), "{log}");
+    assert!(log.contains("on it"), "{log}");
+}

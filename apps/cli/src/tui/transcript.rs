@@ -126,9 +126,12 @@ impl Transcript {
             }
             AgentEvent::Context { total_tokens, .. } => self.tokens.context = *total_tokens,
             AgentEvent::Compacted {
-                removed_messages, ..
+                removed_messages,
+                tokens_before,
+                tokens_after,
+                ..
             } => self.notice(format!(
-                "compacted {removed_messages} older message(s) into a summary (c shows it)"
+                "compacted: ~{tokens_before} → ~{tokens_after} tokens ({removed_messages} older message(s); /summary shows it)"
             )),
             AgentEvent::Hook {
                 event,
@@ -170,6 +173,15 @@ impl Transcript {
 
     pub fn notice(&mut self, text: String) {
         self.push(Entry::Notice(text));
+    }
+
+    /// `/clear`: empties the view only. The thread and its history stay as they are;
+    /// opening the thread again shows all of it.
+    pub fn clear_view(&mut self) {
+        self.entries.clear();
+        self.selected = None;
+        self.scroll = 0;
+        self.notice("view cleared; the history is kept (open the thread again to see it)".into());
     }
 
     /// Expands or collapses the selected tool result.

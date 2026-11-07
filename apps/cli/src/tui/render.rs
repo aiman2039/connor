@@ -7,6 +7,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
 
+use super::diff::DiffHelpers;
 use super::keys::Focus;
 use super::lines::LineHelpers;
 use super::state::App;
@@ -14,6 +15,8 @@ use super::state::App;
 const THREADS_WIDTH: u16 = 24;
 const INPUT_HEIGHT: u16 = 5;
 const FOOTER_HEIGHT: u16 = 2;
+/// Rows the `/` popup shows at most.
+const POPUP_ROWS: usize = 8;
 
 pub struct Render;
 
@@ -32,9 +35,10 @@ impl Render {
         Self::transcript(frame, app, transcript);
         Self::input(frame, app, input);
         Self::footer(frame, app, footer);
-        if app.context.is_some() {
-            Self::context(frame, app, main);
+        if app.overlay.is_some() {
+            Self::overlay(frame, app, main);
         }
+        Self::popup(frame, app, main, input);
         if let Some(approval) = &app.modal {
             Self::modal(frame, approval, main);
         }
@@ -109,11 +113,24 @@ impl Render {
     fn input(frame: &mut Frame<'_>, app: &App, area: Rect) {
         let focused = app.focus == Focus::Input;
         let title = if app.status.running {
-            " Message (running…) ".to_string()
+            " Message (running… Enter queues) ".to_string()
         } else {
             " Message ".to_string()
         };
-        let block = Self::pane(title, focused);
+        let mut block = Self::pane(title, focused);
+        if let Some(queued) = app.queue.text() {
+            let first = queued.lines().next().unwrap_or("");
+            let width = usize::from(area.width.saturating_sub(30)).max(8);
+            block = block.title_bottom(Line::styled(
+                format!(
+                    " queued: {} · /queue clear drops ",
+                    LineHelpers::cut(first, width)
+                ),
+                Style::new()
+                    .fg(Color::DarkGray)
+                    .add_modifier(Modifier::ITALIC),
+            ));
+        }
         let inner = block.inner(area);
         let (row, column) = app.input.cursor_position();
         let height = usize::from(inner.height.max(1));
@@ -127,7 +144,7 @@ impl Render {
             .map(Line::raw)
             .collect();
         frame.render_widget(Paragraph::new(lines).block(block), area);
-        if focused && app.modal.is_none() && app.context.is_none() {
+        if focused && app.modal.is_none() && app.overlay.is_none() {
             let x = inner.x + (column as u16).min(inner.width.saturating_sub(1));
             let y = inner.y + (row - top) as u16;
             frame.set_cursor_position((x, y));
@@ -135,16 +152,30 @@ impl Render {
     }
 
     fn footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
-        let keys = if app.modal.is_some() {
+        let search = app.search.as_ref().map(|search| {
+            let found = search.found.as_deref().map_or_else(
+                || "no match".to_string(),
+                |f| f.lines().next().unwrap_or("").to_string(),
+            );
+            format!(
+                "reverse search `{}`: {found} · Ctrl+R older · Enter use · Esc cancel",
+                search.query
+            )
+        });
+        let keys = if let Some(search) = &search {
+            search.as_str()
+        } else if app.modal.is_some() {
             "o allow once · a allow always · d deny"
-        } else if app.context.is_some() {
-            "↑↓ scroll · c/Esc close"
+        } else if app.overlay.is_some() {
+            "↑↓ scroll · q/Esc close"
+        } else if !app.popup_matches().is_empty() {
+            "↑↓ select · Tab complete · Enter run · Esc close"
         } else if app.status.running {
-            "Esc/Ctrl+C cancel after this step · Tab focus · Ctrl+Q quit"
+            "Enter queue · Esc/Ctrl+C cancel after this step · Tab focus · Ctrl+Q quit"
         } else {
             match app.focus {
                 Focus::Input => {
-                    "Enter send · Alt+Enter newline · Tab focus · PgUp/PgDn scroll · Ctrl+Q quit"
+                    "Enter send · / commands · ? help · ↑ history · Ctrl+R search · Ctrl+G editor · Alt+Enter newline · Tab focus · Ctrl+Q quit"
                 }
                 Focus::Threads => {
                     "↑↓ select · Enter open · n new · f fork · c context · Tab focus · q quit"
@@ -174,32 +205,91 @@ impl Render {
             parts.insert(0, "cancelling…".to_string());
         }
         let width = usize::from(area.width);
-        let lines = vec![
-            Line::styled(
+        let first = match &app.flash {
+            Some(error) if search.is_none() => {
+                Line::styled(LineHelpers::cut(error, width), Style::new().fg(Color::Red))
+            }
+            _ => Line::styled(
                 LineHelpers::cut(keys, width),
                 Style::new().fg(Color::DarkGray),
             ),
+        };
+        let lines = vec![
+            first,
             Line::from(Span::raw(LineHelpers::cut(&parts.join(" · "), width))),
         ];
         frame.render_widget(Paragraph::new(lines), area);
     }
 
-    fn context(frame: &mut Frame<'_>, app: &App, area: Rect) {
-        let Some(view) = &app.context else {
+    fn overlay(frame: &mut Frame<'_>, app: &App, area: Rect) {
+        let Some(view) = &app.overlay else {
             return;
         };
         let area = Self::centered(area, 90, 90);
+        if let Some(nav) = &view.diff {
+            DiffHelpers::draw(frame, view, nav, area);
+            return;
+        }
+        let picked = view.picked().map(|(_, item)| item.line);
+        // Keep the picked row on screen.
+        let height = usize::from(area.height.saturating_sub(2)).max(1);
+        let scroll = picked.map_or(view.scroll, |line| {
+            view.scroll.min(line).max((line + 2).saturating_sub(height))
+        });
         let lines: Vec<Line<'_>> = view
             .lines
             .iter()
-            .skip(view.scroll)
-            .map(|l| Line::raw(l.as_str()))
+            .enumerate()
+            .skip(scroll)
+            .map(|(at, l)| {
+                if Some(at) == picked {
+                    Line::styled(l.as_str(), Style::new().add_modifier(Modifier::REVERSED))
+                } else {
+                    Line::raw(l.as_str())
+                }
+            })
             .collect();
         frame.render_widget(Clear, area);
         frame.render_widget(
-            Paragraph::new(lines).block(Self::pane(" Context (c closes) ".to_string(), true)),
+            Paragraph::new(lines).block(Self::pane(format!(" {} (q closes) ", view.title), true)),
             area,
         );
+    }
+
+    /// The `/` popup: matching commands above the input, the selected one reversed.
+    fn popup(frame: &mut Frame<'_>, app: &App, main: Rect, input: Rect) {
+        let matches = app.popup_matches();
+        if matches.is_empty() {
+            return;
+        }
+        let selected = app.popup.selected.min(matches.len() - 1);
+        let rows = matches.len().min(POPUP_ROWS);
+        let height = (rows as u16 + 2).min(main.height);
+        let area = Rect {
+            x: input.x,
+            y: input.y.saturating_sub(height),
+            width: input.width,
+            height,
+        };
+        let usage_width = matches
+            .iter()
+            .map(|c| c.usage().chars().count())
+            .max()
+            .unwrap_or(0);
+        let width = usize::from(area.width.saturating_sub(2));
+        let items: Vec<ListItem<'_>> = matches
+            .iter()
+            .map(|c| {
+                let text = format!("{:usage_width$}  {}", c.usage(), c.summary);
+                ListItem::new(Line::raw(LineHelpers::cut(&text, width)))
+            })
+            .collect();
+        let list = List::new(items)
+            .block(Self::pane(" Commands ".to_string(), true))
+            .highlight_style(Style::new().add_modifier(Modifier::REVERSED));
+        let mut state = ListState::default().with_selected(Some(selected));
+        frame.render_widget(Clear, area);
+        frame.render_stateful_widget(list, area, &mut state);
     }
 
     fn modal(frame: &mut Frame<'_>, approval: &Approval, area: Rect) {
@@ -379,5 +469,44 @@ mod tests {
         for want in ["Permission", "Write `b/x.txt`", "allow once", "deny"] {
             assert!(text.contains(want), "missing `{want}` in:\n{text}");
         }
+    }
+
+    #[test]
+    fn slash_popup_lists_matching_commands_and_flash_shows_errors() {
+        let mut app = app();
+        for c in "/f".chars() {
+            app.input.insert(c);
+        }
+        let text = screen(&app);
+        for want in ["Commands", "/fork", "Fork this thread", "Tab complete"] {
+            assert!(text.contains(want), "missing `{want}` in:\n{text}");
+        }
+        assert!(
+            !text.contains("/help [command]"),
+            "only matches are listed:\n{text}"
+        );
+        app.flash = Some("unknown command `/x`".into());
+        assert!(screen(&app).contains("unknown command `/x`"));
+    }
+
+    #[test]
+    fn queued_message_and_reverse_search_show() {
+        let mut app = app();
+        app.status.running = true;
+        app.queue.push("then run the tests");
+        let text = screen(&app);
+        for want in ["queued: then run the tests", "Enter queues"] {
+            assert!(text.contains(want), "missing `{want}` in:\n{text}");
+        }
+        app.search = Some(crate::tui::history::HistorySearch {
+            query: "pars".into(),
+            found: Some("fix the parser".into()),
+            ..Default::default()
+        });
+        let text = screen(&app);
+        assert!(
+            text.contains("reverse search `pars`: fix the parser"),
+            "{text}"
+        );
     }
 }

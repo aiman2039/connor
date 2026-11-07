@@ -1,0 +1,191 @@
+//! `connor check` for one component: `/check [component]` in the TUI and web, and
+//! `GET /api/check?component=…`. Every stage runs; only the component's findings are kept.
+
+use std::path::Path;
+
+use super::{CheckHelpers, CheckMode, CheckReport, Diagnostic};
+use crate::error::BackendError;
+use crate::scip::ScipIndex;
+use crate::scope::ScopeHelpers;
+
+/// Which component to check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CheckTarget {
+    /// The component that holds this folder (a thread's scope); the root when none does.
+    Holding(String),
+    /// This component folder; an error when it has no `.connor.jsonc`.
+    Named(String),
+}
+
+/// The findings of one component (and the components inside it).
+#[derive(Clone, Debug)]
+pub struct ComponentFindings {
+    pub component: String,
+    pub diagnostics: Vec<Diagnostic>,
+    /// How each SCIP index was obtained.
+    pub index: Vec<crate::scip::IndexStatus>,
+}
+
+impl CheckHelpers {
+    /// Blocking: runs every stage, then keeps the findings of the target component.
+    pub fn run_component(
+        workspace_root: &Path,
+        scip: &ScipIndex,
+        target: &CheckTarget,
+    ) -> Result<ComponentFindings, BackendError> {
+        let report = Self::run(workspace_root, scip, CheckMode::AllStages)?;
+        Self::component_findings(report, target)
+    }
+
+    /// The target's findings from a full report.
+    pub fn component_findings(
+        report: CheckReport,
+        target: &CheckTarget,
+    ) -> Result<ComponentFindings, BackendError> {
+        let folders: Vec<&str> = report
+            .components
+            .iter()
+            .map(|c| c.folder.as_str())
+            .collect();
+        let component = Self::resolve_target(&folders, target)?;
+        let diagnostics = report
+            .diagnostics
+            .into_iter()
+            .filter(|d| Self::is_about(d, &component))
+            .collect();
+        Ok(ComponentFindings {
+            component,
+            diagnostics,
+            index: report.index,
+        })
+    }
+
+    fn resolve_target(components: &[&str], target: &CheckTarget) -> Result<String, BackendError> {
+        match target {
+            CheckTarget::Holding(folder) => Ok(Self::holder(components, folder)),
+            CheckTarget::Named(name) => {
+                let folder = ScopeHelpers::normalize_rel_folder(name);
+                if components.contains(&folder.as_str()) {
+                    Ok(folder)
+                } else {
+                    Err(BackendError::NotFound {
+                        item: format!("component `{folder}` (no `.connor.jsonc` there)"),
+                    })
+                }
+            }
+        }
+    }
+
+    /// The deepest component folder that holds `folder`; `.` when none does.
+    fn holder(components: &[&str], folder: &str) -> String {
+        let folder = ScopeHelpers::normalize_rel_folder(folder);
+        components
+            .iter()
+            .filter(|c| Self::inside(&folder, c))
+            .max_by_key(|c| if **c == "." { 0 } else { c.len() + 1 })
+            .map_or_else(|| ".".to_string(), |c| (*c).to_string())
+    }
+
+    /// A finding about `component` or a component inside it (by its component, else
+    /// by its file).
+    fn is_about(diagnostic: &Diagnostic, component: &str) -> bool {
+        let owner = diagnostic
+            .component
+            .as_deref()
+            .unwrap_or(diagnostic.file.as_str());
+        Self::inside(owner, component)
+    }
+
+    fn inside(path: &str, folder: &str) -> bool {
+        folder == "." || path == folder || path.starts_with(&format!("{folder}/"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Code, Stage};
+    use super::*;
+
+    fn finding(file: &str, component: Option<&str>) -> Diagnostic {
+        Diagnostic {
+            file: file.into(),
+            line: Some(1),
+            code: Code::C0003,
+            message: "m".into(),
+            help: None,
+            component: component.map(str::to_string),
+            target: None,
+            stage: Stage::Intent,
+        }
+    }
+
+    #[test]
+    fn holder_is_the_deepest_component() {
+        let components = [".", "apps", "apps/cli", "apps/client"];
+        assert_eq!(
+            CheckHelpers::holder(&components, "apps/cli/src/tui"),
+            "apps/cli"
+        );
+        assert_eq!(CheckHelpers::holder(&components, "apps/clix"), "apps");
+        assert_eq!(CheckHelpers::holder(&components, "docs"), ".");
+        assert_eq!(CheckHelpers::holder(&["apps"], "docs"), ".");
+    }
+
+    #[test]
+    fn findings_keep_the_component_and_its_children() {
+        assert!(CheckHelpers::is_about(
+            &finding("x", Some("apps/cli")),
+            "apps"
+        ));
+        assert!(CheckHelpers::is_about(
+            &finding("apps/cli/.connor.md", None),
+            "apps/cli"
+        ));
+        assert!(!CheckHelpers::is_about(
+            &finding("apps/client/a.rs", None),
+            "apps/cli"
+        ));
+        assert!(!CheckHelpers::is_about(
+            &finding("apps/cli/a", Some("apps/backend")),
+            "apps/cli"
+        ));
+        assert!(CheckHelpers::is_about(
+            &finding("x", Some("apps/backend")),
+            "."
+        ));
+    }
+
+    #[test]
+    fn named_target_must_be_a_component() {
+        let components = [".", "apps/cli"];
+        assert_eq!(
+            CheckHelpers::resolve_target(&components, &CheckTarget::Named("apps/cli/".into()))
+                .unwrap(),
+            "apps/cli"
+        );
+        assert!(matches!(
+            CheckHelpers::resolve_target(&components, &CheckTarget::Named("apps".into())),
+            Err(BackendError::NotFound { .. })
+        ));
+    }
+
+    #[test]
+    fn component_findings_filter_a_real_report() {
+        let root = std::env::temp_dir().join(format!("connor-check-scoped-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["a", "b"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+            std::fs::write(root.join(dir).join(crate::scope::META_FILE), "{ broken").unwrap();
+        }
+        std::fs::write(root.join(crate::scope::META_FILE), "{}").unwrap();
+        let report =
+            CheckHelpers::run(&root, &ScipIndex::new(), CheckMode::FirstFailingStage).unwrap();
+        assert!(report.diagnostics.iter().any(|d| d.file.starts_with("b/")));
+        let only_a =
+            CheckHelpers::component_findings(report, &CheckTarget::Holding("a/x".into())).unwrap();
+        assert_eq!(only_a.component, "a");
+        assert!(!only_a.diagnostics.is_empty());
+        assert!(only_a.diagnostics.iter().all(|d| d.file.starts_with("a/")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

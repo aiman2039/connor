@@ -25,6 +25,7 @@ rmcp = { version = "=3.7.0", default-features = false, features = ["client", "tr
 serde = { workspace = true }
 serde_json = { workspace = true }
 similar = "=2.7.0"
+strsim = "=0.11.1"
 sha2 = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
@@ -40,6 +41,7 @@ tree-sitter-typescript = "0.23.2"
 uuid = { workspace = true }
 
 [dev-dependencies]
+tracing-subscriber = { version = "0.3.20", features = ["env-filter", "json"] }
 tower = { version = "=0.5.3", features = ["util"] }
 
 [lints]

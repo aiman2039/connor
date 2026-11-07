@@ -1,14 +1,24 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { alwaysLabel, clip, contextTabs, describeApproval, delegationLine, delegationOf, describeToolCall, diffLineClass, mergeCommand, requestOrigin, requestsLabel, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
 import { AgentCenterView, type AgentCenterTab } from './AgentCenterView.js';
+import { ConnorCenterView } from './ConnorCenterView.js';
+import { connorApi, pickGrant, splitAction, type ConnorView } from './connorCommands.js';
+import { AgentDiffView } from './AgentDiffView.js';
 import { contextChip, initialModel, modelKey, modelLabel, modelOptions, parseModelKey } from './agentModels.js';
 import { api } from './api.js';
+import { CommandList } from './CommandMenu.js';
+import { canRecall, loadHistory, pushHistory, queueAfterRun, queuePush, recallNewer, recallOlder, runOutcome, saveHistory, threadHistory, type HistoryEntry, type QueuedMessage, type Recall, type RunOutcome } from './composerInput.js';
+import { HistorySearch } from './HistorySearch.js';
+import { commandBlocked, completeCommands, completion, findCommand, moveSelection, needsArgs, parseCommandLine, popupQuery, suggestCommand } from './commands.js';
+import { parseContextArg, parseSummaryArg } from './historyCommands.js';
+import { worktreeAction, worktreeLines } from './diffView.js';
+import { effortLine, parseModelArg } from './modelCommands.js';
 import { describeError } from './toasts.js';
 import { Icon } from './Icon.js';
 import { Select } from './Select.js';
-import type { AgentDecision, AgentModelChoice, AgentModels, AgentRunResponse, AgentThreadHeader, AgentThreadView, ChangeRequest, PromptPreview, WorktreeDiff } from './types.js';
+import type { AgentDecision, AgentModelChoice, AgentModels, AgentRunResponse, AgentThreadHeader, AgentThreadView, ChangeRequest, CommandCatalog, CommandSpec, PromptPreview, WorktreeDiff } from './types.js';
 
 export interface AgentScopeRequest {
   scope: string;
@@ -19,6 +29,14 @@ export interface AgentScopeRequest {
   context?: string;
   /** Ask whether to start a new thread or continue an existing one. */
   ask?: boolean;
+}
+
+/** A command from the ⌘K palette: run `line`, or put it in the composer for its arguments. */
+export interface AgentCommandRequest {
+  line: string;
+  run: boolean;
+  /** Changes on every request so the same command can run twice. */
+  nonce: number;
 }
 
 /** localStorage key: this browser's main thread (one per person/browser). */
@@ -76,10 +94,16 @@ interface Props {
   centerSlot: HTMLElement | null;
   /** Tells the app whether the center pane shows the agent view instead of the chart. */
   onCenterChange: (open: boolean) => void;
+  /** The slash-command catalog (GET /api/commands); null while it loads or if it failed. */
+  commands: CommandCatalog | null;
+  /** Set by the ⌘K palette. */
+  command: AgentCommandRequest | null;
+  /** Opens a file in the center editor at a line (`/check` findings). */
+  onOpenFile?: (path: string, line: number) => void;
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCenterChange }: Props) {
+export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCenterChange, commands, command, onOpenFile }: Props) {
   const [threads, setThreads] = useState<AgentThreadHeader[]>([]);
   const [thread, setThread] = useState<AgentThreadView | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
@@ -99,12 +123,43 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   const [selectionDraft, setSelectionDraft] = useState<SelectionDraft | null>(null);
   const [listed, setListed] = useState(false);
   const [diff, setDiff] = useState<WorktreeDiff | null>(null);
+  /** `/diff`: the diff shown in the center pane, for thread `id`. */
+  const [diffView, setDiffView] = useState<{ id: string; diff: WorktreeDiff; path: string | null } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   /** `confirm`: asked once; `dirty`: the server refused because of uncommitted changes. */
   const [removing, setRemoving] = useState<'idle' | 'confirm' | 'dirty'>('idle');
   /** Open change requests agents filed for other components. */
   const [requests, setRequests] = useState<ChangeRequest[]>([]);
   const [requestsOpen, setRequestsOpen] = useState(false);
+  /** The `/` popup: its selected row, and whether Esc closed it (typing opens it again). */
+  const [popup, setPopup] = useState({ active: 0, closed: false });
+  /** `/help <command>`: shown first in the help view. */
+  const [helpFocus, setHelpFocus] = useState<string | null>(null);
+  /** `/clear`: the view hides the thread's entries before `at`; the history is kept. */
+  const [clearedAt, setClearedAt] = useState<{ id: string; at: number } | null>(null);
+  /** `/threads`: each increment opens the thread picker. */
+  const [threadPicker, setThreadPicker] = useState(0);
+  /** `/requests`, `/check`, `/scope`: shown in the center pane while no other agent view is. */
+  const [connorView, setConnorView] = useState<ConnorView | null>(null);
+  /** `/summary edit`: each increment opens the History view's summary editor. */
+  const [summaryEdit, setSummaryEdit] = useState(0);
+  // Leaving the History view drops a pending `/summary edit`, so a later visit shows the summary.
+  useEffect(() => {
+    if (center !== 'history') setSummaryEdit(0);
+  }, [center]);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  /** Sent messages and commands in this browser (↑ ↓, Ctrl+R). */
+  const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory());
+  /** ↑ ↓ browsing state. */
+  const [recall, setRecall] = useState<Recall | null>(null);
+  /** Ctrl+R search popup. */
+  const [historySearch, setHistorySearch] = useState(false);
+  /** A run is in progress: the composer queues instead of sending. The ref is for callbacks. */
+  const [running, setRunning] = useState(false);
+  const runningRef = useRef(false);
+  /** The message sent during a run; sent when the run ends. */
+  const [queued, setQueued] = useState<QueuedMessage | null>(null);
+  const queuedRef = useRef<QueuedMessage | null>(null);
 
   const refreshModels = useCallback(async () => {
     try {
@@ -121,8 +176,21 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   }, [refreshModels]);
 
   useEffect(() => {
-    onCenterChange(center !== null && thread !== null);
-  }, [center, thread === null, onCenterChange]);
+    onCenterChange((center !== null || diffView !== null || connorView !== null) && thread !== null);
+  }, [center, diffView === null, connorView === null, thread === null, onCenterChange]);
+  // A context tab replaces the `/diff` and Connor views; those two replace each other.
+  useEffect(() => {
+    if (center) {
+      setDiffView(null);
+      setConnorView(null);
+    }
+  }, [center]);
+  useEffect(() => {
+    if (diffView) setConnorView(null);
+  }, [diffView]);
+  useEffect(() => {
+    if (connorView) setDiffView(null);
+  }, [connorView]);
   useEffect(() => () => onCenterChange(false), [onCenterChange]);
 
   /** The model Select's value for a choice, or '' when there is none. */
@@ -348,6 +416,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
 
   async function open(id: string) {
     setError('');
+    setClearedAt(null);
     try {
       setThread(await api.agentThread(id));
       setNotes([]);
@@ -359,8 +428,11 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   async function run(label: string, call: () => Promise<AgentRunResponse>) {
     setBusy(label);
     setError('');
+    runningRef.current = true;
+    setRunning(true);
+    let response: AgentRunResponse | null = null;
     try {
-      const response = await call();
+      response = await call();
       setThread(response.thread);
       setNotes(runNotes(response));
     } catch (e) {
@@ -371,20 +443,371 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
       }
     } finally {
       setBusy('');
+      runningRef.current = false;
+      setRunning(false);
       // The run may have filed change requests or started delegated threads.
       void refreshRequests();
       void refreshList();
     }
+    afterRun(runOutcome(response));
   }
 
-  function send() {
-    const text = input.trim();
+  function setQueue(next: QueuedMessage | null) {
+    queuedRef.current = next;
+    setQueued(next);
+  }
+
+  /** After a run: send the queued message, keep it (paused), or put it back in the input. */
+  function afterRun(outcome: RunOutcome) {
+    const step = queueAfterRun(queuedRef.current, outcome);
+    if (step.kind === 'wait') return;
+    setQueue(null);
+    if (step.kind === 'send') {
+      void run('Agent working…', () => api.sendAgentMessage(step.thread, step.text));
+      return;
+    }
+    setInput((current) => (current ? `${step.text}\n${current}` : step.text));
+    setNotes((n) => [...n, 'The queued message was not sent; it is back in the input.']);
+  }
+
+  /** Adds a sent message or command to this browser's history. */
+  function remember(text: string) {
+    setRecall(null);
+    setHistory((list) => {
+      const next = pushHistory(list, thread?.id ?? null, text);
+      if (next !== list) saveHistory(next);
+      return next;
+    });
+  }
+
+  /** Sends `message`, or queues it while a run is in progress. */
+  function send(message: string) {
+    const text = message.trim();
     if (!thread || !text) return;
     setInput('');
+    remember(text);
+    if (runningRef.current) {
+      setQueue(queuePush(queuedRef.current, thread.id, text));
+      return;
+    }
     void run('Agent working…', () => api.sendAgentMessage(thread.id, text));
   }
 
+  /** `/queue`: show the queued message; `/queue clear`: drop it. */
+  function queueCommand(arg?: string) {
+    const action = arg?.trim() ?? '';
+    const current = queuedRef.current;
+    if (action === 'clear') {
+      setQueue(null);
+      setNotes([current ? 'Dropped the queued message.' : 'Nothing is queued.']);
+      return;
+    }
+    if (action) {
+      setError('Usage: /queue [clear]');
+      return;
+    }
+    setNotes([current ? `Queued (${current.count} message(s), sent when the run ends): ${current.text}` : 'Nothing is queued.']);
+  }
+
+  /** ↑ / ↓ in a one-line composer: older / newer sent messages of this thread. */
+  function recallKey(up: boolean): boolean {
+    if (!thread || !canRecall(input, recall)) return false;
+    const texts = threadHistory(history, thread.id);
+    let next: { recall: Recall | null; text: string } | null;
+    if (up) {
+      const older = recallOlder(texts, recall, input);
+      next = older && { recall: older, text: older.shown };
+    } else {
+      next = recallNewer(texts, recall, input);
+    }
+    if (!next) return false;
+    setRecall(next.recall);
+    setInput(next.text);
+    setPopup({ active: 0, closed: true });
+    return true;
+  }
+
+  function openHelp(name?: string) {
+    if (name && commands && !findCommand(commands.commands, name)) {
+      const hint = suggestCommand(commands.commands, name);
+      setError(`Unknown command \`/${name.replace(/^\/+/, '')}\`${hint ? `; did you mean \`/${hint}\`?` : ''}`);
+      return;
+    }
+    setHelpFocus(name ?? null);
+    setCenter('help');
+  }
+
+  /**
+   * Slash commands in the web UI, by name. Each command group adds its entries under its
+   * heading; the catalog (GET /api/commands) describes them, this maps them to actions.
+   */
+  const commandHandlers: Record<string, (args: string[]) => void> = {
+    // Thread group (#265)
+    help: (args) => openHelp(args[0]),
+    new: (args) => void startThread(thread?.scope ?? '.', args[0] ?? '', undefined, keyOf(initialModel(models, threadModel))),
+    fork: () => thread && void fork({ goal: '', scope: thread.scope, mode: 'full', model: keyOf(threadModel) }),
+    clear: () => thread && setClearedAt({ id: thread.id, at: thread.transcript.length }),
+    threads: () => setThreadPicker((n) => n + 1),
+    // Model group (#266): no argument shows (read-only, also during a run); an argument changes the thread.
+    model: (args) => {
+      if (!thread) return;
+      if (!args[0]) return setCenter('settings');
+      if (busy) return setError('A run is in progress; `/model <provider/model>` waits for it.');
+      const choice = parseModelArg(args[0], thread.provider);
+      if ('error' in choice) return setError(choice.error);
+      void pickModel(choice);
+    },
+    effort: (args) => {
+      if (!thread) return;
+      if (!args[0]) {
+        void api
+          .agentStatus(thread.id)
+          .then((s) => setNotes([effortLine(s)]))
+          .catch((e) => setError(describeError(e)));
+        return;
+      }
+      if (busy) return setError('A run is in progress; `/effort <level>` waits for it.');
+      void api
+        .setAgentEffort(thread.id, args[0])
+        .then((t) => {
+          setThread(t);
+          setNotes([`Effort ${t.effort} for this thread.`]);
+        })
+        .catch((e) => setError(describeError(e)));
+    },
+    status: () => setCenter('status'),
+    // History group (#267)
+    compact: (args) => {
+      if (!thread) return;
+      void run(args[0] ? `Compacting (focus: ${clip(args[0], 40)})…` : 'Compacting…', () => api.compactAgent(thread.id, args[0])).then(() => setCenter('history'));
+    },
+    summary: (args) => {
+      const action = parseSummaryArg(args[0]);
+      if (action.kind === 'error') {
+        // Keep the typed line so it can be fixed.
+        setInput(`/summary ${args[0] ?? ''}`);
+        return setError(action.error);
+      }
+      setCenter('history');
+      if (action.kind === 'edit') {
+        if (busy) return setError('`/summary edit` waits for the run to end.');
+        setSummaryEdit((n) => n + 1);
+      }
+    },
+    handoff: () => {
+      if (!thread) return;
+      const from = thread;
+      void (async () => {
+        setError('');
+        try {
+          // As `connor chat /handoff`: compact first when there is history but no summary.
+          if (!from.summary && from.transcript.length > 0) {
+            setBusy('Compacting before the handoff…');
+            await api.compactAgent(from.id);
+          }
+          setBusy('Handing off…');
+          const fresh = await api.handoffAgent(from.id);
+          setThread(fresh);
+          setNotes([`Handed off from ${threadTitle(from)}${fresh.summary ? ' with its summary' : ''}.`]);
+          await refreshList();
+        } catch (e) {
+          setError(describeError(e));
+        } finally {
+          setBusy('');
+        }
+      })();
+    },
+    context: (args) => {
+      const action = parseContextArg(args[0]);
+      if (action.kind === 'error') {
+        // Keep the typed line so it can be fixed.
+        setInput(`/context ${args[0] ?? ''}`);
+        return setError(action.error);
+      }
+      if (action.kind === 'view') return setCenter('system');
+      if (!thread) return;
+      if (busy) return setError(`\`/context ${action.kind}\` waits for the run to end.`);
+      if (action.kind === 'clear') return void saveContext('');
+      void api
+        .addAgentContext(thread.id, action.text)
+        .then((updated) => {
+          setThread(updated);
+          setContextBox({ draft: null });
+        })
+        .catch((e) => setError(describeError(e)));
+    },
+    // Worktree group (#268)
+    diff: (args) => {
+      if (!thread) return;
+      const wt = thread.worktree;
+      if (!wt) return setNotes(['This thread works in place (no worktree): its changes are in the main tree (git diff).']);
+      if (!wt.exists) return setError('The worktree folder was removed; the next run restores it from the branch.');
+      const id = thread.id;
+      api
+        .agentDiff(id)
+        .then((d) => {
+          setCenter(null);
+          setDiffView({ id, diff: d, path: args[0] ?? null });
+        })
+        .catch((e) => setError(describeError(e)));
+    },
+    worktree: (args) => {
+      if (!thread) return;
+      const wt = thread.worktree;
+      if (!wt) return setNotes(['This thread works in place (no worktree): its changes are in the main tree.']);
+      const parsed = worktreeAction(args);
+      if ('error' in parsed) return setError(parsed.error);
+      if (parsed.action === 'merge-command') {
+        const cmd = mergeCommand(wt.branch);
+        void navigator.clipboard?.writeText(cmd).catch(() => {});
+        return setNotes([`Copied: ${cmd}`]);
+      }
+      if (parsed.action === 'remove') {
+        if (busy) return setError('The agent is working; `/worktree remove` waits for it to finish.');
+        const parent = threads.find((t) => t.id === thread.id)?.delegated_by_call ? thread.parent : null;
+        if (parent) return setError(`This thread was delegated by ${parent} and shares its worktree; remove it from the parent thread.`);
+        setDiffView(null);
+        // Uncommitted changes without --force: the server refuses and the worktree row asks again.
+        return void removeWorktree(parsed.force);
+      }
+      if (!wt.exists) return setNotes(worktreeLines(wt, null));
+      api
+        .agentDiff(thread.id)
+        .then((d) => setNotes(worktreeLines(wt, d.uncommitted)))
+        .catch((e) => setError(describeError(e)));
+    },
+    // Connor group (#269)
+    requests: (args) => {
+      const { action, rest } = splitAction(args[0]);
+      if (!action) {
+        void refreshRequests();
+        setCenter(null);
+        setConnorView({ kind: 'requests' });
+        return;
+      }
+      if ((action !== 'accept' && action !== 'dismiss') || !rest) {
+        setError('Use /requests, /requests accept <id> or /requests dismiss <id>.');
+        return;
+      }
+      if (action === 'accept' && busy) {
+        setError('A run is in progress; /requests accept waits for it.');
+        return;
+      }
+      void (async () => {
+        const found = requests.find((r) => r.id === rest) ?? (await api.requests('open').catch(() => [])).find((r) => r.id === rest);
+        if (!found) {
+          setError(`No open change request \`${rest}\`; /requests lists them.`);
+        } else if (action === 'accept') {
+          setConnorView(null);
+          await acceptRequest(found);
+        } else {
+          await dismissRequest(found);
+        }
+      })();
+    },
+    check: (args) => {
+      setCenter(null);
+      setConnorView({ kind: 'check', component: args[0], nonce: Date.now() });
+    },
+    scope: (args) => {
+      const { action, rest } = splitAction(args[0]);
+      if (!action) {
+        setCenter(null);
+        setConnorView({ kind: 'scope', nonce: Date.now() });
+        return;
+      }
+      if (action !== 'revoke' || !rest) {
+        setError('Use /scope or /scope revoke <item>. The scope widens only through “allow always” on a write.');
+        return;
+      }
+      if (busy || !thread) {
+        setError('A run is in progress; /scope revoke waits for it.');
+        return;
+      }
+      const id = thread.id;
+      void (async () => {
+        try {
+          const grant = pickGrant((await connorApi.grants(id)).grants, rest);
+          if (!grant) {
+            setError(`No remembered approval \`${rest}\`; /scope lists them.`);
+            return;
+          }
+          await connorApi.revokeGrant(id, grant);
+          setNotes([`Revoked ${grant.kind} “${grant.label}”.`]);
+          await open(id);
+          setCenter(null);
+          setConnorView({ kind: 'scope', nonce: Date.now() });
+        } catch (e) {
+          setError(describeError(e));
+        }
+      })();
+    },
+    // Input group (#270)
+    queue: (args) => queueCommand(args[0]),
+  };
+
+  /** Runs a `/command` line, or sends the text (`//x` sends `/x`). Errors keep the input. */
+  function submit(text: string) {
+    if (!commands && /^\s*\/(?!\/)/.test(text)) {
+      setError('Commands are still loading; try again, or start with // to send a /.');
+      return;
+    }
+    const line = commands ? parseCommandLine(text, commands.commands) : ({ kind: 'message', text } as const);
+    if (line.kind === 'error') {
+      setError(line.error);
+      return;
+    }
+    if (line.kind === 'message') {
+      send(line.text);
+      return;
+    }
+    const { spec, args } = line.command;
+    const blocked = commandBlocked(spec, { busy: !!busy, hasThread: !!thread });
+    const handler = commandHandlers[spec.name];
+    if (blocked || !handler) {
+      setError(blocked ?? `\`/${spec.name}\` is not available in the web UI yet.`);
+      return;
+    }
+    setInput('');
+    setError('');
+    setPopup({ active: 0, closed: false });
+    remember(text.trim());
+    handler(args);
+  }
+
+  /** A pick in the `/` popup: run it, or complete it when it needs arguments. */
+  function pickCommand(spec: CommandSpec) {
+    if (needsArgs(spec)) {
+      setInput(completion(spec));
+      composerRef.current?.focus();
+    } else {
+      submit(`/${spec.name}`);
+    }
+  }
+
+  // A command from the ⌘K palette, once a thread is open.
+  const handledCommand = useRef(0);
+  useEffect(() => {
+    if (!command || handledCommand.current === command.nonce || !thread) return;
+    handledCommand.current = command.nonce;
+    if (command.run) {
+      submit(command.line);
+    } else {
+      setInput(command.line);
+      setPopup({ active: 0, closed: true });
+      composerRef.current?.focus();
+    }
+    // `submit` reads this render's state; the nonce makes this a one-shot per request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [command, thread?.id]);
+
+  const query = popupQuery(input);
+  const popupCommands = commands && query !== null && !popup.closed && !historySearch ? completeCommands(commands.commands, query) : [];
+  const popupActive = Math.min(popup.active, Math.max(popupCommands.length - 1, 0));
+  const shownFrom = thread && clearedAt?.id === thread.id ? Math.min(clearedAt.at, thread.transcript.length) : 0;
+
   const closeCenter = useCallback(() => setCenter(null), []);
+  const closeDiffView = useCallback(() => setDiffView(null), []);
 
   function decide(decision: AgentDecision) {
     if (!thread) return;
@@ -404,6 +827,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
       <div className="agent-head">
         <Select
           value={thread?.id ?? ''}
+          openSignal={threadPicker}
           aria-label="Agent thread"
           placeholder={threads.length ? 'Open a thread…' : 'No agent threads yet'}
           options={threadTree(threads, mainId).map(({ thread: t, depth }) => ({
@@ -628,8 +1052,18 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
 
 
 
+          {shownFrom > 0 && (
+            <div className="agent-note">
+              View cleared; {shownFrom} earlier entries are hidden (the history is kept).{' '}
+              <button className="linkish" onClick={() => setClearedAt(null)}>
+                Show all
+              </button>
+            </div>
+          )}
+
           <div className="chat-log agent-log">
-            {thread.transcript.map((entry, i) => {
+            {thread.transcript.slice(shownFrom).map((entry, j) => {
+              const i = j + shownFrom;
               switch (entry.kind) {
                 case 'user':
                 case 'assistant':
@@ -782,20 +1216,107 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
             </div>
           )}
           <div className="agent-input">
+            {historySearch && (
+              <HistorySearch
+                history={history}
+                onPick={(text) => {
+                  setInput(text);
+                  setRecall(null);
+                  setHistorySearch(false);
+                  setPopup({ active: 0, closed: true });
+                  composerRef.current?.focus();
+                }}
+                onClose={() => {
+                  setHistorySearch(false);
+                  composerRef.current?.focus();
+                }}
+              />
+            )}
+            {popupCommands.length > 0 && (
+              <div className="command-popup">
+                <CommandList
+                  id="composer-commands"
+                  label="Commands"
+                  commands={popupCommands}
+                  active={popupActive}
+                  onPick={pickCommand}
+                  onHover={(active) => setPopup({ active, closed: false })}
+                />
+              </div>
+            )}
             <textarea
+              ref={composerRef}
               value={input}
               rows={2}
-              placeholder={thread.pending ? 'Answer the permission request first' : 'Ask the agent…'}
-              disabled={!!busy || !!thread.pending}
-              onChange={(e) => setInput(e.target.value)}
+              placeholder={
+                thread.pending ? 'Answer the permission request first' : running ? 'The agent is working… (⌘↵ queues a message)' : 'Ask the agent… (/ for commands)'
+              }
+              disabled={(!!busy && !running) || !!thread.pending}
+              aria-label="Message"
+              aria-autocomplete="list"
+              aria-controls={popupCommands.length ? 'composer-commands' : undefined}
+              onChange={(e) => {
+                setInput(e.target.value);
+                setPopup({ active: 0, closed: false });
+              }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send();
+                if (popupCommands.length > 0) {
+                  const spec = popupCommands[popupActive];
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setPopup({ active: moveSelection(popupActive, e.key === 'ArrowDown' ? 1 : -1, popupCommands.length), closed: false });
+                    return;
+                  }
+                  if (e.key === 'Tab' && spec) {
+                    e.preventDefault();
+                    setInput(completion(spec));
+                    return;
+                  }
+                  if (e.key === 'Escape') {
+                    // Handled here, so the center view does not close too.
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setPopup({ active: 0, closed: true });
+                    return;
+                  }
+                  if (e.key === 'Enter' && !e.shiftKey && spec) {
+                    e.preventDefault();
+                    pickCommand(spec);
+                    return;
+                  }
+                }
+                if (e.key === 'r' && e.ctrlKey && !e.metaKey && !e.altKey) {
+                  e.preventDefault();
+                  setHistorySearch(true);
+                  return;
+                }
+                const plainArrow = (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey;
+                if (plainArrow && recallKey(e.key === 'ArrowUp')) {
+                  e.preventDefault();
+                  return;
+                }
+                const commandLine = /^\s*\/(?!\/)/.test(input) && !input.includes('\n');
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || (commandLine && !e.shiftKey))) {
+                  e.preventDefault();
+                  submit(input);
+                }
               }}
             />
+            {queued && queued.thread === thread.id && (
+              <div className="agent-queued" aria-label="Queued message">
+                <span className="agent-queued-label">{queued.count > 1 ? `queued (${queued.count})` : 'queued'}</span>
+                <span className="agent-queued-text" title={queued.text}>
+                  {queued.text}
+                </span>
+                <button className="sm agent-queued-drop" aria-label="Drop the queued message" title="Drop the queued message" onClick={() => setQueue(null)}>
+                  ×
+                </button>
+              </div>
+            )}
             <div className="agent-input-bar">
-              <span className="muted">⌘↵ to send</span>
-              <button className="sm primary" disabled={!!busy || !!thread.pending || !input.trim()} onClick={send}>
-                {busy || 'Send'}
+              <span className="muted">{running ? `${busy} · ⌘↵ queues` : '⌘↵ send · / commands · ↑ history · Ctrl+R search · ⌘K palette'}</span>
+              <button className="sm primary" disabled={(!!busy && !running) || !!thread.pending || !input.trim()} onClick={() => submit(input)}>
+                {running ? 'Queue' : busy || 'Send'}
               </button>
             </div>
           </div>
@@ -1001,7 +1522,38 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                 .then(setThread)
                 .catch((e) => setError(describeError(e)))
             }
+            commands={commands}
+            helpFocus={helpFocus}
+            summaryEdit={summaryEdit}
           />,
+          centerSlot,
+        )}
+
+      {connorView && !center && thread && centerSlot &&
+        createPortal(
+          <ConnorCenterView
+            view={connorView}
+            thread={thread}
+            requests={requests}
+            busy={busy}
+            onAccept={(r) => {
+              setConnorView(null);
+              void acceptRequest(r);
+            }}
+            onDismiss={(r) => void dismissRequest(r)}
+            onOpenFile={(path, line) => {
+              setConnorView(null);
+              onOpenFile?.(path, line);
+            }}
+            onScopeChanged={() => void open(thread.id)}
+            onClose={() => setConnorView(null)}
+          />,
+          centerSlot,
+        )}
+
+      {diffView && !center && thread?.id === diffView.id && centerSlot &&
+        createPortal(
+          <AgentDiffView diff={diffView.diff} path={diffView.path} label={thread.goal || thread.id} onClose={closeDiffView} />,
           centerSlot,
         )}
 

@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::checks::ChecksHelpers;
 use super::delegate::DelegateEnd;
+use super::grants::GrantHelpers;
 use super::hooks::{HookHelpers, HookOutcome};
 use super::mcp::{McpStart, McpTools};
 use super::thread::{
@@ -260,7 +261,7 @@ impl AgentRunner<'_> {
                 && thread.context_tokens > self.compact_at_tokens
                 && Self::compact_cut(thread) > 0
             {
-                self.compact(thread, on_event).await?;
+                self.compact(thread, None, on_event).await?;
             }
             let wrap = PromptWrap::collect(self.workspace_root, &thread.scope);
             let (system, items) = self.system_prompt(thread, &wrap);
@@ -285,8 +286,8 @@ impl AgentRunner<'_> {
                 usage: response.usage,
             });
             let u = response.usage;
-            thread.context_tokens =
-                u.input_tokens + u.cache_read_tokens + u.cache_write_tokens + u.output_tokens;
+            thread.usage.add(u);
+            thread.context_tokens = u.all_input() + u.output_tokens;
             let calls = Self::emit_turn(&response.message.content, on_event);
             thread.messages.push(response.message);
             if response.stop != StopReason::ToolUse || calls.is_empty() {
@@ -617,10 +618,12 @@ impl AgentRunner<'_> {
 
     /// Replaces the turns before the latest user prompt with a model-written summary
     /// (merged with any earlier summary). Tool calls and their results stay paired because
-    /// the cut is at a user text message. Returns `false` when there is nothing to compact.
+    /// the cut is at a user text message. `focus` (e.g. "keep the API decisions") tells the
+    /// summary what to keep in detail. Returns `false` when there is nothing to compact.
     pub async fn compact(
         &self,
         thread: &mut AgentThread,
+        focus: Option<&str>,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<bool, AgentError> {
         if thread.pending.is_some() {
@@ -633,11 +636,15 @@ impl AgentRunner<'_> {
             });
             return Ok(false);
         }
+        let tokens_before = Self::history_tokens(thread);
         let transcript = Self::transcript(thread.summary.as_deref(), &thread.messages[..cut]);
         let request = crate::llm::Message {
             role: crate::llm::Role::User,
             content: vec![ContentBlock::Text {
-                text: format!("{SUMMARY_PROMPT}\n\n<conversation>\n{transcript}\n</conversation>"),
+                text: format!(
+                    "{}\n\n<conversation>\n{transcript}\n</conversation>",
+                    Self::summary_prompt(focus)
+                ),
             }],
             raw: None,
         };
@@ -651,6 +658,7 @@ impl AgentRunner<'_> {
                 max_tokens: 4_000,
             })
             .await?;
+        thread.usage.add(response.usage);
         let summary: String = response
             .message
             .content
@@ -662,13 +670,34 @@ impl AgentRunner<'_> {
             .collect::<Vec<_>>()
             .join("\n");
         thread.messages.drain(..cut);
+        thread.compacted_messages += cut;
         thread.summary = Some(summary.trim().to_string());
         thread.context_tokens = 0;
         on_event(AgentEvent::Compacted {
             summary: summary.trim().to_string(),
             removed_messages: cut,
+            tokens_before,
+            tokens_after: Self::history_tokens(thread),
         });
         Ok(true)
+    }
+
+    /// The summary instructions, with the user's focus when given.
+    fn summary_prompt(focus: Option<&str>) -> String {
+        match focus.map(str::trim).filter(|f| !f.is_empty()) {
+            Some(focus) => format!(
+                "{SUMMARY_PROMPT}\n\nFOCUS (from the user): {focus}\nKeep everything about this focus in detail; shorten the rest."
+            ),
+            None => SUMMARY_PROMPT.to_string(),
+        }
+    }
+
+    /// Estimated tokens of the summary and the history (what compaction makes smaller).
+    fn history_tokens(thread: &AgentThread) -> u64 {
+        Self::estimate_tokens(&Self::transcript(
+            thread.summary.as_deref(),
+            &thread.messages,
+        ))
     }
 
     /// Index of the latest user prompt (a user message starting with text); turns before
@@ -724,9 +753,7 @@ impl AgentRunner<'_> {
         match approval {
             Approval::Write { path, .. } => {
                 let target = path.rsplit_once('/').map_or(".", |(dir, _)| dir);
-                let widened = Self::common_ancestor(&thread.scope, target);
-                if widened != thread.scope {
-                    thread.scope = widened;
+                if GrantHelpers::grant_path(thread, target) {
                     on_event(AgentEvent::ScopeChanged {
                         scope: thread.scope.clone(),
                     });
@@ -777,23 +804,6 @@ impl AgentRunner<'_> {
             Gate::Approved
         } else {
             Gate::Check
-        }
-    }
-
-    /// Deepest folder that contains both `a` and `b` (repo-relative, `.` for the root).
-    fn common_ancestor(a: &str, b: &str) -> String {
-        let a = ScopeHelpers::normalize_rel_folder(a);
-        let b = ScopeHelpers::normalize_rel_folder(b);
-        let shared: Vec<&str> = a
-            .split('/')
-            .zip(b.split('/'))
-            .take_while(|(x, y)| x == y && *x != ".")
-            .map(|(x, _)| x)
-            .collect();
-        if shared.is_empty() {
-            ".".to_string()
-        } else {
-            shared.join("/")
         }
     }
 
@@ -1302,14 +1312,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn common_ancestor_cases() {
-        assert_eq!(AgentRunner::common_ancestor("a/b/c", "a/b/d"), "a/b");
-        assert_eq!(AgentRunner::common_ancestor("a", "b"), ".");
-        assert_eq!(AgentRunner::common_ancestor("a", "a/x"), "a");
-        assert_eq!(AgentRunner::common_ancestor(".", "a"), ".");
-    }
-
     /// Writes `script` as a hook and lists it in the root `.connor.jsonc`.
     fn add_hook(root: &Path, event: &str, tools: &[&str], script: &str) {
         let name = format!("hook-{event}.sh");
@@ -1616,9 +1618,55 @@ mod tests {
         let mut f = Fixture::new(vec![text("one")]);
         f.send("only").await;
         let runner = runner(&f.client, &f.root, &f.config);
-        let compacted = runner.compact(&mut f.thread, &mut |_| {}).await.unwrap();
+        let compacted = runner
+            .compact(&mut f.thread, None, &mut |_| {})
+            .await
+            .unwrap();
         assert!(!compacted);
         assert_eq!(f.thread.messages.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn compact_now_passes_the_focus_and_reports_tokens() {
+        let mut f = Fixture::new(vec![
+            text("first answer with many words in it"),
+            text("second answer"),
+            text("S"),
+        ]);
+        f.send("first task, a long prompt about the API").await;
+        f.send("second task").await;
+        let runner = runner(&f.client, &f.root, &f.config);
+        let events = &mut f.events;
+        let compacted = runner
+            .compact(&mut f.thread, Some("keep the API decisions"), &mut |e| {
+                events.push(e);
+            })
+            .await
+            .unwrap();
+        assert!(compacted);
+        let requests = f.requests();
+        let prompt = format!("{:?}", requests[2].messages);
+        assert!(
+            prompt.contains("FOCUS (from the user): keep the API decisions"),
+            "{prompt}"
+        );
+        assert_eq!(f.thread.summary.as_deref(), Some("S"));
+        let (before, after) = f
+            .events
+            .iter()
+            .find_map(|e| match e {
+                AgentEvent::Compacted {
+                    tokens_before,
+                    tokens_after,
+                    ..
+                } => Some((*tokens_before, *tokens_after)),
+                _ => None,
+            })
+            .unwrap();
+        assert!(after < before, "{before} -> {after}");
+        // Without a focus the prompt has no focus line.
+        assert!(!AgentRunner::summary_prompt(None).contains("FOCUS"));
+        assert!(!AgentRunner::summary_prompt(Some("  ")).contains("FOCUS"));
     }
 
     #[tokio::test]
@@ -1841,6 +1889,7 @@ done
             goal: "g".to_string(),
             provider: "anthropic".to_string(),
             model: "m".to_string(),
+            effort: None,
             created_ms: 1,
             parent: parent.map(str::to_string),
             worktree: None,

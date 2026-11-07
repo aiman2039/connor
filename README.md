@@ -6,6 +6,22 @@ inside one component at a time, asking before it writes outside it.
 
 Alpha: the API, file formats and commands may still change.
 
+## Install
+
+Prebuilt binaries (web UI embedded) for macOS arm64, macOS x86_64 and Linux x86_64 (glibc):
+
+    curl -fsSL https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.sh | sh
+    curl -fsSL .../scripts/install.sh | sh -s -- v0.1.0-alpha.1   # a given release
+
+The script picks the archive for your OS/CPU from GitHub Releases (newest release,
+pre-releases included, unless you pass a tag or set `CONNOR_VERSION`), checks its
+sha256 and copies `connor` to `~/.local/bin` (`CONNOR_INSTALL_DIR` to change). No sudo.
+While the repository is private, anonymous downloads fail: use
+`gh release download v0.1.0-alpha.1 -R aiman2039/connor -p '*<target>.tar.gz'` and unpack it,
+or build from source.
+
+Or build from source with `scripts/release.sh --install` (see [Getting started](docs/getting-started.md)).
+
 ## Quick start
 
 Requirements: Rust (toolchain from `rust-toolchain.toml`), Node 22 + npm,
@@ -32,3 +48,15 @@ Requirements: Rust (toolchain from `rust-toolchain.toml`), Node 22 + npm,
     scripts/run_local.sh   # backend under cargo-watch + Vite with HMR; reads .env
 
 Project rules for contributors and agents: `AGENTS.md`, `rust.md`.
+
+### Release
+
+1. Set `version` in `[workspace.package]` of `Cargo.toml` (e.g. `0.1.0-alpha.2`), run
+   `cargo check` to update `Cargo.lock`, and merge that to master.
+2. Tag it and push the tag: `git tag v0.1.0-alpha.2 && git push origin v0.1.0-alpha.2`.
+
+`.github/workflows/release.yml` builds `connor-<version>-<target>.tar.gz` (+ `.sha256`) for
+each target and creates the GitHub Release with generated notes; it fails when the tag
+does not match the Cargo version. Versions below 1.0 or with a `-` suffix are marked
+pre-release. Dry run: Actions → Release → Run workflow with a tag or branch; it builds
+and uploads the archives as workflow artifacts, without a release.

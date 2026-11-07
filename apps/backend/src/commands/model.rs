@@ -1,0 +1,39 @@
+//! Model group (#266): `/model`, `/effort`, `/status`.
+//!
+//! `/model` and `/effort` are read-only without an argument (they show the current value),
+//! so they also run during a run; with an argument the surface refuses during a run.
+
+use super::{ArgKind, ArgSpec, CommandGroup, CommandSpec};
+
+pub(super) const COMMANDS: &[CommandSpec] = &[
+    CommandSpec::new(
+        "model",
+        CommandGroup::Model,
+        "Pick a model, or switch this thread to <provider/model>",
+    )
+    .args(&[ArgSpec::optional("provider/model", ArgKind::Model)])
+    .details(
+        "Without an argument: the models of each provider with a key. `/model openai/gpt-5` switches this thread (saved on the thread; the history goes to the new model as it is). A bare model id keeps the provider. The provider needs its API key. In the terminal UI, before a thread exists, it sets the model of the next new thread.",
+    )
+    .read_only(),
+    CommandSpec::new(
+        "effort",
+        CommandGroup::Model,
+        "Show or set this thread's reasoning effort",
+    )
+    .args(&[ArgSpec::optional("low|medium|high|xhigh|max", ArgKind::Text)])
+    .details(
+        "Saved on the thread; the default comes from CONNOR_EFFORT / --effort. Only Anthropic models use it. Without an argument it shows the current effort.",
+    )
+    .read_only(),
+    CommandSpec::new(
+        "status",
+        CommandGroup::Model,
+        "Model, effort, scope, worktree, tokens, sandbox and MCP servers",
+    )
+    .aliases(&["usage", "cost"])
+    .details(
+        "Token totals sum every model call of the thread. Connor has no price table, so no cost is shown. Works during a run.",
+    )
+    .read_only(),
+];

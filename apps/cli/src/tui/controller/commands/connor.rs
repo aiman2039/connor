@@ -1,0 +1,441 @@
+//! Connor group (#269): `/requests`, `/check`, `/scope`.
+//!
+//! `/requests` and `/check` open pickable overlays: Enter accepts a request or shows the
+//! code of a finding, `d` dismisses a request. `/check` runs on a background thread, so
+//! the input stays free; [`Controller::poll_check`] shows the result.
+
+use std::path::Path;
+use std::sync::mpsc::TryRecvError;
+
+use connor_backend::agent::{
+    AcceptRequest, ChangeRequest, GrantHelpers, RequestStatus, RequestStore, ScopeView,
+};
+use connor_backend::check::{CheckHelpers, CheckTarget, ComponentFindings};
+use connor_backend::commands::ParsedCommand;
+
+use super::Controller;
+use crate::tui::state::{Overlay, PickItem, PickKind, Picker};
+
+/// Lines of code shown above and below a finding.
+const SNIPPET_CONTEXT: usize = 6;
+
+impl Controller {
+    pub(super) fn connor_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
+        let (action, rest) = Self::split_action(cmd.arg(0));
+        match (cmd.name(), action) {
+            ("requests", None) => self.show_requests(),
+            ("requests", Some("accept")) => self.accept_request(Self::needs(rest, "id")?),
+            ("requests", Some("dismiss")) => self.dismiss_request(Self::needs(rest, "id")?),
+            ("requests", Some(other)) => Err(format!(
+                "unknown `/requests {other}`; use `/requests`, `/requests accept <id>` or `/requests dismiss <id>`"
+            )),
+            ("check", _) => self.start_check(cmd.arg(0)),
+            ("scope", None) => self.show_scope(),
+            ("scope", Some("revoke")) => self.revoke_grant(Self::needs(rest, "item")?),
+            ("scope", Some(other)) => Err(format!(
+                "unknown `/scope {other}`; use `/scope` or `/scope revoke <item>` (the scope widens only through \"allow always\")"
+            )),
+            _ => Err(Self::not_wired(cmd)),
+        }
+    }
+
+    /// Enter in an overlay: accept the request, or show the code of the finding.
+    pub(in crate::tui::controller) fn overlay_pick(&mut self) -> Result<(), String> {
+        let Some((kind, item)) = self.app.overlay.as_ref().and_then(|v| v.picked()) else {
+            return Ok(());
+        };
+        let id = item.id.clone();
+        match kind {
+            PickKind::Requests => self.accept_request(&id),
+            PickKind::Findings => self.show_snippet(&id),
+        }
+    }
+
+    /// `d` in an overlay: dismiss the request.
+    pub(in crate::tui::controller) fn overlay_dismiss(&mut self) -> Result<(), String> {
+        let Some((PickKind::Requests, item)) = self.app.overlay.as_ref().and_then(|v| v.picked())
+        else {
+            return Ok(());
+        };
+        let id = item.id.clone();
+        self.dismiss_request(&id)
+    }
+
+    /// Shows a finished `/check`. Called on every tick.
+    pub(in crate::tui::controller) fn poll_check(&mut self) {
+        let Some(rx) = &self.check else {
+            return;
+        };
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err("the check stopped".to_string()),
+        };
+        self.check = None;
+        let waiting = self
+            .app
+            .overlay
+            .as_ref()
+            .is_some_and(|v| v.title == CHECK_TITLE && v.picker.is_none());
+        match result {
+            Ok(found) if waiting => self.app.overlay = Some(Self::findings_view(&found)),
+            Ok(found) => self.app.transcript.notice(format!(
+                "connor check `{}`: {} finding(s); `/check {}` shows them",
+                found.component,
+                found.diagnostics.len(),
+                found.component
+            )),
+            Err(reason) => {
+                if waiting {
+                    self.app.overlay = None;
+                }
+                self.app
+                    .transcript
+                    .notice(format!("connor check failed: {reason}"));
+            }
+        }
+    }
+
+    // ----- /requests -----
+
+    fn show_requests(&mut self) -> Result<(), String> {
+        let requests = RequestStore::new(&self.root).list(Some(RequestStatus::Open));
+        self.app.overlay = Some(Self::requests_view(&requests, self.current_thread()));
+        Ok(())
+    }
+
+    fn requests_view(requests: &[ChangeRequest], thread: Option<&str>) -> Overlay {
+        if requests.is_empty() {
+            return Overlay::new(REQUESTS_TITLE, vec!["No open change requests.".to_string()]);
+        }
+        let mut lines = vec![
+            format!(
+                "{} open · Enter opens one as a new thread scoped to its component · d dismisses",
+                requests.len()
+            ),
+            String::new(),
+        ];
+        let mut items = Vec::new();
+        for r in requests {
+            items.push(PickItem {
+                line: lines.len(),
+                id: r.id.clone(),
+            });
+            let title = r.title.lines().next().unwrap_or_default();
+            lines.push(format!("  {}  {title}", r.component));
+            let from = if Some(r.from_thread.as_str()) == thread {
+                "this thread".to_string()
+            } else {
+                format!("thread {}", r.from_thread)
+            };
+            lines.push(format!(
+                "      from {from} (scope {}) · id {}",
+                r.from_scope, r.id
+            ));
+        }
+        Overlay {
+            picker: Some(Picker {
+                kind: PickKind::Requests,
+                items,
+                selected: 0,
+            }),
+            ..Overlay::new(REQUESTS_TITLE, lines)
+        }
+    }
+
+    /// Opens the request as a new thread scoped to its component and switches to it.
+    fn accept_request(&mut self, id: &str) -> Result<(), String> {
+        self.not_running("accept a change request")?;
+        let store = RequestStore::new(&self.root);
+        let request = store.acceptable(id).map_err(|err| err.to_string())?;
+        let accepted = store
+            .accept(AcceptRequest {
+                request,
+                provider: self.defaults.settings.provider.as_str().to_string(),
+                model: self.defaults.settings.model.clone(),
+                worktree: self.defaults.worktree,
+            })
+            .map_err(|err| err.to_string())?;
+        self.show(accepted.header, accepted.thread, 0)?;
+        self.app.focus = crate::tui::keys::Focus::Input;
+        self.app.transcript.notice(format!(
+            "opened change request `{}` as this thread, scoped to `{}`; its details go with your first message",
+            accepted.request.id, accepted.request.component
+        ));
+        Ok(())
+    }
+
+    fn dismiss_request(&mut self, id: &str) -> Result<(), String> {
+        let request = RequestStore::new(&self.root)
+            .dismiss(id)
+            .map_err(|err| err.to_string())?;
+        self.app.transcript.notice(format!(
+            "dismissed change request `{}` for `{}`",
+            request.id, request.component
+        ));
+        if self
+            .app
+            .overlay
+            .as_ref()
+            .is_some_and(|v| v.title == REQUESTS_TITLE)
+        {
+            let selected = self
+                .app
+                .overlay
+                .as_ref()
+                .and_then(|v| v.picker.as_ref())
+                .map_or(0, |p| p.selected);
+            self.show_requests()?;
+            if let Some(picker) = self.app.overlay.as_mut().and_then(|v| v.picker.as_mut()) {
+                picker.selected = selected.min(picker.items.len().saturating_sub(1));
+            }
+        }
+        Ok(())
+    }
+
+    // ----- /check -----
+
+    /// Starts `connor check` (all stages) on a background thread; the overlay says it runs.
+    fn start_check(&mut self, component: Option<&str>) -> Result<(), String> {
+        if self.check.is_some() {
+            return Err("a check is already running".to_string());
+        }
+        let target = match component {
+            Some(name) => CheckTarget::Named(name.to_string()),
+            None => CheckTarget::Holding(self.scope()),
+        };
+        let what = match &target {
+            CheckTarget::Named(name) => format!("component `{name}`"),
+            CheckTarget::Holding(scope) => format!("the component that holds `{scope}`"),
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let root = self.root.clone();
+        let scip = self.scip.clone();
+        std::thread::spawn(move || {
+            let result =
+                CheckHelpers::run_component(&root, &scip, &target).map_err(|err| err.to_string());
+            let _ = tx.send(result);
+        });
+        self.check = Some(rx);
+        self.app.overlay = Some(Overlay::new(
+            CHECK_TITLE,
+            vec![
+                format!("Running connor check (all stages) for {what}…"),
+                "The first run builds the code index and can take a while. Esc closes this; the result shows when it is done.".to_string(),
+            ],
+        ));
+        Ok(())
+    }
+
+    fn findings_view(found: &ComponentFindings) -> Overlay {
+        let index: Vec<String> = found
+            .index
+            .iter()
+            .map(|i| {
+                let how = if i.from_cache { "cached" } else { "built" };
+                format!("{} {how} in {} ms", i.indexer, i.built_ms)
+            })
+            .collect();
+        let mut lines = vec![format!(
+            "connor check · component `{}` · {} finding(s){}",
+            found.component,
+            found.diagnostics.len(),
+            if index.is_empty() {
+                String::new()
+            } else {
+                format!(" · index: {}", index.join(", "))
+            }
+        )];
+        if found.diagnostics.is_empty() {
+            lines.push(String::new());
+            lines.push("No findings.".to_string());
+            return Overlay::new(CHECK_TITLE, lines);
+        }
+        lines.push("Enter shows the code around a finding.".to_string());
+        lines.push(String::new());
+        let mut items = Vec::new();
+        for d in &found.diagnostics {
+            let at = d
+                .line
+                .map_or_else(|| d.file.clone(), |line| format!("{}:{line}", d.file));
+            items.push(PickItem {
+                line: lines.len(),
+                id: format!("{}:{}", d.file, d.line.unwrap_or(1)),
+            });
+            lines.push(format!("{} {at}", d.code));
+            lines.push(format!("      {}", d.message));
+            if let Some(help) = &d.help {
+                lines.push(format!("      help: {help}"));
+            }
+        }
+        Overlay {
+            picker: Some(Picker {
+                kind: PickKind::Findings,
+                items,
+                selected: 0,
+            }),
+            ..Overlay::new(CHECK_TITLE, lines)
+        }
+    }
+
+    /// `file:line` → the code around it, the line marked.
+    fn show_snippet(&mut self, at: &str) -> Result<(), String> {
+        let (file, line) = at
+            .rsplit_once(':')
+            .and_then(|(f, l)| Some((f, l.parse::<usize>().ok()?)))
+            .ok_or_else(|| format!("cannot read the location `{at}`"))?;
+        self.app.overlay = Some(Self::snippet_view(&self.root, file, line)?);
+        Ok(())
+    }
+
+    fn snippet_view(root: &Path, file: &str, line: usize) -> Result<Overlay, String> {
+        if file.split('/').any(|part| part == "..") {
+            return Err(format!("`{file}` is outside the repo"));
+        }
+        let text = std::fs::read_to_string(root.join(file))
+            .map_err(|err| format!("cannot read `{file}`: {err}"))?;
+        let first = line.saturating_sub(SNIPPET_CONTEXT).max(1);
+        let lines = text
+            .lines()
+            .enumerate()
+            .map(|(at, code)| (at + 1, code))
+            .skip(first - 1)
+            .take(SNIPPET_CONTEXT * 2 + 1)
+            .map(|(n, code)| {
+                let mark = if n == line { '>' } else { ' ' };
+                format!("{mark}{n:>5}  {code}")
+            })
+            .collect();
+        Ok(Overlay::new(&format!("{file}:{line}"), lines))
+    }
+
+    // ----- /scope -----
+
+    fn show_scope(&mut self) -> Result<(), String> {
+        let view = self.scope_view()?;
+        self.app.overlay = Some(Self::scope_overlay(&view));
+        Ok(())
+    }
+
+    fn scope_view(&self) -> Result<ScopeView, String> {
+        let thread = self
+            .open
+            .as_ref()
+            .ok_or("`/scope` needs an open thread")?
+            .thread
+            .as_ref()
+            .ok_or("the scope shows when the run ends")?;
+        Ok(GrantHelpers::scope_view(&self.root, thread))
+    }
+
+    fn scope_overlay(view: &ScopeView) -> Overlay {
+        let mut lines = vec![format!("Scope: {}", view.scope)];
+        if let Some(base) = &view.base_scope {
+            lines.push(format!(
+                "  (started as `{base}`; \"allow always\" on writes widened it)"
+            ));
+        }
+        lines.push(String::new());
+        lines.push("Components, root → scope:".to_string());
+        for link in &view.chain {
+            let about = link
+                .one_liner
+                .as_deref()
+                .or(link.title.as_deref())
+                .unwrap_or("");
+            lines.push(format!("  {:<28} {about}", link.folder));
+        }
+        lines.push(String::new());
+        lines.push("Writes without asking:".to_string());
+        lines.extend(view.writable.iter().map(|w| format!("  {w}")));
+        lines.push(String::new());
+        if view.grants.is_empty() {
+            lines.push("Allowed always: nothing yet".to_string());
+        } else {
+            lines.push("Allowed always (`/scope revoke <number>` forgets one):".to_string());
+            for (at, grant) in view.grants.iter().enumerate() {
+                lines.push(format!(
+                    "  {:>2}. {:<12} {}",
+                    at + 1,
+                    grant.kind.as_str(),
+                    grant.label
+                ));
+            }
+        }
+        Overlay::new("Scope", lines)
+    }
+
+    /// `item` = the grant's number in `/scope`, its label, or its value.
+    fn revoke_grant(&mut self, item: &str) -> Result<(), String> {
+        self.not_running("revoke an approval")?;
+        let open = self.open.as_mut().ok_or("`/scope` needs an open thread")?;
+        let thread = open.thread.as_mut().ok_or("a run is in progress")?;
+        let grants = GrantHelpers::list(thread);
+        let grant = item
+            .parse::<usize>()
+            .ok()
+            .and_then(|n| grants.get(n.wrapping_sub(1)))
+            .or_else(|| grants.iter().find(|g| g.label == item || g.value == item))
+            .ok_or_else(|| format!("no remembered approval `{item}`; `/scope` lists them"))?
+            .clone();
+        GrantHelpers::revoke(thread, grant.kind, &grant.value).map_err(|err| err.to_string())?;
+        open.saved = self
+            .store
+            .save(thread, open.saved)
+            .map_err(|err| err.to_string())?;
+        self.app.status.scope = self.scope();
+        self.app.transcript.notice(format!(
+            "revoked {} `{}`; scope is `{}`",
+            grant.kind.as_str(),
+            grant.label,
+            self.app.status.scope
+        ));
+        self.show_scope()
+    }
+
+    // ----- helpers -----
+
+    fn current_thread(&self) -> Option<&str> {
+        self.open.as_ref().map(|o| o.header.id.as_str())
+    }
+
+    /// `accept abc` → (`accept`, `abc`).
+    fn split_action(arg: Option<&str>) -> (Option<&str>, &str) {
+        let Some(arg) = arg.map(str::trim).filter(|a| !a.is_empty()) else {
+            return (None, "");
+        };
+        match arg.split_once(char::is_whitespace) {
+            Some((action, rest)) => (Some(action), rest.trim()),
+            None => (Some(arg), ""),
+        }
+    }
+
+    fn needs<'a>(value: &'a str, name: &str) -> Result<&'a str, String> {
+        if value.is_empty() {
+            Err(format!("needs <{name}>"))
+        } else {
+            Ok(value)
+        }
+    }
+}
+
+const REQUESTS_TITLE: &str = "Change requests";
+const CHECK_TITLE: &str = "connor check";
+
+#[cfg(test)]
+impl Controller {
+    /// Runs one command line of this group, as Enter would.
+    fn connor_command_line(&mut self, line: &str) -> Result<(), String> {
+        match connor_backend::commands::CommandHelpers::parse(
+            line,
+            connor_backend::commands::Surface::Tui,
+        ) {
+            Ok(connor_backend::commands::CommandLine::Command(cmd)) => self.run_command(&cmd),
+            other => Err(format!("not a command: {other:?}")),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "connor_tests.rs"]
+mod tests;
