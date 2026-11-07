@@ -96,8 +96,15 @@ for issue in sorted(issues, key=lambda i: i["number"]):
         if not DRY:
             # The Projects API wants the PR's own id, not the issue-side id from /issues.
             content_id = api(f"/repos/{REPO}/pulls/{n}")["id"] if is_pr else issue["id"]
-            item = api(f"{PROJECT}/items", "POST",
-                       {"type": "PullRequest" if is_pr else "Issue", "id": content_id})
+            try:
+                item = api(f"{PROJECT}/items", "POST",
+                           {"type": "PullRequest" if is_pr else "Issue", "id": content_id})
+            except SystemExit as err:
+                # Project auto-add can win the race between our read and this add.
+                if "already exists" not in str(err):
+                    raise
+                fresh = api(f"{PROJECT}/items?per_page=100&{field_q}", paginate=True)
+                item = next(i for i in fresh if (i.get("content") or {}).get("number") == n)
             item.setdefault("fields", [])
         else:
             item = {"id": None, "fields": []}
