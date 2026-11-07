@@ -22,6 +22,22 @@ pub struct ConnorFolderMeta {
     pub declared_deps: Vec<String>,
     #[serde(default)]
     pub inferred_edges: Vec<InferredEdgeMeta>,
+    /// Suppressions for `connor check` findings. Each one needs a reason.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow: Vec<AllowEntry>,
+}
+
+/// One `connor check` suppression, stored in the `.connor` of the component that owns
+/// the finding.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AllowEntry {
+    /// Diagnostic code, e.g. `C0004`.
+    pub code: String,
+    /// What the finding is about: the dependency folder, or the folder without `.connor`.
+    pub target: String,
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

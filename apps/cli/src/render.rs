@@ -67,6 +67,8 @@ mod tests {
                 code: Code::C0002,
                 message: "invalid JSONC: Unexpected token".to_string(),
                 help: Some("`.connor` must be a JSONC object".to_string()),
+                component: None,
+                target: None,
             },
             Diagnostic {
                 file: "web/package.json".to_string(),
@@ -74,6 +76,8 @@ mod tests {
                 code: Code::C0001,
                 message: "folder `web` has `package.json` but no `.connor` file".to_string(),
                 help: None,
+                component: Some(".".to_string()),
+                target: Some("web".to_string()),
             },
         ]
     }
@@ -110,17 +114,21 @@ error: 2 findings in 1 components
   "diagnostics": [
     {
       "code": "C0002",
+      "component": null,
       "file": ".connor",
       "help": "`.connor` must be a JSONC object",
       "line": 3,
-      "message": "invalid JSONC: Unexpected token"
+      "message": "invalid JSONC: Unexpected token",
+      "target": null
     },
     {
       "code": "C0001",
+      "component": ".",
       "file": "web/package.json",
       "help": null,
       "line": null,
-      "message": "folder `web` has `package.json` but no `.connor` file"
+      "message": "folder `web` has `package.json` but no `.connor` file",
+      "target": "web"
     }
   ]
 }

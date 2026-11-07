@@ -13,6 +13,35 @@ pub enum Code {
     C0004,
     /// A `declaredDeps` entry with no real dependency behind it.
     C0005,
+    /// An `allow` entry is invalid: no reason, unknown code, or a code that cannot be allowed.
+    C0006,
+    /// An `allow` entry that matches no finding.
+    C0007,
+}
+
+impl Code {
+    const ALL: [Self; 7] = [
+        Self::C0001,
+        Self::C0002,
+        Self::C0003,
+        Self::C0004,
+        Self::C0005,
+        Self::C0006,
+        Self::C0007,
+    ];
+
+    /// Parses a code as written in an `allow` entry.
+    pub fn parse(raw: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|code| code.to_string() == raw.trim())
+    }
+
+    /// Codes an `allow` entry may suppress. A broken `.connor` or a broken `allow`
+    /// must always be fixed, never suppressed.
+    pub fn allowable(self) -> bool {
+        matches!(self, Self::C0001 | Self::C0003 | Self::C0004 | Self::C0005)
+    }
 }
 
 impl std::fmt::Display for Code {
@@ -33,4 +62,8 @@ pub struct Diagnostic {
     pub code: Code,
     pub message: String,
     pub help: Option<String>,
+    /// Component whose `.connor` may hold an `allow` for this finding.
+    pub component: Option<String>,
+    /// What the finding is about, matched against `allow.target`.
+    pub target: Option<String>,
 }

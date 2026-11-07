@@ -644,14 +644,16 @@ impl RouteHelpers {
         updated_spec.push(format!("Addressed review note: {last_comment}"));
 
         if let Some(folder) = &body.node.folder {
+            // Keep fields this flow does not edit (declaredDeps, inferredEdges, allow).
+            let existing =
+                ScopeHelpers::read_connor_meta(&state.workspace_root, folder)?.unwrap_or_default();
             let meta = ConnorFolderMeta {
                 title: Some(body.node.title.clone()),
                 one_liner: Some(updated_one_liner.clone()),
                 paragraph: Some(updated_paragraph.clone()),
                 spec: updated_spec.clone(),
                 status: Some("draft".to_string()),
-                declared_deps: Vec::new(),
-                inferred_edges: Vec::new(),
+                ..existing
             };
             let _ = ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
                 workspace_root: &state.workspace_root,
