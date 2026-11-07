@@ -1,0 +1,463 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::process::Command;
+
+use serde_json::Value;
+
+use super::components::{Component, ComponentHelpers};
+use super::diagnostic::{Code, Diagnostic};
+use crate::error::BackendError;
+use crate::scip::{ScipGraph, ScipIndex, TYPE_KINDS};
+use crate::scope::ScopeHelpers;
+
+/// A real dependency between two components, with the first evidence found for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Edge {
+    pub from: String,
+    pub to: String,
+    pub file: String,
+    pub line: Option<usize>,
+    /// Short reason, e.g. "calls `hello()`".
+    pub via: String,
+}
+
+pub(super) struct DependencyHelpers;
+
+impl DependencyHelpers {
+    /// Real edges from SCIP and `cargo metadata`, one per component pair, sorted.
+    /// Fails when an indexer is missing or reports a problem: a partial index would
+    /// silently hide dependencies.
+    pub(super) fn collect(
+        workspace_root: &Path,
+        scip: &ScipIndex,
+        folders: &[&str],
+    ) -> Result<Vec<Edge>, BackendError> {
+        let graph = Self::load_scip(workspace_root, scip)?;
+        let mut edges = Self::scip_edges(folders, &graph);
+        edges.extend(Self::cargo_edges(workspace_root, folders)?);
+        Ok(Self::first_per_pair(edges))
+    }
+
+    /// C0003, C0004, C0005 for components whose `.connor` parsed.
+    pub(super) fn check(components: &[Component], edges: &[Edge]) -> Vec<Diagnostic> {
+        let folders: BTreeSet<&str> = components.iter().map(|c| c.folder.as_str()).collect();
+        let used: BTreeSet<(&str, &str)> = edges
+            .iter()
+            .map(|e| (e.from.as_str(), e.to.as_str()))
+            .collect();
+        let mut out = Vec::new();
+        let mut declared: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+        for component in components {
+            let Some(meta) = &component.meta else {
+                continue;
+            };
+            let folder = component.folder.as_str();
+            let file = ComponentHelpers::rel_file(folder, ".connor");
+            let mut valid = BTreeSet::new();
+            for raw in &meta.declared_deps {
+                let dep = ScopeHelpers::normalize_rel_folder(raw);
+                match Self::invalid_target(folder, &dep, &folders) {
+                    Some(reason) => out.push(Diagnostic {
+                        file: file.clone(),
+                        line: None,
+                        code: Code::C0003,
+                        message: format!("`declaredDeps` entry `{dep}` {reason}"),
+                        help: Some(format!("remove `\"{raw}\"` from `declaredDeps`")),
+                    }),
+                    None => {
+                        if !used.contains(&(folder, dep.as_str())) {
+                            out.push(Diagnostic {
+                                file: file.clone(),
+                                line: None,
+                                code: Code::C0005,
+                                message: format!(
+                                    "declared dependency `{dep}` is not used by `{folder}`"
+                                ),
+                                help: Some(format!("remove `\"{raw}\"` from `declaredDeps`")),
+                            });
+                        }
+                        valid.insert(dep);
+                    }
+                }
+            }
+            declared.insert(folder, valid);
+        }
+        for edge in edges {
+            let Some(allowed) = declared.get(edge.from.as_str()) else {
+                continue;
+            };
+            if !allowed.contains(&edge.to) {
+                out.push(Diagnostic {
+                    file: edge.file.clone(),
+                    line: edge.line,
+                    code: Code::C0004,
+                    message: format!(
+                        "undeclared dependency: `{}` uses `{}` ({})",
+                        edge.from, edge.to, edge.via
+                    ),
+                    help: Some(format!(
+                        "add `\"{}\"` to `declaredDeps` in `{}`",
+                        edge.to,
+                        ComponentHelpers::rel_file(&edge.from, ".connor")
+                    )),
+                });
+            }
+        }
+        out
+    }
+
+    fn invalid_target(folder: &str, dep: &str, folders: &BTreeSet<&str>) -> Option<String> {
+        if dep == folder {
+            Some("is the component itself".to_string())
+        } else if !folders.contains(dep) {
+            Some("is not a component (no `.connor` file)".to_string())
+        } else if Self::is_inside(dep, folder) {
+            Some(format!(
+                "is inside `{folder}`; a parent scope already includes it"
+            ))
+        } else {
+            None
+        }
+    }
+
+    fn load_scip(
+        workspace_root: &Path,
+        scip: &ScipIndex,
+    ) -> Result<std::sync::Arc<ScipGraph>, BackendError> {
+        let hint = "install rust-analyzer (`rustup component add rust-analyzer`) and run `npm install` in the frontend";
+        let graph = scip
+            .load(workspace_root)
+            .map_err(|err| BackendError::Index {
+                reason: format!("{err}; {hint}"),
+            })?;
+        if !graph.warnings.is_empty() {
+            return Err(BackendError::Index {
+                reason: format!("{}; {hint}", graph.warnings.join("; ")),
+            });
+        }
+        Ok(graph)
+    }
+
+    /// Calls and type references that cross a component boundary.
+    fn scip_edges(folders: &[&str], graph: &ScipGraph) -> Vec<Edge> {
+        graph
+            .refs
+            .iter()
+            .filter(|r| r.callee_callable || TYPE_KINDS.contains(&r.callee_kind.as_str()))
+            .filter_map(|r| {
+                let from = Self::owner(folders, &r.from_file)?;
+                let to = Self::owner(folders, &r.to_file)?;
+                Self::counts(from, to).then(|| Edge {
+                    from: from.to_string(),
+                    to: to.to_string(),
+                    file: r.from_file.clone(),
+                    line: Some(r.line as usize),
+                    via: if r.callee_callable {
+                        format!("calls `{}()`", r.callee_name)
+                    } else {
+                        format!("uses type `{}`", r.callee_name)
+                    },
+                })
+            })
+            .collect()
+    }
+
+    /// Dependencies between workspace packages, from `cargo metadata`.
+    fn cargo_edges(workspace_root: &Path, folders: &[&str]) -> Result<Vec<Edge>, BackendError> {
+        if !workspace_root.join("Cargo.toml").is_file() {
+            return Ok(Vec::new());
+        }
+        let root = workspace_root
+            .canonicalize()
+            .map_err(|source| BackendError::Io {
+                path: workspace_root.display().to_string(),
+                source,
+            })?;
+        let output = Command::new("cargo")
+            .args(["metadata", "--no-deps", "--format-version", "1"])
+            .current_dir(&root)
+            .output()
+            .map_err(|err| BackendError::Index {
+                reason: format!("cannot run `cargo metadata`: {err}"),
+            })?;
+        if !output.status.success() {
+            return Err(BackendError::Index {
+                reason: format!(
+                    "`cargo metadata` failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ),
+            });
+        }
+        let value: Value =
+            serde_json::from_slice(&output.stdout).map_err(|err| BackendError::Index {
+                reason: format!("`cargo metadata` output is not JSON: {err}"),
+            })?;
+        let packages = value
+            .get("packages")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        // Package name -> repo-relative folder of its manifest.
+        let mut package_folder: BTreeMap<&str, String> = BTreeMap::new();
+        for pkg in packages {
+            let name = pkg.get("name").and_then(Value::as_str);
+            let manifest = pkg.get("manifest_path").and_then(Value::as_str);
+            if let (Some(name), Some(manifest)) = (name, manifest)
+                && let Some(dir) = Path::new(manifest).parent()
+                && let Ok(rel) = dir.strip_prefix(&root)
+            {
+                package_folder.insert(
+                    name,
+                    ScopeHelpers::normalize_rel_folder(&rel.to_string_lossy().replace('\\', "/")),
+                );
+            }
+        }
+        let mut edges = Vec::new();
+        for pkg in packages {
+            let Some(name) = pkg.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(pkg_folder) = package_folder.get(name) else {
+                continue;
+            };
+            let manifest = ComponentHelpers::rel_file(pkg_folder, "Cargo.toml");
+            let manifest_text = std::fs::read_to_string(root.join(&manifest)).unwrap_or_default();
+            let deps = pkg.get("dependencies").and_then(Value::as_array);
+            for dep in deps.map(Vec::as_slice).unwrap_or_default() {
+                let Some(dep_name) = dep.get("name").and_then(Value::as_str) else {
+                    continue;
+                };
+                let Some(dep_folder) = package_folder.get(dep_name) else {
+                    continue;
+                };
+                let (Some(from), Some(to)) = (
+                    Self::owner(folders, pkg_folder),
+                    Self::owner(folders, dep_folder),
+                ) else {
+                    continue;
+                };
+                if Self::counts(from, to) {
+                    edges.push(Edge {
+                        from: from.to_string(),
+                        to: to.to_string(),
+                        file: manifest.clone(),
+                        line: Self::manifest_line(&manifest_text, dep_name),
+                        via: format!("Cargo dependency `{dep_name}`"),
+                    });
+                }
+            }
+        }
+        Ok(edges)
+    }
+
+    /// 1-based line where `dep` is declared in a Cargo manifest, when found.
+    fn manifest_line(text: &str, dep: &str) -> Option<usize> {
+        text.lines()
+            .position(|line| {
+                let line = line.trim_start();
+                line.strip_prefix(dep)
+                    .is_some_and(|rest| rest.starts_with([' ', '=', '.']))
+                    || line.contains(&format!("package = \"{dep}\""))
+            })
+            .map(|i| i + 1)
+    }
+
+    /// Deepest component folder that contains `path`.
+    fn owner<'a>(folders: &[&'a str], path: &str) -> Option<&'a str> {
+        folders
+            .iter()
+            .copied()
+            .filter(|f| *f == "." || path == *f || Self::is_inside(path, f))
+            .max_by_key(|f| (*f != ".", f.len()))
+    }
+
+    /// A dependency counts unless it stays inside one component or goes from a
+    /// parent into its own descendant (the parent scope includes its children).
+    fn counts(from: &str, to: &str) -> bool {
+        from != to && !Self::is_inside(to, from)
+    }
+
+    /// True when `path` is strictly inside `folder`.
+    fn is_inside(path: &str, folder: &str) -> bool {
+        folder == "." && path != "." || path.starts_with(&format!("{folder}/"))
+    }
+
+    /// Keeps the first edge per (from, to). SCIP edges come first, so code evidence
+    /// wins over the manifest.
+    fn first_per_pair(edges: Vec<Edge>) -> Vec<Edge> {
+        let mut by_pair: BTreeMap<(String, String), Edge> = BTreeMap::new();
+        for edge in edges {
+            by_pair
+                .entry((edge.from.clone(), edge.to.clone()))
+                .or_insert(edge);
+        }
+        by_pair.into_values().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scip::ScipRef;
+    use crate::scope::ConnorFolderMeta;
+
+    const FOLDERS: [&str; 4] = [".", "a", "a/inner", "b"];
+
+    fn scip_ref(from_file: &str, to_file: &str, name: &str, callable: bool) -> ScipRef {
+        ScipRef {
+            from_id: None,
+            to_id: name.to_string(),
+            from_file: from_file.to_string(),
+            to_file: to_file.to_string(),
+            line: 7,
+            callee_name: name.to_string(),
+            callee_signature: String::new(),
+            callee_kind: if callable { "Function" } else { "Struct" }.to_string(),
+            callee_callable: callable,
+        }
+    }
+
+    fn component(folder: &str, deps: &[&str]) -> Component {
+        Component {
+            folder: folder.to_string(),
+            meta: Some(ConnorFolderMeta {
+                title: Some("T".to_string()),
+                one_liner: Some("O".to_string()),
+                declared_deps: deps.iter().map(ToString::to_string).collect(),
+                ..ConnorFolderMeta::default()
+            }),
+        }
+    }
+
+    fn edge(from: &str, to: &str) -> Edge {
+        Edge {
+            from: from.to_string(),
+            to: to.to_string(),
+            file: format!("{from}/src/lib.rs"),
+            line: Some(1),
+            via: "calls `f()`".to_string(),
+        }
+    }
+
+    fn codes(diagnostics: &[Diagnostic]) -> Vec<(Code, String)> {
+        diagnostics
+            .iter()
+            .map(|d| (d.code, d.message.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn owner_is_deepest_component() {
+        assert_eq!(
+            DependencyHelpers::owner(&FOLDERS, "a/inner/x.rs"),
+            Some("a/inner")
+        );
+        assert_eq!(DependencyHelpers::owner(&FOLDERS, "a/x.rs"), Some("a"));
+        assert_eq!(DependencyHelpers::owner(&FOLDERS, "ab/x.rs"), Some("."));
+        assert_eq!(DependencyHelpers::owner(&["a"], "c/x.rs"), None);
+    }
+
+    #[test]
+    fn scip_edges_skip_internal_and_parent_to_child() {
+        let graph = ScipGraph {
+            refs: vec![
+                scip_ref("a/x.rs", "b/y.rs", "hello", true),
+                scip_ref("a/x.rs", "a/z.rs", "same", true),
+                scip_ref("a/x.rs", "a/inner/z.rs", "child", true),
+                scip_ref("a/inner/z.rs", "a/x.rs", "parent", false),
+                scip_ref("x.rs", "b/y.rs", "root_to_child", true),
+            ],
+            ..ScipGraph::default()
+        };
+        let edges = DependencyHelpers::scip_edges(&FOLDERS, &graph);
+        let pairs: Vec<(&str, &str, &str)> = edges
+            .iter()
+            .map(|e| (e.from.as_str(), e.to.as_str(), e.via.as_str()))
+            .collect();
+        assert_eq!(
+            pairs,
+            [
+                ("a", "b", "calls `hello()`"),
+                ("a/inner", "a", "uses type `parent`"),
+            ]
+        );
+    }
+
+    #[test]
+    fn first_evidence_per_pair_wins() {
+        let mut later = edge("a", "b");
+        later.file = "a/Cargo.toml".to_string();
+        let edges = DependencyHelpers::first_per_pair(vec![edge("a", "b"), later]);
+        assert_eq!(edges, [edge("a", "b")]);
+    }
+
+    #[test]
+    fn undeclared_dependency_is_c0004() {
+        let components = [component("a", &[]), component("b", &[])];
+        let diagnostics = DependencyHelpers::check(&components, &[edge("a", "b")]);
+        assert_eq!(
+            codes(&diagnostics),
+            [(
+                Code::C0004,
+                "undeclared dependency: `a` uses `b` (calls `f()`)".to_string()
+            )]
+        );
+        assert_eq!(diagnostics[0].file, "a/src/lib.rs");
+        assert_eq!(
+            diagnostics[0].help.as_deref(),
+            Some("add `\"b\"` to `declaredDeps` in `a/.connor`")
+        );
+    }
+
+    #[test]
+    fn declared_dependency_is_clean() {
+        let components = [component("a", &["b/"]), component("b", &[])];
+        assert!(DependencyHelpers::check(&components, &[edge("a", "b")]).is_empty());
+    }
+
+    #[test]
+    fn unused_declared_dependency_is_c0005() {
+        let components = [component("a", &["b"]), component("b", &[])];
+        assert_eq!(
+            codes(&DependencyHelpers::check(&components, &[])),
+            [(
+                Code::C0005,
+                "declared dependency `b` is not used by `a`".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn invalid_targets_are_c0003() {
+        let components = [
+            component("a", &["a", "missing", "a/inner"]),
+            component("a/inner", &[]),
+        ];
+        let found: Vec<Code> = DependencyHelpers::check(&components, &[])
+            .iter()
+            .map(|d| d.code)
+            .collect();
+        assert_eq!(found, [Code::C0003, Code::C0003, Code::C0003]);
+    }
+
+    #[test]
+    fn unparsed_component_is_skipped() {
+        let components = [
+            Component {
+                folder: "a".to_string(),
+                meta: None,
+            },
+            component("b", &[]),
+        ];
+        assert!(DependencyHelpers::check(&components, &[edge("a", "b")]).is_empty());
+    }
+
+    #[test]
+    fn manifest_line_finds_dependency() {
+        let text = "[package]\nname = \"a\"\n\n[dependencies]\nb-core = { path = \"../b\" }\nb = \"1\"\nalias = { package = \"zed\" }\n";
+        assert_eq!(DependencyHelpers::manifest_line(text, "b"), Some(6));
+        assert_eq!(DependencyHelpers::manifest_line(text, "b-core"), Some(5));
+        assert_eq!(DependencyHelpers::manifest_line(text, "zed"), Some(7));
+        assert_eq!(DependencyHelpers::manifest_line(text, "nope"), None);
+    }
+}

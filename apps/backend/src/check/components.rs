@@ -171,7 +171,8 @@ impl ComponentHelpers {
             .collect()
     }
 
-    fn rel_file(folder: &str, name: &str) -> String {
+    /// `name` inside `folder`, repo-relative (`name` alone for the root).
+    pub(super) fn rel_file(folder: &str, name: &str) -> String {
         if folder == "." {
             name.to_string()
         } else {

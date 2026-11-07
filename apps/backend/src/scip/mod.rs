@@ -184,7 +184,8 @@ impl ScipHelpers {
                 Err(err) => errors.push(err.to_string()),
             }
         }
-        if merged.symbols.is_empty() {
+        // Nothing to index (no Cargo workspace, no frontend) is an empty graph, not an error.
+        if merged.symbols.is_empty() && !errors.is_empty() {
             return Err(BackendError::Provider {
                 reason: format!("no SCIP symbols produced: {}", errors.join("; ")),
             });

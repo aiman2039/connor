@@ -11,6 +11,7 @@ use std::process::{Command, ExitCode};
 
 use clap::{Parser, Subcommand, ValueEnum};
 use connor_backend::check::CheckHelpers;
+use connor_backend::scip::ScipIndex;
 use render::RenderHelpers;
 
 #[derive(Parser)]
@@ -68,7 +69,7 @@ impl CheckCommand {
     fn execute(args: &CheckArgs) -> Result<ExitCode, String> {
         let CheckArgs { root, format } = args;
         let root = Self::resolve_root(root.as_deref())?;
-        let report = CheckHelpers::run(&root).map_err(|err| err.to_string())?;
+        let report = CheckHelpers::run(&root, &ScipIndex::new()).map_err(|err| err.to_string())?;
         let output = match format {
             Format::Text => RenderHelpers::text(&report),
             Format::Json => RenderHelpers::json(&report).map_err(|err| err.to_string())?,
