@@ -1,0 +1,255 @@
+use std::path::{Path, PathBuf};
+
+use super::*;
+use crate::check::{CheckHelpers, CheckMode, Stage};
+
+const META: &str = "{ \"title\": \"T\", \"oneLiner\": \"O\" }";
+
+fn fixture(files: &[(&str, &str)]) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "connor-fix-test-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (path, content) in files {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    dir
+}
+
+fn check(dir: &Path) -> CheckReport {
+    CheckHelpers::run(dir, &ScipIndex::new(), CheckMode::AllStages).unwrap()
+}
+
+fn plan(dir: &Path, report: &CheckReport, add_uses: bool) -> FixPlan {
+    FixHelpers::plan(dir, &ScipIndex::new(), report, FixOptions { add_uses }).unwrap()
+}
+
+fn codes(diagnostics: &[Diagnostic]) -> Vec<Code> {
+    diagnostics.iter().map(|d| d.code).collect()
+}
+
+fn read(dir: &Path, file: &str) -> String {
+    std::fs::read_to_string(dir.join(file)).unwrap()
+}
+
+const SPEC: &str = "# Component a\ncomponent a\npurpose \"A\"  # why\n\n# deps\nuses b\nallow C0004 b reason \"later\"  # temp\n# end\n";
+
+/// `a` declares `b` and allows a C0004 on `b`, but has no code: C0005 and C0007.
+fn stale() -> PathBuf {
+    fixture(&[
+        (".connor.jsonc", META),
+        ("a/.connor.jsonc", META),
+        ("a/.connor.spec", SPEC),
+        ("b/.connor.jsonc", META),
+    ])
+}
+
+#[test]
+fn stale_uses_and_allow_are_removed_keeping_comments() {
+    let dir = stale();
+    let report = check(&dir);
+    assert_eq!(codes(&report.diagnostics), [Code::C0005, Code::C0007]);
+    let plan = plan(&dir, &report, false);
+    assert_eq!(
+        plan.fixed,
+        [
+            Fixed {
+                code: Code::C0005,
+                file: "a/.connor.spec".to_string(),
+                change: "removed `b` from `uses`".to_string(),
+            },
+            Fixed {
+                code: Code::C0007,
+                file: "a/.connor.spec".to_string(),
+                change: "removed `allow C0004 b`".to_string(),
+            },
+        ]
+    );
+    assert!(FixHelpers::unresolved(&report, &plan).is_empty());
+    FixHelpers::write(&dir, &plan).unwrap();
+    assert_eq!(
+        read(&dir, "a/.connor.spec"),
+        "# Component a\ncomponent a\npurpose \"A\"  # why\n\n# deps\n# end\n"
+    );
+    let again = check(&dir);
+    assert!(again.diagnostics.is_empty(), "{:?}", again.diagnostics);
+    let second = self::plan(&dir, &again, true);
+    assert!(second.fixed.is_empty() && second.changes.is_empty());
+}
+
+#[test]
+fn dry_run_diff_writes_nothing() {
+    let dir = fixture(&[
+        (".connor.jsonc", META),
+        ("a/.connor.jsonc", META),
+        ("a/.connor.spec", SPEC),
+        ("b/.connor.jsonc", META),
+        ("web/package.json", "{ \"description\": \"The web app\" }"),
+    ]);
+    let report = check(&dir);
+    let plan = plan(&dir, &report, false);
+    let diff = FixHelpers::diff(&plan);
+    assert!(
+        diff.contains("--- a/a/.connor.spec\n+++ b/a/.connor.spec\n"),
+        "{diff}"
+    );
+    assert!(diff.contains("\n-uses b\n"), "{diff}");
+    assert!(
+        diff.contains("--- /dev/null\n+++ b/web/.connor.spec\n"),
+        "{diff}"
+    );
+    assert!(diff.contains("+component web\n"), "{diff}");
+    assert_eq!(read(&dir, "a/.connor.spec"), SPEC);
+    assert!(!dir.join("web/.connor.jsonc").exists());
+    assert!(!dir.join("web/.connor.spec").exists());
+}
+
+#[test]
+fn c0001_creates_draft_metadata_with_init() {
+    let dir = fixture(&[
+        (".connor.jsonc", META),
+        ("web/package.json", "{ \"description\": \"The web app\" }"),
+        ("tool/package.json", "{}"),
+    ]);
+    let report = check(&dir);
+    let plan = plan(&dir, &report, false);
+    let paths: Vec<&str> = plan.changes.iter().map(|c| c.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "tool/.connor.jsonc",
+            "tool/.connor.spec",
+            "web/.connor.jsonc",
+            "web/.connor.spec"
+        ]
+    );
+    assert_eq!(
+        plan.todo,
+        ["replace the placeholder `oneLiner` in `tool/.connor.jsonc`"]
+    );
+    assert_eq!(
+        plan.fixed[1].change,
+        "created draft `web/.connor.jsonc`, `web/.connor.spec`"
+    );
+    FixHelpers::write(&dir, &plan).unwrap();
+    assert_eq!(
+        read(&dir, "web/.connor.spec"),
+        "component web\npurpose \"The web app\"\n"
+    );
+    assert!(!dir.join("AGENTS.md").exists());
+    let again = check(&dir);
+    assert!(again.diagnostics.is_empty(), "{:?}", again.diagnostics);
+}
+
+#[test]
+fn unparseable_spec_is_never_touched() {
+    let broken = "component a\nuses b\nflwo f\n";
+    let dir = fixture(&[
+        (".connor.jsonc", META),
+        ("a/.connor.jsonc", META),
+        ("a/.connor.spec", broken),
+        ("b/.connor.jsonc", META),
+    ]);
+    let mut report = check(&dir);
+    assert_eq!(codes(&report.diagnostics), [Code::C0008]);
+    // Even a finding that names the broken spec gets no edit.
+    report.diagnostics.push(Diagnostic {
+        file: "a/.connor.spec".to_string(),
+        line: Some(2),
+        code: Code::C0005,
+        message: "declared dependency `b` is not used by `a`".to_string(),
+        help: None,
+        component: Some("a".to_string()),
+        target: Some("b".to_string()),
+        stage: Stage::Dependencies,
+    });
+    let plan = plan(&dir, &report, true);
+    assert!(plan.changes.is_empty() && plan.fixed.is_empty());
+    assert_eq!(read(&dir, "a/.connor.spec"), broken);
+}
+
+fn undeclared(target: &str) -> Diagnostic {
+    Diagnostic {
+        file: "a/src/lib.rs".to_string(),
+        line: Some(2),
+        code: Code::C0004,
+        message: format!("undeclared dependency: `a` uses `{target}`"),
+        help: None,
+        component: Some("a".to_string()),
+        target: Some(target.to_string()),
+        stage: Stage::Dependencies,
+    }
+}
+
+#[test]
+fn undeclared_uses_are_added_only_when_asked_and_never_for_never() {
+    let spec = "component a\n# no deps yet\nnever c\n";
+    let dir = fixture(&[
+        (".connor.jsonc", META),
+        ("a/.connor.jsonc", META),
+        ("a/.connor.spec", spec),
+        ("b/.connor.jsonc", META),
+        ("c/.connor.jsonc", META),
+    ]);
+    let mut report = check(&dir);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    report.diagnostics = vec![undeclared("b"), undeclared("c")];
+    assert!(plan(&dir, &report, false).changes.is_empty());
+    let plan = plan(&dir, &report, true);
+    assert_eq!(
+        plan.changes[0].after,
+        "component a\nuses b\n# no deps yet\nnever c\n"
+    );
+    assert_eq!(
+        codes(&FixHelpers::unresolved(&report, &plan)),
+        [Code::C0004]
+    );
+    assert_eq!(plan.fixed[0].change, "added `b` to `uses`");
+}
+
+fn rust_analyzer_available() -> bool {
+    std::process::Command::new("rust-analyzer")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+#[test]
+fn real_index_fix_uses_declares_the_dependency() {
+    if !rust_analyzer_available() {
+        eprintln!("skipped: rust-analyzer not installed");
+        return;
+    }
+    let dir = fixture(&[
+        (".connor.jsonc", META),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n",
+        ),
+        ("a/.connor.jsonc", META),
+        ("a/.connor.spec", "component a\n"),
+        (
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nb = { path = \"../b\" }\n",
+        ),
+        ("a/src/lib.rs", "pub fn run() -> u8 {\n    b::hello()\n}\n"),
+        ("b/.connor.jsonc", META),
+        (
+            "b/Cargo.toml",
+            "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        ("b/src/lib.rs", "pub fn hello() -> u8 {\n    1\n}\n"),
+    ]);
+    let report = check(&dir);
+    assert_eq!(codes(&report.diagnostics), [Code::C0004]);
+    let plan = plan(&dir, &report, true);
+    FixHelpers::write(&dir, &plan).unwrap();
+    assert_eq!(read(&dir, "a/.connor.spec"), "component a\nuses b\n");
+    assert!(check(&dir).diagnostics.is_empty());
+}

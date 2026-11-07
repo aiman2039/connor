@@ -44,6 +44,10 @@ Fix: add `web/.connor.jsonc` with the two required fields:
 
     { "title": "Web", "oneLiner": "The browser app." }
 
+`connor check --fix` can fix this: it creates a draft `.connor.jsonc` and `.connor.spec`
+for the folder, as `connor init` does. Replace the placeholder `oneLiner` when it
+reports one, and review the draft `uses`.
+
 Suppress: you can suppress this finding. Add the `allow` to the `.connor.spec` of the
 nearest parent component (the root component when there is no other). The target is
 the folder without `.connor.jsonc`:
@@ -163,6 +167,10 @@ Fix: when the dependency is intended, declare it:
 
 When it is not intended, remove the call, type use, constant use, or Cargo dependency.
 
+`connor check --fix --fix-uses` can fix this: it adds the folder to `uses` in
+`.connor.spec`. This changes intent, so plain `--fix` does not do it. It never adds a
+folder that the spec lists under `never` (that is C0010).
+
 Suppress: you can suppress this finding. Add the `allow` to the depending component's
 `.connor.spec`. The target is the folder it depends on. Use this only for an
 intentional, temporary exception:
@@ -196,6 +204,9 @@ Example:
        = help: remove `b` from `uses`
 
 Fix: remove the entry from `uses`. Add it again when the code uses the component.
+
+`connor check --fix` can fix this: it removes the entry from `uses` in `.connor.spec`
+(and the whole line when it was the last entry).
 
 Suppress: you can suppress this finding. Add the `allow` to the declaring component's
 `.connor.spec`. The target is the declared folder:
@@ -263,6 +274,8 @@ Example:
 
 Fix: delete the `allow` entry. When it should match a finding, make sure the code,
 the target folder, and the component that holds the entry are correct.
+
+`connor check --fix` can fix this: it removes the `allow` line from `.connor.spec`.
 
 Suppress: you cannot suppress C0007. An `allow` for C0007 gives C0006.
 
@@ -476,6 +489,22 @@ mod tests {
                 )),
                 "{code} page must name its stage"
             );
+        }
+    }
+
+    #[test]
+    fn fixable_codes_name_the_fix_flag() {
+        for code in Code::ALL {
+            let page = code.explain();
+            match code {
+                Code::C0001 | Code::C0005 | Code::C0007 => {
+                    assert!(page.contains("`connor check --fix` can fix this"), "{code}");
+                }
+                Code::C0004 => {
+                    assert!(page.contains("`connor check --fix --fix-uses` can fix this"));
+                }
+                _ => assert!(!page.contains("can fix this"), "{code}"),
+            }
         }
     }
 
