@@ -7,6 +7,7 @@
 
 mod anthropic;
 mod openai;
+mod replay;
 mod scripted;
 mod settings;
 mod structured;
@@ -16,6 +17,7 @@ use serde_json::Value;
 
 pub use anthropic::AnthropicClient;
 pub use openai::OpenAiClient;
+pub use replay::{RecordedCall, RecordedPrompt, RecordingClient, ReplayClient, ReplayMatcher};
 pub use scripted::{RecordedRequest, ScriptedClient};
 pub use settings::ModelSettings;
 pub use structured::{JsonAskInput, StructuredHelpers};
@@ -117,7 +119,7 @@ pub struct Usage {
     pub cache_write_tokens: u64,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ModelResponse {
     /// The assistant turn, ready to append to the history (carries its [`RawTurn`]).
     pub message: Message,
@@ -144,6 +146,9 @@ pub enum LlmError {
     },
     #[error("cannot decode provider response: {reason}")]
     Decode { reason: String },
+    /// A replayed request does not match its recording, or the recording ran out.
+    #[error("replay mismatch: {reason}")]
+    Replay { reason: String },
 }
 
 /// The model clients Connor can drive. An enum, not a trait object, so calls stay
@@ -152,6 +157,10 @@ pub enum ModelClient {
     OpenAi(OpenAiClient),
     Anthropic(AnthropicClient),
     Scripted(ScriptedClient),
+    /// Plays back a folder written by [`RecordingClient`] (`CONNOR_REPLAY`).
+    Replay(ReplayClient),
+    /// Wraps another client and writes each call to a folder (`CONNOR_RECORD`).
+    Recording(RecordingClient),
 }
 
 impl ModelClient {
@@ -160,6 +169,21 @@ impl ModelClient {
             Self::OpenAi(client) => client.complete(request).await,
             Self::Anthropic(client) => client.complete(request).await,
             Self::Scripted(client) => client.complete(request),
+            Self::Replay(client) => client.complete(request),
+            Self::Recording(client) => client.complete(request).await,
+        }
+    }
+
+    /// Wraps `self` in a [`RecordingClient`] when `CONNOR_RECORD=<dir>` is set.
+    pub fn record_from_env(self) -> Result<Self, LlmError> {
+        match std::env::var("CONNOR_RECORD")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+        {
+            Some(dir) => {
+                RecordingClient::new(self, std::path::Path::new(&dir)).map(Self::Recording)
+            }
+            None => Ok(self),
         }
     }
 }

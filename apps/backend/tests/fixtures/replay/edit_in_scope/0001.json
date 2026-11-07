@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "request": {
+    "model": "recorded-model",
+    "system_sha256": "60ddc0f6a00a91b74e5f6380b6f8d123b9b6dce466e0fd0e6094f6454b421c75",
+    "system": "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.\n\nACTIVE SCOPE: `a`. You may read anywhere in the repo. Writes outside the scope and edits to `.connor.jsonc` files pause for user approval. Follow the verification steps in the AGENTS.md rules below.\n\nRULE: Break decisions and plans into discrete items for one-by-one review. Never dump bulk lists without structured items.\n\nRULE: Respond brief-first: one-liner, then paragraph, then spec only on demand. Never dump a long plan.\n\nRULE: Before building, check for a well-established existing package/library and prefer it over building from scratch.\n\nRULE: Do not add a new dependency without flagging it for human approval.\n\n## AGENTS.md\nRoot rule: keep files short.\n\nGOAL: Greet",
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Make a/f.txt say hello world."
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "read_file",
+        "description": "Read a text file in the repo. Returns numbered lines. Use offset/limit for large files.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "limit": {
+              "description": "Number of lines",
+              "type": "integer"
+            },
+            "offset": {
+              "description": "First line, 1-based",
+              "type": "integer"
+            },
+            "path": {
+              "description": "Repo-relative path",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "name": "list_dir",
+        "description": "List a folder in the repo. Folders end with `/`.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "description": "Repo-relative folder, `.` for the root",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "name": "write_file",
+        "description": "Create or overwrite a file. Writes outside the active scope need user approval.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "content": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "content"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "name": "edit_file",
+        "description": "Replace one exact, unique occurrence of old_string with new_string. Read the file first.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "new_string": {
+              "type": "string"
+            },
+            "old_string": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "old_string",
+            "new_string"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "name": "run_command",
+        "description": "Run a program with arguments (argv, no shell) from the repo root. Verify commands such as `cargo test`, `cargo clippy`, `connor check`, `git diff`, `rg` run directly; others need user approval.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "argv": {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "argv"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "name": "load_rules",
+        "description": "Load the rules (AGENTS.md, CLAUDE.md, .cursor/rules, AGENTS.override.md, .connor.jsonc rules) of a folder below the active scope before you work there. Rules of the scope and its parents are already in the system prompt.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "description": "Repo-relative folder",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        }
+      }
+    ],
+    "max_tokens": 1000
+  },
+  "response": {
+    "message": {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_1",
+          "name": "read_file",
+          "input": {
+            "path": "a/f.txt"
+          }
+        }
+      ]
+    },
+    "stop": "tool_use",
+    "usage": {
+      "input_tokens": 120,
+      "output_tokens": 20,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+    },
+    "notices": []
+  }
+}
