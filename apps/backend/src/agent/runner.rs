@@ -8,9 +8,11 @@ use super::delegate::DelegateEnd;
 use super::grants::GrantHelpers;
 use super::hooks::{HookHelpers, HookOutcome};
 use super::mcp::{McpStart, McpTools};
+use super::prune::{KEEP_STEPS, PruneHelpers};
 use super::thread::{
     AgentEvent, AgentThread, ContextItem, Decision, PendingTools, RunEnd, ToolCall,
 };
+use super::todo::TodoHelpers;
 use super::tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 use crate::config::{ConfigHelpers, HarnessConfig};
 use crate::llm::{ContentBlock, LlmError, ModelClient, ModelRequest, StopReason};
@@ -48,8 +50,19 @@ const SUMMARY_PROMPT: &str = "Summarize the conversation below so another engine
 const RULES_BUDGET_TOKENS: u64 = 32_000;
 /// Each compacted tool result keeps at most this many characters in the transcript.
 const SUMMARY_RESULT_CHARS: usize = 2_000;
+/// Added to the system prompt while the thread is in plan mode (`/plan`).
+const PLAN_MODE_PROMPT: &str = "PLAN MODE is on. Read and investigate, but do not change anything: writes, `request_change`, `delegate`, MCP tools and commands that are not read-only are refused. Finish with a plan: the steps, the files to change, and how to verify. The user turns plan mode off to let you carry it out.";
 /// Why a cancelled run stopped (see [`AgentThread::cancel`]).
 const CANCELLED: &str = "cancelled by the user";
+
+/// Where compaction cuts the history.
+enum CompactCut {
+    /// Before this message, the latest user prompt.
+    Prompt(usize),
+    /// Inside the current turn: messages before `at` (a tool-results message) go into the
+    /// summary with it; `at` becomes a note that repeats `prompt`, the user's request.
+    MidTurn { at: usize, prompt: String },
+}
 
 /// Where a tool step ended.
 enum StepEnd {
@@ -156,8 +169,13 @@ impl AgentRunner<'_> {
             mut results,
             approval,
             child_thread,
+            user_command,
         } = pending;
-        let mcp = self.mcp(thread, on_event).await;
+        let mcp = if user_command {
+            McpTools::default()
+        } else {
+            self.mcp(thread, on_event).await
+        };
         let Some((first, rest)) = calls.split_first() else {
             return self.drive(thread, &mcp, on_event).await;
         };
@@ -224,9 +242,18 @@ impl AgentRunner<'_> {
                     results,
                     approval: next.clone(),
                     child_thread,
+                    user_command,
                 });
                 return Ok(RunEnd::Paused(next));
             }
+        }
+        if user_command {
+            // A `!cmd`: its result becomes a note; the model is not called now.
+            let ran = decision != Decision::Deny && Self::plan_refusal(thread, first).is_none();
+            if let (Some(ContentBlock::ToolResult { content, .. }), true) = (results.last(), ran) {
+                thread.add_command_note(&ToolHelpers::argv(&first.input), content);
+            }
+            return Ok(RunEnd::Done(StopReason::EndTurn));
         }
         let hooks = self.hooks(thread, on_event);
         match self
@@ -239,6 +266,80 @@ impl AgentRunner<'_> {
                 self.drive(thread, &mcp, on_event).await
             }
         }
+    }
+
+    /// `!cmd`: runs `argv` for the user through the gate of the agent's `run_command`
+    /// (plan mode, allowlist or approval, sandbox, unsandboxed escalation, tool hooks).
+    /// The result goes into the thread as a `[command]` note for the next model call; no
+    /// model call is made. A command that needs approval pauses like an agent call, and
+    /// [`Self::resume`] finishes it.
+    pub async fn command(
+        &self,
+        thread: &mut AgentThread,
+        argv: Vec<String>,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<RunEnd, AgentError> {
+        if thread.pending.is_some() {
+            return Err(AgentError::AwaitingApproval);
+        }
+        let call = ToolCall {
+            id: format!("cmd_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]),
+            name: "run_command".to_string(),
+            input: json!({ "argv": argv }),
+        };
+        on_event(AgentEvent::ToolCall {
+            id: call.id.clone(),
+            name: call.name.clone(),
+            input: call.input.clone(),
+        });
+        let refused = Self::plan_refusal(thread, &call).is_some();
+        let hooks = self.hooks(thread, on_event);
+        let mode = CallMode {
+            gate: Self::command_gate(thread, &argv),
+            pre_hooks: true,
+            resume_child: None,
+        };
+        let end = self
+            .execute_call(thread, &hooks, &McpTools::default(), &call, mode, on_event)
+            .await;
+        match end {
+            CallEnd::Done(ContentBlock::ToolResult { content, .. }) if !refused => {
+                thread.add_command_note(&argv, &content);
+            }
+            CallEnd::Done(_) => on_event(AgentEvent::Notice {
+                text:
+                    "plan mode is on: `!` runs only read-only commands; /plan off allows the others"
+                        .to_string(),
+            }),
+            CallEnd::NeedsApproval {
+                approval,
+                child_thread,
+            } => {
+                on_event(AgentEvent::PermissionRequest {
+                    tool_call_id: call.id.clone(),
+                    approval: approval.clone(),
+                    child_thread: child_thread.clone(),
+                });
+                thread.pending = Some(PendingTools {
+                    calls: vec![call],
+                    results: Vec::new(),
+                    approval: approval.clone(),
+                    child_thread,
+                    user_command: true,
+                });
+                return Ok(RunEnd::Paused(approval));
+            }
+        }
+        Ok(RunEnd::Done(StopReason::EndTurn))
+    }
+
+    /// Why plan mode refuses `call` on this thread; `None` when plan mode is off or the
+    /// call only reads.
+    fn plan_refusal(thread: &AgentThread, call: &ToolCall) -> Option<String> {
+        if !thread.plan {
+            return None;
+        }
+        ToolHelpers::plan_refusal(&call.name, &call.input)
     }
 
     async fn drive(
@@ -257,11 +358,8 @@ impl AgentRunner<'_> {
                 });
                 return Ok(RunEnd::Blocked(CANCELLED.to_string()));
             }
-            if self.compact_at_tokens > 0
-                && thread.context_tokens > self.compact_at_tokens
-                && Self::compact_cut(thread) > 0
-            {
-                self.compact(thread, None, on_event).await?;
+            if self.compact_at_tokens > 0 && thread.context_tokens > self.compact_at_tokens {
+                self.relieve_context(thread, on_event).await?;
             }
             let wrap = PromptWrap::collect(self.workspace_root, &thread.scope);
             let (system, items) = self.system_prompt(thread, &wrap);
@@ -388,6 +486,7 @@ impl AgentRunner<'_> {
                         results,
                         approval: approval.clone(),
                         child_thread,
+                        user_command: false,
                     });
                     return StepEnd::Paused(approval);
                 }
@@ -400,7 +499,7 @@ impl AgentRunner<'_> {
     /// `post_tool` may add context to the result. Hooks never bypass approvals.
     async fn execute_call(
         &self,
-        thread: &AgentThread,
+        thread: &mut AgentThread,
         hooks: &[HookEntry],
         mcp: &McpTools,
         call: &ToolCall,
@@ -414,6 +513,12 @@ impl AgentRunner<'_> {
         } = mode;
         let tool = json!({ "id": call.id, "name": call.name, "input": call.input });
         let (mut content, is_error, blocked) = 'run: {
+            // A paused delegation still gets the user's decision.
+            if resume_child.is_none()
+                && let Some(reason) = Self::plan_refusal(thread, call)
+            {
+                break 'run (reason, true, true);
+            }
             if pre_hooks {
                 let verdict = self
                     .fire(
@@ -444,6 +549,17 @@ impl AgentRunner<'_> {
                         break 'run (content, is_error, false);
                     }
                 }
+            }
+            if call.name == "todo" {
+                break 'run match TodoHelpers::parse(&call.input) {
+                    Ok(items) => {
+                        let content = TodoHelpers::result(&items);
+                        thread.todos.clone_from(&items);
+                        on_event(AgentEvent::Todo { items });
+                        (content, false, false)
+                    }
+                    Err(reason) => (reason, true, false),
+                };
             }
             let ctx = ToolContext {
                 workspace_root: self.workspace_root,
@@ -616,10 +732,52 @@ impl AgentRunner<'_> {
             .unwrap_or_default()
     }
 
-    /// Replaces the turns before the latest user prompt with a model-written summary
-    /// (merged with any earlier summary). Tool calls and their results stay paired because
-    /// the cut is at a user text message. `focus` (e.g. "keep the API decisions") tells the
-    /// summary what to keep in detail. Returns `false` when there is nothing to compact.
+    /// Over the threshold: prune old tool results of the current turn first (no model
+    /// call), then compact when the estimate is still over.
+    async fn relieve_context(
+        &self,
+        thread: &mut AgentThread,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<(), AgentError> {
+        Self::prune(thread, self.compact_at_tokens * 7 / 10, on_event);
+        if thread.context_tokens > self.compact_at_tokens && Self::compact_cut(thread).is_some() {
+            self.compact(thread, None, on_event).await?;
+        }
+        Ok(())
+    }
+
+    /// Shortens old tool results of the current turn until the estimated context is under
+    /// `target_tokens`, and records the edits for the store.
+    fn prune(
+        thread: &mut AgentThread,
+        target_tokens: u64,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) {
+        let need_chars = thread.context_tokens.saturating_sub(target_tokens) * 4;
+        let report = PruneHelpers::prune(&mut thread.messages, KEEP_STEPS, need_chars as usize);
+        if report.results == 0 {
+            return;
+        }
+        for &index in &report.messages {
+            thread.rewritten_messages.insert(
+                thread.compacted_messages + index,
+                thread.messages[index].content.clone(),
+            );
+        }
+        let removed = (report.chars_before - report.chars_after) as u64;
+        thread.context_tokens = thread.context_tokens.saturating_sub(removed / 4);
+        on_event(AgentEvent::Pruned {
+            results: report.results,
+            chars_before: report.chars_before,
+            chars_after: report.chars_after,
+        });
+    }
+
+    /// Replaces older history with a model-written summary (merged with any earlier
+    /// summary): the turns before the latest user prompt, or, when the current turn is the
+    /// whole history, its earlier tool steps (see [`CompactCut::MidTurn`]). Tool calls and
+    /// their results stay paired. `focus` (e.g. "keep the API decisions") tells the summary
+    /// what to keep in detail. Returns `false` when there is nothing to compact.
     pub async fn compact(
         &self,
         thread: &mut AgentThread,
@@ -629,20 +787,48 @@ impl AgentRunner<'_> {
         if thread.pending.is_some() {
             return Err(AgentError::AwaitingApproval);
         }
-        let cut = Self::compact_cut(thread);
-        if cut == 0 {
+        let Some(cut) = Self::compact_cut(thread) else {
             on_event(AgentEvent::Notice {
                 text: "nothing to compact: the latest prompt is the first message".to_string(),
             });
             return Ok(false);
-        }
+        };
         let tokens_before = Self::history_tokens(thread);
-        let transcript = Self::transcript(thread.summary.as_deref(), &thread.messages[..cut]);
+        let summary = self.summarize(thread, focus, &cut).await?;
+        let removed_messages = Self::apply_cut(thread, &cut);
+        thread.summary = Some(summary.clone());
+        thread.context_tokens = 0;
+        on_event(AgentEvent::Compacted {
+            summary,
+            removed_messages,
+            tokens_before,
+            tokens_after: Self::history_tokens(thread),
+        });
+        Ok(true)
+    }
+
+    /// Asks the model for the summary of the messages `cut` removes.
+    async fn summarize(
+        &self,
+        thread: &mut AgentThread,
+        focus: Option<&str>,
+        cut: &CompactCut,
+    ) -> Result<String, AgentError> {
+        let (removed, mid_turn) = match cut {
+            CompactCut::Prompt(at) => (&thread.messages[..*at], String::new()),
+            CompactCut::MidTurn { at, prompt } => (
+                &thread.messages[..=*at],
+                format!(
+                    "\n\nThe cut is in the middle of the current turn: the conversation ends with earlier tool steps of a task that is still running. Keep what they found and changed. The user's latest prompt, verbatim:\n<prompt>\n{prompt}\n</prompt>"
+                ),
+            ),
+        };
+        let transcript = Self::transcript(thread.summary.as_deref(), removed);
         let request = crate::llm::Message {
             role: crate::llm::Role::User,
             content: vec![ContentBlock::Text {
                 text: format!(
-                    "{}\n\n<conversation>\n{transcript}\n</conversation>",
+                    "{}{mid_turn}\n\n<conversation>\n{transcript}\n</conversation>",
                     Self::summary_prompt(focus)
                 ),
             }],
@@ -669,17 +855,29 @@ impl AgentRunner<'_> {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        thread.messages.drain(..cut);
-        thread.compacted_messages += cut;
-        thread.summary = Some(summary.trim().to_string());
-        thread.context_tokens = 0;
-        on_event(AgentEvent::Compacted {
-            summary: summary.trim().to_string(),
-            removed_messages: cut,
-            tokens_before,
-            tokens_after: Self::history_tokens(thread),
-        });
-        Ok(true)
+        Ok(summary.trim().to_string())
+    }
+
+    /// Drops the messages `cut` removes; returns how many. A mid-turn cut replaces the
+    /// tool results at the cut with a user note that repeats the prompt, so the history
+    /// still starts with a user message and every tool result keeps its call.
+    fn apply_cut(thread: &mut AgentThread, cut: &CompactCut) -> usize {
+        let at = match cut {
+            CompactCut::Prompt(at) => *at,
+            CompactCut::MidTurn { at, prompt } => {
+                let note = PruneHelpers::mid_turn_note(prompt);
+                thread
+                    .rewritten_messages
+                    .insert(thread.compacted_messages + at, note.clone());
+                thread.messages[*at].content = note;
+                *at
+            }
+        };
+        thread.messages.drain(..at);
+        thread.compacted_messages += at;
+        let first = thread.compacted_messages;
+        thread.rewritten_messages.retain(|&index, _| index >= first);
+        at
     }
 
     /// The summary instructions, with the user's focus when given.
@@ -700,17 +898,19 @@ impl AgentRunner<'_> {
         ))
     }
 
-    /// Index of the latest user prompt (a user message starting with text); turns before
-    /// it can be compacted. `0` = nothing to compact.
-    fn compact_cut(thread: &AgentThread) -> usize {
-        thread
-            .messages
-            .iter()
-            .rposition(|m| {
-                m.role == crate::llm::Role::User
-                    && matches!(m.content.first(), Some(ContentBlock::Text { .. }))
-            })
-            .unwrap_or(0)
+    /// Where compaction cuts: at the latest user prompt when turns come before it, else
+    /// at a finished tool step inside the current turn that leaves the last
+    /// [`KEEP_STEPS`] steps. `None` = nothing to compact.
+    fn compact_cut(thread: &AgentThread) -> Option<CompactCut> {
+        match PruneHelpers::latest_prompt(&thread.messages) {
+            Some(at) if at > 0 => Some(CompactCut::Prompt(at)),
+            _ => PruneHelpers::mid_turn_cut(&thread.messages, KEEP_STEPS).map(|at| {
+                CompactCut::MidTurn {
+                    at,
+                    prompt: PruneHelpers::turn_prompt(&thread.messages),
+                }
+            }),
+        }
     }
 
     /// Plain-text rendering of messages for the summarizer (no provider raw items).
@@ -786,21 +986,14 @@ impl AgentRunner<'_> {
         if call.name != "run_command" {
             return Gate::Check;
         }
-        let argv: Vec<String> = call
-            .input
-            .get("argv")
-            .and_then(serde_json::Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(serde_json::Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
-        if thread.unsandboxed_commands.contains(&argv) {
+        Self::command_gate(thread, &ToolHelpers::argv(&call.input))
+    }
+
+    /// The gate for a command: what "allow always" remembered for this argv, else `Check`.
+    fn command_gate(thread: &AgentThread, argv: &[String]) -> Gate {
+        if thread.unsandboxed_commands.contains(argv) {
             Gate::Unsandboxed
-        } else if thread.allowed_commands.contains(&argv) {
+        } else if thread.allowed_commands.contains(argv) {
             Gate::Approved
         } else {
             Gate::Check
@@ -977,11 +1170,14 @@ impl AgentRunner<'_> {
         parts.push((
             "instructions".to_string(),
             format!(
-                "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.\n\nACTIVE SCOPE: `{}`. You may read anywhere in the repo. Writes outside the scope and edits to `{META_FILE}` files pause for user approval. For a change in another component, prefer `request_change` over editing across the boundary. Follow the verification steps in the AGENTS.md rules below.",
+                "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.\n\nACTIVE SCOPE: `{}`. You may read anywhere in the repo. Writes outside the scope and edits to `{META_FILE}` files pause for user approval. For a change in another component, prefer `request_change` over editing across the boundary. For a task with several steps, keep a todo list with the `todo` tool and update it as you go. Follow the verification steps in the AGENTS.md rules below.",
                 thread.scope
             ),
             false,
         ));
+        if thread.plan {
+            parts.push(("plan mode".to_string(), PLAN_MODE_PROMPT.to_string(), false));
+        }
         for rule in ConfigHelpers::rules() {
             if config.rules.contains(&rule.id) {
                 parts.push((
@@ -1180,7 +1376,7 @@ mod tests {
         assert!(requests[0].system.contains("ACTIVE SCOPE: `a`"));
         assert!(requests[0].system.contains("GOAL: Fix a"));
         assert!(!requests[0].system.contains("structured JSON"));
-        assert_eq!(requests[0].tool_names.len(), 8);
+        assert_eq!(requests[0].tool_names.len(), 9);
         assert_eq!(f.thread.messages.len(), 4);
         assert_eq!(
             tool_results(&f.thread.messages[2]),
@@ -1669,6 +1865,163 @@ mod tests {
         assert!(!AgentRunner::summary_prompt(Some("  ")).contains("FOCUS"));
     }
 
+    /// A long single turn: `steps` reads of a 200-line file; the last read reports
+    /// `last_input` tokens. Then `tail` responses.
+    fn long_turn(steps: usize, last_input: u64, tail: Vec<ModelResponse>) -> Fixture {
+        let mut responses: Vec<ModelResponse> = (0..steps)
+            .map(|i| {
+                call(
+                    &format!("c{i}"),
+                    "read_file",
+                    json!({ "path": "a/big.txt" }),
+                )
+            })
+            .collect();
+        if let Some(last) = responses.last_mut() {
+            last.usage.input_tokens = last_input;
+        }
+        responses.extend(tail);
+        let f = Fixture::new(responses);
+        let big = (0..200)
+            .map(|i| format!("line {i} of the output"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(f.root.join("a/big.txt"), big).unwrap();
+        f
+    }
+
+    async fn send_with_threshold(f: &mut Fixture, text: &str, compact_at_tokens: u64) {
+        let runner = AgentRunner {
+            max_steps: 10,
+            compact_at_tokens,
+            ..runner(&f.client, &f.root, &f.config)
+        };
+        let events = &mut f.events;
+        runner
+            .send(&mut f.thread, text, &mut |e| events.push(e))
+            .await
+            .unwrap();
+    }
+
+    /// Starts with a user text, roles alternate, and every tool result answers a call of
+    /// the message before it (valid for Anthropic and OpenAI).
+    fn assert_valid_history(messages: &[Message]) {
+        assert_eq!(messages[0].role, Role::User);
+        assert!(matches!(messages[0].content[0], ContentBlock::Text { .. }));
+        for pair in messages.windows(2) {
+            assert_ne!(pair[0].role, pair[1].role);
+        }
+        for (i, message) in messages.iter().enumerate() {
+            for block in &message.content {
+                if let ContentBlock::ToolResult { tool_use_id, .. } = block {
+                    assert!(messages[i - 1].content.iter().any(
+                        |b| matches!(b, ContentBlock::ToolUse { id, .. } if id == tool_use_id)
+                    ));
+                }
+            }
+        }
+    }
+
+    fn pruned_event(events: &[AgentEvent]) -> Option<usize> {
+        events.iter().find_map(|e| match e {
+            AgentEvent::Pruned { results, .. } => Some(*results),
+            _ => None,
+        })
+    }
+
+    #[tokio::test]
+    async fn long_turn_over_the_threshold_prunes_old_results_without_a_model_call() {
+        let mut f = long_turn(6, 3_500, vec![text("done")]);
+        send_with_threshold(&mut f, "do the task", 3_000).await;
+        // 6 steps, the last 4 stay: 2 results pruned, which is enough; no summary call.
+        assert_eq!(pruned_event(&f.events), Some(2));
+        assert!(
+            !f.events
+                .iter()
+                .any(|e| matches!(e, AgentEvent::Compacted { .. }))
+        );
+        let requests = f.requests();
+        assert_eq!(requests.len(), 7);
+        let last = &requests[6].messages;
+        assert!(tool_results(&last[2])[0].0.contains("pruned by Connor"));
+        assert!(tool_results(&last[4])[0].0.contains("pruned by Connor"));
+        assert!(!tool_results(&last[6])[0].0.contains("pruned by Connor"));
+        assert_valid_history(last);
+        assert_eq!(
+            f.thread
+                .rewritten_messages
+                .keys()
+                .copied()
+                .collect::<Vec<_>>(),
+            vec![2, 4]
+        );
+    }
+
+    #[tokio::test]
+    async fn long_turn_still_over_after_pruning_is_compacted_inside_the_turn() {
+        let mut f = long_turn(6, 9_000, vec![text("SUMMARY mid"), text("done")]);
+        let store = ThreadStore::new(&f.root);
+        store
+            .create(&saved_header("t1", None, None), &f.thread)
+            .unwrap();
+        send_with_threshold(&mut f, "do the task", 3_000).await;
+        assert_eq!(pruned_event(&f.events), Some(2));
+        assert!(f.events.iter().any(|e| matches!(
+            e,
+            AgentEvent::Compacted {
+                removed_messages: 4,
+                ..
+            }
+        )));
+        let requests = f.requests();
+        let summary = format!("{:?}", requests[6].messages);
+        assert!(summary.contains("middle of the current turn"), "{summary}");
+        assert!(
+            summary.contains("<prompt>\\ndo the task\\n</prompt>"),
+            "{summary}"
+        );
+        assert!(summary.contains("Assistant called read_file"));
+        // The model continues from the note (with the prompt), then the last 4 steps.
+        let last = &requests[7].messages;
+        assert_valid_history(last);
+        assert_eq!(last.len(), 1 + 4 * 2);
+        assert!(matches!(
+            &last[0].content[0],
+            ContentBlock::Text { text } if text.starts_with(super::super::prune::MID_TURN_NOTE)
+                && text.ends_with("do the task")
+        ));
+        assert!(requests[7].system.contains("SUMMARY mid"));
+        assert_eq!(f.thread.compacted_messages, 4);
+        // Saved after the run (the cut messages were never saved), then loaded.
+        let saved = store.save(&f.thread, 0).unwrap();
+        let (_, loaded, loaded_saved) = store.load("t1").unwrap();
+        assert_eq!(loaded_saved, saved);
+        assert_eq!(loaded.messages, f.thread.messages);
+        assert_eq!(loaded.compacted_messages, 4);
+        assert_eq!(loaded.summary.as_deref(), Some("SUMMARY mid"));
+    }
+
+    #[tokio::test]
+    async fn manual_compact_of_a_single_long_turn_cuts_inside_it() {
+        let mut f = long_turn(6, 0, vec![text("done"), text("S")]);
+        send_with_threshold(&mut f, "do the task", 0).await;
+        let runner = runner(&f.client, &f.root, &f.config);
+        let compacted = runner
+            .compact(&mut f.thread, None, &mut |_| {})
+            .await
+            .unwrap();
+        assert!(compacted);
+        assert_eq!(f.thread.summary.as_deref(), Some("S"));
+        assert_eq!(f.thread.compacted_messages, 4);
+        assert_valid_history(&f.thread.messages);
+        // Too few steps left for another cut.
+        let compacted = runner
+            .compact(&mut f.thread, None, &mut |_| {})
+            .await
+            .unwrap();
+        assert!(!compacted);
+    }
+
     #[tokio::test]
     async fn context_receipt_lists_prompt_parts_and_warns_over_budget() {
         let mut f = Fixture::new(vec![text("ok"), text("ok")]);
@@ -1791,9 +2144,9 @@ done
             })
         );
         let names = &f.requests()[0].tool_names;
-        assert_eq!(names.len(), 9, "{names:?}");
+        assert_eq!(names.len(), 10, "{names:?}");
         assert_eq!(
-            names[8], "mcp__fake__echo",
+            names[9], "mcp__fake__echo",
             "`other` is not on the allowlist"
         );
         assert!(mcp_calls(&f.root).is_empty());
@@ -1866,7 +2219,7 @@ done
             ]),
         );
         assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
-        assert_eq!(f.requests()[0].tool_names.len(), 8);
+        assert_eq!(f.requests()[0].tool_names.len(), 9);
         let notice = f.events.iter().find_map(|e| match e {
             AgentEvent::Notice { text } if text.contains("MCP server `fake`") => Some(text),
             _ => None,
@@ -2143,5 +2496,252 @@ done
         assert!(results[3].1);
         assert!(results[3].0.contains("at most 3"), "{}", results[3].0);
         assert_eq!(ThreadStore::new(&f.root).list().unwrap().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn plan_mode_refuses_writes_and_other_commands_without_asking() {
+        let use_tool = |id: &str, name: &str, input: serde_json::Value| ContentBlock::ToolUse {
+            id: id.to_string(),
+            name: name.to_string(),
+            input,
+        };
+        let mut f = Fixture::new(vec![
+            reply(
+                vec![
+                    use_tool(
+                        "c1",
+                        "write_file",
+                        json!({ "path": "a/new.txt", "content": "x" }),
+                    ),
+                    use_tool("c2", "run_command", json!({ "argv": ["touch", "a/x"] })),
+                    use_tool("c3", "run_command", json!({ "argv": ["ls", "a"] })),
+                    use_tool("c4", "read_file", json!({ "path": "a/f.txt" })),
+                    use_tool(
+                        "c5",
+                        "request_change",
+                        json!({ "component": "b", "title": "t", "details": "d" }),
+                    ),
+                    use_tool("c6", "run_command", json!({ "argv": ["cargo", "test"] })),
+                ],
+                StopReason::ToolUse,
+            ),
+            text("here is the plan"),
+        ]);
+        f.thread.plan = true;
+        // "Allow always" from before does not bypass plan mode.
+        f.thread
+            .allowed_commands
+            .insert(vec!["touch".to_string(), "a/x".to_string()]);
+        assert_eq!(f.send("plan it").await, RunEnd::Done(StopReason::EndTurn));
+        assert!(f.thread.pending.is_none(), "nothing asks for approval");
+        assert!(!f.root.join("a/new.txt").exists() && !f.root.join("a/x").exists());
+        let results = tool_results(&f.thread.messages[2]);
+        let refused: Vec<bool> = results
+            .iter()
+            .map(|(content, is_error)| *is_error && content.contains("plan mode is on"))
+            .collect();
+        assert_eq!(refused, [true, true, false, false, true, true]);
+        assert!(results[2].0.contains("f.txt"), "{}", results[2].0);
+        assert!(results[0].0.contains("git status") && results[0].0.contains("/plan off"));
+
+        let system = &f.requests()[0].system;
+        assert!(system.contains("PLAN MODE is on"), "{system}");
+        assert!(system.contains("`todo` tool"));
+        f.thread.plan = false;
+        let preview = AgentRunner::preview(&f.root, &f.config, &f.thread, "");
+        assert!(!preview.system.contains("PLAN MODE"));
+        assert!(preview.items.iter().all(|i| i.source != "plan mode"));
+    }
+
+    #[test]
+    fn plan_commands_are_a_read_only_subset_of_the_allowlist() {
+        let argv = |words: &[&str]| json!({ "argv": words });
+        for ok in [
+            &["git", "status"][..],
+            &["git", "diff", "--stat"],
+            &["rg", "fn main"],
+            &["ls", "-la"],
+            &["cargo", "check", "-p", "x"],
+        ] {
+            assert_eq!(
+                ToolHelpers::plan_refusal("run_command", &argv(ok)),
+                None,
+                "{ok:?}"
+            );
+        }
+        for refused in [
+            &["cargo", "test"][..],
+            &["cargo", "build"],
+            &["cargo", "clippy", "--fix"],
+            &["git", "diff", "--output=x"],
+            &["rm", "-rf", "a"],
+            &["git", "commit"],
+        ] {
+            assert!(
+                ToolHelpers::plan_refusal("run_command", &argv(refused)).is_some(),
+                "{refused:?}"
+            );
+        }
+        for tool in ["read_file", "list_dir", "load_rules", "todo"] {
+            assert_eq!(ToolHelpers::plan_refusal(tool, &json!({})), None);
+        }
+        for tool in [
+            "write_file",
+            "edit_file",
+            "request_change",
+            "delegate",
+            "mcp__docs__search",
+        ] {
+            assert!(
+                ToolHelpers::plan_refusal(tool, &json!({})).is_some(),
+                "{tool}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn todo_tool_replaces_the_list_and_reports_it() {
+        let items = |list: serde_json::Value| json!({ "items": list });
+        let mut f = Fixture::new(vec![
+            call(
+                "c1",
+                "todo",
+                items(json!([
+                    { "text": "read", "status": "in_progress" },
+                    { "text": "fix", "status": "pending" },
+                ])),
+            ),
+            call(
+                "c2",
+                "todo",
+                items(json!([{ "text": "read", "status": "done" }])),
+            ),
+            call(
+                "c3",
+                "todo",
+                items(json!([{ "text": "", "status": "done" }])),
+            ),
+            text("done"),
+        ]);
+        f.thread.plan = true;
+        assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
+        assert_eq!(
+            f.thread.todos,
+            [crate::agent::TodoItem {
+                text: "read".to_string(),
+                status: crate::agent::TodoStatus::Done,
+            }],
+            "the second call replaced the list; the bad third call changed nothing"
+        );
+        let lists: Vec<usize> = f
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                AgentEvent::Todo { items } => Some(items.len()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(lists, [2, 1]);
+        assert_eq!(
+            tool_results(&f.thread.messages[4]),
+            [("todo list saved (1 of 1 done)\n[x] read".to_string(), false)]
+        );
+        assert!(tool_results(&f.thread.messages[6])[0].1);
+    }
+
+    impl Fixture {
+        async fn command(&mut self, argv: &[&str]) -> RunEnd {
+            let runner = runner(&self.client, &self.root, &self.config);
+            let events = &mut self.events;
+            runner
+                .command(
+                    &mut self.thread,
+                    argv.iter().map(|s| (*s).to_string()).collect(),
+                    &mut |e| events.push(e),
+                )
+                .await
+                .unwrap()
+        }
+
+        fn note(&self) -> String {
+            match self.thread.messages.last().map(|m| &m.content[..]) {
+                Some([.., ContentBlock::Text { text }]) => text.clone(),
+                other => panic!("no note: {other:?}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn user_command_runs_through_the_gate_and_becomes_a_note() {
+        let mut f = Fixture::new(vec![text("seen")]);
+        // Allowlisted: runs at once, no model call, the output waits as a note.
+        assert_eq!(
+            f.command(&["ls", "a"]).await,
+            RunEnd::Done(StopReason::EndTurn)
+        );
+        assert!(f.requests().is_empty());
+        let note = f.note();
+        assert!(note.starts_with("[command] $ ls a\n"), "{note}");
+        assert!(note.contains("exit 0") && note.contains("f.txt"), "{note}");
+        if super::super::sandbox::Sandbox::detect() == super::super::sandbox::Sandbox::None {
+            assert!(note.contains("no OS sandbox available"), "{note}");
+        }
+        assert!(matches!(
+            &f.events[..],
+            [AgentEvent::ToolCall { name, .. }, AgentEvent::ToolResult { is_error: false, .. }]
+                if name == "run_command"
+        ));
+
+        // Not allowlisted: pauses like an agent call; allow once runs it, no model call.
+        let end = f.command(&["touch", "a/x"]).await;
+        assert!(matches!(end, RunEnd::Paused(Approval::Command { .. })));
+        assert!(f.thread.pending.as_ref().unwrap().user_command);
+        assert!(!f.root.join("a/x").exists());
+        assert_eq!(
+            f.resume(Decision::AllowOnce).await,
+            RunEnd::Done(StopReason::EndTurn)
+        );
+        assert!(f.root.join("a/x").exists());
+        assert!(f.requests().is_empty());
+        assert!(f.note().starts_with("[command] $ touch a/x\n"));
+
+        // Deny: no note.
+        f.command(&["touch", "a/y"]).await;
+        let before = f.thread.messages.clone();
+        f.resume(Decision::Deny).await;
+        assert_eq!(f.thread.messages, before);
+        assert!(!f.root.join("a/y").exists());
+
+        // The notes go with the next message, before its text.
+        f.send("what do you see?").await;
+        let sent = &f.requests()[0].messages[0].content;
+        let texts: Vec<&str> = sent
+            .iter()
+            .filter_map(|b| match b {
+                ContentBlock::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts.len(), 3, "{texts:?}");
+        assert!(texts[0].starts_with("[command] $ ls a"));
+        assert!(texts[1].starts_with("[command] $ touch a/x"));
+        assert_eq!(texts[2], "what do you see?");
+    }
+
+    #[tokio::test]
+    async fn user_command_in_plan_mode_is_refused_without_a_note() {
+        let mut f = Fixture::new(vec![]);
+        f.thread.plan = true;
+        assert_eq!(
+            f.command(&["touch", "a/x"]).await,
+            RunEnd::Done(StopReason::EndTurn)
+        );
+        assert!(f.thread.pending.is_none() && f.thread.messages.is_empty());
+        assert!(f.events.iter().any(|e| matches!(
+            e,
+            AgentEvent::ToolResult { content, is_error: true, .. } if content.contains("plan mode is on")
+        )));
+        f.command(&["ls", "a"]).await;
+        assert!(f.note().starts_with("[command] $ ls a"));
     }
 }

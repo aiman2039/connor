@@ -254,6 +254,7 @@ fn init_bootstraps_repo_and_check_passes() {
         text.starts_with(
             "created .connor.jsonc\ncreated .connor.md\ncreated a/.connor.jsonc\ncreated a/.connor.md\n\
              created tool/.connor.jsonc\ncreated tool/.connor.md\ncreated web/.connor.jsonc\ncreated web/.connor.md\n\
+             added .connor-state/ to .gitignore\nadded .connor-cache/ to .gitignore\n\
              8 file(s) created; run `connor check`\nnext steps:\n"
         ),
         "{text}"
@@ -280,6 +281,10 @@ fn init_bootstraps_repo_and_check_passes() {
     assert_eq!(stdout(&check), "ok: 4 components, no findings\n");
     let again = connor(&["init", "--root", root]);
     assert_eq!(stdout(&again), "0 file(s) created; run `connor check`\n");
+    assert_eq!(
+        std::fs::read_to_string(dir.join(".gitignore")).unwrap(),
+        ".connor-state/\n.connor-cache/\n"
+    );
 }
 
 #[test]
@@ -291,10 +296,12 @@ fn init_dry_run_writes_nothing() {
         stdout(&out),
         "would create .connor.jsonc\nwould create .connor.md\nwould create b/.connor.jsonc\n\
          would create b/.connor.md\nwould create AGENTS.md\n\
+         would add .connor-state/ to .gitignore\nwould add .connor-cache/ to .gitignore\n\
          5 file(s) to create (dry run, nothing written)\n"
     );
     assert!(!dir.join(".connor.jsonc").exists());
     assert!(!dir.join("AGENTS.md").exists());
+    assert!(!dir.join(".gitignore").exists());
     assert!(!dir.join("b/.connor.jsonc").exists());
 }
 
@@ -514,4 +521,43 @@ fn trace_import_prints_runtime_edges() {
     );
     let out = connor(&["trace", "import", "missing.jsonl", "--root", root]);
     assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn relative_root_indexes_from_another_directory() {
+    let rust_analyzer = Command::new("rust-analyzer").arg("--version").output();
+    if !rust_analyzer.is_ok_and(|o| o.status.success()) {
+        // Skipped: rust-analyzer is not installed.
+        return;
+    }
+    let dir = fixture(&[
+        (".connor.jsonc", VALID),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n",
+        ),
+        ("a/.connor.jsonc", VALID),
+        ("a/.connor.md", "```connor\ncomponent a\nuses b\n```\n"),
+        (
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nb = { path = \"../b\" }\n",
+        ),
+        ("a/src/lib.rs", "pub fn run() -> u8 {\n    b::hello()\n}\n"),
+        ("b/.connor.jsonc", VALID),
+        (
+            "b/Cargo.toml",
+            "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        ("b/src/lib.rs", "pub fn hello() -> u8 {\n    1\n}\n"),
+    ]);
+    let parent = dir.parent().unwrap();
+    let relative = dir.file_name().unwrap().to_str().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_connor"))
+        .args(["check", "--all", "--root", relative])
+        .current_dir(parent)
+        .output()
+        .unwrap();
+    let err = String::from_utf8(out.stderr.clone()).unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}{err}", stdout(&out));
+    assert_eq!(stdout(&out), "ok: 3 components, no findings\n");
 }

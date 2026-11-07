@@ -249,6 +249,16 @@ export interface AgentThreadView {
   contextTokens: number;
   /** `[context]` notes waiting for the next message; editable until it is sent. */
   pendingContext?: string | null;
+  /** Plan mode (`/plan`): the agent reads and proposes; writes and other commands are refused. */
+  plan?: boolean;
+  /** The model's todo list (`todo` tool); each call replaces it. */
+  todos?: TodoItem[];
+}
+
+/** One item of the model's todo list. */
+export interface TodoItem {
+  text: string;
+  status: 'pending' | 'in_progress' | 'done';
 }
 
 /** GET /api/agent/threads/{id}/status (`/status`). */

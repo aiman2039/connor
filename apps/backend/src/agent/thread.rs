@@ -1,10 +1,11 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::todo::TodoItem;
 use super::tools::Approval;
 use crate::llm::{ContentBlock, Message, Role, StopReason, Usage};
 use crate::scope::HookEvent;
@@ -48,9 +49,21 @@ pub struct AgentThread {
     /// store skips them on load.
     #[serde(default)]
     pub compacted_messages: usize,
+    /// Thread-log index → content that replaces that stored message on load: tool results
+    /// pruned to save context, and the note that starts the history after an intra-turn
+    /// cut. The log is append-only, so these edits live in the state record.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rewritten_messages: BTreeMap<usize, Vec<ContentBlock>>,
     /// Tokens of every model call of this thread, summed (compaction included).
     #[serde(default)]
     pub usage: Usage,
+    /// Plan mode (`/plan`): the agent may read and propose; writes and commands that are
+    /// not read-only are refused without asking.
+    #[serde(default)]
+    pub plan: bool,
+    /// The model's checklist (`todo` tool); each call replaces it.
+    #[serde(default)]
+    pub todos: Vec<TodoItem>,
     /// Set by a frontend (ACP `session/cancel`) to stop the run: tool calls not yet run are
     /// answered "cancelled" and no further model call is made. Not saved.
     #[serde(skip)]
@@ -74,7 +87,10 @@ impl AgentThread {
             summary: None,
             context_tokens: 0,
             compacted_messages: 0,
+            rewritten_messages: BTreeMap::new(),
             usage: Usage::default(),
+            plan: false,
+            todos: Vec::new(),
             cancel: None,
         }
     }
@@ -91,6 +107,14 @@ impl AgentThread {
     pub fn add_context(&mut self, text: &str) {
         self.push_user_blocks(vec![ContentBlock::Text {
             text: format!("[context] {}", text.trim()),
+        }]);
+    }
+
+    /// The result of a `!cmd` the user ran, sent as a `[command]` note at the start of the
+    /// next user turn (not sent to the model at once).
+    pub fn add_command_note(&mut self, argv: &[String], output: &str) {
+        self.push_user_blocks(vec![ContentBlock::Text {
+            text: format!("[command] $ {}\n{}", argv.join(" "), output.trim_end()),
         }]);
     }
 
@@ -176,6 +200,10 @@ pub struct PendingTools {
     /// the decision resumes that thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub child_thread: Option<String>,
+    /// The call is a `!cmd` the user ran: after the decision its result becomes a
+    /// `[command]` note and no model call follows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub user_command: bool,
 }
 
 /// The user's answer to a permission request (ACP: allow once / allow always / reject).
@@ -283,6 +311,13 @@ pub enum AgentEvent {
         tokens_before: u64,
         tokens_after: u64,
     },
+    /// Old tool results of the current turn were shortened (head and tail kept) to save
+    /// context, without a model call.
+    Pruned {
+        results: usize,
+        chars_before: usize,
+        chars_after: usize,
+    },
     /// A hook blocked, failed, or added context. Silent continues are not reported.
     Hook {
         event: HookEvent,
@@ -296,6 +331,10 @@ pub enum AgentEvent {
     /// A `.connor.jsonc` `checks` command ran after a turn that wrote into its component.
     Check {
         run: super::checks::CheckRun,
+    },
+    /// The model replaced its todo list (`todo` tool).
+    Todo {
+        items: Vec<TodoItem>,
     },
     Usage {
         usage: Usage,

@@ -40,12 +40,59 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 | `load_rules` | Load the rules of a folder below the scope before working there. |
 | `request_change` | Ask for a change in another component. |
 | `delegate` | Hand a task to a sub-agent in a child component. |
+| `todo` | Keep a checklist for a task with several steps (see [Todo list](#todo-list)). |
 
 `run_command` runs these without asking (matched on argv): `cargo check`, `cargo test`,
 `cargo clippy`, `cargo build`, `cargo fmt --check`, `connor check`, `git status`,
 `git diff`, `git log`, `git show`, `rg`, `ls`. Flags such as `--fix`, `--output`,
 `--target-dir` and `--exec` take a command off the allowlist. Commands time out after
 5 minutes.
+
+## Plan mode
+
+`/plan` (toggle), `/plan on`, `/plan off`; Shift+Tab in the terminal UI; the **Plan**
+button in the web composer; `POST /api/agent/threads/{id}/plan {"on": true}`. Saved on
+the thread (a fork keeps it; a new thread in the TUI starts in the mode on screen).
+While it is on:
+
+- These run as usual: `read_file`, `list_dir`, `load_rules`, `todo`, and `run_command`
+  with a read-only command: `git status`, `git diff`, `git log`, `git show`, `rg`, `ls`,
+  `cargo check`, `cargo clippy`, `cargo fmt --check`, `connor check`. The denied flags
+  (`--fix`, `--output`, …) still apply. The list is `PLAN_COMMANDS` in
+  `apps/backend/src/agent/tools.rs`, a subset of the command allowlist; `cargo test`,
+  `cargo build` and `cargo run` are left out because they run project code.
+- Everything else is refused **without asking**: `write_file`, `edit_file`,
+  `request_change`, `delegate`, MCP tools, and other commands. "Allow always" grants do
+  not bypass it. The model gets an error result that says plan mode is on and that it
+  should propose a plan.
+- The system prompt gets a `plan mode` part: read, do not change, finish with a plan
+  (steps, files, how to verify).
+- `!cmd` follows the same rule.
+
+## `!cmd`
+
+A message that starts with `!` runs the rest as a command for the thread, in the TUI input
+and the web composer (`!!text` sends `!text`). The line is split like a shell splits words
+(quotes, backslash escapes), but no shell runs: `|`, `*` and `$X` are plain arguments.
+The command goes through the same gate as the agent's `run_command`: plan mode, the
+allowlist or an approval prompt (allow once / always / deny, as for agent calls), the OS
+sandbox, and the unsandboxed escalation; `pre_tool` / `post_tool` hooks run too. The
+output (exit code and the last 30 KB of stdout and stderr, as for the tool) is shown, and
+added to the thread as a `[command] $ argv…` note at the start of the next message. It is
+not sent to the model at once, and no model call is made. A denied or plan-refused command
+adds no note. API: `POST /api/agent/threads/{id}/command {"argv": [...]}` returns a run
+response (`end: "done"`, or `"paused"` with the approval; `POST …/decision` finishes it).
+
+## Todo list
+
+For a task with several steps the model keeps a checklist with the `todo` tool:
+`{ "items": [{ "text", "status": "pending" | "in_progress" | "done" }] }`. Each call
+sends the full list and replaces the old one (at most 50 items of 300 characters). It
+needs no approval, also runs in plan mode, and is saved on the thread. Each change is an
+`AgentEvent::Todo { items }`. The TUI shows it above the input (Ctrl+T folds it to one
+line); the web shows it above the composer of the Agent panel (click to fold);
+`connor chat` prints it; ACP shows it as a thought. The thread view (`GET
+/api/agent/threads/{id}`) has `plan` and `todos`.
 
 ## Sandbox
 
@@ -236,7 +283,24 @@ Rules of folders below the scope are not loaded up front; the model loads them w
 ## Compaction and handoff
 
 Once a model call uses more tokens than `--compact-at` (default 150000; 0 = never),
-Connor compacts older turns into a summary.
+Connor makes the context smaller before the next call, in two steps:
+
+1. **Prune** (no model call). Connor shortens old tool results of the current turn,
+   oldest first. The last 4 tool steps stay as they are. A result longer than 1500
+   characters keeps its first and last 20 lines (600 characters at most each) with a
+   `[… N lines / M chars pruned by Connor to save context …]` marker. Connor stops when
+   the estimate is below 70% of `--compact-at`. You see "pruned N old tool results
+   (X → Y chars)".
+2. **Compact**, only if the estimate is still over `--compact-at`. Connor puts older
+   history into a summary (in the system prompt, editable). The cut is at your latest
+   prompt. If the current turn is the whole history (one prompt, many tool calls), the
+   cut is at a finished tool step inside the turn: the last 4 steps stay, and the
+   history then starts with a note "[Connor] Earlier steps of this turn were
+   summarized; continue the task." that repeats your prompt verbatim.
+
+`/compact` uses the same cut: at the latest prompt, else inside the turn. Pruned results
+and the cut are saved: the thread log is append-only, so the state record keeps the
+changed messages and Connor applies them on load.
 
 In `connor chat` (interactive mode):
 
@@ -291,7 +355,8 @@ The default model comes from the environment.
 | `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_BASE_URL` (default `https://openrouter.ai/api/v1`) | required, e.g. `anthropic/claude-sonnet-5-5` |
 
 `CONNOR_EFFORT` sets the Anthropic effort (`low`, `medium`, `high`, `xhigh`, `max`;
-default `high`).
+default `high`). `connor chat` and `connor tui` read the same variables; `--provider`,
+`--model` and `--effort` override them.
 
     export ANTHROPIC_API_KEY=...
     connor chat "Explain this repo"

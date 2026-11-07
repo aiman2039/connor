@@ -6,6 +6,7 @@ mod connor;
 mod history;
 mod input;
 mod inspect;
+mod mode;
 mod model;
 mod thread;
 mod worktree;
@@ -30,6 +31,7 @@ impl Controller {
             CommandGroup::Connor => self.connor_command(cmd),
             CommandGroup::Inspect => self.inspect_command(cmd),
             CommandGroup::Input => self.input_command(cmd),
+            CommandGroup::Mode => self.mode_command(cmd),
         }
     }
 

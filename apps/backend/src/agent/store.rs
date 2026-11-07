@@ -3,7 +3,9 @@
 //! Line 1 is a header. Each save appends the messages that became final plus one state
 //! record. A trailing user message is not final (the loop may still add blocks to it
 //! before sending), so it lives in the state record instead. A torn last line from a
-//! crash is ignored on load; corruption anywhere else is an error.
+//! crash is ignored on load; corruption anywhere else is an error. Messages are never
+//! rewritten in place: edits to saved messages (pruned tool results, the note an
+//! intra-turn compaction puts first) are kept in the state record and applied on load.
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -12,8 +14,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::thread::{AgentThread, PendingTools};
+use super::todo::TodoItem;
 use super::worktree::{ThreadWorktree, WorktreeHelpers};
-use crate::llm::{Message, Role, Usage};
+use crate::llm::{ContentBlock, Message, Role, Usage};
 
 /// Facts about a thread, written first. A later header record (a model, goal or title
 /// change) replaces it.
@@ -103,8 +106,16 @@ struct ThreadState {
     /// Leading message records that compaction removed (skipped on load).
     #[serde(default)]
     compacted_messages: usize,
+    /// `(message record index, its content now)`: pruned results, the intra-turn cut
+    /// note. A list, because the tagged record cannot read integer map keys.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rewritten_messages: Vec<(usize, Vec<ContentBlock>)>,
     #[serde(default)]
     usage: Usage,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    plan: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    todos: Vec<TodoItem>,
     /// The trailing user message that was not sent yet.
     tail: Option<Message>,
 }
@@ -166,6 +177,17 @@ impl ThreadStore {
         let final_len = Self::final_len(thread);
         let first_new = saved.saturating_sub(thread.compacted_messages);
         let mut lines = String::new();
+        // An intra-turn cut can drop messages that were never saved. Placeholders keep
+        // the record indices right; load skips them with the compacted ones.
+        for _ in saved..thread.compacted_messages {
+            lines.push_str(&Self::line(&Record::Message {
+                message: Message {
+                    role: Role::User,
+                    content: Vec::new(),
+                    raw: None,
+                },
+            }));
+        }
         for message in thread.messages.iter().take(final_len).skip(first_new) {
             lines.push_str(&Self::line(&Record::Message {
                 message: message.clone(),
@@ -229,12 +251,24 @@ impl ThreadStore {
             summary,
             context_tokens,
             compacted_messages,
+            rewritten_messages,
             usage,
+            plan,
+            todos,
             tail,
         } = *state;
         let mut thread = AgentThread::new(header.id.clone(), scope, header.goal.clone());
+        for (index, content) in &rewritten_messages {
+            if let Some(message) = messages.get_mut(*index) {
+                message.content.clone_from(content);
+            }
+        }
         let compacted_messages = compacted_messages.min(messages.len());
         messages.drain(..compacted_messages);
+        thread.rewritten_messages = rewritten_messages
+            .into_iter()
+            .filter(|(index, _)| *index >= compacted_messages)
+            .collect();
         thread.compacted_messages = compacted_messages;
         thread.messages = messages;
         thread.messages.extend(tail);
@@ -248,6 +282,8 @@ impl ThreadStore {
         thread.summary = summary;
         thread.context_tokens = context_tokens;
         thread.usage = usage;
+        thread.plan = plan;
+        thread.todos = todos;
         Ok((header, thread, saved))
     }
 
@@ -336,7 +372,14 @@ impl ThreadStore {
             summary: thread.summary.clone(),
             context_tokens: thread.context_tokens,
             compacted_messages: thread.compacted_messages,
+            rewritten_messages: thread
+                .rewritten_messages
+                .iter()
+                .map(|(index, content)| (*index, content.clone()))
+                .collect(),
             usage: thread.usage,
+            plan: thread.plan,
+            todos: thread.todos.clone(),
             tail: thread.messages.get(final_len).cloned(),
         })))
     }
@@ -444,6 +487,55 @@ mod tests {
     }
 
     #[test]
+    fn rewritten_messages_apply_on_load_and_unsaved_cuts_keep_indices() {
+        let msg = |role: Role, text: &str| Message {
+            role,
+            content: vec![ContentBlock::Text {
+                text: text.to_string(),
+            }],
+            raw: None,
+        };
+        let store = store();
+        let mut thread = AgentThread::new("r".into(), "a".into(), "g".into());
+        store.create(&header("r"), &thread).unwrap();
+        thread.messages.push(msg(Role::User, "q1"));
+        thread.messages.push(msg(Role::Assistant, "a1"));
+        thread.messages.push(msg(Role::User, "long result"));
+        thread.messages.push(msg(Role::Assistant, "a2"));
+        let saved = store.save(&thread, 0).unwrap();
+        // A saved message changes (a pruned result): the log keeps the old record.
+        let pruned = vec![ContentBlock::Text {
+            text: "short".into(),
+        }];
+        thread.messages[2].content.clone_from(&pruned);
+        thread.rewritten_messages.insert(2, pruned);
+        let saved = store.save(&thread, saved).unwrap();
+        let (_, loaded, _) = store.load("r").unwrap();
+        assert_eq!(loaded.messages, thread.messages);
+        assert_eq!(loaded.rewritten_messages, thread.rewritten_messages);
+        // Messages added and cut in one run before any save: placeholders keep the
+        // record indices, so a later save and load line up.
+        for i in 0..4 {
+            thread.messages.push(msg(Role::User, &format!("u{i}")));
+            thread.messages.push(msg(Role::Assistant, &format!("x{i}")));
+        }
+        thread.messages.drain(..7);
+        thread.compacted_messages = 7;
+        let note = vec![ContentBlock::Text {
+            text: "note".into(),
+        }];
+        thread.messages[0].content.clone_from(&note);
+        thread.rewritten_messages.retain(|&i, _| i >= 7);
+        thread.rewritten_messages.insert(7, note);
+        let saved = store.save(&thread, saved).unwrap();
+        assert_eq!(saved, 12);
+        let (_, loaded, loaded_saved) = store.load("r").unwrap();
+        assert_eq!(loaded_saved, 12);
+        assert_eq!(loaded.messages, thread.messages);
+        assert_eq!(loaded.compacted_messages, 7);
+    }
+
+    #[test]
     fn old_logs_without_worktree_fields_still_load() {
         let store = store();
         std::fs::create_dir_all(&store.dir).unwrap();
@@ -508,7 +600,13 @@ mod tests {
                 argv: vec!["make".to_string()],
             },
             child_thread: Some("child".to_string()),
+            user_command: true,
         });
+        thread.plan = true;
+        thread.todos = vec![TodoItem {
+            text: "write tests".to_string(),
+            status: crate::agent::TodoStatus::InProgress,
+        }];
         let saved = store.save(&thread, 0).unwrap();
         assert_eq!(saved, 2);
 
@@ -528,6 +626,8 @@ mod tests {
         assert_eq!(loaded.allowed_mcp_tools, thread.allowed_mcp_tools);
         assert_eq!(loaded.base_scope, thread.base_scope);
         assert_eq!(loaded.scope_grants, thread.scope_grants);
+        assert!(loaded.plan);
+        assert_eq!(loaded.todos, thread.todos);
     }
 
     #[test]
