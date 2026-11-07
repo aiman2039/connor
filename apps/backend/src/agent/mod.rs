@@ -1,6 +1,7 @@
 //! Connor's native agent loop and its scoped tools.
 
 mod checks;
+mod fork;
 mod hooks;
 mod runner;
 mod sandbox;
@@ -9,6 +10,7 @@ mod thread;
 mod tools;
 
 pub use checks::{CheckRun, ChecksHelpers};
+pub use fork::{ForkHelpers, ForkInput};
 pub use hooks::HookHelpers;
 pub use runner::{AgentError, AgentRunner, PromptPreview, WrapSource};
 pub use sandbox::Sandbox;
