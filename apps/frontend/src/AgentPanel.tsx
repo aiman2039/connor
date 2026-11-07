@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { alwaysLabel, describeApproval, describeToolCall, ruleTokens, runNotes, wrapChip } from './agentView.js';
+import { alwaysLabel, describeApproval, describeToolCall, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
 import { api } from './api.js';
+import { Select } from './Select.js';
 import type { AgentDecision, AgentRunResponse, AgentThreadHeader, AgentThreadView, PromptPreview } from './types.js';
 
 export interface AgentScopeRequest {
@@ -9,6 +10,45 @@ export interface AgentScopeRequest {
   goal: string;
   /** Changes on every request so the same scope can be opened twice. */
   nonce: number;
+  /** Text added to the thread as context (e.g. what is selected on the chart). */
+  context?: string;
+  /** Ask whether to start a new thread or continue an existing one. */
+  ask?: boolean;
+}
+
+/** localStorage key: this browser's main thread (one per person/browser). */
+const MAIN_KEY = 'connor.mainThread';
+
+function readMain(): string | null {
+  try {
+    return window.localStorage.getItem(MAIN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeMain(id: string) {
+  try {
+    window.localStorage.setItem(MAIN_KEY, id);
+  } catch {
+    // Private mode or blocked storage: the main thread is just not remembered.
+  }
+}
+
+interface ForkDraft {
+  /** Transcript `fork_at`; undefined = after the last finished turn. */
+  keep?: number;
+  goal: string;
+  scope: string;
+  mode: 'full' | 'summary';
+}
+
+interface SelectionDraft {
+  scope: string;
+  goal: string;
+  context: string;
+  where: 'new' | 'continue';
+  target: string;
 }
 
 interface Props {
@@ -29,6 +69,10 @@ export function AgentPanel({ request, modelLabel }: Props) {
   const [summaryDraft, setSummaryDraft] = useState<string | null>(null);
   const [preview, setPreview] = useState<PromptPreview | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [mainId, setMainId] = useState<string | null>(() => readMain());
+  const [forkDraft, setForkDraft] = useState<ForkDraft | null>(null);
+  const [selectionDraft, setSelectionDraft] = useState<SelectionDraft | null>(null);
+  const [listed, setListed] = useState(false);
 
   // The preview drives the composer chips; refresh it (debounced) while the panel shows it.
   const threadId = thread?.id;
@@ -52,6 +96,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
   const refreshList = useCallback(async () => {
     try {
       setThreads(await api.agentThreads());
+      setListed(true);
     } catch (e) {
       setError(String(e));
     }
@@ -61,23 +106,92 @@ export function AgentPanel({ request, modelLabel }: Props) {
     void refreshList();
   }, [refreshList]);
 
+  // This browser's main thread: open it, or create it at the repo root the first time.
   useEffect(() => {
-    if (!request) return;
+    if (!listed || thread || request) return;
+    const known = mainId && threads.some((t) => t.id === mainId);
+    if (known) {
+      void open(mainId);
+      return;
+    }
     void (async () => {
-      setBusy('Creating thread…');
-      setError('');
       try {
-        const created = await api.createAgentThread(request.scope, request.goal);
+        const created = await api.createAgentThread('.', 'Main');
+        writeMain(created.id);
+        setMainId(created.id);
         setThread(created);
-        setNotes([]);
         await refreshList();
       } catch (e) {
-        setError(String(e));
-      } finally {
-        setBusy('');
+        setError(`Could not create the main thread: ${String(e)}`);
       }
     })();
-  }, [request, refreshList]);
+    // Runs once the list is loaded; `open` is stable enough for this one-shot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listed]);
+
+  useEffect(() => {
+    if (!request) return;
+    if (request.ask) {
+      setSelectionDraft({
+        scope: request.scope,
+        goal: request.goal,
+        context: request.context ?? '',
+        where: 'new',
+        target: thread?.id ?? mainId ?? '',
+      });
+      return;
+    }
+    void startThread(request.scope, request.goal, request.context);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request]);
+
+  async function startThread(scope: string, goal: string, context?: string) {
+    setBusy('Creating thread…');
+    setError('');
+    try {
+      let created = await api.createAgentThread(scope, goal);
+      if (context?.trim()) created = await api.addAgentContext(created.id, context);
+      setThread(created);
+      setNotes(context?.trim() ? ['The selection is added to your next message.'] : []);
+      await refreshList();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function continueWith(id: string, context: string) {
+    setError('');
+    try {
+      setThread(await api.addAgentContext(id, context));
+      setNotes(['The selection is added to your next message.']);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function fork(draft: ForkDraft) {
+    if (!thread) return;
+    setBusy(draft.mode === 'summary' ? 'Forking and summarizing…' : 'Forking…');
+    setError('');
+    try {
+      const forked = await api.forkAgent(thread.id, {
+        keep: draft.keep,
+        goal: draft.goal.trim() || undefined,
+        scope: draft.scope.trim() || undefined,
+        mode: draft.mode,
+      });
+      setThread(forked);
+      setNotes([`Forked from ${threadTitle(thread)}`]);
+      setForkDraft(null);
+      await refreshList();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy('');
+    }
+  }
 
   async function open(id: string) {
     setError('');
@@ -122,17 +236,39 @@ export function AgentPanel({ request, modelLabel }: Props) {
   return (
     <div className="agent-panel">
       <div className="agent-head">
-        <select value={thread?.id ?? ''} onChange={(e) => e.target.value && void open(e.target.value)}>
-          <option value="">{threads.length ? 'Open a thread…' : 'No agent threads yet'}</option>
-          {threads.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.id} · {t.goal || 'no goal'}
-            </option>
-          ))}
-        </select>
-        <span className="mono" title="Set with CONNOR_PROVIDER / CONNOR_MODEL">
-          {modelLabel || 'model: checking…'}
-        </span>
+        <Select
+          value={thread?.id ?? ''}
+          aria-label="Agent thread"
+          placeholder={threads.length ? 'Open a thread…' : 'No agent threads yet'}
+          options={threadTree(threads, mainId).map(({ thread: t, depth }) => ({
+            value: t.id,
+            // The open thread has its transcript, so it can fall back to the first user message.
+            label: `${'\u2003'.repeat(depth)}${depth ? '└ ' : ''}${t.id === mainId ? 'Main · you' : threadTitle(t.id === thread?.id ? thread : t)}`,
+            hint: `${t.id} · ${t.model}`,
+          }))}
+          onChange={(id) => void open(id)}
+        />
+        <button
+          className="icon ghost"
+          disabled={!thread || !!busy || !!thread.pending}
+          title="Fork this thread after its last finished reply"
+          aria-label="Fork thread"
+          onClick={() => thread && setForkDraft({ goal: '', scope: thread.scope, mode: 'full' })}
+        >
+          ⑂
+        </button>
+        <button
+          className="icon ghost"
+          disabled={!!busy}
+          title="New thread at the repo root"
+          aria-label="New thread"
+          onClick={() => void startThread('.', '')}
+        >
+          ＋
+        </button>
+      </div>
+      <div className="agent-model mono" title="Set with CONNOR_PROVIDER / CONNOR_MODEL">
+        {modelLabel || 'model: checking…'}
       </div>
 
       {!thread && (
@@ -145,7 +281,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
       {thread && (
         <>
           <div className="chat-head">
-            <h3>{thread.goal || 'Agent thread'}</h3>
+            <h3>{thread.id === mainId ? 'Main · you' : thread.goal || 'Agent thread'}</h3>
             <span className="mono">
               scope {thread.scope} · {thread.model} · {Math.round(thread.contextTokens / 1000)}k tokens
             </span>
@@ -217,7 +353,18 @@ export function AgentPanel({ request, modelLabel }: Props) {
                 case 'assistant':
                   return (
                     <div key={i} className={`chat-msg ${entry.kind}`}>
-                      <span className="chat-role">{entry.kind}</span>
+                      <span className="chat-role">
+                        {entry.kind}
+                        {entry.kind === 'assistant' && entry.fork_at !== undefined && (
+                          <button
+                            className="linkish fork-here"
+                            disabled={!!busy || !!thread.pending}
+                            onClick={() => setForkDraft({ keep: entry.fork_at, goal: '', scope: thread.scope, mode: 'full' })}
+                          >
+                            ⑂ Fork from here
+                          </button>
+                        )}
+                      </span>
                       <span className="agent-text">{entry.text}</span>
                     </div>
                   );
@@ -339,6 +486,113 @@ export function AgentPanel({ request, modelLabel }: Props) {
             </button>
           </div>
         </>
+      )}
+
+      {forkDraft && thread && (
+        <div className="agent-dialog-bg" onClick={() => setForkDraft(null)}>
+          <div className="agent-dialog" role="dialog" aria-label="Fork thread" onClick={(e) => e.stopPropagation()}>
+            <h3>{forkDraft.keep === undefined ? 'Fork this thread' : 'Fork from this reply'}</h3>
+            <label className="field">
+              <span>Goal</span>
+              <input
+                value={forkDraft.goal}
+                placeholder={thread.goal || 'Same goal'}
+                onChange={(e) => setForkDraft({ ...forkDraft, goal: e.target.value })}
+              />
+            </label>
+            <label className="field">
+              <span>Scope</span>
+              <input value={forkDraft.scope} onChange={(e) => setForkDraft({ ...forkDraft, scope: e.target.value })} />
+            </label>
+            <div className="field" role="radiogroup" aria-label="Start from">
+              <span>Start from</span>
+              {(
+                [
+                  ['full', 'Full history', 'Every message up to this point. Exact, costs more per turn.'],
+                  ['summary', 'Summary', 'The copy is compacted into a summary you can edit. Cheaper; uses the model once.'],
+                ] as const
+              ).map(([mode, label, hint]) => (
+                <button
+                  key={mode}
+                  role="radio"
+                  aria-checked={forkDraft.mode === mode}
+                  className={`choice${forkDraft.mode === mode ? ' on' : ''}`}
+                  onClick={() => setForkDraft({ ...forkDraft, mode })}
+                >
+                  <strong>{label}</strong>
+                  <small>{hint}</small>
+                </button>
+              ))}
+            </div>
+            <div className="row">
+              <button onClick={() => setForkDraft(null)}>Cancel</button>
+              <button className="primary" disabled={!!busy} onClick={() => void fork(forkDraft)}>
+                {busy || 'Fork'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selectionDraft && (
+        <div className="agent-dialog-bg" onClick={() => setSelectionDraft(null)}>
+          <div className="agent-dialog" role="dialog" aria-label="Agent with this selection" onClick={(e) => e.stopPropagation()}>
+            <h3>Agent with this selection</h3>
+            <pre className="agent-selection">{selectionDraft.context}</pre>
+            <div className="field" role="radiogroup" aria-label="Where">
+              <span>Where</span>
+              <button
+                role="radio"
+                aria-checked={selectionDraft.where === 'new'}
+                className={`choice${selectionDraft.where === 'new' ? ' on' : ''}`}
+                onClick={() => setSelectionDraft({ ...selectionDraft, where: 'new' })}
+              >
+                <strong>New thread</strong>
+                <small>Scope {selectionDraft.scope}. The selection goes with your first message.</small>
+              </button>
+              <button
+                role="radio"
+                aria-checked={selectionDraft.where === 'continue'}
+                className={`choice${selectionDraft.where === 'continue' ? ' on' : ''}`}
+                disabled={threads.length === 0}
+                onClick={() => setSelectionDraft({ ...selectionDraft, where: 'continue' })}
+              >
+                <strong>Continue a thread</strong>
+                <small>Adds the selection to that thread's next message.</small>
+              </button>
+            </div>
+            {selectionDraft.where === 'continue' && (
+              <label className="field">
+                <span>Thread</span>
+                <Select
+                  value={selectionDraft.target}
+                  aria-label="Thread to continue"
+                  placeholder="Pick a thread…"
+                  options={threadTree(threads, mainId).map(({ thread: t, depth }) => ({
+                    value: t.id,
+                    label: `${'\u2003'.repeat(depth)}${t.id === mainId ? 'Main · you' : threadTitle(t)}`,
+                  }))}
+                  onChange={(target) => setSelectionDraft({ ...selectionDraft, target })}
+                />
+              </label>
+            )}
+            <div className="row">
+              <button onClick={() => setSelectionDraft(null)}>Cancel</button>
+              <button
+                className="primary"
+                disabled={!!busy || (selectionDraft.where === 'continue' && !selectionDraft.target)}
+                onClick={() => {
+                  const d = selectionDraft;
+                  setSelectionDraft(null);
+                  if (d.where === 'new') void startThread(d.scope, d.goal, d.context);
+                  else void continueWith(d.target, d.context);
+                }}
+              >
+                Start
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {error && <div className="agent-error">{error}</div>}

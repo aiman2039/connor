@@ -6,6 +6,7 @@ const PATHS = {
   chevronDown: 'M4 6l4 4 4-4',
   menu: 'M2.5 4h11M2.5 8h11M2.5 12h11',
   drill: 'M5 5l6 6M11 6v5H6',
+  home: 'M2.5 7.5L8 3l5.5 4.5M4 6.5V13h3V9.5h2V13h3V6.5',
   help: 'M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4M8 11.6v.1M8 14.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z',
 } as const;
 

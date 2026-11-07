@@ -13,5 +13,8 @@
     "Providers OAuth (Browser & Device) + API keys + Usage & Injected Context inspector"
   ],
   "status": "approved",
-  "checks": [{"command": ["npm", "--prefix", "apps/frontend", "test"]}]
+  "checks": [
+    {"command": ["npm", "--prefix", "apps/frontend", "test"]},
+    {"command": ["sh", "scripts/checks/no-native-select.sh"]}
+  ]
 }
