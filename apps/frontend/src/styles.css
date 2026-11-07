@@ -3390,3 +3390,14 @@ body.resizing {
 .connor-grants li button {
   margin-left: 8px;
 }
+
+/* Markdown split view: editor left, live preview right */
+.file-editor-host.split-left,
+.markdown-body.split-right {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.markdown-body.split-right {
+  max-width: none;
+  border-left: 1px solid var(--line);
+}
