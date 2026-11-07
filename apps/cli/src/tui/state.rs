@@ -50,6 +50,18 @@ pub enum PickKind {
     Rewind,
     /// `/components`: Enter starts a new thread scoped to the component.
     Components,
+    /// `/delete`: Enter deletes the open thread (`force` in the item id).
+    Delete,
+    /// `/terminal-setup`: Enter adds the lines to the terminal's config file.
+    TerminalSetup,
+}
+
+/// `/login`: the masked key prompt. Holds only what the screen shows (never the key).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SecretPrompt {
+    pub provider: String,
+    /// Characters typed so far (shown as dots).
+    pub len: usize,
 }
 
 /// One pickable row of an overlay.
@@ -182,6 +194,8 @@ pub struct App {
     pub todos: Vec<TodoItem>,
     /// Ctrl+T folded the todo list to one line.
     pub todos_hidden: bool,
+    /// `/login` asks for a key: the input shows dots, keys go to the controller's buffer.
+    pub secret: Option<SecretPrompt>,
 }
 
 impl App {
@@ -198,6 +212,7 @@ impl App {
                 && self.modal.is_none()
                 && self.overlay.is_none()
                 && self.mention.as_ref().is_some_and(|m| !m.items.is_empty()),
+            secret: self.secret.is_some(),
         }
     }
 

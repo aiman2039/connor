@@ -124,6 +124,7 @@ mod tests {
             parent: None,
             worktree: None,
             delegated_by_call: None,
+            archived: false,
         }
     }
 

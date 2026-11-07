@@ -617,6 +617,138 @@
         "signature": "pub tools: Vec<String, Global>"
       },
       {
+        "path": "connor_backend::agent::lifecycle",
+        "kind": "Enum",
+        "name": "DeleteError",
+        "signature": "pub enum DeleteError"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle",
+        "kind": "Struct",
+        "name": "DeleteInput",
+        "signature": "pub struct DeleteInput<'a>"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle",
+        "kind": "Struct",
+        "name": "DeletedThread",
+        "signature": "pub struct DeletedThread"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle",
+        "kind": "Struct",
+        "name": "ThreadLifecycle",
+        "signature": "pub struct ThreadLifecycle"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::DeleteError",
+        "kind": "EnumMember",
+        "name": "Delegated",
+        "signature": "Delegated"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::DeleteError",
+        "kind": "EnumMember",
+        "name": "Dirty",
+        "signature": "Dirty"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::DeleteError",
+        "kind": "EnumMember",
+        "name": "Store",
+        "signature": "Store(StoreError)"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::DeleteError",
+        "kind": "EnumMember",
+        "name": "Worktree",
+        "signature": "Worktree(WorktreeError)"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::DeleteError::Delegated",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::DeleteError::Delegated",
+        "kind": "Field",
+        "name": "parent",
+        "signature": "pub parent: String"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::DeleteError::Dirty",
+        "kind": "Field",
+        "name": "count",
+        "signature": "pub count: usize"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::DeleteError::Dirty",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::DeleteInput",
+        "kind": "Field",
+        "name": "force",
+        "signature": "pub force: bool"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::DeleteInput",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::DeleteInput",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::DeletedThread",
+        "kind": "Field",
+        "name": "branch",
+        "signature": "pub branch: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::DeletedThread",
+        "kind": "Field",
+        "name": "children",
+        "signature": "pub children: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::DeletedThread",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::DeletedThread",
+        "kind": "Field",
+        "name": "worktree",
+        "signature": "pub worktree: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::DeletedThread",
+        "kind": "Method",
+        "name": "notice",
+        "signature": "pub fn notice(&self) -> String"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::ThreadLifecycle",
+        "kind": "StaticMethod",
+        "name": "archive",
+        "signature": "pub fn archive(root: &Path, id: &str, archived: bool) -> Result<ThreadHeader, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::lifecycle::ThreadLifecycle",
+        "kind": "StaticMethod",
+        "name": "delete",
+        "signature": "pub fn delete(input: DeleteInput<'_>) -> Result<DeletedThread, DeleteError>"
+      },
+      {
         "path": "connor_backend::agent::mcp",
         "kind": "Enum",
         "name": "McpState",
@@ -1663,6 +1795,12 @@
       {
         "path": "connor_backend::agent::store::ThreadHeader",
         "kind": "Field",
+        "name": "archived",
+        "signature": "pub archived: bool"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadHeader",
+        "kind": "Field",
         "name": "created_ms",
         "signature": "pub created_ms: u64"
       },
@@ -1759,8 +1897,20 @@
       {
         "path": "connor_backend::agent::store::ThreadStore",
         "kind": "Method",
+        "name": "remove",
+        "signature": "pub fn remove(&self, id: &str) -> Result<(), StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadStore",
+        "kind": "Method",
         "name": "save",
         "signature": "pub fn save(&self, thread: &AgentThread, saved: usize) -> Result<usize, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadStore",
+        "kind": "Method",
+        "name": "set_archived",
+        "signature": "pub fn set_archived(&self, id: &str, archived: bool) -> Result<ThreadHeader, StoreError>"
       },
       {
         "path": "connor_backend::agent::store::ThreadStore",
@@ -4203,6 +4353,12 @@
       {
         "path": "connor_backend::commands::CommandGroup",
         "kind": "EnumMember",
+        "name": "Account",
+        "signature": "Account"
+      },
+      {
+        "path": "connor_backend::commands::CommandGroup",
+        "kind": "EnumMember",
         "name": "Connor",
         "signature": "Connor"
       },
@@ -6485,6 +6641,12 @@
         "signature": "pub fn from_env(effort: &str) -> Result<Self, LlmError>"
       },
       {
+        "path": "connor_backend::llm::anthropic::AnthropicClient",
+        "kind": "StaticMethod",
+        "name": "from_vars",
+        "signature": "pub fn from_vars(effort: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<Self, LlmError>"
+      },
+      {
         "path": "connor_backend::llm::openai",
         "kind": "Struct",
         "name": "OpenAiClient",
@@ -6563,6 +6725,12 @@
         "signature": "pub struct ModelPool"
       },
       {
+        "path": "connor_backend::llm::pool",
+        "kind": "Struct",
+        "name": "ProviderKeyState",
+        "signature": "pub struct ProviderKeyState"
+      },
+      {
         "path": "connor_backend::llm::pool::ModelChoice",
         "kind": "Field",
         "name": "model",
@@ -6591,6 +6759,12 @@
         "kind": "Method",
         "name": "available",
         "signature": "pub fn available(&self) -> Vec<Provider>"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
+        "name": "clear_session_key",
+        "signature": "pub fn clear_session_key(&self, provider: Provider) -> bool"
       },
       {
         "path": "connor_backend::llm::pool::ModelPool",
@@ -6625,8 +6799,20 @@
       {
         "path": "connor_backend::llm::pool::ModelPool",
         "kind": "Method",
+        "name": "key_states",
+        "signature": "pub fn key_states(&self) -> Vec<ProviderKeyState>"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
         "name": "require_key",
         "signature": "pub fn require_key(&self, provider: Provider) -> Result<(), LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
+        "name": "set_session_key",
+        "signature": "pub fn set_session_key(&self, provider: Provider, key: &str) -> Result<(), LlmError>"
       },
       {
         "path": "connor_backend::llm::pool::ModelPool",
@@ -6639,6 +6825,36 @@
         "kind": "StaticMethod",
         "name": "offline",
         "signature": "pub fn offline() -> Self"
+      },
+      {
+        "path": "connor_backend::llm::pool::ProviderKeyState",
+        "kind": "Field",
+        "name": "available",
+        "signature": "pub available: bool"
+      },
+      {
+        "path": "connor_backend::llm::pool::ProviderKeyState",
+        "kind": "Field",
+        "name": "env_key",
+        "signature": "pub env_key: bool"
+      },
+      {
+        "path": "connor_backend::llm::pool::ProviderKeyState",
+        "kind": "Field",
+        "name": "key_var",
+        "signature": "pub key_var: &'static str"
+      },
+      {
+        "path": "connor_backend::llm::pool::ProviderKeyState",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: Provider"
+      },
+      {
+        "path": "connor_backend::llm::pool::ProviderKeyState",
+        "kind": "Field",
+        "name": "session_key",
+        "signature": "pub session_key: bool"
       },
       {
         "path": "connor_backend::llm::replay",
@@ -6891,6 +7107,12 @@
         "kind": "StaticMethod",
         "name": "provider_client",
         "signature": "pub fn provider_client(provider: Provider, effort: &str) -> Result<ModelClient, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::settings::ModelSettings",
+        "kind": "StaticMethod",
+        "name": "provider_client_with_key",
+        "signature": "pub fn provider_client_with_key(provider: Provider, effort: &str, key: Option<&str>) -> Result<ModelClient, LlmError>"
       },
       {
         "path": "connor_backend::llm::settings::Provider",
@@ -8047,6 +8269,126 @@
         "kind": "Field",
         "name": "decision",
         "signature": "pub decision: String"
+      },
+      {
+        "path": "connor_backend::routes::account",
+        "kind": "Constant",
+        "name": "KEY_NOTE",
+        "signature": "pub const KEY_NOTE: &str"
+      },
+      {
+        "path": "connor_backend::routes::account",
+        "kind": "Struct",
+        "name": "ArchiveBody",
+        "signature": "pub struct ArchiveBody"
+      },
+      {
+        "path": "connor_backend::routes::account",
+        "kind": "Struct",
+        "name": "DeleteBody",
+        "signature": "pub struct DeleteBody"
+      },
+      {
+        "path": "connor_backend::routes::account",
+        "kind": "Struct",
+        "name": "DeleteResponse",
+        "signature": "pub struct DeleteResponse"
+      },
+      {
+        "path": "connor_backend::routes::account",
+        "kind": "Struct",
+        "name": "ProviderKeyBody",
+        "signature": "pub struct ProviderKeyBody"
+      },
+      {
+        "path": "connor_backend::routes::account",
+        "kind": "Struct",
+        "name": "ProviderView",
+        "signature": "pub struct ProviderView"
+      },
+      {
+        "path": "connor_backend::routes::account",
+        "kind": "Struct",
+        "name": "ProvidersView",
+        "signature": "pub struct ProvidersView"
+      },
+      {
+        "path": "connor_backend::routes::account::ArchiveBody",
+        "kind": "Field",
+        "name": "archived",
+        "signature": "pub archived: bool"
+      },
+      {
+        "path": "connor_backend::routes::account::DeleteBody",
+        "kind": "Field",
+        "name": "force",
+        "signature": "pub force: bool"
+      },
+      {
+        "path": "connor_backend::routes::account::DeleteResponse",
+        "kind": "Field",
+        "name": "deleted",
+        "signature": "pub deleted: DeletedThread"
+      },
+      {
+        "path": "connor_backend::routes::account::DeleteResponse",
+        "kind": "Field",
+        "name": "notice",
+        "signature": "pub notice: String"
+      },
+      {
+        "path": "connor_backend::routes::account::ProviderKeyBody",
+        "kind": "Field",
+        "name": "key",
+        "signature": "pub key: String"
+      },
+      {
+        "path": "connor_backend::routes::account::ProviderView",
+        "kind": "Field",
+        "name": "is_default",
+        "signature": "pub is_default: bool"
+      },
+      {
+        "path": "connor_backend::routes::account::ProviderView",
+        "kind": "Field",
+        "name": "key",
+        "signature": "pub key: ProviderKeyState"
+      },
+      {
+        "path": "connor_backend::routes::account::ProviderView",
+        "kind": "Field",
+        "name": "models",
+        "signature": "pub models: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::routes::account::ProvidersView",
+        "kind": "Field",
+        "name": "default",
+        "signature": "pub default: Option<ModelChoice>"
+      },
+      {
+        "path": "connor_backend::routes::account::ProvidersView",
+        "kind": "Field",
+        "name": "note",
+        "signature": "pub note: &'static str"
+      },
+      {
+        "path": "connor_backend::routes::account::ProvidersView",
+        "kind": "Field",
+        "name": "providers",
+        "signature": "pub providers: Vec<ProviderView, Global>"
+      },
+      {
+        "path": "connor_backend::routes::account::ProvidersView",
+        "kind": "Method",
+        "name": "lines",
+        "signature": "pub fn lines(&self) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::routes::account::ProvidersView",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(pool: &ModelPool, default: Option<ModelChoice>) -> Self"
       },
       {
         "path": "connor_backend::routes::agent",
@@ -12009,6 +12351,30 @@
       {
         "path": "connor_cli::tui::keys::Action",
         "kind": "EnumMember",
+        "name": "SecretBackspace",
+        "signature": "SecretBackspace"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "SecretCancel",
+        "signature": "SecretCancel"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "SecretSubmit",
+        "signature": "SecretSubmit"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "SecretType",
+        "signature": "SecretType(char)"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
         "name": "Send",
         "signature": "Send"
       },
@@ -12125,6 +12491,12 @@
         "kind": "Field",
         "name": "search",
         "signature": "pub search: bool"
+      },
+      {
+        "path": "connor_cli::tui::keys::KeyContext",
+        "kind": "Field",
+        "name": "secret",
+        "signature": "pub secret: bool"
       },
       {
         "path": "connor_cli::tui::keys::KeyMap",
@@ -12357,6 +12729,12 @@
       {
         "path": "connor_cli::tui::state",
         "kind": "Struct",
+        "name": "SecretPrompt",
+        "signature": "pub struct SecretPrompt"
+      },
+      {
+        "path": "connor_cli::tui::state",
+        "kind": "Struct",
         "name": "Status",
         "signature": "pub struct Status"
       },
@@ -12413,6 +12791,12 @@
         "kind": "Field",
         "name": "search",
         "signature": "pub search: Option<HistorySearch>"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Field",
+        "name": "secret",
+        "signature": "pub secret: Option<SecretPrompt>"
       },
       {
         "path": "connor_cli::tui::state::App",
@@ -12567,6 +12951,12 @@
       {
         "path": "connor_cli::tui::state::PickKind",
         "kind": "EnumMember",
+        "name": "Delete",
+        "signature": "Delete"
+      },
+      {
+        "path": "connor_cli::tui::state::PickKind",
+        "kind": "EnumMember",
         "name": "Findings",
         "signature": "Findings"
       },
@@ -12581,6 +12971,12 @@
         "kind": "EnumMember",
         "name": "Rewind",
         "signature": "Rewind"
+      },
+      {
+        "path": "connor_cli::tui::state::PickKind",
+        "kind": "EnumMember",
+        "name": "TerminalSetup",
+        "signature": "TerminalSetup"
       },
       {
         "path": "connor_cli::tui::state::Picker",
@@ -12611,6 +13007,18 @@
         "kind": "Field",
         "name": "selected",
         "signature": "pub selected: usize"
+      },
+      {
+        "path": "connor_cli::tui::state::SecretPrompt",
+        "kind": "Field",
+        "name": "len",
+        "signature": "pub len: usize"
+      },
+      {
+        "path": "connor_cli::tui::state::SecretPrompt",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: String"
       },
       {
         "path": "connor_cli::tui::state::Status",
@@ -12689,6 +13097,162 @@
         "kind": "StaticMethod",
         "name": "enter",
         "signature": "pub fn enter() -> Result<Self, String>"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup",
+        "kind": "Enum",
+        "name": "TerminalKind",
+        "signature": "pub enum TerminalKind"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup",
+        "kind": "Struct",
+        "name": "Applied",
+        "signature": "pub struct Applied"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup",
+        "kind": "Struct",
+        "name": "ConfigWrite",
+        "signature": "pub struct ConfigWrite"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup",
+        "kind": "Struct",
+        "name": "SetupPlan",
+        "signature": "pub struct SetupPlan"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup",
+        "kind": "Struct",
+        "name": "TerminalSetupHelpers",
+        "signature": "pub struct TerminalSetupHelpers"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup",
+        "kind": "TypeAlias",
+        "name": "EnvVar",
+        "signature": "pub type EnvVar<'a> = &'a dyn Fn(&str) -> Option<String>"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::Applied",
+        "kind": "Field",
+        "name": "backup",
+        "signature": "pub backup: Option<PathBuf>"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::Applied",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: PathBuf"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::ConfigWrite",
+        "kind": "Field",
+        "name": "already",
+        "signature": "pub already: Option<String>"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::ConfigWrite",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: PathBuf"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::ConfigWrite",
+        "kind": "Field",
+        "name": "snippet",
+        "signature": "pub snippet: String"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::SetupPlan",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: TerminalKind"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::SetupPlan",
+        "kind": "Field",
+        "name": "lines",
+        "signature": "pub lines: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::SetupPlan",
+        "kind": "Field",
+        "name": "write",
+        "signature": "pub write: Option<ConfigWrite>"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::TerminalKind",
+        "kind": "EnumMember",
+        "name": "Alacritty",
+        "signature": "Alacritty"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::TerminalKind",
+        "kind": "EnumMember",
+        "name": "AppleTerminal",
+        "signature": "AppleTerminal"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::TerminalKind",
+        "kind": "EnumMember",
+        "name": "Ghostty",
+        "signature": "Ghostty"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::TerminalKind",
+        "kind": "EnumMember",
+        "name": "ITerm2",
+        "signature": "ITerm2"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::TerminalKind",
+        "kind": "EnumMember",
+        "name": "Kitty",
+        "signature": "Kitty"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::TerminalKind",
+        "kind": "EnumMember",
+        "name": "Unknown",
+        "signature": "Unknown(Option<String>)"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::TerminalKind",
+        "kind": "EnumMember",
+        "name": "VsCode",
+        "signature": "VsCode"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::TerminalKind",
+        "kind": "EnumMember",
+        "name": "WezTerm",
+        "signature": "WezTerm"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::TerminalKind",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(&self) -> String"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::TerminalSetupHelpers",
+        "kind": "StaticMethod",
+        "name": "apply",
+        "signature": "pub fn apply(write: &ConfigWrite) -> Result<Applied, String>"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::TerminalSetupHelpers",
+        "kind": "StaticMethod",
+        "name": "detect",
+        "signature": "pub fn detect(var: EnvVar<'_>) -> TerminalKind"
+      },
+      {
+        "path": "connor_cli::tui::terminal_setup::TerminalSetupHelpers",
+        "kind": "StaticMethod",
+        "name": "plan",
+        "signature": "pub fn plan(kind: TerminalKind, home: &Path, var: EnvVar<'_>) -> SetupPlan"
       },
       {
         "path": "connor_cli::tui::transcript",

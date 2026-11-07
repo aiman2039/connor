@@ -8,6 +8,7 @@ import { connorApi, pickGrant, splitAction, type ConnorView } from './connorComm
 import { InspectCenterView } from './InspectCenterView.js';
 import { inspectApi, parseMcpArg, parseSpecArg, specTarget, type InspectView } from './inspectCommands.js';
 import { AgentDiffView } from './AgentDiffView.js';
+import { accountApi, deleteConfirmText, logoutNote, parseArchiveArg, parseDeleteArg, parseProviderArg, visibleThreads } from './accountCommands.js';
 import { contextChip, initialModel, modelKey, modelLabel, modelOptions, parseModelKey } from './agentModels.js';
 import { api } from './api.js';
 import { CommandList } from './CommandMenu.js';
@@ -59,6 +60,15 @@ function writeMain(id: string) {
     window.localStorage.setItem(MAIN_KEY, id);
   } catch {
     // Private mode or blocked storage: the main thread is just not remembered.
+  }
+}
+
+/** `/delete` of the main thread: forget it; the next visit creates a new one. */
+function clearMain() {
+  try {
+    window.localStorage.removeItem(MAIN_KEY);
+  } catch {
+    // Blocked storage: nothing was remembered.
   }
 }
 
@@ -182,6 +192,12 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   const [inspectView, setInspectView] = useState<InspectView | null>(null);
   /** `/summary edit`: each increment opens the History view's summary editor. */
   const [summaryEdit, setSummaryEdit] = useState(0);
+  /** `/archive show`: thread pickers list archived threads too. */
+  const [showArchived, setShowArchived] = useState(false);
+  /** `/providers`, `/login <provider>`: the Settings view's providers part to show. */
+  const [providersFocus, setProvidersFocus] = useState<{ provider: string | null; n: number } | null>(null);
+  /** `/delete`: the confirm row; `dirty` = the server refused because of uncommitted changes. */
+  const [deleting, setDeleting] = useState<{ force: boolean; dirty: boolean } | null>(null);
   // Leaving the History view drops a pending `/summary edit`, so a later visit shows the summary.
   useEffect(() => {
     if (center !== 'history') setSummaryEdit(0);
@@ -300,6 +316,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   useEffect(() => {
     setDiff(null);
     setRemoving('idle');
+    setDeleting(null);
     setContextBox(null);
     void refreshRequests();
   }, [thread?.id, refreshRequests]);
@@ -908,6 +925,48 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
         })
         .catch((e) => setError(describeError(e)));
     },
+    // Account group (#263 P2): provider keys for this server process, archive, delete.
+    providers: () => showProviders(null),
+    login: (args) => {
+      const parsed = parseProviderArg(args[0]);
+      if ('error' in parsed) return setError(parsed.error);
+      showProviders(parsed.provider);
+      setNotes([`Paste the ${parsed.provider} key in Settings → Providers. The server keeps it in memory for this process only: it is never written to disk, logged or shown again.`]);
+    },
+    logout: (args) => {
+      const parsed = parseProviderArg(args[0]);
+      if ('error' in parsed) return setError(parsed.error);
+      void (async () => {
+        try {
+          const before = await accountApi.providers();
+          const had = before.providers.find((p) => p.provider === parsed.provider)?.sessionKey ?? false;
+          const after = await accountApi.clearKey(parsed.provider);
+          setNotes([logoutNote(parsed.provider, had, after)]);
+          setProvidersFocus((f) => ({ provider: null, n: (f?.n ?? 0) + 1 }));
+          await refreshModels();
+        } catch (e) {
+          setError(describeError(e));
+        }
+      })();
+    },
+    archive: (args) => {
+      const parsed = parseArchiveArg(args[0]);
+      if ('error' in parsed) return setError(parsed.error);
+      if (parsed.action === 'show' || parsed.action === 'hide') {
+        setShowArchived(parsed.action === 'show');
+        return setNotes([parsed.action === 'show' ? 'Thread lists show archived threads too (marked archived). /archive hide hides them.' : 'Archived threads are hidden from thread lists.']);
+      }
+      if (!thread) return setError('Open a thread first; /archive acts on the open thread.');
+      void archiveThread(thread.id, parsed.action === 'on');
+    },
+    delete: (args) => {
+      const parsed = parseDeleteArg(args[0]);
+      if ('error' in parsed) return setError(parsed.error);
+      if (!thread) return;
+      const parent = threads.find((t) => t.id === thread.id)?.delegated_by_call ? thread.parent : null;
+      if (parent) return setError(`This thread was delegated by ${parent} and shares its worktree; delete the parent thread (it deletes its delegated threads too), or /archive this one.`);
+      setDeleting({ force: parsed.force, dirty: false });
+    },
     // Mode group (#263 P1): plan mode; `!cmd` lines are handled in `submit`.
     plan: (args) => {
       if (!thread) return;
@@ -916,6 +975,49 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
       void setPlan(on);
     },
   };
+
+  /** `/providers`, `/login`: the Settings view, scrolled to the providers. */
+  function showProviders(provider: string | null) {
+    void refreshModels();
+    setProvidersFocus((f) => ({ provider, n: (f?.n ?? 0) + 1 }));
+    setCenter('settings');
+  }
+
+  async function archiveThread(id: string, archived: boolean) {
+    setError('');
+    try {
+      await accountApi.archive(id, archived);
+      setNotes([archived ? 'Archived: thread lists hide this thread once another one is open (/archive show lists archived threads). /archive off shows it again.' : 'The thread is in thread lists again.']);
+      await refreshList();
+    } catch (e) {
+      setError(describeError(e));
+    }
+  }
+
+  /** Deletes the open thread after the confirm row; the branch stays. */
+  async function deleteThread(force: boolean) {
+    if (!thread) return;
+    const id = thread.id;
+    setError('');
+    try {
+      const done = await accountApi.deleteThread(id, force);
+      setDeleting(null);
+      if (id === mainId) {
+        clearMain();
+        setMainId(null);
+      }
+      setCenter(null);
+      setDiffView(null);
+      setConnorView(null);
+      setInspectView(null);
+      setThread(null);
+      setNotes([done.notice]);
+      await refreshList();
+    } catch (e) {
+      if (!force && String(e).includes('409')) setDeleting({ force: false, dirty: true });
+      else setError(describeError(e));
+    }
+  }
 
   /** Shows an inspect view in the center pane (it needs an open thread). */
   function showInspect(kind: InspectView['kind']) {
@@ -1063,10 +1165,10 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
           openSignal={threadPicker}
           aria-label="Agent thread"
           placeholder={threads.length ? 'Open a thread…' : 'No agent threads yet'}
-          options={threadTree(threads, mainId).map(({ thread: t, depth }) => ({
+          options={threadTree(visibleThreads(threads, showArchived, thread?.id ?? null), mainId).map(({ thread: t, depth }) => ({
             value: t.id,
             // The open thread has its transcript, so it can fall back to the first user message.
-            label: `${'\u2003'.repeat(depth)}${depth ? '└ ' : ''}${t.id === mainId ? 'Main · you' : threadTitle(t.id === thread?.id ? thread : t)}${t.delegated_by_call ? ' · delegated' : ''}`,
+            label: `${'\u2003'.repeat(depth)}${depth ? '└ ' : ''}${t.id === mainId ? 'Main · you' : threadTitle(t.id === thread?.id ? thread : t)}${t.delegated_by_call ? ' · delegated' : ''}${t.archived ? ' · archived' : ''}`,
             hint: `${t.id} · ${t.model}`,
           }))}
           onChange={(id) => void open(id)}
@@ -1133,6 +1235,37 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
               >
                 Hand off to a fresh thread
               </button>
+              <button
+                role="menuitem"
+                disabled={!!busy}
+                title="Hide this thread from thread lists; /archive off shows it again"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void archiveThread(thread.id, !threads.find((t) => t.id === thread.id)?.archived);
+                }}
+              >
+                {threads.find((t) => t.id === thread.id)?.archived ? 'Unarchive thread' : 'Archive thread'}
+              </button>
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setShowArchived((on) => !on);
+                }}
+              >
+                {showArchived ? 'Hide archived threads' : `Show archived threads (${threads.filter((t) => t.archived).length})`}
+              </button>
+              <button
+                role="menuitem"
+                disabled={!!busy || !!thread.pending}
+                title="Delete this thread and its worktree folder; the branch is kept"
+                onClick={() => {
+                  setMenuOpen(false);
+                  commandHandlers.delete!([]);
+                }}
+              >
+                Delete thread…
+              </button>
             </div>
           )}
         </div>
@@ -1142,6 +1275,11 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
         <div className="empty-state">
           <h3>No agent thread</h3>
           <p>Select a node and click “Agent here” in the Inspector to start one scoped to it.</p>
+          {notes.map((note, i) => (
+            <div key={i} className="agent-note">
+              {note}
+            </div>
+          ))}
         </div>
       )}
 
@@ -1222,6 +1360,22 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
               ) : (
                 <span className="muted">folder removed · the next run restores it from the branch</span>
               )}
+            </div>
+          )}
+
+          {deleting && (
+            <div className="agent-worktree agent-delete" role="alertdialog" aria-label="Delete thread">
+              <span className="muted">
+                {deleting.dirty
+                  ? 'The worktree has uncommitted changes. Discard them and delete the thread? The branch is kept.'
+                  : deleteConfirmText({ title: threadTitle(thread), isMain: thread.id === mainId, worktree: thread.worktree ?? null, force: deleting.force })}
+              </span>
+              <button className="sm danger" disabled={!!busy} onClick={() => void deleteThread(deleting.force || deleting.dirty)}>
+                {deleting.dirty ? 'Discard and delete' : thread.id === mainId ? 'Delete main thread' : 'Delete'}
+              </button>
+              <button className="sm" onClick={() => setDeleting(null)}>
+                Cancel
+              </button>
             </div>
           )}
 
@@ -1779,7 +1933,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                   value={selectionDraft.target}
                   aria-label="Thread to continue"
                   placeholder="Pick a thread…"
-                  options={threadTree(threads, mainId).map(({ thread: t, depth }) => ({
+                  options={threadTree(visibleThreads(threads, showArchived, thread?.id ?? null), mainId).map(({ thread: t, depth }) => ({
                     value: t.id,
                     label: `${'\u2003'.repeat(depth)}${t.id === mainId ? 'Main · you' : threadTitle(t)}`,
                   }))}
@@ -1868,6 +2022,8 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
             commands={commands}
             helpFocus={helpFocus}
             summaryEdit={summaryEdit}
+            providersFocus={providersFocus}
+            onProvidersChanged={() => void refreshModels()}
           />,
           centerSlot,
         )}

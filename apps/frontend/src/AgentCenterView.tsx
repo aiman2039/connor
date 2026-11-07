@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { ruleTokens } from './agentView.js';
 import { customModel, groupModels, modelLabel, sameModel } from './agentModels.js';
 import { AgentStatusView } from './AgentStatusView.js';
+import { ProvidersSection } from './ProvidersSection.js';
 import { commandUsage, findCommand, groupCommands } from './commands.js';
 import { Select } from './Select.js';
 import type { ContextTab } from './agentView.js';
@@ -10,13 +11,6 @@ import type { AgentModelChoice, AgentModels, AgentThreadView, CommandCatalog, Pr
 
 /** What the agent center view shows: one of the composer's context tabs, settings, or the command help. */
 export type AgentCenterTab = ContextTab | 'settings' | 'help' | 'status';
-
-/** Every provider Connor knows and the variable that holds its key. */
-const PROVIDER_KEYS: [string, string][] = [
-  ['anthropic', 'ANTHROPIC_API_KEY'],
-  ['openai', 'OPENAI_API_KEY'],
-  ['openrouter', 'OPENROUTER_API_KEY'],
-];
 
 const WRAP_FIELDS = [
   ['systemPrefix', 'System prefix'],
@@ -44,10 +38,14 @@ interface Props {
   helpFocus: string | null;
   /** `/summary edit`: each increment opens the History view's summary editor. */
   summaryEdit?: number;
+  /** `/providers`, `/login <provider>`: scroll to the providers, focus a key field. */
+  providersFocus?: { provider: string | null; n: number } | null;
+  /** A `/login` key was set or forgotten. */
+  onProvidersChanged?: () => void;
 }
 
 /** The agent's context and settings, roomy, in the center pane where the chart is. */
-export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, commands, helpFocus, summaryEdit = 0 }: Props) {
+export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, commands, helpFocus, summaryEdit = 0, providersFocus = null, onProvidersChanged = () => {} }: Props) {
   // Escape goes back to the chart, unless a menu is open or the user is typing.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -87,7 +85,7 @@ export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTa
       </div>
       <div className="agent-center-body" role="tabpanel">
         {tab === 'settings' ? (
-          <SettingsView thread={thread} models={models} busy={busy} onPickModel={onPickModel} />
+          <SettingsView thread={thread} models={models} busy={busy} onPickModel={onPickModel} providersFocus={providersFocus} onProvidersChanged={onProvidersChanged} />
         ) : tab === 'help' ? (
           <HelpView commands={commands} focus={helpFocus} />
         ) : tab === 'status' ? (
@@ -238,11 +236,15 @@ function SettingsView({
   models,
   busy,
   onPickModel,
+  providersFocus,
+  onProvidersChanged,
 }: {
   thread: AgentThreadView;
   models: AgentModels | null;
   busy: string;
   onPickModel: (choice: AgentModelChoice) => Promise<void>;
+  providersFocus: { provider: string | null; n: number } | null;
+  onProvidersChanged: () => void;
 }) {
   const current = { provider: thread.provider, model: thread.model };
   const keyed = models?.providers ?? [];
@@ -265,7 +267,7 @@ function SettingsView({
       </p>
 
       {!models && <p className="muted">Loading models…</p>}
-      {models && keyed.length === 0 && <p className="muted">No provider has a key. Set one of the variables below and restart Connor.</p>}
+      {models && keyed.length === 0 && <p className="muted">No provider has a key. Set one below with /login (this process only), or set its variable and restart Connor.</p>}
       {groupModels(models, current).map((g) => (
         <div key={g.provider} className="agent-model-group">
           <h3>{g.provider}</h3>
@@ -317,21 +319,7 @@ function SettingsView({
         </div>
       )}
 
-      <h3>Providers</h3>
-      <table className="agent-center-table">
-        <tbody>
-          {PROVIDER_KEYS.map(([p, key]) => (
-            <tr key={p}>
-              <td className="mono">{p}</td>
-              <td>{keyed.includes(p) ? <span className="key-ok">key set</span> : <span className="muted">no key</span>}</td>
-              <td className="mono muted">{key}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="muted">
-        Server default: {models?.default ? <span className="mono">{modelLabel(models.default)}</span> : 'none (no key for CONNOR_PROVIDER)'} · set with CONNOR_PROVIDER and CONNOR_MODEL.
-      </p>
+      <ProvidersSection focus={providersFocus} onChanged={onProvidersChanged} />
 
       <h3>Thread</h3>
       <table className="agent-center-table">

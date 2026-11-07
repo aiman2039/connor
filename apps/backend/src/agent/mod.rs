@@ -7,6 +7,7 @@ mod files;
 mod fork;
 mod grants;
 mod hooks;
+mod lifecycle;
 mod mcp;
 mod mentions;
 mod prune;
@@ -26,6 +27,7 @@ pub use files::{FILE_SEARCH_LIMIT, FileQuery, FileSearch};
 pub use fork::{ForkHelpers, ForkInput};
 pub use grants::{Grant, GrantError, GrantHelpers, GrantKind, ScopeLink, ScopeView};
 pub use hooks::{HookHelpers, HookResult, HookRun, HookView};
+pub use lifecycle::{DeleteError, DeleteInput, DeletedThread, ThreadLifecycle};
 pub use mcp::{McpServerState, McpStart, McpState, McpTools};
 pub use mentions::{MentionHelpers, MentionInput, MentionReport, MentionSkip, MentionText};
 pub use requests::{

@@ -2411,6 +2411,21 @@ textarea.agent-selection {
 .key-ok {
   color: var(--ok);
 }
+.providers-table td {
+  vertical-align: middle;
+}
+.provider-key-form {
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin: 0;
+}
+.provider-key-form button {
+  white-space: nowrap;
+}
+.provider-key-form input {
+  width: 200px;
+  font-family: var(--mono);
+}
 .agent-wrap {
   display: grid;
   gap: 4px;

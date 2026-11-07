@@ -2248,6 +2248,7 @@ done
             parent: parent.map(str::to_string),
             worktree: None,
             delegated_by_call: call.map(str::to_string),
+            archived: false,
         }
     }
 

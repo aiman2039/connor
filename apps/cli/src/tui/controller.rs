@@ -120,6 +120,11 @@ pub struct Controller {
     redraw: bool,
     suspend: bool,
     clipboard: Box<dyn ClipboardBackend>,
+    /// `/login`: the provider and the key typed so far. Only here: never on screen, in the
+    /// input, the history or a log; cleared on save or cancel.
+    secret: Option<commands::SecretInput>,
+    /// `/archive show`: the thread list includes archived threads.
+    show_archived: bool,
 }
 
 impl Controller {
@@ -167,6 +172,8 @@ impl Controller {
             redraw: false,
             suspend: false,
             clipboard: Box::new(SystemClipboard),
+            secret: None,
+            show_archived: false,
         };
         controller.app.status = controller.status();
         controller.app.transcript.notice(format!(
@@ -295,6 +302,10 @@ impl Controller {
             Action::MentionDown => self.move_mention(1),
             Action::MentionPick => self.pick_mention(),
             Action::MentionClose => self.close_mention(),
+            Action::SecretType(c) => self.secret_type(Some(c)),
+            Action::SecretBackspace => self.secret_type(None),
+            Action::SecretSubmit => self.secret_submit()?,
+            Action::SecretCancel => self.secret_cancel(),
             Action::Insert(c) => {
                 self.app.input.insert(c);
                 self.reopen_popup();
@@ -511,6 +522,7 @@ impl Controller {
             parent: None,
             worktree,
             delegated_by_call: None,
+            archived: false,
         };
         let mut thread = AgentThread::new(id, self.defaults.scope.clone(), goal);
         // A new thread keeps the plan mode that is on screen.
@@ -695,8 +707,10 @@ impl Controller {
     }
 
     fn refresh_threads(&mut self) {
-        let headers = self.store.list().unwrap_or_default();
+        let mut headers = self.store.list().unwrap_or_default();
         let current = self.open.as_ref().map(|o| o.header.id.clone());
+        // Archived threads are hidden unless `/archive show`; the open one stays listed.
+        headers.retain(|h| self.show_archived || !h.archived || Some(&h.id) == current.as_ref());
         self.app
             .set_threads(TreeHelpers::rows(&headers), current.as_deref());
     }

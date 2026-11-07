@@ -355,6 +355,7 @@ impl RouteHelpers {
             parent: None,
             worktree,
             delegated_by_call: None,
+            archived: false,
         };
         let thread = AgentThread::new(id, scope, goal);
         ThreadStore::new(&root)
@@ -513,6 +514,7 @@ impl RouteHelpers {
             provider: choice.provider.as_str().to_string(),
             model: choice.model,
             effort: source_header.effort.clone(),
+            archived: false,
         };
         store.create(&header, &thread).map_err(Self::store_error)?;
         let mut view = if summary {
@@ -579,10 +581,7 @@ impl RouteHelpers {
     pub(super) async fn list_agent_models(
         State(state): State<Arc<SharedState>>,
     ) -> Json<AgentModels> {
-        let default = state.model.as_ref().ok().map(|handle| ModelChoice {
-            provider: handle.settings.provider,
-            model: handle.settings.model.clone(),
-        });
+        let default = Self::default_choice(&state);
         Json(AgentModels::new(default, state.models.available()))
     }
 
@@ -911,10 +910,7 @@ impl RouteHelpers {
                 provider: Self::parse_provider(&header.provider)?,
                 model: header.model.clone(),
             }),
-            None => state.model.as_ref().ok().map(|handle| ModelChoice {
-                provider: handle.settings.provider,
-                model: handle.settings.model.clone(),
-            }),
+            None => Self::default_choice(state),
         };
         let choice = match (provider, model, fallback) {
             (None, None, Some(fallback)) => fallback,
@@ -945,6 +941,24 @@ impl RouteHelpers {
             return Err(Self::no_key(choice.provider, choice.provider.key_var()));
         }
         Ok(choice)
+    }
+
+    /// The server's model: the one built at startup, else the configured one
+    /// (`CONNOR_PROVIDER` / `CONNOR_MODEL`) once its provider has a key (a `/login` key).
+    pub(super) fn default_choice(state: &SharedState) -> Option<ModelChoice> {
+        if let Ok(handle) = &state.model {
+            return Some(ModelChoice {
+                provider: handle.settings.provider,
+                model: handle.settings.model.clone(),
+            });
+        }
+        ModelSettings::from_env()
+            .ok()
+            .filter(|settings| state.models.has_key(settings.provider))
+            .map(|settings| ModelChoice {
+                provider: settings.provider,
+                model: settings.model,
+            })
     }
 
     fn parse_provider(raw: &str) -> Result<Provider, BackendError> {

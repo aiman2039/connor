@@ -47,6 +47,10 @@ pub struct ThreadHeader {
     /// child of `parent`, sharing the parent's worktree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegated_by_call: Option<String>,
+    /// Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and
+    /// the worktree stay.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
 }
 
 /// Longest thread title kept, in characters.
@@ -219,6 +223,34 @@ impl ThreadStore {
             &path,
             &Self::line(&Record::Header(Box::new(header.clone()))),
         )
+    }
+
+    /// Archives (`true`) or shows again (`false`) the thread: a new header record with the
+    /// flag. Returns the new header.
+    pub fn set_archived(&self, id: &str, archived: bool) -> Result<ThreadHeader, StoreError> {
+        let header = ThreadHeader {
+            archived,
+            ..self.header(id)?
+        };
+        self.set_header(&header)?;
+        Ok(header)
+    }
+
+    /// Deletes the thread log. Its worktree is not touched (see `ThreadLifecycle::delete`).
+    pub fn remove(&self, id: &str) -> Result<(), StoreError> {
+        // Ids are generated words; anything else (a path) never names a log.
+        if id.is_empty()
+            || !id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err(StoreError::NotFound { id: id.to_string() });
+        }
+        let path = self.path(id);
+        std::fs::remove_file(&path).map_err(|source| match source.kind() {
+            std::io::ErrorKind::NotFound => StoreError::NotFound { id: id.to_string() },
+            _ => Self::io(&path, source),
+        })
     }
 
     /// Rebuilds the thread. Also returns the `saved` count for the next [`Self::save`].
@@ -454,6 +486,7 @@ mod tests {
             parent: None,
             worktree: None,
             delegated_by_call: None,
+            archived: false,
         }
     }
 

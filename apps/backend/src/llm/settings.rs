@@ -1,4 +1,6 @@
-use super::{AnthropicClient, LlmError, ModelClient, OpenAiClient, Provider, ReplayClient};
+use super::{
+    AnthropicClient, LlmError, ModelClient, OpenAiClient, OpenAiConfig, Provider, ReplayClient,
+};
 
 /// Which provider and model to use. Shared by `connor chat` and the server.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,6 +92,20 @@ impl ModelSettings {
     /// The client for `provider` from the environment (see [`Self::client`]). A client
     /// serves every model of its provider: the model goes with each request.
     pub fn provider_client(provider: Provider, effort: &str) -> Result<ModelClient, LlmError> {
+        Self::provider_client_with_key(provider, effort, None)
+    }
+
+    /// [`Self::provider_client`] with `key` (a `/login` key held in memory) in place of
+    /// the provider's key variable. The other variables still come from the environment.
+    pub fn provider_client_with_key(
+        provider: Provider,
+        effort: &str,
+        key: Option<&str>,
+    ) -> Result<ModelClient, LlmError> {
+        let var = |name: &str| match key {
+            Some(key) if name == provider.key_var() => Some(key.to_string()),
+            _ => std::env::var(name).ok(),
+        };
         let replay = std::env::var("CONNOR_REPLAY")
             .ok()
             .filter(|v| !v.trim().is_empty());
@@ -98,10 +114,12 @@ impl ModelSettings {
                 ReplayClient::load(std::path::Path::new(&dir)).map(ModelClient::Replay)
             }
             (None, Provider::OpenAi | Provider::OpenRouter) => {
-                OpenAiClient::provider_from_env(provider).map(ModelClient::OpenAi)
+                OpenAiConfig::resolve(provider, &var)
+                    .and_then(OpenAiClient::new)
+                    .map(ModelClient::OpenAi)
             }
             (None, Provider::Anthropic) => {
-                AnthropicClient::from_env(effort).map(ModelClient::Anthropic)
+                AnthropicClient::from_vars(effort, &var).map(ModelClient::Anthropic)
             }
         }?;
         client.record_from_env()

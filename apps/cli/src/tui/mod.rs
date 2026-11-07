@@ -24,6 +24,7 @@ mod queue;
 mod render;
 mod state;
 mod terminal;
+mod terminal_setup;
 mod transcript;
 mod tree;
 

@@ -50,6 +50,8 @@ impl Controller {
             PickKind::Findings => self.show_snippet(&id),
             PickKind::Rewind => self.rewind_to(&id),
             PickKind::Components => self.start_in_component(&id),
+            PickKind::Delete => self.confirm_delete(&id),
+            PickKind::TerminalSetup => self.write_terminal_setup(),
         }
     }
 

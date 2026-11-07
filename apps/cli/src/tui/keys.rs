@@ -92,6 +92,11 @@ pub enum Action {
     MentionDown,
     MentionPick,
     MentionClose,
+    /// `/login` key prompt: type a character, delete one, save, or cancel.
+    SecretType(char),
+    SecretBackspace,
+    SecretSubmit,
+    SecretCancel,
     Insert(char),
     Newline,
     Backspace,
@@ -118,6 +123,8 @@ pub struct KeyContext {
     pub search: bool,
     /// The `@` file picker lists at least one file.
     pub mention: bool,
+    /// The `/login` key prompt is open.
+    pub secret: bool,
 }
 
 pub struct KeyMap;
@@ -133,6 +140,9 @@ impl KeyMap {
         }
         if ctrl && key.code == KeyCode::Char('z') {
             return Some(Action::Suspend);
+        }
+        if ctx.secret {
+            return Self::secret(key);
         }
         if ctrl && key.code == KeyCode::Char('c') {
             return Some(if ctx.running {
@@ -218,6 +228,21 @@ impl KeyMap {
             KeyCode::Backspace => Some(Action::SearchBackspace),
             KeyCode::Enter => Some(Action::SearchAccept),
             KeyCode::Esc => Some(Action::SearchCancel),
+            _ => None,
+        }
+    }
+
+    /// The `/login` prompt: characters go to the hidden buffer; Enter saves, Esc or
+    /// Ctrl+C cancels. Nothing else reaches the input or the history.
+    fn secret(key: KeyEvent) -> Option<Action> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Char('c') if ctrl => Some(Action::SecretCancel),
+            KeyCode::Char(_) if ctrl => None,
+            KeyCode::Char(c) => Some(Action::SecretType(c)),
+            KeyCode::Backspace => Some(Action::SecretBackspace),
+            KeyCode::Enter => Some(Action::SecretSubmit),
+            KeyCode::Esc => Some(Action::SecretCancel),
             _ => None,
         }
     }
@@ -310,6 +335,7 @@ mod tests {
             input_empty: true,
             search: false,
             mention: false,
+            secret: false,
         }
     }
 
@@ -537,5 +563,31 @@ mod tests {
             KeyMap::action(picker, key(KeyCode::Char('x'))),
             Some(Action::Insert('x'))
         );
+    }
+
+    #[test]
+    fn the_login_prompt_takes_every_key_it_needs() {
+        let secret = KeyContext {
+            secret: true,
+            ..ctx(Focus::Threads)
+        };
+        for (code, want) in [
+            (KeyCode::Char('q'), Some(Action::SecretType('q'))),
+            (KeyCode::Char('?'), Some(Action::SecretType('?'))),
+            (KeyCode::Backspace, Some(Action::SecretBackspace)),
+            (KeyCode::Enter, Some(Action::SecretSubmit)),
+            (KeyCode::Esc, Some(Action::SecretCancel)),
+            (KeyCode::Tab, None),
+            (KeyCode::Up, None),
+        ] {
+            assert_eq!(KeyMap::action(secret, key(code)), want, "{code:?}");
+        }
+        let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+        assert_eq!(
+            KeyMap::action(secret, ctrl('c')),
+            Some(Action::SecretCancel)
+        );
+        assert_eq!(KeyMap::action(secret, ctrl('r')), None);
+        assert_eq!(KeyMap::action(secret, ctrl('q')), Some(Action::Quit));
     }
 }

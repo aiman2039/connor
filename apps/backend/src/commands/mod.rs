@@ -10,6 +10,7 @@
 //! message `/text`. Arguments are split on whitespace; `"…"` or `'…'` keep spaces. A
 //! last argument of kind [`ArgKind::Text`] takes the rest of the line as it is.
 
+mod account;
 mod connor;
 mod history;
 mod input;
@@ -75,10 +76,11 @@ pub enum CommandGroup {
     Inspect,
     Input,
     Mode,
+    Account,
 }
 
 impl CommandGroup {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Thread,
         Self::Model,
         Self::History,
@@ -87,6 +89,7 @@ impl CommandGroup {
         Self::Inspect,
         Self::Input,
         Self::Mode,
+        Self::Account,
     ];
 
     pub fn label(self) -> &'static str {
@@ -99,6 +102,7 @@ impl CommandGroup {
             Self::Inspect => "Inspect",
             Self::Input => "Input",
             Self::Mode => "Mode",
+            Self::Account => "Account",
         }
     }
 }
@@ -322,6 +326,7 @@ const GROUPS: &[(CommandGroup, &[CommandSpec])] = &[
     (CommandGroup::Inspect, inspect::COMMANDS),
     (CommandGroup::Input, input::COMMANDS),
     (CommandGroup::Mode, mode::COMMANDS),
+    (CommandGroup::Account, account::COMMANDS),
 ];
 
 /// Largest edit distance a "did you mean" suggestion may have.

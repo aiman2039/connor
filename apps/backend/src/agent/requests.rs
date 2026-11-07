@@ -217,6 +217,7 @@ impl RequestStore {
             parent: None,
             worktree,
             delegated_by_call: None,
+            archived: false,
         };
         let mut thread = AgentThread::new(id, request.component.clone(), request.title.clone());
         thread.add_context(&Self::context_note(&request));
