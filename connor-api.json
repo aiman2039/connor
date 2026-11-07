@@ -378,15 +378,39 @@
       },
       {
         "path": "connor_backend::agent::hooks",
+        "kind": "Enum",
+        "name": "HookResult",
+        "signature": "pub enum HookResult"
+      },
+      {
+        "path": "connor_backend::agent::hooks",
         "kind": "Struct",
         "name": "HookHelpers",
         "signature": "pub struct HookHelpers"
+      },
+      {
+        "path": "connor_backend::agent::hooks",
+        "kind": "Struct",
+        "name": "HookRun",
+        "signature": "pub struct HookRun"
+      },
+      {
+        "path": "connor_backend::agent::hooks",
+        "kind": "Struct",
+        "name": "HookView",
+        "signature": "pub struct HookView"
       },
       {
         "path": "connor_backend::agent::hooks::HookHelpers",
         "kind": "StaticMethod",
         "name": "collect",
         "signature": "pub fn collect(workspace_root: &Path, scope: &str) -> (Vec<HookEntry>, Vec<String>)"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookHelpers",
+        "kind": "StaticMethod",
+        "name": "list",
+        "signature": "pub fn list(workspace_root: &Path, scope: &str) -> (Vec<HookView>, Vec<String>)"
       },
       {
         "path": "connor_backend::agent::hooks::HookHelpers",
@@ -437,6 +461,84 @@
         "signature": "pub reason: String"
       },
       {
+        "path": "connor_backend::agent::hooks::HookResult",
+        "kind": "EnumMember",
+        "name": "Blocked",
+        "signature": "Blocked"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookResult",
+        "kind": "EnumMember",
+        "name": "Context",
+        "signature": "Context"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookResult",
+        "kind": "EnumMember",
+        "name": "Failed",
+        "signature": "Failed"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookResult",
+        "kind": "EnumMember",
+        "name": "Ok",
+        "signature": "Ok"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookRun",
+        "kind": "Field",
+        "name": "at_ms",
+        "signature": "pub at_ms: u64"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookRun",
+        "kind": "Field",
+        "name": "result",
+        "signature": "pub result: HookResult"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookRun",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookView",
+        "kind": "Field",
+        "name": "command",
+        "signature": "pub command: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookView",
+        "kind": "Field",
+        "name": "event",
+        "signature": "pub event: HookEvent"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookView",
+        "kind": "Field",
+        "name": "folder",
+        "signature": "pub folder: String"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookView",
+        "kind": "Field",
+        "name": "last",
+        "signature": "pub last: Option<HookRun>"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookView",
+        "kind": "Field",
+        "name": "timeout_secs",
+        "signature": "pub timeout_secs: u64"
+      },
+      {
+        "path": "connor_backend::agent::hooks::HookView",
+        "kind": "Field",
+        "name": "tools",
+        "signature": "pub tools: Vec<String, Global>"
+      },
+      {
         "path": "connor_backend::agent::mcp",
         "kind": "Enum",
         "name": "McpState",
@@ -463,6 +565,24 @@
       {
         "path": "connor_backend::agent::mcp::McpServerState",
         "kind": "Field",
+        "name": "allowed",
+        "signature": "pub allowed: Option<Vec<String, Global>>"
+      },
+      {
+        "path": "connor_backend::agent::mcp::McpServerState",
+        "kind": "Field",
+        "name": "command",
+        "signature": "pub command: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::mcp::McpServerState",
+        "kind": "Field",
+        "name": "error",
+        "signature": "pub error: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::mcp::McpServerState",
+        "kind": "Field",
         "name": "name",
         "signature": "pub name: String"
       },
@@ -471,6 +591,12 @@
         "kind": "Field",
         "name": "state",
         "signature": "pub state: McpState"
+      },
+      {
+        "path": "connor_backend::agent::mcp::McpServerState",
+        "kind": "Field",
+        "name": "tools",
+        "signature": "pub tools: Vec<String, Global>"
       },
       {
         "path": "connor_backend::agent::mcp::McpStart",
@@ -489,6 +615,12 @@
         "kind": "Field",
         "name": "workspace_root",
         "signature": "pub workspace_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::mcp::McpState",
+        "kind": "EnumMember",
+        "name": "Failed",
+        "signature": "Failed"
       },
       {
         "path": "connor_backend::agent::mcp::McpState",
@@ -531,6 +663,12 @@
         "kind": "StaticMethod",
         "name": "collect",
         "signature": "pub fn collect(workspace_root: &Path, scope: &str) -> (BTreeMap<String, McpServerConfig>, Vec<String>)"
+      },
+      {
+        "path": "connor_backend::agent::mcp::McpTools",
+        "kind": "StaticMethod",
+        "name": "restart",
+        "signature": "pub async fn restart(input: McpStart<'_>, name: &str) -> Result<McpServerState, String>"
       },
       {
         "path": "connor_backend::agent::mcp::McpTools",
@@ -1381,8 +1519,26 @@
       {
         "path": "connor_backend::agent::store::ThreadHeader",
         "kind": "Field",
+        "name": "title",
+        "signature": "pub title: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadHeader",
+        "kind": "Field",
         "name": "worktree",
         "signature": "pub worktree: Option<ThreadWorktree>"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadHeader",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(&self) -> Option<&str>"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadHeader",
+        "kind": "StaticMethod",
+        "name": "clean_title",
+        "signature": "pub fn clean_title(raw: &str) -> Option<String>"
       },
       {
         "path": "connor_backend::agent::store::ThreadStore",
@@ -3359,6 +3515,60 @@
         "signature": "pub fn explain(self) -> &'static str"
       },
       {
+        "path": "connor_backend::check::list",
+        "kind": "Struct",
+        "name": "ComponentSummary",
+        "signature": "pub struct ComponentSummary"
+      },
+      {
+        "path": "connor_backend::check::list::CheckHelpers",
+        "kind": "StaticMethod",
+        "name": "component_list",
+        "signature": "pub fn component_list(workspace_root: &Path) -> Result<Vec<ComponentSummary>, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::list::CheckHelpers",
+        "kind": "StaticMethod",
+        "name": "holding_component",
+        "signature": "pub fn holding_component(list: &[ComponentSummary], folder: &str) -> String"
+      },
+      {
+        "path": "connor_backend::check::list::CheckHelpers",
+        "kind": "StaticMethod",
+        "name": "spec_findings",
+        "signature": "pub fn spec_findings(workspace_root: &Path, folder: &str) -> Result<Vec<Diagnostic>, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::list::ComponentSummary",
+        "kind": "Field",
+        "name": "file_findings",
+        "signature": "pub file_findings: usize"
+      },
+      {
+        "path": "connor_backend::check::list::ComponentSummary",
+        "kind": "Field",
+        "name": "folder",
+        "signature": "pub folder: String"
+      },
+      {
+        "path": "connor_backend::check::list::ComponentSummary",
+        "kind": "Field",
+        "name": "one_liner",
+        "signature": "pub one_liner: Option<String>"
+      },
+      {
+        "path": "connor_backend::check::list::ComponentSummary",
+        "kind": "Field",
+        "name": "spec_file",
+        "signature": "pub spec_file: Option<String>"
+      },
+      {
+        "path": "connor_backend::check::list::ComponentSummary",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: Option<String>"
+      },
+      {
         "path": "connor_backend::check::scoped",
         "kind": "Enum",
         "name": "CheckTarget",
@@ -3695,6 +3905,12 @@
         "kind": "EnumMember",
         "name": "Input",
         "signature": "Input"
+      },
+      {
+        "path": "connor_backend::commands::CommandGroup",
+        "kind": "EnumMember",
+        "name": "Inspect",
+        "signature": "Inspect"
       },
       {
         "path": "connor_backend::commands::CommandGroup",
@@ -7799,6 +8015,12 @@
       {
         "path": "connor_backend::routes::agent::AgentThreadView",
         "kind": "Field",
+        "name": "title",
+        "signature": "pub title: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentThreadView",
+        "kind": "Field",
         "name": "transcript",
         "signature": "pub transcript: Vec<TranscriptEntry, Global>"
       },
@@ -8143,6 +8365,66 @@
         "kind": "Field",
         "name": "value",
         "signature": "pub value: String"
+      },
+      {
+        "path": "connor_backend::routes::inspect",
+        "kind": "Struct",
+        "name": "AgentGoalBody",
+        "signature": "pub struct AgentGoalBody"
+      },
+      {
+        "path": "connor_backend::routes::inspect",
+        "kind": "Struct",
+        "name": "AgentTitleBody",
+        "signature": "pub struct AgentTitleBody"
+      },
+      {
+        "path": "connor_backend::routes::inspect",
+        "kind": "Struct",
+        "name": "HooksView",
+        "signature": "pub struct HooksView"
+      },
+      {
+        "path": "connor_backend::routes::inspect",
+        "kind": "Struct",
+        "name": "McpView",
+        "signature": "pub struct McpView"
+      },
+      {
+        "path": "connor_backend::routes::inspect::AgentGoalBody",
+        "kind": "Field",
+        "name": "goal",
+        "signature": "pub goal: String"
+      },
+      {
+        "path": "connor_backend::routes::inspect::AgentTitleBody",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: String"
+      },
+      {
+        "path": "connor_backend::routes::inspect::HooksView",
+        "kind": "Field",
+        "name": "hooks",
+        "signature": "pub hooks: Vec<HookView, Global>"
+      },
+      {
+        "path": "connor_backend::routes::inspect::HooksView",
+        "kind": "Field",
+        "name": "notes",
+        "signature": "pub notes: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::routes::inspect::McpView",
+        "kind": "Field",
+        "name": "notes",
+        "signature": "pub notes: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::routes::inspect::McpView",
+        "kind": "Field",
+        "name": "servers",
+        "signature": "pub servers: Vec<McpServerState, Global>"
       },
       {
         "path": "connor_backend::routes::persist",
@@ -10095,6 +10377,12 @@
       {
         "path": "connor_cli::tui::bridge::Bridge",
         "kind": "Method",
+        "name": "handle",
+        "signature": "pub fn handle(&self) -> &Handle"
+      },
+      {
+        "path": "connor_cli::tui::bridge::Bridge",
+        "kind": "Method",
         "name": "recv",
         "signature": "pub async fn recv(&mut self) -> Option<BridgeMsg>"
       },
@@ -10393,6 +10681,12 @@
         "signature": "pub fn take_edit(&mut self) -> Option<EditRequest>"
       },
       {
+        "path": "connor_cli::tui::controller::commands::inspect",
+        "kind": "Struct",
+        "name": "McpRestart",
+        "signature": "pub struct McpRestart"
+      },
+      {
         "path": "connor_cli::tui::controller::input::Controller",
         "kind": "Method",
         "name": "editor_finished",
@@ -10671,8 +10965,20 @@
       {
         "path": "connor_cli::tui::external::EditTarget",
         "kind": "EnumMember",
+        "name": "Spec",
+        "signature": "Spec"
+      },
+      {
+        "path": "connor_cli::tui::external::EditTarget",
+        "kind": "EnumMember",
         "name": "Summary",
         "signature": "Summary"
+      },
+      {
+        "path": "connor_cli::tui::external::EditTarget::Spec",
+        "kind": "Field",
+        "name": "folder",
+        "signature": "pub folder: String"
       },
       {
         "path": "connor_cli::tui::external::ExternalEditor",
@@ -11537,6 +11843,12 @@
         "kind": "Field",
         "name": "line",
         "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_cli::tui::state::PickKind",
+        "kind": "EnumMember",
+        "name": "Components",
+        "signature": "Components"
       },
       {
         "path": "connor_cli::tui::state::PickKind",

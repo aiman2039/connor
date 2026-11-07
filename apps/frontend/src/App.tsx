@@ -922,6 +922,22 @@ export default function App() {
     [goToTrailIndex],
   );
 
+  /** `/components` "Open on chart": back to the component root with the component selected and in view. */
+  const openOnChart = useCallback(
+    (folder: string) => {
+      const node = rootNodes.find((n) => n.folder === folder);
+      void goToTrailIndex([ROOT_TRAIL], 0).then(() => {
+        if (!node) {
+          notify(`${folder} is not on the chart.`, 'warn');
+          return;
+        }
+        setSelectedId(node.id);
+        window.setTimeout(() => void flowRef.current?.fitView({ nodes: [{ id: node.id }], padding: 0.6, maxZoom: 1.15, duration: 250 }), 350);
+      });
+    },
+    [rootNodes, goToTrailIndex],
+  );
+
   async function proposeLinks(node: FlowNode) {
     setBusy(`Asking the model for hidden links from ${node.folder}…`);
     try {
@@ -2460,6 +2476,7 @@ export default function App() {
                   commands={commandCatalog}
                   command={agentCommand}
                   onOpenFile={openFileAt}
+                  onOpenOnChart={openOnChart}
                 />
               )}
 

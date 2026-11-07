@@ -68,6 +68,12 @@ impl Bridge {
         Self { shared, tx, rx }
     }
 
+    /// The runtime runs use (`/mcp restart` starts servers on it, so they outlive the
+    /// command).
+    pub fn handle(&self) -> &Handle {
+        &self.shared.handle
+    }
+
     /// Starts the run on the runtime; returns at once.
     pub fn start(&self, run: RunInput) {
         let tx = self.tx.clone();

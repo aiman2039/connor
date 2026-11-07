@@ -74,6 +74,7 @@ impl SessionHelpers {
         })
         .map_err(Self::internal)?;
         let header = ThreadHeader {
+            title: None,
             id: id.clone(),
             goal: String::new(),
             provider: shared.settings.provider.as_str().to_string(),

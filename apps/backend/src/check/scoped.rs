@@ -77,7 +77,7 @@ impl CheckHelpers {
     }
 
     /// The deepest component folder that holds `folder`; `.` when none does.
-    fn holder(components: &[&str], folder: &str) -> String {
+    pub(super) fn holder(components: &[&str], folder: &str) -> String {
         let folder = ScopeHelpers::normalize_rel_folder(folder);
         components
             .iter()

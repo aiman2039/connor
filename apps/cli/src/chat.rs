@@ -264,6 +264,7 @@ impl ChatCommand {
             .map_err(|err| err.to_string())?
         };
         let header = ThreadHeader {
+            title: None,
             id: id.clone(),
             goal: args.goal.clone(),
             provider: settings.provider.as_str().to_string(),

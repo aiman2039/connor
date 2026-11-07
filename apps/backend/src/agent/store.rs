@@ -15,11 +15,17 @@ use super::thread::{AgentThread, PendingTools};
 use super::worktree::{ThreadWorktree, WorktreeHelpers};
 use crate::llm::{Message, Role, Usage};
 
-/// Facts about a thread, written first. A later header record (a model change) replaces it.
+/// Facts about a thread, written first. A later header record (a model, goal or title
+/// change) replaces it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadHeader {
     pub id: String,
+    /// Re-sent to the model every turn (`/goal` changes it from the next model call).
     pub goal: String,
+    /// A name for thread lists, separate from the goal (`/rename`). `None` = lists show
+    /// the goal, else the first message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub provider: String,
     pub model: String,
     /// Reasoning effort for this thread (`low` … `max`); `None` = the default
@@ -40,13 +46,37 @@ pub struct ThreadHeader {
     pub delegated_by_call: Option<String>,
 }
 
+/// Longest thread title kept, in characters.
+const MAX_TITLE_CHARS: usize = 120;
+
+impl ThreadHeader {
+    /// A `/rename` value as stored: trimmed, on one line, cut to 120 characters. Empty or
+    /// `-` = no title.
+    pub fn clean_title(raw: &str) -> Option<String> {
+        let one_line = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+        if one_line.is_empty() || one_line == "-" {
+            return None;
+        }
+        Some(one_line.chars().take(MAX_TITLE_CHARS).collect())
+    }
+
+    /// What thread lists show: the title, else the goal; `None` when both are blank.
+    pub fn label(&self) -> Option<&str> {
+        self.title
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .or_else(|| Some(self.goal.trim()).filter(|g| !g.is_empty()))
+    }
+}
+
 /// How a serialized header record starts (the tag is written first).
 const HEADER_LINE: &str = "{\"type\":\"header\"";
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Record {
-    Header(ThreadHeader),
+    Header(Box<ThreadHeader>),
     Message { message: Message },
     State(Box<ThreadState>),
 }
@@ -124,7 +154,7 @@ impl ThreadStore {
             });
         }
         std::fs::create_dir_all(&self.dir).map_err(|source| Self::io(&self.dir, source))?;
-        let mut lines = Self::line(&Record::Header(header.clone()));
+        let mut lines = Self::line(&Record::Header(Box::new(header.clone())));
         lines.push_str(&Self::state_line(thread, Self::final_len(thread)));
         Self::append_raw(&path, &lines)
     }
@@ -155,7 +185,10 @@ impl ThreadStore {
                 id: header.id.clone(),
             });
         }
-        Self::append_raw(&path, &Self::line(&Record::Header(header.clone())))
+        Self::append_raw(
+            &path,
+            &Self::line(&Record::Header(Box::new(header.clone()))),
+        )
     }
 
     /// Rebuilds the thread. Also returns the `saved` count for the next [`Self::save`].
@@ -171,7 +204,7 @@ impl ThreadStore {
         let mut thread = None;
         for record in records {
             match record {
-                Record::Header(h) => header = Some(h),
+                Record::Header(h) => header = Some(*h),
                 Record::Message { message } => messages.push(message),
                 Record::State(state) => thread = Some(state),
             }
@@ -257,7 +290,7 @@ impl ThreadStore {
             .rev()
             .filter(|line| line.starts_with(HEADER_LINE))
             .find_map(|line| match serde_json::from_str::<Record>(line) {
-                Ok(Record::Header(header)) => Some(header),
+                Ok(Record::Header(header)) => Some(*header),
                 _ => None,
             })
     }
@@ -360,6 +393,7 @@ mod tests {
 
     fn header(id: &str) -> ThreadHeader {
         ThreadHeader {
+            title: None,
             id: id.to_string(),
             goal: "g".to_string(),
             provider: "anthropic".to_string(),
@@ -558,5 +592,58 @@ mod tests {
             store.set_header(&header("missing")),
             Err(StoreError::NotFound { .. })
         ));
+    }
+
+    #[test]
+    fn goal_and_title_headers_append_and_the_last_one_wins() {
+        let store = store();
+        let thread = AgentThread::new("t5".to_string(), "a".to_string(), "g".to_string());
+        store.create(&header("t5"), &thread).unwrap();
+        let retitled = ThreadHeader {
+            goal: "ship /goal".to_string(),
+            title: Some("Inspect commands".to_string()),
+            ..header("t5")
+        };
+        store.set_header(&retitled).unwrap();
+        let (loaded, thread, _) = store.load("t5").unwrap();
+        assert_eq!(loaded, retitled);
+        assert_eq!(thread.goal, "ship /goal", "the model sees the new goal");
+        assert_eq!(
+            store.header("t5").unwrap().title.as_deref(),
+            Some("Inspect commands")
+        );
+        let text = std::fs::read_to_string(store.path("t5")).unwrap();
+        assert_eq!(
+            text.matches(HEADER_LINE).count(),
+            2,
+            "appended, not rewritten"
+        );
+        assert!(
+            !serde_json::to_string(&header("t5"))
+                .unwrap()
+                .contains("title"),
+            "no title = no field"
+        );
+    }
+
+    #[test]
+    fn titles_are_cleaned_and_labels_fall_back_to_the_goal() {
+        assert_eq!(
+            ThreadHeader::clean_title("  Fix\n the   gate "),
+            Some("Fix the gate".to_string())
+        );
+        assert_eq!(ThreadHeader::clean_title(" - "), None);
+        assert_eq!(ThreadHeader::clean_title(""), None);
+        assert_eq!(
+            ThreadHeader::clean_title(&"x".repeat(500)).map(|t| t.len()),
+            Some(MAX_TITLE_CHARS)
+        );
+        let mut h = header("t6");
+        assert_eq!(h.label(), Some("g"));
+        h.title = Some("Named".to_string());
+        assert_eq!(h.label(), Some("Named"));
+        h.title = None;
+        h.goal = "  ".to_string();
+        assert_eq!(h.label(), None);
     }
 }

@@ -65,11 +65,14 @@ export function runNotes(response: Pick<AgentRunResponse, 'end' | 'events'>): st
   return notes;
 }
 
-/** Readable name for a thread: its goal, else its first user message (clipped), else its id. */
+/** Readable name for a thread: its title (`/rename`), else its goal, else its first user
+ * message (clipped), else its id. */
 export function threadTitle(
-  thread: { id: string; goal?: string | null; transcript?: TranscriptEntry[] },
+  thread: { id: string; title?: string | null; goal?: string | null; transcript?: TranscriptEntry[] },
   max = 60,
 ): string {
+  const title = thread.title?.trim();
+  if (title) return clip(title, max);
   const goal = thread.goal?.trim();
   if (goal) return clip(goal, max);
   for (const entry of thread.transcript ?? []) {

@@ -43,6 +43,8 @@ pub enum PickKind {
     Requests,
     /// `/check`: Enter shows the code around the finding.
     Findings,
+    /// `/components`: Enter starts a new thread scoped to the component.
+    Components,
 }
 
 /// One pickable row of an overlay.

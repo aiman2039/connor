@@ -18,8 +18,8 @@ mod worktree;
 pub use checks::{CheckRun, ChecksHelpers};
 pub use fork::{ForkHelpers, ForkInput};
 pub use grants::{Grant, GrantError, GrantHelpers, GrantKind, ScopeLink, ScopeView};
-pub use hooks::HookHelpers;
-pub use mcp::{McpServerState, McpState};
+pub use hooks::{HookHelpers, HookResult, HookRun, HookView};
+pub use mcp::{McpServerState, McpStart, McpState, McpTools};
 pub use requests::{
     AcceptRequest, AcceptedRequest, ChangeRequest, NewRequest, RequestError, RequestStatus,
     RequestStore,

@@ -10,6 +10,7 @@ mod diagnostic;
 mod drift;
 mod explain;
 mod flows;
+mod list;
 mod scoped;
 
 use std::path::Path;
@@ -21,6 +22,7 @@ use deps::DependencyHelpers;
 pub use diagnostic::{Code, Diagnostic, Stage};
 use drift::DriftHelpers;
 use flows::FlowHelpers;
+pub use list::ComponentSummary;
 pub use scoped::{CheckTarget, ComponentFindings};
 
 use crate::api::{ApiBaseline, ApiHelpers};
