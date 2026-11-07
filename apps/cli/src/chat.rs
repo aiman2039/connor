@@ -149,6 +149,7 @@ impl ChatCommand {
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
+            parent: None,
         };
         let thread = AgentThread::new(id, scope, args.goal.clone());
         store
@@ -289,6 +290,7 @@ impl Session<'_> {
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
+            parent: Some(self.header.id.clone()),
             ..self.header.clone()
         };
         let mut fresh = AgentThread::new(id, self.thread.scope.clone(), self.thread.goal.clone());

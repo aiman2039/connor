@@ -482,6 +482,8 @@ impl RouteHelpers {
             .route("/graph/compare", get(Self::compare_graph))
             .route("/graph/infer", post(Self::propose_edges))
             .route("/graph/inferred", post(Self::decide_inferred))
+            .route("/agent/threads/{id}/fork", post(Self::fork_agent_thread))
+            .route("/agent/threads/{id}/context", post(Self::add_agent_context))
             .route(
                 "/agent/threads/{id}/preview",
                 post(Self::preview_agent_message),
@@ -2919,6 +2921,72 @@ mod tests {
         assert_eq!(usage["totals"]["requests"], 1);
         assert_eq!(usage["totals"]["inputTokens"], logs[0]["inputTokens"]);
         assert_eq!(logs[0]["model"], "unavailable");
+    }
+
+    #[tokio::test]
+    async fn agent_threads_fork_and_take_context() {
+        let root = repo();
+        std::fs::create_dir_all(root.join("a/b")).unwrap();
+        let state = SharedState::new(root, scripted(&["a1"]));
+        let (_, created) = call(
+            Arc::clone(&state),
+            "POST",
+            "/api/agent/threads",
+            Some(json!({ "scope": "a", "goal": "g" })),
+        )
+        .await;
+        let id = created["id"].as_str().unwrap().to_string();
+        let (status, sent) = call(
+            Arc::clone(&state),
+            "POST",
+            &format!("/api/agent/threads/{id}/messages"),
+            Some(json!({ "text": "q1" })),
+        )
+        .await;
+        assert_eq!(status, 200, "{sent}");
+        let fork_at = &sent["thread"]["transcript"][1]["fork_at"];
+        assert_eq!(fork_at, &json!(2));
+        let fork_uri = format!("/api/agent/threads/{id}/fork");
+        let fork = |body: Value| call(Arc::clone(&state), "POST", &fork_uri, Some(body));
+        let (status, forked) = fork(json!({ "keep": 2, "scope": "a/b", "goal": "narrow" })).await;
+        assert_eq!(status, 200, "{forked}");
+        assert_eq!(forked["parent"], json!(id));
+        assert_eq!(
+            (forked["scope"].as_str(), forked["goal"].as_str()),
+            (Some("a/b"), Some("narrow"))
+        );
+        assert_eq!(forked["transcript"].as_array().unwrap().len(), 2);
+        assert_eq!(fork(json!({ "keep": 1 })).await.0, 400);
+        assert_eq!(fork(json!({ "mode": "bogus" })).await.0, 400);
+        assert_eq!(fork(json!({ "scope": "missing" })).await.0, 400);
+        let new_id = forked["id"].as_str().unwrap();
+        let (status, with_context) = call(
+            Arc::clone(&state),
+            "POST",
+            &format!("/api/agent/threads/{new_id}/context"),
+            Some(json!({ "text": "Selected: a/b" })),
+        )
+        .await;
+        assert_eq!(status, 200, "{with_context}");
+        let last = with_context["transcript"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
+        assert_eq!(last["text"], json!("[context] Selected: a/b"));
+        let (_, source) = call(
+            Arc::clone(&state),
+            "GET",
+            &format!("/api/agent/threads/{id}"),
+            None,
+        )
+        .await;
+        assert_eq!(
+            source["transcript"].as_array().unwrap().len(),
+            2,
+            "source unchanged"
+        );
     }
 
     #[tokio::test]

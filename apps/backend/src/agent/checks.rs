@@ -19,7 +19,7 @@ const MAX_OUTPUT_BYTES: usize = 4_000;
 /// Tools whose `path` input names a file the turn changed.
 const WRITE_TOOLS: [&str; 2] = ["write_file", "edit_file"];
 /// Prefixes of notes Connor adds to user turns; they do not start a new turn.
-pub(super) const NOTE_PREFIXES: [&str; 2] = ["[hook]", "[check]"];
+pub(super) const NOTE_PREFIXES: [&str; 3] = ["[hook]", "[check]", "[context]"];
 
 /// Result of one check command.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
