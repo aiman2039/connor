@@ -1,7 +1,12 @@
-import ELK from 'elkjs/lib/elk.bundled.js';
+import type { ELK as ElkInstance } from 'elkjs/lib/elk-api.js';
 import type { FlowEdge, FlowNode } from './types.js';
 
-const elk = new ELK();
+/** ELK is most of the bundle; load it on the first layout, not at page load. */
+let elkPromise: Promise<ElkInstance> | null = null;
+function loadElk(): Promise<ElkInstance> {
+  elkPromise ??= import('elkjs/lib/elk.bundled.js').then(({ default: ELK }) => new ELK());
+  return elkPromise;
+}
 
 const NODE_WIDTH = 210;
 
@@ -59,6 +64,7 @@ export async function layoutWithElk(
     })),
   };
 
+  const elk = await loadElk();
   const laidOut = await elk.layout(graph);
   const positions = new Map<string, { x: number; y: number }>();
   for (const child of laidOut.children ?? []) {
