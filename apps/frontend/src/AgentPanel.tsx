@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { alwaysLabel, describeApproval, describeToolCall, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
+import { alwaysLabel, describeApproval, describeToolCall, diffLineClass, mergeCommand, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
 import { api } from './api.js';
 import { Select } from './Select.js';
-import type { AgentDecision, AgentRunResponse, AgentThreadHeader, AgentThreadView, PromptPreview } from './types.js';
+import type { AgentDecision, AgentRunResponse, AgentThreadHeader, AgentThreadView, PromptPreview, WorktreeDiff } from './types.js';
 
 export interface AgentScopeRequest {
   scope: string;
@@ -73,6 +73,43 @@ export function AgentPanel({ request, modelLabel }: Props) {
   const [forkDraft, setForkDraft] = useState<ForkDraft | null>(null);
   const [selectionDraft, setSelectionDraft] = useState<SelectionDraft | null>(null);
   const [listed, setListed] = useState(false);
+  const [diff, setDiff] = useState<WorktreeDiff | null>(null);
+  /** `confirm`: asked once; `dirty`: the server refused because of uncommitted changes. */
+  const [removing, setRemoving] = useState<'idle' | 'confirm' | 'dirty'>('idle');
+
+  // A different thread: close its diff and any pending remove confirmation.
+  useEffect(() => {
+    setDiff(null);
+    setRemoving('idle');
+  }, [thread?.id]);
+
+  async function toggleDiff() {
+    if (!thread) return;
+    if (diff) {
+      setDiff(null);
+      return;
+    }
+    setError('');
+    try {
+      setDiff(await api.agentDiff(thread.id));
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function removeWorktree(force: boolean) {
+    if (!thread) return;
+    setError('');
+    try {
+      setThread(await api.removeAgentWorktree(thread.id, force));
+      setRemoving('idle');
+      setDiff(null);
+    } catch (e) {
+      const text = String(e);
+      if (!force && text.includes('409')) setRemoving('dirty');
+      else setError(text);
+    }
+  }
 
   // The preview drives the composer chips; refresh it (debounced) while the panel shows it.
   const threadId = thread?.id;
@@ -119,7 +156,8 @@ export function AgentPanel({ request, modelLabel }: Props) {
         const created = await api.createAgentThread('.', 'Main');
         writeMain(created.id);
         setMainId(created.id);
-        setThread(created);
+        // The user may have opened or started a thread while this was in flight.
+        setThread((current) => current ?? created);
         await refreshList();
       } catch (e) {
         setError(`Could not create the main thread: ${String(e)}`);
@@ -286,6 +324,90 @@ export function AgentPanel({ request, modelLabel }: Props) {
               scope {thread.scope} · {thread.model} · {Math.round(thread.contextTokens / 1000)}k tokens
             </span>
           </div>
+
+          {thread.worktree && (
+            <div className="agent-worktree">
+              <span className="chip mono" title={`Worktree ${thread.worktree.path}, from ${thread.worktree.base.slice(0, 10)}`}>
+                {thread.worktree.branch}
+              </span>
+              {thread.worktree.exists ? (
+                <>
+                  <button className={diff ? 'on' : ''} onClick={() => void toggleDiff()}>
+                    Diff
+                  </button>
+                  <button
+                    title="Connor never merges; run this in your main checkout"
+                    onClick={() => {
+                      const cmd = mergeCommand(thread.worktree!.branch);
+                      void navigator.clipboard?.writeText(cmd).catch(() => {});
+                      setNotes([`Copied: ${cmd}`]);
+                    }}
+                  >
+                    Copy merge command
+                  </button>
+                  {removing === 'idle' && (
+                    <button disabled={!!busy} onClick={() => setRemoving('confirm')}>
+                      Remove worktree
+                    </button>
+                  )}
+                  {removing === 'confirm' && (
+                    <>
+                      <span className="muted">Delete the folder? The branch is kept.</span>
+                      <button className="danger" onClick={() => void removeWorktree(false)}>
+                        Remove
+                      </button>
+                      <button onClick={() => setRemoving('idle')}>Cancel</button>
+                    </>
+                  )}
+                  {removing === 'dirty' && (
+                    <>
+                      <span className="muted">It has uncommitted changes.</span>
+                      <button className="danger" onClick={() => void removeWorktree(true)}>
+                        Discard and remove
+                      </button>
+                      <button onClick={() => setRemoving('idle')}>Keep</button>
+                    </>
+                  )}
+                </>
+              ) : (
+                <span className="muted">folder removed · the next run restores it from the branch</span>
+              )}
+            </div>
+          )}
+
+          {diff && (
+            <div className="agent-diff">
+              <div className="agent-preview-label">
+                {diff.files.length} file(s) changed since {diff.base.slice(0, 10)}
+                {diff.truncated ? ' · diff truncated' : ''}
+              </div>
+              <ul>
+                {diff.files.map((f) => (
+                  <li key={f} className="mono">
+                    {f}
+                  </li>
+                ))}
+              </ul>
+              {diff.diff ? (
+                <pre>
+                  {diff.diff.split('\n').map((line, i) => (
+                    <span key={i} className={`diff-${diffLineClass(line) || 'ctx'}`}>
+                      {line}
+                      {'\n'}
+                    </span>
+                  ))}
+                </pre>
+              ) : (
+                <div className="muted">No changes yet.</div>
+              )}
+            </div>
+          )}
+
+          {(thread.notices ?? []).map((note, i) => (
+            <div key={`n${i}`} className="agent-note">
+              {note}
+            </div>
+          ))}
 
           <div className="row">
             <button

@@ -8,6 +8,7 @@ import type {
   AgentThreadHeader,
   AgentThreadView,
   AgentForkBody,
+  WorktreeDiff,
   PromptPreview,
   ConnectedProvider,
   ExploredLevel,
@@ -125,6 +126,9 @@ export const api = {
     post<AgentThreadView>(`/api/agent/threads/${id}/fork`, body),
   addAgentContext: (id: string, text: string) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/context`, { text }),
+  agentDiff: (id: string) => get<WorktreeDiff>(`/api/agent/threads/${id}/diff`),
+  removeAgentWorktree: (id: string, force = false) =>
+    post<AgentThreadView>(`/api/agent/threads/${id}/worktree`, { action: 'remove', force }),
   compactAgent: (id: string) => post<AgentRunResponse>(`/api/agent/threads/${id}/compact`),
   setAgentSummary: (id: string, summary: string) =>
     put<AgentThreadView>(`/api/agent/threads/${id}/summary`, { summary }),
