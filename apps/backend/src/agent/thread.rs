@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::tools::Approval;
 use crate::llm::{ContentBlock, Message, Role, StopReason, Usage};
+use crate::scope::HookEvent;
 
 /// One scoped conversation. Serializable so it can be saved and resumed.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -83,6 +84,8 @@ pub enum RunEnd {
     Done(StopReason),
     Paused(Approval),
     StepLimit,
+    /// A `user_prompt_submit` hook blocked the message; nothing was sent.
+    Blocked(String),
 }
 
 /// Progress of a run, shaped like ACP `session/update` so an ACP frontend can map it 1:1.
@@ -108,6 +111,13 @@ pub enum AgentEvent {
     },
     ScopeChanged {
         scope: String,
+    },
+    /// A hook blocked, failed, or added context. Silent continues are not reported.
+    Hook {
+        event: HookEvent,
+        command: String,
+        outcome: String,
+        text: Option<String>,
     },
     Notice {
         text: String,

@@ -297,6 +297,18 @@ impl Render {
             AgentEvent::PermissionRequest { .. } => {}
             AgentEvent::ScopeChanged { scope } => Out::line(&format!("scope widened to `{scope}`")),
             AgentEvent::Notice { text } => Out::line(&format!("! {text}")),
+            AgentEvent::Hook {
+                event,
+                command,
+                outcome,
+                text,
+            } => Out::line(&format!(
+                "⚑ {} hook `{command}` {outcome}{}",
+                event.as_str(),
+                text.as_deref()
+                    .map(|t| format!(": {}", Self::short(t, SHOWN_RESULT_CHARS)))
+                    .unwrap_or_default()
+            )),
             AgentEvent::Usage { usage: u } => {
                 usage.input_tokens += u.input_tokens;
                 usage.output_tokens += u.output_tokens;

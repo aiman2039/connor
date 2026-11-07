@@ -36,7 +36,10 @@ export function runNotes(response: Pick<AgentRunResponse, 'end' | 'events'>): st
     if (event.type === 'notice' && typeof event.text === 'string') notes.push(event.text);
     if (event.type === 'scope_changed' && typeof event.scope === 'string')
       notes.push(`Scope widened to ${event.scope}`);
+    if (event.type === 'hook' && typeof event.event === 'string' && typeof event.outcome === 'string')
+      notes.push(`Hook ${event.event} (${String(event.command)}) ${event.outcome}${event.text ? `: ${String(event.text)}` : ''}`);
   }
   if (response.end === 'step_limit') notes.push('Stopped at the step limit. Send a message to continue.');
+  if (response.end === 'blocked') notes.push('A prompt hook blocked this message; nothing was sent.');
   return notes;
 }
