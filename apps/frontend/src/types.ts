@@ -244,6 +244,7 @@ export interface AgentRunResponse {
 
 export interface FilePreview {
   path: string;
+  sha: string;
   size: number;
   binary: boolean;
   truncated: boolean;
