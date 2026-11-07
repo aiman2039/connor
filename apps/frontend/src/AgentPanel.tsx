@@ -26,6 +26,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [summaryDraft, setSummaryDraft] = useState<string | null>(null);
 
   const refreshList = useCallback(async () => {
     try {
@@ -125,9 +126,68 @@ export function AgentPanel({ request, modelLabel }: Props) {
           <div className="chat-head">
             <h3>{thread.goal || 'Agent thread'}</h3>
             <span className="mono">
-              scope {thread.scope} · {thread.model}
+              scope {thread.scope} · {thread.model} · {Math.round(thread.contextTokens / 1000)}k tokens
             </span>
           </div>
+
+          <div className="row">
+            <button
+              disabled={!!busy || !!thread.pending || thread.transcript.length === 0}
+              title="Summarize older turns now (also happens automatically above 150k tokens)"
+              onClick={() => void run('Compacting…', () => api.compactAgent(thread.id))}
+            >
+              Compact
+            </button>
+            <button
+              disabled={!!busy}
+              title="Start a fresh thread with the same scope, goal and summary"
+              onClick={() =>
+                void api
+                  .handoffAgent(thread.id)
+                  .then(async (fresh) => {
+                    setThread(fresh);
+                    setNotes([`Handed off from ${thread.id}`]);
+                    await refreshList();
+                  })
+                  .catch((e) => setError(String(e)))
+              }
+            >
+              Handoff
+            </button>
+          </div>
+
+          {(thread.summary || summaryDraft !== null) && (
+            <details className="agent-summary" open={summaryDraft !== null}>
+              <summary>Summary of earlier turns</summary>
+              {summaryDraft === null ? (
+                <>
+                  <pre>{thread.summary}</pre>
+                  <button onClick={() => setSummaryDraft(thread.summary ?? '')}>Edit</button>
+                </>
+              ) : (
+                <>
+                  <textarea value={summaryDraft} onChange={(e) => setSummaryDraft(e.target.value)} />
+                  <div className="row">
+                    <button
+                      className="primary"
+                      onClick={() =>
+                        void api
+                          .setAgentSummary(thread.id, summaryDraft)
+                          .then((t) => {
+                            setThread(t);
+                            setSummaryDraft(null);
+                          })
+                          .catch((e) => setError(String(e)))
+                      }
+                    >
+                      Save summary
+                    </button>
+                    <button onClick={() => setSummaryDraft(null)}>Cancel</button>
+                  </div>
+                </>
+              )}
+            </details>
+          )}
 
           <div className="chat-log agent-log">
             {thread.transcript.map((entry, i) => {

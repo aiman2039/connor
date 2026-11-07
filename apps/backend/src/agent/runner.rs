@@ -29,7 +29,15 @@ pub struct AgentRunner<'a> {
     pub max_tokens: u32,
     /// Model calls per `send`/`resume` before the run stops with [`RunEnd::StepLimit`].
     pub max_steps: usize,
+    /// Compact the history before a model call once the previous call used more tokens
+    /// than this. `0` = never compact automatically.
+    pub compact_at_tokens: u64,
 }
+
+/// Instructions for the summary that replaces compacted turns.
+const SUMMARY_PROMPT: &str = "Summarize the conversation below so another engineer can continue the task without it. Keep: the goal, decisions and their reasons, files changed (paths), commands run and their results, open problems, and the next steps. Be specific and brief; use short bullet points.";
+/// Each compacted tool result keeps at most this many characters in the transcript.
+const SUMMARY_RESULT_CHARS: usize = 2_000;
 
 /// Where a tool step ended.
 enum StepEnd {
@@ -169,6 +177,12 @@ impl AgentRunner<'_> {
         let tools = ToolHelpers::specs();
         let hooks = self.hooks(thread, on_event);
         for _ in 0..self.max_steps {
+            if self.compact_at_tokens > 0
+                && thread.context_tokens > self.compact_at_tokens
+                && Self::compact_cut(thread) > 0
+            {
+                self.compact(thread, on_event).await?;
+            }
             let system = self.system_prompt(thread);
             let response = self
                 .client
@@ -186,6 +200,9 @@ impl AgentRunner<'_> {
             on_event(AgentEvent::Usage {
                 usage: response.usage,
             });
+            let u = response.usage;
+            thread.context_tokens =
+                u.input_tokens + u.cache_read_tokens + u.cache_write_tokens + u.output_tokens;
             let calls = Self::emit_turn(&response.message.content, on_event);
             thread.messages.push(response.message);
             if response.stop != StopReason::ToolUse || calls.is_empty() {
@@ -402,6 +419,105 @@ impl AgentRunner<'_> {
             .unwrap_or_default()
     }
 
+    /// Replaces the turns before the latest user prompt with a model-written summary
+    /// (merged with any earlier summary). Tool calls and their results stay paired because
+    /// the cut is at a user text message. Returns `false` when there is nothing to compact.
+    pub async fn compact(
+        &self,
+        thread: &mut AgentThread,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<bool, AgentError> {
+        if thread.pending.is_some() {
+            return Err(AgentError::AwaitingApproval);
+        }
+        let cut = Self::compact_cut(thread);
+        if cut == 0 {
+            on_event(AgentEvent::Notice {
+                text: "nothing to compact: the latest prompt is the first message".to_string(),
+            });
+            return Ok(false);
+        }
+        let transcript = Self::transcript(thread.summary.as_deref(), &thread.messages[..cut]);
+        let request = crate::llm::Message {
+            role: crate::llm::Role::User,
+            content: vec![ContentBlock::Text {
+                text: format!("{SUMMARY_PROMPT}\n\n<conversation>\n{transcript}\n</conversation>"),
+            }],
+            raw: None,
+        };
+        let response = self
+            .client
+            .complete(&ModelRequest {
+                model: self.model,
+                system: "You write concise engineering handoff summaries.",
+                messages: std::slice::from_ref(&request),
+                tools: &[],
+                max_tokens: 4_000,
+            })
+            .await?;
+        let summary: String = response
+            .message
+            .content
+            .iter()
+            .filter_map(|b| match b {
+                ContentBlock::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        thread.messages.drain(..cut);
+        thread.summary = Some(summary.trim().to_string());
+        thread.context_tokens = 0;
+        on_event(AgentEvent::Compacted {
+            summary: summary.trim().to_string(),
+            removed_messages: cut,
+        });
+        Ok(true)
+    }
+
+    /// Index of the latest user prompt (a user message starting with text); turns before
+    /// it can be compacted. `0` = nothing to compact.
+    fn compact_cut(thread: &AgentThread) -> usize {
+        thread
+            .messages
+            .iter()
+            .rposition(|m| {
+                m.role == crate::llm::Role::User
+                    && matches!(m.content.first(), Some(ContentBlock::Text { .. }))
+            })
+            .unwrap_or(0)
+    }
+
+    /// Plain-text rendering of messages for the summarizer (no provider raw items).
+    fn transcript(previous: Option<&str>, messages: &[crate::llm::Message]) -> String {
+        let mut out = String::new();
+        if let Some(previous) = previous {
+            out.push_str(&format!("[Earlier summary]\n{previous}\n\n"));
+        }
+        for message in messages {
+            let who = match message.role {
+                crate::llm::Role::User => "User",
+                crate::llm::Role::Assistant => "Assistant",
+            };
+            for block in &message.content {
+                match block {
+                    ContentBlock::Text { text } => out.push_str(&format!("{who}: {text}\n")),
+                    ContentBlock::ToolUse { name, input, .. } => {
+                        out.push_str(&format!("{who} called {name} {input}\n"));
+                    }
+                    ContentBlock::ToolResult {
+                        content, is_error, ..
+                    } => {
+                        let clipped: String = content.chars().take(SUMMARY_RESULT_CHARS).collect();
+                        let mark = if *is_error { "error" } else { "result" };
+                        out.push_str(&format!("Tool {mark}: {clipped}\n"));
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// "Allow always": widen the scope for a write, remember the argv for a command.
     fn remember(
         thread: &mut AgentThread,
@@ -558,6 +674,12 @@ impl AgentRunner<'_> {
         if !thread.goal.trim().is_empty() {
             parts.push(format!("GOAL: {}", thread.goal.trim()));
         }
+        if let Some(summary) = thread.summary.as_deref().filter(|s| !s.trim().is_empty()) {
+            parts.push(format!(
+                "EARLIER CONVERSATION (summary of compacted turns):\n{}",
+                summary.trim()
+            ));
+        }
         parts.join("\n\n")
     }
 }
@@ -631,6 +753,7 @@ mod tests {
             model: "m",
             max_tokens: 1000,
             max_steps: 4,
+            compact_at_tokens: 0,
         }
     }
 
@@ -1002,5 +1125,63 @@ mod tests {
             RunEnd::Done(StopReason::EndTurn)
         );
         assert!(f.root.join("b/x").exists());
+    }
+
+    #[tokio::test]
+    async fn compaction_replaces_old_turns_with_a_summary_in_the_system_prompt() {
+        let mut f = Fixture::new(vec![
+            call("c1", "read_file", json!({ "path": "a/f.txt" })),
+            text("read it"),
+            text("SUMMARY: read a/f.txt"),
+            text("second answer"),
+        ]);
+        f.send("first task").await;
+        assert_eq!(f.thread.messages.len(), 4);
+        f.thread.context_tokens = 1_000;
+        let runner = AgentRunner {
+            client: &f.client,
+            workspace_root: &f.root,
+            config: &f.config,
+            model: "m",
+            max_tokens: 1000,
+            max_steps: 4,
+            compact_at_tokens: 500,
+        };
+        let events = &mut f.events;
+        runner
+            .send(&mut f.thread, "second task", &mut |e| events.push(e))
+            .await
+            .unwrap();
+        // The summary call saw the old turns; the old turns are gone from history.
+        let requests = f.requests();
+        let summary_request = &requests[2];
+        assert!(summary_request.tool_names.is_empty());
+        assert!(format!("{:?}", summary_request.messages).contains("read_file"));
+        assert_eq!(f.thread.summary.as_deref(), Some("SUMMARY: read a/f.txt"));
+        assert!(
+            matches!(&f.thread.messages[0].content[0], ContentBlock::Text { text } if text == "second task")
+        );
+        assert!(
+            requests[3].system.contains(
+                "EARLIER CONVERSATION (summary of compacted turns):\nSUMMARY: read a/f.txt"
+            )
+        );
+        assert!(f.events.iter().any(|e| matches!(
+            e,
+            AgentEvent::Compacted {
+                removed_messages: 4,
+                ..
+            }
+        )));
+    }
+
+    #[tokio::test]
+    async fn nothing_to_compact_with_a_single_prompt() {
+        let mut f = Fixture::new(vec![text("one")]);
+        f.send("only").await;
+        let runner = runner(&f.client, &f.root, &f.config);
+        let compacted = runner.compact(&mut f.thread, &mut |_| {}).await.unwrap();
+        assert!(!compacted);
+        assert_eq!(f.thread.messages.len(), 2);
     }
 }

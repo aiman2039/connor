@@ -25,6 +25,12 @@ pub struct AgentThread {
     pub unsandboxed_commands: BTreeSet<Vec<String>>,
     /// Digest of the AGENTS.md chain last sent, to note rule changes in the history.
     pub rules_digest: Option<String>,
+    /// Summary of turns removed by compaction; sent in the system prompt. User-editable.
+    #[serde(default)]
+    pub summary: Option<String>,
+    /// Tokens the last model call used (input incl. cache + output), to trigger compaction.
+    #[serde(default)]
+    pub context_tokens: u64,
 }
 
 impl AgentThread {
@@ -38,6 +44,8 @@ impl AgentThread {
             allowed_commands: BTreeSet::new(),
             unsandboxed_commands: BTreeSet::new(),
             rules_digest: None,
+            summary: None,
+            context_tokens: 0,
         }
     }
 
@@ -115,6 +123,11 @@ pub enum AgentEvent {
     },
     ScopeChanged {
         scope: String,
+    },
+    /// Older turns were replaced by a summary.
+    Compacted {
+        summary: String,
+        removed_messages: usize,
     },
     /// A hook blocked, failed, or added context. Silent continues are not reported.
     Hook {
