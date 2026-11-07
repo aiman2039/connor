@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::diagnostic::{Code, Diagnostic};
+use super::diagnostic::{Code, Diagnostic, Stage};
 use crate::error::BackendError;
 use crate::scope::{AllowEntry, ConnorFolderMeta, META_FILE, ScopeHelpers};
 use crate::spec::{SPEC_FILE, Spec, SpecParser};
@@ -142,6 +142,7 @@ impl ComponentHelpers {
                     )),
                     component: enclosing,
                     target: Some(f.folder.clone()),
+                    stage: Stage::Metadata,
                 })
             })
             .collect()
@@ -188,6 +189,7 @@ impl ComponentHelpers {
                     help: Some(format!("keep `uses` / `allow` in `{SPEC_FILE}`; remove `declaredDeps` / `allow` from `{META_FILE}`")),
                     component: None,
                     target: None,
+                    stage: Stage::Metadata,
                 });
             }
             components.push(Component {
@@ -211,6 +213,7 @@ impl ComponentHelpers {
                 )),
                 component: None,
                 target: None,
+                stage: Stage::Metadata,
             });
         }
         Ok(LoadedComponents {
@@ -245,6 +248,7 @@ impl ComponentHelpers {
                     )),
                     component: None,
                     target: None,
+                    stage: Stage::Metadata,
                 }));
                 Ok(None)
             }
@@ -260,6 +264,7 @@ impl ComponentHelpers {
             help: Some(format!("`{META_FILE}` must be a JSONC object")),
             component: None,
             target: None,
+            stage: Stage::Metadata,
         };
         let value =
             jsonc_parser::parse_to_serde_value(raw, &Default::default()).map_err(|err| {
@@ -291,6 +296,7 @@ impl ComponentHelpers {
                 help: Some("set `command` to a program and its arguments, e.g. [\"scripts/hooks/check.sh\"]".to_string()),
                 component: None,
                 target: None,
+                stage: Stage::Metadata,
             });
         [("title", &meta.title), ("oneLiner", &meta.one_liner)]
             .into_iter()
@@ -303,6 +309,7 @@ impl ComponentHelpers {
                 help: Some(format!("add a non-empty `\"{field}\"` string")),
                 component: None,
                 target: None,
+                stage: Stage::Metadata,
             })
             .chain(empty_hooks)
             .collect()

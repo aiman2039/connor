@@ -16,7 +16,7 @@ use allow::AllowHelpers;
 pub use components::Component;
 use components::ComponentHelpers;
 use deps::DependencyHelpers;
-pub use diagnostic::{Code, Diagnostic};
+pub use diagnostic::{Code, Diagnostic, Stage};
 use flows::FlowHelpers;
 
 use crate::error::BackendError;
@@ -27,6 +27,18 @@ use crate::scip::ScipIndex;
 pub struct CheckReport {
     pub components: Vec<Component>,
     pub diagnostics: Vec<Diagnostic>,
+    /// The stage the run stopped after, when later stages did not run. `None` when
+    /// every stage ran.
+    pub stopped_at: Option<Stage>,
+}
+
+/// How many stages one check run reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckMode {
+    /// Stop after the first stage with findings (the `connor check` default).
+    FirstFailingStage,
+    /// Run every stage and report every finding (`connor check --all`, the web UI).
+    AllStages,
 }
 
 pub struct CheckHelpers;
@@ -143,34 +155,107 @@ impl CheckHelpers {
         })
     }
 
-    /// Blocking: walks the repo, reads every `.connor.jsonc` file, runs `cargo metadata`
-    /// and the SCIP indexers.
-    pub fn run(workspace_root: &Path, scip: &ScipIndex) -> Result<CheckReport, BackendError> {
+    /// Blocking: walks the repo, reads every `.connor.jsonc` file, then runs the stages in
+    /// order. The dependency stage runs `cargo metadata` and the SCIP indexers, so in
+    /// [`CheckMode::FirstFailingStage`] a failing earlier stage skips them.
+    pub fn run(
+        workspace_root: &Path,
+        scip: &ScipIndex,
+        mode: CheckMode,
+    ) -> Result<CheckReport, BackendError> {
         let folders = ComponentHelpers::scan(workspace_root)?;
-        let mut diagnostics = ComponentHelpers::missing_connor(&folders);
         let loaded = ComponentHelpers::load(workspace_root, &folders)?;
-        diagnostics.extend(loaded.diagnostics);
-        let component_folders: Vec<&str> = loaded
-            .components
-            .iter()
-            .map(|c| c.folder.as_str())
-            .collect();
-        let graph = DependencyHelpers::load_scip(workspace_root, scip)?;
-        let edges = DependencyHelpers::collect(workspace_root, &graph, &component_folders)?;
-        diagnostics.extend(DependencyHelpers::check(&loaded.components, &edges));
-        diagnostics.extend(FlowHelpers::check(
-            &loaded.components,
-            &component_folders,
-            &graph,
-            &edges,
-        ));
-        let mut diagnostics = AllowHelpers::apply(&loaded.components, diagnostics);
-        diagnostics.sort();
+        let mut raw = ComponentHelpers::missing_connor(&folders);
+        raw.extend(loaded.diagnostics);
+        let components = loaded.components;
+        let input = StageInput {
+            workspace_root,
+            scip,
+            components: &components,
+            folders: components.iter().map(|c| c.folder.as_str()).collect(),
+        };
+        let mut cache: Option<CodeFacts> = None;
+        let mut reported = Vec::new();
+        let mut stopped_at = None;
+        for stage in Stage::ALL {
+            raw.extend(Self::stage_findings(&input, stage, &mut cache)?);
+            reported = Self::reported(&components, &raw, stage);
+            if Self::stops(mode, stage, &reported) {
+                stopped_at = Some(stage);
+                break;
+            }
+        }
+        reported.sort();
         Ok(CheckReport {
-            components: loaded.components,
-            diagnostics,
+            components,
+            diagnostics: reported,
+            stopped_at,
         })
     }
+
+    /// Raw findings (before `allow`) that `stage` adds. Stage 1 findings come from loading
+    /// the components, so it adds none here.
+    fn stage_findings(
+        input: &StageInput<'_>,
+        stage: Stage,
+        cache: &mut Option<CodeFacts>,
+    ) -> Result<Vec<Diagnostic>, BackendError> {
+        Ok(match stage {
+            Stage::Metadata => Vec::new(),
+            Stage::Intent => DependencyHelpers::targets(input.components),
+            Stage::Dependencies => {
+                DependencyHelpers::check(input.components, &Self::code_facts(input, cache)?.edges)
+            }
+            Stage::Flows => {
+                let facts = Self::code_facts(input, cache)?;
+                FlowHelpers::check(input.components, &input.folders, &facts.graph, &facts.edges)
+            }
+        })
+    }
+
+    /// The SCIP graph and real edges, loaded on first use.
+    fn code_facts<'a>(
+        input: &StageInput<'_>,
+        cache: &'a mut Option<CodeFacts>,
+    ) -> Result<&'a CodeFacts, BackendError> {
+        if let Some(facts) = cache.take() {
+            return Ok(cache.insert(facts));
+        }
+        let graph = DependencyHelpers::load_scip(input.workspace_root, input.scip)?;
+        let edges = DependencyHelpers::collect(input.workspace_root, &graph, &input.folders)?;
+        Ok(cache.insert(CodeFacts { graph, edges }))
+    }
+
+    /// Findings after `allow`, from the stages up to `stage`. An `allow` for a later
+    /// stage's code is not yet known to be unused, so its C0007 waits for that stage.
+    fn reported(components: &[Component], raw: &[Diagnostic], stage: Stage) -> Vec<Diagnostic> {
+        AllowHelpers::apply(components, raw.to_vec())
+            .into_iter()
+            .filter(|d| d.stage <= stage)
+            .collect()
+    }
+
+    /// True when the run stops after `stage`: only in first-failing mode, when the stage
+    /// has findings and a later stage exists.
+    fn stops(mode: CheckMode, stage: Stage, reported: &[Diagnostic]) -> bool {
+        mode == CheckMode::FirstFailingStage
+            && !reported.is_empty()
+            && Stage::ALL.last() != Some(&stage)
+    }
+}
+
+/// What every stage reads.
+struct StageInput<'a> {
+    workspace_root: &'a Path,
+    scip: &'a ScipIndex,
+    components: &'a [Component],
+    folders: Vec<&'a str>,
+}
+
+/// The expensive facts from code, shared by the dependency and flow stages.
+struct CodeFacts {
+    graph: std::sync::Arc<crate::scip::ScipGraph>,
+    edges: Vec<deps::Edge>,
 }
 
 #[cfg(test)]
@@ -198,7 +283,7 @@ mod tests {
     }
 
     fn run(dir: &Path) -> CheckReport {
-        CheckHelpers::run(dir, &ScipIndex::new()).unwrap()
+        CheckHelpers::run(dir, &ScipIndex::new(), CheckMode::AllStages).unwrap()
     }
 
     fn codes(report: &CheckReport) -> Vec<(Code, &str, Option<usize>)> {
@@ -594,6 +679,116 @@ mod tests {
         .unwrap();
         // The allow's target is the flow name; it lives in the component that owns the spec.
         let report = run(&dir);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    }
+
+    /// A stage 1 finding (C0001), a stage 2 finding (C0003), and an `allow` for a stage 3
+    /// code that matches nothing (C0007 in stage 3).
+    fn staged() -> PathBuf {
+        fixture(&[
+            (".connor.jsonc", SPEC_ROOT),
+            ("a/.connor.jsonc", SPEC_ROOT),
+            (
+                "a/.connor.spec",
+                "component a\nuses missing\nallow C0004 b reason \"later\"\n",
+            ),
+            ("loose/package.json", "{}"),
+        ])
+    }
+
+    fn first_failing(dir: &Path) -> Result<CheckReport, BackendError> {
+        CheckHelpers::run(
+            dir,
+            &ScipIndex::without_indexers(),
+            CheckMode::FirstFailingStage,
+        )
+    }
+
+    #[test]
+    fn first_failing_stage_stops_before_indexing() {
+        let dir = staged();
+        // No indexers: the run only succeeds because stage 3 never starts.
+        let report = first_failing(&dir).unwrap();
+        assert_eq!(codes(&report), [(Code::C0001, "loose/package.json", None)]);
+        assert_eq!(report.stopped_at, Some(Stage::Metadata));
+        assert_eq!(report.diagnostics[0].stage, Stage::Metadata);
+        assert!(
+            CheckHelpers::run(&dir, &ScipIndex::without_indexers(), CheckMode::AllStages).is_err()
+        );
+    }
+
+    #[test]
+    fn stage_two_waits_for_later_allows() {
+        let dir = staged();
+        std::fs::remove_dir_all(dir.join("loose")).unwrap();
+        let report = first_failing(&dir).unwrap();
+        // The C0004 allow is not reported as unused: stage 3 did not run.
+        assert_eq!(codes(&report), [(Code::C0003, "a/.connor.spec", Some(2))]);
+        assert_eq!(report.stopped_at, Some(Stage::Intent));
+    }
+
+    #[test]
+    fn all_stages_report_every_finding_with_its_stage() {
+        let report = run(&staged());
+        let found: Vec<(Code, Stage)> = report
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.stage))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (Code::C0003, Stage::Intent),
+                (Code::C0007, Stage::Dependencies),
+                (Code::C0001, Stage::Metadata),
+            ]
+        );
+        assert_eq!(report.stopped_at, None);
+    }
+
+    #[test]
+    fn clean_stages_run_to_the_end() {
+        let dir = fixture(&[(".connor.jsonc", SPEC_ROOT)]);
+        let report =
+            CheckHelpers::run(&dir, &ScipIndex::new(), CheckMode::FirstFailingStage).unwrap();
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert_eq!(report.stopped_at, None);
+    }
+
+    /// One crate with two module components; `a` reads a constant from `b`, so only
+    /// SCIP (not `cargo metadata`) can see the dependency.
+    fn const_workspace(a_spec: &str) -> PathBuf {
+        fixture(&[
+            (".connor.jsonc", SPEC_ROOT),
+            (
+                "Cargo.toml",
+                "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/lib.rs\"\n",
+            ),
+            ("src/lib.rs", "pub mod a;\npub mod b;\n"),
+            ("src/a/.connor.jsonc", SPEC_ROOT),
+            ("src/a/.connor.spec", a_spec),
+            (
+                "src/a/mod.rs",
+                "pub fn name() -> &'static str {\n    crate::b::NAME\n}\n",
+            ),
+            ("src/b/.connor.jsonc", SPEC_ROOT),
+            ("src/b/mod.rs", "pub const NAME: &str = \"b\";\n"),
+        ])
+    }
+
+    #[test]
+    fn real_index_counts_a_constant_as_a_dependency() {
+        if !rust_analyzer_available() {
+            eprintln!("skipped: rust-analyzer not installed");
+            return;
+        }
+        let report = run(&const_workspace("component src/a\n"));
+        assert_eq!(codes(&report), [(Code::C0004, "src/a/mod.rs", Some(2))]);
+        assert_eq!(
+            report.diagnostics[0].message,
+            "undeclared dependency: `src/a` uses `src/b` (uses constant `NAME`)"
+        );
+        let report = run(&const_workspace("component src/a\nuses src/b\n"));
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     }
 }

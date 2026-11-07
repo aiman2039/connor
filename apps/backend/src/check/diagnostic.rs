@@ -1,4 +1,49 @@
-use serde::Serialize;
+use serde::{Serialize, Serializer};
+
+/// `connor check` runs in stages. By default it reports only the first stage with
+/// findings: a later stage is only as good as the files and intent before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Stage {
+    /// Stage 1: `.connor.jsonc` / `.connor.spec` files and folder layout.
+    Metadata,
+    /// Stage 2: declared intent is valid (`uses` targets, `allow` entries).
+    Intent,
+    /// Stage 3: real dependencies match the declared intent (needs the SCIP index).
+    Dependencies,
+    /// Stage 4: flow steps have code behind them.
+    Flows,
+}
+
+impl Stage {
+    /// Every stage, in run order.
+    pub const ALL: [Self; 4] = [
+        Self::Metadata,
+        Self::Intent,
+        Self::Dependencies,
+        Self::Flows,
+    ];
+
+    /// 1-based position in [`Stage::ALL`].
+    pub fn number(self) -> usize {
+        self as usize + 1
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Metadata => "metadata",
+            Self::Intent => "intent",
+            Self::Dependencies => "dependencies",
+            Self::Flows => "flows",
+        }
+    }
+}
+
+impl Serialize for Stage {
+    /// The stage number (1 to 4).
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u64(self.number() as u64)
+    }
+}
 
 /// Stable rule codes. Every diagnostic is an error: it fails the check unless allowed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -46,6 +91,17 @@ impl Code {
         Self::C0012,
     ];
 
+    /// The stage that reports this code. C0007 is reported in the later of
+    /// [`Stage::Intent`] and the stage of the code its `allow` names.
+    pub fn stage(self) -> Stage {
+        match self {
+            Self::C0001 | Self::C0002 | Self::C0008 | Self::C0009 => Stage::Metadata,
+            Self::C0003 | Self::C0006 | Self::C0007 => Stage::Intent,
+            Self::C0004 | Self::C0005 | Self::C0010 => Stage::Dependencies,
+            Self::C0011 | Self::C0012 => Stage::Flows,
+        }
+    }
+
     /// Parses a code as written in an `allow` entry.
     pub fn parse(raw: &str) -> Option<Self> {
         Self::ALL
@@ -85,4 +141,6 @@ pub struct Diagnostic {
     pub component: Option<String>,
     /// What the finding is about, matched against `allow.target`.
     pub target: Option<String>,
+    /// The stage that reports the finding.
+    pub stage: Stage,
 }

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use super::components::{Component, ComponentHelpers};
 use super::deps::{DependencyHelpers, Edge};
-use super::diagnostic::{Code, Diagnostic};
+use super::diagnostic::{Code, Diagnostic, Stage};
 use crate::scip::{ScipGraph, ScipRef};
 use crate::spec::{Endpoint, SPEC_FILE};
 
@@ -42,6 +42,7 @@ impl FlowHelpers {
                         help: None,
                         component: Some(component.folder.clone()),
                         target: Some(flow.name.clone()),
+                        stage: Stage::Flows,
                     };
                     let from = Self::resolve(&step.from, folders, graph);
                     let to = Self::resolve(&step.to, folders, graph);
