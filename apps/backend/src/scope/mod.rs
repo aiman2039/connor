@@ -7,6 +7,9 @@ use sha2::{Digest, Sha256};
 
 use crate::error::BackendError;
 
+/// Build output and vendored code, skipped even when not git-ignored.
+const SKIPPED_DIRS: [&str; 2] = ["target", "node_modules"];
+
 /// Per-folder `.connor` (JSONC) metadata file stored alongside `AGENTS.md`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -265,6 +268,44 @@ impl ScopeHelpers {
         chain
     }
 
+    /// Every folder git does not ignore, repo-relative and sorted (`.` first). Hidden
+    /// folders, `target` and `node_modules` are skipped; the global git ignore file is not
+    /// read, so the result is the same on every machine. Shared by `connor check` and the
+    /// chart so both see the same components.
+    pub fn walk_folders(workspace_root: &Path) -> Result<Vec<String>, BackendError> {
+        let walker = ignore::WalkBuilder::new(workspace_root)
+            .hidden(true)
+            .parents(false)
+            .git_global(false)
+            .require_git(false)
+            .filter_entry(|entry| {
+                let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
+                !(is_dir
+                    && entry.depth() > 0
+                    && SKIPPED_DIRS.iter().any(|d| entry.file_name() == *d))
+            })
+            .build();
+        let mut folders = Vec::new();
+        for entry in walker {
+            let entry = entry.map_err(|err| BackendError::Walk {
+                path: workspace_root.display().to_string(),
+                reason: err.to_string(),
+            })?;
+            if !entry.file_type().is_some_and(|t| t.is_dir()) {
+                continue;
+            }
+            let rel = entry
+                .path()
+                .strip_prefix(workspace_root)
+                .unwrap_or(entry.path());
+            folders.push(Self::normalize_rel_folder(
+                &rel.to_string_lossy().replace('\\', "/"),
+            ));
+        }
+        folders.sort();
+        Ok(folders)
+    }
+
     /// Folders from the repo root down to `scope_folder`: `["."]`, `[".", "a", "a/b"]`.
     #[must_use]
     pub fn folder_chain(scope_folder: &str) -> Vec<String> {
@@ -382,12 +423,16 @@ struct AstScanTarget<'a> {
 pub struct GraphScanHelpers;
 
 impl GraphScanHelpers {
-    /// Scans `workspace_root` deterministically to build the component graph using
-    /// `AGENTS.md` / `.connor` / manifest folders, `tree-sitter` (Rust + TS), and `petgraph`.
+    /// Scans `workspace_root` deterministically to build the component graph from `.connor`
+    /// folders, `tree-sitter` (Rust + TS), and `petgraph`.
     pub fn scan_workspace(workspace_root: &Path) -> Result<RepoGraphSnapshot, BackendError> {
-        let mut folders = BTreeSet::new();
+        // Same rule as `connor check`: a component is a folder with a `.connor` file. The
+        // root is always shown so every other node has a parent.
+        let mut folders: BTreeSet<String> = ScopeHelpers::walk_folders(workspace_root)?
+            .into_iter()
+            .filter(|folder| workspace_root.join(folder).join(".connor").is_file())
+            .collect();
         folders.insert(".".to_string());
-        Self::discover_component_folders(workspace_root, workspace_root, 0, &mut folders);
 
         let folder_list: Vec<String> = folders.into_iter().collect();
         let mut graph = DiGraph::<String, FlowEdge>::new();
@@ -488,42 +533,6 @@ impl GraphScanHelpers {
             nodes,
             edges,
         })
-    }
-
-    fn discover_component_folders(
-        root: &Path,
-        current: &Path,
-        depth: usize,
-        out: &mut BTreeSet<String>,
-    ) {
-        if depth > 4 {
-            return;
-        }
-        let Ok(entries) = std::fs::read_dir(current) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            if name.starts_with('.') || matches!(name, "target" | "node_modules" | "dist" | "tests")
-            {
-                continue;
-            }
-            let is_component = path.join("AGENTS.md").exists()
-                || path.join(".connor").exists()
-                || path.join("Cargo.toml").exists()
-                || path.join("package.json").exists()
-                || path.join("mod.rs").exists();
-            if is_component && let Ok(rel) = path.strip_prefix(root) {
-                out.insert(ScopeHelpers::normalize_rel_folder(&rel.to_string_lossy()));
-            }
-            Self::discover_component_folders(root, &path, depth + 1, out);
-        }
     }
 
     fn find_parent_component(folder: &str, all_folders: &[String]) -> Option<String> {

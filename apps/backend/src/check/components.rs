@@ -1,7 +1,5 @@
 use std::path::Path;
 
-use ignore::WalkBuilder;
-
 use super::diagnostic::{Code, Diagnostic};
 use crate::error::BackendError;
 use crate::scope::{AllowEntry, ConnorFolderMeta, ScopeHelpers};
@@ -9,8 +7,6 @@ use crate::spec::{SPEC_FILE, Spec, SpecParser};
 
 /// A file in one of these marks a folder as a candidate component.
 const MANIFESTS: [&str; 2] = ["Cargo.toml", "package.json"];
-/// Build output and vendored code, skipped even when not git-ignored.
-const SKIPPED_DIRS: [&str; 2] = ["target", "node_modules"];
 
 /// A folder that owns a `.connor` file.
 #[derive(Clone, Debug)]
@@ -103,45 +99,20 @@ pub(super) struct LoadedComponents {
 pub(super) struct ComponentHelpers;
 
 impl ComponentHelpers {
-    /// Walks every folder that git does not ignore. Hidden folders, `target` and
-    /// `node_modules` are skipped. The global git ignore file is not read, so the
-    /// result is the same on every machine.
+    /// Facts for every folder from [`ScopeHelpers::walk_folders`] (shared with the chart).
     pub(super) fn scan(workspace_root: &Path) -> Result<Vec<FolderFacts>, BackendError> {
-        let walker = WalkBuilder::new(workspace_root)
-            .hidden(true)
-            .parents(false)
-            .git_global(false)
-            .require_git(false)
-            .filter_entry(|entry| {
-                let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
-                !(is_dir
-                    && entry.depth() > 0
-                    && SKIPPED_DIRS.iter().any(|d| entry.file_name() == *d))
+        Ok(ScopeHelpers::walk_folders(workspace_root)?
+            .into_iter()
+            .map(|folder| {
+                let dir = workspace_root.join(&folder);
+                FolderFacts {
+                    has_connor: dir.join(".connor").is_file(),
+                    has_spec: dir.join(SPEC_FILE).is_file(),
+                    manifest: MANIFESTS.into_iter().find(|m| dir.join(m).is_file()),
+                    folder,
+                }
             })
-            .build();
-
-        let mut folders = Vec::new();
-        for entry in walker {
-            let entry = entry.map_err(|err| BackendError::Walk {
-                path: workspace_root.display().to_string(),
-                reason: err.to_string(),
-            })?;
-            if !entry.file_type().is_some_and(|t| t.is_dir()) {
-                continue;
-            }
-            let dir = entry.path();
-            let rel = dir.strip_prefix(workspace_root).unwrap_or(dir);
-            folders.push(FolderFacts {
-                folder: ScopeHelpers::normalize_rel_folder(
-                    &rel.to_string_lossy().replace('\\', "/"),
-                ),
-                has_connor: dir.join(".connor").is_file(),
-                has_spec: dir.join(SPEC_FILE).is_file(),
-                manifest: MANIFESTS.into_iter().find(|m| dir.join(m).is_file()),
-            });
-        }
-        folders.sort_by(|a, b| a.folder.cmp(&b.folder));
-        Ok(folders)
+            .collect())
     }
 
     /// C0001: a folder with a package manifest but no `.connor` file. The nearest
