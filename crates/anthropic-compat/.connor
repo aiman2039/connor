@@ -8,5 +8,8 @@
     "Rejects unsupported model-visible fields loudly",
     "Zero database or HTTP server dependencies"
   ],
+  "declaredDeps": [
+    "crates/openai-compat"
+  ],
   "status": "approved"
 }
