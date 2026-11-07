@@ -25,6 +25,8 @@ const SKIP_NAMES: &[&str] = &[
 #[derive(Clone, Debug, Serialize)]
 pub struct FilePreview {
     pub path: String,
+    /// SHA-256 of the whole file; send it back when saving to detect conflicts.
+    pub sha: String,
     pub size: u64,
     pub binary: bool,
     pub truncated: bool,
@@ -283,19 +285,18 @@ impl ExplorerHelpers {
             )
     }
 
-    /// First `max` bytes of a repo file as text, for the Inspector preview. Refuses paths
-    /// outside the repo and hidden names (secrets, `.git`).
-    pub fn preview(
+    /// A repo-relative path to an existing, visible file inside the repo (no `..`, no
+    /// absolute paths, no hidden names, no symlink escapes) and its canonical path.
+    fn resolve_file(
         workspace_root: &Path,
         path: &str,
-        max: usize,
-    ) -> Result<FilePreview, BackendError> {
-        let rel = path.trim().trim_start_matches("./");
+    ) -> Result<(String, std::path::PathBuf), BackendError> {
+        let rel = path.trim().trim_start_matches("./").to_string();
         let bad = |reason: &str| BackendError::InvalidPath {
             reason: format!("`{rel}`: {reason}"),
         };
         if rel.is_empty()
-            || Path::new(rel).is_absolute()
+            || Path::new(&rel).is_absolute()
             || rel.split('/').any(|s| s == ".." || s.is_empty())
         {
             return Err(bad("not a repo-relative file path"));
@@ -310,12 +311,55 @@ impl ExplorerHelpers {
                 source,
             })?;
         let full = root
-            .join(rel)
+            .join(&rel)
             .canonicalize()
             .map_err(|_| bad("not found"))?;
         if !full.starts_with(&root) || !full.is_file() {
             return Err(bad("not a file in the repo"));
         }
+        Ok((rel, full))
+    }
+
+    /// Replaces an existing text file. `expected_sha` must match the current content, so a
+    /// change made since the editor loaded the file (e.g. by an agent) is never overwritten.
+    pub fn save(
+        workspace_root: &Path,
+        path: &str,
+        text: &str,
+        expected_sha: &str,
+    ) -> Result<String, BackendError> {
+        let (rel, full) = Self::resolve_file(workspace_root, path)?;
+        let current = std::fs::read(&full).map_err(|source| BackendError::Io {
+            path: full.display().to_string(),
+            source,
+        })?;
+        if current.contains(&0) {
+            return Err(BackendError::BadRequest {
+                reason: format!("`{rel}` is binary"),
+            });
+        }
+        let current_sha =
+            crate::scope::ScopeHelpers::sha256_hex(&String::from_utf8_lossy(&current));
+        if current_sha != expected_sha {
+            return Err(BackendError::Conflict {
+                reason: format!("`{rel}` changed since it was opened; reload before saving"),
+            });
+        }
+        std::fs::write(&full, text).map_err(|source| BackendError::Io {
+            path: full.display().to_string(),
+            source,
+        })?;
+        Ok(crate::scope::ScopeHelpers::sha256_hex(text))
+    }
+
+    /// First `max` bytes of a repo file as text, for the Inspector preview. Refuses paths
+    /// outside the repo and hidden names (secrets, `.git`).
+    pub fn preview(
+        workspace_root: &Path,
+        path: &str,
+        max: usize,
+    ) -> Result<FilePreview, BackendError> {
+        let (rel, full) = Self::resolve_file(workspace_root, path)?;
         let bytes = std::fs::read(&full).map_err(|source| BackendError::Io {
             path: full.display().to_string(),
             source,
@@ -324,10 +368,11 @@ impl ExplorerHelpers {
         let head = &bytes[..bytes.len().min(max)];
         let binary = head.contains(&0);
         Ok(FilePreview {
-            path: rel.to_string(),
+            path: rel,
             size: bytes.len() as u64,
             binary,
             truncated,
+            sha: crate::scope::ScopeHelpers::sha256_hex(&String::from_utf8_lossy(&bytes)),
             text: if binary {
                 String::new()
             } else {

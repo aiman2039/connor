@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentPanel, type AgentScopeRequest } from './AgentPanel.js';
+
+/** CodeMirror is large; load the editor only when a file opens. */
+const FileEditor = lazy(() => import('./FileEditor.js'));
 import { scopeForNode } from './agentView.js';
 import {
   compareOverlay,
@@ -15,7 +18,6 @@ import {
   reachable,
   rolesOf,
   shortestPath,
-  snippet,
   type OverlayStatus,
   violationOverlay,
 } from './chartView.js';
@@ -173,12 +175,12 @@ export default function App() {
   /** 'ok' | 'no-model' | 'down' — the dot next to the graph pill. */
   const [healthState, setHealthState] = useState<'ok' | 'no-model' | 'down' | ''>('');
   const [preview, setPreview] = useState<FilePreview | null>(null);
+  /** Line the center editor should reveal (evidence links). */
+  const [revealLine, setRevealLine] = useState<number | null>(null);
   const [agentRequest, setAgentRequest] = useState<AgentScopeRequest | null>(null);
   const [source, setSource] = useState('repo-static');
   /** Commit the loaded graph was built from; evidence is pinned to it. */
   const [graphCommit, setGraphCommit] = useState('');
-  /** Evidence location opened in the Inspector. */
-  const [evidenceView, setEvidenceView] = useState<{ file: string; line: number; text: string } | null>(null);
 
   const activeThread = useMemo(
     () => threads.find((t) => t.id === activeThreadId) ?? threads[0] ?? null,
@@ -196,7 +198,6 @@ export default function App() {
   );
   useEffect(() => {
     setPreview(null);
-    setEvidenceView(null);
     if (!selected || selected.kind !== 'file') return;
     let cancelled = false;
     api
@@ -638,6 +639,22 @@ export default function App() {
       setRightTab('inspector');
       const nextTrail = [ROOT_TRAIL, ...crumbs];
       void goToTrailIndex(nextTrail, nextTrail.length - 1);
+    },
+    [goToTrailIndex],
+  );
+
+  /** Opens `path` in the center editor and reveals `line`. */
+  const openFileAt = useCallback(
+    (path: string, line: number) => {
+      const segments = path.split('/');
+      const crumbs: TrailEntry[] = segments.map((segment, index) => ({
+        path: segments.slice(0, index + 1).join('/'),
+        label: segment,
+        kind: index === segments.length - 1 ? 'file' : 'folder',
+      }));
+      const nextTrail = [ROOT_TRAIL, ...crumbs];
+      setRevealLine(null);
+      void goToTrailIndex(nextTrail, nextTrail.length - 1).then(() => setRevealLine(line));
     },
     [goToTrailIndex],
   );
@@ -1207,64 +1224,70 @@ export default function App() {
               </div>
             </div>
 
-            <ReactFlow
-              nodes={rfNodes}
-              edges={canvasEdges}
-              nodeTypes={nodeTypes}
-              fitView
-              fitViewOptions={{ padding: 0.18, maxZoom: 1.15 }}
-              minZoom={0.15}
-              onInit={(instance) => setFlowInstance(instance)}
-              onNodeClick={(_, n) => {
-                if (routeFrom && n.id !== routeFrom) {
-                  const path = shortestPath(
-                    visibleEdges.filter((e) => e.kind !== 'contains'),
-                    routeFrom,
-                    n.id,
-                  );
-                  setRoutePath(path);
-                  setRouteFrom(null);
-                  setWarning(
-                    path
-                      ? `Route: ${path.length - 1} hop(s)`
-                      : 'No route along the visible dependency edges between those nodes.',
-                  );
-                  return;
-                }
-                setTreeSelected(null);
-                setSelectedId(n.id);
-                setRightTab('inspector');
-              }}
-              onNodeDoubleClick={(_, n) => {
-                const found = nodes.find((x) => x.id === n.id);
-                if (!found) return;
-                if (found.kind === 'folder' || found.kind === 'file') {
-                  drillIntoNode(found);
-                } else {
-                  void openScopedThreadForNode(found);
-                }
-              }}
-              onNodeDragStop={(_, n) => {
-                const pos = { x: Math.round(n.position.x), y: Math.round(n.position.y) };
-                setElkPositions((prev) => {
-                  const next = new Map(prev);
-                  next.set(n.id, pos);
-                  return next;
-                });
-                setSavedPositions((prev) => {
-                  const next = new Map(prev);
-                  next.set(n.id, pos);
-                  return next;
-                });
-                void api
-                  .saveLayout(graphMode, { [n.id]: [pos.x, pos.y] })
-                  .catch(() => {});
-              }}
-              onPaneClick={() => setSelectedId(null)}
-            >
-              <Background gap={24} size={1} color="#1c2230" />
-              <Controls showInteractive={false} />
-            </ReactFlow>
+            {level.kind === 'file' ? (
+              <Suspense fallback={<div className="empty-state">Loading editor…</div>}>
+                <FileEditor path={level.path} symbols={level.nodes} revealLine={revealLine} />
+              </Suspense>
+            ) : (
+              <ReactFlow
+                nodes={rfNodes}
+                edges={canvasEdges}
+                nodeTypes={nodeTypes}
+                fitView
+                fitViewOptions={{ padding: 0.18, maxZoom: 1.15 }}
+                minZoom={0.15}
+                onInit={(instance) => setFlowInstance(instance)}
+                onNodeClick={(_, n) => {
+                  if (routeFrom && n.id !== routeFrom) {
+                    const path = shortestPath(
+                      visibleEdges.filter((e) => e.kind !== 'contains'),
+                      routeFrom,
+                      n.id,
+                    );
+                    setRoutePath(path);
+                    setRouteFrom(null);
+                    setWarning(
+                      path
+                        ? `Route: ${path.length - 1} hop(s)`
+                        : 'No route along the visible dependency edges between those nodes.',
+                    );
+                    return;
+                  }
+                  setTreeSelected(null);
+                  setSelectedId(n.id);
+                  setRightTab('inspector');
+                }}
+                onNodeDoubleClick={(_, n) => {
+                  const found = nodes.find((x) => x.id === n.id);
+                  if (!found) return;
+                  if (found.kind === 'folder' || found.kind === 'file') {
+                    drillIntoNode(found);
+                  } else {
+                    void openScopedThreadForNode(found);
+                  }
+                }}
+                onNodeDragStop={(_, n) => {
+                  const pos = { x: Math.round(n.position.x), y: Math.round(n.position.y) };
+                  setElkPositions((prev) => {
+                    const next = new Map(prev);
+                    next.set(n.id, pos);
+                    return next;
+                  });
+                  setSavedPositions((prev) => {
+                    const next = new Map(prev);
+                    next.set(n.id, pos);
+                    return next;
+                  });
+                  void api
+                    .saveLayout(graphMode, { [n.id]: [pos.x, pos.y] })
+                    .catch(() => {});
+                }}
+                onPaneClick={() => setSelectedId(null)}
+              >
+                <Background gap={24} size={1} color="#1c2230" />
+                <Controls showInteractive={false} />
+              </ReactFlow>
+            )}
 
             <div className="canvas-foot">
               <span>
@@ -1651,20 +1674,9 @@ export default function App() {
                       )}
 
                       {preview && selected.kind === 'file' && (
-                        <div className="inspector-section">
-                          <h4>
-                            File · {preview.size} bytes
-                            {level.kind === 'file' && level.nodes.length === 0 ? ' · no symbols' : ''}
-                          </h4>
-                          {preview.binary ? (
-                            <p>Binary file; no preview.</p>
-                          ) : (
-                            <pre className="file-preview">
-                              {preview.text}
-                              {preview.truncated ? '\n… (truncated)' : ''}
-                            </pre>
-                          )}
-                        </div>
+                        <p className="muted">
+                          {preview.size} bytes{level.kind === 'file' && level.nodes.length === 0 ? ' · no symbols' : ''} · open in the center editor
+                        </p>
                       )}
 
                       {selected.kind === 'folder' && evidenceFor(edges, selected.id).length > 0 && (
@@ -1677,12 +1689,7 @@ export default function App() {
                               <li key={i}>
                                 <button
                                   className="linkish mono"
-                                  onClick={() => {
-                                    api
-                                      .file(ev.file)
-                                      .then((p) => setEvidenceView({ file: ev.file, line: ev.line ?? 1, text: p.text }))
-                                      .catch((e) => setWarning(String(e)));
-                                  }}
+                                  onClick={() => openFileAt(ev.file, ev.line ?? 1)}
                                 >
                                   {ev.file}
                                   {ev.line !== null ? `:${ev.line}` : ''}
@@ -1691,13 +1698,6 @@ export default function App() {
                               </li>
                             ))}
                           </ul>
-                          {evidenceView && (
-                            <pre className="file-preview">
-                              {evidenceView.file}:{evidenceView.line}
-                              {'\n'}
-                              {snippet(evidenceView.text, evidenceView.line)}
-                            </pre>
-                          )}
                         </div>
                       )}
 

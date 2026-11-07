@@ -31,6 +31,16 @@ async function post<T>(url: string, body?: unknown): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+async function put<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${url} failed (${res.status}): ${await res.text()}`);
+  return res.json() as Promise<T>;
+}
+
 async function get<T>(url: string): Promise<T> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url} failed (${res.status}): ${await res.text()}`);
@@ -112,5 +122,7 @@ export const api = {
   check: () => get<CheckResponse>('/api/check'),
   heat: () => get<HeatReport>('/api/heat'),
   compare: (base: string) => get<GraphDiff>(`/api/graph/compare?base=${encodeURIComponent(base)}`),
+  saveFile: (path: string, text: string, sha: string) =>
+    put<{ sha: string }>('/api/file', { path, text, sha }),
   file: (path: string) => get<FilePreview>(`/api/file?path=${encodeURIComponent(path)}`),
 };

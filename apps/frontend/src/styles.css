@@ -1718,3 +1718,53 @@ pre {
   width: 90px;
 }
 
+
+/* --- Center file editor --- */
+.file-editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.file-editor-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.file-editor-status {
+  margin-left: auto;
+  color: var(--warn);
+  font-size: 11px;
+}
+.file-editor-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.file-outline {
+  list-style: none;
+  margin: 0;
+  padding: 6px 8px;
+  width: 200px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  font-size: 11px;
+}
+.file-outline li {
+  padding: 2px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.file-editor-host {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+.file-editor-host .cm-editor {
+  height: 100%;
+  font-size: 12px;
+}

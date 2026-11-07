@@ -212,6 +212,14 @@ impl ChildSpec {
 }
 
 #[derive(Deserialize)]
+pub struct FileSaveBody {
+    pub path: String,
+    pub text: String,
+    /// SHA from the preview the edit started from.
+    pub sha: String,
+}
+
+#[derive(Deserialize)]
 pub struct CompareQuery {
     pub base: String,
 }
@@ -401,7 +409,7 @@ impl RouteHelpers {
             )
             .route("/agent/threads/{id}", get(Self::get_agent_thread))
             .route("/check", get(Self::run_check))
-            .route("/file", get(Self::file_preview))
+            .route("/file", get(Self::file_preview).put(Self::file_save))
             .route("/heat", get(Self::change_heat))
             .route("/graph/compare", get(Self::compare_graph))
             .route(
@@ -622,6 +630,14 @@ impl RouteHelpers {
                     reason: format!("heat task failed: {err}"),
                 })??;
         Ok(Json(report))
+    }
+
+    async fn file_save(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<FileSaveBody>,
+    ) -> Result<Json<Value>, BackendError> {
+        let sha = ExplorerHelpers::save(&state.workspace_root, &body.path, &body.text, &body.sha)?;
+        Ok(Json(json!({ "sha": sha })))
     }
 
     async fn file_preview(
