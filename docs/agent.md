@@ -273,7 +273,24 @@ Rules of folders below the scope are not loaded up front; the model loads them w
 ## Compaction and handoff
 
 Once a model call uses more tokens than `--compact-at` (default 150000; 0 = never),
-Connor compacts older turns into a summary.
+Connor makes the context smaller before the next call, in two steps:
+
+1. **Prune** (no model call). Connor shortens old tool results of the current turn,
+   oldest first. The last 4 tool steps stay as they are. A result longer than 1500
+   characters keeps its first and last 20 lines (600 characters at most each) with a
+   `[… N lines / M chars pruned by Connor to save context …]` marker. Connor stops when
+   the estimate is below 70% of `--compact-at`. You see "pruned N old tool results
+   (X → Y chars)".
+2. **Compact**, only if the estimate is still over `--compact-at`. Connor puts older
+   history into a summary (in the system prompt, editable). The cut is at your latest
+   prompt. If the current turn is the whole history (one prompt, many tool calls), the
+   cut is at a finished tool step inside the turn: the last 4 steps stay, and the
+   history then starts with a note "[Connor] Earlier steps of this turn were
+   summarized; continue the task." that repeats your prompt verbatim.
+
+`/compact` uses the same cut: at the latest prompt, else inside the turn. Pruned results
+and the cut are saved: the thread log is append-only, so the state record keeps the
+changed messages and Connor applies them on load.
 
 In `connor chat` (interactive mode):
 

@@ -6,6 +6,7 @@ mod fork;
 mod grants;
 mod hooks;
 mod mcp;
+mod prune;
 mod requests;
 mod runner;
 mod sandbox;

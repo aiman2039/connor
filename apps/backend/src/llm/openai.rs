@@ -305,6 +305,46 @@ mod tests {
         }
     }
 
+    /// After an intra-turn compaction the history starts with Connor's user note, then
+    /// replayed assistant items and pruned tool results.
+    #[test]
+    fn mid_turn_compacted_history_is_a_valid_request() {
+        let pruned = "head\n[… 160 lines / 4000 chars pruned by Connor to save context …]\ntail";
+        let raw = vec![
+            json!({ "type": "reasoning", "id": "rs_5", "encrypted_content": "enc" }),
+            json!({ "type": "function_call", "id": "fc_5", "call_id": "call_5", "name": "read_file", "arguments": "{}" }),
+        ];
+        let messages = vec![
+            text(Role::User, "[Connor] note\n\ndo it"),
+            Message {
+                role: Role::Assistant,
+                content: vec![],
+                raw: Some(RawTurn {
+                    provider: Provider::OpenAi,
+                    items: raw.clone(),
+                }),
+            },
+            Message {
+                role: Role::User,
+                content: vec![ContentBlock::ToolResult {
+                    tool_use_id: "call_5".to_string(),
+                    content: pruned.to_string(),
+                    is_error: false,
+                }],
+                raw: None,
+            },
+        ];
+        assert_eq!(
+            OpenAiMapping::input_items(&messages, Provider::OpenAi),
+            vec![
+                json!({ "type": "message", "role": "user", "content": [{ "type": "input_text", "text": "[Connor] note\n\ndo it" }] }),
+                raw[0].clone(),
+                raw[1].clone(),
+                json!({ "type": "function_call_output", "call_id": "call_5", "output": pruned }),
+            ]
+        );
+    }
+
     #[test]
     fn request_replays_own_raw_items_and_maps_the_rest() {
         let own_raw = vec![

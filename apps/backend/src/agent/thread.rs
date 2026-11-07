@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -49,6 +49,11 @@ pub struct AgentThread {
     /// store skips them on load.
     #[serde(default)]
     pub compacted_messages: usize,
+    /// Thread-log index → content that replaces that stored message on load: tool results
+    /// pruned to save context, and the note that starts the history after an intra-turn
+    /// cut. The log is append-only, so these edits live in the state record.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rewritten_messages: BTreeMap<usize, Vec<ContentBlock>>,
     /// Tokens of every model call of this thread, summed (compaction included).
     #[serde(default)]
     pub usage: Usage,
@@ -82,6 +87,7 @@ impl AgentThread {
             summary: None,
             context_tokens: 0,
             compacted_messages: 0,
+            rewritten_messages: BTreeMap::new(),
             usage: Usage::default(),
             plan: false,
             todos: Vec::new(),
@@ -304,6 +310,13 @@ pub enum AgentEvent {
         /// Estimated tokens of the summary and the history before and after.
         tokens_before: u64,
         tokens_after: u64,
+    },
+    /// Old tool results of the current turn were shortened (head and tail kept) to save
+    /// context, without a model call.
+    Pruned {
+        results: usize,
+        chars_before: usize,
+        chars_after: usize,
     },
     /// A hook blocked, failed, or added context. Silent continues are not reported.
     Hook {
