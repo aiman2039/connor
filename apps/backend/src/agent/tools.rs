@@ -313,8 +313,12 @@ impl ToolHelpers {
         if gate == Gate::Approved {
             return Ok(None);
         }
-        let reason = if Path::new(rel).file_name().is_some_and(|n| n == ".connor") {
-            "`.connor` is component metadata; changes need approval".to_string()
+        let name = Path::new(rel)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        let reason = if name == ".connor" || name == crate::spec::SPEC_FILE {
+            format!("`{name}` defines the component; changes need approval")
         } else if !Self::in_scope(ctx.scope, rel) {
             format!("`{rel}` is outside the active scope `{}`", ctx.scope)
         } else {
@@ -556,6 +560,17 @@ mod tests {
         assert!(matches!(
             out,
             ToolOutcome::NeedsApproval(Approval::Write { .. })
+        ));
+        let out = run(
+            &root,
+            ".",
+            "write_file",
+            json!({ "path": "a/.connor.spec", "content": "component a" }),
+        )
+        .await;
+        assert!(matches!(
+            out,
+            ToolOutcome::NeedsApproval(Approval::Write { reason, .. }) if reason.contains("`.connor.spec` defines the component")
         ));
         let ctx = ToolContext {
             workspace_root: &root,

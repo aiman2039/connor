@@ -54,6 +54,7 @@ mod tests {
             components: vec![Component {
                 folder: ".".to_string(),
                 meta: None,
+                spec: None,
             }],
             diagnostics,
         }

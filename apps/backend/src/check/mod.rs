@@ -295,4 +295,86 @@ mod tests {
             "{messages:?}"
         );
     }
+
+    const SPEC_ROOT: &str = "{ \"title\": \"T\", \"oneLiner\": \"O\" }";
+
+    #[test]
+    fn spec_errors_are_c0008_with_lines() {
+        let dir = fixture(&[
+            (".connor", SPEC_ROOT),
+            (".connor.spec", "component .\nuses nope/../x\nflwo f\n"),
+            ("orphan/.connor.spec", "component orphan\n"),
+        ]);
+        let report = run(&dir);
+        assert_eq!(
+            codes(&report),
+            [
+                (Code::C0008, ".connor.spec", Some(2)),
+                (Code::C0008, ".connor.spec", Some(3)),
+                (Code::C0008, "orphan/.connor.spec", None),
+            ]
+        );
+    }
+
+    #[test]
+    fn deps_in_both_files_are_c0009() {
+        let dir = fixture(&[
+            (
+                ".connor",
+                "{ \"title\": \"T\", \"oneLiner\": \"O\", \"declaredDeps\": [\"a\"] }",
+            ),
+            (".connor.spec", "component .\n"),
+        ]);
+        assert_eq!(codes(&run(&dir)), [(Code::C0009, ".connor", None)]);
+    }
+
+    #[test]
+    fn spec_uses_and_allow_report_spec_lines() {
+        let dir = fixture(&[
+            (".connor", SPEC_ROOT),
+            ("a/.connor", SPEC_ROOT),
+            (
+                "a/.connor.spec",
+                "component a\nuses missing\nallow C0004 b reason \"later\"\nallow C9999 b reason \"x\"\n",
+            ),
+        ]);
+        let report = run(&dir);
+        assert_eq!(
+            codes(&report),
+            [
+                (Code::C0003, "a/.connor.spec", Some(2)),
+                (Code::C0007, "a/.connor.spec", Some(3)),
+                (Code::C0006, "a/.connor.spec", Some(4)),
+            ]
+        );
+        assert_eq!(
+            report.diagnostics[0].message,
+            "`uses` entry `missing` is not a component (no `.connor` file)"
+        );
+    }
+
+    #[test]
+    fn real_index_never_dependency_is_c0010() {
+        if !rust_analyzer_available() {
+            eprintln!("skipped: rust-analyzer not installed");
+            return;
+        }
+        let dir = workspace("");
+        std::fs::write(dir.join("a/.connor.spec"), "component a\nnever b\n").unwrap();
+        // `a` must not carry declaredDeps when it has a spec.
+        std::fs::write(
+            dir.join("a/.connor"),
+            "{ \"title\": \"A\", \"oneLiner\": \"O\" }",
+        )
+        .unwrap();
+        let report = run(&dir);
+        assert_eq!(codes(&report), [(Code::C0010, "a/src/lib.rs", Some(2))]);
+        assert!(
+            report.diagnostics[0]
+                .message
+                .contains("the spec says `never b`"),
+            "{:?}",
+            report.diagnostics
+        );
+    }
 }
