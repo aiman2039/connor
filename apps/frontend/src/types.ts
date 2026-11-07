@@ -54,7 +54,10 @@ export interface FlowNode {
   spec: string[];
   hasAgentsMd: boolean;
   hasConnorFile: boolean;
+  /** Components mode: the code facts changed since the description was reviewed. */
   stale: boolean;
+  /** Short reason for `stale`, e.g. "edges 3→4, files changed". */
+  staleReason?: string | null;
   x: number;
   y: number;
   kind?: NodeKind;

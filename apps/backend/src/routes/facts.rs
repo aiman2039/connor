@@ -1,0 +1,376 @@
+//! Stale components: accept the current code facts, or re-ask the model to rewrite the
+//! descriptions of components whose facts changed.
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::State;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{ExpandNodePayload, ReviseBody, RouteHelpers, SharedState};
+use crate::config::HarnessConfig;
+use crate::error::BackendError;
+use crate::graph::{FactsHelpers, GraphMode, VersionedGraph};
+use crate::scope::{ConnorFolderMeta, FlowNode, SaveConnorMetaInput, ScopeHelpers};
+
+/// Code edges listed in the refresh prompt at most.
+const MAX_PROMPT_EDGES: usize = 30;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshBody {
+    /// Component folders to refresh. Absent = every stale component.
+    #[serde(default)]
+    pub components: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApproveFactsBody {
+    pub component: String,
+}
+
+/// What one refresh writes into `.connor.jsonc`.
+struct RefreshedMeta<'a> {
+    folder: &'a str,
+    title: String,
+    one_liner: String,
+    paragraph: String,
+    spec: Vec<String>,
+    facts_hash: &'a str,
+}
+
+impl RouteHelpers {
+    /// Stores the component's current facts fingerprint as reviewed, without asking the
+    /// model. The component is fresh afterwards.
+    pub(super) async fn approve_facts(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<ApproveFactsBody>,
+    ) -> Result<Json<Value>, BackendError> {
+        let graph = Self::build_graph(&state, GraphMode::Components).await?;
+        let (node, facts_hash) = Self::component_facts(&graph, &body.component)?;
+        let existing = ScopeHelpers::read_connor_meta(&state.workspace_root, &node.folder)?
+            .unwrap_or_default();
+        ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
+            workspace_root: &state.workspace_root,
+            folder: &node.folder,
+            meta: &ConnorFolderMeta {
+                facts_hash: Some(facts_hash.clone()),
+                ..existing
+            },
+        })?;
+        Ok(Json(json!({
+            "ok": true,
+            "component": node.folder,
+            "factsHash": facts_hash,
+        })))
+    }
+
+    /// Re-asks the model for the description of each stale (or listed) component, saves
+    /// it as a draft with the current facts fingerprint, and reports each result.
+    pub(super) async fn refresh_stale(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<RefreshBody>,
+    ) -> Result<Json<Value>, BackendError> {
+        if let Err(reason) = &state.model {
+            return Err(BackendError::BadRequest {
+                reason: format!(
+                    "no model is configured ({reason}); configure a model to refresh descriptions, or use approve-facts to accept the current facts"
+                ),
+            });
+        }
+        let graph = Self::build_graph(&state, GraphMode::Components).await?;
+        let targets = Self::refresh_targets(&graph, body.components.as_deref())?;
+        let mut refreshed = Vec::new();
+        let mut failed = Vec::new();
+        for node in targets {
+            match Self::refresh_one(&state, &graph, node).await {
+                Ok(()) => refreshed.push(node.folder.clone()),
+                Err(reason) => failed.push(json!({ "component": node.folder, "error": reason })),
+            }
+        }
+        Ok(Json(json!({ "refreshed": refreshed, "failed": failed })))
+    }
+
+    /// The node for `component` (a folder) and its current facts fingerprint.
+    fn component_facts<'a>(
+        graph: &'a VersionedGraph,
+        component: &str,
+    ) -> Result<(&'a FlowNode, &'a String), BackendError> {
+        let folder = ScopeHelpers::normalize_rel_folder(component);
+        let node = graph
+            .nodes
+            .iter()
+            .find(|n| n.folder == folder)
+            .ok_or_else(|| BackendError::NotFound {
+                item: format!("component '{folder}'"),
+            })?;
+        let facts = graph
+            .facts
+            .get(&node.id)
+            .ok_or_else(|| BackendError::NotFound {
+                item: format!("facts of component '{folder}'"),
+            })?;
+        Ok((node, facts))
+    }
+
+    fn refresh_targets<'a>(
+        graph: &'a VersionedGraph,
+        components: Option<&[String]>,
+    ) -> Result<Vec<&'a FlowNode>, BackendError> {
+        match components {
+            None => Ok(graph.nodes.iter().filter(|n| n.stale).collect()),
+            Some(list) => list
+                .iter()
+                .map(|c| Self::component_facts(graph, c).map(|(node, _)| node))
+                .collect(),
+        }
+    }
+
+    /// One component: the existing revise path with the facts as the review comment.
+    async fn refresh_one(
+        state: &SharedState,
+        graph: &VersionedGraph,
+        node: &FlowNode,
+    ) -> Result<(), String> {
+        let facts_hash = graph
+            .facts
+            .get(&node.id)
+            .ok_or_else(|| "no facts for this component".to_string())?;
+        let body = ReviseBody {
+            goal: String::new(),
+            config: HarnessConfig::default(),
+            node: ExpandNodePayload {
+                title: node.title.clone(),
+                one_liner: node.one_liner.clone(),
+                paragraph: node.paragraph.clone(),
+                spec: node.spec.clone(),
+                folder: Some(node.folder.clone()),
+            },
+            comments: vec![Self::refresh_comment(graph, node)],
+        };
+        let (revised, source, warning) = Self::revision(state, &body).await;
+        if source != "model" {
+            return Err(warning.unwrap_or_else(|| "the model gave no answer".to_string()));
+        }
+        Self::save_refreshed(
+            state,
+            &RefreshedMeta {
+                folder: &node.folder,
+                title: revised.title,
+                one_liner: revised.one_liner,
+                paragraph: revised.paragraph,
+                spec: revised.spec,
+                facts_hash,
+            },
+        )
+        .map_err(|err| err.to_string())
+    }
+
+    fn refresh_comment(graph: &VersionedGraph, node: &FlowNode) -> String {
+        let edges = FactsHelpers::describe_edges(&node.id, &graph.edges);
+        let mut listed: Vec<String> = edges.iter().take(MAX_PROMPT_EDGES).cloned().collect();
+        if edges.len() > MAX_PROMPT_EDGES {
+            listed.push(format!("(+{} more)", edges.len() - MAX_PROMPT_EDGES));
+        }
+        format!(
+            "The code of this component changed since this description was reviewed ({}). Rewrite the description so it matches the code now; keep what is still true. Current code edges of '{}':\n{}",
+            node.stale_reason.as_deref().unwrap_or("refresh requested"),
+            node.folder,
+            if listed.is_empty() {
+                "(none)".to_string()
+            } else {
+                listed.join("\n")
+            }
+        )
+    }
+
+    fn save_refreshed(
+        state: &SharedState,
+        refreshed: &RefreshedMeta<'_>,
+    ) -> Result<(), BackendError> {
+        let RefreshedMeta {
+            folder,
+            title,
+            one_liner,
+            paragraph,
+            spec,
+            facts_hash,
+        } = refreshed;
+        let existing =
+            ScopeHelpers::read_connor_meta(&state.workspace_root, folder)?.unwrap_or_default();
+        ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
+            workspace_root: &state.workspace_root,
+            folder,
+            meta: &ConnorFolderMeta {
+                title: Some(title.clone()),
+                one_liner: Some(one_liner.clone()),
+                paragraph: Some(paragraph.clone()),
+                spec: spec.clone(),
+                // The human approves the new text.
+                status: Some("draft".to_string()),
+                facts_hash: Some((*facts_hash).to_string()),
+                ..existing
+            },
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{call, scripted, write};
+    use super::*;
+    use axum::http::StatusCode;
+
+    fn repo() -> std::path::PathBuf {
+        let root = super::super::tests::repo();
+        write(
+            &root,
+            "a/.connor.jsonc",
+            r#"{ "title": "A", "oneLiner": "old a", "declaredDeps": ["b"] }"#,
+        );
+        write(&root, "a/notes.md", "a");
+        write(
+            &root,
+            "b/.connor.jsonc",
+            r#"{ "title": "B", "oneLiner": "b" }"#,
+        );
+        write(&root, "b/readme.txt", "b");
+        root
+    }
+
+    fn node<'a>(graph: &'a Value, folder: &str) -> &'a Value {
+        graph["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["folder"] == folder)
+            .unwrap()
+    }
+
+    async fn graph(state: &Arc<SharedState>) -> Value {
+        let (status, graph) = call(Arc::clone(state), "GET", "/api/graph", None).await;
+        assert_eq!(status, StatusCode::OK);
+        graph
+    }
+
+    #[tokio::test]
+    async fn approve_facts_marks_fresh_and_new_files_make_stale() {
+        let root = repo();
+        let state = SharedState::new(root.clone(), Err("no model".to_string()));
+        let before = graph(&state).await;
+        assert_eq!(node(&before, "a")["stale"], false, "no hash = not stale");
+        assert!(node(&before, "a").get("staleReason").is_none());
+
+        let (status, body) = call(
+            Arc::clone(&state),
+            "POST",
+            "/api/graph/approve-facts",
+            Some(json!({ "component": "a" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let meta = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
+        assert_eq!(meta.facts_hash.as_deref(), body["factsHash"].as_str());
+        assert_eq!(meta.declared_deps, ["b"], "other fields are kept");
+        assert_eq!(node(&graph(&state).await, "a")["stale"], false);
+
+        write(&root, "a/more.md", "more");
+        let after = graph(&state).await;
+        assert_eq!(node(&after, "a")["stale"], true);
+        assert_eq!(node(&after, "a")["staleReason"], "files 1→2");
+        assert_eq!(node(&after, "b")["stale"], false);
+
+        call(
+            Arc::clone(&state),
+            "POST",
+            "/api/graph/approve-facts",
+            Some(json!({ "component": "a" })),
+        )
+        .await;
+        assert_eq!(node(&graph(&state).await, "a")["stale"], false);
+
+        let (status, _) = call(
+            state,
+            "POST",
+            "/api/graph/approve-facts",
+            Some(json!({ "component": "nope" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn refresh_rewrites_stale_components_as_drafts() {
+        let root = repo();
+        write(
+            &root,
+            "a/.connor.jsonc",
+            r#"{ "title": "A", "oneLiner": "old a", "status": "approved", "factsHash": "edges:0:000000000000 files:0:000000000000 items:? deps:0:000000000000" }"#,
+        );
+        let reply =
+            r#"{"title":"A","oneLiner":"Reads notes","paragraph":"New para","spec":["one"]}"#;
+        let state = SharedState::new(root.clone(), scripted(&[reply]));
+        assert_eq!(node(&graph(&state).await, "a")["stale"], true);
+
+        let (status, body) = call(
+            Arc::clone(&state),
+            "POST",
+            "/api/graph/refresh",
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["refreshed"], json!(["a"]), "only the stale component");
+        assert_eq!(body["failed"], json!([]));
+
+        let meta = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
+        assert_eq!(meta.one_liner.as_deref(), Some("Reads notes"));
+        assert_eq!(meta.paragraph.as_deref(), Some("New para"));
+        assert_eq!(meta.status.as_deref(), Some("draft"));
+        let after = graph(&state).await;
+        assert_eq!(node(&after, "a")["stale"], false);
+        assert_eq!(node(&after, "a")["oneLiner"], "Reads notes");
+
+        // Nothing stale: nothing is asked.
+        let (status, body) = call(state, "POST", "/api/graph/refresh", Some(json!({}))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["refreshed"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn refresh_without_a_model_is_a_bad_request() {
+        let state = SharedState::new(repo(), Err("ANTHROPIC_API_KEY is not set".to_string()));
+        let (status, body) = call(
+            state,
+            "POST",
+            "/api/graph/refresh",
+            Some(json!({ "components": ["a"] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let error = body["error"].as_str().unwrap();
+        assert!(error.contains("no model is configured"), "{error}");
+        assert!(error.contains("ANTHROPIC_API_KEY is not set"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn refresh_reports_model_failures_without_saving() {
+        let root = repo();
+        let state = SharedState::new(root.clone(), scripted(&["not json"]));
+        let (status, body) = call(
+            state,
+            "POST",
+            "/api/graph/refresh",
+            Some(json!({ "components": ["a"] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["refreshed"], json!([]));
+        assert_eq!(body["failed"][0]["component"], "a");
+        let meta = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
+        assert_eq!(meta.one_liner.as_deref(), Some("old a"));
+        assert!(meta.facts_hash.is_none());
+    }
+}
