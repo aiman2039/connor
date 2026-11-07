@@ -353,6 +353,21 @@ export interface AgentWorktree {
   exists: boolean;
 }
 
+/** A change an agent asked for in another component (`request_change`). GET /api/requests */
+export interface ChangeRequest {
+  id: string;
+  created_ms: number;
+  from_thread: string;
+  from_scope: string;
+  /** Repo-relative component folder. */
+  component: string;
+  title: string;
+  details: string;
+  status: 'open' | 'accepted' | 'dismissed';
+  /** The thread opened from it (accepted). */
+  thread_id?: string;
+}
+
 /** GET /api/agent/threads/{id}/diff */
 export interface WorktreeDiff {
   branch: string;

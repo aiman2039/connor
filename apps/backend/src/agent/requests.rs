@@ -1,0 +1,235 @@
+//! Change requests: an agent asks for a change in another component instead of editing
+//! across the boundary. One JSON file per request, `.connor-state/requests/<id>.json`
+//! (git-ignored), always in the main tree. The user opens a request as a new thread
+//! scoped to that component, or dismisses it.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::worktree::WORKTREES_DIR;
+
+const REQUESTS_DIR: &str = ".connor-state/requests";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RequestStatus {
+    Open,
+    Accepted,
+    Dismissed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeRequest {
+    pub id: String,
+    pub created_ms: u64,
+    /// The thread that filed the request.
+    pub from_thread: String,
+    /// That thread's scope when it filed the request.
+    pub from_scope: String,
+    /// Repo-relative component folder (it has a `.connor.jsonc`).
+    pub component: String,
+    pub title: String,
+    pub details: String,
+    pub status: RequestStatus,
+    /// The thread opened from the request (set on accept).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+}
+
+/// Input for [`ChangeRequest::open`].
+pub struct NewRequest<'a> {
+    pub from_thread: &'a str,
+    pub from_scope: &'a str,
+    pub component: &'a str,
+    pub title: &'a str,
+    pub details: &'a str,
+}
+
+impl ChangeRequest {
+    /// A new open request with a fresh id.
+    pub fn open(input: NewRequest<'_>) -> Self {
+        let NewRequest {
+            from_thread,
+            from_scope,
+            component,
+            title,
+            details,
+        } = input;
+        Self {
+            id: uuid::Uuid::new_v4().simple().to_string()[..12].to_string(),
+            created_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+            from_thread: from_thread.to_string(),
+            from_scope: from_scope.to_string(),
+            component: component.to_string(),
+            title: title.trim().to_string(),
+            details: details.trim().to_string(),
+            status: RequestStatus::Open,
+            thread_id: None,
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RequestError {
+    #[error("change request error on '{path}': {source}")]
+    Io {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("change request '{path}' is corrupt: {reason}")]
+    Corrupt { path: String, reason: String },
+    #[error("change request `{id}` not found")]
+    NotFound { id: String },
+}
+
+pub struct RequestStore {
+    dir: PathBuf,
+}
+
+impl RequestStore {
+    /// `root` = the main repo root.
+    pub fn new(root: &Path) -> Self {
+        Self {
+            dir: root.join(REQUESTS_DIR),
+        }
+    }
+
+    /// The store of the main tree, also when `thread_root` is a thread worktree
+    /// (`<root>/.connor-state/worktrees/<id>`).
+    pub fn for_thread_root(thread_root: &Path) -> Self {
+        let worktrees = Path::new(WORKTREES_DIR);
+        let main = thread_root
+            .parent()
+            .filter(|parent| parent.ends_with(worktrees))
+            .and_then(|_| {
+                thread_root
+                    .ancestors()
+                    .nth(worktrees.components().count() + 1)
+            })
+            .unwrap_or(thread_root);
+        Self::new(main)
+    }
+
+    /// Writes the request (create or replace).
+    pub fn save(&self, request: &ChangeRequest) -> Result<(), RequestError> {
+        std::fs::create_dir_all(&self.dir).map_err(|source| Self::io(&self.dir, source))?;
+        let path = self.path(&request.id)?;
+        let text = serde_json::to_string_pretty(request).map_err(|err| RequestError::Corrupt {
+            path: path.display().to_string(),
+            reason: err.to_string(),
+        })?;
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, text).map_err(|source| Self::io(&tmp, source))?;
+        std::fs::rename(&tmp, &path).map_err(|source| Self::io(&path, source))
+    }
+
+    pub fn load(&self, id: &str) -> Result<ChangeRequest, RequestError> {
+        let path = self.path(id)?;
+        let text = std::fs::read_to_string(&path).map_err(|source| match source.kind() {
+            std::io::ErrorKind::NotFound => RequestError::NotFound { id: id.to_string() },
+            _ => Self::io(&path, source),
+        })?;
+        serde_json::from_str(&text).map_err(|err| RequestError::Corrupt {
+            path: path.display().to_string(),
+            reason: err.to_string(),
+        })
+    }
+
+    /// Requests with `status` (all when `None`), newest first. Unreadable files are skipped.
+    pub fn list(&self, status: Option<RequestStatus>) -> Vec<ChangeRequest> {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else {
+            return Vec::new();
+        };
+        let mut requests: Vec<ChangeRequest> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|e| e == "json"))
+            .filter_map(|path| std::fs::read_to_string(path).ok())
+            .filter_map(|text| serde_json::from_str::<ChangeRequest>(&text).ok())
+            .filter(|request| status.is_none_or(|s| request.status == s))
+            .collect();
+        requests.sort_by(|a, b| (b.created_ms, &b.id).cmp(&(a.created_ms, &a.id)));
+        requests
+    }
+
+    /// Ids are ours (hex); anything else could leave the folder.
+    fn path(&self, id: &str) -> Result<PathBuf, RequestError> {
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return Err(RequestError::NotFound { id: id.to_string() });
+        }
+        Ok(self.dir.join(format!("{id}.json")))
+    }
+
+    fn io(path: &Path, source: std::io::Error) -> RequestError {
+        RequestError::Io {
+            path: path.display().to_string(),
+            source,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(component: &str, created_ms: u64, status: RequestStatus) -> ChangeRequest {
+        let mut r = ChangeRequest::open(NewRequest {
+            from_thread: "t1",
+            from_scope: "a",
+            component,
+            title: " Add x ",
+            details: "because",
+        });
+        r.created_ms = created_ms;
+        r.status = status;
+        r
+    }
+
+    #[test]
+    fn save_load_and_list_newest_first_by_status() {
+        let root = std::env::temp_dir().join(format!("connor-requests-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = RequestStore::new(&root);
+        assert!(store.list(None).is_empty());
+        let old = request("b", 1, RequestStatus::Open);
+        let new = request("c", 2, RequestStatus::Open);
+        let done = request("d", 3, RequestStatus::Dismissed);
+        for r in [&old, &new, &done] {
+            store.save(r).unwrap();
+        }
+        assert_eq!(store.load(&old.id).unwrap(), old);
+        assert_eq!(old.title, "Add x");
+        let open: Vec<_> = store
+            .list(Some(RequestStatus::Open))
+            .into_iter()
+            .map(|r| r.component)
+            .collect();
+        assert_eq!(open, ["c", "b"]);
+        assert_eq!(store.list(None).len(), 3);
+        assert!(matches!(
+            store.load("../x"),
+            Err(RequestError::NotFound { .. })
+        ));
+        assert!(matches!(
+            store.load("missing"),
+            Err(RequestError::NotFound { .. })
+        ));
+    }
+
+    #[test]
+    fn worktree_roots_map_to_the_main_tree() {
+        let root = Path::new("/repo");
+        assert_eq!(
+            RequestStore::for_thread_root(&root.join(".connor-state/worktrees/abc")).dir,
+            root.join(REQUESTS_DIR)
+        );
+        assert_eq!(
+            RequestStore::for_thread_root(root).dir,
+            root.join(REQUESTS_DIR)
+        );
+    }
+}
