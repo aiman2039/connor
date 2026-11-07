@@ -1,0 +1,188 @@
+# Components
+
+A component is a folder with a `.connor.jsonc` file. It owns every file below it, except
+files inside a deeper component.
+
+Each component has up to three files:
+
+| File | Holds | Checked by `connor check` |
+| --- | --- | --- |
+| `.connor.jsonc` | Metadata (title, one-liner), agent settings (rules, hooks, checks, MCP) | Yes: C0002 |
+| `.connor.md` | Notes for people and agents, plus one ```` ```connor ```` block with the intent | Only the block: C0008 and later |
+| `AGENTS.md` (optional) | Rules for agents working in this folder | No |
+
+Every folder with a `Cargo.toml` or a `package.json` must be a component (C0001).
+`connor init` creates the first two files for you.
+
+## `.connor.jsonc`
+
+JSON with comments. Only `title` and `oneLiner` are required.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `title` | string | Short name. Required. |
+| `oneLiner` | string | One sentence. Required. |
+| `paragraph` | string | Longer description, shown in the UI. |
+| `spec` | string[] | Short statements about the component, shown in the UI. Not checked. |
+| `status` | string | `draft` (written by `connor init` or by the model) or `approved`. |
+| `rules` | string[] | Rules sent to the agent every turn, for threads scoped here or below. |
+| `prompt` | object | `systemPrefix`, `systemSuffix`, `userPrefix`, `userSuffix`: text put around the system prompt and around each of your messages. Root first, joined by a blank line. |
+| `hooks` | object[] | Commands run on agent events. See [agent.md](agent.md#hooks). |
+| `checks` | object[] | Commands run after an agent turn that wrote here. See [agent.md](agent.md#component-checks). |
+| `mcp` | object | MCP servers for the agent. See [agent.md](agent.md#mcp-servers). |
+| `factsHash` | string | Fingerprint of the code facts the description was reviewed against. When the code changes, the UI marks the component stale. Written by Connor; do not edit by hand. |
+| `inferredEdges` | object[] | Model-proposed edges that you approved or rejected in the UI. Written by Connor. |
+| `declaredDeps`, `allow` | | Old format. Use `.connor.md` instead (C0009). `connor spec migrate` moves them. |
+
+`rules`, `prompt`, `hooks` and `mcp` apply to threads scoped to this folder or below.
+Connor collects them from the repo root down to the thread's scope.
+
+An example (the `crates/core` component of a small workspace):
+
+```jsonc
+// core: shared library (JSONC: comments allowed)
+{
+  "title": "core",
+  "oneLiner": "Shared library used by the app binary.",
+  "paragraph": "Pure functions. No I/O, no network.",
+  "spec": ["No I/O", "Every public function has a test"],
+  "status": "approved",
+  "rules": ["Keep functions pure."],
+  "prompt": {
+    "systemPrefix": "You work on the core library.",
+    "userSuffix": "Run the tests before you finish."
+  },
+  "hooks": [
+    { "event": "pre_tool", "command": ["scripts/guard.sh"], "tools": ["write_file", "edit_file"], "timeoutSecs": 5 }
+  ],
+  "checks": [
+    { "command": ["cargo", "test", "-q", "-p", "core-lib"], "timeoutSecs": 300 }
+  ],
+  "mcp": {
+    "docs": { "command": ["npx", "-y", "some-mcp-server"], "env": { "LOG": "warn" }, "tools": ["search"] }
+  }
+}
+```
+
+A real one from this repo, `apps/cli/.connor.jsonc`:
+
+```jsonc
+// connor CLI metadata (JSONC)
+{
+  "title": "connor-cli",
+  "oneLiner": "The `connor` binary: `connor check` (rustc-style text or JSON), `connor chat` (scoped agent in the terminal) and `connor acp` (agent for editors).",
+  "paragraph": "Thin command-line front end over the backend check module. ...",
+  "spec": [
+    "Exit codes: 0 clean, 1 findings, 2 failure",
+    "JSON output is stable and sorted for agents"
+  ],
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-cli"]}]
+}
+```
+
+## `.connor.md`
+
+Markdown. Write anything you want people and agents to know. Connor checks only the one
+fenced block with the info string `connor`. The fence must start at column 1. Line
+numbers in findings are lines of the whole file.
+
+From this repo, `apps/backend/src/agent/.connor.md`:
+
+````markdown
+# agent
+
+Connor's native agent loop and its scoped tools (read anywhere; gated writes and commands).
+
+```connor
+component apps/backend/src/agent
+purpose "Connor's native agent loop and its scoped tools (read anywhere; gated writes and commands)."
+uses apps/backend/src/config, apps/backend/src/llm, apps/backend/src/scope, apps/backend/src/spec
+# The agent reaches models only through llm; it never sees stored credentials.
+never apps/backend/src/providers, apps/backend/src/routes, crates/credentials
+```
+````
+
+## The `connor` block
+
+One statement per line. `#` starts a comment (outside quotes). Folders are repo-relative.
+
+| Statement | Meaning |
+| --- | --- |
+| `component <folder>` | First line. Must be the folder that holds the file. |
+| `purpose "<text>"` | One-line purpose. |
+| `uses <folder>, <folder>` | Components this one may depend on. Each real dependency must be listed (C0004); each entry must be used (C0005). |
+| `never <folder>, <folder>` | Components this one must not depend on, including folders inside them (C0010). |
+| `allow <code> <target> reason "<why>"` | Suppress one finding. Use it only for an intentional, temporary exception. |
+| `flow <name>` | Start a flow. The indented lines below it are its steps. |
+| `  <from> -> <to>` | A flow step. Each end is `<folder>` or `<folder>.<symbol>`. Code must call from `from` to `to` (C0011). |
+| `  emits <event>` | A note on the flow. Shown in diagrams; not checked. |
+
+A component never needs to list its own child folders in `uses`.
+
+### Dependencies
+
+Connor finds real dependencies from the code index (calls, type, constant, static and
+enum-variant references) and from Cargo path dependencies.
+
+```connor
+component apps/backend
+purpose "Axum server for folder-scoped context, static AST graph, and One-by-One review."
+uses crates/anthropic-compat, crates/credentials, crates/inference-relay, crates/openai-compat
+never apps/cli, apps/frontend
+```
+
+### `allow`
+
+The target depends on the code. See [check.md](check.md) for which codes you can
+suppress.
+
+```connor
+component crates/app
+purpose "demo binary"
+uses crates/core
+allow C0011 open reason "planned flow, built in the next change"
+```
+
+### Flows
+
+A flow is a short schematic of how components work together. Each step must have real
+code behind it. From `apps/cli/.connor.md`:
+
+```connor
+component apps/cli
+# (purpose, uses and never lines left out here)
+# `connor check`: the CLI runs the checker stage by stage; the dependency stage loads the SCIP index.
+flow check
+  apps/cli.execute -> apps/backend/src/check.run
+  apps/backend/src/check.run -> apps/backend/src/check.stage_findings
+  apps/backend/src/check.stage_findings -> apps/backend/src/check.code_facts
+  apps/backend/src/check.code_facts -> apps/backend/src/check.load_scip
+  emits report
+```
+
+A step to a symbol that does not exist is C0012. A step with no call behind it is C0011.
+
+## Render the specs
+
+    connor spec mermaid
+
+prints Markdown with one Mermaid component diagram and one sequence diagram per flow:
+
+````text
+## Flow `greet` (crates/app)
+
+```mermaid
+sequenceDiagram
+  participant p0 as crates/app
+  participant p1 as crates/core
+  p0->>p1: main → hello
+  Note over p1: emits greeted
+```
+````
+
+## Old format
+
+Older repos kept `declaredDeps` and `allow` in `.connor.jsonc`. When a component has a
+`.connor.md`, Connor ignores those keys and reports C0009. `connor spec migrate` writes a
+`.connor.md` for each component that has none and moves the keys out of `.connor.jsonc`.

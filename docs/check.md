@@ -1,0 +1,175 @@
+# `connor check`
+
+`connor check` compares the components' declared intent with the real code. It needs no
+API key and never calls a model.
+
+    connor check
+
+Exit codes: 0 = no findings, 1 = findings, 2 = could not run (for example, no code index).
+
+Output looks like rustc:
+
+    error[C0004]: undeclared dependency: `crates/app` uses `crates/core` (calls `hello()`)
+      --> crates/app/src/main.rs:1
+       = help: add `crates/core` to `uses` in `crates/app/.connor.md`
+
+    error: 1 finding in 3 components
+    stage 3 of 4 (dependencies): 1 finding; fix these first, later stages were not reported (`--all` runs every stage)
+    For more information about a code, run `connor check --explain C0004`
+
+## Stages
+
+The check runs four stages in order and stops after the first stage with findings.
+
+| Stage | Name | Codes |
+| --- | --- | --- |
+| 1 | metadata | C0001, C0002, C0008, C0009 |
+| 2 | intent | C0003, C0006, C0007 |
+| 3 | dependencies | C0004, C0005, C0010, C0013 |
+| 4 | flows | C0011, C0012 |
+
+`connor check --all` runs every stage and reports every finding.
+
+C0007 (unused `allow`) is reported with the stage of the code it names. For example, an
+unused `allow C0004` shows up only once stage 3 runs.
+
+## Codes
+
+`connor check --explain <code>` prints the full page for a code, with an example.
+
+| Code | Meaning | Typical fix | Suppress with `allow` | `--fix` |
+| --- | --- | --- | --- | --- |
+| C0001 | A folder with `Cargo.toml` or `package.json` has no `.connor.jsonc`. | Add `.connor.jsonc` with `title` and `oneLiner`, or run `connor init`. | Yes (in the parent component) | Yes: creates draft `.connor.jsonc` and `.connor.md` |
+| C0002 | `.connor.jsonc` does not parse, misses `title` or `oneLiner`, or a hook, check or MCP server has an empty `command`. | Fix the file. | No | No |
+| C0003 | A `uses` entry is not a component, or is inside the declaring component. | Fix the folder name or remove the entry. | Yes | No |
+| C0004 | A real dependency is not in `uses`. | Add the folder to `uses`, or remove the call. | Yes | Only with `--fix-uses` |
+| C0005 | A `uses` entry has no real dependency behind it. | Remove the entry. | Yes | Yes: removes it |
+| C0006 | An `allow` names an unknown code, a code that cannot be suppressed, or has no target or reason. | Fix or delete the `allow`. | No | No |
+| C0007 | An `allow` matches no finding. | Delete the `allow`. | No | Yes: removes it |
+| C0008 | `.connor.md` is invalid (no block, two blocks, bad line, wrong `component`, …) or has no `.connor.jsonc` beside it. | Fix the line named in the finding. | No | No |
+| C0009 | `uses`/`allow` are in both `.connor.jsonc` and `.connor.md`. | Remove `declaredDeps`/`allow` from `.connor.jsonc`. | No | No (`connor spec migrate` helps when there is no `.connor.md` yet) |
+| C0010 | A real dependency goes to a folder under `never`. | Remove the dependency, or change the `never` line. | Yes | No |
+| C0011 | A flow step has no code behind it. | Implement the call, or change the step. | Yes (target = flow name) | No |
+| C0012 | A flow step names an unknown folder or symbol. | Fix the name (often after a rename). | No | No |
+| C0013 | A component's public Rust API changed since `connor-api.json`. | Review with `connor api diff`, then `connor api snapshot`. | Yes (target = the component itself) | No |
+
+The `allow` target is the dependency folder for C0003, C0004, C0005 and C0010, the folder
+without `.connor.jsonc` for C0001, the flow name for C0011, and the component folder for
+C0013:
+
+    allow C0004 crates/legacy reason "migration until v2"
+
+Note: `connor check --explain C0006` lists the codes that can be suppressed without
+C0013. `allow C0013` works (it suppresses the finding).
+
+## Output as JSON
+
+    connor check --format json
+
+```json
+{
+  "components": [".", "crates/app", "crates/core"],
+  "diagnostics": [],
+  "index": [
+    { "builtMs": 0, "fromCache": true, "indexer": "rust", "key": "916c7882d1cf1dd3" }
+  ],
+  "stoppedAtStage": null
+}
+```
+
+A finding in `diagnostics`:
+
+```json
+{
+  "code": "C0005",
+  "component": "crates/extra",
+  "file": "crates/extra/.connor.md",
+  "help": "remove `crates/core` from `uses`",
+  "line": 8,
+  "message": "declared dependency `crates/core` is not used by `crates/extra`",
+  "stage": 3,
+  "target": "crates/core"
+}
+```
+
+`stoppedAtStage` is the stage where the check stopped, or `null`. `-v` adds how each
+index was obtained to the text output:
+
+    ok: 26 components, no findings
+    index: rust (cached), ts apps/frontend (rebuilt 2.7s)
+
+## Mechanical fixes
+
+    connor check --fix --dry-run    # print a unified diff; write nothing; exit 1 if there is something to fix
+    connor check --fix              # apply the fixes, then check again (every stage)
+    connor check --fix --fix-uses   # also add undeclared dependencies (C0004) to `uses`
+
+`--fix` removes unused `uses` entries (C0005) and unused `allow` lines (C0007), and creates
+draft metadata for C0001 folders. `--fix-uses` changes intent, so it is opt-in. It never
+adds a folder that is under `never`. `--dry-run` and `--fix-uses` need `--fix`.
+
+    --- a/crates/core/.connor.md
+    +++ b/crates/core/.connor.md
+    @@ -5,6 +5,4 @@
+     ```connor
+     component crates/core
+     purpose "core"
+    -uses crates/app
+    -allow C0004 crates/app reason "test"
+     ```
+    would fix[C0005]: crates/core/.connor.md: removed `crates/app` from `uses`
+    would fix[C0007]: crates/core/.connor.md: removed `allow C0004 crates/app`
+    would fix 2 (C0005: 1, C0007: 1) (dry run, nothing written)
+
+Findings that need a person are listed at the end, for example `needs a human: 1 (C0010: 1)`.
+
+## Public API baseline
+
+`connor-api.json` at the repo root holds the approved public Rust items of each component.
+Without the file there are no C0013 findings.
+
+    connor api snapshot      # approve the current API; writes connor-api.json
+    connor api diff          # what changed since the snapshot
+    connor api diff --format json
+
+`api diff` exits 0 = no drift, 1 = drift, 2 = no baseline or could not run.
+
+    $ connor api diff
+    crates/core: 1 added, 0 removed, 1 changed
+      + core_lib Struct Extra: pub struct Extra
+      ~ core_lib Function hello
+          - pub fn hello() -> u8
+          + pub fn hello() -> u16
+    1 component(s) changed; approve with `connor api snapshot`
+
+When the change is intended, run `connor api snapshot` and commit `connor-api.json` with
+the code change.
+
+## In CI
+
+This repo runs `connor check` in `.github/workflows/ci.yml` (job `connor-check`). The job:
+
+1. installs the pinned toolchain and `rust-analyzer`;
+2. runs `npm ci` in `apps/frontend` (for `scip-typescript`);
+3. builds `connor` and runs it twice: once as JSON to annotate the pull request, once as text for the log.
+
+```yaml
+- run: cargo build -q -p connor-cli
+- name: connor check
+  run: |
+    set +e
+    ./target/debug/connor check --format json > check.json
+    code=$?
+    set -e
+    # One annotation per finding on the PR diff; exit 2 (could not run) prints stderr.
+    jq -r '.diagnostics[]? | "::error file=\(.file),line=\(.line // 1),title=\(.code)::\(.message)"' check.json || true
+    ./target/debug/connor check || true
+    exit $code
+```
+
+In another repo, build or install `connor` first, then use the same step.
+
+## Before you finish a change
+
+    connor check            # must exit 0
+    connor api diff         # when you changed a public Rust item

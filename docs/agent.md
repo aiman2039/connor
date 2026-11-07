@@ -1,0 +1,310 @@
+# The agent
+
+Connor's agent works on one thread at a time. Each thread has a scope (a folder), an
+optional one-line goal, a provider and model, and usually its own git worktree. Threads
+are saved in `.connor-state/threads/` and are shared by the web UI, `connor chat`,
+`connor tui` and `connor acp`.
+
+    connor chat --scope crates/core --goal "Add a checked add" "Add checked_add to core"
+
+> Most of this page comes from the code, `AGENTS.md` and the backend tests
+> (`cargo test -p connor-backend --lib agent::` passes). The parts that need a live model
+> (hooks firing, checks after a turn, MCP calls, delegation, compaction, handoff,
+> recording) were not run by hand for this guide.
+
+## Scope and write approval
+
+- The agent can read any file in the repo.
+- It can write inside its scope without asking.
+- A write outside the scope, an edit to any `.connor.jsonc`, a command that is not on the
+  allowlist, and every MCP call stop and ask you.
+- Paths never leave the repo, and `.git` is never writable.
+
+You answer each request with one of:
+
+| Choice | Effect |
+| --- | --- |
+| allow once | This one call. |
+| allow always | Widen the scope (writes) or allow it for the rest of the thread (commands, MCP tools). |
+| deny | The model gets the denial. For another component, it is told to use `request_change`. |
+
+In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
+
+### Tools
+
+| Tool | What it does |
+| --- | --- |
+| `read_file`, `list_dir` | Read anywhere in the repo. |
+| `write_file`, `edit_file` | Write; outside the scope needs approval. |
+| `run_command` | Run an argv (no shell) from the repo root. |
+| `load_rules` | Load the rules of a folder below the scope before working there. |
+| `request_change` | Ask for a change in another component. |
+| `delegate` | Hand a task to a sub-agent in a child component. |
+
+`run_command` runs these without asking (matched on argv): `cargo check`, `cargo test`,
+`cargo clippy`, `cargo build`, `cargo fmt --check`, `connor check`, `git status`,
+`git diff`, `git log`, `git show`, `rg`, `ls`. Flags such as `--fix`, `--output`,
+`--target-dir` and `--exec` take a command off the allowlist. Commands time out after
+5 minutes.
+
+## Sandbox
+
+Commands run in an OS sandbox: they can read anywhere and write only to allowed folders.
+
+- macOS: Seatbelt (`/usr/bin/sandbox-exec`).
+- Linux: bubblewrap (`bwrap`). Install it; without it, commands run without a sandbox and
+  Connor says so.
+- `CONNOR_SANDBOX=off` turns the sandbox off.
+
+## Worktrees
+
+When the repo root is a git top-level, each new thread gets its own worktree and branch:
+
+    worktree .connor-state/worktrees/fae9095922ca · branch connor/fae9095922ca (Connor never merges it: `git merge connor/fae9095922ca` or open a PR)
+
+- The worktree starts from `HEAD`. Uncommitted changes in your checkout are not in it,
+  including `.connor.jsonc` and `.connor.md` edits. Commit first.
+- Tools, sandbox, checks and hooks run in the worktree. The chart, graph and code index
+  use your main checkout.
+- Connor never merges. You merge the branch or open a pull request.
+
+See what a thread changed:
+
+    $ connor chat --diff fae9095922ca
+    connor/fae9095922ca vs 80f81b24f375: 1 file(s) changed
+      crates/core/src/lib.rs
+    diff --git a/crates/core/src/lib.rs b/crates/core/src/lib.rs
+    ...
+
+Take the work, then remove the worktree (the branch stays):
+
+    git merge connor/fae9095922ca
+    connor chat --remove-worktree fae9095922ca
+    connor chat --remove-worktree fae9095922ca --force   # discard uncommitted changes
+
+Work in place instead: `--no-worktree` (chat, tui) or `CONNOR_WORKTREES=off` for every
+new thread.
+
+HTTP API: `GET /api/agent/threads/{id}/diff`, `POST /api/agent/threads/{id}/worktree`
+with `{"action":"remove"}`.
+
+## Forks
+
+A fork copies a thread up to a finished reply and continues from there on a new branch.
+It branches from the source branch tip; uncommitted changes in the source worktree are
+not carried over.
+
+- Web UI: the fork button on the thread, or "⑂ Fork from here" on a reply. You can pick a
+  provider and model for the fork.
+- TUI: `f` forks after the last finished reply.
+- API: `POST /api/agent/threads/{id}/fork`.
+
+## Sub-agents (`delegate`)
+
+The model can call `delegate { component, task }` to hand a task to a child thread scoped
+to a component folder strictly inside its own scope.
+
+- The child is a saved thread with `parent` set to the caller. It uses the caller's
+  provider, model and worktree, and has its own limit of 20 steps.
+- The caller gets the child's last message and one summary line (outcome, model calls,
+  files written), not its transcript.
+- An approval in the child pauses the caller; your answer resumes the child.
+- Limits: depth 2, and 3 `delegate` calls per user turn.
+- For a component outside the scope, the model must use `request_change`.
+
+## Change requests
+
+For a change in another component (a folder with `.connor.jsonc` outside the scope), the
+agent calls `request_change { component, title, details }` instead of editing across the
+boundary. It needs no approval and writes `.connor-state/requests/<id>.json`.
+
+    connor chat --requests        # list open requests ("no open change requests")
+
+In the web UI, the agent panel shows a requests button. Accept opens a new thread scoped
+to that component, with the title as goal. Dismiss closes the request.
+
+API: `GET /api/requests?status=open`, `POST /api/requests/{id}/accept`,
+`POST /api/requests/{id}/dismiss`.
+
+## Hooks
+
+`hooks` in `.connor.jsonc` run commands on agent events, for threads scoped to that folder
+or below (collected root first).
+
+```jsonc
+"hooks": [
+  { "event": "pre_tool", "command": ["scripts/guard.sh"], "tools": ["write_file"], "timeoutSecs": 5 },
+  { "event": "turn_end", "command": ["sh", "scripts/hooks/connor-check.sh"], "timeoutSecs": 300 }
+]
+```
+
+| Event | When | Can |
+| --- | --- | --- |
+| `user_prompt_submit` | Before your message is sent | Block it, or add context |
+| `pre_tool` | Before a tool call (`tools` filters by tool name) | Block it; the model sees the reason |
+| `post_tool` | After a tool call | Add context to the result |
+| `turn_end` | When the model ends its turn | Send it back to work with a reason |
+
+The command is an argv, run from the repo root (the thread's worktree) without a shell.
+Stdin is a JSON object with `event`, `threadId`, `scope`, `goal`, plus `prompt`
+(user_prompt_submit), `tool` (pre/post_tool), `result` (post_tool) or `lastMessage`
+(turn_end). Default timeout: 30 s.
+
+- Exit 0: continue. Stdout may be `{"decision":"block","reason":"…"}`,
+  `{"context":"…"}`, or plain text (added as context).
+- Exit 2: block, with stderr as the reason.
+- Any other failure is reported and does not block.
+
+`scripts/hooks/connor-check.sh` in this repo is an opt-in `turn_end` hook that sends the
+agent back when `connor check` has findings. It is not on by default because it is slow.
+
+## Component checks
+
+`checks` in `.connor.jsonc` verify a component:
+
+```jsonc
+"checks": [{ "command": ["cargo", "test", "-q", "-p", "connor-cli"], "timeoutSecs": 300 }]
+```
+
+When a turn ends, Connor runs the checks of each component (deepest `.connor.jsonc`) that
+the turn wrote into. A failure is shown to you and sent to the model as a `[check]` note in
+its next request. It never blocks the turn. Default timeout: 300 s.
+
+## Prompt prefix and suffix
+
+`prompt` in `.connor.jsonc` puts fixed text around the system prompt and around each of
+your messages:
+
+```jsonc
+"prompt": {
+  "systemPrefix": "You work on the core library.",
+  "userSuffix": "Run the tests before you finish."
+}
+```
+
+Fields: `systemPrefix`, `systemSuffix`, `userPrefix`, `userSuffix`. Values from the root
+down to the scope are joined, root first. With the example above, the message "hello" is
+sent as:
+
+    hello
+
+    Run the tests before you finish.
+
+## Rules
+
+Every model call gets, rebuilt each time:
+
+- Connor's instructions and the rule toggles;
+- `AGENTS.md` (and similar rule files) of each folder from the root down to the scope;
+- `rules` from each `.connor.jsonc` on that chain;
+- the thread's goal.
+
+Rules of folders below the scope are not loaded up front; the model loads them with
+`load_rules` before it works there.
+
+## MCP servers
+
+`mcp` in `.connor.jsonc` gives the agent the tools of stdio MCP servers:
+
+```jsonc
+"mcp": {
+  "docs": { "command": ["docs-mcp"], "env": { "LOG": "warn" }, "tools": ["search"] }
+}
+```
+
+- Collected from the root to the scope. A deeper folder replaces a server with the same name.
+- Each server runs as a child process (argv, no shell, no OS sandbox) from the thread's
+  root, and stays up for the thread while Connor runs.
+- Tools reach the model as `mcp__<server>__<tool>`. `tools` is an allowlist; without it,
+  all tools.
+- Every call needs approval. "allow always" allows that tool for the thread.
+- `pre_tool` and `post_tool` hooks apply.
+- Start timeout 20 s (`startTimeoutSecs`), call timeout 60 s (`callTimeoutSecs`). A server
+  that does not start is shown as a notice.
+- In Zed (`connor acp`), MCP servers configured in the editor are ignored.
+
+## Compaction and handoff
+
+Once a model call uses more tokens than `--compact-at` (default 150000; 0 = never),
+Connor compacts older turns into a summary.
+
+In `connor chat` (interactive mode):
+
+| Command | Does |
+| --- | --- |
+| `/compact` | Compact now. |
+| `/summary` | Print the summary. |
+| `/handoff` | Start a new thread with the same scope and goal, seeded with the summary, and switch to it. |
+| `/exit`, `/quit` | Leave. |
+
+The web UI has "Compact history" and a handoff action in the agent panel, and a Context
+view where you can read and edit the summary.
+
+## Context preview
+
+Before you send, see exactly what the model gets:
+
+- `connor chat` prints a line when the thread opens:
+
+      ≡ context ~225 tokens: instructions 119, rule toggle: one-by-one 31, rule toggle: brief 26, ...
+
+- Web UI: the composer's context buttons open a center view with tabs Message (the message
+  as sent, with prefix and suffix), System (each part with a token estimate),
+  Prefix/suffix, Rules, History, and Settings.
+- TUI: `c` opens the context view.
+- API: `POST /api/agent/threads/{id}/preview` with `{"text":"…"}`.
+
+## Decision log
+
+Each decision you make on a suggestion (approve or reject an inferred edge, a review
+answer, allow once / allow always / deny) appends one JSON line to
+`.connor-state/feedback/decisions.jsonl`. It stays local and holds no file contents, tool
+output or secrets. Read it with `GET /api/feedback?limit=N`. Turn it off with
+`CONNOR_FEEDBACK=off`.
+
+## Providers
+
+The default model comes from the environment.
+
+| `CONNOR_PROVIDER` | Key | Base URL (optional) | `CONNOR_MODEL` |
+| --- | --- | --- | --- |
+| `anthropic` (default) | `ANTHROPIC_API_KEY` | `ANTHROPIC_BASE_URL` | default `claude-opus-5-5` |
+| `openai` | `OPENAI_API_KEY` | `OPENAI_BASE_URL` | required, e.g. `gpt-5` |
+| `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_BASE_URL` (default `https://openrouter.ai/api/v1`) | required, e.g. `anthropic/claude-sonnet-5-5` |
+
+`CONNOR_EFFORT` sets the Anthropic effort (`low`, `medium`, `high`, `xhigh`, `max`;
+default `high`).
+
+    export ANTHROPIC_API_KEY=...
+    connor chat "Explain this repo"
+
+    connor chat --provider openrouter --model openai/gpt-5-nano "Explain this repo"
+
+Without `--model`, OpenAI and OpenRouter fail:
+
+    error: invalid model settings: a model is required for the openrouter provider (use --model)
+
+## Per-thread models
+
+Each thread keeps its own provider and model. Every provider with a key is available.
+
+- Web UI: the model chip on the thread, New thread, and Fork. Settings in the agent center
+  view.
+- `connor chat --resume <id> --provider … --model …` moves the thread to that model from now on.
+- API: `GET /api/agent/models`; `provider` and `model` on `POST /api/agent/threads` and
+  on fork; `POST /api/agent/threads/{id}/model` between turns.
+
+After a change, the history goes to the new model as it is.
+
+## Record and replay
+
+For tests, without network or cost:
+
+- `CONNOR_RECORD=<dir>` writes each model call (request and response) to
+  `<dir>/0001.json`, `<dir>/0002.json`, …
+- `CONNOR_REPLAY=<dir>` returns those responses in order instead of calling a provider.
+  It fails when the system prompt, message roles or tool names differ:
+
+      error: replay mismatch: .../0001.json: system prompt differs (...); first difference at line 3: ...
+
+Example fixture and test: `apps/backend/tests/fixtures/replay/`, `apps/backend/tests/replay.rs`.
