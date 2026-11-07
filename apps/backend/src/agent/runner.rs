@@ -297,8 +297,9 @@ impl AgentRunner<'_> {
                 thread.add_command_note(&argv, &content);
             }
             CallEnd::Done(_) => on_event(AgentEvent::Notice {
-                text: "plan mode is on: `!` runs only read-only commands; /plan off allows the others"
-                    .to_string(),
+                text:
+                    "plan mode is on: `!` runs only read-only commands; /plan off allows the others"
+                        .to_string(),
             }),
             CallEnd::NeedsApproval {
                 approval,
