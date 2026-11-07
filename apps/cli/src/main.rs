@@ -10,10 +10,12 @@
 //! `acp`: 0 = the editor closed the connection, 2 = could not run.
 //! `init`: 0 = ok (remaining findings are printed as next steps), 2 = could not run.
 //! `api diff`: 0 = no drift, 1 = drift, 2 = no baseline or could not run.
+//! `trace import`: 0 = ok, 2 = could not run.
 
 mod api;
 mod chat;
 mod render;
+mod trace;
 mod tui;
 
 use std::io::Write;
@@ -32,6 +34,7 @@ use connor_backend::routes::{AccessGate, RouteHelpers};
 use connor_backend::scip::ScipIndex;
 use connor_backend::spec::MermaidHelpers;
 use render::{FixView, RenderHelpers};
+use trace::{TraceCommand, TraceCommands};
 use tui::{TuiArgs, TuiCommand};
 
 #[derive(Parser)]
@@ -64,6 +67,9 @@ enum Commands {
     /// The approved public-API baseline (`connor-api.json`): snapshot it, or diff against it.
     #[command(subcommand)]
     Api(ApiCommands),
+    /// Runtime traces: calls observed between components in `tracing` JSON lines.
+    #[command(subcommand)]
+    Trace(TraceCommands),
 }
 
 #[derive(Subcommand)]
@@ -166,6 +172,7 @@ fn main() -> ExitCode {
         Commands::Spec(SpecCommands::Mermaid { root }) => SpecCommand::mermaid(root.as_deref()),
         Commands::Spec(SpecCommands::Migrate { root }) => SpecCommand::migrate(root.as_deref()),
         Commands::Api(command) => ApiCommand::execute(&command),
+        Commands::Trace(command) => TraceCommand::execute(&command),
     };
     result.unwrap_or_else(|reason| {
         let _ = writeln!(std::io::stderr(), "error: {reason}");

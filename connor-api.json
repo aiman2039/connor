@@ -7593,6 +7593,122 @@
         "signature": "pub status: Option<RequestStatus>"
       }
     ],
+    "apps/backend/src/runtime": [
+      {
+        "path": "connor_backend",
+        "kind": "Module",
+        "name": "runtime",
+        "signature": "pub mod runtime"
+      },
+      {
+        "path": "connor_backend::runtime",
+        "kind": "Constant",
+        "name": "MAX_TRACE_BYTES",
+        "signature": "pub const MAX_TRACE_BYTES: u64"
+      },
+      {
+        "path": "connor_backend::runtime",
+        "kind": "Struct",
+        "name": "ImportInput",
+        "signature": "pub struct ImportInput<'a, R> where R: Read,"
+      },
+      {
+        "path": "connor_backend::runtime",
+        "kind": "Struct",
+        "name": "RuntimeEdge",
+        "signature": "pub struct RuntimeEdge"
+      },
+      {
+        "path": "connor_backend::runtime",
+        "kind": "Struct",
+        "name": "RuntimeHelpers",
+        "signature": "pub struct RuntimeHelpers"
+      },
+      {
+        "path": "connor_backend::runtime",
+        "kind": "Struct",
+        "name": "RuntimeReport",
+        "signature": "pub struct RuntimeReport"
+      },
+      {
+        "path": "connor_backend::runtime::ImportInput",
+        "kind": "Field",
+        "name": "max_bytes",
+        "signature": "pub max_bytes: u64"
+      },
+      {
+        "path": "connor_backend::runtime::ImportInput",
+        "kind": "Field",
+        "name": "reader",
+        "signature": "pub reader: R"
+      },
+      {
+        "path": "connor_backend::runtime::ImportInput",
+        "kind": "Field",
+        "name": "workspace_root",
+        "signature": "pub workspace_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::runtime::RuntimeEdge",
+        "kind": "Field",
+        "name": "count",
+        "signature": "pub count: u64"
+      },
+      {
+        "path": "connor_backend::runtime::RuntimeEdge",
+        "kind": "Field",
+        "name": "examples",
+        "signature": "pub examples: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::runtime::RuntimeEdge",
+        "kind": "Field",
+        "name": "from",
+        "signature": "pub from: String"
+      },
+      {
+        "path": "connor_backend::runtime::RuntimeEdge",
+        "kind": "Field",
+        "name": "to",
+        "signature": "pub to: String"
+      },
+      {
+        "path": "connor_backend::runtime::RuntimeHelpers",
+        "kind": "StaticMethod",
+        "name": "import",
+        "signature": "pub fn import<R>(input: ImportInput<'_, R>) -> Result<RuntimeReport, BackendError> where R: Read,"
+      },
+      {
+        "path": "connor_backend::runtime::RuntimeHelpers",
+        "kind": "StaticMethod",
+        "name": "import_path",
+        "signature": "pub fn import_path(workspace_root: &Path, rel: &str) -> Result<RuntimeReport, BackendError>"
+      },
+      {
+        "path": "connor_backend::runtime::RuntimeReport",
+        "kind": "Field",
+        "name": "edges",
+        "signature": "pub edges: Vec<RuntimeEdge, Global>"
+      },
+      {
+        "path": "connor_backend::runtime::RuntimeReport",
+        "kind": "Field",
+        "name": "records",
+        "signature": "pub records: u64"
+      },
+      {
+        "path": "connor_backend::runtime::RuntimeReport",
+        "kind": "Field",
+        "name": "skipped",
+        "signature": "pub skipped: u64"
+      },
+      {
+        "path": "connor_backend::runtime::RuntimeReport",
+        "kind": "Field",
+        "name": "unmapped",
+        "signature": "pub unmapped: u64"
+      }
+    ],
     "apps/backend/src/scip": [
       {
         "path": "connor_backend",
@@ -9249,6 +9365,48 @@
         "kind": "StaticMethod",
         "name": "text",
         "signature": "pub fn text(report: &CheckReport) -> String"
+      },
+      {
+        "path": "connor_cli::trace",
+        "kind": "Enum",
+        "name": "TraceCommands",
+        "signature": "pub enum TraceCommands"
+      },
+      {
+        "path": "connor_cli::trace",
+        "kind": "Struct",
+        "name": "TraceCommand",
+        "signature": "pub struct TraceCommand"
+      },
+      {
+        "path": "connor_cli::trace::TraceCommand",
+        "kind": "StaticMethod",
+        "name": "execute",
+        "signature": "pub fn execute(command: &TraceCommands) -> Result<ExitCode, String>"
+      },
+      {
+        "path": "connor_cli::trace::TraceCommands",
+        "kind": "EnumMember",
+        "name": "Import",
+        "signature": "Import"
+      },
+      {
+        "path": "connor_cli::trace::TraceCommands::Import",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: PathBuf"
+      },
+      {
+        "path": "connor_cli::trace::TraceCommands::Import",
+        "kind": "Field",
+        "name": "format",
+        "signature": "pub format: Format"
+      },
+      {
+        "path": "connor_cli::trace::TraceCommands::Import",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: Option<PathBuf>"
       },
       {
         "path": "connor_cli::tui",
