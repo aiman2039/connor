@@ -1,4 +1,7 @@
 mod agent;
+mod persist;
+
+pub use persist::PersistHelpers;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -71,19 +74,24 @@ impl SharedState {
 
     #[must_use]
     pub fn new(workspace_root: PathBuf, model: Result<ModelHandle, String>) -> Arc<Self> {
-        let main_thread = BisectHelpers::new_thread(CreateThreadInput {
-            title: "Main Chat (Repo Root)".to_string(),
-            scope_folder: ".".to_string(),
-            goal: "Build and refine the Connor scoped agent harness".to_string(),
-        });
+        let saved = PersistHelpers::load(&workspace_root).unwrap_or_default();
+        let threads = if saved.threads.is_empty() {
+            vec![BisectHelpers::new_thread(CreateThreadInput {
+                title: "Main Chat (Repo Root)".to_string(),
+                scope_folder: ".".to_string(),
+                goal: "Build and refine the Connor scoped agent harness".to_string(),
+            })]
+        } else {
+            saved.threads
+        };
         Arc::new(Self {
             workspace_root,
             model,
-            threads: RwLock::new(vec![main_thread]),
+            threads: RwLock::new(threads),
             connections: RwLock::new(Vec::new()),
             browser_oauth: RwLock::new(BTreeMap::new()),
             device_oauth: RwLock::new(BTreeMap::new()),
-            usage_logs: RwLock::new(Vec::new()),
+            usage_logs: RwLock::new(saved.usage_logs),
             scip: ScipIndex::new(),
             layout_lock: std::sync::Mutex::new(()),
             agent_locks: tokio::sync::Mutex::new(BTreeMap::new()),
@@ -2161,5 +2169,36 @@ mod tests {
             .map(|d| d["code"].as_str().unwrap())
             .collect();
         assert!(codes.contains(&"C0001"), "{codes:?}"); // b/Cargo.toml without .connor
+    }
+
+    #[tokio::test]
+    async fn web_state_survives_a_restart() {
+        let root = repo();
+        let state = SharedState::new(root.clone(), Err("no model".to_string()));
+        let created = RouteHelpers::create_thread(
+            State(Arc::clone(&state)),
+            Json(CreateThreadBody {
+                title: "Saved".to_string(),
+                scope_folder: "a".to_string(),
+                goal: "g".to_string(),
+            }),
+        )
+        .await
+        .0;
+        let json = PersistHelpers::snapshot(&state).await;
+        std::fs::create_dir_all(root.join(".connor-state")).unwrap();
+        std::fs::write(PersistHelpers::path(&root), json).unwrap();
+        let restarted = SharedState::new(root, Err("no model".to_string()));
+        let threads = restarted.threads.read().await;
+        assert!(
+            threads
+                .iter()
+                .any(|t| t.id == created.id && t.title == "Saved")
+        );
+        assert_eq!(
+            threads.len(),
+            2,
+            "main thread + saved thread, no duplicate main thread"
+        );
     }
 }
