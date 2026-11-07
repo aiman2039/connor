@@ -2,6 +2,7 @@
 //! Slash commands run in [`commands`].
 
 mod commands;
+mod input;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,7 +20,9 @@ use connor_backend::routes::{PermissionFeedback, PermissionFeedbackInput};
 use tokio::runtime::Handle;
 
 use super::bridge::{Bridge, BridgeInput, BridgeMsg, Finished, Job, RunInput};
+use super::history::{InputHistory, Recall};
 use super::keys::{Action, Focus};
+use super::queue::RunOutcome;
 use super::state::{App, Overlay, Popup, Status};
 use super::transcript::{Entry, Transcript};
 use super::tree::TreeHelpers;
@@ -76,6 +79,12 @@ pub struct Controller {
     /// Shared with the open thread's `cancel`; set by Esc / Ctrl+C during a run.
     cancel: Arc<AtomicBool>,
     quitting: bool,
+    /// Sent messages and commands (↑ ↓, Ctrl+R).
+    history: InputHistory,
+    /// ↑ ↓ browsing state.
+    recall: Option<Recall>,
+    /// Ctrl+G: the text the main loop should open in `$EDITOR`.
+    editor_request: Option<String>,
 }
 
 impl Controller {
@@ -98,6 +107,9 @@ impl Controller {
         });
         let mut controller = Self {
             app: App::default(),
+            history: InputHistory::load(&root),
+            recall: None,
+            editor_request: None,
             store: ThreadStore::new(&root),
             root,
             config,
@@ -197,6 +209,14 @@ impl Controller {
             Action::ClosePopup => self.app.popup.closed = true,
             Action::Decide(decision) => self.decide(decision)?,
             Action::Send => self.submit()?,
+            Action::InputUp => self.input_up(),
+            Action::InputDown => self.input_down(),
+            Action::Search => self.search(),
+            Action::SearchType(c) => self.search_type(Some(c)),
+            Action::SearchBackspace => self.search_type(None),
+            Action::SearchAccept => self.search_accept(),
+            Action::SearchCancel => self.search_cancel(),
+            Action::ExternalEditor => self.external_editor(),
             Action::Insert(c) => {
                 self.app.input.insert(c);
                 self.reopen_popup();
@@ -244,11 +264,16 @@ impl Controller {
         }
         match CommandHelpers::parse(self.app.input.text(), Surface::Tui) {
             Ok(CommandLine::Message(text)) => {
-                self.app.input.take();
-                self.send(text)
+                let typed = self.app.input.take();
+                let sent = self.send(text);
+                if sent.is_ok() {
+                    self.remember(&typed);
+                }
+                sent
             }
             Ok(CommandLine::Command(cmd)) => {
                 let typed = self.app.input.take();
+                self.remember(&typed);
                 self.app.popup = Popup::default();
                 if let Err(reason) = self.run_command(&cmd) {
                     self.app.input.restore(typed);
@@ -276,12 +301,13 @@ impl Controller {
         self.app.popup = Popup::default();
     }
 
+    /// Sends `text`, or queues it during a run (the caller records history).
     fn send(&mut self, text: String) -> Result<(), String> {
-        if self.app.status.running {
-            self.app.input.restore(text);
-            return Err("a run is in progress; wait, or press Esc to cancel it".to_string());
-        }
         if text.trim().is_empty() {
+            return Ok(());
+        }
+        if self.app.status.running {
+            self.queue_message(&text);
             return Ok(());
         }
         if self.open.is_none() {
@@ -342,6 +368,7 @@ impl Controller {
             saved,
             result,
         } = finished;
+        let outcome = Self::outcome(&result, self.app.status.cancelling || self.quitting);
         self.app.status.running = false;
         self.app.status.cancelling = false;
         match &result {
@@ -356,6 +383,16 @@ impl Controller {
         }
         self.app.status.scope = self.scope();
         self.refresh_threads();
+        self.after_run(outcome);
+    }
+
+    /// How the run ended, for the queue: a cancelled run never sends the queue.
+    fn outcome(result: &Result<RunEnd, String>, cancelled: bool) -> RunOutcome {
+        match result {
+            Ok(RunEnd::Paused(_)) => RunOutcome::Paused,
+            Ok(RunEnd::Done(_) | RunEnd::StepLimit) if !cancelled => RunOutcome::Ended,
+            _ => RunOutcome::Stopped,
+        }
     }
 
     /// A new thread in the default scope; `goal` replaces the default goal.
@@ -467,6 +504,10 @@ impl Controller {
         self.app.transcript = transcript;
         self.app.modal = thread.pending.as_ref().map(|p| p.approval.clone());
         self.app.overlay = None;
+        self.recall = None;
+        if let Some(text) = self.app.queue.clear() {
+            self.restore_queued(text);
+        }
         self.open = Some(OpenThread {
             header,
             thread: Some(thread),

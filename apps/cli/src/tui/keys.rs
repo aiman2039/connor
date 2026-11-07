@@ -59,6 +59,20 @@ pub enum Action {
     ClosePopup,
     Decide(Decision),
     Send,
+    /// ↑ in the input: the line above, or an older history entry on the first line.
+    InputUp,
+    /// ↓ in the input: the line below, or a newer history entry on the last line.
+    InputDown,
+    /// Ctrl+R: start reverse history search, or the next older match.
+    Search,
+    SearchType(char),
+    SearchBackspace,
+    /// Enter in the search: keep the match in the input.
+    SearchAccept,
+    /// Esc in the search: put the input back.
+    SearchCancel,
+    /// Ctrl+G: edit the input in `$VISUAL` / `$EDITOR`.
+    ExternalEditor,
     Insert(char),
     Newline,
     Backspace,
@@ -81,6 +95,8 @@ pub struct KeyContext {
     /// The `/` popup lists at least one command.
     pub popup: bool,
     pub input_empty: bool,
+    /// Ctrl+R reverse search is open.
+    pub search: bool,
 }
 
 pub struct KeyMap;
@@ -100,6 +116,9 @@ impl KeyMap {
         }
         if ctx.modal {
             return Self::modal(key);
+        }
+        if ctx.search {
+            return Self::search(key);
         }
         if ctx.popup
             && ctx.focus == Focus::Input
@@ -137,6 +156,20 @@ impl KeyMap {
             KeyCode::Down => Some(Action::PopupDown),
             KeyCode::Tab => Some(Action::Complete),
             KeyCode::Esc => Some(Action::ClosePopup),
+            _ => None,
+        }
+    }
+
+    /// Reverse search: type to filter, Ctrl+R older, Enter keeps, Esc cancels.
+    fn search(key: KeyEvent) -> Option<Action> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Char('r') if ctrl => Some(Action::Search),
+            KeyCode::Char(_) if ctrl => None,
+            KeyCode::Char(c) => Some(Action::SearchType(c)),
+            KeyCode::Backspace => Some(Action::SearchBackspace),
+            KeyCode::Enter => Some(Action::SearchAccept),
+            KeyCode::Esc => Some(Action::SearchCancel),
             _ => None,
         }
     }
@@ -190,6 +223,8 @@ impl KeyMap {
             KeyCode::Char('j') if ctrl => Some(Action::Newline),
             KeyCode::Char('a') if ctrl => Some(Action::Home),
             KeyCode::Char('e') if ctrl => Some(Action::End),
+            KeyCode::Char('r') if ctrl => Some(Action::Search),
+            KeyCode::Char('g') if ctrl => Some(Action::ExternalEditor),
             KeyCode::Char(_) if ctrl => None,
             KeyCode::Char(c) => Some(Action::Insert(c)),
             KeyCode::Backspace => Some(Action::Backspace),
@@ -198,6 +233,8 @@ impl KeyMap {
             KeyCode::Right => Some(Action::Right),
             KeyCode::Home => Some(Action::Home),
             KeyCode::End => Some(Action::End),
+            KeyCode::Up => Some(Action::InputUp),
+            KeyCode::Down => Some(Action::InputDown),
             KeyCode::PageUp => Some(Action::PageUp),
             KeyCode::PageDown => Some(Action::PageDown),
             _ => None,
@@ -217,6 +254,7 @@ mod tests {
             running: false,
             popup: false,
             input_empty: true,
+            search: false,
         }
     }
 
@@ -342,6 +380,52 @@ mod tests {
         assert_eq!(
             KeyMap::action(overlay, key(KeyCode::Char('q'))),
             Some(Action::CloseOverlay)
+        );
+    }
+
+    #[test]
+    fn arrows_recall_history_unless_the_popup_is_open_and_search_takes_keys() {
+        let input = ctx(Focus::Input);
+        assert_eq!(
+            KeyMap::action(input, key(KeyCode::Up)),
+            Some(Action::InputUp)
+        );
+        assert_eq!(
+            KeyMap::action(input, key(KeyCode::Down)),
+            Some(Action::InputDown)
+        );
+        let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+        assert_eq!(KeyMap::action(input, ctrl('r')), Some(Action::Search));
+        assert_eq!(
+            KeyMap::action(input, ctrl('g')),
+            Some(Action::ExternalEditor)
+        );
+        assert_eq!(
+            KeyMap::action(ctx(Focus::Threads), key(KeyCode::Up)),
+            Some(Action::Up)
+        );
+        let search = KeyContext {
+            search: true,
+            running: true,
+            ..input
+        };
+        assert_eq!(
+            KeyMap::action(search, key(KeyCode::Char('x'))),
+            Some(Action::SearchType('x'))
+        );
+        assert_eq!(KeyMap::action(search, ctrl('r')), Some(Action::Search));
+        assert_eq!(
+            KeyMap::action(search, key(KeyCode::Esc)),
+            Some(Action::SearchCancel)
+        );
+        assert_eq!(
+            KeyMap::action(search, key(KeyCode::Enter)),
+            Some(Action::SearchAccept)
+        );
+        // Shift+Tab still moves focus (plan mode is not here yet).
+        assert_eq!(
+            KeyMap::action(input, key(KeyCode::BackTab)),
+            Some(Action::FocusPrev)
         );
     }
 }

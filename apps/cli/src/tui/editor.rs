@@ -54,6 +54,42 @@ impl Editor {
             .unwrap_or(self.text.len() - self.cursor);
     }
 
+    /// True when the cursor is on the first line (↑ there recalls history).
+    pub fn on_first_line(&self) -> bool {
+        !self.text[..self.cursor].contains('\n')
+    }
+
+    /// True when the cursor is on the last line (↓ there recalls history).
+    pub fn on_last_line(&self) -> bool {
+        !self.text[self.cursor..].contains('\n')
+    }
+
+    /// The cursor one line up, at the same column or the line end.
+    pub fn up(&mut self) {
+        let (line, column) = self.cursor_position();
+        if line > 0 {
+            self.move_to(line - 1, column);
+        }
+    }
+
+    /// The cursor one line down, at the same column or the line end.
+    pub fn down(&mut self) {
+        let (line, column) = self.cursor_position();
+        if !self.on_last_line() {
+            self.move_to(line + 1, column);
+        }
+    }
+
+    fn move_to(&mut self, line: usize, column: usize) {
+        let start: usize = self.text.split('\n').take(line).map(|l| l.len() + 1).sum();
+        let text = self.text[start..].split('\n').next().unwrap_or("");
+        let offset = text
+            .char_indices()
+            .nth(column)
+            .map_or(text.len(), |(at, _)| at);
+        self.cursor = start + offset;
+    }
+
     /// Takes the text and clears the input.
     pub fn take(&mut self) -> String {
         self.cursor = 0;
@@ -103,5 +139,25 @@ mod tests {
         assert_eq!(e.cursor_position(), (0, 1));
         assert_eq!(e.take(), "b\nxc");
         assert_eq!((e.text(), e.cursor_position()), ("", (0, 0)));
+    }
+
+    #[test]
+    fn moves_between_lines_and_knows_the_first_and_last_line() {
+        let mut e = Editor::default();
+        e.restore("abcd\né\nxyz".to_string());
+        assert!(e.on_last_line() && !e.on_first_line());
+        e.up();
+        assert_eq!(e.cursor_position(), (1, 1));
+        e.up();
+        assert_eq!(e.cursor_position(), (0, 1));
+        assert!(e.on_first_line());
+        e.up();
+        assert_eq!(e.cursor_position(), (0, 1));
+        e.end();
+        e.down();
+        assert_eq!(e.cursor_position(), (1, 1));
+        e.down();
+        e.down();
+        assert_eq!(e.cursor_position(), (2, 1));
     }
 }

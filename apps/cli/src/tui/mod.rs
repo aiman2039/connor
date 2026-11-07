@@ -2,16 +2,20 @@
 //!
 //! - `controller`: applies key actions and run messages to the state and the store.
 //! - `bridge`: runs [`AgentRunner`](connor_backend::agent::AgentRunner) on a background task.
-//! - `state`, `transcript`, `tree`, `editor`: view state and pure reducers.
+//! - `state`, `transcript`, `tree`, `editor`, `history`, `queue`: view state and pure
+//!   reducers. `external`: Ctrl+G opens the input in `$VISUAL` / `$EDITOR`.
 //! - `keys`: key → action. `render`, `lines`, `help`: drawing. `terminal`: setup and restore.
 //! - Slash commands: parsed by `connor_backend::commands`, run in `controller::commands`.
 
 mod bridge;
 mod controller;
 mod editor;
+mod external;
 mod help;
+mod history;
 mod keys;
 mod lines;
+mod queue;
 mod render;
 mod state;
 mod terminal;
@@ -35,6 +39,7 @@ use crossterm::event::{self, Event, KeyEventKind};
 
 use crate::RootHelpers;
 use controller::{ClientSource, Controller, ControllerInput, NewThreadDefaults};
+use external::ExternalEditor;
 use keys::KeyMap;
 use render::Render;
 use terminal::TerminalGuard;
@@ -142,7 +147,23 @@ impl TuiCommand {
             {
                 controller.dispatch(action);
             }
+            if let Some(text) = controller.take_editor_request() {
+                Self::edit_externally(guard, controller, &text)?;
+            }
         }
+        Ok(())
+    }
+
+    /// Ctrl+G: leaves the full screen, runs `$VISUAL` / `$EDITOR` on the input, comes back.
+    fn edit_externally(
+        guard: &mut TerminalGuard,
+        controller: &mut Controller,
+        text: &str,
+    ) -> Result<(), String> {
+        guard.suspend()?;
+        let result = ExternalEditor::from_env().edit(text);
+        guard.resume()?;
+        controller.editor_finished(result);
         Ok(())
     }
 

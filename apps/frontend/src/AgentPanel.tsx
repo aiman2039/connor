@@ -6,6 +6,8 @@ import { AgentCenterView, type AgentCenterTab } from './AgentCenterView.js';
 import { contextChip, initialModel, modelKey, modelLabel, modelOptions, parseModelKey } from './agentModels.js';
 import { api } from './api.js';
 import { CommandList } from './CommandMenu.js';
+import { canRecall, loadHistory, pushHistory, queueAfterRun, queuePush, recallNewer, recallOlder, runOutcome, saveHistory, threadHistory, type HistoryEntry, type QueuedMessage, type Recall, type RunOutcome } from './composerInput.js';
+import { HistorySearch } from './HistorySearch.js';
 import { commandBlocked, completeCommands, completion, findCommand, moveSelection, needsArgs, parseCommandLine, popupQuery, suggestCommand } from './commands.js';
 import { describeError } from './toasts.js';
 import { Icon } from './Icon.js';
@@ -128,6 +130,18 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   /** `/threads`: each increment opens the thread picker. */
   const [threadPicker, setThreadPicker] = useState(0);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  /** Sent messages and commands in this browser (↑ ↓, Ctrl+R). */
+  const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory());
+  /** ↑ ↓ browsing state. */
+  const [recall, setRecall] = useState<Recall | null>(null);
+  /** Ctrl+R search popup. */
+  const [historySearch, setHistorySearch] = useState(false);
+  /** A run is in progress: the composer queues instead of sending. The ref is for callbacks. */
+  const [running, setRunning] = useState(false);
+  const runningRef = useRef(false);
+  /** The message sent during a run; sent when the run ends. */
+  const [queued, setQueued] = useState<QueuedMessage | null>(null);
+  const queuedRef = useRef<QueuedMessage | null>(null);
 
   const refreshModels = useCallback(async () => {
     try {
@@ -383,8 +397,11 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   async function run(label: string, call: () => Promise<AgentRunResponse>) {
     setBusy(label);
     setError('');
+    runningRef.current = true;
+    setRunning(true);
+    let response: AgentRunResponse | null = null;
     try {
-      const response = await call();
+      response = await call();
       setThread(response.thread);
       setNotes(runNotes(response));
     } catch (e) {
@@ -395,17 +412,88 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
       }
     } finally {
       setBusy('');
+      runningRef.current = false;
+      setRunning(false);
       // The run may have filed change requests or started delegated threads.
       void refreshRequests();
       void refreshList();
     }
+    afterRun(runOutcome(response));
   }
 
+  function setQueue(next: QueuedMessage | null) {
+    queuedRef.current = next;
+    setQueued(next);
+  }
+
+  /** After a run: send the queued message, keep it (paused), or put it back in the input. */
+  function afterRun(outcome: RunOutcome) {
+    const step = queueAfterRun(queuedRef.current, outcome);
+    if (step.kind === 'wait') return;
+    setQueue(null);
+    if (step.kind === 'send') {
+      void run('Agent working…', () => api.sendAgentMessage(step.thread, step.text));
+      return;
+    }
+    setInput((current) => (current ? `${step.text}\n${current}` : step.text));
+    setNotes((n) => [...n, 'The queued message was not sent; it is back in the input.']);
+  }
+
+  /** Adds a sent message or command to this browser's history. */
+  function remember(text: string) {
+    setRecall(null);
+    setHistory((list) => {
+      const next = pushHistory(list, thread?.id ?? null, text);
+      if (next !== list) saveHistory(next);
+      return next;
+    });
+  }
+
+  /** Sends `message`, or queues it while a run is in progress. */
   function send(message: string) {
     const text = message.trim();
     if (!thread || !text) return;
     setInput('');
+    remember(text);
+    if (runningRef.current) {
+      setQueue(queuePush(queuedRef.current, thread.id, text));
+      return;
+    }
     void run('Agent working…', () => api.sendAgentMessage(thread.id, text));
+  }
+
+  /** `/queue`: show the queued message; `/queue clear`: drop it. */
+  function queueCommand(arg?: string) {
+    const action = arg?.trim() ?? '';
+    const current = queuedRef.current;
+    if (action === 'clear') {
+      setQueue(null);
+      setNotes([current ? 'Dropped the queued message.' : 'Nothing is queued.']);
+      return;
+    }
+    if (action) {
+      setError('Usage: /queue [clear]');
+      return;
+    }
+    setNotes([current ? `Queued (${current.count} message(s), sent when the run ends): ${current.text}` : 'Nothing is queued.']);
+  }
+
+  /** ↑ / ↓ in a one-line composer: older / newer sent messages of this thread. */
+  function recallKey(up: boolean): boolean {
+    if (!thread || !canRecall(input, recall)) return false;
+    const texts = threadHistory(history, thread.id);
+    let next: { recall: Recall | null; text: string } | null;
+    if (up) {
+      const older = recallOlder(texts, recall, input);
+      next = older && { recall: older, text: older.shown };
+    } else {
+      next = recallNewer(texts, recall, input);
+    }
+    if (!next) return false;
+    setRecall(next.recall);
+    setInput(next.text);
+    setPopup({ active: 0, closed: true });
+    return true;
   }
 
   function openHelp(name?: string) {
@@ -434,6 +522,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     // Worktree group (#268)
     // Connor group (#269)
     // Input group (#270)
+    queue: (args) => queueCommand(args[0]),
   };
 
   /** Runs a `/command` line, or sends the text (`//x` sends `/x`). Errors keep the input. */
@@ -461,6 +550,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     setInput('');
     setError('');
     setPopup({ active: 0, closed: false });
+    remember(text.trim());
     handler(args);
   }
 
@@ -491,7 +581,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   }, [command, thread?.id]);
 
   const query = popupQuery(input);
-  const popupCommands = commands && query !== null && !popup.closed ? completeCommands(commands.commands, query) : [];
+  const popupCommands = commands && query !== null && !popup.closed && !historySearch ? completeCommands(commands.commands, query) : [];
   const popupActive = Math.min(popup.active, Math.max(popupCommands.length - 1, 0));
   const shownFrom = thread && clearedAt?.id === thread.id ? Math.min(clearedAt.at, thread.transcript.length) : 0;
 
@@ -904,6 +994,22 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
             </div>
           )}
           <div className="agent-input">
+            {historySearch && (
+              <HistorySearch
+                history={history}
+                onPick={(text) => {
+                  setInput(text);
+                  setRecall(null);
+                  setHistorySearch(false);
+                  setPopup({ active: 0, closed: true });
+                  composerRef.current?.focus();
+                }}
+                onClose={() => {
+                  setHistorySearch(false);
+                  composerRef.current?.focus();
+                }}
+              />
+            )}
             {popupCommands.length > 0 && (
               <div className="command-popup">
                 <CommandList
@@ -920,8 +1026,10 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
               ref={composerRef}
               value={input}
               rows={2}
-              placeholder={thread.pending ? 'Answer the permission request first' : 'Ask the agent… (/ for commands)'}
-              disabled={!!busy || !!thread.pending}
+              placeholder={
+                thread.pending ? 'Answer the permission request first' : running ? 'The agent is working… (⌘↵ queues a message)' : 'Ask the agent… (/ for commands)'
+              }
+              disabled={(!!busy && !running) || !!thread.pending}
               aria-label="Message"
               aria-autocomplete="list"
               aria-controls={popupCommands.length ? 'composer-commands' : undefined}
@@ -955,6 +1063,16 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                     return;
                   }
                 }
+                if (e.key === 'r' && e.ctrlKey && !e.metaKey && !e.altKey) {
+                  e.preventDefault();
+                  setHistorySearch(true);
+                  return;
+                }
+                const plainArrow = (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey;
+                if (plainArrow && recallKey(e.key === 'ArrowUp')) {
+                  e.preventDefault();
+                  return;
+                }
                 const commandLine = /^\s*\/(?!\/)/.test(input) && !input.includes('\n');
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || (commandLine && !e.shiftKey))) {
                   e.preventDefault();
@@ -962,10 +1080,21 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                 }
               }}
             />
+            {queued && queued.thread === thread.id && (
+              <div className="agent-queued" aria-label="Queued message">
+                <span className="agent-queued-label">{queued.count > 1 ? `queued (${queued.count})` : 'queued'}</span>
+                <span className="agent-queued-text" title={queued.text}>
+                  {queued.text}
+                </span>
+                <button className="sm agent-queued-drop" aria-label="Drop the queued message" title="Drop the queued message" onClick={() => setQueue(null)}>
+                  ×
+                </button>
+              </div>
+            )}
             <div className="agent-input-bar">
-              <span className="muted">⌘↵ send · / commands · ⌘K palette</span>
-              <button className="sm primary" disabled={!!busy || !!thread.pending || !input.trim()} onClick={() => submit(input)}>
-                {busy || 'Send'}
+              <span className="muted">{running ? `${busy} · ⌘↵ queues` : '⌘↵ send · / commands · ↑ history · Ctrl+R search · ⌘K palette'}</span>
+              <button className="sm primary" disabled={(!!busy && !running) || !!thread.pending || !input.trim()} onClick={() => submit(input)}>
+                {running ? 'Queue' : busy || 'Send'}
               </button>
             </div>
           </div>
