@@ -62,6 +62,7 @@ import {
   type UsageLogEntry,
 } from './types.js';
 import { api } from './api.js';
+import { Icon } from './Icon.js';
 import { BriefNode } from './BriefNode.js';
 import { FileTree } from './FileTree.js';
 import { layoutWithElk } from './layout.js';
@@ -243,6 +244,9 @@ export default function App() {
   const [measured, setMeasured] = useState<Map<string, { width: number; height: number }>>(new Map());
   /** Edge shown in the Inspector: source and target node ids. */
   const [selectedEdge, setSelectedEdge] = useState<{ from: string; to: string } | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+  /** Zoom ≥ 1: show every edge label; below that, labels appear on hover/selection. */
+  const [labelsOn, setLabelsOn] = useState(false);
   const [routePath, setRoutePath] = useState<string[] | null>(null);
   const routeNodes = useMemo(() => new Set(routePath ?? []), [routePath]);
   const routeEdges = useMemo(() => pathEdgeKeys(routePath ?? []), [routePath]);
@@ -1044,6 +1048,7 @@ export default function App() {
         type: 'smoothstep',
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color },
         style: { stroke: color, strokeWidth: 2.2, strokeDasharray: d.change === 'removed' ? '6 4' : undefined },
+        className: 'diff-edge',
       },
     ];
   });
@@ -1288,7 +1293,7 @@ export default function App() {
                     title="Toggle files, threads, and rules sidebar"
                     aria-label="Toggle sidebar"
                   >
-                    ☰
+                    <Icon name="menu" />
                   </button>
                   <div className="crumbs">
                     {trail.map((entry, index) => {
@@ -1379,7 +1384,7 @@ export default function App() {
                       setWarning('Route: click the target node.');
                     }}
                   >
-                    {routeFrom ? 'Pick target…' : 'Route from here'}
+                    {routeFrom ? 'Pick target…' : 'Route'}
                   </button>
                   {routePath && <button onClick={() => setRoutePath(null)}>Clear route</button>}
                   {graphMode === 'components' && rolesOf(nodes).length > 1 && (
@@ -1537,7 +1542,9 @@ export default function App() {
                   }
                 }}
                 onEdgeClick={(_, e) => selectEdge(e.source, e.target)}
-                defaultEdgeOptions={{ interactionWidth: 28 }}
+                onMove={(_, viewport) => setLabelsOn(viewport.zoom >= 1)}
+                className={labelsOn ? 'labels-on' : 'labels-hover'}
+                defaultEdgeOptions={{ interactionWidth: 40 }}
                 selectionOnDrag
                 selectionMode={SelectionMode.Partial}
                 panOnDrag={[1]}
@@ -1584,9 +1591,28 @@ export default function App() {
                 {visibleNodes.length} nodes · {visibleEdges.length} edges ·{' '}
                 {level.kind === 'root' ? 'component overview' : `${level.kind}: ${level.path}`}
               </span>
-              <span>
-                {selectedIds.size > 1 ? `${selectedIds.size} selected · ` : ''}Click to inspect · drag to
-                select · Space+drag or scroll to pan · double-click to drill in
+              <span className="canvas-foot-right">
+                {selectedIds.size > 1 && `${selectedIds.size} selected`}
+                <button
+                  className={`icon ghost${helpOpen ? ' on' : ''}`}
+                  title="Canvas controls"
+                  aria-label="Canvas controls"
+                  aria-expanded={helpOpen}
+                  onClick={() => setHelpOpen((open) => !open)}
+                >
+                  <Icon name="help" />
+                </button>
+                {helpOpen && (
+                  <div className="canvas-help" role="dialog" aria-label="Canvas controls">
+                    <div><kbd>Click</kbd> inspect a node or arrow</div>
+                    <div><kbd>Drag</kbd> box-select</div>
+                    <div><kbd>⇧/⌘ Click</kbd> add to selection</div>
+                    <div><kbd>Scroll</kbd>, <kbd>Space+drag</kbd> or <kbd>Middle-drag</kbd> pan</div>
+                    <div><kbd>Double-click</kbd> drill in</div>
+                    <div><kbd>Right-click</kbd> actions</div>
+                    <div>Hover an arrow or zoom in to see its label</div>
+                  </div>
+                )}
               </span>
             </div>
           </section>

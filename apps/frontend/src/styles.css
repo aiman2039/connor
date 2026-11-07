@@ -1999,3 +1999,103 @@ pre {
 .react-flow__edge.edge-selected .react-flow__edge-text {
   fill: #ffd166;
 }
+
+/* Icons */
+.icon-svg {
+  flex: none;
+  display: block;
+}
+
+.tree-glyph .icon-svg,
+.tree-chevron .icon-svg {
+  margin: auto;
+}
+
+.brief-node .linkish {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+/* Zoomed-out nodes: title only, scaled in BriefNode so it stays readable. */
+.brief-node.compact {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.brief-node.compact h4 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+}
+
+/* Edge labels: hover or select below zoom 1; overlay labels carry status, so always shown. */
+.labels-hover .react-flow__edge .react-flow__edge-textwrapper {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.labels-hover .react-flow__edge:hover .react-flow__edge-textwrapper,
+.labels-hover .react-flow__edge.edge-selected .react-flow__edge-textwrapper,
+.labels-hover .react-flow__edge.overlay-edge .react-flow__edge-textwrapper,
+.labels-hover .react-flow__edge.flow-edge .react-flow__edge-textwrapper,
+.labels-hover .react-flow__edge.diff-edge .react-flow__edge-textwrapper,
+.labels-hover .react-flow__edge.proposal-edge .react-flow__edge-textwrapper {
+  opacity: 1;
+}
+
+.react-flow__edge:hover .react-flow__edge-path {
+  filter: brightness(1.5);
+}
+
+/* Canvas help popover */
+.canvas-foot {
+  overflow: visible;
+}
+
+.canvas-foot > span.canvas-foot-right {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  overflow: visible;
+}
+
+.canvas-help {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 20;
+  display: grid;
+  gap: 6px;
+  min-width: 260px;
+  padding: 10px 12px;
+  font-size: var(--fs-sm);
+  color: var(--ink);
+  white-space: nowrap;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.canvas-help kbd {
+  font-family: var(--mono);
+  font-size: var(--fs-mono);
+  color: var(--muted);
+}
+
+/* Keep the second toolbar row on one line at laptop widths. */
+@media (max-width: 1500px) {
+  .toolbar-row-sub button {
+    padding-inline: 7px;
+  }
+
+  .toolbar-row-sub select {
+    max-width: 112px;
+  }
+
+  .toolbar-row-sub .compare-base {
+    width: 70px;
+  }
+}
