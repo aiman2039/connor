@@ -373,6 +373,7 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
         Json(body): Json<AgentDecisionBody>,
     ) -> Result<Json<AgentRunResponse>, BackendError> {
+        Self::record_permission_decision(&state, &id, body.decision);
         Self::run_agent(&state, &id, AgentInput::Decision(body.decision)).await
     }
 

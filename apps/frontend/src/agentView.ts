@@ -120,3 +120,17 @@ export function threadTree(
   for (const r of roots) walk(r, 0);
   return out;
 }
+
+/** CSS class per unified-diff line, for colouring the worktree diff. */
+export function diffLineClass(line: string): 'add' | 'del' | 'hunk' | 'file' | '' {
+  if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git')) return 'file';
+  if (line.startsWith('@@')) return 'hunk';
+  if (line.startsWith('+')) return 'add';
+  if (line.startsWith('-')) return 'del';
+  return '';
+}
+
+/** The command that brings a thread's work into the current branch. */
+export function mergeCommand(branch: string): string {
+  return `git merge ${branch}`;
+}

@@ -101,14 +101,14 @@ impl InferredHelpers {
     }
 
     /// Approves (keeps, `approved: true`) or rejects (removes) the edge from `from` to
-    /// `to` with this evidence.
+    /// `to` with this evidence. Returns the decided edge.
     pub fn decide(
         workspace_root: &Path,
         from: &str,
         to: &str,
         evidence: &str,
         approve: bool,
-    ) -> Result<(), BackendError> {
+    ) -> Result<InferredEdgeMeta, BackendError> {
         let mut meta = ScopeHelpers::read_connor_meta(workspace_root, from)?.ok_or_else(|| {
             BackendError::NotFound {
                 item: format!("`{from}/{META_FILE}`"),
@@ -122,16 +122,18 @@ impl InferredHelpers {
             .ok_or_else(|| BackendError::NotFound {
                 item: format!("proposed edge `{from}` → `{to}` ({evidence})"),
             })?;
-        if approve {
+        let edge = if approve {
             meta.inferred_edges[index].approved = true;
+            meta.inferred_edges[index].clone()
         } else {
-            meta.inferred_edges.remove(index);
-        }
+            meta.inferred_edges.remove(index)
+        };
         ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
             workspace_root,
             folder: from,
             meta: &meta,
-        })
+        })?;
+        Ok(edge)
     }
 }
 
