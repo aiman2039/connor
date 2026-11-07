@@ -11,6 +11,7 @@ const PATHS = {
   fork: 'M5 2.5v3.5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2V2.5M8 8v5.5M5 2.5h0M11 2.5h0',
   plus: 'M8 3v10M3 8h10',
   more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
+  panelRight: 'M2.5 3.5h11v9h-11zM10 3.5v9',
 } as const;
 
 export type IconName = keyof typeof PATHS;
