@@ -2200,10 +2200,10 @@ mod tests {
         .await
         .unwrap()
         .0;
-        // The main thread starts with seeded items; the model's items are appended after them.
-        let added = &thread.review_queue[thread.review_queue.len() - 2..];
+        // The queue starts empty; the model's items are numbered from 1.
+        let added = &thread.review_queue[..];
         let titles: Vec<&str> = added.iter().map(|i| i.title.as_str()).collect();
-        assert_eq!(titles, ["4. Add test", "5. Fix bug"]);
+        assert_eq!(titles, ["1. Add test", "2. Fix bug"]);
         assert_eq!(added[1].options, ["Approve", "Revise", "Skip"]);
     }
 
@@ -3357,7 +3357,18 @@ mod tests {
     async fn submitted_review_answers_are_logged() {
         let state = SharedState::new(repo(), Err("no model".to_string()));
         let (thread_id, item_id, title) = {
-            let threads = state.threads.read().await;
+            let mut threads = state.threads.write().await;
+            threads[0].review_queue.push(crate::bisect::ReviewItem {
+                id: "item-1".to_string(),
+                title: "1. Scope".to_string(),
+                prompt: "Keep the scope?".to_string(),
+                options: vec!["Approve".to_string()],
+                draft_answer: String::new(),
+                comments: Vec::new(),
+                status: crate::bisect::ReviewItemStatus::Unanswered,
+                expanded_detail: None,
+                target_files: Vec::new(),
+            });
             let item = &threads[0].review_queue[0];
             (threads[0].id.clone(), item.id.clone(), item.title.clone())
         };
