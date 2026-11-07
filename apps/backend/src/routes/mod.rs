@@ -1,3 +1,5 @@
+mod agent;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -54,11 +56,19 @@ pub struct SharedState {
     pub usage_logs: RwLock<Vec<UsageLogEntry>>,
     /// Parsed SCIP graph for the current sources; rebuilt when they change.
     pub scip: ScipIndex,
+    /// One lock per agent thread, so a thread runs one request at a time.
+    agent_locks: tokio::sync::Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Serializes read-modify-write of `.connor-layout.json`.
     pub layout_lock: std::sync::Mutex<()>,
 }
 
 impl SharedState {
+    /// The lock for one agent thread, created on first use.
+    pub(crate) async fn agent_lock(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self.agent_locks.lock().await;
+        Arc::clone(locks.entry(id.to_string()).or_default())
+    }
+
     #[must_use]
     pub fn new(workspace_root: PathBuf, model: Result<ModelHandle, String>) -> Arc<Self> {
         let main_thread = BisectHelpers::new_thread(CreateThreadInput {
@@ -76,6 +86,7 @@ impl SharedState {
             usage_logs: RwLock::new(Vec::new()),
             scip: ScipIndex::new(),
             layout_lock: std::sync::Mutex::new(()),
+            agent_locks: tokio::sync::Mutex::new(BTreeMap::new()),
         })
     }
 }
@@ -319,6 +330,19 @@ impl RouteHelpers {
             )
             .route("/models", get(Self::list_models))
             .route("/usage", get(Self::get_usage))
+            .route(
+                "/agent/threads",
+                get(Self::list_agent_threads).post(Self::create_agent_thread),
+            )
+            .route("/agent/threads/{id}", get(Self::get_agent_thread))
+            .route(
+                "/agent/threads/{id}/messages",
+                post(Self::send_agent_message),
+            )
+            .route(
+                "/agent/threads/{id}/decision",
+                post(Self::decide_agent_permission),
+            )
             .with_state(state);
 
         let dist_dir = PathBuf::from("apps/frontend/dist");
@@ -1514,6 +1538,31 @@ mod tests {
         })
     }
 
+    fn scripted_turns(turns: Vec<(Vec<ContentBlock>, StopReason)>) -> Result<ModelHandle, String> {
+        let responses = turns
+            .into_iter()
+            .map(|(content, stop)| ModelResponse {
+                message: Message {
+                    role: Role::Assistant,
+                    content,
+                    raw: None,
+                },
+                stop,
+                usage: Usage::default(),
+                notices: Vec::new(),
+            })
+            .collect();
+        Ok(ModelHandle {
+            settings: ModelSettings::new(
+                Provider::Anthropic,
+                Some("test-model".to_string()),
+                "low",
+            )
+            .unwrap(),
+            client: ModelClient::Scripted(ScriptedClient::new(responses)),
+        })
+    }
+
     fn generate_body() -> Json<GenerateBody> {
         Json(GenerateBody {
             goal: "Ship it".to_string(),
@@ -1590,5 +1639,118 @@ mod tests {
         let titles: Vec<&str> = added.iter().map(|i| i.title.as_str()).collect();
         assert_eq!(titles, ["4. Add test", "5. Fix bug"]);
         assert_eq!(added[1].options, ["Approve", "Revise", "Skip"]);
+    }
+
+    #[tokio::test]
+    async fn agent_thread_pauses_on_out_of_scope_write_and_resumes() {
+        let root = repo();
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        std::fs::create_dir_all(root.join("b")).unwrap();
+        let write = ContentBlock::ToolUse {
+            id: "c1".to_string(),
+            name: "write_file".to_string(),
+            input: json!({ "path": "b/x.txt", "content": "hi" }),
+        };
+        let done = ContentBlock::Text {
+            text: "done".to_string(),
+        };
+        let state = SharedState::new(
+            root.clone(),
+            scripted_turns(vec![
+                (vec![write], StopReason::ToolUse),
+                (vec![done], StopReason::EndTurn),
+            ]),
+        );
+        let created = RouteHelpers::create_agent_thread(
+            State(Arc::clone(&state)),
+            Json(agent::CreateAgentThreadBody {
+                scope: "a".to_string(),
+                goal: "g".to_string(),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(
+            (created.scope.as_str(), created.model.as_str()),
+            ("a", "test-model")
+        );
+
+        let paused = RouteHelpers::send_agent_message(
+            State(Arc::clone(&state)),
+            AxumPath(created.id.clone()),
+            Json(agent::AgentMessageBody {
+                text: "write b".to_string(),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(paused.end, "paused");
+        assert!(paused.thread.pending.is_some());
+        assert!(!root.join("b/x.txt").exists());
+
+        let done = RouteHelpers::decide_agent_permission(
+            State(Arc::clone(&state)),
+            AxumPath(created.id.clone()),
+            Json(agent::AgentDecisionBody {
+                decision: crate::agent::Decision::AllowOnce,
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(done.end, "done");
+        assert_eq!(std::fs::read_to_string(root.join("b/x.txt")).unwrap(), "hi");
+        let kinds: Vec<String> = done
+            .thread
+            .transcript
+            .iter()
+            .map(|e| {
+                serde_json::to_value(e).unwrap()["kind"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(kinds, ["user", "tool_call", "tool_result", "assistant"]);
+
+        let listed = RouteHelpers::list_agent_threads(State(Arc::clone(&state)))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(listed.len(), 1);
+        let reloaded = RouteHelpers::get_agent_thread(State(state), AxumPath(created.id))
+            .await
+            .unwrap()
+            .0;
+        assert!(reloaded.pending.is_none());
+        assert_eq!(reloaded.transcript.len(), 4);
+    }
+
+    #[tokio::test]
+    async fn agent_api_needs_a_model_and_a_real_scope() {
+        let state = SharedState::new(repo(), Err("no key".to_string()));
+        let body = || {
+            Json(agent::CreateAgentThreadBody {
+                scope: ".".to_string(),
+                goal: String::new(),
+            })
+        };
+        let err = RouteHelpers::create_agent_thread(State(state), body())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, BackendError::ModelUnavailable { .. }));
+        let state = SharedState::new(repo(), scripted(&[]));
+        let err = RouteHelpers::create_agent_thread(
+            State(state),
+            Json(agent::CreateAgentThreadBody {
+                scope: "nope".to_string(),
+                goal: String::new(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, BackendError::BadRequest { .. }));
     }
 }
