@@ -1,0 +1,188 @@
+//! Provider-neutral model calls for the agent loop.
+//!
+//! Connor owns the history and sends every request in full (stateless). Assistant turns
+//! are stored verbatim: provider-specific blocks (Anthropic thinking, OpenAI reasoning)
+//! are kept as [`ContentBlock::Opaque`] and replayed unchanged to the same provider.
+
+mod openai;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub use openai::OpenAiClient;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    OpenAi,
+    Anthropic,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    User,
+    Assistant,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ContentBlock {
+    Text {
+        text: String,
+    },
+    ToolUse {
+        id: String,
+        name: String,
+        /// Parsed arguments. A provider that sent invalid JSON yields `Value::String(raw)`.
+        input: Value,
+    },
+    ToolResult {
+        tool_use_id: String,
+        content: String,
+        is_error: bool,
+    },
+    /// A provider-specific block replayed verbatim to the same provider and dropped
+    /// for any other provider.
+    Opaque {
+        provider: Provider,
+        value: Value,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Message {
+    pub role: Role,
+    pub content: Vec<ContentBlock>,
+}
+
+/// A tool the model may call. `input_schema` is a JSON Schema object.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub input_schema: Value,
+}
+
+pub struct ModelRequest<'a> {
+    pub model: &'a str,
+    /// Rebuilt by the caller on every call. Keep it byte-stable while the rules are
+    /// unchanged so provider prompt caches stay warm.
+    pub system: &'a str,
+    pub messages: &'a [Message],
+    /// Fixed for the whole thread.
+    pub tools: &'a [ToolSpec],
+    pub max_tokens: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopReason {
+    EndTurn,
+    ToolUse,
+    MaxTokens,
+    /// The provider declined. The text explains why when the provider gives one.
+    Refusal(String),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Usage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelResponse {
+    /// The assistant turn, verbatim, ready to append to the history.
+    pub content: Vec<ContentBlock>,
+    pub stop: StopReason,
+    pub usage: Usage,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum LlmError {
+    #[error("environment variable `{var}` is not set")]
+    MissingKey { var: &'static str },
+    #[error("request to {url} failed: {reason}")]
+    Transport { url: String, reason: String },
+    #[error("{url} returned HTTP {status}: {body}")]
+    Http {
+        url: String,
+        status: u16,
+        body: String,
+    },
+    #[error("cannot decode provider response: {reason}")]
+    Decode { reason: String },
+}
+
+/// The model clients Connor can drive. An enum, not a trait object, so calls stay
+/// plain `async fn` and the provider is chosen at runtime.
+pub enum ModelClient {
+    OpenAi(OpenAiClient),
+}
+
+impl ModelClient {
+    pub async fn complete(&self, request: &ModelRequest<'_>) -> Result<ModelResponse, LlmError> {
+        match self {
+            Self::OpenAi(client) => client.complete(request).await,
+        }
+    }
+}
+
+/// Shared HTTP plumbing for the adapters.
+pub(crate) struct HttpHelpers;
+
+impl HttpHelpers {
+    /// Request timeout. Long agent turns on large models can take minutes.
+    const TIMEOUT: std::time::Duration = std::time::Duration::from_mins(10);
+
+    pub(crate) fn client(url: &str) -> Result<reqwest::Client, LlmError> {
+        reqwest::Client::builder()
+            .timeout(Self::TIMEOUT)
+            .build()
+            .map_err(|err| LlmError::Transport {
+                url: url.to_string(),
+                reason: err.to_string(),
+            })
+    }
+
+    pub(crate) fn env_key(var: &'static str) -> Result<String, LlmError> {
+        std::env::var(var)
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .ok_or(LlmError::MissingKey { var })
+    }
+
+    /// Sends a JSON POST and returns the JSON body, mapping non-2xx to [`LlmError::Http`].
+    pub(crate) async fn post_json(
+        request: reqwest::RequestBuilder,
+        url: &str,
+        body: &Value,
+    ) -> Result<Value, LlmError> {
+        let response = request
+            .json(body)
+            .send()
+            .await
+            .map_err(|err| LlmError::Transport {
+                url: url.to_string(),
+                reason: err.to_string(),
+            })?;
+        let status = response.status();
+        let text = response.text().await.map_err(|err| LlmError::Transport {
+            url: url.to_string(),
+            reason: err.to_string(),
+        })?;
+        if !status.is_success() {
+            return Err(LlmError::Http {
+                url: url.to_string(),
+                status: status.as_u16(),
+                body: text,
+            });
+        }
+        serde_json::from_str(&text).map_err(|err| LlmError::Decode {
+            reason: format!("{err}: {text}"),
+        })
+    }
+}

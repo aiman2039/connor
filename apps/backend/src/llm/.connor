@@ -1,0 +1,11 @@
+// LLM provider adapters metadata (JSONC)
+{
+  "title": "llm",
+  "oneLiner": "Provider-neutral model calls: canonical messages and tools, OpenAI Responses and Anthropic Messages adapters.",
+  "paragraph": "Stateless requests: Connor owns the history. Assistant turns are stored verbatim; provider-specific blocks (thinking, reasoning) are replayed unchanged to the same provider. API keys come from the environment only.",
+  "spec": [
+    "Official API keys only (OPENAI_API_KEY, ANTHROPIC_API_KEY)",
+    "No network in tests: mapping is tested from fixtures"
+  ],
+  "status": "approved"
+}
