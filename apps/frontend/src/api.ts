@@ -26,6 +26,7 @@ import type {
   PendingBrowserOAuth,
   PendingDeviceOAuth,
   ScopedThread,
+  ThreadStatus,
   TraceResult,
   UsageLogEntry,
 } from './types.js';
@@ -127,6 +128,8 @@ export const api = {
   commands: () => get<CommandCatalog>('/api/commands'),
   setAgentModel: (id: string, model: AgentModelChoice) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/model`, model),
+  setAgentEffort: (id: string, effort: string) => post<AgentThreadView>(`/api/agent/threads/${id}/effort`, { effort }),
+  agentStatus: (id: string) => get<ThreadStatus>(`/api/agent/threads/${id}/status`),
   replaceAgentContext: (id: string, text: string) =>
     put<AgentThreadView>(`/api/agent/threads/${id}/context`, { text }),
   agentThread: (id: string) => get<AgentThreadView>(`/api/agent/threads/${id}`),

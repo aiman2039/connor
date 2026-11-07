@@ -268,6 +268,7 @@ impl ChatCommand {
             goal: args.goal.clone(),
             provider: settings.provider.as_str().to_string(),
             model: settings.model,
+            effort: None,
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
@@ -352,7 +353,8 @@ impl ChatCommand {
         }
         let provider = Provider::parse(&header.provider)
             .ok_or_else(|| format!("unknown provider `{}` in thread", header.provider))?;
-        ModelSettings::new(provider, Some(header.model.clone()), &args.effort)
+        let effort = header.effort.as_deref().unwrap_or(&args.effort);
+        ModelSettings::new(provider, Some(header.model.clone()), effort)
             .and_then(|settings| settings.client())
             .map_err(|err| err.to_string())
     }
@@ -529,6 +531,7 @@ impl Session<'_> {
         let worktree = self.follow_worktree(&id)?;
         let header = ThreadHeader {
             id: id.clone(),
+            effort: None,
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),

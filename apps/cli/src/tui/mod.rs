@@ -9,6 +9,7 @@
 
 mod bridge;
 mod controller;
+mod diff;
 mod editor;
 mod external;
 mod help;

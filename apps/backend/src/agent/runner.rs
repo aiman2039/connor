@@ -285,8 +285,8 @@ impl AgentRunner<'_> {
                 usage: response.usage,
             });
             let u = response.usage;
-            thread.context_tokens =
-                u.input_tokens + u.cache_read_tokens + u.cache_write_tokens + u.output_tokens;
+            thread.usage.add(u);
+            thread.context_tokens = u.all_input() + u.output_tokens;
             let calls = Self::emit_turn(&response.message.content, on_event);
             thread.messages.push(response.message);
             if response.stop != StopReason::ToolUse || calls.is_empty() {
@@ -657,6 +657,7 @@ impl AgentRunner<'_> {
                 max_tokens: 4_000,
             })
             .await?;
+        thread.usage.add(response.usage);
         let summary: String = response
             .message
             .content
@@ -1914,6 +1915,7 @@ done
             goal: "g".to_string(),
             provider: "anthropic".to_string(),
             model: "m".to_string(),
+            effort: None,
             created_ms: 1,
             parent: parent.map(str::to_string),
             worktree: None,

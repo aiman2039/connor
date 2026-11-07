@@ -40,6 +40,9 @@ pub struct AgentThread {
     /// store skips them on load.
     #[serde(default)]
     pub compacted_messages: usize,
+    /// Tokens of every model call of this thread, summed (compaction included).
+    #[serde(default)]
+    pub usage: Usage,
     /// Set by a frontend (ACP `session/cancel`) to stop the run: tool calls not yet run are
     /// answered "cancelled" and no further model call is made. Not saved.
     #[serde(skip)]
@@ -61,6 +64,7 @@ impl AgentThread {
             summary: None,
             context_tokens: 0,
             compacted_messages: 0,
+            usage: Usage::default(),
             cancel: None,
         }
     }

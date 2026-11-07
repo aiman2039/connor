@@ -270,6 +270,18 @@
       },
       {
         "path": "connor_backend::agent::mcp",
+        "kind": "Enum",
+        "name": "McpState",
+        "signature": "pub enum McpState"
+      },
+      {
+        "path": "connor_backend::agent::mcp",
+        "kind": "Struct",
+        "name": "McpServerState",
+        "signature": "pub struct McpServerState"
+      },
+      {
+        "path": "connor_backend::agent::mcp",
         "kind": "Struct",
         "name": "McpStart",
         "signature": "pub struct McpStart<'a>"
@@ -279,6 +291,18 @@
         "kind": "Struct",
         "name": "McpTools",
         "signature": "pub struct McpTools"
+      },
+      {
+        "path": "connor_backend::agent::mcp::McpServerState",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::mcp::McpServerState",
+        "kind": "Field",
+        "name": "state",
+        "signature": "pub state: McpState"
       },
       {
         "path": "connor_backend::agent::mcp::McpStart",
@@ -297,6 +321,24 @@
         "kind": "Field",
         "name": "workspace_root",
         "signature": "pub workspace_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::mcp::McpState",
+        "kind": "EnumMember",
+        "name": "Running",
+        "signature": "Running"
+      },
+      {
+        "path": "connor_backend::agent::mcp::McpState",
+        "kind": "EnumMember",
+        "name": "Starting",
+        "signature": "Starting"
+      },
+      {
+        "path": "connor_backend::agent::mcp::McpState",
+        "kind": "EnumMember",
+        "name": "Stopped",
+        "signature": "Stopped"
       },
       {
         "path": "connor_backend::agent::mcp::McpTools",
@@ -327,6 +369,12 @@
         "kind": "StaticMethod",
         "name": "start",
         "signature": "pub async fn start(input: McpStart<'_>) -> (Self, Vec<String>)"
+      },
+      {
+        "path": "connor_backend::agent::mcp::McpTools",
+        "kind": "StaticMethod",
+        "name": "status",
+        "signature": "pub fn status(input: McpStart<'_>) -> (Vec<McpServerState>, Vec<String>)"
       },
       {
         "path": "connor_backend::agent::requests",
@@ -863,6 +911,174 @@
         "signature": "pub fn detect() -> Self"
       },
       {
+        "path": "connor_backend::agent::status",
+        "kind": "Struct",
+        "name": "StatusHelpers",
+        "signature": "pub struct StatusHelpers"
+      },
+      {
+        "path": "connor_backend::agent::status",
+        "kind": "Struct",
+        "name": "StatusInput",
+        "signature": "pub struct StatusInput<'a>"
+      },
+      {
+        "path": "connor_backend::agent::status",
+        "kind": "Struct",
+        "name": "StatusWorktree",
+        "signature": "pub struct StatusWorktree"
+      },
+      {
+        "path": "connor_backend::agent::status",
+        "kind": "Struct",
+        "name": "ThreadStatus",
+        "signature": "pub struct ThreadStatus"
+      },
+      {
+        "path": "connor_backend::agent::status::StatusHelpers",
+        "kind": "StaticMethod",
+        "name": "thread",
+        "signature": "pub fn thread(input: StatusInput<'_>) -> ThreadStatus"
+      },
+      {
+        "path": "connor_backend::agent::status::StatusInput",
+        "kind": "Field",
+        "name": "compact_at_tokens",
+        "signature": "pub compact_at_tokens: u64"
+      },
+      {
+        "path": "connor_backend::agent::status::StatusInput",
+        "kind": "Field",
+        "name": "default_effort",
+        "signature": "pub default_effort: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::status::StatusInput",
+        "kind": "Field",
+        "name": "has_key",
+        "signature": "pub has_key: bool"
+      },
+      {
+        "path": "connor_backend::agent::status::StatusInput",
+        "kind": "Field",
+        "name": "header",
+        "signature": "pub header: &'a ThreadHeader"
+      },
+      {
+        "path": "connor_backend::agent::status::StatusInput",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: &'a AgentThread"
+      },
+      {
+        "path": "connor_backend::agent::status::StatusInput",
+        "kind": "Field",
+        "name": "thread_root",
+        "signature": "pub thread_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::status::StatusWorktree",
+        "kind": "Field",
+        "name": "branch",
+        "signature": "pub branch: String"
+      },
+      {
+        "path": "connor_backend::agent::status::StatusWorktree",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
+        "name": "compact_at_tokens",
+        "signature": "pub compact_at_tokens: u64"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
+        "name": "context_tokens",
+        "signature": "pub context_tokens: u64"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
+        "name": "effort",
+        "signature": "pub effort: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
+        "name": "effort_set",
+        "signature": "pub effort_set: bool"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
+        "name": "goal",
+        "signature": "pub goal: String"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
+        "name": "mcp",
+        "signature": "pub mcp: Vec<McpServerState, Global>"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
+        "name": "missing_key",
+        "signature": "pub missing_key: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
+        "name": "notes",
+        "signature": "pub notes: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: String"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
+        "name": "sandbox",
+        "signature": "pub sandbox: &'static str"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: String"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
+        "name": "thread_id",
+        "signature": "pub thread_id: String"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
+        "name": "usage",
+        "signature": "pub usage: Usage"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
+        "name": "worktree",
+        "signature": "pub worktree: Option<StatusWorktree>"
+      },
+      {
         "path": "connor_backend::agent::store",
         "kind": "Enum",
         "name": "StoreError",
@@ -957,6 +1173,12 @@
         "kind": "Field",
         "name": "delegated_by_call",
         "signature": "pub delegated_by_call: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadHeader",
+        "kind": "Field",
+        "name": "effort",
+        "signature": "pub effort: Option<String>"
       },
       {
         "path": "connor_backend::agent::store::ThreadHeader",
@@ -1434,6 +1656,12 @@
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
+        "name": "usage",
+        "signature": "pub usage: Usage"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Method",
         "name": "add_context",
         "signature": "pub fn add_context(&mut self, text: &str)"
@@ -1877,6 +2105,12 @@
         "signature": "pub truncated: bool"
       },
       {
+        "path": "connor_backend::agent::worktree::WorktreeDiff",
+        "kind": "Field",
+        "name": "uncommitted",
+        "signature": "pub uncommitted: usize"
+      },
+      {
         "path": "connor_backend::agent::worktree::WorktreeError",
         "kind": "EnumMember",
         "name": "BranchGone",
@@ -1989,6 +2223,12 @@
         "kind": "StaticMethod",
         "name": "thread_root",
         "signature": "pub fn thread_root(root: &Path, worktree: Option<&ThreadWorktree>) -> Result<PathBuf, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "uncommitted",
+        "signature": "pub fn uncommitted(root: &Path, worktree: &ThreadWorktree) -> Result<usize, WorktreeError>"
       }
     ],
     "apps/backend/src/api": [
@@ -5411,6 +5651,18 @@
         "signature": "pub output_tokens: u64"
       },
       {
+        "path": "connor_backend::llm::Usage",
+        "kind": "Method",
+        "name": "add",
+        "signature": "pub fn add(&mut self, other: Self)"
+      },
+      {
+        "path": "connor_backend::llm::Usage",
+        "kind": "Method",
+        "name": "all_input",
+        "signature": "pub fn all_input(self) -> u64"
+      },
+      {
         "path": "connor_backend::llm::anthropic",
         "kind": "Struct",
         "name": "AnthropicClient",
@@ -5519,6 +5771,18 @@
         "signature": "pub provider: Provider"
       },
       {
+        "path": "connor_backend::llm::pool::ModelChoice",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(&self) -> String"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelChoice",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(raw: &str, current: Provider) -> Result<Self, LlmError>"
+      },
+      {
         "path": "connor_backend::llm::pool::ModelPool",
         "kind": "Method",
         "name": "available",
@@ -5533,6 +5797,18 @@
       {
         "path": "connor_backend::llm::pool::ModelPool",
         "kind": "Method",
+        "name": "client_with_effort",
+        "signature": "pub fn client_with_effort(&self, provider: Provider, effort: Option<&str>) -> Result<Arc<ModelClient>, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
+        "name": "default_effort",
+        "signature": "pub fn default_effort(&self) -> &str"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
         "name": "has_key",
         "signature": "pub fn has_key(&self, provider: Provider) -> bool"
       },
@@ -5541,6 +5817,12 @@
         "kind": "Method",
         "name": "insert",
         "signature": "pub fn insert(&self, provider: Provider, client: Arc<ModelClient>)"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
+        "name": "require_key",
+        "signature": "pub fn require_key(&self, provider: Provider) -> Result<(), LlmError>"
       },
       {
         "path": "connor_backend::llm::pool::ModelPool",
@@ -5742,6 +6024,12 @@
       },
       {
         "path": "connor_backend::llm::settings::ModelSettings",
+        "kind": "Constant",
+        "name": "EFFORTS",
+        "signature": "pub const EFFORTS: [&'static str; {const}]"
+      },
+      {
+        "path": "connor_backend::llm::settings::ModelSettings",
         "kind": "Field",
         "name": "effort",
         "signature": "pub effort: String"
@@ -5769,6 +6057,12 @@
         "kind": "Method",
         "name": "label",
         "signature": "pub fn label(&self) -> String"
+      },
+      {
+        "path": "connor_backend::llm::settings::ModelSettings",
+        "kind": "StaticMethod",
+        "name": "check_effort",
+        "signature": "pub fn check_effort(provider: Provider, raw: &str) -> Result<String, LlmError>"
       },
       {
         "path": "connor_backend::llm::settings::ModelSettings",
@@ -5817,6 +6111,12 @@
         "kind": "Method",
         "name": "key_var",
         "signature": "pub fn key_var(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::llm::settings::Provider",
+        "kind": "Method",
+        "name": "supports_effort",
+        "signature": "pub fn supports_effort(self) -> bool"
       },
       {
         "path": "connor_backend::llm::settings::Provider",
@@ -6971,6 +7271,12 @@
       {
         "path": "connor_backend::routes::agent",
         "kind": "Struct",
+        "name": "AgentEffortBody",
+        "signature": "pub struct AgentEffortBody"
+      },
+      {
+        "path": "connor_backend::routes::agent",
+        "kind": "Struct",
         "name": "AgentForkBody",
         "signature": "pub struct AgentForkBody"
       },
@@ -7051,6 +7357,12 @@
         "kind": "Field",
         "name": "decision",
         "signature": "pub decision: Decision"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentEffortBody",
+        "kind": "Field",
+        "name": "effort",
+        "signature": "pub effort: String"
       },
       {
         "path": "connor_backend::routes::agent::AgentForkBody",
@@ -7143,6 +7455,12 @@
         "signature": "pub providers: Vec<Provider, Global>"
       },
       {
+        "path": "connor_backend::routes::agent::AgentModels",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(default: Option<ModelChoice>, providers: Vec<Provider>) -> Self"
+      },
+      {
         "path": "connor_backend::routes::agent::AgentRunResponse",
         "kind": "Field",
         "name": "end",
@@ -7171,6 +7489,12 @@
         "kind": "Field",
         "name": "context_tokens",
         "signature": "pub context_tokens: u64"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentThreadView",
+        "kind": "Field",
+        "name": "effort",
+        "signature": "pub effort: Option<String>"
       },
       {
         "path": "connor_backend::routes::agent::AgentThreadView",
@@ -9793,6 +10117,132 @@
         "signature": "pub fn take_edit(&mut self) -> Option<EditRequest>"
       },
       {
+        "path": "connor_cli::tui::diff",
+        "kind": "Enum",
+        "name": "LineKind",
+        "signature": "pub enum LineKind"
+      },
+      {
+        "path": "connor_cli::tui::diff",
+        "kind": "Struct",
+        "name": "DiffFile",
+        "signature": "pub struct DiffFile"
+      },
+      {
+        "path": "connor_cli::tui::diff",
+        "kind": "Struct",
+        "name": "DiffHelpers",
+        "signature": "pub struct DiffHelpers"
+      },
+      {
+        "path": "connor_cli::tui::diff",
+        "kind": "Struct",
+        "name": "DiffNav",
+        "signature": "pub struct DiffNav"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffFile",
+        "kind": "Field",
+        "name": "added",
+        "signature": "pub added: usize"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffFile",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffFile",
+        "kind": "Field",
+        "name": "removed",
+        "signature": "pub removed: usize"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffFile",
+        "kind": "Field",
+        "name": "start",
+        "signature": "pub start: usize"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffHelpers",
+        "kind": "StaticMethod",
+        "name": "draw",
+        "signature": "pub fn draw(frame: &mut Frame<'_>, view: &Overlay, nav: &DiffNav, area: Rect)"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffHelpers",
+        "kind": "StaticMethod",
+        "name": "kind",
+        "signature": "pub fn kind(line: &str) -> LineKind"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffHelpers",
+        "kind": "StaticMethod",
+        "name": "overlay",
+        "signature": "pub fn overlay(diff: &WorktreeDiff, only: Option<&str>) -> Result<Overlay, String>"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffNav",
+        "kind": "Field",
+        "name": "files",
+        "signature": "pub files: Vec<DiffFile, Global>"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffNav",
+        "kind": "Field",
+        "name": "selected",
+        "signature": "pub selected: usize"
+      },
+      {
+        "path": "connor_cli::tui::diff::DiffNav",
+        "kind": "Method",
+        "name": "follow",
+        "signature": "pub fn follow(&mut self, scroll: usize)"
+      },
+      {
+        "path": "connor_cli::tui::diff::LineKind",
+        "kind": "EnumMember",
+        "name": "Add",
+        "signature": "Add"
+      },
+      {
+        "path": "connor_cli::tui::diff::LineKind",
+        "kind": "EnumMember",
+        "name": "Context",
+        "signature": "Context"
+      },
+      {
+        "path": "connor_cli::tui::diff::LineKind",
+        "kind": "EnumMember",
+        "name": "Del",
+        "signature": "Del"
+      },
+      {
+        "path": "connor_cli::tui::diff::LineKind",
+        "kind": "EnumMember",
+        "name": "File",
+        "signature": "File"
+      },
+      {
+        "path": "connor_cli::tui::diff::LineKind",
+        "kind": "EnumMember",
+        "name": "Hunk",
+        "signature": "Hunk"
+      },
+      {
+        "path": "connor_cli::tui::diff::Overlay",
+        "kind": "Method",
+        "name": "jump_file",
+        "signature": "pub fn jump_file(&mut self)"
+      },
+      {
+        "path": "connor_cli::tui::diff::Overlay",
+        "kind": "Method",
+        "name": "move_file",
+        "signature": "pub fn move_file(&mut self, delta: isize)"
+      },
+      {
         "path": "connor_cli::tui::editor",
         "kind": "Struct",
         "name": "Editor",
@@ -9999,6 +10449,12 @@
       {
         "path": "connor_cli::tui::keys::Action",
         "kind": "EnumMember",
+        "name": "Diff",
+        "signature": "Diff"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
         "name": "Down",
         "signature": "Down"
       },
@@ -10047,6 +10503,12 @@
       {
         "path": "connor_cli::tui::keys::Action",
         "kind": "EnumMember",
+        "name": "JumpFile",
+        "signature": "JumpFile"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
         "name": "Left",
         "signature": "Left"
       },
@@ -10061,6 +10523,12 @@
         "kind": "EnumMember",
         "name": "Newline",
         "signature": "Newline"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "NextFile",
+        "signature": "NextFile"
       },
       {
         "path": "connor_cli::tui::keys::Action",
@@ -10091,6 +10559,12 @@
         "kind": "EnumMember",
         "name": "PopupUp",
         "signature": "PopupUp"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "PrevFile",
+        "signature": "PrevFile"
       },
       {
         "path": "connor_cli::tui::keys::Action",
@@ -10379,6 +10853,12 @@
         "kind": "Method",
         "name": "set_threads",
         "signature": "pub fn set_threads(&mut self, rows: Vec<TreeRow>, current: Option<&str>)"
+      },
+      {
+        "path": "connor_cli::tui::state::Overlay",
+        "kind": "Field",
+        "name": "diff",
+        "signature": "pub diff: Option<DiffNav>"
       },
       {
         "path": "connor_cli::tui::state::Overlay",

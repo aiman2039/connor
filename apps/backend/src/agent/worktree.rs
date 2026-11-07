@@ -40,6 +40,8 @@ pub struct WorktreeDiff {
     pub diff: String,
     /// The diff was cut at the size limit.
     pub truncated: bool,
+    /// Files with uncommitted changes in the worktree (untracked files count).
+    pub uncommitted: usize,
 }
 
 /// A worktree to create for a new thread.
@@ -165,13 +167,31 @@ impl WorktreeHelpers {
 
     /// The worktree has changes that are not committed (untracked files count).
     pub fn is_dirty(root: &Path, worktree: &ThreadWorktree) -> Result<bool, WorktreeError> {
+        Ok(Self::uncommitted(root, worktree)? > 0)
+    }
+
+    /// How many files have uncommitted changes (untracked files count). 0 when the
+    /// worktree folder is gone.
+    pub fn uncommitted(root: &Path, worktree: &ThreadWorktree) -> Result<usize, WorktreeError> {
         let dir = root.join(&worktree.path);
         if !dir.is_dir() {
-            return Ok(false);
+            return Ok(0);
         }
-        Ok(!Self::git(&dir, &["status", "--porcelain"])?
-            .trim()
-            .is_empty())
+        let status = Self::git(&dir, &["status", "--porcelain", "-z"])?;
+        Ok(Self::status_entries(&status))
+    }
+
+    /// Entries of `git status --porcelain -z`; a rename or copy has one more path field.
+    fn status_entries(status: &str) -> usize {
+        let mut fields = status.split('\0').filter(|f| !f.is_empty());
+        let mut count = 0;
+        while let Some(entry) = fields.next() {
+            count += 1;
+            if entry.starts_with('R') || entry.starts_with('C') {
+                fields.next();
+            }
+        }
+        count
     }
 
     /// Changes of the worktree against its base: commits on the branch, uncommitted edits
@@ -192,6 +212,7 @@ impl WorktreeHelpers {
         }
         files.sort();
         files.dedup();
+        let uncommitted = Self::uncommitted(root, worktree)?;
         let truncated = diff.len() > MAX_DIFF_BYTES;
         if truncated {
             let cut = (0..=MAX_DIFF_BYTES)
@@ -206,6 +227,7 @@ impl WorktreeHelpers {
             files,
             diff,
             truncated,
+            uncommitted,
         })
     }
 
@@ -399,6 +421,13 @@ pub(crate) mod tests {
         assert!(diff.diff.contains("+changed"), "{}", diff.diff);
         assert!(diff.diff.contains("+new"), "{}", diff.diff);
         assert!(!diff.truncated);
+        assert_eq!(diff.uncommitted, 2);
+        git(&dir, &["mv", "a/f.txt", "a/moved.txt"]);
+        assert_eq!(
+            WorktreeHelpers::uncommitted(&root, &wt).unwrap(),
+            2,
+            "a rename is one file"
+        );
 
         assert!(matches!(
             WorktreeHelpers::remove(&root, &wt, false),

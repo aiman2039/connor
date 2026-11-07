@@ -48,6 +48,13 @@ pub enum Action {
     NewThread,
     Fork,
     ToggleContext,
+    /// Panes: the `/diff` view of the open thread.
+    Diff,
+    /// Diff view: select the previous / next file and scroll to it.
+    PrevFile,
+    NextFile,
+    /// Diff view: scroll to the selected file.
+    JumpFile,
     /// Close the open overlay (context, help).
     CloseOverlay,
     /// `?` on an empty input: the help overlay.
@@ -156,6 +163,9 @@ impl KeyMap {
             KeyCode::Up | KeyCode::Char('k') => Some(Action::Up),
             KeyCode::Down | KeyCode::Char('j') => Some(Action::Down),
             KeyCode::PageUp => Some(Action::PageUp),
+            KeyCode::Left | KeyCode::Char('h') => Some(Action::PrevFile),
+            KeyCode::Right | KeyCode::Char('l') => Some(Action::NextFile),
+            KeyCode::Enter => Some(Action::JumpFile),
             KeyCode::PageDown => Some(Action::PageDown),
             _ => None,
         }
@@ -167,6 +177,7 @@ impl KeyMap {
             KeyCode::Char('c') => Some(Action::ToggleContext),
             KeyCode::Char('n') => Some(Action::NewThread),
             KeyCode::Char('f') => Some(Action::Fork),
+            KeyCode::Char('d') => Some(Action::Diff),
             KeyCode::Up | KeyCode::Char('k') => Some(Action::Up),
             KeyCode::Down | KeyCode::Char('j') => Some(Action::Down),
             KeyCode::PageUp => Some(Action::PageUp),
