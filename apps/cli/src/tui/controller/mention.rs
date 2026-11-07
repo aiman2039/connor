@@ -1,14 +1,17 @@
 //! `@path` mentions: the file picker over the input, and attaching the mentioned files
-//! as `[context]` notes when a message is sent.
+//! as `[context]` notes when a message is sent. A mentioned image (PNG, JPEG, GIF, WebP)
+//! is attached as an image and shown as `[image: name (size)]`.
 
 use std::path::PathBuf;
 
 use connor_backend::agent::{
-    FILE_SEARCH_LIMIT, FileQuery, FileSearch, MentionHelpers, MentionInput,
+    AgentThread, FILE_SEARCH_LIMIT, FileQuery, FileSearch, MentionHelpers, MentionInput,
 };
+use connor_backend::llm::{ContentBlock, ImageRef, Role};
 
 use super::Controller;
 use crate::tui::mention::MentionPicker;
+use crate::tui::transcript::{Entry, Transcript};
 
 impl Controller {
     /// Opens, updates or closes the picker for the word at the cursor. Called after
@@ -75,11 +78,17 @@ impl Controller {
         let thread = open.thread.as_mut().ok_or("a run is in progress")?;
         let before = thread.messages.len();
         let pending_before = thread.pending_context();
+        let images_before = Self::unsent_images(thread).len();
         let report = MentionHelpers::attach(MentionInput {
             thread,
             thread_root: &open.thread_root,
             text: &text,
         });
+        let images: Vec<String> = Self::unsent_images(thread)
+            .into_iter()
+            .skip(images_before)
+            .map(Transcript::image_line)
+            .collect();
         if thread.messages.len() != before || thread.pending_context() != pending_before {
             open.saved = self
                 .store
@@ -89,7 +98,28 @@ impl Controller {
         if let Some(summary) = report.summary() {
             self.app.transcript.notice(summary);
         }
+        for line in images {
+            self.app.transcript.push(Entry::User(line));
+        }
         Ok(report.message)
+    }
+
+    /// The images in the thread's unsent user turn.
+    fn unsent_images(thread: &AgentThread) -> Vec<&ImageRef> {
+        thread
+            .messages
+            .last()
+            .filter(|m| m.role == Role::User)
+            .map(|m| {
+                m.content
+                    .iter()
+                    .filter_map(|b| match b {
+                        ContentBlock::Image(image) => Some(image),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// The picker's files for `query`, from the open thread's root (its worktree).
@@ -258,6 +288,52 @@ mod tests {
             "{first}"
         );
         assert!(first.contains("read @a/main.rs and @me"), "{first}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn image_mentions_attach_the_image() {
+        let root = repo();
+        let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13];
+        png.extend(b"IHDR");
+        png.extend(4u32.to_be_bytes());
+        png.extend(5u32.to_be_bytes());
+        png.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        std::fs::write(root.join("a/shot.png"), &png).unwrap();
+        let mut c = controller(&root, &["a picture"]);
+        type_text(&mut c, "what is @");
+        assert!(
+            c.app
+                .mention
+                .as_ref()
+                .unwrap()
+                .items
+                .contains(&"a/shot.png".to_string())
+        );
+        type_text(&mut c, "a/shot.png");
+        press(&mut c, KeyCode::Esc);
+        press(&mut c, KeyCode::Enter);
+        settle(&mut c).await;
+        assert!(
+            notices(&c).contains("attached: 1 image (a/shot.png)"),
+            "{}",
+            notices(&c)
+        );
+        let line = format!("[image: shot.png ({} B)]", png.len());
+        let entries = &c.app.transcript.entries;
+        assert_eq!(entries[1], Entry::User(line.clone()), "{entries:?}");
+        assert_eq!(entries[2], Entry::User("what is @a/shot.png".into()));
+        let id = c.app.status.thread_id.clone().unwrap();
+        let (_, thread, _) = ThreadStore::new(&root).load(&id).unwrap();
+        let image = match &thread.messages[0].content[0] {
+            connor_backend::llm::ContentBlock::Image(image) => image,
+            other => unreachable!("no image: {other:?}"),
+        };
+        assert_eq!((image.width, image.height), (Some(4), Some(5)));
+        assert!(root.join(&image.path).is_file());
+        // Reopened: the saved history shows the same line.
+        let reopened = crate::tui::transcript::Transcript::from_messages(&thread.messages);
+        assert_eq!(reopened.entries[0], Entry::User(line));
         let _ = std::fs::remove_dir_all(&root);
     }
 

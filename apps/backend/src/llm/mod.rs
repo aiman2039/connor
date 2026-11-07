@@ -58,6 +58,51 @@ pub enum ContentBlock {
         content: String,
         is_error: bool,
     },
+    /// An image the user attached. The thread log keeps only the reference; the bytes
+    /// live in the attachment file and are loaded before a request.
+    Image(ImageRef),
+}
+
+/// An attached image: `.connor-state/attachments/<thread>/<sha256>.<ext>` in the main
+/// repo tree. `data` (base64) is filled from the file before a model call; it is never
+/// saved. An adapter sends a short text note instead when `data` is missing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageRef {
+    /// `image/png`, `image/jpeg`, `image/gif` or `image/webp`.
+    pub media_type: String,
+    /// Repo-relative path of the attachment file.
+    pub path: String,
+    /// Hex SHA-256 of the file bytes.
+    pub sha256: String,
+    /// The file name the user gave (paste: `image.png`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+    /// File size in bytes.
+    #[serde(default)]
+    pub bytes: u64,
+    /// Base64 of the file, loaded before a request. Not saved.
+    #[serde(skip)]
+    pub data: Option<std::sync::Arc<str>>,
+}
+
+impl ImageRef {
+    /// `[image: name, 640x480]`, for transcripts and compaction (no bytes).
+    pub fn label(&self) -> String {
+        let name = self.name.as_deref().unwrap_or(&self.sha256);
+        match (self.width, self.height) {
+            (Some(w), Some(h)) => format!("[image: {name}, {w}x{h}]"),
+            _ => format!("[image: {name}]"),
+        }
+    }
+
+    /// The note an adapter sends when the bytes could not be loaded.
+    fn missing_note(&self) -> String {
+        format!("{} (the attachment file is missing)", self.label())
+    }
 }
 
 /// A provider's assistant output exactly as received: Anthropic `content` blocks or
@@ -169,6 +214,11 @@ pub enum LlmError {
     /// A replayed request does not match its recording, or the recording ran out.
     #[error("replay mismatch: {reason}")]
     Replay { reason: String },
+    /// The provider refused a request that carries images (e.g. the model has no vision).
+    #[error(
+        "model `{model}` did not accept the attached image(s): {body}. Use a model with image input, or send the message without images."
+    )]
+    ImageRejected { model: String, body: String },
 }
 
 /// The model clients Connor can drive. An enum, not a trait object, so calls stay
@@ -249,6 +299,31 @@ impl HttpHelpers {
             .to_string()
     }
 
+    /// Turns a 4xx reply about images into [`LlmError::ImageRejected`] when the request
+    /// carries an image; other errors are returned unchanged.
+    pub(crate) fn image_error(request: &ModelRequest<'_>, err: LlmError) -> LlmError {
+        let has_image = request.messages.iter().any(|m| {
+            m.content
+                .iter()
+                .any(|b| matches!(b, ContentBlock::Image(_)))
+        });
+        match err {
+            LlmError::Http { status, body, .. }
+                if has_image
+                    && (400..500).contains(&status)
+                    && status != 401
+                    && status != 429
+                    && body.to_ascii_lowercase().contains("image") =>
+            {
+                LlmError::ImageRejected {
+                    model: request.model.to_string(),
+                    body,
+                }
+            }
+            other => other,
+        }
+    }
+
     /// Sends a JSON POST and returns the JSON body, mapping non-2xx to [`LlmError::Http`].
     pub(crate) async fn post_json(
         request: reqwest::RequestBuilder,
@@ -278,5 +353,62 @@ impl HttpHelpers {
         serde_json::from_str(&text).map_err(|err| LlmError::Decode {
             reason: format!("{err}: {text}"),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request_with(content: Vec<ContentBlock>) -> Vec<Message> {
+        vec![Message {
+            role: Role::User,
+            content,
+            raw: None,
+        }]
+    }
+
+    #[test]
+    fn image_rejections_are_named() {
+        let image = ContentBlock::Image(ImageRef {
+            media_type: "image/png".to_string(),
+            path: ".connor-state/attachments/t/a.png".to_string(),
+            sha256: "a".to_string(),
+            name: Some("shot.png".to_string()),
+            width: None,
+            height: None,
+            bytes: 1,
+            data: None,
+        });
+        let http = |status: u16, body: &str| LlmError::Http {
+            url: "u".to_string(),
+            status,
+            body: body.to_string(),
+        };
+        let with_image = request_with(vec![image]);
+        let request = ModelRequest {
+            model: "text-only",
+            system: "",
+            messages: &with_image,
+            tools: &[],
+            max_tokens: 1,
+        };
+        let err = HttpHelpers::image_error(&request, http(400, "Image input is not supported"));
+        assert!(matches!(err, LlmError::ImageRejected { .. }), "{err}");
+        assert!(
+            err.to_string()
+                .starts_with("model `text-only` did not accept the attached image(s)")
+        );
+        let other = HttpHelpers::image_error(&request, http(429, "image rate limit"));
+        assert!(matches!(other, LlmError::Http { .. }));
+        let text_only = request_with(vec![ContentBlock::Text {
+            text: "hi".to_string(),
+        }]);
+        let plain = ModelRequest {
+            messages: &text_only,
+            ..request
+        };
+        let err = HttpHelpers::image_error(&plain, http(400, "image"));
+        assert!(matches!(err, LlmError::Http { .. }));
     }
 }

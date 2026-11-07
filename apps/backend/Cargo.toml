@@ -14,6 +14,7 @@ base64 = { workspace = true }
 credentials = { workspace = true }
 futures-util = { workspace = true }
 ignore = { workspace = true }
+imagesize = "=0.13.0"
 inference-relay = { workspace = true }
 jsonc-parser = { workspace = true }
 openai-compat = { workspace = true }

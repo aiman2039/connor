@@ -170,7 +170,7 @@ async fn prompt_turn(server: AcpServer, repo: &Path, answer: Answer) -> Turn {
                 .await?;
             assert_eq!(init.protocol_version, ProtocolVersion::V1);
             assert!(init.agent_capabilities.load_session);
-            assert!(!init.agent_capabilities.prompt_capabilities.image);
+            assert!(init.agent_capabilities.prompt_capabilities.image);
             let session = cx
                 .send_request(NewSessionRequest::new(cwd.clone()))
                 .block_task()

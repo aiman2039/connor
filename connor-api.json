@@ -89,6 +89,186 @@
         "signature": "pub mod agent"
       },
       {
+        "path": "connor_backend::agent::attachments",
+        "kind": "Constant",
+        "name": "ATTACHMENTS_DIR",
+        "signature": "pub const ATTACHMENTS_DIR: &str"
+      },
+      {
+        "path": "connor_backend::agent::attachments",
+        "kind": "Constant",
+        "name": "MAX_IMAGES_PER_MESSAGE",
+        "signature": "pub const MAX_IMAGES_PER_MESSAGE: usize"
+      },
+      {
+        "path": "connor_backend::agent::attachments",
+        "kind": "Constant",
+        "name": "MAX_IMAGE_BYTES",
+        "signature": "pub const MAX_IMAGE_BYTES: usize"
+      },
+      {
+        "path": "connor_backend::agent::attachments",
+        "kind": "Enum",
+        "name": "AttachmentError",
+        "signature": "pub enum AttachmentError"
+      },
+      {
+        "path": "connor_backend::agent::attachments",
+        "kind": "Struct",
+        "name": "AttachmentHelpers",
+        "signature": "pub struct AttachmentHelpers"
+      },
+      {
+        "path": "connor_backend::agent::attachments",
+        "kind": "Struct",
+        "name": "AttachmentStore",
+        "signature": "pub struct AttachmentStore"
+      },
+      {
+        "path": "connor_backend::agent::attachments",
+        "kind": "Struct",
+        "name": "NewImage",
+        "signature": "pub struct NewImage<'a>"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError",
+        "kind": "EnumMember",
+        "name": "Base64",
+        "signature": "Base64"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError",
+        "kind": "EnumMember",
+        "name": "Io",
+        "signature": "Io"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError",
+        "kind": "EnumMember",
+        "name": "TooLarge",
+        "signature": "TooLarge"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError",
+        "kind": "EnumMember",
+        "name": "TooMany",
+        "signature": "TooMany"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError",
+        "kind": "EnumMember",
+        "name": "Unsupported",
+        "signature": "Unsupported"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::Base64",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::Base64",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::Io",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::Io",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: Error"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::TooLarge",
+        "kind": "Field",
+        "name": "bytes",
+        "signature": "pub bytes: usize"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::TooLarge",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::TooMany",
+        "kind": "Field",
+        "name": "count",
+        "signature": "pub count: usize"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::Unsupported",
+        "kind": "Field",
+        "name": "detail",
+        "signature": "pub detail: String"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentError::Unsupported",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentHelpers",
+        "kind": "StaticMethod",
+        "name": "decode",
+        "signature": "pub fn decode(name: &str, data: &str) -> Result<Vec<u8>, AttachmentError>"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentHelpers",
+        "kind": "StaticMethod",
+        "name": "human_size",
+        "signature": "pub fn human_size(bytes: u64) -> String"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentHelpers",
+        "kind": "StaticMethod",
+        "name": "is_image_path",
+        "signature": "pub fn is_image_path(path: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentStore",
+        "kind": "Method",
+        "name": "attach",
+        "signature": "pub fn attach(&self, thread: &mut AgentThread, images: &[NewImage<'_>]) -> Result<Vec<ImageRef>, AttachmentError>"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentStore",
+        "kind": "Method",
+        "name": "file",
+        "signature": "pub fn file(&self, thread: &AgentThread, sha256: &str) -> Option<(Vec<u8>, String)>"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentStore",
+        "kind": "Method",
+        "name": "hydrate",
+        "signature": "pub fn hydrate(&self, messages: &mut [Message])"
+      },
+      {
+        "path": "connor_backend::agent::attachments::AttachmentStore",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(root: &Path) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::attachments::NewImage",
+        "kind": "Field",
+        "name": "bytes",
+        "signature": "pub bytes: &'a [u8]"
+      },
+      {
+        "path": "connor_backend::agent::attachments::NewImage",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: Option<&'a str>"
+      },
+      {
         "path": "connor_backend::agent::checks",
         "kind": "Struct",
         "name": "CheckRun",
@@ -825,6 +1005,12 @@
         "kind": "Field",
         "name": "attached",
         "signature": "pub attached: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::mentions::MentionReport",
+        "kind": "Field",
+        "name": "images",
+        "signature": "pub images: Vec<String, Global>"
       },
       {
         "path": "connor_backend::agent::mentions::MentionReport",
@@ -6049,6 +6235,12 @@
       {
         "path": "connor_backend::llm",
         "kind": "Struct",
+        "name": "ImageRef",
+        "signature": "pub struct ImageRef"
+      },
+      {
+        "path": "connor_backend::llm",
+        "kind": "Struct",
         "name": "Message",
         "signature": "pub struct Message"
       },
@@ -6081,6 +6273,12 @@
         "kind": "Struct",
         "name": "Usage",
         "signature": "pub struct Usage"
+      },
+      {
+        "path": "connor_backend::llm::ContentBlock",
+        "kind": "EnumMember",
+        "name": "Image",
+        "signature": "Image(ImageRef)"
       },
       {
         "path": "connor_backend::llm::ContentBlock",
@@ -6143,6 +6341,60 @@
         "signature": "pub name: String"
       },
       {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Field",
+        "name": "bytes",
+        "signature": "pub bytes: u64"
+      },
+      {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Field",
+        "name": "data",
+        "signature": "pub data: Option<Arc<str, Global>>"
+      },
+      {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Field",
+        "name": "height",
+        "signature": "pub height: Option<u32>"
+      },
+      {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Field",
+        "name": "media_type",
+        "signature": "pub media_type: String"
+      },
+      {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Field",
+        "name": "sha256",
+        "signature": "pub sha256: String"
+      },
+      {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Field",
+        "name": "width",
+        "signature": "pub width: Option<u32>"
+      },
+      {
+        "path": "connor_backend::llm::ImageRef",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(&self) -> String"
+      },
+      {
         "path": "connor_backend::llm::LlmError",
         "kind": "EnumMember",
         "name": "Config",
@@ -6159,6 +6411,12 @@
         "kind": "EnumMember",
         "name": "Http",
         "signature": "Http"
+      },
+      {
+        "path": "connor_backend::llm::LlmError",
+        "kind": "EnumMember",
+        "name": "ImageRejected",
+        "signature": "ImageRejected"
       },
       {
         "path": "connor_backend::llm::LlmError",
@@ -6207,6 +6465,18 @@
         "kind": "Field",
         "name": "url",
         "signature": "pub url: String"
+      },
+      {
+        "path": "connor_backend::llm::LlmError::ImageRejected",
+        "kind": "Field",
+        "name": "body",
+        "signature": "pub body: String"
+      },
+      {
+        "path": "connor_backend::llm::LlmError::ImageRejected",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
       },
       {
         "path": "connor_backend::llm::LlmError::MissingKey",
@@ -8050,6 +8320,12 @@
       },
       {
         "path": "connor_backend::routes::agent",
+        "kind": "Constant",
+        "name": "SEND_BODY_LIMIT",
+        "signature": "pub const SEND_BODY_LIMIT: usize"
+      },
+      {
+        "path": "connor_backend::routes::agent",
         "kind": "Enum",
         "name": "TranscriptEntry",
         "signature": "pub enum TranscriptEntry"
@@ -8093,6 +8369,12 @@
       {
         "path": "connor_backend::routes::agent",
         "kind": "Struct",
+        "name": "AgentImageBody",
+        "signature": "pub struct AgentImageBody"
+      },
+      {
+        "path": "connor_backend::routes::agent",
+        "kind": "Struct",
         "name": "AgentMessageBody",
         "signature": "pub struct AgentMessageBody"
       },
@@ -8125,6 +8407,12 @@
         "kind": "Struct",
         "name": "AgentRunResponse",
         "signature": "pub struct AgentRunResponse"
+      },
+      {
+        "path": "connor_backend::routes::agent",
+        "kind": "Struct",
+        "name": "AgentSendBody",
+        "signature": "pub struct AgentSendBody"
       },
       {
         "path": "connor_backend::routes::agent",
@@ -8223,6 +8511,24 @@
         "signature": "pub scope: Option<String>"
       },
       {
+        "path": "connor_backend::routes::agent::AgentImageBody",
+        "kind": "Field",
+        "name": "data",
+        "signature": "pub data: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentImageBody",
+        "kind": "Field",
+        "name": "media_type",
+        "signature": "pub media_type: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentImageBody",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: Option<String>"
+      },
+      {
         "path": "connor_backend::routes::agent::AgentMessageBody",
         "kind": "Field",
         "name": "text",
@@ -8305,6 +8611,18 @@
         "kind": "Field",
         "name": "thread",
         "signature": "pub thread: AgentThreadView"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentSendBody",
+        "kind": "Field",
+        "name": "images",
+        "signature": "pub images: Vec<AgentImageBody, Global>"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentSendBody",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
       },
       {
         "path": "connor_backend::routes::agent::AgentSummaryBody",
@@ -8471,6 +8789,12 @@
       {
         "path": "connor_backend::routes::agent::TranscriptEntry",
         "kind": "EnumMember",
+        "name": "Image",
+        "signature": "Image"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry",
+        "kind": "EnumMember",
         "name": "ToolCall",
         "signature": "ToolCall"
       },
@@ -8497,6 +8821,42 @@
         "kind": "Field",
         "name": "text",
         "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry::Image",
+        "kind": "Field",
+        "name": "bytes",
+        "signature": "pub bytes: u64"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry::Image",
+        "kind": "Field",
+        "name": "height",
+        "signature": "pub height: Option<u32>"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry::Image",
+        "kind": "Field",
+        "name": "media_type",
+        "signature": "pub media_type: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry::Image",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry::Image",
+        "kind": "Field",
+        "name": "sha256",
+        "signature": "pub sha256: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry::Image",
+        "kind": "Field",
+        "name": "width",
+        "signature": "pub width: Option<u32>"
       },
       {
         "path": "connor_backend::routes::agent::TranscriptEntry::ToolCall",
@@ -12893,6 +13253,12 @@
         "kind": "StaticMethod",
         "name": "from_messages",
         "signature": "pub fn from_messages(messages: &[Message]) -> Self"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Transcript",
+        "kind": "StaticMethod",
+        "name": "image_line",
+        "signature": "pub fn image_line(image: &ImageRef) -> String"
       },
       {
         "path": "connor_cli::tui::tree",
