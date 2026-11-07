@@ -314,6 +314,20 @@ In `connor chat` (interactive mode):
 The web UI has "Compact history" and a handoff action in the agent panel, and a Context
 view where you can read and edit the summary.
 
+Attached images go to the summarizer as `[image: name, W×H]` only (no bytes).
+
+## Images
+
+A user message can carry images (web paste or drop, TUI `@image.png`, ACP image blocks;
+see [Images](interfaces.md#images)). Limits: PNG, JPEG, GIF or WebP, ≤ 5 MB each, ≤ 8
+per message. Connor saves each image as `.connor-state/attachments/<thread>/<sha256>.<ext>`
+in the main tree and keeps only the reference in the thread log, so the log stays small
+and readable. Before each model call Connor reads the files into the request: Anthropic
+`image` blocks (base64), OpenAI / OpenRouter `input_image` (`data:` URL). A fork keeps
+the references, so it shows the same images. Images go to Anthropic, OpenAI and
+OpenRouter; a provider error about images (e.g. a model without vision) is reported as
+`model … did not accept the attached image(s)`.
+
 ## Context preview
 
 Before you send, see exactly what the model gets:
@@ -386,7 +400,8 @@ For tests, without network or cost:
 - `CONNOR_RECORD=<dir>` writes each model call (request and response) to
   `<dir>/0001.json`, `<dir>/0002.json`, …
 - `CONNOR_REPLAY=<dir>` returns those responses in order instead of calling a provider.
-  It fails when the system prompt, message roles or tool names differ:
+  It fails when the system prompt, message roles, block kinds (an image by its media type
+  and SHA-256, never its bytes) or tool names differ:
 
       error: replay mismatch: .../0001.json: system prompt differs (...); first difference at line 3: ...
 

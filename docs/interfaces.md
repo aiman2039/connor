@@ -248,6 +248,43 @@ sends a literal `@`. API: `GET /api/files?query=&scope=&thread=` (`{files}`, bes
 first), and `POST /api/agent/threads/{id}/mentions {"text"}` (attaches the files and
 returns `{message, attached, skipped, summary, thread}`; the web then sends `message`).
 
+An `@path` to a PNG, JPEG, GIF or WebP file attaches the image itself (see
+[Images](#images)); the UI says `attached: N images (…)` and the TUI transcript shows
+`[image: name (size)]`.
+
+### Images
+
+Attach images to a message:
+
+- **Web**: paste an image (clipboard) or drop image files on the composer. Each one shows
+  as a thumbnail with × above the input; it is sent with the next message (a message may
+  be images only). The transcript shows the images of user messages as thumbnails with
+  `name · W×H · size`. During a run, a message with images is not queued: send it again
+  when the run ends.
+- **TUI**: mention an image file with `@` (`@docs/shot.png`, from the picker). The
+  transcript shows `[image: shot.png (12 KB)]`.
+- **ACP**: `promptCapabilities.image` is `true`; image content blocks of a prompt are
+  attached.
+
+Limits: PNG, JPEG, GIF or WebP (the type is read from the bytes), at most 5 MB each and 8
+per message. A file over a limit or of another type is refused with the reason.
+
+Each image is saved once as `.connor-state/attachments/<thread>/<sha256>.<ext>`
+(ignored by git); the thread log keeps only `{media_type, path, sha256, name, width,
+height, bytes}`, and the bytes are read again for each model call. Anthropic gets an
+`image` block (base64 source), OpenAI and OpenRouter an `input_image` with a `data:` URL.
+When an attachment file is missing, the model gets the text `[image: name, W×H] (the
+attachment file is missing)` instead. When a provider refuses a request with images
+(for example, a model without image input), the error says `model … did not accept the
+attached image(s): …`. Compaction gives the summarizer `[image: name, W×H]`, never the
+bytes.
+
+API: `POST /api/agent/threads/{id}/messages {"text", "images": [{"media_type", "data",
+"name"}]}` (`data` is base64 or a `data:` URL; body limit about 55 MB) and `GET
+/api/agent/threads/{id}/attachments/{sha256}` (the file, only for an image of that
+thread; the session token gate applies). The transcript entry is `{"kind": "image",
+"sha256", "media_type", "name", "width", "height", "bytes"}`.
+
 ## Zed and other ACP editors: `connor acp`
 
 `connor acp` runs Connor as an [Agent Client Protocol](https://agentclientprotocol.com)
@@ -278,9 +315,10 @@ Custom Agent):
   permission prompt.
 - Connor uses its own tools (scope gate, sandbox), not the editor's file system or
   terminal. MCP servers come from `.connor.jsonc`; servers set in the editor are ignored.
-- Images and audio in prompts are not supported.
+- Images in prompts are attached to the message (see [Images](#images)); audio is not
+  supported.
 - `connor acp --max-steps N --compact-at TOKENS` as for `connor chat`.
 
 The Zed setup was not tested for this guide. The ACP handshake was: an `initialize`
 request on stdin returns `agentInfo` `{"name":"connor","title":"Connor","version":"0.1.0"}`
-and `promptCapabilities` with `image: false`, `audio: false`.
+and `promptCapabilities` with `image: true`, `audio: false`.

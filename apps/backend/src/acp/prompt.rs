@@ -6,25 +6,51 @@ use agent_client_protocol::schema::v1::{
     RequestPermissionOutcome, RequestPermissionResponse,
 };
 
-use crate::agent::{Approval, Decision};
+use crate::agent::{Approval, AttachmentHelpers, Decision};
 
 const ALLOW_ONCE: &str = "allow_once";
 const ALLOW_ALWAYS: &str = "allow_always";
 const REJECT_ONCE: &str = "reject_once";
+
+/// A prompt as Connor sends it: one text and the decoded images `(name, bytes)`.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct PromptInput {
+    pub text: String,
+    pub images: Vec<(Option<String>, Vec<u8>)>,
+}
 
 /// Turns ACP prompt blocks into the one text message Connor sends.
 pub(super) struct PromptText;
 
 impl PromptText {
     /// Text blocks as they are; resource links and embedded text resources as text with
-    /// their URI. Images, audio and binary resources are not advertised and are named only.
-    pub(super) fn join(blocks: &[ContentBlock]) -> Result<String, Error> {
+    /// their URI. Image blocks become attached images (checked when they are attached).
+    /// Audio and binary resources are not advertised and are named only.
+    pub(super) fn join(blocks: &[ContentBlock]) -> Result<PromptInput, Error> {
         let parts: Vec<String> = blocks.iter().filter_map(Self::part).collect();
         let text = parts.join("\n\n");
-        if text.trim().is_empty() {
+        let images = blocks
+            .iter()
+            .filter_map(|block| match block {
+                ContentBlock::Image(image) => Some(image),
+                _ => None,
+            })
+            .map(|image| {
+                let name = image
+                    .uri
+                    .as_deref()
+                    .and_then(|uri| uri.rsplit('/').next())
+                    .filter(|n| !n.is_empty())
+                    .map(str::to_string);
+                AttachmentHelpers::decode(name.as_deref().unwrap_or("image"), &image.data)
+                    .map(|bytes| (name, bytes))
+                    .map_err(|err| Error::invalid_params().data(serde_json::json!(err.to_string())))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if text.trim().is_empty() && images.is_empty() {
             return Err(Error::invalid_params().data(serde_json::json!("the prompt has no text")));
         }
-        Ok(text)
+        Ok(PromptInput { text, images })
     }
 
     fn part(block: &ContentBlock) -> Option<String> {
@@ -41,7 +67,6 @@ impl PromptText {
                 }
                 _ => None,
             },
-            ContentBlock::Image(_) => Some("[image omitted: not supported]".to_string()),
             ContentBlock::Audio(_) => Some("[audio omitted: not supported]".to_string()),
             _ => None,
         }
@@ -125,10 +150,32 @@ mod tests {
             )),
         ];
         assert_eq!(
-            PromptText::join(&blocks).unwrap(),
+            PromptText::join(&blocks).unwrap().text,
             "Fix this.\n\n[resource: file:///r/main.rs]\n\n<resource uri=\"file:///r/lib.rs\">\nfn main() {}\n</resource>"
         );
         assert!(PromptText::join(&[ContentBlock::from("  ")]).is_err());
+    }
+
+    #[test]
+    fn image_blocks_become_images() {
+        use agent_client_protocol::schema::v1::ImageContent;
+        let blocks = vec![
+            ContentBlock::from("What is this?"),
+            ContentBlock::Image(
+                ImageContent::new("aGk=", "image/png").uri("file:///r/shot.png".to_string()),
+            ),
+        ];
+        let input = PromptText::join(&blocks).unwrap();
+        assert_eq!(input.text, "What is this?");
+        assert_eq!(
+            input.images,
+            [(Some("shot.png".to_string()), b"hi".to_vec())]
+        );
+        let only = PromptText::join(&[ContentBlock::Image(ImageContent::new("aGk=", "image/png"))])
+            .unwrap();
+        assert_eq!((only.text.as_str(), only.images.len()), ("", 1));
+        let bad = ContentBlock::Image(ImageContent::new("%%", "image/png"));
+        assert!(PromptText::join(&[bad]).is_err());
     }
 
     #[test]
