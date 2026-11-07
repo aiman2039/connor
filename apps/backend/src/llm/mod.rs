@@ -18,7 +18,7 @@ use serde_json::Value;
 
 pub use anthropic::AnthropicClient;
 pub use openai::{OpenAiClient, OpenAiConfig};
-pub use pool::{ModelChoice, ModelPool};
+pub use pool::{ModelChoice, ModelPool, ProviderKeyState};
 pub use replay::{RecordedCall, RecordedPrompt, RecordingClient, ReplayClient, ReplayMatcher};
 pub use scripted::{RecordedRequest, ScriptedClient};
 pub use settings::ModelSettings;
@@ -273,22 +273,6 @@ impl HttpHelpers {
                 url: url.to_string(),
                 reason: err.to_string(),
             })
-    }
-
-    pub(crate) fn env_key(var: &'static str) -> Result<String, LlmError> {
-        std::env::var(var)
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-            .ok_or(LlmError::MissingKey { var })
-    }
-
-    pub(crate) fn base_url(var: &str, default: &str) -> String {
-        std::env::var(var)
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| default.to_string())
-            .trim_end_matches('/')
-            .to_string()
     }
 
     pub(crate) fn str_field(value: &Value, key: &str) -> String {

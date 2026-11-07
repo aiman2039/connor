@@ -252,6 +252,7 @@ impl ChatCommand {
             parent: None,
             worktree,
             delegated_by_call: None,
+            archived: false,
         };
         let thread = AgentThread::new(id, scope, args.goal.clone());
         store

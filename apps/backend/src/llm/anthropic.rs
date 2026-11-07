@@ -37,8 +37,20 @@ impl AnthropicClient {
     /// Reads `ANTHROPIC_API_KEY`, and `ANTHROPIC_BASE_URL` when set. `effort` is one of
     /// `low`, `medium`, `high`, `xhigh`, `max`.
     pub fn from_env(effort: &str) -> Result<Self, LlmError> {
-        let api_key = HttpHelpers::env_key("ANTHROPIC_API_KEY")?;
-        let base = HttpHelpers::base_url("ANTHROPIC_BASE_URL", DEFAULT_BASE_URL);
+        Self::from_vars(effort, &|name| std::env::var(name).ok())
+    }
+
+    /// [`Self::from_env`] with `var` reading one variable; empty counts as unset. A key
+    /// set with `/login` comes in this way, so it never touches the environment.
+    pub fn from_vars(effort: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<Self, LlmError> {
+        let read = |name: &str| var(name).filter(|v| !v.trim().is_empty());
+        let api_key = read("ANTHROPIC_API_KEY").ok_or(LlmError::MissingKey {
+            var: "ANTHROPIC_API_KEY",
+        })?;
+        let base = read("ANTHROPIC_BASE_URL")
+            .unwrap_or_else(|| DEFAULT_BASE_URL.to_string())
+            .trim_end_matches('/')
+            .to_string();
         let url = format!("{base}/messages");
         Ok(Self {
             http: HttpHelpers::client(&url)?,

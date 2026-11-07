@@ -2,6 +2,7 @@
 //! them; this module runs them. Each command group has its own file with one
 //! `<group>_command` method, so a group adds its commands without touching the others.
 
+mod account;
 mod connor;
 mod history;
 mod input;
@@ -14,6 +15,7 @@ mod share;
 mod thread;
 mod worktree;
 
+pub(super) use account::SecretInput;
 use connor_backend::commands::{CommandGroup, CommandHelpers, CommandSpec, ParsedCommand, Surface};
 pub(super) use inspect::McpRestart;
 pub(super) use review::ReviewJobs;
@@ -37,6 +39,7 @@ impl Controller {
             CommandGroup::Inspect => self.inspect_command(cmd),
             CommandGroup::Input => self.input_command(cmd),
             CommandGroup::Mode => self.mode_command(cmd),
+            CommandGroup::Account => self.account_command(cmd),
             CommandGroup::Setup => self.setup_command(cmd),
             CommandGroup::Review => self.review_command(cmd),
         }

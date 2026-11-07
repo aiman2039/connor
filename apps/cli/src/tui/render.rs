@@ -10,7 +10,7 @@ use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragra
 use super::diff::DiffHelpers;
 use super::keys::Focus;
 use super::lines::LineHelpers;
-use super::state::App;
+use super::state::{App, SecretPrompt};
 
 const THREADS_WIDTH: u16 = 24;
 const INPUT_HEIGHT: u16 = 5;
@@ -166,7 +166,27 @@ impl Render {
         frame.render_widget(Paragraph::new(lines), area);
     }
 
+    /// The `/login` prompt in place of the input: dots, never the key.
+    fn secret(frame: &mut Frame<'_>, prompt: &SecretPrompt, area: Rect) {
+        let block = Self::pane(format!(" API key for {} (hidden) ", prompt.provider), true)
+            .title_bottom(Line::styled(
+                " kept in memory for this process only · never saved or logged ",
+                Style::new()
+                    .fg(Color::DarkGray)
+                    .add_modifier(Modifier::ITALIC),
+            ));
+        let inner = block.inner(area);
+        let dots = "•".repeat(prompt.len);
+        frame.render_widget(Paragraph::new(Line::raw(dots)).block(block), area);
+        let x = inner.x + (prompt.len as u16).min(inner.width.saturating_sub(1));
+        frame.set_cursor_position((x, inner.y));
+    }
+
     fn input(frame: &mut Frame<'_>, app: &App, area: Rect) {
+        if let Some(prompt) = &app.secret {
+            Self::secret(frame, prompt, area);
+            return;
+        }
         let focused = app.focus == Focus::Input;
         let title = if app.status.running {
             " Message (running… Enter queues) ".to_string()
@@ -220,6 +240,8 @@ impl Render {
         });
         let keys = if let Some(search) = &search {
             search.as_str()
+        } else if app.secret.is_some() {
+            "type or paste the key · Enter save · Esc cancel · the key is not shown, saved or logged"
         } else if app.modal.is_some() {
             "o allow once · a allow always · d deny"
         } else if app.overlay.is_some() {

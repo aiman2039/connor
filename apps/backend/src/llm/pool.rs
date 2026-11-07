@@ -47,6 +47,35 @@ impl ModelChoice {
     }
 }
 
+/// An API key set with `/login` for this process. It lives only in this map: it is never
+/// serialized, written to disk or logged, and `Debug` prints `***`.
+struct SessionKey(String);
+
+impl std::fmt::Debug for SessionKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SessionKey(***)")
+    }
+}
+
+/// Where a provider's key comes from (`/providers`, `GET /api/agent/providers`). Never holds
+/// the key itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderKeyState {
+    pub provider: Provider,
+    /// The environment variable read for the key.
+    pub key_var: &'static str,
+    /// The variable is set (only a pool that reads the environment checks it).
+    pub env_key: bool,
+    /// A key set with `/login` for this process; it replaces the variable's key.
+    pub session_key: bool,
+    /// A client for this provider can be built now.
+    pub available: bool,
+}
+
+/// Longest key `/login` accepts, in bytes.
+const MAX_KEY_LEN: usize = 1024;
+
 /// Clients by provider and effort. A client serves every model of its provider (the model
 /// goes with each request), so one is built per provider (and per Anthropic effort) on
 /// first use and then kept.
@@ -54,11 +83,14 @@ pub struct ModelPool {
     /// Default Anthropic effort for clients built here.
     effort: String,
     /// `true`: providers with an API key in the environment are available (or all of them
-    /// under `CONNOR_REPLAY`). `false` (tests): only inserted clients are.
+    /// under `CONNOR_REPLAY`). `false` (tests): only inserted clients and session keys are.
     use_env: bool,
     clients: Mutex<BTreeMap<(Provider, String), Arc<ModelClient>>>,
     /// Inserted clients; each serves its provider at every effort.
     fixed: Mutex<BTreeMap<Provider, Arc<ModelClient>>>,
+    /// `/login` keys, in memory only. A session key wins over an inserted client and the
+    /// environment.
+    session: Mutex<BTreeMap<Provider, SessionKey>>,
 }
 
 impl ModelPool {
@@ -69,22 +101,73 @@ impl ModelPool {
             use_env: true,
             clients: Mutex::new(BTreeMap::new()),
             fixed: Mutex::new(BTreeMap::new()),
+            session: Mutex::new(BTreeMap::new()),
         }
     }
 
-    /// Only inserted clients; never reads the environment (tests, offline).
+    /// Only inserted clients and session keys; never reads the environment (tests, offline).
     pub fn offline() -> Self {
         Self {
             effort: ModelSettings::DEFAULT_EFFORT.to_string(),
             use_env: false,
             clients: Mutex::new(BTreeMap::new()),
             fixed: Mutex::new(BTreeMap::new()),
+            session: Mutex::new(BTreeMap::new()),
         }
     }
 
     /// Uses `client` for every `provider` request from now on.
     pub fn insert(&self, provider: Provider, client: Arc<ModelClient>) {
         Self::guard(&self.fixed).insert(provider, client);
+    }
+
+    /// Keeps `key` in memory for `provider` until [`Self::clear_session_key`] or the end of
+    /// the process. New requests of the provider use it at once. The error never contains
+    /// the key.
+    pub fn set_session_key(&self, provider: Provider, key: &str) -> Result<(), LlmError> {
+        let key = key.trim();
+        if key.is_empty() {
+            return Err(LlmError::Config {
+                reason: format!("the {} key is empty", provider.as_str()),
+            });
+        }
+        if key.len() > MAX_KEY_LEN || key.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            return Err(LlmError::Config {
+                reason: format!(
+                    "the {} key is not valid: it must be one word of at most {MAX_KEY_LEN} characters",
+                    provider.as_str()
+                ),
+            });
+        }
+        Self::guard(&self.session).insert(provider, SessionKey(key.to_string()));
+        self.drop_clients(provider);
+        Ok(())
+    }
+
+    /// Forgets the `/login` key of `provider`. `false` when there was none.
+    pub fn clear_session_key(&self, provider: Provider) -> bool {
+        let had = Self::guard(&self.session).remove(&provider).is_some();
+        self.drop_clients(provider);
+        had
+    }
+
+    /// Where each provider's key comes from, in display order.
+    pub fn key_states(&self) -> Vec<ProviderKeyState> {
+        Provider::ALL
+            .into_iter()
+            .map(|provider| {
+                // One lock at a time: `has_key` takes the session lock again.
+                let session_key = Self::guard(&self.session).contains_key(&provider);
+                let available = self.has_key(provider);
+                ProviderKeyState {
+                    provider,
+                    key_var: provider.key_var(),
+                    env_key: self.use_env && Self::env_key_set(provider),
+                    session_key,
+                    available,
+                }
+            })
+            .collect()
     }
 
     /// The effort of clients built without one.
@@ -94,7 +177,8 @@ impl ModelPool {
 
     /// `true` when a client for `provider` exists or can be built.
     pub fn has_key(&self, provider: Provider) -> bool {
-        Self::guard(&self.fixed).contains_key(&provider)
+        Self::guard(&self.session).contains_key(&provider)
+            || Self::guard(&self.fixed).contains_key(&provider)
             || (self.use_env && Self::env_has_key(provider))
     }
 
@@ -129,10 +213,11 @@ impl ModelPool {
         provider: Provider,
         effort: Option<&str>,
     ) -> Result<Arc<ModelClient>, LlmError> {
-        if let Some(client) = Self::guard(&self.fixed).get(&provider) {
+        let session = Self::guard(&self.session).contains_key(&provider);
+        if !session && let Some(client) = Self::guard(&self.fixed).get(&provider) {
             return Ok(Arc::clone(client));
         }
-        if !self.use_env {
+        if !session && !self.use_env {
             return Err(LlmError::MissingKey {
                 var: provider.key_var(),
             });
@@ -146,15 +231,31 @@ impl ModelPool {
         if let Some(client) = Self::guard(&self.clients).get(&key) {
             return Ok(Arc::clone(client));
         }
-        let client = Arc::new(ModelSettings::provider_client(provider, &key.1)?);
+        let client = Arc::new(self.build(provider, &key.1)?);
         Ok(Arc::clone(
             Self::guard(&self.clients).entry(key).or_insert(client),
         ))
     }
 
+    /// A new client with the session key when there is one, else from the environment.
+    fn build(&self, provider: Provider, effort: &str) -> Result<ModelClient, LlmError> {
+        let session = Self::guard(&self.session);
+        let key = session.get(&provider).map(|k| k.0.as_str());
+        ModelSettings::provider_client_with_key(provider, effort, key)
+    }
+
+    /// Built clients hold the old key; the next request builds a new one.
+    fn drop_clients(&self, provider: Provider) {
+        Self::guard(&self.clients).retain(|(p, _), _| *p != provider);
+    }
+
     fn env_has_key(provider: Provider) -> bool {
         let set = |name: &str| std::env::var(name).is_ok_and(|v| !v.trim().is_empty());
-        set("CONNOR_REPLAY") || set(provider.key_var())
+        set("CONNOR_REPLAY") || Self::env_key_set(provider)
+    }
+
+    fn env_key_set(provider: Provider) -> bool {
+        std::env::var(provider.key_var()).is_ok_and(|v| !v.trim().is_empty())
     }
 
     fn guard<T>(lock: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -165,7 +266,7 @@ impl ModelPool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::llm::ScriptedClient;
+    use crate::llm::{OpenAiConfig, ScriptedClient};
 
     #[test]
     fn offline_pool_serves_only_inserted_clients() {
@@ -194,6 +295,89 @@ mod tests {
                 var: "ANTHROPIC_API_KEY"
             })
         ));
+    }
+
+    #[test]
+    fn session_keys_are_set_cleared_and_never_shown() {
+        let pool = ModelPool::offline();
+        let secret = "sk-test-123";
+        assert!(!pool.has_key(Provider::OpenAi));
+        pool.set_session_key(Provider::OpenAi, &format!("  {secret} "))
+            .unwrap();
+        assert!(pool.has_key(Provider::OpenAi));
+        assert_eq!(pool.available(), [Provider::OpenAi]);
+        // The client builds from the session key alone (no environment in an offline pool).
+        assert!(pool.client(Provider::OpenAi).is_ok());
+        let states = pool.key_states();
+        let openai = states
+            .iter()
+            .find(|s| s.provider == Provider::OpenAi)
+            .unwrap();
+        assert!(openai.session_key && openai.available && !openai.env_key);
+        assert_eq!(openai.key_var, "OPENAI_API_KEY");
+        // Neither the state nor the key wrapper shows the key.
+        let shown = format!(
+            "{} {states:?} {:?}",
+            serde_json::to_string(&states).unwrap(),
+            pool.session.lock().unwrap().values().collect::<Vec<_>>()
+        );
+        assert!(!shown.contains(secret), "{shown}");
+
+        assert!(pool.clear_session_key(Provider::OpenAi));
+        assert!(!pool.clear_session_key(Provider::OpenAi));
+        assert!(!pool.has_key(Provider::OpenAi));
+        assert!(pool.client(Provider::OpenAi).is_err());
+    }
+
+    #[test]
+    fn bad_session_keys_are_refused_without_echoing_them() {
+        let pool = ModelPool::offline();
+        for bad in ["", "   ", "sk-test 123", "sk-\u{7}test"] {
+            let err = pool
+                .set_session_key(Provider::Anthropic, bad)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("anthropic"), "{err}");
+            if !bad.trim().is_empty() {
+                assert!(!err.contains(bad.trim()), "{err}");
+            }
+        }
+        assert!(!pool.has_key(Provider::Anthropic));
+    }
+
+    #[test]
+    fn a_session_key_wins_over_an_inserted_client() {
+        let pool = ModelPool::offline();
+        let scripted = Arc::new(ModelClient::Scripted(ScriptedClient::default()));
+        pool.insert(Provider::Anthropic, Arc::clone(&scripted));
+        assert!(Arc::ptr_eq(
+            &pool.client(Provider::Anthropic).unwrap(),
+            &scripted
+        ));
+        pool.set_session_key(Provider::Anthropic, "sk-test-123")
+            .unwrap();
+        assert!(!Arc::ptr_eq(
+            &pool.client(Provider::Anthropic).unwrap(),
+            &scripted
+        ));
+        pool.clear_session_key(Provider::Anthropic);
+        assert!(Arc::ptr_eq(
+            &pool.client(Provider::Anthropic).unwrap(),
+            &scripted
+        ));
+    }
+
+    #[test]
+    fn openai_config_debug_hides_the_key() {
+        let config = OpenAiConfig::resolve(Provider::OpenAi, &|name| {
+            (name == "OPENAI_API_KEY").then(|| "sk-test-123".to_string())
+        })
+        .unwrap();
+        let shown = format!("{config:?}");
+        assert!(
+            !shown.contains("sk-test-123") && shown.contains("***"),
+            "{shown}"
+        );
     }
 
     #[test]

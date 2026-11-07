@@ -58,10 +58,15 @@ impl TreeHelpers {
 
     /// The title (`/rename`), else the goal, else the short id.
     fn label(header: &ThreadHeader) -> String {
-        header.label().map_or_else(
+        let label = header.label().map_or_else(
             || format!("({})", &header.id[..header.id.len().min(8)]),
             str::to_string,
-        )
+        );
+        if header.archived {
+            format!("{label} [archived]")
+        } else {
+            label
+        }
     }
 }
 
@@ -85,6 +90,7 @@ mod tests {
             parent: parent.map(str::to_string),
             worktree: None,
             delegated_by_call: None,
+            archived: false,
         }
     }
 

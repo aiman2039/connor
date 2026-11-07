@@ -14,8 +14,9 @@ const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
 const OPENROUTER_REFERER: &str = "https://github.com/aiman2039/connor";
 const OPENROUTER_TITLE: &str = "Connor";
 
-/// Where an OpenAI-compatible Responses endpoint lives and how to call it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Where an OpenAI-compatible Responses endpoint lives and how to call it. `Debug` never
+/// prints the key.
+#[derive(Clone, PartialEq, Eq)]
 pub struct OpenAiConfig {
     /// `OpenAi` or `OpenRouter`; tags the raw turns this client returns.
     pub provider: Provider,
@@ -24,6 +25,17 @@ pub struct OpenAiConfig {
     pub api_key: String,
     /// Extra request headers (OpenRouter attribution).
     pub headers: Vec<(&'static str, String)>,
+}
+
+impl std::fmt::Debug for OpenAiConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenAiConfig")
+            .field("provider", &self.provider)
+            .field("base_url", &self.base_url)
+            .field("api_key", &"***")
+            .field("headers", &self.headers)
+            .finish()
+    }
 }
 
 impl OpenAiConfig {

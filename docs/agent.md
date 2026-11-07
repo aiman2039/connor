@@ -135,6 +135,17 @@ new thread.
 HTTP API: `GET /api/agent/threads/{id}/diff`, `POST /api/agent/threads/{id}/worktree`
 with `{"action":"remove"}`.
 
+Archive and delete threads (TUI and web):
+
+- `/archive` sets a flag in the thread's header: thread lists and pickers hide it (the open
+  thread stays listed). Nothing else changes. `/archive off` shows it again; `/archive
+  show` lists archived threads too.
+- `/delete [--force]` asks first, then deletes the thread log and removes its worktree
+  folder. The branch stays (`git merge` it or `git branch -D` it). It refuses uncommitted
+  changes in the worktree unless `--force`, and a delegated thread (it shares its parent's
+  worktree). Deleting a parent deletes its delegated threads too. Forks keep their own
+  logs and worktrees.
+
 ## Forks
 
 A fork copies a thread up to a finished reply and continues from there on a new branch.
@@ -380,6 +391,30 @@ default `high`). `connor chat` and `connor tui` read the same variables; `--prov
 Without `--model`, OpenAI and OpenRouter fail:
 
     error: invalid model settings: a model is required for the openrouter provider (use --model)
+
+### `/login` keys
+
+`/providers` lists each provider: where its key comes from (the environment variable, a
+`/login` key, or none), its curated models, and which one has the default model.
+
+`/login <provider>` sets an API key for the running Connor process only. The terminal UI
+asks in a masked prompt; the web UI has a password field in Settings → Providers
+(`POST /api/agent/providers/{provider}/key {key}`).
+
+- The key is held in memory in the model client pool. It is never written to disk (not in
+  the thread log, the input history or any state file), never logged, and never sent back:
+  every answer says only where a key comes from. It is gone when Connor stops.
+- It replaces the environment key of that provider. Threads use it from their next
+  request; a thread on that provider can be created at once. When the default provider
+  had no key at startup, a `/login` key for it makes the default model usable.
+- `/logout <provider>` (`DELETE …/key`) forgets it. An environment key cannot be cleared
+  from Connor: unset it and restart.
+- The chart's structured asks (generate, expand, revise) keep the client built at
+  startup.
+
+OAuth sign-in is not offered here. The OpenAI device flow of the older Providers page
+gives a ChatGPT/Codex token for a different endpoint, not an API key that the Responses
+API accepts, so it cannot feed the same clients.
 
 ## Per-thread models
 

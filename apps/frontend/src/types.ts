@@ -226,6 +226,8 @@ export interface AgentThreadHeader {
   parent?: string;
   /** The parent's `delegate` tool call that started this thread (a delegated sub-agent). */
   delegated_by_call?: string;
+  /** Hidden from thread lists (`/archive`); absent = shown. */
+  archived?: boolean;
 }
 
 export interface AgentThreadView {

@@ -86,6 +86,7 @@ impl SessionHelpers {
             parent: None,
             worktree,
             delegated_by_call: None,
+            archived: false,
         };
         let thread = AgentThread::new(id, scope, String::new());
         let store = ThreadStore::new(&root);

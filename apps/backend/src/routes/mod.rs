@@ -1,3 +1,4 @@
+mod account;
 mod agent;
 mod assets;
 mod commands;
@@ -15,6 +16,7 @@ mod review;
 mod runtime;
 mod setup;
 
+pub use account::{ProviderView, ProvidersView};
 pub use agent::{AgentModelOption, AgentModels};
 pub use assets::AssetHelpers;
 pub use feedback::{PermissionFeedback, PermissionFeedbackInput};
@@ -599,6 +601,7 @@ impl RouteHelpers {
             .route("/requests/{id}/accept", post(Self::accept_request))
             .route("/requests/{id}/dismiss", post(Self::dismiss_request))
             .merge(Self::inspect_routes())
+            .merge(Self::account_routes())
             .merge(Self::review_routes())
             .with_state(state);
 
