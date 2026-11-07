@@ -4,6 +4,8 @@ import { scopeForNode } from './agentView.js';
 import {
   edgeKey,
   findingsByFolder,
+  flowKey,
+  flowOverlay,
   keepTraceEdges,
   type OverlayStatus,
   violationOverlay,
@@ -127,9 +129,12 @@ export default function App() {
   const [traceOrder, setTraceOrder] = useState<string[]>([]);
   /** Edges the active trace walked; `null` when no trace is shown. */
   const [traceEdges, setTraceEdges] = useState<Set<string> | null>(null);
-  /** `connor check` result for the violations overlay; `null` when the overlay is off. */
+  /** Latest `connor check` result (findings, intents, specs), loaded on demand. */
   const [checkData, setCheckData] = useState<CheckResponse | null>(null);
   const [checking, setChecking] = useState(false);
+  const [showViolations, setShowViolations] = useState(false);
+  /** `component:flow` of the declared flow drawn on the chart; '' for none. */
+  const [selectedFlow, setSelectedFlow] = useState('');
   const graphModeRef = useRef<GraphMode>('components');
 
   // Scoped Threads & One-by-One Queue state
@@ -268,19 +273,27 @@ export default function App() {
     }
   }
 
-  async function toggleViolations() {
-    if (checkData) {
-      setCheckData(null);
-      return;
-    }
+  /** Runs `connor check` on the server (fast once its code index is cached). */
+  async function refreshCheck(): Promise<CheckResponse | null> {
     setChecking(true);
     try {
-      setCheckData(await api.check());
+      const data = await api.check();
+      setCheckData(data);
+      return data;
     } catch (e) {
       setWarning(String(e));
+      return null;
     } finally {
       setChecking(false);
     }
+  }
+
+  async function toggleViolations() {
+    if (showViolations) {
+      setShowViolations(false);
+      return;
+    }
+    if (await refreshCheck()) setShowViolations(true);
   }
 
   function clearTrace() {
@@ -482,12 +495,23 @@ export default function App() {
   ]);
 
   // Violations overlay (components view): declared vs real dependencies, per visible node.
-  const overlayActive = checkData !== null && graphMode === 'components';
+  const overlayActive = showViolations && checkData !== null && graphMode === 'components';
   const visibleFolders = useMemo(() => visibleNodes.map((n) => n.folder), [visibleNodes]);
   const overlayEdges = useMemo(
     () => (overlayActive ? violationOverlay(checkData.intents, checkData.diagnostics, visibleFolders) : []),
     [overlayActive, checkData, visibleFolders],
   );
+  const flowView = useMemo(() => {
+    if (!selectedFlow || !checkData || graphMode !== 'components') return null;
+    for (const spec of checkData.specs) {
+      for (const flow of spec.flows) {
+        if (flowKey(spec, flow) === selectedFlow) {
+          return flowOverlay(spec, flow, checkData.diagnostics, visibleFolders);
+        }
+      }
+    }
+    return null;
+  }, [selectedFlow, checkData, graphMode, visibleFolders]);
   const findingCounts = useMemo(
     () => (overlayActive ? findingsByFolder(checkData.diagnostics, visibleFolders) : new Map<string, number>()),
     [overlayActive, checkData, visibleFolders],
@@ -617,13 +641,15 @@ export default function App() {
         commentCount: u.comments.length,
         impacted: impact.has(n.id),
         findings: findingCounts.get(n.folder) ?? 0,
+        inFlow: flowView?.nodes.has(n.folder) ?? false,
         direction: layoutDir,
         onDrillIn: () => drillIntoNode(n),
       },
     };
   });
 
-  const baseEdges = overlayActive ? visibleEdges.filter((e) => e.kind === 'contains') : visibleEdges;
+  const baseEdges =
+    overlayActive || flowView ? visibleEdges.filter((e) => e.kind === 'contains') : visibleEdges;
   const nodeIdByFolder = new Map(visibleNodes.map((n) => [n.folder, n.id]));
   const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string; width: number }> = {
     ok: { color: '#5fd0a0', width: 1.6 },
@@ -675,7 +701,26 @@ export default function App() {
       className: isImpacted ? 'impact-edge' : '',
     };
   });
-  const canvasEdges: Edge[] = [...rfEdges, ...overlayRfEdges];
+  const flowRfEdges: Edge[] = (flowView?.edges ?? []).flatMap((f, i) => {
+    const source = nodeIdByFolder.get(f.from);
+    const target = nodeIdByFolder.get(f.to);
+    if (!source || !target) return [];
+    const color = f.open ? '#ff7a7a' : '#6ea8fe';
+    return [
+      {
+        id: `flow-${i}-${f.from}-${f.to}`,
+        source,
+        target,
+        label: f.open ? `${f.label} (no code)` : f.label,
+        type: 'smoothstep',
+        animated: !f.open,
+        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color },
+        style: { stroke: color, strokeWidth: 2.2, strokeDasharray: f.open ? '6 4' : undefined },
+        className: 'flow-edge',
+      },
+    ];
+  });
+  const canvasEdges: Edge[] = [...rfEdges, ...overlayRfEdges, ...flowRfEdges];
 
   const currentReviewItem = useMemo(() => {
     if (!activeThread || activeThread.reviewQueue.length === 0) return null;
@@ -928,8 +973,26 @@ export default function App() {
                     Tree
                   </button>
                 </div>
+                <select
+                  value={selectedFlow}
+                  disabled={graphMode !== 'components'}
+                  title="Draw a flow declared in a .connor.spec"
+                  onFocus={() => {
+                    if (!checkData && !checking) void refreshCheck();
+                  }}
+                  onChange={(e) => setSelectedFlow(e.target.value)}
+                >
+                  <option value="">{checking && !checkData ? 'Loading flows…' : 'Flow: none'}</option>
+                  {(checkData?.specs ?? []).flatMap((spec) =>
+                    spec.flows.map((flow) => (
+                      <option key={flowKey(spec, flow)} value={flowKey(spec, flow)}>
+                        {spec.component}: {flow.name}
+                      </option>
+                    )),
+                  )}
+                </select>
                 <button
-                  className={checkData ? 'on' : ''}
+                  className={showViolations ? 'on' : ''}
                   disabled={checking || graphMode !== 'components'}
                   onClick={() => void toggleViolations()}
                   title="Overlay `connor check`: green = declared and used, amber = declared but unused, red = undeclared, red dotted = forbidden by `never`"

@@ -4,6 +4,8 @@ import {
   edgeKey,
   findingFolder,
   findingsByFolder,
+  flowKey,
+  flowOverlay,
   keepTraceEdges,
   violationOverlay,
   visibleOwner,
@@ -78,3 +80,30 @@ describe('violations overlay', () => {
     ]);
   });
 });
+
+describe('declared flows', () => {
+  const visible = ['.', 'apps/backend', 'apps/cli'];
+  const flow = {
+    name: 'check',
+    line: 7,
+    emits: ['report'],
+    steps: [
+      { from: { folder: 'apps/cli', symbol: 'execute' }, to: { folder: 'apps/backend/src/check', symbol: 'run' }, line: 8 },
+      { from: { folder: 'apps/backend/src/check', symbol: 'run' }, to: { folder: 'apps/backend/src/scip', symbol: null }, line: 9 },
+      { from: { folder: 'apps/backend', symbol: null }, to: { folder: 'apps/cli', symbol: null }, line: 10 },
+    ],
+  };
+
+  it('numbers steps, rolls them up, and marks open steps', () => {
+    const open = finding('C0011', 'apps/cli', 'check', 'apps/cli/.connor.spec');
+    open.line = 10;
+    const { edges, nodes } = flowOverlay({ component: 'apps/cli' }, flow, [open], visible);
+    expect(edges).toEqual([
+      { from: 'apps/cli', to: 'apps/backend', label: '1. execute → run', open: false },
+      { from: 'apps/backend', to: 'apps/cli', label: '3. uses', open: true },
+    ]);
+    expect([...nodes].sort()).toEqual(['apps/backend', 'apps/cli']);
+    expect(flowKey({ component: 'apps/cli' }, flow)).toBe('apps/cli:check');
+  });
+});
+
