@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentRunResponse, Approval, FlowNode, PromptPreview, PromptWrapFields, TranscriptEntry } from './types.js';
+import type { AgentEvent, AgentRunResponse, AgentThreadHeader, Approval, FlowNode, PromptPreview, PromptWrapFields, TranscriptEntry } from './types.js';
 
 /** Scope folder for an agent thread opened on a node: folders scope to themselves, files to their folder. */
 export function scopeForNode(node: Pick<FlowNode, 'kind' | 'folder'>): string {
@@ -88,4 +88,35 @@ export function wrapChip(preview: Pick<PromptPreview, 'wraps'> | null): string |
 /** Tokens the rules (AGENTS.md, rule toggles, wraps) add to every model call. */
 export function ruleTokens(preview: Pick<PromptPreview, 'items'>): number {
   return preview.items.filter((i) => i.rule).reduce((sum, i) => sum + i.tokens, 0);
+}
+
+/** Threads as a tree for the picker: the main thread first, then other roots newest
+ * first, each followed by its forks (depth = nesting). A thread whose parent is gone
+ * counts as a root. */
+export function threadTree(
+  threads: readonly AgentThreadHeader[],
+  mainId: string | null,
+): { thread: AgentThreadHeader; depth: number }[] {
+  const ids = new Set(threads.map((t) => t.id));
+  const children = new Map<string, AgentThreadHeader[]>();
+  const roots: AgentThreadHeader[] = [];
+  for (const t of threads) {
+    if (t.parent && ids.has(t.parent) && t.parent !== t.id) {
+      children.set(t.parent, [...(children.get(t.parent) ?? []), t]);
+    } else {
+      roots.push(t);
+    }
+  }
+  const newest = (a: AgentThreadHeader, b: AgentThreadHeader) => b.created_ms - a.created_ms;
+  roots.sort((a, b) => (a.id === mainId ? -1 : b.id === mainId ? 1 : newest(a, b)));
+  const out: { thread: AgentThreadHeader; depth: number }[] = [];
+  const seen = new Set<string>();
+  const walk = (t: AgentThreadHeader, depth: number) => {
+    if (seen.has(t.id)) return;
+    seen.add(t.id);
+    out.push({ thread: t, depth });
+    for (const c of [...(children.get(t.id) ?? [])].sort(newest)) walk(c, depth + 1);
+  };
+  for (const r of roots) walk(r, 0);
+  return out;
 }

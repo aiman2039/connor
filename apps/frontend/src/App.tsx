@@ -10,6 +10,7 @@ import {
   commonFolder,
   compareOverlay,
   edgeDetails,
+  selectionContext,
   edgeKey,
   evidenceFor,
   filterByRole,
@@ -77,7 +78,7 @@ interface NodeUi {
   comments: string[];
 }
 
-type RightTab = 'queue' | 'chat' | 'agent' | 'inspector';
+type RightTab = 'queue' | 'agent' | 'inspector';
 type DrawerTab = 'files' | 'threads' | 'rules';
 type LevelKind = 'root' | 'folder' | 'file';
 
@@ -538,7 +539,7 @@ export default function App() {
     try {
       const thread = await api.createThread(`Scope: ${node.title}`, node.folder, goal);
       syncThread(thread);
-      setRightTab('chat');
+      setRightTab('queue');
     } catch (e) {
       notifyError(e);
     }
@@ -819,6 +820,7 @@ export default function App() {
           setRightTab('agent');
         },
       },
+      { label: 'Agent with this node…', onSelect: () => askAgent([node.id]) },
       { separator: true },
       {
         label: 'Trace from here',
@@ -868,11 +870,26 @@ export default function App() {
     ];
   };
 
+  /** Opens the Agent tab asking whether to start a new thread or continue one, with the
+   * selection (nodes, and edges between them or `extra`) as context. */
+  const askAgent = (ids: string[], extra: { from: string; to: string }[] = []) => {
+    const folders = nodes.filter((n) => ids.includes(n.id)).map(scopeForNode);
+    setAgentRequest({
+      scope: commonFolder(folders),
+      goal,
+      nonce: Date.now(),
+      context: selectionContext(nodes, edges, ids, extra),
+      ask: true,
+    });
+    setRightTab('agent');
+  };
+
   const selectionMenu = (ids: string[]): MenuItem[] => {
     const picked = nodes.filter((n) => ids.includes(n.id));
     const folders = picked.map((n) => n.folder);
     const dependencyEdges = visibleEdges.filter((e) => e.kind !== 'contains');
     return [
+      { label: 'Agent with this selection…', onSelect: () => askAgent(ids) },
       {
         label: 'Route between the two',
         disabled: picked.length !== 2,
@@ -914,6 +931,7 @@ export default function App() {
   const edgeMenu = (from: string, to: string): MenuItem[] => {
     const evidence = edgeDetails(edges, from, to).evidence;
     return [
+      { label: 'Agent with this edge…', onSelect: () => askAgent([from, to], [{ from, to }]) },
       {
         label: 'Show edge details',
         onSelect: () => selectEdge(from, to),
@@ -1729,13 +1747,6 @@ export default function App() {
                 <span className="tab-count">{activeThread?.reviewQueue.length ?? 0}</span>
               </button>
               <button
-                className={rightTab === 'chat' ? 'active' : ''}
-                onClick={() => setRightTab('chat')}
-              >
-                Chat
-                <span className="tab-count">{activeThread?.messages.length ?? 0}</span>
-              </button>
-              <button
                 className={rightTab === 'agent' ? 'active' : ''}
                 onClick={() => setRightTab('agent')}
               >
@@ -1749,7 +1760,7 @@ export default function App() {
               </button>
             </div>
 
-            <div className={`dock-body${rightTab === 'chat' ? ' chat-body' : ''}`}>
+            <div className="dock-body">
               {activeThread?.pendingWriteApproval && (
                 <div className="card approval-banner">
                   <h3>Out-of-scope write blocked</h3>
@@ -1782,8 +1793,7 @@ export default function App() {
                   {activeThread && !currentReviewItem && (
                     <div className="empty-state">
                       <h3>Queue is empty</h3>
-                      <p>Ask in the Chat tab to generate review items for this scope.</p>
-                      <button onClick={() => setRightTab('chat')}>Go to chat</button>
+                      <p>Ask below to generate review items for this scope.</p>
                     </div>
                   )}
 
@@ -1949,21 +1959,10 @@ export default function App() {
                       </div>
                     </>
                   )}
-                </>
-              )}
-
-              {rightTab === 'chat' && (
-                <>
-                  {!activeThread && (
-                    <div className="empty-state">
-                      <h3>No active thread</h3>
-                      <p>Pin a thread to a folder to start a scoped conversation.</p>
-                      <button onClick={() => setDrawerOpen(true)}>Open threads</button>
-                    </div>
-                  )}
-
                   {activeThread && (
-                    <>
+                    <details className="disclosure queue-ask" open={activeThread.reviewQueue.length === 0}>
+                      <summary>Ask for review items</summary>
+
                       <div className="turn-settings">
                         <label className="field">
                           <span>Goal</span>
@@ -2027,7 +2026,7 @@ export default function App() {
                           onChange={(e) => setWritePathInput(e.target.value)}
                         />
                       </details>
-                    </>
+                    </details>
                   )}
                 </>
               )}
@@ -2161,9 +2160,6 @@ export default function App() {
 
                       {(selected.kind === 'folder' || selected.kind === 'file') && (
                         <div className="row">
-                          <button onClick={() => setRightTab('chat')}>
-                            Scoped chat
-                          </button>
                           <button
                             className="primary"
                             onClick={() => {

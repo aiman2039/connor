@@ -1,4 +1,4 @@
-import type { CheckDiagnostic, ComponentIntent, FlowEdge, GraphDiff, SpecFlow, SpecView } from './types.js';
+import type { CheckDiagnostic, ComponentIntent, FlowEdge, FlowNode, GraphDiff, SpecFlow, SpecView } from './types.js';
 
 /** Stable identity of a directed edge between two nodes. */
 export function edgeKey(edge: Pick<FlowEdge, 'from' | 'to'>): string {
@@ -373,4 +373,30 @@ export function proposalsByVisiblePair(
     out.set(key, group);
   }
   return out;
+}
+
+/** Context text for an agent from chart nodes and the edges between them (with evidence),
+ * e.g. "Selected on the chart:\n- connor-backend (apps/backend)\n...". */
+export function selectionContext(
+  nodes: readonly Pick<FlowNode, 'id' | 'title' | 'folder'>[],
+  edges: readonly Pick<FlowEdge, 'from' | 'to' | 'kind' | 'label' | 'dataType' | 'evidence' | 'inferred'>[],
+  ids: readonly string[],
+  extraEdges: readonly { from: string; to: string }[] = [],
+): string {
+  const picked = nodes.filter((n) => ids.includes(n.id));
+  const title = (id: string) => nodes.find((n) => n.id === id)?.title ?? id;
+  const pairs = new Map<string, { from: string; to: string }>();
+  for (const e of edges) {
+    if (e.kind !== 'contains' && ids.includes(e.from) && ids.includes(e.to)) pairs.set(`${e.from}->${e.to}`, e);
+  }
+  for (const e of extraEdges) pairs.set(`${e.from}->${e.to}`, e);
+  const lines = ['Selected on the chart:'];
+  for (const n of picked) lines.push(`- ${n.title} (${n.folder})`);
+  for (const { from, to } of pairs.values()) {
+    const d = edgeDetails(edges, from, to);
+    const what = [...d.kinds, ...d.types].join(', ');
+    lines.push(`- edge ${title(from)} -> ${title(to)}${what ? `: ${what}` : ''}`);
+    for (const ev of d.evidence.slice(0, 5)) lines.push(`  - ${ev.file}${ev.line !== null ? `:${ev.line}` : ''} ${ev.label}`.trimEnd());
+  }
+  return lines.join('\n');
 }

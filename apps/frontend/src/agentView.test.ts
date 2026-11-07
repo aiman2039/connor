@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { alwaysLabel, clip, describeApproval, describeToolCall, ruleTokens, runNotes, scopeForNode, threadTitle, wrapChip } from './agentView.js';
+import { alwaysLabel, clip, describeApproval, describeToolCall, ruleTokens, runNotes, scopeForNode, threadTitle, threadTree, wrapChip } from './agentView.js';
 
 describe('agent view helpers', () => {
   it('scopes folders to themselves and files to their folder', () => {
@@ -122,5 +122,13 @@ describe('prompt preview chips', () => {
     expect(
       ruleTokens({ items: [{ source: 'AGENTS.md', tokens: 120, rule: true }, { source: 'goal', tokens: 5, rule: false }] }),
     ).toBe(120);
+  });
+});
+
+describe('threadTree', () => {
+  it('puts the main thread first and nests forks under their parent', () => {
+    const t = (id: string, created_ms: number, parent?: string) => ({ id, goal: id, provider: 'p', model: 'm', created_ms, parent });
+    const tree = threadTree([t('old', 1), t('main', 2), t('fork', 3, 'main'), t('fork2', 4, 'fork'), t('new', 5), t('orphan', 6, 'gone')], 'main');
+    expect(tree.map((n) => `${n.depth}:${n.thread.id}`)).toEqual(['0:main', '1:fork', '2:fork2', '0:orphan', '0:new', '0:old']);
   });
 });
