@@ -298,12 +298,39 @@ impl ScipHelpers {
         )
     }
 
-    fn frontend_rel(workspace_root: &Path) -> String {
-        if workspace_root.join("apps/frontend/package.json").exists() {
-            "apps/frontend".to_string()
-        } else {
-            String::new()
+    /// TypeScript projects: folders with both `tsconfig.json` and `package.json`, outermost
+    /// only (a nested project is part of its parent's index). Repo-relative, `.` for the root.
+    fn ts_projects(workspace_root: &Path) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for folder in ScopeHelpers::walk_folders(workspace_root).unwrap_or_default() {
+            let dir = workspace_root.join(&folder);
+            let nested = out
+                .iter()
+                .any(|p| p == "." || folder.starts_with(&format!("{p}/")));
+            if !nested && dir.join("tsconfig.json").is_file() && dir.join("package.json").is_file()
+            {
+                out.push(folder);
+            }
         }
+        out
+    }
+
+    /// `scip-typescript` for a project: its own `node_modules/.bin`, a parent's up to the
+    /// repo root (hoisted workspaces), then `PATH`.
+    fn ts_indexer(workspace_root: &Path, project: &Path) -> Option<PathBuf> {
+        const BIN: &str = "node_modules/.bin/scip-typescript";
+        let local = project
+            .ancestors()
+            .take_while(|dir| dir.starts_with(workspace_root))
+            .map(|dir| dir.join(BIN))
+            .find(|bin| bin.is_file());
+        local.or_else(|| {
+            std::env::var_os("PATH").and_then(|paths| {
+                std::env::split_paths(&paths)
+                    .map(|dir| dir.join("scip-typescript"))
+                    .find(|bin| bin.is_file())
+            })
+        })
     }
 
     /// Returns `(index_path, workspace-relative prefix for its documents)` and indexer errors.
@@ -325,23 +352,31 @@ impl ScipHelpers {
             }
         }
 
-        let frontend_rel = Self::frontend_rel(workspace_root);
-        let frontend_dir = workspace_root.join(&frontend_rel);
-        if frontend_dir.join("package.json").exists() {
-            let bin = frontend_dir.join("node_modules/.bin/scip-typescript");
-            if bin.exists() {
-                let ts_index = dir.join("index-ts.scip");
-                let mut command = Command::new(&bin);
-                command.arg("index").current_dir(&frontend_dir);
-                match Self::run_indexer(command, &ts_index) {
-                    Ok(()) => out.push((ts_index, frontend_rel)),
-                    Err(err) => errors.push(format!("scip-typescript: {err}")),
-                }
-            } else {
+        for project in Self::ts_projects(workspace_root) {
+            let project_dir = workspace_root.join(&project);
+            let Some(bin) = Self::ts_indexer(workspace_root, &project_dir) else {
                 errors.push(format!(
-                    "scip-typescript not installed; run `npm install` in {}",
-                    frontend_dir.display()
+                    "scip-typescript not found for `{project}`; run `npm install` there (with \
+                     `@sourcegraph/scip-typescript` as a dev dependency) or install it globally"
                 ));
+                continue;
+            };
+            let name = if project == "." {
+                "root".to_string()
+            } else {
+                project.replace('/', "__")
+            };
+            let ts_index = dir.join(format!("index-ts-{name}.scip"));
+            let mut command = Command::new(&bin);
+            command.arg("index").current_dir(&project_dir);
+            let prefix = if project == "." {
+                String::new()
+            } else {
+                project.clone()
+            };
+            match Self::run_indexer(command, &ts_index) {
+                Ok(()) => out.push((ts_index, prefix)),
+                Err(err) => errors.push(format!("scip-typescript in `{project}`: {err}")),
             }
         }
         (out, errors)
@@ -353,12 +388,16 @@ impl ScipHelpers {
         if target.exists() {
             return Ok(());
         }
-        let tmp = target.with_extension("scip.tmp");
+        // Unique per process: the server and the CLI may index the same commit at once.
+        let tmp = target.with_extension(format!("scip.{}.tmp", std::process::id()));
         let output = command
             .arg("--output")
             .arg(&tmp)
             .output()
             .map_err(|err| err.to_string())?;
+        if output.status.success() && !tmp.exists() && target.exists() {
+            return Ok(());
+        }
         if !output.status.success() || !tmp.exists() {
             let _ = std::fs::remove_file(&tmp);
             let stderr = String::from_utf8_lossy(&output.stderr);
@@ -630,6 +669,39 @@ impl ScipHelpers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_outermost_ts_projects_and_hoisted_indexers() {
+        let dir = std::env::temp_dir().join(format!("connor-scip-ts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (path, body) in [
+            ("web/package.json", "{}"),
+            ("web/tsconfig.json", "{}"),
+            ("web/nested/package.json", "{}"),
+            ("web/nested/tsconfig.json", "{}"),
+            ("packages/ui/package.json", "{}"),
+            ("packages/ui/tsconfig.json", "{}"),
+            ("packages/js-only/package.json", "{}"),
+            ("node_modules/.bin/scip-typescript", ""),
+        ] {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, body).unwrap();
+        }
+        assert_eq!(ScipHelpers::ts_projects(&dir), ["packages/ui", "web"]);
+        assert_eq!(
+            ScipHelpers::ts_indexer(&dir, &dir.join("packages/ui")),
+            Some(dir.join("node_modules/.bin/scip-typescript")),
+            "hoisted to the repo root"
+        );
+        std::fs::create_dir_all(dir.join("web/node_modules/.bin")).unwrap();
+        std::fs::write(dir.join("web/node_modules/.bin/scip-typescript"), "").unwrap();
+        assert_eq!(
+            ScipHelpers::ts_indexer(&dir, &dir.join("web")),
+            Some(dir.join("web/node_modules/.bin/scip-typescript")),
+            "the project's own first"
+        );
+    }
 
     #[test]
     fn fingerprint_without_git_follows_file_contents() {
