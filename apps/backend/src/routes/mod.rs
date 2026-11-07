@@ -151,6 +151,66 @@ pub struct ExpandBody {
     pub node: ExpandNodePayload,
 }
 
+/// A component description proposed or revised by the model (or the deterministic fallback).
+struct ChildSpec {
+    /// Folder segment; sanitized before use.
+    name: String,
+    title: String,
+    one_liner: String,
+    paragraph: String,
+    spec: Vec<String>,
+}
+
+impl ChildSpec {
+    fn from_json(value: &Value) -> Self {
+        let text = |key: &str| {
+            value
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        };
+        Self {
+            name: text("name"),
+            title: text("title"),
+            one_liner: text("oneLiner"),
+            paragraph: text("paragraph"),
+            spec: value
+                .get("spec")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect(),
+        }
+    }
+
+    /// One safe folder segment: lowercase `[a-z0-9_-]`, never empty, `.` or `..`.
+    fn folder_name(&self, index: usize) -> String {
+        let cleaned: String = self
+            .name
+            .to_lowercase()
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let cleaned = cleaned.trim_matches('-').to_string();
+        if cleaned.is_empty() {
+            format!("part-{}", index + 1)
+        } else {
+            cleaned
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviseBody {
@@ -606,123 +666,244 @@ impl RouteHelpers {
         }))
     }
 
-    async fn expand_node(Json(body): Json<ExpandBody>) -> Json<Value> {
+    async fn expand_node(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<ExpandBody>,
+    ) -> Json<Value> {
         let base_folder = body
             .node
             .folder
+            .clone()
             .unwrap_or_else(|| ScopeHelpers::normalize_rel_folder(&body.node.title));
-        let base_slug = GraphScanHelpers::slug_for(&base_folder);
-        let children = vec![
-            FlowNode {
-                id: format!("{base_slug}__interface"),
-                slug: format!("{base_slug}__interface"),
-                folder: format!("{base_folder}/interface"),
-                parent: Some(base_slug.clone()),
-                title: format!("{}: Interface & Types", body.node.title),
+        let mut warning = None;
+        if ConfigHelpers::uses_model(&body.config.source) {
+            let schema = json!({
+                "type": "object",
+                "properties": {
+                    "children": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": { "type": "string" },
+                                "title": { "type": "string" },
+                                "oneLiner": { "type": "string" },
+                                "paragraph": { "type": "string" },
+                                "spec": { "type": "array", "items": { "type": "string" } }
+                            },
+                            "required": ["name", "title", "oneLiner", "paragraph", "spec"]
+                        }
+                    }
+                },
+                "required": ["children"]
+            });
+            let system = Self::node_system_prompt(&state, &body.config, &body.goal, &base_folder);
+            let user = format!(
+                "Propose 2-4 sub-components for this component. Each `name` is one short folder segment (lowercase, a-z 0-9 _ -).\nTitle: {}\nOne-liner: {}\nParagraph: {}\nSpec: {}",
+                body.node.title,
+                body.node.one_liner,
+                body.node.paragraph,
+                body.node.spec.join("; ")
+            );
+            match Self::ask_model(&state, &system, &user, &schema).await {
+                Ok(value) => {
+                    let children: Vec<ChildSpec> = value
+                        .get("children")
+                        .and_then(Value::as_array)
+                        .map(Vec::as_slice)
+                        .unwrap_or_default()
+                        .iter()
+                        .map(ChildSpec::from_json)
+                        .collect();
+                    if !children.is_empty() {
+                        return Json(json!({
+                            "nodes": Self::child_nodes(&base_folder, &children),
+                            "source": "model",
+                        }));
+                    }
+                    warning = Some("model proposed no sub-components".to_string());
+                }
+                Err(reason) => warning = Some(format!("model unavailable: {reason}")),
+            }
+        }
+        let children = Self::deterministic_children(&body.node.title);
+        Json(json!({
+            "nodes": Self::child_nodes(&base_folder, &children),
+            "source": "deterministic",
+            "warning": warning,
+        }))
+    }
+
+    /// The fixed proposal used for `mock` and when the model fails.
+    fn deterministic_children(title: &str) -> Vec<ChildSpec> {
+        vec![
+            ChildSpec {
+                name: "interface".to_string(),
+                title: format!("{title}: Interface & Types"),
                 one_liner: "Define public structs and input structs with zero speculative methods."
                     .to_string(),
                 paragraph: format!(
-                    "Scoped sub-step for '{}': define strict input structs and error variants via thiserror.",
-                    body.node.title
+                    "Scoped sub-step for '{title}': define strict input structs and error variants via thiserror."
                 ),
                 spec: vec![
                     "Use input structs when >3 args or duplicate arg types".to_string(),
                     "Destructure input structs completely at method start".to_string(),
                 ],
-                has_agents_md: false,
-                has_connor_file: false,
-                stale: false,
-                x: 280.0,
-                y: 260.0,
-                kind: "folder".to_string(),
-                line: None,
-                language: None,
-                child_count: 0,
-                loc: 0,
-                signature: None,
-                entry: false,
             },
-            FlowNode {
-                id: format!("{base_slug}__flow"),
-                slug: format!("{base_slug}__flow"),
-                folder: format!("{base_folder}/flow"),
-                parent: Some(base_slug),
-                title: format!("{}: Linear Orchestrator", body.node.title),
+            ChildSpec {
+                name: "flow".to_string(),
+                title: format!("{title}: Linear Orchestrator"),
                 one_liner: "Flat sequence of private step methods: validate, plan, apply, render."
                     .to_string(),
                 paragraph: format!(
-                    "Implements the core flow for '{}' following rust.md linear orchestrator rules.",
-                    body.node.title
+                    "Implements the core flow for '{title}' following rust.md linear orchestrator rules."
                 ),
                 spec: vec![
                     "Validate inputs first and outputs last".to_string(),
                     "Finish &mut self writes before &self reads".to_string(),
                 ],
-                has_agents_md: false,
-                has_connor_file: false,
-                stale: false,
-                x: 560.0,
-                y: 260.0,
-                kind: "folder".to_string(),
-                line: None,
-                language: None,
-                child_count: 0,
-                loc: 0,
-                signature: None,
-                entry: false,
             },
-        ];
-        Json(json!({
-            "nodes": children,
-            "source": "deterministic",
-        }))
+        ]
+    }
+
+    fn child_nodes(base_folder: &str, children: &[ChildSpec]) -> Vec<FlowNode> {
+        let base_slug = GraphScanHelpers::slug_for(base_folder);
+        children
+            .iter()
+            .enumerate()
+            .map(|(index, child)| {
+                let folder = format!("{base_folder}/{}", child.folder_name(index));
+                let slug = GraphScanHelpers::slug_for(&folder);
+                FlowNode {
+                    id: slug.clone(),
+                    slug,
+                    folder,
+                    parent: Some(base_slug.clone()),
+                    title: child.title.clone(),
+                    one_liner: child.one_liner.clone(),
+                    paragraph: child.paragraph.clone(),
+                    spec: child.spec.clone(),
+                    has_agents_md: false,
+                    has_connor_file: false,
+                    stale: false,
+                    x: 280.0 * (index as f64 + 1.0),
+                    y: 260.0,
+                    kind: "folder".to_string(),
+                    line: None,
+                    language: None,
+                    child_count: 0,
+                    loc: 0,
+                    signature: None,
+                    entry: false,
+                }
+            })
+            .collect()
+    }
+
+    fn node_system_prompt(
+        state: &SharedState,
+        config: &HarnessConfig,
+        goal: &str,
+        folder: &str,
+    ) -> String {
+        let chain = ScopeHelpers::collect_agents_chain(&state.workspace_root, folder);
+        let pairs: Vec<(String, String)> = chain
+            .iter()
+            .map(|(p, c, _)| (p.clone(), c.clone()))
+            .collect();
+        ConfigHelpers::compile_system_prompt(&CompilePromptInput {
+            config,
+            goal,
+            scope_folder: folder,
+            agents_chain: &pairs,
+        })
     }
 
     async fn revise_node(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<ReviseBody>,
     ) -> Result<Json<Value>, BackendError> {
-        let last_comment = body
-            .comments
-            .last()
-            .cloned()
-            .unwrap_or_else(|| "Update spec".to_string());
-        let updated_one_liner = format!("{} (revised)", body.node.one_liner);
-        let updated_paragraph = format!(
-            "{} — Revised from comment: \"{}\".",
-            body.node.paragraph, last_comment
-        );
-        let mut updated_spec = body.node.spec.clone();
-        updated_spec.push(format!("Addressed review note: {last_comment}"));
-
+        let (revised, source, warning) = Self::revision(&state, &body).await;
         if let Some(folder) = &body.node.folder {
             // Keep fields this flow does not edit (declaredDeps, inferredEdges, allow).
             let existing =
                 ScopeHelpers::read_connor_meta(&state.workspace_root, folder)?.unwrap_or_default();
             let meta = ConnorFolderMeta {
-                title: Some(body.node.title.clone()),
-                one_liner: Some(updated_one_liner.clone()),
-                paragraph: Some(updated_paragraph.clone()),
-                spec: updated_spec.clone(),
+                title: Some(revised.title.clone()),
+                one_liner: Some(revised.one_liner.clone()),
+                paragraph: Some(revised.paragraph.clone()),
+                spec: revised.spec.clone(),
                 status: Some("draft".to_string()),
                 ..existing
             };
-            let _ = ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
+            ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
                 workspace_root: &state.workspace_root,
                 folder,
                 meta: &meta,
-            });
+            })?;
         }
-
         Ok(Json(json!({
             "node": {
-                "title": body.node.title,
-                "oneLiner": updated_one_liner,
-                "paragraph": updated_paragraph,
-                "spec": updated_spec,
+                "title": revised.title,
+                "oneLiner": revised.one_liner,
+                "paragraph": revised.paragraph,
+                "spec": revised.spec,
             },
-            "source": "connor-jsonc"
+            "source": source,
+            "warning": warning,
         })))
+    }
+
+    /// The model's revision, or the deterministic one (`mock`, or the model failed).
+    async fn revision(
+        state: &SharedState,
+        body: &ReviseBody,
+    ) -> (ChildSpec, &'static str, Option<String>) {
+        let mut warning = None;
+        if ConfigHelpers::uses_model(&body.config.source) {
+            let schema = json!({
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string" },
+                    "oneLiner": { "type": "string" },
+                    "paragraph": { "type": "string" },
+                    "spec": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["title", "oneLiner", "paragraph", "spec"]
+            });
+            let folder = body.node.folder.as_deref().unwrap_or(".");
+            let system = Self::node_system_prompt(state, &body.config, &body.goal, folder);
+            let user = format!(
+                "Revise this component description to address the review comments. Keep what the comments do not ask to change.\nTitle: {}\nOne-liner: {}\nParagraph: {}\nSpec: {}\nComments:\n- {}",
+                body.node.title,
+                body.node.one_liner,
+                body.node.paragraph,
+                body.node.spec.join("; "),
+                body.comments.join("\n- ")
+            );
+            match Self::ask_model(state, &system, &user, &schema).await {
+                Ok(value) => return (ChildSpec::from_json(&value), "model", None),
+                Err(reason) => warning = Some(format!("model unavailable: {reason}")),
+            }
+        }
+        let last_comment = body
+            .comments
+            .last()
+            .cloned()
+            .unwrap_or_else(|| "Update spec".to_string());
+        let mut spec = body.node.spec.clone();
+        spec.push(format!("Addressed review note: {last_comment}"));
+        let revised = ChildSpec {
+            name: String::new(),
+            title: body.node.title.clone(),
+            one_liner: format!("{} (revised)", body.node.one_liner),
+            paragraph: format!(
+                "{} — Revised from comment: \"{last_comment}\".",
+                body.node.paragraph
+            ),
+            spec,
+        };
+        (revised, "deterministic", warning)
     }
 
     async fn list_threads(State(state): State<Arc<SharedState>>) -> Json<Vec<ScopedThread>> {
@@ -1752,5 +1933,94 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, BackendError::BadRequest { .. }));
+    }
+
+    fn node_payload(folder: &str) -> ExpandNodePayload {
+        ExpandNodePayload {
+            title: "Core".to_string(),
+            one_liner: "core".to_string(),
+            paragraph: "p".to_string(),
+            spec: vec!["s".to_string()],
+            folder: Some(folder.to_string()),
+        }
+    }
+
+    #[tokio::test]
+    async fn expand_uses_model_children_with_safe_folder_names() {
+        let reply = r#"{"children":[
+            {"name":"../Evil Name/","title":"Parser","oneLiner":"parses","paragraph":"p","spec":["x"]},
+            {"name":"","title":"Writer","oneLiner":"writes","paragraph":"p","spec":[]}]}"#;
+        let state = SharedState::new(repo(), scripted(&[reply]));
+        let out = RouteHelpers::expand_node(
+            State(state),
+            Json(ExpandBody {
+                goal: "g".to_string(),
+                config: HarnessConfig::default(),
+                node: node_payload("core"),
+            }),
+        )
+        .await
+        .0;
+        assert_eq!(out["source"], "model");
+        let folders: Vec<&str> = out["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["folder"].as_str().unwrap())
+            .collect();
+        assert_eq!(folders, ["core/evil-name", "core/part-2"]);
+    }
+
+    #[tokio::test]
+    async fn expand_falls_back_with_a_warning() {
+        let state = SharedState::new(repo(), Err("no key".to_string()));
+        let out = RouteHelpers::expand_node(
+            State(state),
+            Json(ExpandBody {
+                goal: String::new(),
+                config: HarnessConfig::default(),
+                node: node_payload("core"),
+            }),
+        )
+        .await
+        .0;
+        assert_eq!(out["source"], "deterministic");
+        assert_eq!(out["warning"], "model unavailable: no key");
+        assert_eq!(out["nodes"].as_array().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn revise_saves_model_text_and_keeps_other_connor_fields() {
+        let root = repo();
+        std::fs::create_dir_all(root.join("core")).unwrap();
+        std::fs::write(
+            root.join("core/.connor"),
+            r#"{ "title": "Core", "oneLiner": "old", "declaredDeps": ["lib"] }"#,
+        )
+        .unwrap();
+        let reply = r#"{"title":"Core","oneLiner":"Parses config files","paragraph":"New para","spec":["one"]}"#;
+        let state = SharedState::new(root.clone(), scripted(&[reply]));
+        let out = RouteHelpers::revise_node(
+            State(state),
+            Json(ReviseBody {
+                goal: String::new(),
+                config: HarnessConfig::default(),
+                node: node_payload("core"),
+                comments: vec!["be specific".to_string()],
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(
+            (out["source"].as_str(), out["node"]["oneLiner"].as_str()),
+            (Some("model"), Some("Parses config files"))
+        );
+        let meta = ScopeHelpers::read_connor_meta(&root, "core")
+            .unwrap()
+            .unwrap();
+        assert_eq!(meta.one_liner.as_deref(), Some("Parses config files"));
+        assert_eq!(meta.declared_deps, ["lib"]);
+        assert_eq!(meta.status.as_deref(), Some("draft"));
     }
 }
