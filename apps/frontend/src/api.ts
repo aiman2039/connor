@@ -7,6 +7,7 @@ import type {
   AgentRunResponse,
   AgentThreadHeader,
   AgentThreadView,
+  AgentForkBody,
   PromptPreview,
   ConnectedProvider,
   ExploredLevel,
@@ -120,6 +121,10 @@ export const api = {
     post<AgentRunResponse>(`/api/agent/threads/${id}/messages`, { text }),
   previewAgent: (id: string, text: string) =>
     post<PromptPreview>(`/api/agent/threads/${id}/preview`, { text }),
+  forkAgent: (id: string, body: AgentForkBody) =>
+    post<AgentThreadView>(`/api/agent/threads/${id}/fork`, body),
+  addAgentContext: (id: string, text: string) =>
+    post<AgentThreadView>(`/api/agent/threads/${id}/context`, { text }),
   compactAgent: (id: string) => post<AgentRunResponse>(`/api/agent/threads/${id}/compact`),
   setAgentSummary: (id: string, summary: string) =>
     put<AgentThreadView>(`/api/agent/threads/${id}/summary`, { summary }),

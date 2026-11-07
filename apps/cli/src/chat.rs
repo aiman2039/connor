@@ -6,7 +6,8 @@ use std::process::ExitCode;
 
 use clap::ValueEnum;
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, AgentThread, Approval, Decision, RunEnd, ThreadHeader, ThreadStore,
+    AgentEvent, AgentRunner, AgentThread, Approval, Decision, NewWorktree, RunEnd, ThreadHeader,
+    ThreadStore, ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{
@@ -53,6 +54,20 @@ pub struct ChatArgs {
     /// List saved threads and exit.
     #[arg(long)]
     list: bool,
+    /// Run a new thread in the main tree instead of its own git worktree and branch.
+    /// `CONNOR_WORKTREES=off` does the same for every new thread.
+    #[arg(long)]
+    no_worktree: bool,
+    /// Print what thread ID changed in its worktree (against its start commit) and exit.
+    #[arg(long, value_name = "ID")]
+    diff: Option<String>,
+    /// Remove the worktree of thread ID (the branch is kept) and exit. Refuses uncommitted
+    /// changes unless `--force`.
+    #[arg(long, value_name = "ID")]
+    remove_worktree: Option<String>,
+    /// With `--remove-worktree`: discard uncommitted changes.
+    #[arg(long)]
+    force: bool,
     /// Replay model responses from a JSON file instead of calling a provider (tests).
     #[arg(long, hide = true)]
     scripted: Option<PathBuf>,
@@ -83,24 +98,33 @@ impl ChatCommand {
             Self::list(&store)?;
             return Ok(ExitCode::SUCCESS);
         }
+        if let Some(id) = &args.diff {
+            Self::diff(&store, &root, id)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        if let Some(id) = &args.remove_worktree {
+            Self::remove_worktree(&root, id, args.force)?;
+            return Ok(ExitCode::SUCCESS);
+        }
         let (header, thread, saved) = Self::open_thread(args, &store, &root)?;
+        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
+            .map_err(|err| err.to_string())?;
         let client = Self::client(args, &header)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|err| format!("cannot start runtime: {err}"))?;
         let config = HarnessConfig::default();
-        let runner = AgentRunner {
-            client: &client,
-            workspace_root: &root,
-            config: &config,
-            model: &header.model,
-            max_tokens: MAX_TOKENS,
-            max_steps: args.max_steps,
-            compact_at_tokens: args.compact_at,
-        };
         let mut session = Session {
-            runner,
+            runner: RunnerParts {
+                client: &client,
+                config: &config,
+                model: header.model.clone(),
+                max_steps: args.max_steps,
+                compact_at_tokens: args.compact_at,
+            },
+            root: &root,
+            thread_root,
             store: &store,
             header: header.clone(),
             thread,
@@ -111,8 +135,45 @@ impl ChatCommand {
             "thread {} · scope `{}` · {} {}",
             header.id, session.thread.scope, header.provider, header.model
         ));
+        Out::worktree(header.worktree.as_ref());
         runtime.block_on(session.run(args.message.as_deref()))?;
         Ok(ExitCode::SUCCESS)
+    }
+
+    fn diff(store: &ThreadStore, root: &Path, id: &str) -> Result<(), String> {
+        let worktree = Self::worktree_of(store, id)?;
+        let diff = WorktreeHelpers::diff(root, &worktree).map_err(|err| err.to_string())?;
+        Out::line(&format!(
+            "{} vs {}: {} file(s) changed",
+            diff.branch,
+            &diff.base[..diff.base.len().min(12)],
+            diff.files.len()
+        ));
+        for file in &diff.files {
+            Out::line(&format!("  {file}"));
+        }
+        Out::text(&diff.diff);
+        if diff.truncated {
+            Out::line("! diff cut at the size limit");
+        }
+        Ok(())
+    }
+
+    fn remove_worktree(root: &Path, id: &str, force: bool) -> Result<(), String> {
+        let worktree = Self::worktree_of(&ThreadStore::new(root), id)?;
+        WorktreeHelpers::remove(root, &worktree, force).map_err(|err| err.to_string())?;
+        let ThreadWorktree { path, branch, .. } = worktree;
+        Out::line(&format!(
+            "removed {path}; branch `{branch}` is kept (merge: `git merge {branch}`; delete: `git branch -D {branch}`)"
+        ));
+        Ok(())
+    }
+
+    fn worktree_of(store: &ThreadStore, id: &str) -> Result<ThreadWorktree, String> {
+        let (header, _, _) = store.load(id).map_err(|err| err.to_string())?;
+        header
+            .worktree
+            .ok_or_else(|| format!("thread `{id}` runs in the main tree; it has no worktree"))
     }
 
     fn list(store: &ThreadStore) -> Result<(), String> {
@@ -141,6 +202,16 @@ impl ChatCommand {
         let settings = ModelSettings::new(provider, args.model.clone(), &args.effort)
             .map_err(|err| format!("{err} (use --model)"))?;
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let worktree = if args.no_worktree {
+            None
+        } else {
+            WorktreeHelpers::create(NewWorktree {
+                root,
+                thread_id: &id,
+                from: None,
+            })
+            .map_err(|err| err.to_string())?
+        };
         let header = ThreadHeader {
             id: id.clone(),
             goal: args.goal.clone(),
@@ -150,6 +221,7 @@ impl ChatCommand {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
             parent: None,
+            worktree,
         };
         let thread = AgentThread::new(id, scope, args.goal.clone());
         store
@@ -187,8 +259,35 @@ impl ChatCommand {
     }
 }
 
+/// What every [`AgentRunner`] of the session shares; the root changes on handoff.
+struct RunnerParts<'a> {
+    client: &'a ModelClient,
+    config: &'a HarnessConfig,
+    model: String,
+    max_steps: usize,
+    compact_at_tokens: u64,
+}
+
+impl RunnerParts<'_> {
+    fn runner<'r>(&'r self, workspace_root: &'r Path) -> AgentRunner<'r> {
+        AgentRunner {
+            client: self.client,
+            workspace_root,
+            config: self.config,
+            model: &self.model,
+            max_tokens: MAX_TOKENS,
+            max_steps: self.max_steps,
+            compact_at_tokens: self.compact_at_tokens,
+        }
+    }
+}
+
 struct Session<'a> {
-    runner: AgentRunner<'a>,
+    runner: RunnerParts<'a>,
+    /// Canonical repo root (thread logs live here).
+    root: &'a Path,
+    /// Where the agent works: the thread's worktree, or `root`.
+    thread_root: PathBuf,
     store: &'a ThreadStore,
     header: ThreadHeader,
     thread: AgentThread,
@@ -228,6 +327,7 @@ impl Session<'_> {
         let mut usage = Usage::default();
         let result = self
             .runner
+            .runner(&self.thread_root)
             .send(&mut self.thread, text, &mut |event| {
                 Render::event(&event, &mut usage);
             })
@@ -242,6 +342,7 @@ impl Session<'_> {
             let mut usage = Usage::default();
             let result = self
                 .runner
+                .runner(&self.thread_root)
                 .resume(&mut self.thread, decision, &mut |event| {
                     Render::event(&event, &mut usage);
                 })
@@ -270,6 +371,7 @@ impl Session<'_> {
     async fn compact(&mut self) -> Result<(), String> {
         let mut usage = Usage::default();
         self.runner
+            .runner(&self.thread_root)
             .compact(&mut self.thread, &mut |event| {
                 Render::event(&event, &mut usage);
             })
@@ -285,14 +387,18 @@ impl Session<'_> {
             self.compact().await?;
         }
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let worktree = self.follow_worktree(&id)?;
         let header = ThreadHeader {
             id: id.clone(),
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
             parent: Some(self.header.id.clone()),
+            worktree,
             ..self.header.clone()
         };
+        let thread_root = WorktreeHelpers::thread_root(self.root, header.worktree.as_ref())
+            .map_err(|err| err.to_string())?;
         let mut fresh = AgentThread::new(id, self.thread.scope.clone(), self.thread.goal.clone());
         fresh.summary.clone_from(&self.thread.summary);
         self.store
@@ -302,10 +408,32 @@ impl Session<'_> {
             "handed off {} → new thread {} (scope `{}`, summary carried over)",
             self.header.id, header.id, fresh.scope
         ));
+        Out::worktree(header.worktree.as_ref());
+        self.thread_root = thread_root;
         self.header = header;
         self.thread = fresh;
         self.saved = 0;
         Ok(())
+    }
+
+    /// The handoff's worktree: branched from this thread's branch tip when it has one.
+    /// Uncommitted changes stay in this thread's worktree.
+    fn follow_worktree(&self, id: &str) -> Result<Option<ThreadWorktree>, String> {
+        let Some(source) = &self.header.worktree else {
+            return Ok(None);
+        };
+        if WorktreeHelpers::is_dirty(self.root, source).unwrap_or(false) {
+            Out::line(&format!(
+                "! uncommitted changes in {} are not carried over; commit them first to keep them",
+                source.path
+            ));
+        }
+        WorktreeHelpers::create(NewWorktree {
+            root: self.root,
+            thread_id: id,
+            from: Some(&source.branch),
+        })
+        .map_err(|err| err.to_string())
     }
 
     fn add_usage(&mut self, usage: Usage) {
@@ -474,6 +602,17 @@ impl Input {
 struct Out;
 
 impl Out {
+    /// Where the thread works and how to take its work.
+    fn worktree(worktree: Option<&ThreadWorktree>) {
+        Out::line(&match worktree {
+            Some(w) => format!(
+                "worktree {} · branch {} (Connor never merges it: `git merge {}` or open a PR)",
+                w.path, w.branch, w.branch
+            ),
+            None => "worktree: none (the thread works in the main tree)".to_string(),
+        });
+    }
+
     fn line(text: &str) {
         let _ = writeln!(std::io::stdout(), "{text}");
     }

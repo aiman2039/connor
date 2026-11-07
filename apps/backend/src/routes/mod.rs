@@ -508,6 +508,11 @@ impl RouteHelpers {
                 "/agent/threads/{id}/decision",
                 post(Self::decide_agent_permission),
             )
+            .route("/agent/threads/{id}/diff", get(Self::agent_thread_diff))
+            .route(
+                "/agent/threads/{id}/worktree",
+                post(Self::agent_thread_worktree),
+            )
             .with_state(state);
 
         // No CORS layer: the UI is same-origin (embedded, or behind the Vite proxy).
@@ -2192,6 +2197,7 @@ mod tests {
             Json(agent::CreateAgentThreadBody {
                 scope: "a".to_string(),
                 goal: "g".to_string(),
+                worktree: None,
             }),
         )
         .await
@@ -2261,6 +2267,7 @@ mod tests {
             Json(agent::CreateAgentThreadBody {
                 scope: ".".to_string(),
                 goal: String::new(),
+                worktree: None,
             })
         };
         let err = RouteHelpers::create_agent_thread(State(state), body())
@@ -2273,6 +2280,7 @@ mod tests {
             Json(agent::CreateAgentThreadBody {
                 scope: "nope".to_string(),
                 goal: String::new(),
+                worktree: None,
             }),
         )
         .await
@@ -2999,5 +3007,139 @@ mod tests {
         let state = SharedState::new(repo(), Err("no model".to_string()));
         let (status, body) = call(state, "POST", "/api/threads/nope/bisect/submit", None).await;
         assert_eq!(status, axum::http::StatusCode::NOT_FOUND, "{body}");
+    }
+
+    /// A committed git repo with folder `a`; local identity, no signing.
+    fn git_repo() -> PathBuf {
+        let root = repo();
+        write(&root, "a/f.txt", "hello\n");
+        git(&root, &["init", "-q"]);
+        git(&root, &["config", "user.email", "t@t"]);
+        git(&root, &["config", "user.name", "t"]);
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "base"]);
+        root.canonicalize().unwrap()
+    }
+
+    #[tokio::test]
+    async fn agent_threads_work_in_their_own_worktree() {
+        let root = git_repo();
+        let write_call = ContentBlock::ToolUse {
+            id: "c1".to_string(),
+            name: "write_file".to_string(),
+            input: json!({ "path": "a/new.txt", "content": "from agent\n" }),
+        };
+        let done = ContentBlock::Text {
+            text: "done".to_string(),
+        };
+        let state = SharedState::new(
+            root.clone(),
+            scripted_turns(vec![
+                (vec![write_call], StopReason::ToolUse),
+                (vec![done], StopReason::EndTurn),
+            ]),
+        );
+        let (status, created) = call(
+            Arc::clone(&state),
+            "POST",
+            "/api/agent/threads",
+            Some(json!({ "scope": "a", "goal": "g" })),
+        )
+        .await;
+        assert_eq!(status, 200, "{created}");
+        let id = created["id"].as_str().unwrap().to_string();
+        let worktree = &created["worktree"];
+        assert_eq!(worktree["branch"], json!(format!("connor/{id}")));
+        assert_eq!(worktree["exists"], json!(true));
+        let dir = root.join(worktree["path"].as_str().unwrap());
+        assert!(dir.join("a/f.txt").is_file(), "full checkout");
+
+        let (status, sent) = call(
+            Arc::clone(&state),
+            "POST",
+            &format!("/api/agent/threads/{id}/messages"),
+            Some(json!({ "text": "write" })),
+        )
+        .await;
+        assert_eq!(status, 200, "{sent}");
+        assert_eq!(sent["end"], json!("done"));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a/new.txt")).unwrap(),
+            "from agent\n"
+        );
+        assert!(!root.join("a/new.txt").exists(), "main tree untouched");
+
+        let (status, diff) = call(
+            Arc::clone(&state),
+            "GET",
+            &format!("/api/agent/threads/{id}/diff"),
+            None,
+        )
+        .await;
+        assert_eq!(status, 200, "{diff}");
+        assert_eq!(diff["files"], json!(["a/new.txt"]));
+        assert!(diff["diff"].as_str().unwrap().contains("+from agent"));
+
+        let (status, forked) = call(
+            Arc::clone(&state),
+            "POST",
+            &format!("/api/agent/threads/{id}/fork"),
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, 200, "{forked}");
+        let fork_dir = root.join(forked["worktree"]["path"].as_str().unwrap());
+        assert!(
+            !fork_dir.join("a/new.txt").exists(),
+            "uncommitted work stays"
+        );
+        assert!(
+            forked["notices"].to_string().contains("not carried over"),
+            "{forked}"
+        );
+
+        let uri = format!("/api/agent/threads/{id}/worktree");
+        let remove = |body: Value| call(Arc::clone(&state), "POST", &uri, Some(body));
+        let (status, refused) = remove(json!({ "action": "remove" })).await;
+        assert_eq!(status, 409, "{refused}");
+        assert!(dir.is_dir());
+        assert_eq!(remove(json!({ "action": "drop" })).await.0, 400);
+        let (status, removed) = remove(json!({ "action": "remove", "force": true })).await;
+        assert_eq!(status, 200, "{removed}");
+        assert_eq!(removed["worktree"]["exists"], json!(false));
+        assert!(!dir.exists());
+
+        let (status, plain) = call(
+            Arc::clone(&state),
+            "POST",
+            "/api/agent/threads",
+            Some(json!({ "scope": "a", "worktree": false })),
+        )
+        .await;
+        assert_eq!(status, 200, "{plain}");
+        assert_eq!(plain["worktree"], Value::Null);
+        let plain_id = plain["id"].as_str().unwrap();
+        let (status, _) = call(
+            state,
+            "GET",
+            &format!("/api/agent/threads/{plain_id}/diff"),
+            None,
+        )
+        .await;
+        assert_eq!(status, 400);
+    }
+
+    #[tokio::test]
+    async fn non_git_repos_run_threads_in_the_main_tree() {
+        let state = SharedState::new(repo(), scripted(&[]));
+        let (status, created) = call(
+            state,
+            "POST",
+            "/api/agent/threads",
+            Some(json!({ "scope": "." })),
+        )
+        .await;
+        assert_eq!(status, 200, "{created}");
+        assert_eq!(created["worktree"], Value::Null);
     }
 }

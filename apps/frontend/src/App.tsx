@@ -10,6 +10,7 @@ import {
   commonFolder,
   compareOverlay,
   edgeDetails,
+  selectionContext,
   edgeKey,
   evidenceFor,
   filterByRole,
@@ -63,6 +64,10 @@ import {
 } from './types.js';
 import { api } from './api.js';
 import { Icon } from './Icon.js';
+import { Popover } from './Popover.js';
+import { Select } from './Select.js';
+import { ToastStack } from './ToastStack.js';
+import { describeError, nextExpiry, pushToast, isExpired, type Toast, type ToastLevel } from './toasts.js';
 import { BriefNode } from './BriefNode.js';
 import { FileTree } from './FileTree.js';
 import { layoutWithElk } from './layout.js';
@@ -73,7 +78,7 @@ interface NodeUi {
   comments: string[];
 }
 
-type RightTab = 'queue' | 'chat' | 'agent' | 'inspector';
+type RightTab = 'queue' | 'agent' | 'inspector';
 type DrawerTab = 'files' | 'threads' | 'rules';
 type LevelKind = 'root' | 'folder' | 'file';
 
@@ -131,6 +136,10 @@ export default function App() {
   const [flowInstance, setFlowInstance] = useState<ReactFlowInstance | null>(null);
   const [layoutVersion, setLayoutVersion] = useState(0);
   const [graphMode, setGraphMode] = useState<GraphMode>('components');
+  // Positions the user dragged this session. Kept out of state so a drag does not re-run
+  // the layout (and re-fit the view); the next layout run still pins them.
+  const draggedRef = useRef(new Map<string, { x: number; y: number }>());
+
   const [savedPositions, setSavedPositions] = useState<Map<string, { x: number; y: number }>>(
     () => new Map(),
   );
@@ -178,7 +187,27 @@ export default function App() {
   // Node inspector comment draft
   const [nodeCommentDraft, setNodeCommentDraft] = useState('');
   const [busy, setBusy] = useState('');
-  const [warning, setWarning] = useState('');
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const toastSeq = useRef(0);
+  /** Floating notice; info and warnings fade, errors stay until dismissed. */
+  const notify = useCallback((text: string, level: ToastLevel = 'info') => {
+    if (!text) return;
+    toastSeq.current += 1;
+    const id = toastSeq.current;
+    setToasts((prev) => pushToast(prev, text, level, id, Date.now()));
+  }, []);
+  const notifyError = useCallback((e: unknown) => notify(describeError(e), 'error'), [notify]);
+  const dismissToast = useCallback((id: number) => setToasts((prev) => prev.filter((t) => t.id !== id)), []);
+  // Drop faded notices when the next one expires.
+  useEffect(() => {
+    const wait = nextExpiry(toasts, Date.now());
+    if (wait === null) return;
+    const timer = window.setTimeout(() => {
+      const now = Date.now();
+      setToasts((prev) => prev.filter((t) => !isExpired(t, now)));
+    }, wait + 20);
+    return () => window.clearTimeout(timer);
+  }, [toasts]);
   const [health, setHealth] = useState('');
   const [modelLabel, setModelLabel] = useState('');
   /** 'ok' | 'no-model' | 'down' — the dot next to the graph pill. */
@@ -249,6 +278,15 @@ export default function App() {
   /** Zoom ≥ 1: show every edge label; below that, labels appear on hover/selection. */
   const [labelsOn, setLabelsOn] = useState(false);
   const [routePath, setRoutePath] = useState<string[] | null>(null);
+  const activeOverlays = [
+    (routeFrom || routePath) && 'route',
+    roleFilter.size > 0 && 'role',
+    selectedFlow && 'flow',
+    diffData && 'compare',
+    heatData && 'heat',
+    showViolations && 'violations',
+    traceOrder.length > 0 && 'trace',
+  ].filter((x): x is string => Boolean(x));
   const routeNodes = useMemo(() => new Set(routePath ?? []), [routePath]);
   const routeEdges = useMemo(() => pathEdgeKeys(routePath ?? []), [routePath]);
 
@@ -325,6 +363,7 @@ export default function App() {
     try {
       const [g, saved] = await Promise.all([api.graph(mode), api.layout(mode)]);
       if (graphModeRef.current !== mode) return;
+      draggedRef.current = new Map();
       setSavedPositions(new Map(Object.entries(saved.positions)));
       setRootNodes(g.nodes);
       setRootEdges(g.edges);
@@ -335,9 +374,9 @@ export default function App() {
       setSelectedId(g.nodes.find((n) => n.entry)?.id ?? g.nodes[0]?.id ?? null);
       setSource(`${g.source} · ${g.mode} · ${g.commit.slice(0, 8)}`);
       setGraphCommit(g.commit);
-      if (g.warning) setWarning(g.warning);
+      if (g.warning) notify(g.warning, 'warn');
     } catch (e) {
-      setWarning(String(e));
+      notifyError(e);
     }
   }
 
@@ -349,7 +388,7 @@ export default function App() {
       setCheckData(data);
       return data;
     } catch (e) {
-      setWarning(String(e));
+      notifyError(e);
       return null;
     } finally {
       setChecking(false);
@@ -365,9 +404,9 @@ export default function App() {
       .heat()
       .then((h) => {
         setHeatData(h);
-        setWarning(`Heat: ${h.range}, ${Object.keys(h.components).length} component(s) changed`);
+        notify(`Heat: ${h.range}, ${Object.keys(h.components).length} component(s) changed`);
       })
-      .catch((e) => setWarning(String(e)));
+      .catch((e) => notifyError(e));
   }
 
   function toggleCompare() {
@@ -380,13 +419,13 @@ export default function App() {
       .compare(compareBase.trim())
       .then((d) => {
         setDiffData(d);
-        setWarning(
+        notify(
           `vs ${d.base} (${d.baseCommit.slice(0, 8)}): +${d.addedNodes.length} / -${d.removedNodes.length} components` +
             (d.removedNodes.length ? ` (removed: ${d.removedNodes.join(', ')})` : '') +
             `, +${d.addedEdges.length} / -${d.removedEdges.length} dependencies`,
         );
       })
-      .catch((e) => setWarning(String(e)))
+      .catch((e) => notifyError(e))
       .finally(() => setBusy(''));
   }
 
@@ -409,11 +448,11 @@ export default function App() {
       const res = await api.trace(from, graphMode);
       setTraceOrder(res.order);
       setTraceEdges(new Set(res.edges.map(edgeKey)));
-      setWarning(
+      notify(
         `Trace (${res.order.length} nodes): ${res.nodes.map((n) => n.title).join(' -> ')}`,
       );
     } catch (e) {
-      setWarning(String(e));
+      notifyError(e);
     }
   }
 
@@ -428,13 +467,13 @@ export default function App() {
       a.click();
       URL.revokeObjectURL(url);
     } catch (e) {
-      setWarning(String(e));
+      notifyError(e);
     }
   }
 
   async function generateGraph() {
     setBusy('Scanning repository & generating scoped brief…');
-    setWarning('');
+    setToasts((prev) => prev.filter((t) => t.level !== 'error'));
     try {
       const res = await api.generate(goal, activeScopeFolder, config);
       levelCache.current = {};
@@ -447,10 +486,10 @@ export default function App() {
         ...Object.fromEntries(res.nodes.map((n) => [n.id, prev[n.id] ?? freshUi()])),
       }));
       setSource(res.source);
-      if (res.warning) setWarning(res.warning);
+      if (res.warning) notify(res.warning, 'warn');
       await refreshUsageAndProviders();
     } catch (e) {
-      setWarning(String(e));
+      notifyError(e);
     } finally {
       setBusy('');
     }
@@ -470,7 +509,7 @@ export default function App() {
       ]);
       setUi((prev) => ({ ...prev, ...Object.fromEntries(placed.map((c) => [c.id, freshUi()])) }));
     } catch (e) {
-      setWarning(String(e));
+      notifyError(e);
     } finally {
       setBusy('');
     }
@@ -479,8 +518,9 @@ export default function App() {
   async function reviseNode() {
     if (!selected) return;
     if (!selectedUi.comments.length) {
-      setWarning(
+      notify(
         `Add a comment on this node first — revision updates only this node and its ${META_FILE}.`,
+        'warn',
       );
       return;
     }
@@ -494,7 +534,7 @@ export default function App() {
       patchUi(selected.id, { status: 'draft' });
       setSource(res.source);
     } catch (e) {
-      setWarning(String(e));
+      notifyError(e);
     } finally {
       setBusy('');
     }
@@ -504,9 +544,9 @@ export default function App() {
     try {
       const thread = await api.createThread(`Scope: ${node.title}`, node.folder, goal);
       syncThread(thread);
-      setRightTab('chat');
+      setRightTab('queue');
     } catch (e) {
-      setWarning(String(e));
+      notifyError(e);
     }
   }
 
@@ -525,7 +565,7 @@ export default function App() {
       setWritePathInput('');
       await refreshUsageAndProviders();
     } catch (e) {
-      setWarning(String(e));
+      notifyError(e);
     } finally {
       setBusy('');
     }
@@ -537,7 +577,7 @@ export default function App() {
       const updated = await api.approveWrite(activeThread.id, decision);
       syncThread(updated);
     } catch (e) {
-      setWarning(String(e));
+      notifyError(e);
     }
   }
 
@@ -663,15 +703,28 @@ export default function App() {
         const res = await api.explore(entry.path);
         levelCache.current[entry.path] = res;
         setLevel({ path: res.path, kind: res.kind, nodes: res.nodes, edges: res.edges });
-        if (res.truncated) setWarning(`Level '${res.path}' was truncated to keep the canvas readable.`);
+        if (res.truncated) notify(`Level '${res.path}' was truncated to keep the canvas readable.`, 'warn');
       } catch (e) {
-        setWarning(String(e));
+        notifyError(e);
       } finally {
         setBusy('');
       }
     },
     [],
   );
+
+  /** Home: back to the top-level components, nothing selected, whole graph in view. Overlays stay. */
+  const flowRef = useRef<ReactFlowInstance | null>(null);
+  flowRef.current = flowInstance;
+  function goHome() {
+    setSelectedId(null);
+    setSelectedIds(new Set());
+    setSelectedEdge(null);
+    setTreeSelected(null);
+    void goToTrailIndex(trail, 0);
+    // The level change re-runs the layout; fit again once it settles (also when already home).
+    window.setTimeout(() => void flowRef.current?.fitView({ padding: 0.18, maxZoom: 1.15, duration: 250 }), 350);
+  }
 
   const drillIntoNode = useCallback(
     (node: FlowNode) => {
@@ -731,14 +784,14 @@ export default function App() {
     setBusy(`Asking the model for hidden links from ${node.folder}…`);
     try {
       const r = await api.proposeEdges(node.folder);
-      setWarning(
+      notify(
         `${r.added} new proposal(s) from ${node.folder}` +
           (r.rejected.length ? `; ${r.rejected.length} rejected by the validator` : '') +
           (r.added ? ' — review the dashed amber edges' : ''),
       );
       await loadGraphMode('components');
     } catch (e) {
-      setWarning(String(e));
+      notifyError(e);
     } finally {
       setBusy('');
     }
@@ -747,16 +800,16 @@ export default function App() {
   async function decideProposal(p: Proposal, approve: boolean) {
     try {
       await api.decideInferred(p.fromFolder, p.toFolder, p.evidence, approve);
-      setWarning(`${approve ? 'Approved' : 'Rejected'} ${p.fromFolder} → ${p.toFolder}`);
+      notify(`${approve ? 'Approved' : 'Rejected'} ${p.fromFolder} → ${p.toFolder}`);
       await loadGraphMode('components');
     } catch (e) {
-      setWarning(String(e));
+      notifyError(e);
     }
   }
 
   const copyText = (text: string) => {
     void navigator.clipboard?.writeText(text).catch(() => {});
-    setWarning(`Copied ${text}`);
+    notify(`Copied ${text}`);
   };
 
   const nodeMenu = (node: FlowNode): MenuItem[] => {
@@ -772,6 +825,7 @@ export default function App() {
           setRightTab('agent');
         },
       },
+      { label: 'Agent with this node…', onSelect: () => askAgent([node.id]) },
       { separator: true },
       {
         label: 'Trace from here',
@@ -787,7 +841,7 @@ export default function App() {
         onSelect: () => {
           setRoutePath(null);
           setRouteFrom(node.id);
-          setWarning('Route: click the target node.');
+          notify('Route: click the target node.');
         },
       },
       {
@@ -821,11 +875,26 @@ export default function App() {
     ];
   };
 
+  /** Opens the Agent tab asking whether to start a new thread or continue one, with the
+   * selection (nodes, and edges between them or `extra`) as context. */
+  const askAgent = (ids: string[], extra: { from: string; to: string }[] = []) => {
+    const folders = nodes.filter((n) => ids.includes(n.id)).map(scopeForNode);
+    setAgentRequest({
+      scope: commonFolder(folders),
+      goal,
+      nonce: Date.now(),
+      context: selectionContext(nodes, edges, ids, extra),
+      ask: true,
+    });
+    setRightTab('agent');
+  };
+
   const selectionMenu = (ids: string[]): MenuItem[] => {
     const picked = nodes.filter((n) => ids.includes(n.id));
     const folders = picked.map((n) => n.folder);
     const dependencyEdges = visibleEdges.filter((e) => e.kind !== 'contains');
     return [
+      { label: 'Agent with this selection…', onSelect: () => askAgent(ids) },
       {
         label: 'Route between the two',
         disabled: picked.length !== 2,
@@ -833,7 +902,7 @@ export default function App() {
           const [a, b] = picked;
           const path = shortestPath(dependencyEdges, a!.id, b!.id) ?? shortestPath(dependencyEdges, b!.id, a!.id);
           setRoutePath(path);
-          setWarning(path ? `Route: ${path.length - 1} hop(s)` : 'No route between those nodes.');
+          notify(path ? `Route: ${path.length - 1} hop(s)` : 'No route between those nodes.');
         },
       },
       {
@@ -867,6 +936,7 @@ export default function App() {
   const edgeMenu = (from: string, to: string): MenuItem[] => {
     const evidence = edgeDetails(edges, from, to).evidence;
     return [
+      { label: 'Agent with this edge…', onSelect: () => askAgent([from, to], [{ from, to }]) },
       {
         label: 'Show edge details',
         onSelect: () => selectEdge(from, to),
@@ -896,7 +966,8 @@ export default function App() {
       visibleEdges.length > 0
         ? visibleEdges
         : edges.filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to));
-    const pos = await layoutWithElk(visibleNodes, layoutEdges, layoutDir, savedPositions);
+    const pinned = new Map([...savedPositions, ...draggedRef.current]);
+    const pos = await layoutWithElk(visibleNodes, layoutEdges, layoutDir, pinned);
     setElkPositions(pos);
     setLayoutVersion((v) => v + 1);
   }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, savedPositions]);
@@ -1184,15 +1255,8 @@ export default function App() {
         </div>
       </header>
 
-      {(busy || warning) && (
-        <div className={`statusline${warning ? ' warn' : ''}`}>
-          <span>{busy || warning}</span>
-          {warning && (
-            <button className="icon ghost" onClick={() => setWarning('')} aria-label="Dismiss">
-              ×
-            </button>
-          )}
-        </div>
+      {activeTab !== 'workspace' && (
+        <ToastStack toasts={toasts} busy={busy} onDismiss={dismissToast} placement="page" />
       )}
 
       {activeTab === 'workspace' && (
@@ -1286,186 +1350,245 @@ export default function App() {
 
           <section className="canvas-col">
             <div className="canvas-toolbar">
-              <div className="toolbar-row">
-                <div className="toolbar-group toolbar-nav">
+              <div className="toolbar-group toolbar-nav">
+                <button
+                  className={`icon ghost${drawerOpen ? ' on' : ''}`}
+                  onClick={() => setDrawerOpen((open) => !open)}
+                  title="Toggle files, threads, and rules sidebar"
+                  aria-label="Toggle sidebar"
+                >
+                  <Icon name="menu" />
+                </button>
+                <nav className="crumbs" aria-label="Breadcrumb">
                   <button
-                    className={`icon ghost${drawerOpen ? ' on' : ''}`}
-                    onClick={() => setDrawerOpen((open) => !open)}
-                    title="Toggle files, threads, and rules sidebar"
-                    aria-label="Toggle sidebar"
+                    className={`crumb crumb-home${trail.length === 1 ? ' active' : ''}`}
+                    title="Home: top-level components, clear the selection and fit the view"
+                    aria-label="Home"
+                    onClick={goHome}
                   >
-                    <Icon name="menu" />
+                    <Icon name="home" />
                   </button>
-                  <div className="crumbs">
-                    {trail.map((entry, index) => {
-                      const isLast = index === trail.length - 1;
-                      const showEllipsis = trail.length > 3 && index === 0;
-                      const hidden = trail.length > 3 && index !== 0 && index < trail.length - 2;
-                      if (hidden) return null;
-                      return (
-                        <span key={`${entry.path}-${index}`} className="crumb-slot">
-                          {index > 0 && !showEllipsis && <span className="crumb-sep">›</span>}
-                          <button
-                            className={`crumb${isLast ? ' active' : ' current-path'}`}
-                            title={entry.path || 'Component overview'}
-                            onClick={() => void goToTrailIndex(trail, index)}
-                          >
-                            {entry.label}
-                          </button>
-                          {showEllipsis && <span className="crumb-sep">› … ›</span>}
-                        </span>
-                      );
-                    })}
-                  </div>
-                  {selected && (selected.kind === 'folder' || selected.kind === 'file') && (
-                    <button onClick={() => drillIntoNode(selected)}>
-                      {selected.kind === 'file' ? 'Open symbols' : 'Drill in'}
-                    </button>
-                  )}
-                </div>
-
-                <div className="toolbar-group">
-                  <div className="seg" role="group" aria-label="Graph view">
-                    {(['files', 'functions', 'components'] as GraphMode[]).map((m) => (
-                      <button
-                        key={m}
-                        className={graphMode === m ? 'on' : ''}
-                        onClick={() => void loadGraphMode(m)}
-                      >
-                        {m === 'files' ? 'Files' : m === 'functions' ? 'Functions' : 'Components'}
-                      </button>
-                    ))}
-                  </div>
-                  <span className="toolbar-sep" aria-hidden="true" />
-                  <button onClick={() => setLayoutDir((d) => (d === 'DOWN' ? 'RIGHT' : 'DOWN'))}>
-                    {layoutDir === 'DOWN' ? '↓ TB' : '→ LR'}
+                  {trail.length > 3 && <span className="crumb-sep">› …</span>}
+                  {trail.map((entry, index) => {
+                    if (index === 0 || (trail.length > 3 && index < trail.length - 2)) return null;
+                    const isLast = index === trail.length - 1;
+                    return (
+                      <span key={`${entry.path}-${index}`} className="crumb-slot">
+                        <span className="crumb-sep">›</span>
+                        <button
+                          className={`crumb${isLast ? ' active' : ' current-path'}`}
+                          title={entry.path}
+                          onClick={() => void goToTrailIndex(trail, index)}
+                        >
+                          {entry.label}
+                        </button>
+                      </span>
+                    );
+                  })}
+                </nav>
+                {selected && (selected.kind === 'folder' || selected.kind === 'file') && (
+                  <button
+                    className="drill"
+                    title={selected.kind === 'file' ? 'Open symbols' : 'Drill in'}
+                    aria-label={selected.kind === 'file' ? 'Open symbols' : 'Drill in'}
+                    onClick={() => drillIntoNode(selected)}
+                  >
+                    <Icon name="drill" />
+                    <span className="wide-only">{selected.kind === 'file' ? 'Open symbols' : 'Drill in'}</span>
                   </button>
-                  <button onClick={() => void runElkLayout()}>Arrange</button>
-                  <button onClick={() => void exportArchify()}>Export archify</button>
-                  <span className="toolbar-sep" aria-hidden="true" />
-                  <button className="primary" onClick={generateGraph} disabled={Boolean(busy)}>
-                    Scan
-                  </button>
-                </div>
+                )}
               </div>
-              <div className="toolbar-row toolbar-row-sub">
-                <div className="toolbar-group">
+
+              <div className="toolbar-group toolbar-tools">
+                <Select<GraphMode>
+                  className="graph-select"
+                  value={graphMode}
+                  aria-label="Graph view"
+                  options={[
+                    { value: 'files', label: 'Files' },
+                    { value: 'functions', label: 'Functions' },
+                    { value: 'components', label: 'Components' },
+                  ]}
+                  onChange={(m) => void loadGraphMode(m)}
+                />
+                <div className="seg graph-seg" role="group" aria-label="Graph view">
+                  {(['files', 'functions', 'components'] as GraphMode[]).map((m) => (
+                    <button
+                      key={m}
+                      className={graphMode === m ? 'on' : ''}
+                      onClick={() => void loadGraphMode(m)}
+                    >
+                      {m === 'files' ? 'Files' : m === 'functions' ? 'Functions' : 'Components'}
+                    </button>
+                  ))}
+                </div>
+                <Popover label="Layers" title="Edge layers">
                   <div className="seg" role="group" aria-label="Edge layers">
                     <button
                       className={showDependencyEdges ? 'on' : ''}
+                      aria-pressed={showDependencyEdges}
                       onClick={() => setShowDependencyEdges((v) => !v)}
                     >
                       Deps
                     </button>
                     <button
                       className={showDataFlowEdges ? 'on' : ''}
+                      aria-pressed={showDataFlowEdges}
                       onClick={() => setShowDataFlowEdges((v) => !v)}
                     >
                       Data
                     </button>
                     <button
                       className={showHierarchyEdges ? 'on' : ''}
+                      aria-pressed={showHierarchyEdges}
                       onClick={() => setShowHierarchyEdges((v) => !v)}
                     >
                       Tree
                     </button>
                   </div>
-                  <span className="toolbar-sep" aria-hidden="true" />
-                  <button
-                    className={routeFrom ? 'on' : ''}
-                    disabled={!selectedId && !routeFrom}
-                    title="Highlight the shortest dependency route from the selected node to the next node you click"
-                    onClick={() => {
-                      if (routeFrom) {
-                        setRouteFrom(null);
-                        return;
-                      }
-                      setRoutePath(null);
-                      setRouteFrom(selectedId);
-                      setWarning('Route: click the target node.');
-                    }}
-                  >
-                    {routeFrom ? 'Pick target…' : 'Route'}
-                  </button>
-                  {routePath && <button onClick={() => setRoutePath(null)}>Clear route</button>}
-                  {graphMode === 'components' && rolesOf(nodes).length > 1 && (
-                    <select
-                      value={roleFilter.size === 1 ? [...roleFilter][0] : ''}
+                </Popover>
+                <Popover
+                  label={activeOverlays.length ? `Overlays · ${activeOverlays.length}` : 'Overlays'}
+                  title={activeOverlays.length ? `Overlays on: ${activeOverlays.join(', ')}` : 'Overlays'}
+                  on={activeOverlays.length > 0}
+                  className="overlays"
+                >
+                  <div className="overlay-grid">
+                    <span className="overlay-label">Route</span>
+                    <div className="overlay-row">
+                      <button
+                        className={routeFrom ? 'on' : ''}
+                        disabled={!selectedId && !routeFrom}
+                        title="Highlight the shortest dependency route from the selected node to the next node you click"
+                        onClick={() => {
+                          if (routeFrom) {
+                            setRouteFrom(null);
+                            return;
+                          }
+                          setRoutePath(null);
+                          setRouteFrom(selectedId);
+                          notify('Route: click the target node.');
+                        }}
+                      >
+                        {routeFrom ? 'Pick target…' : 'Route'}
+                      </button>
+                      {routePath && <button onClick={() => setRoutePath(null)}>Clear route</button>}
+                    </div>
+
+                    <span className="overlay-label">Role</span>
+                    <Select
+                      value={roleFilter.size === 1 ? [...roleFilter][0]! : ''}
+                      disabled={graphMode !== 'components' || rolesOf(nodes).length <= 1}
                       title="Show only components with this role"
-                      onChange={(e) => setRoleFilter(e.target.value ? new Set([e.target.value]) : new Set())}
-                    >
-                      <option value="">Role: all</option>
-                      {rolesOf(nodes).map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <select
-                    value={selectedFlow}
-                    disabled={graphMode !== 'components'}
-                    title="Draw a flow declared in a .connor.spec"
-                    onFocus={() => {
-                      if (!checkData && !checking) void refreshCheck();
-                    }}
-                    onChange={(e) => setSelectedFlow(e.target.value)}
-                  >
-                    <option value="">{checking && !checkData ? 'Loading flows…' : 'Flow: none'}</option>
-                    {(checkData?.specs ?? []).flatMap((spec) =>
-                      spec.flows.map((flow) => (
-                        <option key={flowKey(spec, flow)} value={flowKey(spec, flow)}>
-                          {spec.component}: {flow.name}
-                        </option>
-                      )),
-                    )}
-                  </select>
-                  <span className="toolbar-sep" aria-hidden="true" />
-                  <div className="input-group">
-                    <input
-                      className="compare-base"
-                      value={compareBase}
-                      disabled={graphMode !== 'components'}
-                      title="Base revision for Compare (e.g. HEAD~10, a sha, a branch)"
-                      onChange={(e) => setCompareBase(e.target.value)}
+                      aria-label="Role filter"
+                      options={[{ value: '', label: 'Role: all' }, ...rolesOf(nodes).map((r) => ({ value: r, label: r }))]}
+                      onChange={(v) => setRoleFilter(v ? new Set([v]) : new Set())}
                     />
-                    <button
-                      className={diffData ? 'on' : ''}
-                      disabled={graphMode !== 'components' || !compareBase.trim()}
-                      title="Diff the components graph at the base revision with the working tree"
-                      onClick={toggleCompare}
-                    >
-                      Compare
-                    </button>
+
+                    <span className="overlay-label">Flow</span>
+                    <Select
+                      value={selectedFlow}
+                      disabled={graphMode !== 'components'}
+                      title="Draw a flow declared in a .connor.spec"
+                      aria-label="Flow"
+                      onFocus={() => {
+                        if (!checkData && !checking) void refreshCheck();
+                      }}
+                      options={[
+                        { value: '', label: checking && !checkData ? 'Loading flows…' : 'Flow: none' },
+                        ...(checkData?.specs ?? []).flatMap((spec) =>
+                          spec.flows.map((flow) => ({
+                            value: flowKey(spec, flow),
+                            label: `${spec.component}: ${flow.name}`,
+                          })),
+                        ),
+                      ]}
+                      onChange={(v) => setSelectedFlow(v)}
+                    />
+
+                    <span className="overlay-label">Compare</span>
+                    <div className="input-group">
+                      <input
+                        className="compare-base"
+                        value={compareBase}
+                        disabled={graphMode !== 'components'}
+                        title="Base revision for Compare (e.g. HEAD~10, a sha, a branch)"
+                        aria-label="Compare base revision"
+                        onChange={(e) => setCompareBase(e.target.value)}
+                      />
+                      <button
+                        className={diffData ? 'on' : ''}
+                        disabled={graphMode !== 'components' || !compareBase.trim()}
+                        title="Diff the components graph at the base revision with the working tree"
+                        onClick={toggleCompare}
+                      >
+                        Compare
+                      </button>
+                    </div>
+
+                    <span className="overlay-label">Shade</span>
+                    <div className="overlay-row">
+                      <button
+                        className={heatData ? 'on' : ''}
+                        disabled={graphMode !== 'components'}
+                        title="Shade components by files changed in the last 10 commits plus uncommitted work"
+                        onClick={toggleHeat}
+                      >
+                        Heat
+                      </button>
+                      <button
+                        className={showViolations ? 'on' : ''}
+                        disabled={checking || graphMode !== 'components'}
+                        onClick={() => void toggleViolations()}
+                        title="Overlay `connor check`: green = declared and used, amber = declared but unused, red = undeclared, red dotted = forbidden by `never`"
+                      >
+                        {checking ? 'Checking…' : 'Violations'}
+                      </button>
+                    </div>
+
+                    <span className="overlay-label">Trace</span>
+                    <div className="overlay-row">
+                      <button
+                        onClick={() => void runTrace()}
+                        disabled={!selected || graphMode === 'files'}
+                        title="Walk calls and data flow from the selected node"
+                      >
+                        Trace
+                      </button>
+                      {traceOrder.length > 0 && <button onClick={() => clearTrace()}>Clear trace</button>}
+                    </div>
                   </div>
-                  <button
-                    className={heatData ? 'on' : ''}
-                    disabled={graphMode !== 'components'}
-                    title="Shade components by files changed in the last 10 commits plus uncommitted work"
-                    onClick={toggleHeat}
-                  >
-                    Heat
+                </Popover>
+                {routeFrom && (
+                  <button className="chip on" title="Click a target node, or click here to cancel" onClick={() => setRouteFrom(null)}>
+                    Pick target…
                   </button>
-                  <button
-                    className={showViolations ? 'on' : ''}
-                    disabled={checking || graphMode !== 'components'}
-                    onClick={() => void toggleViolations()}
-                    title="Overlay `connor check`: green = declared and used, amber = declared but unused, red = undeclared, red dotted = forbidden by `never`"
-                  >
-                    {checking ? 'Checking…' : 'Violations'}
+                )}
+                {routePath && (
+                  <button className="chip" onClick={() => setRoutePath(null)}>
+                    Clear route
                   </button>
-                  <span className="toolbar-sep" aria-hidden="true" />
-                  <button
-                    onClick={() => void runTrace()}
-                    disabled={!selected || graphMode === 'files'}
-                    title="Walk calls and data flow from the selected node"
-                  >
-                    Trace
+                )}
+                {traceOrder.length > 0 && (
+                  <button className="chip" onClick={() => clearTrace()}>
+                    Clear trace
                   </button>
-                  {traceOrder.length > 0 && (
-                    <button onClick={() => clearTrace()}>Clear trace</button>
-                  )}
-                </div>
+                )}
+                {checking && <span className="chip-text">Checking…</span>}
+                <span className="toolbar-sep" aria-hidden="true" />
+                <button onClick={() => void runElkLayout()}>Arrange</button>
+                <button
+                  title="Layout direction"
+                  onClick={() => setLayoutDir((d) => (d === 'DOWN' ? 'RIGHT' : 'DOWN'))}
+                >
+                  {layoutDir === 'DOWN' ? '↓ TB' : '→ LR'}
+                </button>
+                <button title="Export archify" onClick={() => void exportArchify()}>
+                  Export<span className="wide-only"> archify</span>
+                </button>
+                <button className="primary" onClick={generateGraph} disabled={Boolean(busy)}>
+                  Scan
+                </button>
               </div>
             </div>
 
@@ -1491,7 +1614,7 @@ export default function App() {
                     );
                     setRoutePath(path);
                     setRouteFrom(null);
-                    setWarning(
+                    notify(
                       path
                         ? `Route: ${path.length - 1} hop(s)`
                         : 'No route along the visible dependency edges between those nodes.',
@@ -1531,6 +1654,17 @@ export default function App() {
                 }}
                 onNodesChange={(changes) => {
                   setSelectedIds((prev) => applySelect(prev, changes));
+                  // Nodes are controlled: apply drag moves so the node follows the pointer.
+                  const moves = changes.flatMap((c) =>
+                    c.type === 'position' && c.position ? [[c.id, c.position] as const] : [],
+                  );
+                  if (moves.length > 0) {
+                    setElkPositions((prev) => {
+                      const next = new Map(prev);
+                      for (const [id, p] of moves) next.set(id, { x: p.x, y: p.y });
+                      return next;
+                    });
+                  }
                   const sizes = changes.flatMap((c) =>
                     c.type === 'dimensions' && c.dimensions ? [[c.id, c.dimensions] as const] : [],
                   );
@@ -1546,11 +1680,13 @@ export default function App() {
                 onMove={(_, viewport) => setLabelsOn(viewport.zoom >= 1)}
                 className={labelsOn ? 'labels-on' : 'labels-hover'}
                 defaultEdgeOptions={{ interactionWidth: 40 }}
-                selectionOnDrag
                 selectionMode={SelectionMode.Partial}
-                panOnDrag={[1]}
+                // Drag on empty canvas pans (left or middle button); Shift+drag draws a
+                // selection box; ⌘/Ctrl+click adds nodes. Dragging a node moves it.
+                panOnDrag={[0, 1]}
+                selectionKeyCode="Shift"
                 panOnScroll
-                multiSelectionKeyCode={['Meta', 'Control', 'Shift']}
+                multiSelectionKeyCode={['Meta', 'Control']}
                 onNodeDoubleClick={(_, n) => {
                   const found = nodes.find((x) => x.id === n.id);
                   if (!found) return;
@@ -1567,11 +1703,7 @@ export default function App() {
                     next.set(n.id, pos);
                     return next;
                   });
-                  setSavedPositions((prev) => {
-                    const next = new Map(prev);
-                    next.set(n.id, pos);
-                    return next;
-                  });
+                  draggedRef.current.set(n.id, pos);
                   void api
                     .saveLayout(graphMode, { [n.id]: [pos.x, pos.y] })
                     .catch(() => {});
@@ -1586,6 +1718,8 @@ export default function App() {
                 <Controls showInteractive={false} />
               </ReactFlow>
             )}
+
+            <ToastStack toasts={toasts} busy={busy} onDismiss={dismissToast} placement="canvas" />
 
             <div className="canvas-foot">
               <span>
@@ -1606,9 +1740,10 @@ export default function App() {
                 {helpOpen && (
                   <div className="canvas-help" role="dialog" aria-label="Canvas controls">
                     <div><kbd>Click</kbd> inspect a node or arrow</div>
-                    <div><kbd>Drag</kbd> box-select</div>
-                    <div><kbd>⇧/⌘ Click</kbd> add to selection</div>
-                    <div><kbd>Scroll</kbd>, <kbd>Space+drag</kbd> or <kbd>Middle-drag</kbd> pan</div>
+                    <div><kbd>Drag</kbd> canvas to pan, a node to move it</div>
+                    <div><kbd>Shift+drag</kbd> box-select</div>
+                    <div><kbd>⌘/Ctrl click</kbd> add to selection</div>
+                    <div><kbd>Scroll</kbd> pan · <kbd>Pinch</kbd> or <kbd>⌘/Ctrl scroll</kbd> zoom</div>
                     <div><kbd>Double-click</kbd> drill in</div>
                     <div><kbd>Right-click</kbd> actions</div>
                     <div>Hover an arrow or zoom in to see its label</div>
@@ -1628,13 +1763,6 @@ export default function App() {
                 <span className="tab-count">{activeThread?.reviewQueue.length ?? 0}</span>
               </button>
               <button
-                className={rightTab === 'chat' ? 'active' : ''}
-                onClick={() => setRightTab('chat')}
-              >
-                Chat
-                <span className="tab-count">{activeThread?.messages.length ?? 0}</span>
-              </button>
-              <button
                 className={rightTab === 'agent' ? 'active' : ''}
                 onClick={() => setRightTab('agent')}
               >
@@ -1648,7 +1776,7 @@ export default function App() {
               </button>
             </div>
 
-            <div className={`dock-body${rightTab === 'chat' ? ' chat-body' : ''}`}>
+            <div className="dock-body">
               {activeThread?.pendingWriteApproval && (
                 <div className="card approval-banner">
                   <h3>Out-of-scope write blocked</h3>
@@ -1681,8 +1809,7 @@ export default function App() {
                   {activeThread && !currentReviewItem && (
                     <div className="empty-state">
                       <h3>Queue is empty</h3>
-                      <p>Ask in the Chat tab to generate review items for this scope.</p>
-                      <button onClick={() => setRightTab('chat')}>Go to chat</button>
+                      <p>Ask below to generate review items for this scope.</p>
                     </div>
                   )}
 
@@ -1848,21 +1975,10 @@ export default function App() {
                       </div>
                     </>
                   )}
-                </>
-              )}
-
-              {rightTab === 'chat' && (
-                <>
-                  {!activeThread && (
-                    <div className="empty-state">
-                      <h3>No active thread</h3>
-                      <p>Pin a thread to a folder to start a scoped conversation.</p>
-                      <button onClick={() => setDrawerOpen(true)}>Open threads</button>
-                    </div>
-                  )}
-
                   {activeThread && (
-                    <>
+                    <details className="disclosure queue-ask" open={activeThread.reviewQueue.length === 0}>
+                      <summary>Ask for review items</summary>
+
                       <div className="turn-settings">
                         <label className="field">
                           <span>Goal</span>
@@ -1871,18 +1987,15 @@ export default function App() {
                         <div className="field-row">
                           <label className="field">
                             <span>Source</span>
-                            <select
+                            <Select<HarnessConfig['source']>
                               value={config.source}
-                              onChange={(e) =>
-                                setConfig((c) => ({
-                                  ...c,
-                                  source: e.target.value as HarnessConfig['source'],
-                                }))
-                              }
-                            >
-                              <option value="model">Live model</option>
-                              <option value="mock">Deterministic</option>
-                            </select>
+                              aria-label="Source"
+                              options={[
+                                { value: 'model', label: 'Live model' },
+                                { value: 'mock', label: 'Deterministic' },
+                              ]}
+                              onChange={(source) => setConfig((c) => ({ ...c, source }))}
+                            />
                           </label>
                           <label className="field">
                             <span>Model (server)</span>
@@ -1929,7 +2042,7 @@ export default function App() {
                           onChange={(e) => setWritePathInput(e.target.value)}
                         />
                       </details>
-                    </>
+                    </details>
                   )}
                 </>
               )}
@@ -2063,9 +2176,6 @@ export default function App() {
 
                       {(selected.kind === 'folder' || selected.kind === 'file') && (
                         <div className="row">
-                          <button onClick={() => setRightTab('chat')}>
-                            Scoped chat
-                          </button>
                           <button
                             className="primary"
                             onClick={() => {
@@ -2228,7 +2338,7 @@ export default function App() {
                     api
                       .startDeviceOAuth('openai')
                       .then(setDeviceOAuth)
-                      .catch((e) => setWarning(String(e)))
+                      .catch((e) => notifyError(e))
                   }
                 >
                   OpenAI device flow
@@ -2257,7 +2367,7 @@ export default function App() {
                             setBrowserPasteCode('');
                             void refreshUsageAndProviders();
                           })
-                          .catch((e) => setWarning(String(e)));
+                          .catch((e) => notifyError(e));
                       }}
                     >
                       Exchange
@@ -2285,7 +2395,7 @@ export default function App() {
                             void refreshUsageAndProviders();
                           }
                         })
-                        .catch((e) => setWarning(String(e)))
+                        .catch((e) => notifyError(e))
                     }
                   >
                     Poll approval
@@ -2299,10 +2409,15 @@ export default function App() {
               <p className="note">Direct OpenAI Responses or Anthropic Messages API</p>
               <label className="field">
                 <span>Provider</span>
-                <select value={apiKeyProvider} onChange={(e) => setApiKeyProvider(e.target.value)}>
-                  <option value="openai">OpenAI · openai-compat</option>
-                  <option value="anthropic">Anthropic · anthropic-compat</option>
-                </select>
+                <Select
+                  value={apiKeyProvider}
+                  aria-label="Provider"
+                  options={[
+                    { value: 'openai', label: 'OpenAI · openai-compat' },
+                    { value: 'anthropic', label: 'Anthropic · anthropic-compat' },
+                  ]}
+                  onChange={setApiKeyProvider}
+                />
               </label>
               <div className="inline-form">
                 <input

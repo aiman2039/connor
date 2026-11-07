@@ -204,7 +204,7 @@ export type AgentDecision = 'allow_once' | 'allow_always' | 'deny';
 
 export type TranscriptEntry =
   | { kind: 'user'; text: string }
-  | { kind: 'assistant'; text: string }
+  | { kind: 'assistant'; text: string; fork_at?: number }
   | { kind: 'tool_call'; id: string; name: string; input: unknown }
   | { kind: 'tool_result'; id: string; content: string; is_error: boolean };
 
@@ -214,6 +214,8 @@ export interface AgentThreadHeader {
   provider: string;
   model: string;
   created_ms: number;
+  /** The thread this one was forked or handed off from. */
+  parent?: string;
 }
 
 export interface AgentThreadView {
@@ -222,6 +224,7 @@ export interface AgentThreadView {
   goal: string;
   provider: string;
   model: string;
+  parent: string | null;
   pending: Approval | null;
   transcript: TranscriptEntry[];
   summary: string | null;
@@ -323,4 +326,13 @@ export interface PromptPreview {
   totalTokens: number;
   wraps: { folder: string; prompt: PromptWrapFields }[];
   promptHooks: string[];
+}
+
+/** POST /api/agent/threads/{id}/fork body. */
+export interface AgentForkBody {
+  /** A transcript `fork_at`; omitted = after the last finished turn. */
+  keep?: number;
+  scope?: string;
+  goal?: string;
+  mode: 'full' | 'summary';
 }
