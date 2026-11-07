@@ -1,0 +1,195 @@
+#![allow(clippy::unwrap_used, reason = "test assertions may panic")]
+//! End-to-end runs of `connor chat` with scripted model turns (no network).
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+fn repo() -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "connor-chat-test-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("a")).unwrap();
+    std::fs::create_dir_all(dir.join("b")).unwrap();
+    dir
+}
+
+fn script(dir: &Path, name: &str, turns: &serde_json::Value) -> PathBuf {
+    let path = dir.join(name);
+    std::fs::write(&path, turns.to_string()).unwrap();
+    path
+}
+
+fn write_then_done() -> serde_json::Value {
+    serde_json::json!([
+        { "content": [{ "type": "tool_use", "id": "c1", "name": "write_file",
+                        "input": { "path": "b/x.txt", "content": "hi" } }],
+          "stop": "tool_use" },
+        { "content": [{ "type": "text", "text": "done" }], "stop": "end_turn" }
+    ])
+}
+
+fn chat(dir: &Path, args: &[&str], stdin: &str) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_connor"))
+        .arg("chat")
+        .arg("--root")
+        .arg(dir)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn stdout(out: &Output) -> String {
+    String::from_utf8(out.stdout.clone()).unwrap()
+}
+
+fn thread_id(out: &Output) -> String {
+    stdout(out)
+        .lines()
+        .next()
+        .and_then(|l| l.strip_prefix("thread "))
+        .and_then(|l| l.split_whitespace().next())
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn out_of_scope_write_asks_and_allow_once_writes() {
+    let dir = repo();
+    let file = script(&dir, "s.json", &write_then_done());
+    let out = chat(
+        &dir,
+        &[
+            "--scope",
+            "a",
+            "--goal",
+            "g",
+            "--scripted",
+            file.to_str().unwrap(),
+            "write b",
+        ],
+        "o\n",
+    );
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(
+        text.contains("? permission: write `b/x.txt`: `b/x.txt` is outside the active scope `a`"),
+        "{text}"
+    );
+    assert!(text.contains("\ndone\n"), "{text}");
+    assert_eq!(std::fs::read_to_string(dir.join("b/x.txt")).unwrap(), "hi");
+}
+
+#[test]
+fn no_input_denies() {
+    let dir = repo();
+    let file = script(&dir, "s.json", &write_then_done());
+    let out = chat(
+        &dir,
+        &[
+            "--scope",
+            "a",
+            "--scripted",
+            file.to_str().unwrap(),
+            "write b",
+        ],
+        "",
+    );
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("(no input: denied)"), "{text}");
+    assert!(text.contains("✗ denied by the user"), "{text}");
+    assert!(!dir.join("b/x.txt").exists());
+}
+
+#[test]
+fn threads_are_saved_listed_and_resumed() {
+    let dir = repo();
+    let first = script(
+        &dir,
+        "1.json",
+        &serde_json::json!([
+            { "content": [{ "type": "text", "text": "hello" }], "stop": "end_turn" }
+        ]),
+    );
+    let out = chat(
+        &dir,
+        &[
+            "--goal",
+            "say hi",
+            "--scripted",
+            first.to_str().unwrap(),
+            "hi",
+        ],
+        "",
+    );
+    assert_eq!(out.status.code(), Some(0));
+    let id = thread_id(&out);
+    assert!(
+        dir.join(format!(".connor-state/threads/{id}.jsonl"))
+            .exists()
+    );
+
+    let list = chat(&dir, &["--list"], "");
+    assert!(
+        stdout(&list).contains(&format!("{id}  anthropic claude-opus-5-5  say hi")),
+        "{}",
+        stdout(&list)
+    );
+
+    let second = script(
+        &dir,
+        "2.json",
+        &serde_json::json!([
+            { "content": [{ "type": "text", "text": "again" }], "stop": "end_turn" }
+        ]),
+    );
+    let out = chat(
+        &dir,
+        &[
+            "--resume",
+            &id,
+            "--scripted",
+            second.to_str().unwrap(),
+            "more",
+        ],
+        "",
+    );
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.starts_with(&format!("thread {id}")), "{text}");
+    assert!(text.contains("\nagain\n"), "{text}");
+}
+
+#[test]
+fn bad_scope_and_missing_openai_model_fail() {
+    let dir = repo();
+    let out = chat(&dir, &["--scope", "nope", "x"], "");
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        String::from_utf8(out.stderr)
+            .unwrap()
+            .contains("scope `nope` is not a folder")
+    );
+    let out = chat(&dir, &["--provider", "openai", "x"], "");
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        String::from_utf8(out.stderr)
+            .unwrap()
+            .contains("--model is required")
+    );
+}

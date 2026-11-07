@@ -80,10 +80,10 @@ impl ThreadStore {
                 id: header.id.clone(),
             });
         }
-        std::fs::create_dir_all(&self.dir).map_err(|source| self.io(&self.dir, source))?;
+        std::fs::create_dir_all(&self.dir).map_err(|source| Self::io(&self.dir, source))?;
         let mut lines = Self::line(&Record::Header(header.clone()));
         lines.push_str(&Self::state_line(thread, Self::final_len(thread)));
-        self.append_raw(&path, &lines)
+        Self::append_raw(&path, &lines)
     }
 
     /// Appends messages `saved..` that became final and a state record. Returns the new
@@ -97,7 +97,7 @@ impl ThreadStore {
             }));
         }
         lines.push_str(&Self::state_line(thread, final_len));
-        self.append_raw(&self.path(&thread.id), &lines)?;
+        Self::append_raw(&self.path(&thread.id), &lines)?;
         Ok(final_len)
     }
 
@@ -106,7 +106,7 @@ impl ThreadStore {
         let path = self.path(id);
         let text = std::fs::read_to_string(&path).map_err(|source| match source.kind() {
             std::io::ErrorKind::NotFound => StoreError::NotFound { id: id.to_string() },
-            _ => self.io(&path, source),
+            _ => Self::io(&path, source),
         })?;
         let records = Self::parse(&path, &text)?;
         let mut header = None;
@@ -211,22 +211,22 @@ impl ThreadStore {
         line
     }
 
-    fn append_raw(&self, path: &Path, lines: &str) -> Result<(), StoreError> {
+    fn append_raw(path: &Path, lines: &str) -> Result<(), StoreError> {
         let mut file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(path)
-            .map_err(|source| self.io(path, source))?;
+            .map_err(|source| Self::io(path, source))?;
         file.write_all(lines.as_bytes())
             .and_then(|()| file.sync_data())
-            .map_err(|source| self.io(path, source))
+            .map_err(|source| Self::io(path, source))
     }
 
     fn path(&self, id: &str) -> PathBuf {
         self.dir.join(format!("{id}.jsonl"))
     }
 
-    fn io(&self, path: &Path, source: std::io::Error) -> StoreError {
+    fn io(path: &Path, source: std::io::Error) -> StoreError {
         StoreError::Io {
             path: path.display().to_string(),
             source,

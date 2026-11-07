@@ -1,0 +1,390 @@
+//! `connor chat`: the terminal frontend for the agent loop.
+
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::ValueEnum;
+use connor_backend::agent::{
+    AgentEvent, AgentRunner, AgentThread, Approval, Decision, RunEnd, ThreadHeader, ThreadStore,
+};
+use connor_backend::config::HarnessConfig;
+use connor_backend::llm::{
+    AnthropicClient, ContentBlock, Message, ModelClient, ModelResponse, OpenAiClient, Role,
+    ScriptedClient, StopReason, Usage,
+};
+
+use crate::RootHelpers;
+
+const DEFAULT_ANTHROPIC_MODEL: &str = "claude-opus-5-5";
+const MAX_TOKENS: u32 = 16_000;
+const SHOWN_RESULT_CHARS: usize = 400;
+
+#[derive(clap::Args)]
+pub struct ChatArgs {
+    /// Message to send. Without it, `chat` reads messages from stdin until `/exit`.
+    message: Option<String>,
+    /// Repo root. Default: git top-level of the current directory.
+    #[arg(long)]
+    root: Option<PathBuf>,
+    /// Scope folder for a new thread, repo-relative.
+    #[arg(long, default_value = ".")]
+    scope: String,
+    /// One-line goal for a new thread; re-sent every turn.
+    #[arg(long, default_value = "")]
+    goal: String,
+    #[arg(long, value_enum, default_value_t = ProviderArg::Anthropic)]
+    provider: ProviderArg,
+    /// Model id. Default for Anthropic: `claude-opus-5-5`. Required for OpenAI.
+    #[arg(long)]
+    model: Option<String>,
+    /// Anthropic effort: low, medium, high, xhigh, max.
+    #[arg(long, default_value = "high")]
+    effort: String,
+    /// Model calls per message before Connor stops and asks you to continue.
+    #[arg(long, default_value_t = 50)]
+    max_steps: usize,
+    /// Continue a saved thread.
+    #[arg(long)]
+    resume: Option<String>,
+    /// List saved threads and exit.
+    #[arg(long)]
+    list: bool,
+    /// Replay model responses from a JSON file instead of calling a provider (tests).
+    #[arg(long, hide = true)]
+    scripted: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ProviderArg {
+    Anthropic,
+    Openai,
+}
+
+/// One scripted model turn: the assistant blocks and the stop reason.
+#[derive(serde::Deserialize)]
+struct ScriptedTurn {
+    content: Vec<ContentBlock>,
+    stop: StopReason,
+}
+
+pub struct ChatCommand;
+
+impl ChatCommand {
+    pub fn execute(args: &ChatArgs) -> Result<ExitCode, String> {
+        let root = RootHelpers::resolve(args.root.as_deref())?
+            .canonicalize()
+            .map_err(|err| format!("cannot resolve root: {err}"))?;
+        let store = ThreadStore::new(&root);
+        if args.list {
+            Self::list(&store)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        let (header, thread, saved) = Self::open_thread(args, &store, &root)?;
+        let client = Self::client(args, &header)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|err| format!("cannot start runtime: {err}"))?;
+        let config = HarnessConfig::default();
+        let runner = AgentRunner {
+            client: &client,
+            workspace_root: &root,
+            config: &config,
+            model: &header.model,
+            max_tokens: MAX_TOKENS,
+            max_steps: args.max_steps,
+        };
+        let mut session = Session {
+            runner,
+            store: &store,
+            thread,
+            saved,
+            usage: Usage::default(),
+        };
+        Out::line(&format!(
+            "thread {} · scope `{}` · {} {}",
+            header.id, session.thread.scope, header.provider, header.model
+        ));
+        runtime.block_on(session.run(args.message.as_deref()))?;
+        Ok(ExitCode::SUCCESS)
+    }
+
+    fn list(store: &ThreadStore) -> Result<(), String> {
+        for h in store.list().map_err(|err| err.to_string())? {
+            Out::line(&format!("{}  {} {}  {}", h.id, h.provider, h.model, h.goal));
+        }
+        Ok(())
+    }
+
+    fn open_thread(
+        args: &ChatArgs,
+        store: &ThreadStore,
+        root: &Path,
+    ) -> Result<(ThreadHeader, AgentThread, usize), String> {
+        if let Some(id) = &args.resume {
+            return store.load(id).map_err(|err| err.to_string());
+        }
+        let scope = connor_backend::scope::ScopeHelpers::normalize_rel_folder(&args.scope);
+        if !root.join(&scope).is_dir() {
+            return Err(format!("scope `{scope}` is not a folder in the repo"));
+        }
+        let (provider, model) = match args.provider {
+            ProviderArg::Anthropic => (
+                "anthropic",
+                args.model
+                    .clone()
+                    .unwrap_or_else(|| DEFAULT_ANTHROPIC_MODEL.to_string()),
+            ),
+            ProviderArg::Openai => (
+                "openai",
+                args.model
+                    .clone()
+                    .ok_or("--model is required with --provider openai")?,
+            ),
+        };
+        let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let header = ThreadHeader {
+            id: id.clone(),
+            goal: args.goal.clone(),
+            provider: provider.to_string(),
+            model,
+            created_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+        };
+        let thread = AgentThread::new(id, scope, args.goal.clone());
+        store
+            .create(&header, &thread)
+            .map_err(|err| err.to_string())?;
+        Ok((header, thread, 0))
+    }
+
+    fn client(args: &ChatArgs, header: &ThreadHeader) -> Result<ModelClient, String> {
+        if let Some(path) = &args.scripted {
+            let text = std::fs::read_to_string(path)
+                .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
+            let turns: Vec<ScriptedTurn> =
+                serde_json::from_str(&text).map_err(|err| format!("invalid script: {err}"))?;
+            let responses = turns
+                .into_iter()
+                .map(|turn| ModelResponse {
+                    message: Message {
+                        role: Role::Assistant,
+                        content: turn.content,
+                        raw: None,
+                    },
+                    stop: turn.stop,
+                    usage: Usage::default(),
+                    notices: Vec::new(),
+                })
+                .collect();
+            return Ok(ModelClient::Scripted(ScriptedClient::new(responses)));
+        }
+        let client = match header.provider.as_str() {
+            "openai" => OpenAiClient::from_env().map(ModelClient::OpenAi),
+            _ => AnthropicClient::from_env(&args.effort).map(ModelClient::Anthropic),
+        };
+        client.map_err(|err| err.to_string())
+    }
+}
+
+struct Session<'a> {
+    runner: AgentRunner<'a>,
+    store: &'a ThreadStore,
+    thread: AgentThread,
+    saved: usize,
+    usage: Usage,
+}
+
+impl Session<'_> {
+    async fn run(&mut self, message: Option<&str>) -> Result<(), String> {
+        if self.thread.pending.is_some() {
+            self.decide_and_resume().await?;
+        }
+        if let Some(message) = message {
+            return self.turn(message).await;
+        }
+        loop {
+            let Some(line) = Input::read("you> ")? else {
+                return Ok(());
+            };
+            match line.trim() {
+                "" => {}
+                "/exit" | "/quit" => return Ok(()),
+                text => self.turn(text).await?,
+            }
+        }
+    }
+
+    async fn turn(&mut self, text: &str) -> Result<(), String> {
+        let mut usage = Usage::default();
+        let result = self
+            .runner
+            .send(&mut self.thread, text, &mut |event| {
+                Render::event(&event, &mut usage);
+            })
+            .await;
+        self.add_usage(usage);
+        self.after(result).await
+    }
+
+    async fn decide_and_resume(&mut self) -> Result<(), String> {
+        while let Some(pending) = &self.thread.pending {
+            let decision = Input::decision(&pending.approval)?;
+            let mut usage = Usage::default();
+            let result = self
+                .runner
+                .resume(&mut self.thread, decision, &mut |event| {
+                    Render::event(&event, &mut usage);
+                })
+                .await;
+            self.add_usage(usage);
+            self.save()?;
+            Self::report(result)?;
+        }
+        Ok(())
+    }
+
+    async fn after(
+        &mut self,
+        result: Result<RunEnd, connor_backend::agent::AgentError>,
+    ) -> Result<(), String> {
+        self.save()?;
+        Self::report(result)?;
+        self.decide_and_resume().await
+    }
+
+    /// Every run end is already shown through events; only errors stop the session.
+    fn report(result: Result<RunEnd, connor_backend::agent::AgentError>) -> Result<(), String> {
+        result.map(|_| ()).map_err(|err| err.to_string())
+    }
+
+    fn add_usage(&mut self, usage: Usage) {
+        self.usage.input_tokens += usage.input_tokens;
+        self.usage.output_tokens += usage.output_tokens;
+        self.usage.cache_read_tokens += usage.cache_read_tokens;
+        self.usage.cache_write_tokens += usage.cache_write_tokens;
+        if usage != Usage::default() {
+            Out::line(&format!(
+                "  [tokens: {} in ({} cached), {} out]",
+                usage.input_tokens, usage.cache_read_tokens, usage.output_tokens
+            ));
+        }
+    }
+
+    fn save(&mut self) -> Result<(), String> {
+        self.saved = self
+            .store
+            .save(&self.thread, self.saved)
+            .map_err(|err| err.to_string())?;
+        Ok(())
+    }
+}
+
+struct Render;
+
+impl Render {
+    fn event(event: &AgentEvent, usage: &mut Usage) {
+        match event {
+            AgentEvent::Message { text } => Out::line(text),
+            AgentEvent::ToolCall { name, input, .. } => {
+                Out::line(&format!(
+                    "→ {name} {}",
+                    Self::short(&input.to_string(), 200)
+                ));
+            }
+            AgentEvent::ToolResult {
+                content, is_error, ..
+            } => {
+                let mark = if *is_error { "✗" } else { "✓" };
+                Out::line(&format!(
+                    "  {mark} {}",
+                    Self::short(content, SHOWN_RESULT_CHARS)
+                ));
+            }
+            AgentEvent::PermissionRequest { .. } => {}
+            AgentEvent::ScopeChanged { scope } => Out::line(&format!("scope widened to `{scope}`")),
+            AgentEvent::Notice { text } => Out::line(&format!("! {text}")),
+            AgentEvent::Usage { usage: u } => {
+                usage.input_tokens += u.input_tokens;
+                usage.output_tokens += u.output_tokens;
+                usage.cache_read_tokens += u.cache_read_tokens;
+                usage.cache_write_tokens += u.cache_write_tokens;
+            }
+            AgentEvent::Done { stop } => match stop {
+                StopReason::EndTurn | StopReason::ToolUse => {}
+                StopReason::MaxTokens => Out::line("! stopped: output token limit"),
+                StopReason::Refusal(why) => Out::line(&format!("! declined: {why}")),
+            },
+            AgentEvent::StepLimit { steps } => Out::line(&format!(
+                "! stopped after {steps} model calls; send a message to continue"
+            )),
+        }
+    }
+
+    fn short(text: &str, max: usize) -> String {
+        let one_line = text.trim().replace('\n', " ⏎ ");
+        if one_line.chars().count() <= max {
+            one_line
+        } else {
+            format!("{}…", one_line.chars().take(max).collect::<String>())
+        }
+    }
+}
+
+struct Input;
+
+impl Input {
+    /// `None` at end of input.
+    fn read(prompt: &str) -> Result<Option<String>, String> {
+        Out::text(prompt);
+        let mut line = String::new();
+        let n = std::io::stdin()
+            .lock()
+            .read_line(&mut line)
+            .map_err(|err| format!("cannot read input: {err}"))?;
+        Ok((n > 0).then_some(line))
+    }
+
+    /// Asks until the answer is valid. End of input denies.
+    fn decision(approval: &Approval) -> Result<Decision, String> {
+        let (what, always) = match approval {
+            Approval::Write { path, reason } => {
+                (format!("write `{path}`: {reason}"), "always = widen scope")
+            }
+            Approval::Command { argv } => (
+                format!("run `{}`", argv.join(" ")),
+                "always = allow this exact command for the thread",
+            ),
+        };
+        Out::line(&format!("? permission: {what}"));
+        loop {
+            let Some(answer) = Self::read(&format!("  [o]nce / [a]lways ({always}) / [d]eny > "))?
+            else {
+                Out::line("(no input: denied)");
+                return Ok(Decision::Deny);
+            };
+            match answer.trim() {
+                "o" | "once" => return Ok(Decision::AllowOnce),
+                "a" | "always" => return Ok(Decision::AllowAlways),
+                "d" | "deny" => return Ok(Decision::Deny),
+                _ => {}
+            }
+        }
+    }
+}
+
+struct Out;
+
+impl Out {
+    fn line(text: &str) {
+        let _ = writeln!(std::io::stdout(), "{text}");
+    }
+
+    fn text(text: &str) {
+        let mut stdout = std::io::stdout();
+        let _ = write!(stdout, "{text}");
+        let _ = stdout.flush();
+    }
+}

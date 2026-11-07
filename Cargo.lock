@@ -329,7 +329,10 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "connor-backend",
+ "serde",
  "serde_json",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

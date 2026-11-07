@@ -7,6 +7,7 @@
 //! - Commands: an argv array, never a shell string. Allowlisted verify commands run
 //!   directly; anything else needs approval.
 
+use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -170,13 +171,10 @@ impl ToolHelpers {
             .unwrap_or(MAX_READ_LINES)
             .min(MAX_READ_LINES);
         let total = text.lines().count();
-        let mut out: String = text
-            .lines()
-            .enumerate()
-            .skip(offset - 1)
-            .take(limit)
-            .map(|(i, line)| format!("{:>6}\t{line}\n", i + 1))
-            .collect();
+        let mut out = String::new();
+        for (i, line) in text.lines().enumerate().skip(offset - 1).take(limit) {
+            let _ = writeln!(out, "{:>6}\t{line}", i + 1);
+        }
         if offset - 1 + limit < total {
             out.push_str(&format!(
                 "[{total} lines total; use offset/limit to read more]\n"

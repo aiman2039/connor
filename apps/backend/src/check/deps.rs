@@ -56,8 +56,8 @@ impl DependencyHelpers {
             let mut valid = BTreeSet::new();
             for raw in &meta.declared_deps {
                 let dep = ScopeHelpers::normalize_rel_folder(raw);
-                match Self::invalid_target(folder, &dep, &folders) {
-                    Some(reason) => out.push(Diagnostic {
+                if let Some(reason) = Self::invalid_target(folder, &dep, &folders) {
+                    out.push(Diagnostic {
                         file: file.clone(),
                         line: None,
                         code: Code::C0003,
@@ -65,23 +65,22 @@ impl DependencyHelpers {
                         help: Some(format!("remove `\"{raw}\"` from `declaredDeps`")),
                         component: Some(folder.to_string()),
                         target: Some(dep.clone()),
-                    }),
-                    None => {
-                        if !used.contains(&(folder, dep.as_str())) {
-                            out.push(Diagnostic {
-                                file: file.clone(),
-                                line: None,
-                                code: Code::C0005,
-                                message: format!(
-                                    "declared dependency `{dep}` is not used by `{folder}`"
-                                ),
-                                help: Some(format!("remove `\"{raw}\"` from `declaredDeps`")),
-                                component: Some(folder.to_string()),
-                                target: Some(dep.clone()),
-                            });
-                        }
-                        valid.insert(dep);
+                    });
+                } else {
+                    if !used.contains(&(folder, dep.as_str())) {
+                        out.push(Diagnostic {
+                            file: file.clone(),
+                            line: None,
+                            code: Code::C0005,
+                            message: format!(
+                                "declared dependency `{dep}` is not used by `{folder}`"
+                            ),
+                            help: Some(format!("remove `\"{raw}\"` from `declaredDeps`")),
+                            component: Some(folder.to_string()),
+                            target: Some(dep.clone()),
+                        });
                     }
+                    valid.insert(dep);
                 }
             }
             declared.insert(folder, valid);
