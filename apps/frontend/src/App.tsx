@@ -1264,173 +1264,186 @@ export default function App() {
 
           <section className="canvas-col">
             <div className="canvas-toolbar">
-              <div className="toolbar-group">
-                <button
-                  className={`icon ghost${drawerOpen ? ' on' : ''}`}
-                  onClick={() => setDrawerOpen((open) => !open)}
-                  title="Toggle files, threads, and rules sidebar"
-                  aria-label="Toggle sidebar"
-                >
-                  ☰
-                </button>
-                <div className="crumbs">
-                  {trail.map((entry, index) => {
-                    const isLast = index === trail.length - 1;
-                    const showEllipsis = trail.length > 3 && index === 0;
-                    const hidden = trail.length > 3 && index !== 0 && index < trail.length - 2;
-                    if (hidden) return null;
-                    return (
-                      <span key={`${entry.path}-${index}`} className="crumb-slot">
-                        {index > 0 && !showEllipsis && <span className="crumb-sep">›</span>}
-                        <button
-                          className={`crumb${isLast ? ' active' : ' current-path'}`}
-                          title={entry.path || 'Component overview'}
-                          onClick={() => void goToTrailIndex(trail, index)}
-                        >
-                          {entry.label}
-                        </button>
-                        {showEllipsis && <span className="crumb-sep">› … ›</span>}
-                      </span>
-                    );
-                  })}
-                </div>
-                {selected && (selected.kind === 'folder' || selected.kind === 'file') && (
-                  <button onClick={() => drillIntoNode(selected)}>
-                    {selected.kind === 'file' ? 'Open symbols' : 'Drill in'}
-                  </button>
-                )}
-              </div>
-
-              <div className="toolbar-group">
-                <div className="seg" role="group" aria-label="Edge layers">
+              <div className="toolbar-row">
+                <div className="toolbar-group toolbar-nav">
                   <button
-                    className={showDependencyEdges ? 'on' : ''}
-                    onClick={() => setShowDependencyEdges((v) => !v)}
+                    className={`icon ghost${drawerOpen ? ' on' : ''}`}
+                    onClick={() => setDrawerOpen((open) => !open)}
+                    title="Toggle files, threads, and rules sidebar"
+                    aria-label="Toggle sidebar"
                   >
-                    Deps
+                    ☰
                   </button>
-                  <button
-                    className={showDataFlowEdges ? 'on' : ''}
-                    onClick={() => setShowDataFlowEdges((v) => !v)}
-                  >
-                    Data
-                  </button>
-                  <button
-                    className={showHierarchyEdges ? 'on' : ''}
-                    onClick={() => setShowHierarchyEdges((v) => !v)}
-                  >
-                    Tree
-                  </button>
-                </div>
-                <button
-                  className={routeFrom ? 'on' : ''}
-                  disabled={!selectedId && !routeFrom}
-                  title="Highlight the shortest dependency route from the selected node to the next node you click"
-                  onClick={() => {
-                    if (routeFrom) {
-                      setRouteFrom(null);
-                      return;
-                    }
-                    setRoutePath(null);
-                    setRouteFrom(selectedId);
-                    setWarning('Route: click the target node.');
-                  }}
-                >
-                  {routeFrom ? 'Pick target…' : 'Route from here'}
-                </button>
-                {routePath && <button onClick={() => setRoutePath(null)}>Clear route</button>}
-                {graphMode === 'components' && rolesOf(nodes).length > 1 && (
-                  <select
-                    value={roleFilter.size === 1 ? [...roleFilter][0] : ''}
-                    title="Show only components with this role"
-                    onChange={(e) => setRoleFilter(e.target.value ? new Set([e.target.value]) : new Set())}
-                  >
-                    <option value="">Role: all</option>
-                    {rolesOf(nodes).map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <select
-                  value={selectedFlow}
-                  disabled={graphMode !== 'components'}
-                  title="Draw a flow declared in a .connor.spec"
-                  onFocus={() => {
-                    if (!checkData && !checking) void refreshCheck();
-                  }}
-                  onChange={(e) => setSelectedFlow(e.target.value)}
-                >
-                  <option value="">{checking && !checkData ? 'Loading flows…' : 'Flow: none'}</option>
-                  {(checkData?.specs ?? []).flatMap((spec) =>
-                    spec.flows.map((flow) => (
-                      <option key={flowKey(spec, flow)} value={flowKey(spec, flow)}>
-                        {spec.component}: {flow.name}
-                      </option>
-                    )),
-                  )}
-                </select>
-                <input
-                  className="compare-base"
-                  value={compareBase}
-                  disabled={graphMode !== 'components'}
-                  title="Base revision for Compare (e.g. HEAD~10, a sha, a branch)"
-                  onChange={(e) => setCompareBase(e.target.value)}
-                />
-                <button
-                  className={diffData ? 'on' : ''}
-                  disabled={graphMode !== 'components' || !compareBase.trim()}
-                  title="Diff the components graph at the base revision with the working tree"
-                  onClick={toggleCompare}
-                >
-                  Compare
-                </button>
-                <button
-                  className={heatData ? 'on' : ''}
-                  disabled={graphMode !== 'components'}
-                  title="Shade components by files changed in the last 10 commits plus uncommitted work"
-                  onClick={toggleHeat}
-                >
-                  Heat
-                </button>
-                <button
-                  className={showViolations ? 'on' : ''}
-                  disabled={checking || graphMode !== 'components'}
-                  onClick={() => void toggleViolations()}
-                  title="Overlay `connor check`: green = declared and used, amber = declared but unused, red = undeclared, red dotted = forbidden by `never`"
-                >
-                  {checking ? 'Checking…' : 'Violations'}
-                </button>
-                <div className="seg">
-                  {(['files', 'functions', 'components'] as GraphMode[]).map((m) => (
-                    <button
-                      key={m}
-                      className={graphMode === m ? 'on' : ''}
-                      onClick={() => void loadGraphMode(m)}
-                    >
-                      {m === 'files' ? 'Files' : m === 'functions' ? 'Functions' : 'Components'}
+                  <div className="crumbs">
+                    {trail.map((entry, index) => {
+                      const isLast = index === trail.length - 1;
+                      const showEllipsis = trail.length > 3 && index === 0;
+                      const hidden = trail.length > 3 && index !== 0 && index < trail.length - 2;
+                      if (hidden) return null;
+                      return (
+                        <span key={`${entry.path}-${index}`} className="crumb-slot">
+                          {index > 0 && !showEllipsis && <span className="crumb-sep">›</span>}
+                          <button
+                            className={`crumb${isLast ? ' active' : ' current-path'}`}
+                            title={entry.path || 'Component overview'}
+                            onClick={() => void goToTrailIndex(trail, index)}
+                          >
+                            {entry.label}
+                          </button>
+                          {showEllipsis && <span className="crumb-sep">› … ›</span>}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  {selected && (selected.kind === 'folder' || selected.kind === 'file') && (
+                    <button onClick={() => drillIntoNode(selected)}>
+                      {selected.kind === 'file' ? 'Open symbols' : 'Drill in'}
                     </button>
-                  ))}
+                  )}
                 </div>
-                <button
-                  onClick={() => void runTrace()}
-                  disabled={!selected || graphMode === 'files'}
-                  title="Walk calls and data flow from the selected node"
-                >
-                  Trace
-                </button>
-                <button onClick={() => void exportArchify()}>Export archify</button>
-                {traceOrder.length > 0 && (
-                  <button onClick={() => clearTrace()}>Clear trace</button>
-                )}
-                <button onClick={() => setLayoutDir((d) => (d === 'DOWN' ? 'RIGHT' : 'DOWN'))}>
-                  {layoutDir === 'DOWN' ? '↓ TB' : '→ LR'}
-                </button>
-                <button onClick={() => void runElkLayout()}>Arrange</button>
-                <button className="primary" onClick={generateGraph} disabled={Boolean(busy)}>
-                  Scan
-                </button>
+
+                <div className="toolbar-group">
+                  <div className="seg" role="group" aria-label="Graph view">
+                    {(['files', 'functions', 'components'] as GraphMode[]).map((m) => (
+                      <button
+                        key={m}
+                        className={graphMode === m ? 'on' : ''}
+                        onClick={() => void loadGraphMode(m)}
+                      >
+                        {m === 'files' ? 'Files' : m === 'functions' ? 'Functions' : 'Components'}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="toolbar-sep" aria-hidden="true" />
+                  <button onClick={() => setLayoutDir((d) => (d === 'DOWN' ? 'RIGHT' : 'DOWN'))}>
+                    {layoutDir === 'DOWN' ? '↓ TB' : '→ LR'}
+                  </button>
+                  <button onClick={() => void runElkLayout()}>Arrange</button>
+                  <button onClick={() => void exportArchify()}>Export archify</button>
+                  <span className="toolbar-sep" aria-hidden="true" />
+                  <button className="primary" onClick={generateGraph} disabled={Boolean(busy)}>
+                    Scan
+                  </button>
+                </div>
+              </div>
+              <div className="toolbar-row toolbar-row-sub">
+                <div className="toolbar-group">
+                  <div className="seg" role="group" aria-label="Edge layers">
+                    <button
+                      className={showDependencyEdges ? 'on' : ''}
+                      onClick={() => setShowDependencyEdges((v) => !v)}
+                    >
+                      Deps
+                    </button>
+                    <button
+                      className={showDataFlowEdges ? 'on' : ''}
+                      onClick={() => setShowDataFlowEdges((v) => !v)}
+                    >
+                      Data
+                    </button>
+                    <button
+                      className={showHierarchyEdges ? 'on' : ''}
+                      onClick={() => setShowHierarchyEdges((v) => !v)}
+                    >
+                      Tree
+                    </button>
+                  </div>
+                  <span className="toolbar-sep" aria-hidden="true" />
+                  <button
+                    className={routeFrom ? 'on' : ''}
+                    disabled={!selectedId && !routeFrom}
+                    title="Highlight the shortest dependency route from the selected node to the next node you click"
+                    onClick={() => {
+                      if (routeFrom) {
+                        setRouteFrom(null);
+                        return;
+                      }
+                      setRoutePath(null);
+                      setRouteFrom(selectedId);
+                      setWarning('Route: click the target node.');
+                    }}
+                  >
+                    {routeFrom ? 'Pick target…' : 'Route from here'}
+                  </button>
+                  {routePath && <button onClick={() => setRoutePath(null)}>Clear route</button>}
+                  {graphMode === 'components' && rolesOf(nodes).length > 1 && (
+                    <select
+                      value={roleFilter.size === 1 ? [...roleFilter][0] : ''}
+                      title="Show only components with this role"
+                      onChange={(e) => setRoleFilter(e.target.value ? new Set([e.target.value]) : new Set())}
+                    >
+                      <option value="">Role: all</option>
+                      {rolesOf(nodes).map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <select
+                    value={selectedFlow}
+                    disabled={graphMode !== 'components'}
+                    title="Draw a flow declared in a .connor.spec"
+                    onFocus={() => {
+                      if (!checkData && !checking) void refreshCheck();
+                    }}
+                    onChange={(e) => setSelectedFlow(e.target.value)}
+                  >
+                    <option value="">{checking && !checkData ? 'Loading flows…' : 'Flow: none'}</option>
+                    {(checkData?.specs ?? []).flatMap((spec) =>
+                      spec.flows.map((flow) => (
+                        <option key={flowKey(spec, flow)} value={flowKey(spec, flow)}>
+                          {spec.component}: {flow.name}
+                        </option>
+                      )),
+                    )}
+                  </select>
+                  <span className="toolbar-sep" aria-hidden="true" />
+                  <div className="input-group">
+                    <input
+                      className="compare-base"
+                      value={compareBase}
+                      disabled={graphMode !== 'components'}
+                      title="Base revision for Compare (e.g. HEAD~10, a sha, a branch)"
+                      onChange={(e) => setCompareBase(e.target.value)}
+                    />
+                    <button
+                      className={diffData ? 'on' : ''}
+                      disabled={graphMode !== 'components' || !compareBase.trim()}
+                      title="Diff the components graph at the base revision with the working tree"
+                      onClick={toggleCompare}
+                    >
+                      Compare
+                    </button>
+                  </div>
+                  <button
+                    className={heatData ? 'on' : ''}
+                    disabled={graphMode !== 'components'}
+                    title="Shade components by files changed in the last 10 commits plus uncommitted work"
+                    onClick={toggleHeat}
+                  >
+                    Heat
+                  </button>
+                  <button
+                    className={showViolations ? 'on' : ''}
+                    disabled={checking || graphMode !== 'components'}
+                    onClick={() => void toggleViolations()}
+                    title="Overlay `connor check`: green = declared and used, amber = declared but unused, red = undeclared, red dotted = forbidden by `never`"
+                  >
+                    {checking ? 'Checking…' : 'Violations'}
+                  </button>
+                  <span className="toolbar-sep" aria-hidden="true" />
+                  <button
+                    onClick={() => void runTrace()}
+                    disabled={!selected || graphMode === 'files'}
+                    title="Walk calls and data flow from the selected node"
+                  >
+                    Trace
+                  </button>
+                  {traceOrder.length > 0 && (
+                    <button onClick={() => clearTrace()}>Clear trace</button>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -2011,7 +2024,7 @@ export default function App() {
 
                       {(selected.kind === 'folder' || selected.kind === 'file') && (
                         <div className="row">
-                          <button className="primary" onClick={() => setRightTab('chat')}>
+                          <button onClick={() => setRightTab('chat')}>
                             Scoped chat
                           </button>
                           <button
