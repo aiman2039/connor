@@ -17,6 +17,7 @@ pub mod check;
 pub mod config;
 pub mod error;
 pub mod explore;
+pub mod feedback;
 pub mod graph;
 pub mod init;
 pub mod llm;
