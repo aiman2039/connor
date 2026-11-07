@@ -22,6 +22,7 @@ import {
   snippet,
   violationOverlay,
   visibleOwner,
+  within,
 } from './chartView.js';
 import type { CheckDiagnostic } from './types.js';
 
@@ -247,6 +248,147 @@ describe('proposals', () => {
         items: [{ fromFolder: 'apps/frontend', toFolder: 'apps/backend/src/routes', label: 'HTTP', dataType: null, evidence: 'apps/frontend/src/api.ts:3' }],
       },
     ]);
+  });
+});
+
+describe('folder helpers', () => {
+  it('treats a folder as containing itself and its children only', () => {
+    expect(within('a/b', '.')).toBe(true);
+    expect(within('a', 'a')).toBe(true);
+    expect(within('a/b', 'a')).toBe(true);
+    expect(within('ab', 'a')).toBe(false);
+    expect(within('a', 'a/b')).toBe(false);
+  });
+
+  it('picks the deepest visible owner', () => {
+    expect(visibleOwner('a/b/c', ['.', 'a', 'a/b'])).toBe('a/b');
+    expect(visibleOwner('a/bc', ['.', 'a', 'a/b'])).toBe('a');
+  });
+
+  it('places findings by component, else by file folder', () => {
+    expect(findingFolder({ component: 'x', file: 'y/z.rs' })).toBe('x');
+    expect(findingFolder({ component: null, file: 'a/b/.connor' })).toBe('a/b');
+    expect(findingFolder({ component: null, file: 'Cargo.toml' })).toBe('.');
+    expect(findingFolder({ component: null, file: '/abs' })).toBe('.');
+  });
+
+  it('finds no common folder in an empty list', () => {
+    expect(commonFolder([])).toBe('.');
+    expect(commonFolder(['a/b', 'a/b/c', 'a/bc'])).toBe('a');
+  });
+});
+
+describe('overlay edge cases', () => {
+  it('drops dependencies inside one visible node or without a visible owner', () => {
+    const intents = [{ component: 'a/x', file: 'a/x/.connor.spec', uses: ['a/y', 'b'], never: [] }];
+    const diagnostics = [finding('C0004', 'a/x', null), finding('C9999', 'a/x', 'b')];
+    expect(violationOverlay(intents, diagnostics, ['a'])).toEqual([]);
+    expect(violationOverlay(intents, diagnostics, ['a', 'b'])).toEqual([
+      { from: 'a', to: 'b', status: 'ok', pairs: ['a/x → b'] },
+    ]);
+  });
+
+  it('ignores findings outside every visible folder', () => {
+    expect([...findingsByFolder([finding('C0004', 'z', 'y')], ['a'])]).toEqual([]);
+  });
+
+  it('keeps step numbers for steps inside one node and reads open steps of the root spec', () => {
+    const flow = {
+      name: 'f',
+      line: 1,
+      emits: [],
+      steps: [
+        { from: { folder: 'a/x', symbol: 'run' }, to: { folder: 'a/y', symbol: null }, line: 2 },
+        { from: { folder: 'a', symbol: null }, to: { folder: 'b', symbol: 'go' }, line: 3 },
+        { from: { folder: 'b', symbol: null }, to: { folder: 'zz', symbol: null }, line: 4 },
+      ],
+    };
+    const open = finding('C0011', '.', 'f', '.connor.spec');
+    open.line = 3;
+    const otherFlow = finding('C0011', '.', 'g', '.connor.spec');
+    otherFlow.line = 2;
+    const { edges, nodes } = flowOverlay({ component: '.' }, flow, [open, otherFlow], ['a', 'b']);
+    expect(edges).toEqual([{ from: 'a', to: 'b', label: '2. go', open: true }]);
+    expect([...nodes].sort()).toEqual(['a', 'b']);
+  });
+
+  it('scales heat to zero when nothing changed and skips hidden folders', () => {
+    expect([...heatByFolder({ a: 0, 'a/b': 0 }, ['a'])]).toEqual([['a', 0]]);
+    expect([...heatByFolder({ z: 4 }, ['a'])]).toEqual([]);
+  });
+
+  it('keeps removed edges unless the same visible pair was also added', () => {
+    const { edges, addedNodes } = compareOverlay(
+      { addedNodes: ['hidden'], addedEdges: [['a', 'b']], removedEdges: [['a/x', 'b'], ['b', 'a']] },
+      ['a', 'b'],
+    );
+    expect(edges).toEqual([
+      { from: 'a', to: 'b', change: 'added' },
+      { from: 'b', to: 'a', change: 'removed' },
+    ]);
+    expect(addedNodes.size).toBe(0);
+  });
+});
+
+describe('evidence edge cases', () => {
+  it('keeps unparsable evidence without a line and drops edges without evidence', () => {
+    const edges = [
+      { from: 'a', to: 'b', kind: 'dependency', label: null, evidence: 'Cargo.toml' },
+      { from: 'a', to: 'c', kind: 'dependency', label: null, evidence: null },
+      { from: 'a', to: 'd', label: null, evidence: 'x.rs:12' },
+    ];
+    expect(evidenceFor(edges, 'a')).toEqual([
+      { to: 'b', label: 'dependency', file: 'Cargo.toml', line: null },
+      { to: 'd', label: '', file: 'x.rs', line: 12 },
+    ]);
+  });
+
+  it('clamps snippets to the file and uses a radius of four by default', () => {
+    const text = Array.from({ length: 20 }, (_, i) => `l${i + 1}`).join('\n');
+    expect(snippet(text, 1, 1).split('\n')).toEqual(['▶    1  l1', '     2  l2']);
+    expect(snippet(text, 20, 2).split('\n')).toHaveLength(3);
+    expect(snippet(text, 10).split('\n')).toHaveLength(9);
+  });
+
+  it('marks merged edges inferred when any of them is', () => {
+    const d = edgeDetails(
+      [
+        { from: 'a', to: 'b', kind: 'proposed', label: 'q', dataType: null, evidence: 'x:1', inferred: true },
+        { from: 'a', to: 'b', kind: 'dependency', label: 'q', dataType: null, evidence: 'y:2', inferred: false },
+      ],
+      'a',
+      'b',
+    );
+    expect([d.kinds, d.labels, d.inferred]).toEqual([['dependency', 'proposed'], ['q'], true]);
+    expect(edgeDetails([], 'a', 'b')).toEqual({ kinds: [], labels: [], types: [], evidence: [], inferred: false });
+  });
+
+  it('does not change the selection it was given', () => {
+    const current = new Set(['a']);
+    applySelect(current, [
+      { type: 'select', id: 'a', selected: false },
+      { type: 'select', selected: true },
+    ]);
+    expect([...current]).toEqual(['a']);
+  });
+
+  it('skips proposals without evidence, unknown nodes or one visible node', () => {
+    const folders: Record<string, string> = { x: 'a/x', y: 'a/y', b: 'b' };
+    const edges = [
+      { from: 'x', to: 'y', kind: 'proposed', label: 'l', dataType: null, evidence: 'f:1' },
+      { from: 'x', to: 'b', kind: 'proposed', label: 'l', dataType: null, evidence: null },
+      { from: 'x', to: 'nope', kind: 'proposed', label: 'l', dataType: null, evidence: 'f:1' },
+      { from: 'x', to: 'b', kind: 'proposed', label: null, dataType: 'T', evidence: 'f:2' },
+    ];
+    const groups = proposalsByVisiblePair(edges, (id) => folders[id], ['a', 'b']);
+    expect([...groups.keys()]).toEqual([edgeKey({ from: 'a', to: 'b' })]);
+    expect(groups.get(edgeKey({ from: 'a', to: 'b' }))!.items).toEqual([
+      { fromFolder: 'a/x', toFolder: 'b', label: '', dataType: 'T', evidence: 'f:2' },
+    ]);
+  });
+
+  it('builds no path keys for a single node', () => {
+    expect(pathEdgeKeys(['a']).size).toBe(0);
   });
 });
 

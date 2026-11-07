@@ -375,3 +375,249 @@ impl BisectHelpers {
         (compiled_batch, locked_specs)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn thread(scope: &str, goal: &str) -> ScopedThread {
+        BisectHelpers::new_thread(CreateThreadInput {
+            title: "T".to_string(),
+            scope_folder: scope.to_string(),
+            goal: goal.to_string(),
+        })
+    }
+
+    fn stage(thread: &mut ScopedThread, index: usize, update: StageItemUpdateInput) -> bool {
+        let item_id = thread.review_queue[index].id.clone();
+        BisectHelpers::stage_item_update(thread, StageItemUpdateInput { item_id, ..update })
+    }
+
+    fn update() -> StageItemUpdateInput {
+        StageItemUpdateInput {
+            item_id: String::new(),
+            draft_answer: None,
+            comment: None,
+            locked: None,
+        }
+    }
+
+    fn sub_item(title: &str) -> ReviewItem {
+        let mut item = thread(".", "").review_queue.remove(0);
+        item.title = title.to_string();
+        item
+    }
+
+    #[test]
+    fn new_threads_seed_three_items_aimed_at_the_scope_connor_file() {
+        let root = thread(".", "  ");
+        assert_eq!(root.review_queue.len(), 3);
+        assert_eq!(
+            root.review_queue[0].title,
+            "1. Scope boundary for repo root"
+        );
+        assert!(
+            root.review_queue[0]
+                .prompt
+                .contains("for component 'repo root'")
+        );
+        assert!(
+            root.review_queue
+                .iter()
+                .all(|i| i.target_files == [".connor"] && i.status == ReviewItemStatus::Unanswered)
+        );
+        assert_eq!(root.messages.len(), 1);
+        assert_eq!(root.messages[0].role, "assistant");
+        assert!(root.pending_write_approval.is_none());
+
+        let scoped = thread("apps/cli", " Ship it ");
+        assert_eq!(scoped.review_queue[0].target_files, ["apps/cli/.connor"]);
+        assert!(scoped.review_queue[1].prompt.contains("for Ship it before"));
+        assert_ne!(scoped.review_queue[0].id, scoped.review_queue[1].id);
+        assert_eq!(BisectHelpers::display_scope("."), "repo root");
+        assert_eq!(BisectHelpers::display_scope("a"), "a");
+    }
+
+    #[test]
+    fn staging_moves_items_through_their_statuses() {
+        let mut t = thread("a", "g");
+        let status = |t: &ScopedThread| t.review_queue[0].status;
+
+        let answer = |text: &str| StageItemUpdateInput {
+            draft_answer: Some(text.to_string()),
+            ..update()
+        };
+        assert!(stage(&mut t, 0, answer(" yes ")));
+        assert_eq!(
+            (status(&t), t.review_queue[0].draft_answer.as_str()),
+            (ReviewItemStatus::Answered, "yes")
+        );
+        assert!(stage(&mut t, 0, answer("no")));
+        assert_eq!(status(&t), ReviewItemStatus::Edited);
+        assert!(stage(&mut t, 0, answer("   ")));
+        assert_eq!(status(&t), ReviewItemStatus::Unanswered);
+
+        assert!(stage(&mut t, 0, answer("yes")));
+        let comment = |text: &str| StageItemUpdateInput {
+            comment: Some(text.to_string()),
+            ..update()
+        };
+        assert!(stage(&mut t, 0, comment("  ")));
+        assert_eq!(
+            (status(&t), t.review_queue[0].comments.len()),
+            (ReviewItemStatus::Answered, 0)
+        );
+        assert!(stage(&mut t, 0, comment(" why? ")));
+        assert_eq!(t.review_queue[0].comments, ["why?"]);
+        assert_eq!(status(&t), ReviewItemStatus::Edited);
+
+        let lock = |locked: bool| StageItemUpdateInput {
+            locked: Some(locked),
+            ..update()
+        };
+        assert!(stage(&mut t, 0, lock(true)));
+        assert_eq!(status(&t), ReviewItemStatus::Locked);
+        assert!(stage(&mut t, 0, lock(false)));
+        assert_eq!(status(&t), ReviewItemStatus::Answered);
+        assert!(stage(&mut t, 1, lock(false)));
+        assert_eq!(t.review_queue[1].status, ReviewItemStatus::Unanswered);
+
+        assert!(!BisectHelpers::stage_item_update(
+            &mut t,
+            StageItemUpdateInput {
+                item_id: "missing".to_string(),
+                ..answer("x")
+            }
+        ));
+    }
+
+    #[test]
+    fn bisecting_splits_an_item_in_place() {
+        let mut t = thread("a", "g");
+        let id = t.review_queue[1].id.clone();
+        assert!(BisectHelpers::bisect_item_in_place(&mut t, &id, Some("  ")));
+        assert_eq!(t.review_queue.len(), 4);
+        assert_eq!(t.active_item_index, 1);
+        assert_eq!(t.review_queue[1].id, id);
+        assert_eq!(
+            t.review_queue[1].title,
+            "2. Existing package reuse check (Part A: Core)"
+        );
+        assert!(
+            t.review_queue[1]
+                .expanded_detail
+                .as_deref()
+                .unwrap()
+                .ends_with("Clarify edge cases and concrete interface before locking.")
+        );
+        assert_eq!(
+            t.review_queue[2].title,
+            "2. Existing package reuse check (Part B: Follow-up)"
+        );
+        assert_eq!(t.review_queue[2].target_files, ["a/.connor"]);
+
+        assert!(BisectHelpers::bisect_item_in_place(
+            &mut t,
+            &id,
+            Some(" Which crate? ")
+        ));
+        assert!(
+            t.review_queue[1]
+                .expanded_detail
+                .as_deref()
+                .unwrap()
+                .ends_with(": Which crate?")
+        );
+        assert!(!BisectHelpers::bisect_item_in_place(
+            &mut t, "missing", None
+        ));
+    }
+
+    #[test]
+    fn sub_items_replace_one_item_or_nothing() {
+        let mut t = thread("a", "g");
+        let id = t.review_queue[2].id.clone();
+        assert!(!BisectHelpers::replace_item_with_subitems(
+            &mut t,
+            &id,
+            Vec::new()
+        ));
+        assert!(!BisectHelpers::replace_item_with_subitems(
+            &mut t,
+            "missing",
+            vec![sub_item("x")]
+        ));
+        assert_eq!(t.review_queue.len(), 3);
+        assert!(BisectHelpers::replace_item_with_subitems(
+            &mut t,
+            &id,
+            vec![sub_item("x"), sub_item("y")]
+        ));
+        let titles: Vec<&str> = t.review_queue.iter().map(|i| i.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                "1. Scope boundary for a",
+                "2. Existing package reuse check",
+                "x",
+                "y"
+            ]
+        );
+        assert_eq!(t.active_item_index, 2);
+    }
+
+    #[test]
+    fn submitting_locks_answers_and_notes_rule_changes() {
+        let mut t = thread("a", "g");
+        stage(
+            &mut t,
+            0,
+            StageItemUpdateInput {
+                draft_answer: Some("strict".to_string()),
+                comment: Some("keep it".to_string()),
+                ..update()
+            },
+        );
+        let chain = |sha: &str| {
+            vec![(
+                "AGENTS.md".to_string(),
+                "rules".to_string(),
+                sha.to_string(),
+            )]
+        };
+
+        let (batch, specs) = BisectHelpers::submit_staged_batch(&mut t, &chain("1"));
+        let lines: Vec<&str> = batch.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                "1. 1. Scope boundary for a: strict [comments: keep it]",
+                "2. 2. Existing package reuse check: (unanswered)",
+                "3. 3. Verification & acceptance step: (unanswered)",
+            ]
+        );
+        assert_eq!(specs, ["1. Scope boundary for a: strict"]);
+        let statuses: Vec<ReviewItemStatus> = t.review_queue.iter().map(|i| i.status).collect();
+        assert_eq!(
+            statuses,
+            [
+                ReviewItemStatus::Locked,
+                ReviewItemStatus::Unanswered,
+                ReviewItemStatus::Unanswered
+            ]
+        );
+        let roles: Vec<&str> = t.messages.iter().map(|m| m.role.as_str()).collect();
+        assert_eq!(roles, ["assistant", "user", "assistant"]);
+        assert_eq!(t.last_agents_hashes["AGENTS.md"], "1");
+
+        // Same rules: no note. Changed rules: one note before the batch.
+        BisectHelpers::submit_staged_batch(&mut t, &chain("1"));
+        assert_eq!(t.messages.len(), 5);
+        BisectHelpers::submit_staged_batch(&mut t, &chain("2"));
+        assert_eq!(
+            t.messages[5].text,
+            "Rules for 'AGENTS.md' changed; system prompt updated."
+        );
+        assert_eq!(t.last_agents_hashes["AGENTS.md"], "2");
+    }
+}
