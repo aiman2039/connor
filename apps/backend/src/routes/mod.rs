@@ -596,7 +596,7 @@ impl RouteHelpers {
         Ok(Json(ExplorerHelpers::preview(
             &state.workspace_root,
             &query.path,
-            64 * 1024,
+            512 * 1024,
         )?))
     }
 

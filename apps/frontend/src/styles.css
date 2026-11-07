@@ -1694,3 +1694,17 @@ pre {
   outline-offset: 2px;
 }
 
+.evidence-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+
+.muted {
+  color: var(--muted);
+}

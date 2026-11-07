@@ -215,3 +215,36 @@ export function filterByRole<T extends { role?: string | null }>(nodes: T[], rol
   return roles.size === 0 ? nodes : nodes.filter((n) => !n.role || roles.has(n.role));
 }
 
+/** One piece of source evidence for a node: an outgoing edge and where the code is. */
+export interface Evidence {
+  to: string;
+  label: string;
+  file: string;
+  line: number | null;
+}
+
+/** Evidence of the edges leaving `nodeId`, sorted by file and line. `file:line` strings
+ *  that do not parse are kept with `line = null`. */
+export function evidenceFor(
+  edges: readonly Pick<FlowEdge, 'from' | 'to' | 'evidence' | 'label' | 'kind'>[],
+  nodeId: string,
+): Evidence[] {
+  return edges
+    .filter((e) => e.from === nodeId && e.kind !== 'contains' && e.evidence)
+    .map((e) => {
+      const m = /^(.*):(\d+)$/.exec(e.evidence!);
+      return { to: e.to, label: e.label ?? e.kind ?? '', file: m ? m[1]! : e.evidence!, line: m ? Number(m[2]) : null };
+    })
+    .sort((a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0));
+}
+
+/** Lines `line ± radius` of `text`, numbered, with `▶` on `line`. */
+export function snippet(text: string, line: number, radius = 4): string {
+  const lines = text.split('\n');
+  const start = Math.max(1, line - radius);
+  const end = Math.min(lines.length, line + radius);
+  const out: string[] = [];
+  for (let n = start; n <= end; n++) out.push(`${n === line ? '▶' : ' '}${String(n).padStart(5)}  ${lines[n - 1]}`);
+  return out.join('\n');
+}
+
