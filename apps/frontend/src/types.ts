@@ -198,7 +198,8 @@ export interface UsageLogEntry {
 export type Approval =
   | { kind: 'write'; path: string; reason: string }
   | { kind: 'command'; argv: string[] }
-  | { kind: 'unsandboxed'; argv: string[]; output: string };
+  | { kind: 'unsandboxed'; argv: string[]; output: string }
+  | { kind: 'mcp'; server: string; tool: string; input: unknown };
 
 export type AgentDecision = 'allow_once' | 'allow_always' | 'deny';
 

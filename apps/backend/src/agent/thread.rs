@@ -23,6 +23,9 @@ pub struct AgentThread {
     /// Exact commands the user allowed to run without the sandbox for the thread.
     #[serde(default)]
     pub unsandboxed_commands: BTreeSet<Vec<String>>,
+    /// MCP tools `(server, tool)` the user allowed for the rest of the thread.
+    #[serde(default)]
+    pub allowed_mcp_tools: BTreeSet<(String, String)>,
     /// Digest of the AGENTS.md chain last sent, to note rule changes in the history.
     pub rules_digest: Option<String>,
     /// Summary of turns removed by compaction; sent in the system prompt. User-editable.
@@ -43,6 +46,7 @@ impl AgentThread {
             pending: None,
             allowed_commands: BTreeSet::new(),
             unsandboxed_commands: BTreeSet::new(),
+            allowed_mcp_tools: BTreeSet::new(),
             rules_digest: None,
             summary: None,
             context_tokens: 0,
@@ -94,6 +98,7 @@ pub struct PendingTools {
 pub enum Decision {
     AllowOnce,
     /// Write: widen the scope to cover the path. Command: allow this exact argv for the thread.
+    /// MCP: allow this server's tool for the thread.
     AllowAlways,
     Deny,
 }

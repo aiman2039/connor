@@ -46,6 +46,30 @@ pub struct ConnorFolderMeta {
     /// wrote here ends; a failure warns the model, it never blocks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<ComponentCheck>,
+    /// MCP servers whose tools the agent may call (each call needs user approval), for
+    /// threads scoped here or below. A deeper folder replaces a server of the same name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mcp: BTreeMap<String, McpServerConfig>,
+}
+
+/// One `.connor.jsonc` `mcp` entry: a stdio MCP server.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerConfig {
+    /// Program and arguments, run from the repo root without a shell.
+    pub command: Vec<String>,
+    /// Extra environment variables for the server.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+    /// Only these tools are given to the model. Absent = all tools of the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
+    /// Seconds to start the server and list its tools. Default 20.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_timeout_secs: Option<u64>,
+    /// Seconds for one tool call. Default 60.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_timeout_secs: Option<u64>,
 }
 
 /// One `.connor.jsonc` `checks` entry.

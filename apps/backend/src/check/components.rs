@@ -284,15 +284,22 @@ impl ComponentHelpers {
         let empty = |command: &[String]| command.first().is_none_or(|p| p.trim().is_empty());
         let hooks = meta.hooks.iter().map(|h| ("hook", h.command.as_slice()));
         let checks = meta.checks.iter().map(|c| ("check", c.command.as_slice()));
-        let empty_hooks = hooks
+        let numbered = hooks
             .enumerate()
             .chain(checks.enumerate())
-            .filter(|(_, (_, command))| empty(command))
-            .map(|(index, (kind, _))| Diagnostic {
+            .map(|(index, (kind, command))| (format!("{kind} {}", index + 1), command));
+        let mcp = meta
+            .mcp
+            .iter()
+            .map(|(name, server)| (format!("MCP server `{name}`"), server.command.as_slice()));
+        let empty_hooks = numbered
+            .chain(mcp)
+            .filter(|(_, command)| empty(command))
+            .map(|(what, _)| Diagnostic {
                 file: file.to_string(),
                 line: None,
                 code: Code::C0002,
-                message: format!("{kind} {} has an empty `command`", index + 1),
+                message: format!("{what} has an empty `command`"),
                 help: Some("set `command` to a program and its arguments, e.g. [\"scripts/hooks/check.sh\"]".to_string()),
                 component: None,
                 target: None,
@@ -327,5 +334,27 @@ impl ComponentHelpers {
         } else {
             format!("{folder}/{name}")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mcp_server_with_empty_command_is_c0002() {
+        let file = ".connor.jsonc";
+        let meta = ComponentHelpers::parse_meta(
+            file,
+            r#"{ "title": "T", "oneLiner": "O", "mcp": { "docs": { "command": [] }, "ok": { "command": ["docs-mcp"] } } }"#,
+        )
+        .unwrap();
+        let found = ComponentHelpers::missing_fields(file, &meta);
+        let messages: Vec<(Code, &str)> =
+            found.iter().map(|d| (d.code, d.message.as_str())).collect();
+        assert_eq!(
+            messages,
+            [(Code::C0002, "MCP server `docs` has an empty `command`")]
+        );
     }
 }
