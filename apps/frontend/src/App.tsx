@@ -145,6 +145,7 @@ export default function App() {
   const [busy, setBusy] = useState('');
   const [warning, setWarning] = useState('');
   const [health, setHealth] = useState('');
+  const [modelLabel, setModelLabel] = useState('');
   const [source, setSource] = useState('repo-static');
 
   const activeThread = useMemo(
@@ -190,13 +191,14 @@ export default function App() {
   useEffect(() => {
     api
       .health()
-      .then((h) =>
+      .then((h) => {
+        setModelLabel(h.model.ok ? h.model.detail : `unavailable: ${h.model.detail}`);
         setHealth(
-          h.opencode.ok
-            ? `OpenCode ready (${h.opencode.detail}) · root: ${h.workspaceRoot}`
-            : `Rust core ready · root: ${h.workspaceRoot}`,
-        ),
-      )
+          h.model.ok
+            ? `Model ready (${h.model.detail}) · root: ${h.workspaceRoot}`
+            : `Model unavailable (${h.model.detail}) · root: ${h.workspaceRoot}`,
+        );
+      })
       .catch((e) => setHealth(`Health check failed: ${String(e)}`));
 
     void loadGraphMode('components');
@@ -629,7 +631,7 @@ export default function App() {
     </section>
   );
 
-  const healthBad = health.toLowerCase().includes('failed');
+  const healthBad = /failed|unavailable/i.test(health);
 
   return (
     <div className="app">
@@ -1179,23 +1181,17 @@ export default function App() {
                                 }))
                               }
                             >
-                              <option value="opencode">Live model</option>
+                              <option value="model">Live model</option>
                               <option value="mock">Deterministic</option>
                             </select>
                           </label>
                           <label className="field">
-                            <span>Model</span>
-                            <select
-                              value={config.model ?? 'openai/gpt-5'}
-                              onChange={(e) => setConfig((c) => ({ ...c, model: e.target.value }))}
-                            >
-                              {models.map((m) => (
-                                <option key={m.id} value={m.id}>
-                                  {m.id}
-                                </option>
-                              ))}
-                              {models.length === 0 && <option value="openai/gpt-5">openai/gpt-5</option>}
-                            </select>
+                            <span>Model (server)</span>
+                            <input
+                              value={modelLabel || 'checking…'}
+                              readOnly
+                              title="Set with CONNOR_PROVIDER / CONNOR_MODEL when starting the server"
+                            />
                           </label>
                         </div>
                       </div>

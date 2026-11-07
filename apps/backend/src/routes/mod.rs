@@ -336,13 +336,10 @@ impl RouteHelpers {
             Ok(handle) => (true, handle.settings.label()),
             Err(reason) => (false, reason.clone()),
         };
-        let status = json!({ "ok": ok, "detail": detail });
         Json(json!({
             "ok": true,
             "workspaceRoot": state.workspace_root.display().to_string(),
-            "model": status,
-            // Legacy key read by the current UI; removed with the frontend update.
-            "opencode": status,
+            "model": { "ok": ok, "detail": detail },
         }))
     }
 
@@ -813,7 +810,7 @@ impl RouteHelpers {
             scope_folder: thread.scope_folder.clone(),
         });
 
-        // 3. Generate structured One-by-One review items via OpenCode (with deterministic fallback)
+        // 3. Generate structured One-by-One review items with the model (deterministic fallback)
         let scope_folder = thread.scope_folder.clone();
         let thread_goal = thread.goal.clone();
         let next_idx = thread.review_queue.len() + 1;
@@ -975,10 +972,10 @@ impl RouteHelpers {
         drop(threads);
 
         let _ = thread_goal;
-        let model_name = body
-            .config
+        let model_name = state
             .model
-            .unwrap_or_else(|| "openai/gpt-5".to_string());
+            .as_ref()
+            .map_or_else(|_| "unavailable".to_string(), |h| h.settings.label());
         let usage = ProviderHelpers::record_usage_entry(&RecordUsageInput {
             model: &model_name,
             source: &body.config.source,
