@@ -1,4 +1,4 @@
-//! Per-component check commands (`.connor` `checks`), run when an agent turn that
+//! Per-component check commands (`.connor.jsonc` `checks`), run when an agent turn that
 //! wrote into the component ends. A failure becomes a `[check]` note for the model;
 //! it never blocks the turn.
 
@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use super::thread::AgentThread;
 use crate::llm::{ContentBlock, Role};
-use crate::scope::{ComponentCheck, ScopeHelpers};
+use crate::scope::{ComponentCheck, META_FILE, ScopeHelpers};
 
 const DEFAULT_TIMEOUT_SECS: u64 = 300;
 /// Output kept per failed check, from the end (where test runners print the summary).
@@ -82,7 +82,7 @@ impl ChecksHelpers {
         paths
     }
 
-    /// The checks of each component (deepest `.connor` folder) that owns a path.
+    /// The checks of each component (deepest `.connor.jsonc` folder) that owns a path.
     /// Components without checks are left out.
     pub fn for_paths(
         workspace_root: &Path,
@@ -100,7 +100,7 @@ impl ChecksHelpers {
             let owner = ScopeHelpers::folder_chain(&dir)
                 .into_iter()
                 .rev()
-                .find(|f| workspace_root.join(f).join(".connor").is_file());
+                .find(|f| workspace_root.join(f).join(META_FILE).is_file());
             let Some(owner) = owner else { continue };
             if out.contains_key(&owner) {
                 continue;
@@ -110,7 +110,9 @@ impl ChecksHelpers {
                     out.insert(owner, meta.checks);
                 }
                 Ok(_) => {}
-                Err(err) => warnings.push(format!("checks in `{owner}/.connor` ignored: {err}")),
+                Err(err) => {
+                    warnings.push(format!("checks in `{owner}/{META_FILE}` ignored: {err}"));
+                }
             }
         }
         (out, warnings)

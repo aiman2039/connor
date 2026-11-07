@@ -1,5 +1,6 @@
 import { Handle, Position, useStore, type NodeProps } from '@xyflow/react';
 import { Icon } from './Icon.js';
+import { META_FILE } from './componentFiles.js';
 
 export interface BriefNodeData {
   title: string;
@@ -111,7 +112,7 @@ export function BriefNode({ id, data, selected }: NodeProps) {
           </button>
         )}
         {d.hasAgentsMd && <span className="pill on">AGENTS.md</span>}
-        {d.hasConnorFile && <span className="pill on">.connor</span>}
+        {d.hasConnorFile && <span className="pill on">{META_FILE}</span>}
         {isSymbol && d.language !== null && <span className="pill">{d.language}</span>}
       </div>}
       <Handle type="source" position={sourcePos} />

@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Opt-in turn_end hook (not enabled by default): run `connor check`; findings send
-# the agent back to fix them. Enable with this entry in a .connor `hooks` list:
+# the agent back to fix them. Enable with this entry in a .connor.jsonc `hooks` list:
 #   { "event": "turn_end", "command": ["sh", "scripts/hooks/connor-check.sh"], "timeoutSecs": 300 }
 # Exit 0 = clean (silent). Exit 2 = block with the report on stderr.
 # Exit 1 = the check could not run (Connor reports it and does not block).

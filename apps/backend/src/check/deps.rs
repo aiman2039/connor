@@ -8,7 +8,7 @@ use super::components::{Component, ComponentHelpers, Intent};
 use super::diagnostic::{Code, Diagnostic};
 use crate::error::BackendError;
 use crate::scip::{ScipGraph, ScipIndex, TYPE_KINDS};
-use crate::scope::ScopeHelpers;
+use crate::scope::{META_FILE, ScopeHelpers};
 
 /// A real dependency between two components, with the first evidence found for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,7 +37,7 @@ impl DependencyHelpers {
         Ok(Self::first_per_pair(edges))
     }
 
-    /// C0003, C0004, C0005, C0010 from each component's intent (`.connor.spec` or `.connor`).
+    /// C0003, C0004, C0005, C0010 from each component's intent (`.connor.spec` or `.connor.jsonc`).
     pub(super) fn check(components: &[Component], edges: &[Edge]) -> Vec<Diagnostic> {
         let folders: BTreeSet<&str> = components.iter().map(|c| c.folder.as_str()).collect();
         let used: BTreeSet<(&str, &str)> = edges
@@ -142,7 +142,7 @@ impl DependencyHelpers {
         if dep == folder {
             Some("is the component itself".to_string())
         } else if !folders.contains(dep) {
-            Some("is not a component (no `.connor` file)".to_string())
+            Some(format!("is not a component (no `{META_FILE}` file)"))
         } else if ComponentHelpers::is_inside(dep, folder) {
             Some(format!(
                 "is inside `{folder}`; a parent scope already includes it"
@@ -433,7 +433,7 @@ mod tests {
         assert_eq!(diagnostics[0].file, "a/src/lib.rs");
         assert_eq!(
             diagnostics[0].help.as_deref(),
-            Some("add `b` to `declaredDeps` in `a/.connor`")
+            Some("add `b` to `declaredDeps` in `a/.connor.jsonc`")
         );
     }
 

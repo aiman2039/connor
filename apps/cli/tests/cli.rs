@@ -37,8 +37,8 @@ fn stdout(out: &Output) -> String {
 #[test]
 fn clean_repo_exits_0() {
     let dir = fixture(&[
-        (".connor", VALID),
-        ("a/.connor", VALID),
+        (".connor.jsonc", VALID),
+        ("a/.connor.jsonc", VALID),
         ("a/Cargo.toml", ""),
     ]);
     let out = connor(&["check", "--root", dir.to_str().unwrap()]);
@@ -48,7 +48,7 @@ fn clean_repo_exits_0() {
 
 #[test]
 fn findings_exit_1_with_text() {
-    let dir = fixture(&[(".connor", VALID), ("b/Cargo.toml", "")]);
+    let dir = fixture(&[(".connor.jsonc", VALID), ("b/Cargo.toml", "")]);
     let out = connor(&["check", "--root", dir.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(1));
     let text = stdout(&out);
@@ -96,7 +96,7 @@ fn explain_unknown_code_exits_2() {
 
 #[test]
 fn findings_exit_1_with_json() {
-    let dir = fixture(&[(".connor", VALID), ("b/Cargo.toml", "")]);
+    let dir = fixture(&[(".connor.jsonc", VALID), ("b/Cargo.toml", "")]);
     let out = connor(&["check", "--root", dir.to_str().unwrap(), "--format", "json"]);
     assert_eq!(out.status.code(), Some(1));
     let value: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
@@ -116,13 +116,13 @@ fn missing_root_exits_2() {
 #[test]
 fn spec_mermaid_prints_diagrams() {
     let dir = fixture(&[
-        (".connor", VALID),
-        ("a/.connor", VALID),
+        (".connor.jsonc", VALID),
+        ("a/.connor.jsonc", VALID),
         (
             "a/.connor.spec",
             "component a\nuses b\nflow f\n  a.x -> b.y\n",
         ),
-        ("b/.connor", VALID),
+        ("b/.connor.jsonc", VALID),
     ]);
     let out = connor(&["spec", "mermaid", "--root", dir.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(0));
@@ -138,12 +138,12 @@ fn spec_mermaid_prints_diagrams() {
 #[test]
 fn spec_migrate_moves_deps_into_specs() {
     let dir = fixture(&[
-        (".connor", VALID),
+        (".connor.jsonc", VALID),
         (
-            "a/.connor",
+            "a/.connor.jsonc",
             "{ \"title\": \"A\", \"oneLiner\": \"a\", \"declaredDeps\": [\"b\"] }",
         ),
-        ("b/.connor", VALID),
+        ("b/.connor.jsonc", VALID),
     ]);
     let out = connor(&["spec", "migrate", "--root", dir.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(0));
@@ -157,7 +157,7 @@ fn spec_migrate_moves_deps_into_specs() {
         "component a\npurpose \"a\"\nuses b\n"
     );
     assert!(
-        !std::fs::read_to_string(dir.join("a/.connor"))
+        !std::fs::read_to_string(dir.join("a/.connor.jsonc"))
             .unwrap()
             .contains("declaredDeps")
     );
@@ -186,14 +186,14 @@ fn init_bootstraps_repo_and_check_passes() {
     let text = stdout(&out);
     assert!(
         text.starts_with(
-            "created .connor\ncreated .connor.spec\ncreated a/.connor\ncreated a/.connor.spec\n\
-             created tool/.connor\ncreated tool/.connor.spec\ncreated web/.connor\ncreated web/.connor.spec\n\
+            "created .connor.jsonc\ncreated .connor.spec\ncreated a/.connor.jsonc\ncreated a/.connor.spec\n\
+             created tool/.connor.jsonc\ncreated tool/.connor.spec\ncreated web/.connor.jsonc\ncreated web/.connor.spec\n\
              8 file(s) created; run `connor check`\nnext steps:\n"
         ),
         "{text}"
     );
     assert!(
-        text.contains("  - replace the placeholder `oneLiner` in tool/.connor\n"),
+        text.contains("  - replace the placeholder `oneLiner` in tool/.connor.jsonc\n"),
         "{text}"
     );
     assert_eq!(
@@ -201,7 +201,7 @@ fn init_bootstraps_repo_and_check_passes() {
         "component a\npurpose \"Crate a\"\n"
     );
     assert!(
-        std::fs::read_to_string(dir.join("web/.connor"))
+        std::fs::read_to_string(dir.join("web/.connor.jsonc"))
             .unwrap()
             .contains("\"oneLiner\": \"The web app\"")
     );
@@ -223,11 +223,11 @@ fn init_dry_run_writes_nothing() {
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(
         stdout(&out),
-        "would create .connor\nwould create .connor.spec\nwould create b/.connor\n\
+        "would create .connor.jsonc\nwould create .connor.spec\nwould create b/.connor.jsonc\n\
          would create b/.connor.spec\nwould create AGENTS.md\n\
          5 file(s) to create (dry run, nothing written)\n"
     );
-    assert!(!dir.join(".connor").exists());
+    assert!(!dir.join(".connor.jsonc").exists());
     assert!(!dir.join("AGENTS.md").exists());
-    assert!(!dir.join("b/.connor").exists());
+    assert!(!dir.join("b/.connor.jsonc").exists());
 }

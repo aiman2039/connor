@@ -39,8 +39,8 @@ use crate::providers::{
 };
 use crate::scip::ScipIndex;
 use crate::scope::{
-    ConnorFolderMeta, FlowEdge, FlowNode, GraphScanHelpers, SaveConnorMetaInput, ScopeHelpers,
-    WriteCheckInput, WriteGateDecision,
+    ConnorFolderMeta, FlowEdge, FlowNode, GraphScanHelpers, META_FILE, SaveConnorMetaInput,
+    ScopeHelpers, WriteCheckInput, WriteGateDecision,
 };
 
 /// The configured model and its client, built once at startup.
@@ -1453,9 +1453,9 @@ impl RouteHelpers {
 
         if generated_items.is_empty() {
             let default_file = if scope_folder == "." {
-                ".connor".to_string()
+                META_FILE.to_string()
             } else {
-                format!("{scope_folder}/.connor")
+                format!("{scope_folder}/{META_FILE}")
             };
             generated_items.push(ReviewItem {
                 id: Uuid::new_v4().to_string(),
@@ -1465,7 +1465,7 @@ impl RouteHelpers {
                     body.message.trim()
                 ),
                 options: vec![
-                    "Approve and lock in .connor".to_string(),
+                    format!("Approve and lock in {META_FILE}"),
                     "Keep in-memory only".to_string(),
                     "Split into smaller steps".to_string(),
                 ],
@@ -2020,7 +2020,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
-            dir.join(".connor"),
+            dir.join(".connor.jsonc"),
             "{ \"title\": \"Root\", \"oneLiner\": \"r\" }",
         )
         .unwrap();
@@ -2329,7 +2329,7 @@ mod tests {
         let root = repo();
         std::fs::create_dir_all(root.join("core")).unwrap();
         std::fs::write(
-            root.join("core/.connor"),
+            root.join("core/.connor.jsonc"),
             r#"{ "title": "Core", "oneLiner": "old", "declaredDeps": ["lib"] }"#,
         )
         .unwrap();
@@ -2364,7 +2364,7 @@ mod tests {
         let root = repo();
         std::fs::create_dir_all(root.join("a")).unwrap();
         std::fs::write(
-            root.join("a/.connor"),
+            root.join("a/.connor.jsonc"),
             "{ \"title\": \"A\", \"oneLiner\": \"a\" }",
         )
         .unwrap();
@@ -2394,7 +2394,7 @@ mod tests {
             .iter()
             .map(|d| d["code"].as_str().unwrap())
             .collect();
-        assert!(codes.contains(&"C0001"), "{codes:?}"); // b/Cargo.toml without .connor
+        assert!(codes.contains(&"C0001"), "{codes:?}"); // b/Cargo.toml without .connor.jsonc
     }
 
     #[tokio::test]
@@ -2434,12 +2434,12 @@ mod tests {
         std::fs::create_dir_all(root.join("a/src")).unwrap();
         std::fs::create_dir_all(root.join("b")).unwrap();
         std::fs::write(
-            root.join("a/.connor"),
+            root.join("a/.connor.jsonc"),
             "{ \"title\": \"A\", \"oneLiner\": \"a\" }",
         )
         .unwrap();
         std::fs::write(
-            root.join("b/.connor"),
+            root.join("b/.connor.jsonc"),
             "{ \"title\": \"B\", \"oneLiner\": \"b\" }",
         )
         .unwrap();
@@ -2753,7 +2753,7 @@ mod tests {
         let root = repo();
         write(
             &root,
-            "a/.connor",
+            "a/.connor.jsonc",
             "{ \"title\": \"A\", \"oneLiner\": \"a\" }",
         );
         write(&root, "a/.connor.spec", "component a\nuses .\n");
@@ -2787,8 +2787,8 @@ mod tests {
         assert_eq!(
             body["intents"],
             json!([
-                // Without a `.connor.spec`, the intent comes from `.connor` (no deps).
-                { "component": ".", "file": ".connor", "uses": [], "never": [] },
+                // Without a `.connor.spec`, the intent comes from `.connor.jsonc` (no deps).
+                { "component": ".", "file": ".connor.jsonc", "uses": [], "never": [] },
                 { "component": "a", "file": "a/.connor.spec", "uses": ["."], "never": [] },
             ])
         );
@@ -2800,13 +2800,13 @@ mod tests {
         let root = repo();
         write(
             &root,
-            "a/.connor",
+            "a/.connor.jsonc",
             "{ \"title\": \"A\", \"oneLiner\": \"a\" }",
         );
         write(&root, "a/src/lib.rs", "pub fn a() {}\n");
         write(
             &root,
-            "b/.connor",
+            "b/.connor.jsonc",
             "{ \"title\": \"B\", \"oneLiner\": \"b\" }",
         );
         write(&root, "b/index.ts", "export const b = 1;\n");
@@ -2874,7 +2874,7 @@ mod tests {
     #[tokio::test]
     async fn heat_api_counts_changed_files_or_reports_nothing_outside_git() {
         let root = repo();
-        write(&root, "a/.connor", "{}");
+        write(&root, "a/.connor.jsonc", "{}");
         write(&root, "a/x.rs", "1");
         let state = SharedState::new(root.clone(), Err("no model".to_string()));
         let (status, cold) = call(Arc::clone(&state), "GET", "/api/heat", None).await;

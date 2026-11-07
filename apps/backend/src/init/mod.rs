@@ -1,4 +1,4 @@
-//! `connor init`: bootstraps an existing repo. Adds a `.connor` and a `.connor.spec` for
+//! `connor init`: bootstraps an existing repo. Adds a `.connor.jsonc` and a `.connor.spec` for
 //! the root and every folder `connor check` reports as C0001, with `uses` taken from the
 //! real dependencies, plus a short root `AGENTS.md`. Never overwrites a file.
 
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::check::CheckHelpers;
 use crate::error::BackendError;
 use crate::scip::ScipIndex;
-use crate::scope::ConnorFolderMeta;
+use crate::scope::{ConnorFolderMeta, META_FILE};
 use crate::spec::{MigrateHelpers, SPEC_FILE};
 
 /// `oneLiner` and `purpose` when the manifest has no description.
@@ -22,7 +22,7 @@ const AGENTS_FILE: &str = "AGENTS.md";
 const AGENTS_TEXT: &str = "# Agent Rules
 
 - Run `connor check` before you finish a change. It must exit 0.
-- Each component folder has a `.connor` (title, oneLiner) and a `.connor.spec` (intent).
+- Each component folder has a `.connor.jsonc` (title, oneLiner) and a `.connor.spec` (intent).
 - To change intent, edit `.connor.spec`: `uses` for allowed dependencies, `never` for forbidden ones.
 ";
 
@@ -38,11 +38,11 @@ pub struct InitFile {
 #[derive(Clone, Debug, Default)]
 pub struct InitPlan {
     pub files: Vec<InitFile>,
-    /// `.connor` files that got the placeholder `oneLiner`; a human should fill them.
+    /// `.connor.jsonc` files that got the placeholder `oneLiner`; a human should fill them.
     pub placeholders: Vec<String>,
 }
 
-/// A new component's `.connor` values.
+/// A new component's `.connor.jsonc` values.
 struct NewComponent {
     folder: String,
     title: String,
@@ -89,7 +89,7 @@ impl InitHelpers {
         Ok(())
     }
 
-    /// The root (when it has no `.connor`) plus every C0001 folder, sorted.
+    /// The root (when it has no `.connor.jsonc`) plus every C0001 folder, sorted.
     fn new_components(
         workspace_root: &Path,
         layout: &crate::check::FolderLayout,
@@ -134,7 +134,7 @@ impl InitHelpers {
         CheckHelpers::dependencies(workspace_root, scip, &folders)
     }
 
-    /// Adds the `.connor` and `.connor.spec` of one new component, skipping existing files.
+    /// Adds the `.connor.jsonc` and `.connor.spec` of one new component, skipping existing files.
     fn plan_component(
         workspace_root: &Path,
         component: &NewComponent,
@@ -148,8 +148,8 @@ impl InitHelpers {
         } = component;
         let one_liner = one_liner.clone().unwrap_or_else(|| PLACEHOLDER.to_string());
         let dir = workspace_root.join(folder);
-        if !dir.join(".connor").exists() {
-            let path = Self::rel_file(folder, ".connor");
+        if !dir.join(META_FILE).exists() {
+            let path = Self::rel_file(folder, META_FILE);
             if one_liner == PLACEHOLDER {
                 plan.placeholders.push(path.clone());
             }
@@ -175,7 +175,7 @@ impl InitHelpers {
         }
     }
 
-    /// A `.connor` with a comment line, `title`, `oneLiner` and status `draft`.
+    /// A `.connor.jsonc` with a comment line, `title`, `oneLiner` and status `draft`.
     pub fn connor_text(title: &str, one_liner: &str) -> String {
         let value = json!({ "title": title, "oneLiner": one_liner, "status": "draft" });
         let body = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_string());
@@ -300,22 +300,25 @@ mod tests {
             ("web/package.json", "{ \"description\": \"The web app\" }"),
             ("tool/package.json", "{}"),
             ("tool/.connor.spec", "component tool\n"),
-            ("done/.connor", "{ \"title\": \"T\", \"oneLiner\": \"O\" }"),
+            (
+                "done/.connor.jsonc",
+                "{ \"title\": \"T\", \"oneLiner\": \"O\" }",
+            ),
             ("done/package.json", "{}"),
         ]);
         let plan = InitHelpers::plan(&dir, &ScipIndex::new()).unwrap();
         assert_eq!(
             paths(&plan),
             [
-                ".connor",
+                ".connor.jsonc",
                 ".connor.spec",
-                "tool/.connor",
-                "web/.connor",
+                "tool/.connor.jsonc",
+                "web/.connor.jsonc",
                 "web/.connor.spec",
                 "AGENTS.md"
             ]
         );
-        assert_eq!(plan.placeholders, [".connor", "tool/.connor"]);
+        assert_eq!(plan.placeholders, [".connor.jsonc", "tool/.connor.jsonc"]);
         assert_eq!(
             plan.files[4].content,
             "component web\npurpose \"The web app\"\n"
@@ -332,7 +335,7 @@ mod tests {
     fn allowed_c0001_folder_is_left_alone() {
         let dir = fixture(&[
             (
-                ".connor",
+                ".connor.jsonc",
                 "{ \"title\": \"T\", \"oneLiner\": \"O\", \"allow\": [{ \"code\": \"C0001\", \"target\": \"vendor/x\", \"reason\": \"vendored\" }] }",
             ),
             ("vendor/x/Cargo.toml", ""),

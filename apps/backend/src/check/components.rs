@@ -2,18 +2,18 @@ use std::path::Path;
 
 use super::diagnostic::{Code, Diagnostic};
 use crate::error::BackendError;
-use crate::scope::{AllowEntry, ConnorFolderMeta, ScopeHelpers};
+use crate::scope::{AllowEntry, ConnorFolderMeta, META_FILE, ScopeHelpers};
 use crate::spec::{SPEC_FILE, Spec, SpecParser};
 
 /// A file in one of these marks a folder as a candidate component.
 const MANIFESTS: [&str; 2] = ["Cargo.toml", "package.json"];
 
-/// A folder that owns a `.connor` file.
+/// A folder that owns a `.connor.jsonc` file.
 #[derive(Clone, Debug)]
 pub struct Component {
     /// Repo-relative folder, `.` for the root.
     pub folder: String,
-    /// `None` when the `.connor` file failed to parse.
+    /// `None` when the `.connor.jsonc` file failed to parse.
     pub meta: Option<ConnorFolderMeta>,
     /// The parsed `.connor.spec`, when the folder has a valid one.
     pub spec: Option<Spec>,
@@ -26,7 +26,7 @@ pub struct Declared {
     pub line: Option<usize>,
 }
 
-/// A component's declared intent, from `.connor.spec` when present, else from `.connor`.
+/// A component's declared intent, from `.connor.spec` when present, else from `.connor.jsonc`.
 #[derive(Clone, Debug)]
 pub struct Intent {
     /// The file the entries come from (for diagnostics).
@@ -66,7 +66,7 @@ impl Component {
         }
         let meta = self.meta.as_ref()?;
         Some(Intent {
-            file: ComponentHelpers::rel_file(&self.folder, ".connor"),
+            file: ComponentHelpers::rel_file(&self.folder, META_FILE),
             from_spec: false,
             uses: meta
                 .declared_deps
@@ -90,7 +90,7 @@ pub(super) struct FolderFacts {
     manifest: Option<&'static str>,
 }
 
-/// Components plus the diagnostics found while loading their `.connor` files.
+/// Components plus the diagnostics found while loading their `.connor.jsonc` files.
 pub(super) struct LoadedComponents {
     pub components: Vec<Component>,
     pub diagnostics: Vec<Diagnostic>,
@@ -106,7 +106,7 @@ impl ComponentHelpers {
             .map(|folder| {
                 let dir = workspace_root.join(&folder);
                 FolderFacts {
-                    has_connor: dir.join(".connor").is_file(),
+                    has_connor: dir.join(META_FILE).is_file(),
                     has_spec: dir.join(SPEC_FILE).is_file(),
                     manifest: MANIFESTS.into_iter().find(|m| dir.join(m).is_file()),
                     folder,
@@ -115,7 +115,7 @@ impl ComponentHelpers {
             .collect())
     }
 
-    /// C0001: a folder with a package manifest but no `.connor` file. The nearest
+    /// C0001: a folder with a package manifest but no `.connor.jsonc` file. The nearest
     /// enclosing component may allow it.
     pub(super) fn missing_connor(folders: &[FolderFacts]) -> Vec<Diagnostic> {
         folders
@@ -133,12 +133,12 @@ impl ComponentHelpers {
                     line: None,
                     code: Code::C0001,
                     message: format!(
-                        "folder `{}` has `{manifest}` but no `.connor` file",
+                        "folder `{}` has `{manifest}` but no `{META_FILE}` file",
                         f.folder
                     ),
                     help: Some(format!(
                         "add `{}` with `title` and `oneLiner`",
-                        Self::rel_file(&f.folder, ".connor")
+                        Self::rel_file(&f.folder, META_FILE)
                     )),
                     component: enclosing,
                     target: Some(f.folder.clone()),
@@ -147,7 +147,7 @@ impl ComponentHelpers {
             .collect()
     }
 
-    /// Reads every `.connor` file. C0002 covers parse errors and missing fields.
+    /// Reads every `.connor.jsonc` file. C0002 covers parse errors and missing fields.
     pub(super) fn load(
         workspace_root: &Path,
         folders: &[FolderFacts],
@@ -155,7 +155,7 @@ impl ComponentHelpers {
         let mut components = Vec::new();
         let mut diagnostics = Vec::new();
         for facts in folders.iter().filter(|f| f.has_connor) {
-            let file = Self::rel_file(&facts.folder, ".connor");
+            let file = Self::rel_file(&facts.folder, META_FILE);
             let path = workspace_root.join(&file);
             let raw = std::fs::read_to_string(&path).map_err(|source| BackendError::Io {
                 path: path.display().to_string(),
@@ -184,8 +184,8 @@ impl ComponentHelpers {
                     file: file.clone(),
                     line: None,
                     code: Code::C0009,
-                    message: "dependencies are declared in both `.connor` and `.connor.spec`".to_string(),
-                    help: Some("keep `uses` / `allow` in `.connor.spec`; remove `declaredDeps` / `allow` from `.connor`".to_string()),
+                    message: format!("dependencies are declared in both `{META_FILE}` and `{SPEC_FILE}`"),
+                    help: Some(format!("keep `uses` / `allow` in `{SPEC_FILE}`; remove `declaredDeps` / `allow` from `{META_FILE}`")),
                     component: None,
                     target: None,
                 });
@@ -202,12 +202,12 @@ impl ComponentHelpers {
                 line: None,
                 code: Code::C0008,
                 message: format!(
-                    "folder `{}` has `.connor.spec` but no `.connor`",
+                    "folder `{}` has `{SPEC_FILE}` but no `{META_FILE}`",
                     facts.folder
                 ),
                 help: Some(format!(
                     "add `{}` with `title` and `oneLiner`",
-                    Self::rel_file(&facts.folder, ".connor")
+                    Self::rel_file(&facts.folder, META_FILE)
                 )),
                 component: None,
                 target: None,
@@ -257,7 +257,7 @@ impl ComponentHelpers {
             line,
             code: Code::C0002,
             message,
-            help: Some("`.connor` must be a JSONC object".to_string()),
+            help: Some(format!("`{META_FILE}` must be a JSONC object")),
             component: None,
             target: None,
         };
@@ -272,7 +272,7 @@ impl ComponentHelpers {
             return Ok(ConnorFolderMeta::default());
         };
         serde_json::from_value(value)
-            .map_err(|err| invalid(None, format!("invalid `.connor` content: {err}")))
+            .map_err(|err| invalid(None, format!("invalid `{META_FILE}` content: {err}")))
     }
 
     fn missing_fields(file: &str, meta: &ConnorFolderMeta) -> Vec<Diagnostic> {

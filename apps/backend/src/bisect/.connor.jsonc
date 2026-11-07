@@ -2,7 +2,7 @@
 {
   "title": "bisect",
   "oneLiner": "In-memory One-by-One review queue and scoped thread state.",
-  "paragraph": "Manages staged item answers, per-item comments, stateless side-call bisecting, and batch submission into .connor JSONC.",
+  "paragraph": "Manages staged item answers, per-item comments, stateless side-call bisecting, and batch submission into .connor.jsonc.",
   "spec": [
     "Holds answers in memory until Submit Batch",
     "Supports splitting one unclear item into sub-items in place"

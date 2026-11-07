@@ -7,10 +7,13 @@ use sha2::{Digest, Sha256};
 
 use crate::error::BackendError;
 
+/// File name of a component's JSONC metadata. A folder with this file is a component.
+pub const META_FILE: &str = ".connor.jsonc";
+
 /// Build output and vendored code, skipped even when not git-ignored.
 const SKIPPED_DIRS: [&str; 2] = ["target", "node_modules"];
 
-/// Per-folder `.connor` (JSONC) metadata file stored alongside `AGENTS.md`.
+/// Per-folder `.connor.jsonc` metadata file stored alongside `AGENTS.md`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnorFolderMeta {
@@ -45,7 +48,7 @@ pub struct ConnorFolderMeta {
     pub checks: Vec<ComponentCheck>,
 }
 
-/// One `.connor` `checks` entry.
+/// One `.connor.jsonc` `checks` entry.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComponentCheck {
@@ -56,7 +59,7 @@ pub struct ComponentCheck {
     pub timeout_secs: Option<u64>,
 }
 
-/// `.connor` `prompt`: fixed text around prompts. Every field is optional.
+/// `.connor.jsonc` `prompt`: fixed text around prompts. Every field is optional.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PromptWrap {
@@ -145,7 +148,7 @@ impl HookEvent {
     }
 }
 
-/// One hook in `.connor` `hooks`.
+/// One hook in `.connor.jsonc` `hooks`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HookEntry {
@@ -159,14 +162,14 @@ pub struct HookEntry {
     pub timeout_secs: Option<u64>,
 }
 
-/// One `connor check` suppression, stored in the `.connor` of the component that owns
+/// One `connor check` suppression, stored in the `.connor.jsonc` of the component that owns
 /// the finding.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AllowEntry {
     /// Diagnostic code, e.g. `C0004`.
     pub code: String,
-    /// What the finding is about: the dependency folder, or the folder without `.connor`.
+    /// What the finding is about: the dependency folder, or the folder without `.connor.jsonc`.
     pub target: String,
     #[serde(default)]
     pub reason: Option<String>,
@@ -350,7 +353,7 @@ impl ScopeHelpers {
 
     /// Rule sources of one folder, in order: `AGENTS.md` (else `CLAUDE.md`, else
     /// `.cursor/rules/*` or `.cursorrules`), then `AGENTS.override.md`, then the
-    /// `.connor` `rules`. Labels are repo-relative paths.
+    /// `.connor.jsonc` `rules`. Labels are repo-relative paths.
     pub fn folder_rules(workspace_root: &Path, folder: &str) -> Vec<(String, String)> {
         let dir = if folder == "." {
             workspace_root.to_path_buf()
@@ -410,7 +413,7 @@ impl ScopeHelpers {
                 text.push_str(rule.trim());
                 text.push('\n');
             }
-            out.push((label(".connor rules"), text));
+            out.push((label(&format!("{META_FILE} rules")), text));
         }
         out
     }
@@ -482,7 +485,7 @@ impl ScopeHelpers {
         out
     }
 
-    /// Reads and parses `<folder>/.connor` as JSONC.
+    /// Reads and parses `<folder>/.connor.jsonc` as JSONC.
     pub fn read_connor_meta(
         workspace_root: &Path,
         folder: &str,
@@ -493,7 +496,7 @@ impl ScopeHelpers {
         } else {
             workspace_root.join(&normalized)
         };
-        let path = dir.join(".connor");
+        let path = dir.join(META_FILE);
         if !path.exists() {
             return Ok(None);
         }
@@ -519,7 +522,7 @@ impl ScopeHelpers {
         Ok(Some(parsed))
     }
 
-    /// Writes `<folder>/.connor` with a JSONC header comment.
+    /// Writes `<folder>/.connor.jsonc` with a JSONC header comment.
     pub fn save_connor_meta(input: &SaveConnorMetaInput<'_>) -> Result<(), BackendError> {
         let SaveConnorMetaInput {
             workspace_root,
@@ -536,7 +539,7 @@ impl ScopeHelpers {
             path: dir.display().to_string(),
             source,
         })?;
-        let path = dir.join(".connor");
+        let path = dir.join(META_FILE);
         let pretty = serde_json::to_string_pretty(meta).map_err(|err| BackendError::Jsonc {
             path: path.display().to_string(),
             reason: err.to_string(),
@@ -570,14 +573,14 @@ struct AstScanTarget<'a> {
 pub struct GraphScanHelpers;
 
 impl GraphScanHelpers {
-    /// Scans `workspace_root` deterministically to build the component graph from `.connor`
+    /// Scans `workspace_root` deterministically to build the component graph from component
     /// folders, `tree-sitter` (Rust + TS), and `petgraph`.
     pub fn scan_workspace(workspace_root: &Path) -> Result<RepoGraphSnapshot, BackendError> {
-        // Same rule as `connor check`: a component is a folder with a `.connor` file. The
-        // root is always shown so every other node has a parent.
+        // Same rule as `connor check`: a component is a folder with a `.connor.jsonc` file.
+        // The root is always shown so every other node has a parent.
         let mut folders: BTreeSet<String> = ScopeHelpers::walk_folders(workspace_root)?
             .into_iter()
-            .filter(|folder| workspace_root.join(folder).join(".connor").is_file())
+            .filter(|folder| workspace_root.join(folder).join(META_FILE).is_file())
             .collect();
         folders.insert(".".to_string());
 
@@ -599,7 +602,7 @@ impl GraphScanHelpers {
                 workspace_root.join(folder)
             };
             let has_agents_md = dir.join("AGENTS.md").exists();
-            let has_connor_file = dir.join(".connor").exists();
+            let has_connor_file = dir.join(META_FILE).exists();
             let meta = ScopeHelpers::read_connor_meta(workspace_root, folder)?.unwrap_or_default();
             let parent = Self::find_parent_component(folder, &folder_list);
 
@@ -1039,7 +1042,7 @@ mod tests {
         write("AGENTS.override.md", "local override");
         write("a/CLAUDE.md", "claude rules for a");
         write(
-            "a/.connor",
+            "a/.connor.jsonc",
             r#"{ "title": "A", "oneLiner": "a", "rules": ["Never touch b/", " Run tests "] }"#,
         );
         write("a/b/.cursor/rules/z.mdc", "cursor z");
@@ -1058,7 +1061,7 @@ mod tests {
                 "AGENTS.md",
                 "AGENTS.override.md",
                 "a/CLAUDE.md",
-                "a/.connor rules",
+                "a/.connor.jsonc rules",
                 "a/b/.cursor/rules/a.md",
                 "a/b/.cursor/rules/z.mdc"
             ]
@@ -1069,7 +1072,7 @@ mod tests {
         );
         let rules = ScopeHelpers::collect_agents_chain(&dir, "a")
             .into_iter()
-            .find(|(l, _, _)| l == "a/.connor rules")
+            .find(|(l, _, _)| l == "a/.connor.jsonc rules")
             .unwrap()
             .1;
         assert_eq!(rules, "- Never touch b/\n- Run tests\n");
@@ -1149,7 +1152,7 @@ mod tests {
 
         write(
             &root,
-            "a/.connor",
+            "a/.connor.jsonc",
             "// my note\n{\n  \"title\": \"A\", // trailing\n  \"declaredDeps\": [\"b\",],\n  \"custom\": 1\n}\n",
         );
         let meta = ScopeHelpers::read_connor_meta(&root, "/a/")
@@ -1164,7 +1167,7 @@ mod tests {
             meta: &meta,
         })
         .unwrap();
-        let saved = std::fs::read_to_string(root.join("a/.connor")).unwrap();
+        let saved = std::fs::read_to_string(root.join("a/.connor.jsonc")).unwrap();
         assert!(
             saved.starts_with("// Connor component metadata for folder 'a' (JSONC)\n"),
             "{saved}"
@@ -1224,11 +1227,11 @@ mod tests {
     #[test]
     fn connor_meta_reports_bad_files() {
         let root = temp_root("meta-bad");
-        write(&root, ".connor", "");
+        write(&root, ".connor.jsonc", "");
         let empty = ScopeHelpers::read_connor_meta(&root, ".").unwrap().unwrap();
         assert!(empty.title.is_none() && empty.spec.is_empty());
-        write(&root, "a/.connor", "{ \"title\": ");
-        write(&root, "b/.connor", "{ \"title\": 1 }");
+        write(&root, "a/.connor.jsonc", "{ \"title\": ");
+        write(&root, "b/.connor.jsonc", "{ \"title\": 1 }");
         for folder in ["a", "b"] {
             let err = ScopeHelpers::read_connor_meta(&root, folder).unwrap_err();
             assert!(matches!(err, BackendError::Jsonc { .. }), "{folder}: {err}");
@@ -1240,17 +1243,17 @@ mod tests {
         let root = temp_root("prompt");
         write(
             &root,
-            ".connor",
+            ".connor.jsonc",
             r#"{ "prompt": { "userPrefix": " root pre ", "systemSuffix": "root sys" } }"#,
         );
         write(
             &root,
-            "a/.connor",
+            "a/.connor.jsonc",
             r#"{ "prompt": { "userPrefix": "a pre", "userSuffix": "  " } }"#,
         );
         write(
             &root,
-            "a/b/.connor",
+            "a/b/.connor.jsonc",
             r#"{ "prompt": { "userSuffix": "b post" } }"#,
         );
         let wrap = PromptWrap::collect(&root, "a/b");

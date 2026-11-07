@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::error::BackendError;
-use crate::scope::{FlowEdge, FlowNode, GraphScanHelpers, ScopeHelpers};
+use crate::scope::{FlowEdge, FlowNode, GraphScanHelpers, META_FILE, ScopeHelpers};
 
 /// Upper bound of children returned for one folder so large folders stay readable.
 const MAX_CHILDREN: usize = 300;
@@ -123,7 +123,7 @@ impl ExplorerHelpers {
             let child_dir = dir.join(name);
             let child_count = Self::count_entries(&child_dir);
             let has_agents_md = child_dir.join("AGENTS.md").exists();
-            let has_connor_file = child_dir.join(".connor").exists();
+            let has_connor_file = child_dir.join(META_FILE).exists();
             let is_crate = child_dir.join("Cargo.toml").exists();
             let is_package = child_dir.join("package.json").exists();
             let marker = if is_crate {
@@ -274,7 +274,7 @@ impl ExplorerHelpers {
     }
 
     /// Names the tree never shows: build output, VCS internals, secrets (`.env*`), OS noise
-    /// and Connor's own cache/state. Other dotfiles (`.connor`, `.connor.spec`,
+    /// and Connor's own cache/state. Other dotfiles (`.connor.jsonc`, `.connor.spec`,
     /// `.gitignore`, …) are shown.
     pub fn hidden(name: &str) -> bool {
         SKIP_NAMES.contains(&name)
@@ -671,7 +671,7 @@ mod tests {
 
     #[test]
     fn dotfiles_show_but_secrets_and_git_stay_hidden() {
-        for shown in [".connor", ".connor.spec", ".gitignore"] {
+        for shown in [".connor.jsonc", ".connor.spec", ".gitignore"] {
             assert!(!ExplorerHelpers::hidden(shown), "{shown}");
         }
         for hidden in [
@@ -691,10 +691,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("connor-preview-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("a")).unwrap();
-        std::fs::write(dir.join("a/.connor"), "{ \"title\": \"A\" }").unwrap();
+        std::fs::write(dir.join("a/.connor.jsonc"), "{ \"title\": \"A\" }").unwrap();
         std::fs::write(dir.join(".env"), "SECRET=1").unwrap();
         std::fs::write(dir.join("big.txt"), "x".repeat(100)).unwrap();
-        let p = ExplorerHelpers::preview(&dir, "a/.connor", 1000).unwrap();
+        let p = ExplorerHelpers::preview(&dir, "a/.connor.jsonc", 1000).unwrap();
         assert_eq!(
             (p.text.as_str(), p.truncated, p.binary),
             ("{ \"title\": \"A\" }", false, false)

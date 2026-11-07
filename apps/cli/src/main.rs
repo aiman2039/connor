@@ -35,7 +35,7 @@ enum Commands {
     Check(CheckArgs),
     /// Work with Connor's agent in one scoped folder. Writes outside the scope ask first.
     Chat(ChatArgs),
-    /// Bootstrap an existing repo: a `.connor` and `.connor.spec` for the root and every
+    /// Bootstrap an existing repo: a `.connor.jsonc` and `.connor.spec` for the root and every
     /// folder `connor check` reports as C0001, plus a root AGENTS.md. Never overwrites.
     Init(InitArgs),
     /// Serve the web UI and API on 127.0.0.1 and print the URL to open (with a session token).
@@ -54,7 +54,7 @@ enum SpecCommands {
         root: Option<PathBuf>,
     },
     /// Write `.connor.spec` for components without one, moving `declaredDeps` and
-    /// `allow` out of `.connor` (comments and layout of `.connor` are kept).
+    /// `allow` out of `.connor.jsonc` (comments and layout of `.connor.jsonc` are kept).
     Migrate {
         /// Repo root. Default: git top-level of the current directory.
         #[arg(long)]
