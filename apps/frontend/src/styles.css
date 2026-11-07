@@ -1824,6 +1824,48 @@ pre {
   min-height: 56px;
   resize: vertical;
 }
+.agent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.agent-chips .chip {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--accent-bg);
+  color: var(--ink-2);
+}
+.agent-chips .chip.warn {
+  background: var(--warn-bg);
+}
+.agent-preview {
+  display: grid;
+  gap: 6px;
+  max-height: 320px;
+  overflow: auto;
+  padding: 8px 10px;
+  font-size: var(--fs-sm);
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+}
+.agent-preview pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: var(--fs-mono);
+  color: var(--ink-2);
+}
+.agent-preview ul {
+  margin: 0;
+  padding-left: 16px;
+}
+.agent-preview-label {
+  color: var(--faint);
+  font-size: 11px;
+}
 .agent-error {
   font-size: var(--fs-sm);
   color: var(--danger);

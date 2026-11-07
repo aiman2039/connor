@@ -11,8 +11,8 @@ use serde_json::Value;
 
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
-    AgentError, AgentEvent, AgentRunner, AgentThread, Approval, Decision, RunEnd, StoreError,
-    ThreadHeader, ThreadStore,
+    AgentError, AgentEvent, AgentRunner, AgentThread, Approval, Decision, ForkHelpers, ForkInput,
+    PromptPreview, RunEnd, StoreError, ThreadHeader, ThreadStore,
 };
 use crate::error::BackendError;
 use crate::llm::{ContentBlock, Role};
@@ -36,6 +36,21 @@ pub struct AgentMessageBody {
     pub text: String,
 }
 
+/// `POST /api/agent/threads/{id}/fork`.
+#[derive(Deserialize)]
+pub struct AgentForkBody {
+    /// Messages to keep (a `forkAt` value from the transcript); omitted = all finished turns.
+    #[serde(default)]
+    pub keep: Option<usize>,
+    #[serde(default)]
+    pub scope: Option<String>,
+    #[serde(default)]
+    pub goal: Option<String>,
+    /// `full` (default) copies the messages; `summary` then compacts them (needs a model).
+    #[serde(default)]
+    pub mode: Option<String>,
+}
+
 #[derive(Deserialize)]
 pub struct AgentSummaryBody {
     pub summary: String,
@@ -55,6 +70,9 @@ pub enum TranscriptEntry {
     },
     Assistant {
         text: String,
+        /// Set on the last text of a finished turn: pass it as `keep` to fork here.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        fork_at: Option<usize>,
     },
     ToolCall {
         id: String,
@@ -76,6 +94,8 @@ pub struct AgentThreadView {
     pub goal: String,
     pub provider: String,
     pub model: String,
+    /// The thread this one was forked or handed off from.
+    pub parent: Option<String>,
     pub pending: Option<Approval>,
     pub transcript: Vec<TranscriptEntry>,
     /// Summary of compacted turns (editable).
@@ -121,6 +141,7 @@ impl RouteHelpers {
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
+            parent: None,
         };
         let thread = AgentThread::new(id, scope, body.goal);
         ThreadStore::new(&state.workspace_root)
@@ -145,6 +166,24 @@ impl RouteHelpers {
         Json(body): Json<AgentMessageBody>,
     ) -> Result<Json<AgentRunResponse>, BackendError> {
         Self::run_agent(&state, &id, AgentInput::Message(body.text)).await
+    }
+
+    /// What sending `text` would put in front of the model; no model call, no changes.
+    pub(super) async fn preview_agent_message(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+        Json(body): Json<AgentMessageBody>,
+    ) -> Result<Json<PromptPreview>, BackendError> {
+        let root = Self::canonical_root(&state)?;
+        let (_, thread, _) = ThreadStore::new(&root)
+            .load(&id)
+            .map_err(Self::store_error)?;
+        Ok(Json(AgentRunner::preview(
+            &root,
+            &crate::config::HarnessConfig::default(),
+            &thread,
+            &body.text,
+        )))
     }
 
     pub(super) async fn compact_agent_thread(
@@ -182,11 +221,92 @@ impl RouteHelpers {
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
+            parent: Some(old_header.id.clone()),
             ..old_header
         };
         let mut thread = AgentThread::new(new_id, old.scope, old.goal);
         thread.summary = old.summary;
         store.create(&header, &thread).map_err(Self::store_error)?;
+        Ok(Json(Self::view(&header, &thread)))
+    }
+
+    /// A new thread from a finished turn of `id`; the source is not changed.
+    pub(super) async fn fork_agent_thread(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+        Json(body): Json<AgentForkBody>,
+    ) -> Result<Json<AgentThreadView>, BackendError> {
+        let summary = match body.mode.as_deref() {
+            None | Some("full") => false,
+            Some("summary") => true,
+            Some(other) => {
+                return Err(BackendError::BadRequest {
+                    reason: format!("fork mode `{other}` is not `full` or `summary`"),
+                });
+            }
+        };
+        if summary {
+            Self::model_handle(&state)?;
+        }
+        let store = ThreadStore::new(&state.workspace_root);
+        let (source_header, source, _) = store.load(&id).map_err(Self::store_error)?;
+        if let Some(scope) = &body.scope {
+            let scope = ScopeHelpers::normalize_rel_folder(scope);
+            if !state.workspace_root.join(&scope).is_dir() {
+                return Err(BackendError::BadRequest {
+                    reason: format!("scope `{scope}` is not a folder in the repo"),
+                });
+            }
+        }
+        let new_id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let thread = ForkHelpers::fork(ForkInput {
+            source: &source,
+            new_id: new_id.clone(),
+            keep: body.keep,
+            scope: body.scope,
+            goal: body.goal.filter(|g| !g.trim().is_empty()),
+        })
+        .map_err(|reason| BackendError::BadRequest { reason })?;
+        let header = ThreadHeader {
+            id: new_id.clone(),
+            goal: thread.goal.clone(),
+            created_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+            parent: Some(source_header.id.clone()),
+            ..source_header
+        };
+        store.create(&header, &thread).map_err(Self::store_error)?;
+        if summary {
+            let Json(run) = Self::run_agent(&state, &new_id, AgentInput::Compact).await?;
+            return Ok(Json(run.thread));
+        }
+        Ok(Json(Self::view(&header, &thread)))
+    }
+
+    /// Adds context (e.g. marked chart nodes and edges) to the thread's next message.
+    pub(super) async fn add_agent_context(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+        Json(body): Json<AgentMessageBody>,
+    ) -> Result<Json<AgentThreadView>, BackendError> {
+        let text = body.text.trim();
+        if text.is_empty() {
+            return Err(BackendError::BadRequest {
+                reason: "context text is empty".to_string(),
+            });
+        }
+        let lock = state.agent_lock(&id).await;
+        let _guard = lock.lock().await;
+        let store = ThreadStore::new(&state.workspace_root);
+        let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
+        if thread.pending.is_some() {
+            return Err(BackendError::BadRequest {
+                reason: "answer the pending permission request first".to_string(),
+            });
+        }
+        thread.add_context(text);
+        store.save(&thread, saved).map_err(Self::store_error)?;
         Ok(Json(Self::view(&header, &thread)))
     }
 
@@ -282,16 +402,23 @@ impl RouteHelpers {
     }
 
     fn view(header: &ThreadHeader, thread: &AgentThread) -> AgentThreadView {
+        let points = ForkHelpers::fork_points(thread);
         let mut transcript = Vec::new();
-        for message in &thread.messages {
-            for block in &message.content {
+        for (index, message) in thread.messages.iter().enumerate() {
+            let last_text = message
+                .content
+                .iter()
+                .rposition(|b| matches!(b, ContentBlock::Text { .. }));
+            for (at, block) in message.content.iter().enumerate() {
                 transcript.push(match (message.role, block) {
                     (Role::User, ContentBlock::Text { text }) => {
                         TranscriptEntry::User { text: text.clone() }
                     }
-                    (Role::Assistant, ContentBlock::Text { text }) => {
-                        TranscriptEntry::Assistant { text: text.clone() }
-                    }
+                    (Role::Assistant, ContentBlock::Text { text }) => TranscriptEntry::Assistant {
+                        text: text.clone(),
+                        fork_at: (Some(at) == last_text && points.contains(&(index + 1)))
+                            .then_some(index + 1),
+                    },
                     (_, ContentBlock::ToolUse { id, name, input }) => TranscriptEntry::ToolCall {
                         id: id.clone(),
                         name: name.clone(),
@@ -318,6 +445,7 @@ impl RouteHelpers {
             goal: thread.goal.clone(),
             provider: header.provider.clone(),
             model: header.model.clone(),
+            parent: header.parent.clone(),
             pending: thread.pending.as_ref().map(|p| p.approval.clone()),
             transcript,
             summary: thread.summary.clone(),

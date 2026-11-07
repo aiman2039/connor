@@ -22,6 +22,9 @@ pub struct ThreadHeader {
     pub provider: String,
     pub model: String,
     pub created_ms: u64,
+    /// The thread this one was forked from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -275,6 +278,7 @@ mod tests {
             provider: "anthropic".to_string(),
             model: "claude-opus-5-5".to_string(),
             created_ms: 1,
+            parent: None,
         }
     }
 

@@ -107,6 +107,20 @@ impl PromptWrap {
         }
     }
 
+    /// The non-empty wraps on the chain root → `scope`, with their folders, for showing
+    /// where each piece of text comes from.
+    pub fn sources(workspace_root: &Path, scope: &str) -> Vec<(String, Self)> {
+        ScopeHelpers::folder_chain(scope)
+            .into_iter()
+            .filter_map(|f| {
+                let meta = ScopeHelpers::read_connor_meta(workspace_root, &f)
+                    .ok()
+                    .flatten()?;
+                (!meta.prompt.is_empty()).then_some((f, meta.prompt))
+            })
+            .collect()
+    }
+
     /// `text` with the user prefix and suffix around it.
     pub fn wrap_user(&self, text: &str) -> String {
         let mut out = String::new();
@@ -540,16 +554,88 @@ impl ScopeHelpers {
             source,
         })?;
         let path = dir.join(META_FILE);
-        let pretty = serde_json::to_string_pretty(meta).map_err(|err| BackendError::Jsonc {
+        let jsonc_error = |reason: String| BackendError::Jsonc {
             path: path.display().to_string(),
-            reason: err.to_string(),
-        })?;
-        let jsonc =
-            format!("// Connor component metadata for folder '{normalized}' (JSONC)\n{pretty}\n");
+            reason,
+        };
+        // Edit an existing file in place: comments, layout, key order and keys Connor
+        // does not know survive.
+        let jsonc = if let Ok(raw) = std::fs::read_to_string(&path) {
+            Self::edit_meta(&raw, meta).map_err(jsonc_error)?
+        } else {
+            let pretty =
+                serde_json::to_string_pretty(meta).map_err(|err| jsonc_error(err.to_string()))?;
+            format!("// Connor component metadata for folder '{normalized}' (JSONC)\n{pretty}\n")
+        };
         std::fs::write(&path, jsonc).map_err(|source| BackendError::Io {
             path: path.display().to_string(),
             source,
         })
+    }
+
+    /// `raw` with the fields of `meta` written into it. Unchanged fields keep their text;
+    /// changed fields are replaced; empty ones (null, `[]`, `{}`) are removed; keys that
+    /// `ConnorFolderMeta` does not know are left alone.
+    fn edit_meta(raw: &str, meta: &ConnorFolderMeta) -> Result<String, String> {
+        use jsonc_parser::cst::{CstInputValue, CstRootNode};
+        use serde_json::Value;
+
+        fn input(value: &Value) -> CstInputValue {
+            match value {
+                Value::Null => CstInputValue::Null,
+                Value::Bool(b) => CstInputValue::Bool(*b),
+                Value::Number(n) => CstInputValue::Number(n.to_string()),
+                Value::String(s) => CstInputValue::String(s.clone()),
+                Value::Array(items) => CstInputValue::Array(items.iter().map(input).collect()),
+                Value::Object(map) => {
+                    CstInputValue::Object(map.iter().map(|(k, v)| (k.clone(), input(v))).collect())
+                }
+            }
+        }
+        let empty = |v: &Value| match v {
+            Value::Null => true,
+            Value::Array(a) => a.is_empty(),
+            Value::Object(o) => o.is_empty(),
+            _ => false,
+        };
+        let old = jsonc_parser::parse_to_serde_value(raw, &Default::default())
+            .map_err(|err| err.to_string())?
+            .unwrap_or(Value::Null);
+        let Value::Object(old_keys) = &old else {
+            return Err(format!("`{META_FILE}` is not a JSON object"));
+        };
+        let Value::Object(new) = serde_json::to_value(meta).map_err(|err| err.to_string())? else {
+            return Err("metadata did not serialize to an object".to_string());
+        };
+        let root = CstRootNode::parse(raw, &Default::default()).map_err(|err| err.to_string())?;
+        let object = root
+            .object_value()
+            .ok_or_else(|| format!("`{META_FILE}` is not a JSON object"))?;
+        for (key, value) in &new {
+            if old_keys.get(key) == Some(value) {
+                continue;
+            }
+            match (object.get(key), empty(value)) {
+                (Some(prop), true) => prop.remove(),
+                (Some(prop), false) => prop.set_value(input(value)),
+                (None, true) => {}
+                (None, false) => {
+                    object.append(key, input(value));
+                }
+            }
+        }
+        // Known keys the new metadata omits (skipped when empty) are removed too.
+        let known: Vec<String> = serde_json::from_value::<ConnorFolderMeta>(old.clone())
+            .ok()
+            .and_then(|m| serde_json::to_value(m).ok())
+            .and_then(|v| v.as_object().map(|o| o.keys().cloned().collect()))
+            .unwrap_or_default();
+        for key in known.iter().filter(|k| !new.contains_key(*k)) {
+            if let Some(prop) = object.get(key) {
+                prop.remove();
+            }
+        }
+        Ok(root.to_string())
     }
 
     /// Repo-relative form of `candidate` with `.` and `..` resolved lexically. A path
@@ -1184,23 +1270,36 @@ mod tests {
         })
         .unwrap();
         let saved = std::fs::read_to_string(root.join("a/.connor.jsonc")).unwrap();
-        assert!(
-            saved.starts_with("// Connor component metadata for folder 'a' (JSONC)\n"),
-            "{saved}"
+        // An unchanged save keeps the file byte for byte (#213).
+        assert_eq!(
+            saved,
+            "// my note\n{\n  \"title\": \"A\", // trailing\n  \"declaredDeps\": [\"b\",],\n  \"custom\": 1\n}\n"
         );
-        // Today a save rewrites the file from the typed struct: user comments and
-        // unknown fields are not kept.
-        assert!(
-            !saved.contains("my note") && !saved.contains("custom"),
-            "{saved}"
-        );
-        // Empty optional sections are not written.
-        for absent in ["allow", "prompt", "rules", "hooks"] {
-            assert!(
-                !saved.contains(&format!("\"{absent}\"")),
-                "{absent}: {saved}"
-            );
+        // A changed save edits only what changed; comments and unknown keys stay.
+        let mut changed = meta.clone();
+        changed.one_liner = Some("Does a".to_string());
+        changed.declared_deps.clear();
+        changed.rules = vec!["Be careful.".to_string()];
+        ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
+            workspace_root: &root,
+            folder: "a",
+            meta: &changed,
+        })
+        .unwrap();
+        let saved = std::fs::read_to_string(root.join("a/.connor.jsonc")).unwrap();
+        for kept in [
+            "// my note",
+            "// trailing",
+            "\"custom\": 1",
+            "\"oneLiner\": \"Does a\"",
+            "Be careful.",
+        ] {
+            assert!(saved.contains(kept), "{kept}: {saved}");
         }
+        for absent in ["declaredDeps", "\"paragraph\"", "\"allow\"", "\"hooks\""] {
+            assert!(!saved.contains(absent), "{absent}: {saved}");
+        }
+        let meta = changed;
         let again = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
         assert_eq!(
             serde_json::to_value(&again).unwrap(),

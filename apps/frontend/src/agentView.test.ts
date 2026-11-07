@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { alwaysLabel, clip, describeApproval, describeToolCall, runNotes, scopeForNode, threadTitle } from './agentView.js';
+import { alwaysLabel, clip, describeApproval, describeToolCall, ruleTokens, runNotes, scopeForNode, threadTitle, wrapChip } from './agentView.js';
 
 describe('agent view helpers', () => {
   it('scopes folders to themselves and files to their folder', () => {
@@ -107,5 +107,20 @@ describe('threadTitle', () => {
     ).toBe('Please rename the crate');
     expect(threadTitle({ id: 't3', goal: '' })).toBe('t3');
     expect(threadTitle({ id: 't4', goal: 'x'.repeat(80) }, 10)).toBe(`${'x'.repeat(10)}…`);
+  });
+});
+
+describe('prompt preview chips', () => {
+  it('names the active wraps and sums rule tokens', () => {
+    expect(wrapChip(null)).toBeNull();
+    expect(wrapChip({ wraps: [] })).toBeNull();
+    expect(wrapChip({ wraps: [{ folder: '.', prompt: { userPrefix: 'Be brief.' } }] })).toBe('prefix active');
+    expect(
+      wrapChip({ wraps: [{ folder: '.', prompt: { userPrefix: 'a' } }, { folder: 'a', prompt: { systemSuffix: 'b' } }] }),
+    ).toBe('prefix + suffix active');
+    expect(wrapChip({ wraps: [{ folder: '.', prompt: { userSuffix: '  ' } }] })).toBeNull();
+    expect(
+      ruleTokens({ items: [{ source: 'AGENTS.md', tokens: 120, rule: true }, { source: 'goal', tokens: 5, rule: false }] }),
+    ).toBe(120);
   });
 });

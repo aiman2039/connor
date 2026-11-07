@@ -49,6 +49,14 @@ impl AgentThread {
         }
     }
 
+    /// Context for the next model call (e.g. what the user marked on the chart), sent as
+    /// a `[context]` note at the start of the next user turn.
+    pub fn add_context(&mut self, text: &str) {
+        self.push_user_blocks(vec![ContentBlock::Text {
+            text: format!("[context] {}", text.trim()),
+        }]);
+    }
+
     /// Adds blocks to the user turn about to be sent: the last message when it is an
     /// unsent user message, else a new one. Never edits a sent turn.
     pub(super) fn push_user_blocks(&mut self, blocks: Vec<ContentBlock>) {

@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentRunResponse, Approval, FlowNode, TranscriptEntry } from './types.js';
+import type { AgentEvent, AgentRunResponse, Approval, FlowNode, PromptPreview, PromptWrapFields, TranscriptEntry } from './types.js';
 
 /** Scope folder for an agent thread opened on a node: folders scope to themselves, files to their folder. */
 export function scopeForNode(node: Pick<FlowNode, 'kind' | 'folder'>): string {
@@ -72,4 +72,20 @@ export function threadTitle(
     if (entry.kind === 'user' && entry.text.trim()) return clip(entry.text.replace(/\s+/g, ' '), max);
   }
   return thread.id;
+}
+
+/** Chip text for the composer: which prompt wraps apply, or null when none do. */
+export function wrapChip(preview: Pick<PromptPreview, 'wraps'> | null): string | null {
+  if (!preview) return null;
+  const has = (k: keyof PromptWrapFields) => preview.wraps.some((w) => (w.prompt[k] ?? '').trim() !== '');
+  const parts = [
+    (has('userPrefix') || has('systemPrefix')) && 'prefix',
+    (has('userSuffix') || has('systemSuffix')) && 'suffix',
+  ].filter(Boolean);
+  return parts.length === 0 ? null : `${parts.join(' + ')} active`;
+}
+
+/** Tokens the rules (AGENTS.md, rule toggles, wraps) add to every model call. */
+export function ruleTokens(preview: Pick<PromptPreview, 'items'>): number {
+  return preview.items.filter((i) => i.rule).reduce((sum, i) => sum + i.tokens, 0);
 }
