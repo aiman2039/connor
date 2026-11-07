@@ -829,7 +829,7 @@ mod tests {
         assert!(requests[0].system.contains("ACTIVE SCOPE: `a`"));
         assert!(requests[0].system.contains("GOAL: Fix a"));
         assert!(!requests[0].system.contains("structured JSON"));
-        assert_eq!(requests[0].tool_names.len(), 5);
+        assert_eq!(requests[0].tool_names.len(), 6);
         assert_eq!(f.thread.messages.len(), 4);
         assert_eq!(
             tool_results(&f.thread.messages[2]),

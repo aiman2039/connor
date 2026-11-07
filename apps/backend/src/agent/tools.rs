@@ -149,6 +149,13 @@ impl ToolHelpers {
                     "argv": { "type": "array", "items": { "type": "string" }, "minItems": 1 } },
                     "required": ["argv"], "additionalProperties": false }),
             ),
+            spec(
+                "load_rules",
+                "Load the rules (AGENTS.md, CLAUDE.md, .cursor/rules, AGENTS.override.md, .connor rules) of a folder below the active scope before you work there. Rules of the scope and its parents are already in the system prompt.",
+                json!({ "type": "object", "properties": {
+                    "path": { "type": "string", "description": "Repo-relative folder" } },
+                    "required": ["path"], "additionalProperties": false }),
+            ),
         ]
     }
 
@@ -160,6 +167,7 @@ impl ToolHelpers {
     ) -> ToolOutcome {
         let result = match name {
             "read_file" => Self::read_file(ctx, input),
+            "load_rules" => Self::load_rules(ctx, input),
             "list_dir" => Self::list_dir(ctx, input),
             "write_file" => Self::write_file(ctx, input, gate),
             "edit_file" => Self::edit_file(ctx, input, gate),
@@ -170,7 +178,7 @@ impl ToolHelpers {
     }
 
     fn read_file(ctx: &ToolContext<'_>, input: &Value) -> Result<ToolOutcome, String> {
-        let (_, path) = Self::resolve(ctx, &Self::str_arg(input, "path")?)?;
+        let (rel, path) = Self::resolve(ctx, &Self::str_arg(input, "path")?)?;
         let text = std::fs::read_to_string(&path).map_err(|err| format!("cannot read: {err}"))?;
         let offset = Self::usize_arg(input, "offset").unwrap_or(1).max(1);
         let limit = Self::usize_arg(input, "limit")
@@ -185,6 +193,49 @@ impl ToolHelpers {
             out.push_str(&format!(
                 "[{total} lines total; use offset/limit to read more]\n"
             ));
+        }
+        if !Self::in_scope(ctx.scope, &rel) {
+            out.insert_str(
+                0,
+                &format!(
+                    "[outside the active scope `{}`: read only; this folder's rules are not loaded]\n",
+                    ctx.scope
+                ),
+            );
+        }
+        Ok(ToolOutcome::ok(Self::cap(out)))
+    }
+
+    /// Rules of every folder from just below the scope down to `path` (folders at or
+    /// above the scope are already in the system prompt).
+    fn load_rules(ctx: &ToolContext<'_>, input: &Value) -> Result<ToolOutcome, String> {
+        let (rel, path) = Self::resolve(ctx, &Self::str_arg(input, "path")?)?;
+        if !path.is_dir() {
+            return Err(format!("`{rel}` is not a folder"));
+        }
+        let scope = ScopeHelpers::normalize_rel_folder(ctx.scope);
+        let folders: Vec<String> = ScopeHelpers::folder_chain(&rel)
+            .into_iter()
+            .filter(|f| f != "." && f != &scope && !scope.starts_with(&format!("{f}/")))
+            .collect();
+        let mut out = String::new();
+        for folder in &folders {
+            for (label, text) in ScopeHelpers::folder_rules(ctx.workspace_root, folder) {
+                let _ = write!(out, "## {label}\n{}\n\n", text.trim());
+            }
+        }
+        if !Self::in_scope(ctx.scope, &rel) {
+            out.insert_str(
+                0,
+                &format!(
+                    "[`{rel}` is outside the active scope `{}`; these rules apply to that folder only]\n",
+                    ctx.scope
+                ),
+            );
+        }
+        if out.trim().is_empty() {
+            out =
+                format!("No extra rules for `{rel}` beyond the ones already in the system prompt.");
         }
         Ok(ToolOutcome::ok(Self::cap(out)))
     }
@@ -503,7 +554,13 @@ pub(crate) mod tests {
     async fn read_anywhere_with_line_numbers_and_window() {
         let root = repo();
         let out = run(&root, "a", "read_file", json!({ "path": "b/x.txt" })).await;
-        assert_eq!(content(&out), ("     1\tx\n", false));
+        assert_eq!(
+            content(&out),
+            (
+                "[outside the active scope `a`: read only; this folder's rules are not loaded]\n     1\tx\n",
+                false
+            )
+        );
         let out = run(
             &root,
             "a",
@@ -730,5 +787,26 @@ pub(crate) mod tests {
             ToolHelpers::execute(&ctx, "run_command", &run("b/no"), Gate::Unsandboxed).await;
         assert!(!content(&unsandboxed).1);
         assert!(root.join("b/no").exists());
+    }
+
+    #[tokio::test]
+    async fn load_rules_returns_child_rules_only() {
+        let root = repo();
+        std::fs::write(root.join("AGENTS.md"), "root rules").unwrap();
+        std::fs::write(root.join("a/AGENTS.md"), "a rules").unwrap();
+        std::fs::create_dir_all(root.join("a/src/deep")).unwrap();
+        std::fs::write(root.join("a/src/CLAUDE.md"), "src rules").unwrap();
+        std::fs::write(root.join("b/AGENTS.md"), "b rules").unwrap();
+        let out = run(&root, "a", "load_rules", json!({ "path": "a/src/deep" })).await;
+        assert_eq!(content(&out), ("## a/src/CLAUDE.md\nsrc rules\n\n", false));
+        let out = run(&root, "a", "load_rules", json!({ "path": "a" })).await;
+        assert!(content(&out).0.starts_with("No extra rules for `a`"));
+        let out = run(&root, "a", "load_rules", json!({ "path": "b" })).await;
+        assert_eq!(
+            content(&out).0,
+            "[`b` is outside the active scope `a`; these rules apply to that folder only]\n## b/AGENTS.md\nb rules\n\n"
+        );
+        let out = run(&root, "a", "load_rules", json!({ "path": "a/src/lib.rs" })).await;
+        assert!(content(&out).1);
     }
 }
