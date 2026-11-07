@@ -20,6 +20,9 @@ pub struct AgentThread {
     pub pending: Option<PendingTools>,
     /// Exact commands the user allowed for the rest of the thread.
     pub allowed_commands: BTreeSet<Vec<String>>,
+    /// Exact commands the user allowed to run without the sandbox for the thread.
+    #[serde(default)]
+    pub unsandboxed_commands: BTreeSet<Vec<String>>,
     /// Digest of the AGENTS.md chain last sent, to note rule changes in the history.
     pub rules_digest: Option<String>,
 }
@@ -33,6 +36,7 @@ impl AgentThread {
             messages: Vec::new(),
             pending: None,
             allowed_commands: BTreeSet::new(),
+            unsandboxed_commands: BTreeSet::new(),
             rules_digest: None,
         }
     }

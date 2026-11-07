@@ -360,6 +360,14 @@ impl Input {
                 format!("run `{}`", argv.join(" ")),
                 "always = allow this exact command for the thread",
             ),
+            Approval::Unsandboxed { argv, output } => (
+                format!(
+                    "the sandbox blocked a write by `{}`; run it WITHOUT the sandbox?\n{}",
+                    argv.join(" "),
+                    Render::short(output, SHOWN_RESULT_CHARS)
+                ),
+                "always = run this exact command unsandboxed for the thread",
+            ),
         };
         Out::line(&format!("? permission: {what}"));
         loop {

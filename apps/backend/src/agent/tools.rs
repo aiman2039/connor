@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use super::sandbox::Sandbox;
 use crate::llm::ToolSpec;
 use crate::scope::ScopeHelpers;
 
@@ -64,6 +65,8 @@ pub enum Approval {
     Write { path: String, reason: String },
     /// A command outside the allowlist.
     Command { argv: Vec<String> },
+    /// A command the sandbox stopped from writing; approving runs it without the sandbox.
+    Unsandboxed { argv: Vec<String>, output: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,7 +95,10 @@ impl ToolOutcome {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gate {
     Check,
+    /// The user allowed this call; commands still run in the sandbox.
     Approved,
+    /// The user allowed this command to run without the sandbox.
+    Unsandboxed,
 }
 
 pub struct ToolHelpers;
@@ -266,8 +272,15 @@ impl ToolHelpers {
         if gate == Gate::Check && !Self::allowed(&argv) {
             return Ok(ToolOutcome::NeedsApproval(Approval::Command { argv }));
         }
-        let child = tokio::process::Command::new(program)
-            .args(args)
+        let sandbox = if gate == Gate::Unsandboxed {
+            Sandbox::None
+        } else {
+            Sandbox::detect()
+        };
+        let wrapped = sandbox.wrap(&argv, &Self::writable_dirs(ctx));
+        let (program_run, args_run) = wrapped.split_first().unwrap_or((program, args));
+        let child = tokio::process::Command::new(program_run)
+            .args(args_run)
             .current_dir(ctx.workspace_root)
             .kill_on_drop(true)
             .output();
@@ -281,12 +294,42 @@ impl ToolHelpers {
             .status
             .code()
             .map_or("signal".to_string(), |c| c.to_string());
-        let content = format!("exit {code}\n{}", Self::cap_tail(&text));
+        if !output.status.success() && sandbox != Sandbox::None && Sandbox::blocked_write(&text) {
+            return Ok(ToolOutcome::NeedsApproval(Approval::Unsandboxed {
+                argv,
+                output: Self::cap_tail(&text),
+            }));
+        }
+        let note = if gate != Gate::Unsandboxed && sandbox == Sandbox::None {
+            "(no OS sandbox available: ran unsandboxed)\n"
+        } else {
+            ""
+        };
+        let content = format!("{note}exit {code}\n{}", Self::cap_tail(&text));
         Ok(if output.status.success() {
             ToolOutcome::ok(content)
         } else {
             ToolOutcome::error(content)
         })
+    }
+
+    /// Folders a sandboxed command may write: the scope, build output and caches in the
+    /// repo, temp dirs, and the toolchain caches in the home folder.
+    fn writable_dirs(ctx: &ToolContext<'_>) -> Vec<PathBuf> {
+        let root = ctx.workspace_root;
+        let mut dirs = vec![
+            root.join(ctx.scope),
+            root.join("target"),
+            root.join(".connor-cache"),
+            std::env::temp_dir(),
+            PathBuf::from("/tmp"),
+        ];
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            for cache in [".cargo", ".rustup", ".npm", ".cache", "Library/Caches"] {
+                dirs.push(home.join(cache));
+            }
+        }
+        dirs
     }
 
     fn allowed(argv: &[String]) -> bool {
@@ -419,7 +462,7 @@ impl ToolHelpers {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn repo() -> PathBuf {
@@ -646,5 +689,46 @@ mod tests {
         assert!(!ToolHelpers::allowed(&argv(&["cargo", "fmt"])));
         assert!(!ToolHelpers::allowed(&argv(&["git", "-c", "x=y", "diff"])));
         assert!(!ToolHelpers::allowed(&argv(&["rg", "--pre", "sh", "x"])));
+    }
+
+    /// A repo outside the temp folder (temp is writable inside the sandbox).
+    pub(crate) fn repo_outside_temp(name: &str) -> PathBuf {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/sandbox-tests")
+            .join(format!("{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("a")).unwrap();
+        std::fs::create_dir_all(dir.join("b")).unwrap();
+        dir.canonicalize().unwrap()
+    }
+
+    #[tokio::test]
+    async fn sandbox_blocks_writes_outside_scope_until_unsandboxed() {
+        if Sandbox::detect() == Sandbox::None {
+            eprintln!("skipped: no OS sandbox");
+            return;
+        }
+        let root = repo_outside_temp("tools");
+        let ctx = ToolContext {
+            workspace_root: &root,
+            scope: "a",
+        };
+        let run = |target: &str| json!({ "argv": ["touch", target] });
+        let inside = ToolHelpers::execute(&ctx, "run_command", &run("a/ok"), Gate::Approved).await;
+        assert!(!content(&inside).1, "{inside:?}");
+        assert!(root.join("a/ok").exists());
+        let outside = ToolHelpers::execute(&ctx, "run_command", &run("b/no"), Gate::Approved).await;
+        assert!(
+            matches!(
+                outside,
+                ToolOutcome::NeedsApproval(Approval::Unsandboxed { .. })
+            ),
+            "{outside:?}"
+        );
+        assert!(!root.join("b/no").exists());
+        let unsandboxed =
+            ToolHelpers::execute(&ctx, "run_command", &run("b/no"), Gate::Unsandboxed).await;
+        assert!(!content(&unsandboxed).1);
+        assert!(root.join("b/no").exists());
     }
 }

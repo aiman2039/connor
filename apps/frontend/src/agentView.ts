@@ -9,14 +9,17 @@ export function scopeForNode(node: Pick<FlowNode, 'kind' | 'folder'>): string {
 
 /** One-line text for a permission request. */
 export function describeApproval(approval: Approval): string {
-  return approval.kind === 'write'
-    ? `Write ${approval.path}: ${approval.reason}`
-    : `Run \`${approval.argv.join(' ')}\` (not on the verify allowlist)`;
+  if (approval.kind === 'write') return `Write ${approval.path}: ${approval.reason}`;
+  if (approval.kind === 'unsandboxed')
+    return `The sandbox blocked a write by \`${approval.argv.join(' ')}\`. Run it without the sandbox?\n${approval.output}`;
+  return `Run \`${approval.argv.join(' ')}\` (not on the verify allowlist)`;
 }
 
 /** What "Allow always" does for this request. */
 export function alwaysLabel(approval: Approval): string {
-  return approval.kind === 'write' ? 'Widen scope' : 'Always allow this command';
+  if (approval.kind === 'write') return 'Widen scope';
+  if (approval.kind === 'unsandboxed') return 'Always run unsandboxed';
+  return 'Always allow this command';
 }
 
 /** Compact text for a tool call: `read_file {"path":"a.rs"}`, capped. */
