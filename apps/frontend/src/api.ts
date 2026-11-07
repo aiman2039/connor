@@ -1,6 +1,7 @@
 import type {
   AgentDecision,
   CheckResponse,
+  FilePreview,
   AgentRunResponse,
   AgentThreadHeader,
   AgentThreadView,
@@ -107,4 +108,5 @@ export const api = {
   decideAgent: (id: string, decision: AgentDecision) =>
     post<AgentRunResponse>(`/api/agent/threads/${id}/decision`, { decision }),
   check: () => get<CheckResponse>('/api/check'),
+  file: (path: string) => get<FilePreview>(`/api/file?path=${encodeURIComponent(path)}`),
 };

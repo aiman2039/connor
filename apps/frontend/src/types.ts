@@ -240,6 +240,14 @@ export interface AgentRunResponse {
 
 // --- connor check (/api/check) ---
 
+export interface FilePreview {
+  path: string;
+  size: number;
+  binary: boolean;
+  truncated: boolean;
+  text: string;
+}
+
 export interface CheckDiagnostic {
   file: string;
   line: number | null;
