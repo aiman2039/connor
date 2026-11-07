@@ -97,6 +97,28 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | o / a / d | permission prompt | allow once / allow always / deny |
 | Esc, Ctrl+C | during a run | cancel after the current step |
 | q, Ctrl+Q, Ctrl+C (idle) | | quit (during a run: cancel, then quit) |
+| / | input | command popup: ↑ ↓ select, Tab complete, Enter run, Esc close |
+| ? | empty input | help: every command and key |
+
+### Slash commands
+
+The terminal UI and the web UI share one command catalog
+(`apps/backend/src/commands`, `GET /api/commands`). A command is recognized only at the
+start of the input and is never sent to the model. An unknown command shows an error
+(with a "did you mean") in the footer and keeps the input. `//text` sends the message
+`/text`. Arguments split on spaces; quotes keep spaces; a last free-text argument takes
+the rest of the line. Read-only commands also run during a run; the others say "a run is
+in progress". In the web UI, type `/` at the start of the agent composer, or press
+⌘K / Ctrl+K anywhere for the command palette.
+
+| Command | Action |
+| --- | --- |
+| `/help [command]` | list commands and keys (TUI overlay; web: the Commands center view), or one command |
+| `/new [goal]` | new thread in the current scope (same as `n`), with an optional goal |
+| `/fork` | fork the open thread after its last finished reply (same as `f`) |
+| `/clear` | clear the visible transcript only; the thread and its history stay (open it again to see all) |
+| `/threads` (`/resume`) | TUI: focus the thread list; web: open the thread picker |
+| `/quit` (`/exit`) | TUI only: quit (same as `q`) |
 
 ## Use Connor in Zed
 

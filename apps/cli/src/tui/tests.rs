@@ -15,7 +15,12 @@ use super::{ScriptedTurn, TuiCommand};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 fn repo() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("connor-tui-test-{}", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "connor-tui-test-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("a")).unwrap();
     std::fs::create_dir_all(dir.join("b")).unwrap();
@@ -117,5 +122,120 @@ async fn one_turn_with_a_permission_prompt() {
     c.dispatch(Action::Fork);
     assert_eq!(c.app.threads.len(), 2);
     assert_eq!(c.app.threads[1].depth, 1);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn type_text(c: &mut Controller, text: &str) {
+    for ch in text.chars() {
+        press(c, KeyCode::Char(ch));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn slash_popup_completes_and_commands_run_instead_of_sending() {
+    let root = repo();
+    let mut c = controller(&root);
+
+    // `/` lists every terminal command; Tab completes, Esc closes, typing reopens.
+    press(&mut c, KeyCode::Char('/'));
+    let all = c.app.popup_matches().len();
+    assert!(all >= 6, "popup lists {all} commands");
+    press(&mut c, KeyCode::Down);
+    assert_eq!(c.app.popup.selected, 1);
+    type_text(&mut c, "th");
+    assert_eq!(c.app.popup_selection().map(|s| s.name), Some("threads"));
+    press(&mut c, KeyCode::Tab);
+    assert_eq!(c.app.input.text(), "/threads");
+    press(&mut c, KeyCode::Esc);
+    assert!(c.app.popup_matches().is_empty(), "Esc closes the popup");
+    press(&mut c, KeyCode::Backspace);
+    assert!(!c.app.popup_matches().is_empty(), "typing opens it again");
+    c.app.input.take();
+
+    // Unknown command: footer error with a suggestion; the input stays.
+    type_text(&mut c, "/hepl");
+    press(&mut c, KeyCode::Enter);
+    assert_eq!(
+        c.app.flash.as_deref(),
+        Some("unknown command `/hepl`; did you mean `/help`?")
+    );
+    assert_eq!(c.app.input.text(), "/hepl");
+    assert!(
+        c.app
+            .transcript
+            .entries
+            .iter()
+            .all(|e| !matches!(e, Entry::User(_)))
+    );
+    c.app.input.take();
+
+    // `?` on an empty input and `/help new` open the help overlay; q closes it.
+    press(&mut c, KeyCode::Char('?'));
+    assert_eq!(
+        c.app.overlay.as_ref().map(|o| o.title.as_str()),
+        Some("Help")
+    );
+    press(&mut c, KeyCode::Char('q'));
+    assert!(c.app.overlay.is_none());
+    type_text(&mut c, "/help new");
+    press(&mut c, KeyCode::Enter);
+    let help = c.app.overlay.take().unwrap().lines.join("\n");
+    assert!(help.contains("/new [goal]"), "{help}");
+
+    // `/new <goal>` starts a thread with that goal and never reaches the model.
+    type_text(&mut c, "/new fix the parser");
+    press(&mut c, KeyCode::Enter);
+    let headers = ThreadStore::new(&root).list().unwrap();
+    assert_eq!(headers.len(), 1);
+    assert_eq!(headers[0].goal, "fix the parser");
+    assert!(!c.app.status.running && c.app.input.text().is_empty());
+
+    // Enter on the popup runs the selected command: `/thr` → `/threads`.
+    type_text(&mut c, "/thr");
+    press(&mut c, KeyCode::Enter);
+    assert_eq!(c.app.focus, Focus::Threads);
+    c.app.focus = Focus::Input;
+
+    // `//` sends a literal `/` to the model.
+    type_text(&mut c, "//etc is a folder");
+    press(&mut c, KeyCode::Enter);
+    assert!(c.app.status.running);
+    let sent = Entry::User("/etc is a folder".into());
+    assert!(c.app.transcript.entries.contains(&sent));
+
+    // During a run: read-only commands run, mutating ones are refused.
+    type_text(&mut c, "/new");
+    press(&mut c, KeyCode::Esc);
+    press(&mut c, KeyCode::Enter);
+    assert!(
+        c.app
+            .flash
+            .as_deref()
+            .is_some_and(|f| f.contains("a run is in progress")),
+        "{:?}",
+        c.app.flash
+    );
+    assert_eq!(c.app.input.text(), "/new");
+    c.app.input.take();
+    type_text(&mut c, "/help");
+    press(&mut c, KeyCode::Esc);
+    press(&mut c, KeyCode::Enter);
+    assert!(c.app.overlay.take().is_some());
+    settle(&mut c).await;
+
+    // `/clear` empties the view only; opening the thread shows the history again.
+    c.dispatch(Action::Decide(connor_backend::agent::Decision::Deny));
+    settle(&mut c).await;
+    type_text(&mut c, "/clear");
+    press(&mut c, KeyCode::Enter);
+    assert_eq!(c.app.transcript.entries.len(), 1);
+    let id = c.app.status.thread_id.clone().unwrap();
+    c.open_thread(&id).unwrap();
+    assert!(c.app.transcript.entries.contains(&sent));
+
+    // `/exit` is `/quit`.
+    type_text(&mut c, "/exit");
+    press(&mut c, KeyCode::Enter);
+    assert!(c.done());
     let _ = std::fs::remove_dir_all(&root);
 }
