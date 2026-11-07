@@ -2,8 +2,8 @@
   "version": 1,
   "request": {
     "model": "recorded-model",
-    "system_sha256": "ce1b980507f790e8da171ba031b1d2a310a886ce73ab67e34f9489ca276b980c",
-    "system": "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.\n\nACTIVE SCOPE: `a`. You may read anywhere in the repo. Writes outside the scope and edits to `.connor` files pause for user approval. Follow the verification steps in the AGENTS.md rules below.\n\nRULE: Break decisions and plans into discrete items for one-by-one review. Never dump bulk lists without structured items.\n\nRULE: Respond brief-first: one-liner, then paragraph, then spec only on demand. Never dump a long plan.\n\nRULE: Before building, check for a well-established existing package/library and prefer it over building from scratch.\n\nRULE: Do not add a new dependency without flagging it for human approval.\n\n## AGENTS.md\nRoot rule: keep files short.\n\nGOAL: Greet",
+    "system_sha256": "60ddc0f6a00a91b74e5f6380b6f8d123b9b6dce466e0fd0e6094f6454b421c75",
+    "system": "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.\n\nACTIVE SCOPE: `a`. You may read anywhere in the repo. Writes outside the scope and edits to `.connor.jsonc` files pause for user approval. Follow the verification steps in the AGENTS.md rules below.\n\nRULE: Break decisions and plans into discrete items for one-by-one review. Never dump bulk lists without structured items.\n\nRULE: Respond brief-first: one-liner, then paragraph, then spec only on demand. Never dump a long plan.\n\nRULE: Before building, check for a well-established existing package/library and prefer it over building from scratch.\n\nRULE: Do not add a new dependency without flagging it for human approval.\n\n## AGENTS.md\nRoot rule: keep files short.\n\nGOAL: Greet",
     "messages": [
       {
         "role": "user",
@@ -174,7 +174,7 @@
       },
       {
         "name": "load_rules",
-        "description": "Load the rules (AGENTS.md, CLAUDE.md, .cursor/rules, AGENTS.override.md, .connor rules) of a folder below the active scope before you work there. Rules of the scope and its parents are already in the system prompt.",
+        "description": "Load the rules (AGENTS.md, CLAUDE.md, .cursor/rules, AGENTS.override.md, .connor.jsonc rules) of a folder below the active scope before you work there. Rules of the scope and its parents are already in the system prompt.",
         "input_schema": {
           "additionalProperties": false,
           "properties": {
