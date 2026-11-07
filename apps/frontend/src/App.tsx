@@ -1603,10 +1603,10 @@ export default function App() {
                 <button
                   className={`icon ghost${drawerOpen ? ' on' : ''}`}
                   onClick={() => setDrawerOpen((open) => !open)}
-                  title="Toggle files, threads, and rules sidebar"
+                  title={drawerOpen ? 'Hide the left panel (files, threads, rules)' : 'Show the left panel'}
                   aria-label="Toggle sidebar"
                 >
-                  <Icon name="menu" />
+                  <Icon name="panelLeft" />
                 </button>
                 <nav className="crumbs" aria-label="Breadcrumb">
                   <button
