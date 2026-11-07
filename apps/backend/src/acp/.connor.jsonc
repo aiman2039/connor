@@ -1,0 +1,13 @@
+// ACP agent metadata (JSONC)
+{
+  "title": "acp",
+  "oneLiner": "`connor acp`: Connor as an Agent Client Protocol (v1) agent over stdio, for editors.",
+  "paragraph": "Maps ACP sessions to Connor threads (root = git top-level of cwd, scope = cwd), prompts to agent runs, agent events to session/update notifications, and paused tool calls to session/request_permission. The pinned agent-client-protocol SDK is used only here.",
+  "spec": [
+    "Stdout carries JSON-RPC only; logs go to stderr",
+    "Never uses the client's fs or terminal methods: Connor's scoped tools stay authoritative",
+    "A cancelled or failed permission request denies"
+  ],
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--test", "acp"]}]
+}

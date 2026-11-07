@@ -157,8 +157,12 @@ impl RenderHelpers {
         })
     }
 
+    /// Keys sorted at every level: serde_json keeps insertion order when its
+    /// `preserve_order` feature is on (the ACP SDK turns it on).
     fn pretty(value: &serde_json::Value) -> Result<String, serde_json::Error> {
-        let mut out = serde_json::to_string_pretty(value)?;
+        let mut sorted = value.clone();
+        sorted.sort_all_objects();
+        let mut out = serde_json::to_string_pretty(&sorted)?;
         out.push('\n');
         Ok(out)
     }

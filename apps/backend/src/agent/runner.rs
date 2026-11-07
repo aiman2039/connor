@@ -46,6 +46,8 @@ const SUMMARY_PROMPT: &str = "Summarize the conversation below so another engine
 const RULES_BUDGET_TOKENS: u64 = 32_000;
 /// Each compacted tool result keeps at most this many characters in the transcript.
 const SUMMARY_RESULT_CHARS: usize = 2_000;
+/// Why a cancelled run stopped (see [`AgentThread::cancel`]).
+const CANCELLED: &str = "cancelled by the user";
 
 /// Where a tool step ended.
 enum StepEnd {
@@ -229,6 +231,12 @@ impl AgentRunner<'_> {
         tools.extend(mcp.specs().iter().cloned());
         let hooks = self.hooks(thread, on_event);
         for step in 0..self.max_steps {
+            if thread.cancel_requested() {
+                on_event(AgentEvent::Notice {
+                    text: CANCELLED.to_string(),
+                });
+                return Ok(RunEnd::Blocked(CANCELLED.to_string()));
+            }
             if self.compact_at_tokens > 0
                 && thread.context_tokens > self.compact_at_tokens
                 && Self::compact_cut(thread) > 0
@@ -315,6 +323,20 @@ impl AgentRunner<'_> {
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> StepEnd {
         for (index, call) in calls.iter().enumerate() {
+            if thread.cancel_requested() {
+                let content = format!("not run: {CANCELLED}");
+                on_event(AgentEvent::ToolResult {
+                    id: call.id.clone(),
+                    content: content.clone(),
+                    is_error: true,
+                });
+                results.push(ContentBlock::ToolResult {
+                    tool_use_id: call.id.clone(),
+                    content,
+                    is_error: true,
+                });
+                continue;
+            }
             let gate = Self::remembered_gate(thread, mcp, call);
             match self
                 .execute_call(

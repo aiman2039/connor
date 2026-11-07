@@ -311,8 +311,8 @@ mod tests {
 
     #[tokio::test]
     async fn payload_and_event_arrive_on_stdin() {
-        // serde_json orders keys, so "event" precedes "tool".
-        let script = r#"input=$(cat); case "$input" in *'"event":"pre_tool"'*'"name":"write_file"'*) echo got-it;; *) echo "missing: $input";; esac"#;
+        // Key order is not fixed (serde_json `preserve_order` may be on): match each part.
+        let script = r#"input=$(cat); case "$input" in *'"event":"pre_tool"'*) case "$input" in *'"name":"write_file"'*) echo got-it;; *) echo "missing: $input";; esac;; *) echo "missing: $input";; esac"#;
         assert_eq!(
             outcome(script, None).await,
             HookOutcome::Continue {

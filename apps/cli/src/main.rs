@@ -6,6 +6,7 @@
 //! `check --fix --dry-run`: 0 = nothing to fix and no findings, 1 = otherwise.
 //! `check --explain <CODE>`: 0 = page printed, 2 = unknown code.
 //! `chat`: 0 = ok, 2 = could not run.
+//! `acp`: 0 = the editor closed the connection, 2 = could not run.
 //! `init`: 0 = ok (remaining findings are printed as next steps), 2 = could not run.
 
 mod chat;
@@ -17,9 +18,11 @@ use std::process::{Command, ExitCode};
 
 use chat::{ChatArgs, ChatCommand};
 use clap::{Parser, Subcommand, ValueEnum};
+use connor_backend::acp::{AcpServer, AcpServerInput};
 use connor_backend::check::{CheckHelpers, CheckMode, CheckReport, Code};
 use connor_backend::fix::{FixHelpers, FixOptions};
 use connor_backend::init::InitHelpers;
+use connor_backend::llm::ModelSettings;
 use connor_backend::routes::{AccessGate, RouteHelpers};
 use connor_backend::scip::ScipIndex;
 use connor_backend::spec::MermaidHelpers;
@@ -38,6 +41,10 @@ enum Commands {
     Check(CheckArgs),
     /// Work with Connor's agent in one scoped folder. Writes outside the scope ask first.
     Chat(Box<ChatArgs>),
+    /// Run as an Agent Client Protocol agent on stdin/stdout, for editors such as Zed.
+    /// Model settings come from CONNOR_PROVIDER, CONNOR_MODEL, CONNOR_EFFORT and the
+    /// provider API key. Logs go to stderr.
+    Acp(AcpArgs),
     /// Bootstrap an existing repo: a `.connor.jsonc` and `.connor.spec` for the root and every
     /// folder `connor check` reports as C0001, plus a root AGENTS.md. Never overwrites.
     Init(InitArgs),
@@ -107,6 +114,17 @@ struct FixRun<'a> {
 }
 
 #[derive(clap::Args)]
+struct AcpArgs {
+    /// Model calls per prompt before Connor stops and asks the editor to continue.
+    #[arg(long, default_value_t = AcpServer::DEFAULT_MAX_STEPS)]
+    max_steps: usize,
+    /// Compact older turns into a summary once a model call used more tokens than this
+    /// (0 = never).
+    #[arg(long, default_value_t = AcpServer::DEFAULT_COMPACT_AT_TOKENS)]
+    compact_at: u64,
+}
+
+#[derive(clap::Args)]
 struct InitArgs {
     /// Repo root. Default: git top-level of the current directory, else the current directory.
     #[arg(long)]
@@ -130,6 +148,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Commands::Check(args) => CheckCommand::execute(&args),
         Commands::Chat(args) => ChatCommand::execute(&args),
+        Commands::Acp(args) => AcpCommand::execute(&args),
         Commands::Init(args) => InitCommand::execute(&args),
         Commands::Serve(args) => ServeCommand::execute(&args),
         Commands::Spec(SpecCommands::Mermaid { root }) => SpecCommand::mermaid(root.as_deref()),
@@ -139,6 +158,33 @@ fn main() -> ExitCode {
         let _ = writeln!(std::io::stderr(), "error: {reason}");
         ExitCode::from(EXIT_FAILURE)
     })
+}
+
+struct AcpCommand;
+
+impl AcpCommand {
+    fn execute(args: &AcpArgs) -> Result<ExitCode, String> {
+        let AcpArgs {
+            max_steps,
+            compact_at,
+        } = args;
+        AcpServer::init_stderr_logging();
+        let settings = ModelSettings::from_env().map_err(|err| err.to_string())?;
+        let server = AcpServer::new(AcpServerInput {
+            client: settings.client(),
+            settings,
+            max_steps: *max_steps,
+            compact_at_tokens: *compact_at,
+        });
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|err| format!("cannot start runtime: {err}"))?;
+        runtime
+            .block_on(server.serve_stdio())
+            .map_err(|err| format!("acp: {err}"))?;
+        Ok(ExitCode::SUCCESS)
+    }
 }
 
 struct CheckCommand;

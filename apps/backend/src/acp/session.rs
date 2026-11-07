@@ -1,0 +1,423 @@
+//! One ACP session = one Connor thread, and one prompt turn on it.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use agent_client_protocol::schema::v1::{
+    McpServer, PromptResponse, RequestPermissionRequest, SessionId, SessionNotification,
+    SessionUpdate, StopReason as AcpStop, ToolCallUpdate, ToolCallUpdateFields,
+};
+use agent_client_protocol::{Client, ConnectionTo, Error};
+use serde_json::json;
+
+use super::events::EventMapper;
+use super::prompt::{PermissionView, PromptText};
+use super::server::Shared;
+use crate::agent::{
+    AgentError, AgentEvent, AgentRunner, AgentThread, Approval, Decision, NewWorktree, RunEnd,
+    ThreadHeader, ThreadStore, WorktreeHelpers,
+};
+use crate::llm::{ContentBlock as LlmBlock, ModelClient, Role, StopReason};
+use crate::scope::ScopeHelpers;
+
+/// Output tokens per model call (as `connor chat`).
+const MAX_TOKENS: u32 = 16_000;
+
+/// A session's thread, behind a lock that one prompt holds at a time. The cancel flag
+/// sits outside the lock so `session/cancel` reaches a running prompt.
+pub(super) struct SessionSlot {
+    pub cancel: Arc<AtomicBool>,
+    pub state: tokio::sync::Mutex<SessionState>,
+}
+
+pub(super) struct SessionState {
+    /// Where the agent works: the thread's worktree, or `root`.
+    pub thread_root: PathBuf,
+    pub store: ThreadStore,
+    pub header: ThreadHeader,
+    pub thread: AgentThread,
+    /// Messages already written to the thread log.
+    pub saved: usize,
+    /// The worktree note was sent.
+    pub announced: bool,
+}
+
+impl SessionSlot {
+    pub(super) fn new(mut state: SessionState) -> Self {
+        let cancel = Arc::new(AtomicBool::new(false));
+        state.thread.cancel = Some(cancel.clone());
+        Self {
+            cancel,
+            state: tokio::sync::Mutex::new(state),
+        }
+    }
+
+    pub(super) fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::SeqCst)
+    }
+}
+
+/// Opens threads for `session/new` and `session/load`.
+pub(super) struct SessionHelpers;
+
+impl SessionHelpers {
+    /// A new thread for `cwd`: root = git top-level (else `cwd`), scope = `cwd` relative
+    /// to the root, empty goal, its own worktree unless worktrees are off.
+    pub(super) fn create(shared: &Shared, cwd: &Path) -> Result<SessionState, Error> {
+        let (root, scope) = Self::locate(cwd)?;
+        let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let worktree = WorktreeHelpers::create(NewWorktree {
+            root: &root,
+            thread_id: &id,
+            from: None,
+        })
+        .map_err(Self::internal)?;
+        let header = ThreadHeader {
+            id: id.clone(),
+            goal: String::new(),
+            provider: shared.settings.provider.as_str().to_string(),
+            model: shared.settings.model.clone(),
+            created_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+            parent: None,
+            worktree,
+        };
+        let thread = AgentThread::new(id, scope, String::new());
+        let store = ThreadStore::new(&root);
+        store.create(&header, &thread).map_err(Self::internal)?;
+        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
+            .map_err(Self::internal)?;
+        Ok(SessionState {
+            thread_root,
+            store,
+            header,
+            thread,
+            saved: 0,
+            announced: false,
+        })
+    }
+
+    /// The saved thread `id` of the repo that holds `cwd`.
+    pub(super) fn load(shared: &Shared, cwd: &Path, id: &str) -> Result<SessionState, Error> {
+        let (root, _) = Self::locate(cwd)?;
+        let store = ThreadStore::new(&root);
+        let (header, thread, saved) = store.load(id).map_err(|err| {
+            Error::resource_not_found(None).data(json!(format!("thread `{id}`: {err}")))
+        })?;
+        if header.provider != shared.settings.provider.as_str() {
+            return Err(Self::invalid(format!(
+                "thread `{id}` uses provider {}, but Connor runs {}",
+                header.provider,
+                shared.settings.label()
+            )));
+        }
+        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
+            .map_err(Self::internal)?;
+        Ok(SessionState {
+            thread_root,
+            store,
+            header,
+            thread,
+            saved,
+            announced: false,
+        })
+    }
+
+    /// Editor MCP servers are not used: Connor's MCP servers come from `.connor.jsonc`.
+    pub(super) fn ignore_mcp(servers: &[McpServer]) {
+        if !servers.is_empty() {
+            tracing::info!(
+                "ignoring {} MCP server(s) from the editor; configure MCP servers in .connor.jsonc",
+                servers.len()
+            );
+        }
+    }
+
+    /// The saved transcript as updates (for `session/load`).
+    pub(super) fn transcript(state: &SessionState) -> Vec<SessionUpdate> {
+        let mut mapper = EventMapper::new(state.thread_root.clone(), false);
+        let mut updates = Vec::new();
+        for message in &state.thread.messages {
+            for block in &message.content {
+                let update = match (message.role, block) {
+                    (Role::User, LlmBlock::Text { text }) => {
+                        Some(EventMapper::user_message(text.clone()))
+                    }
+                    (Role::Assistant, LlmBlock::Text { text }) => {
+                        mapper.map(AgentEvent::Message { text: text.clone() })
+                    }
+                    (_, LlmBlock::ToolUse { id, name, input }) => {
+                        mapper.map(AgentEvent::ToolCall {
+                            id: id.clone(),
+                            name: name.clone(),
+                            input: input.clone(),
+                        })
+                    }
+                    (
+                        _,
+                        LlmBlock::ToolResult {
+                            tool_use_id,
+                            content,
+                            is_error,
+                        },
+                    ) => mapper.map(AgentEvent::ToolResult {
+                        id: tool_use_id.clone(),
+                        content: content.clone(),
+                        is_error: *is_error,
+                    }),
+                };
+                updates.extend(update);
+            }
+        }
+        updates
+    }
+
+    /// `(canonical repo root, scope)` for an absolute `cwd`.
+    fn locate(cwd: &Path) -> Result<(PathBuf, String), Error> {
+        if !cwd.is_absolute() {
+            return Err(Self::invalid(format!(
+                "cwd `{}` is not an absolute path",
+                cwd.display()
+            )));
+        }
+        let cwd = cwd
+            .canonicalize()
+            .map_err(|err| Self::invalid(format!("cwd `{}`: {err}", cwd.display())))?;
+        let root = Self::git_toplevel(&cwd)
+            .and_then(|top| top.canonicalize().ok())
+            .unwrap_or_else(|| cwd.clone());
+        let rel = cwd.strip_prefix(&root).unwrap_or(Path::new(""));
+        let scope = ScopeHelpers::normalize_rel_folder(&rel.to_string_lossy().replace('\\', "/"));
+        Ok((root, scope))
+    }
+
+    fn git_toplevel(cwd: &Path) -> Option<PathBuf> {
+        std::process::Command::new("git")
+            .args(["rev-parse", "--show-toplevel"])
+            .current_dir(cwd)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+    }
+
+    fn invalid(reason: String) -> Error {
+        Error::invalid_params().data(json!(reason))
+    }
+
+    fn internal(err: impl std::fmt::Display) -> Error {
+        Error::internal_error().data(json!(err.to_string()))
+    }
+}
+
+/// Sends the updates of one prompt turn.
+struct UpdateStream {
+    cx: ConnectionTo<Client>,
+    session_id: SessionId,
+    mapper: EventMapper,
+}
+
+impl UpdateStream {
+    fn event(&mut self, event: AgentEvent) {
+        if let Some(update) = self.mapper.map(event) {
+            self.send(update);
+        }
+    }
+
+    fn send(&self, update: SessionUpdate) {
+        let notification = SessionNotification::new(self.session_id.clone(), update);
+        if let Err(err) = self.cx.send_notification(notification) {
+            tracing::warn!("cannot send session/update: {err}");
+        }
+    }
+}
+
+/// One `session/prompt`: runs the thread until the turn ends, asking the editor for each
+/// permission on the way.
+pub(super) struct PromptRun<'a> {
+    pub shared: &'a Shared,
+    pub client: &'a ModelClient,
+    pub slot: &'a SessionSlot,
+    pub cx: ConnectionTo<Client>,
+    pub session_id: SessionId,
+}
+
+impl PromptRun<'_> {
+    pub(super) async fn run(
+        self,
+        prompt: &[agent_client_protocol::schema::v1::ContentBlock],
+    ) -> Result<PromptResponse, Error> {
+        let text = PromptText::join(prompt)?;
+        let mut state = self.slot.state.try_lock().map_err(|_| {
+            Error::invalid_request().data(json!("a prompt is already running in this session"))
+        })?;
+        self.slot.cancel.store(false, Ordering::SeqCst);
+        let mut stream = UpdateStream {
+            cx: self.cx.clone(),
+            session_id: self.session_id.clone(),
+            mapper: EventMapper::new(state.thread_root.clone(), true),
+        };
+        Self::announce(&mut state, &stream);
+        self.settle_pending(&mut state, &mut stream).await?;
+        let end = if self.slot.cancelled() {
+            RunEnd::Blocked("cancelled by the user".to_string())
+        } else {
+            let first = self.send(&mut state, &text, &mut stream).await;
+            self.settle(&mut state, &mut stream, first).await?
+        };
+        Ok(PromptResponse::new(self.stop_reason(&end, &stream)))
+    }
+
+    fn runner<'r>(&'r self, thread_root: &'r Path, model: &'r str) -> AgentRunner<'r> {
+        AgentRunner {
+            client: self.client,
+            workspace_root: thread_root,
+            config: &self.shared.config,
+            model,
+            max_tokens: MAX_TOKENS,
+            max_steps: self.shared.max_steps,
+            compact_at_tokens: self.shared.compact_at_tokens,
+        }
+    }
+
+    /// Says once per session where the thread works.
+    fn announce(state: &mut SessionState, stream: &UpdateStream) {
+        if state.announced {
+            return;
+        }
+        state.announced = true;
+        let text = match &state.header.worktree {
+            Some(w) => format!(
+                "Connor thread {} works in the worktree `{}` on branch `{}` (scope `{}`). Connor never merges: use `git merge {}` or open a pull request.",
+                state.header.id, w.path, w.branch, state.thread.scope, w.branch
+            ),
+            None => format!(
+                "Connor thread {} works in the main tree (scope `{}`).",
+                state.header.id, state.thread.scope
+            ),
+        };
+        stream.send(EventMapper::thought(text));
+    }
+
+    async fn send(
+        &self,
+        state: &mut SessionState,
+        text: &str,
+        stream: &mut UpdateStream,
+    ) -> Result<RunEnd, AgentError> {
+        let SessionState {
+            thread_root,
+            header,
+            thread,
+            ..
+        } = state;
+        let runner = self.runner(thread_root, &header.model);
+        runner.send(thread, text, &mut |e| stream.event(e)).await
+    }
+
+    /// A thread loaded while paused first needs the old permission answered.
+    async fn settle_pending(
+        &self,
+        state: &mut SessionState,
+        stream: &mut UpdateStream,
+    ) -> Result<(), Error> {
+        let Some(pending) = &state.thread.pending else {
+            return Ok(());
+        };
+        let approval = pending.approval.clone();
+        self.settle(state, stream, Ok(RunEnd::Paused(approval)))
+            .await
+            .map(|_| ())
+    }
+
+    /// Saves, then answers permission requests until the run ends.
+    async fn settle(
+        &self,
+        state: &mut SessionState,
+        stream: &mut UpdateStream,
+        mut end: Result<RunEnd, AgentError>,
+    ) -> Result<RunEnd, Error> {
+        loop {
+            Self::save(state)?;
+            let approval = match end.map_err(SessionHelpers::internal)? {
+                RunEnd::Paused(approval) => approval,
+                other => return Ok(other),
+            };
+            let decision = self.ask(state, &approval, stream).await;
+            let SessionState {
+                thread_root,
+                header,
+                thread,
+                ..
+            } = &mut *state;
+            let runner = self.runner(thread_root, &header.model);
+            end = runner
+                .resume(thread, decision, &mut |e| stream.event(e))
+                .await;
+        }
+    }
+
+    /// `session/request_permission` for the paused call. Denies when the turn was
+    /// cancelled, whatever the editor answered.
+    async fn ask(
+        &self,
+        state: &SessionState,
+        approval: &Approval,
+        stream: &UpdateStream,
+    ) -> Decision {
+        let call_id = state
+            .thread
+            .pending
+            .as_ref()
+            .and_then(|p| p.calls.first())
+            .map(|c| c.id.clone())
+            .unwrap_or_default();
+        let request = RequestPermissionRequest::new(
+            self.session_id.clone(),
+            ToolCallUpdate::new(
+                call_id.clone(),
+                ToolCallUpdateFields::new().title(PermissionView::title(approval)),
+            ),
+            PermissionView::options(approval),
+        );
+        let response = self.cx.send_request(request).block_task().await;
+        let decision = if self.slot.cancelled() {
+            Decision::Deny
+        } else {
+            PermissionView::decision(response)
+        };
+        if decision != Decision::Deny {
+            stream.send(EventMapper::started(&call_id));
+        }
+        decision
+    }
+
+    fn save(state: &mut SessionState) -> Result<(), Error> {
+        state.saved = state
+            .store
+            .save(&state.thread, state.saved)
+            .map_err(SessionHelpers::internal)?;
+        Ok(())
+    }
+
+    fn stop_reason(&self, end: &RunEnd, stream: &UpdateStream) -> AcpStop {
+        if self.slot.cancelled() {
+            return AcpStop::Cancelled;
+        }
+        match end {
+            RunEnd::Done(StopReason::MaxTokens) => AcpStop::MaxTokens,
+            RunEnd::Done(StopReason::Refusal(_)) => AcpStop::Refusal,
+            RunEnd::StepLimit => AcpStop::MaxTurnRequests,
+            RunEnd::Blocked(reason) => {
+                stream.send(EventMapper::message(format!(
+                    "The message was not sent: {reason}"
+                )));
+                AcpStop::EndTurn
+            }
+            RunEnd::Done(_) | RunEnd::Paused(_) => AcpStop::EndTurn,
+        }
+    }
+}

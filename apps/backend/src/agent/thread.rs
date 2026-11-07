@@ -1,4 +1,6 @@
 use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -34,6 +36,10 @@ pub struct AgentThread {
     /// Tokens the last model call used (input incl. cache + output), to trigger compaction.
     #[serde(default)]
     pub context_tokens: u64,
+    /// Set by a frontend (ACP `session/cancel`) to stop the run: tool calls not yet run are
+    /// answered "cancelled" and no further model call is made. Not saved.
+    #[serde(skip)]
+    pub cancel: Option<Arc<AtomicBool>>,
 }
 
 impl AgentThread {
@@ -50,7 +56,15 @@ impl AgentThread {
             rules_digest: None,
             summary: None,
             context_tokens: 0,
+            cancel: None,
         }
+    }
+
+    /// True when the frontend asked to stop the current run.
+    pub fn cancel_requested(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::SeqCst))
     }
 
     /// Context for the next model call (e.g. what the user marked on the chart), sent as
@@ -109,7 +123,8 @@ pub enum RunEnd {
     Done(StopReason),
     Paused(Approval),
     StepLimit,
-    /// A `user_prompt_submit` hook blocked the message; nothing was sent.
+    /// The run stopped without a model reply: a `user_prompt_submit` hook blocked the
+    /// message (nothing was sent), or the frontend cancelled the run.
     Blocked(String),
 }
 
