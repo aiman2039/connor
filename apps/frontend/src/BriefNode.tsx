@@ -15,6 +15,8 @@ export interface BriefNodeData {
   impacted: boolean;
   /** `connor check` findings for this node (violations overlay); 0 when off. */
   findings: number;
+  /** Part of the declared flow drawn on the chart. */
+  inFlow: boolean;
   direction: 'DOWN' | 'RIGHT';
   onDrillIn?: () => void;
   [key: string]: unknown;
@@ -55,7 +57,7 @@ export function BriefNode({ id, data, selected }: NodeProps) {
 
   return (
     <div
-      className={`brief-node kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.status === 'locked' ? ' locked' : ''}`}
+      className={`brief-node kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.status === 'locked' ? ' locked' : ''}`}
     >
       <Handle type="target" position={targetPos} />
       <div className="brief-head">

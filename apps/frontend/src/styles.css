@@ -1655,3 +1655,13 @@ pre {
   font-size: 10px;
 }
 
+/* --- Declared flows --- */
+.brief-node.in-flow {
+  outline: 2px solid #6ea8fe;
+  outline-offset: 2px;
+}
+.flow-edge .react-flow__edge-text {
+  font-size: 10px;
+  font-weight: 600;
+}
+

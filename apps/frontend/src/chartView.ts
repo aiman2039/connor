@@ -1,4 +1,4 @@
-import type { CheckDiagnostic, ComponentIntent, FlowEdge } from './types.js';
+import type { CheckDiagnostic, ComponentIntent, FlowEdge, SpecFlow, SpecView } from './types.js';
 
 /** Stable identity of a directed edge between two nodes. */
 export function edgeKey(edge: Pick<FlowEdge, 'from' | 'to'>): string {
@@ -99,4 +99,49 @@ export function findingsByFolder(
     if (owner) counts.set(owner, (counts.get(owner) ?? 0) + 1);
   }
   return counts;
+}
+
+/** One flow step drawn on the chart. */
+export interface FlowStepEdge {
+  from: string;
+  to: string;
+  /** `1. execute → run` */
+  label: string;
+  /** No code behind the step (C0011). */
+  open: boolean;
+}
+
+/** Identifies a flow across specs: `component:flow`. */
+export function flowKey(spec: Pick<SpecView, 'component'>, flow: Pick<SpecFlow, 'name'>): string {
+  return `${spec.component}:${flow.name}`;
+}
+
+/** Numbered step edges between visible nodes, plus the visible folders the flow touches.
+ *  Steps inside one visible node keep their number but draw no edge. */
+export function flowOverlay(
+  spec: Pick<SpecView, 'component'>,
+  flow: SpecFlow,
+  diagnostics: readonly CheckDiagnostic[],
+  visible: readonly string[],
+): { edges: FlowStepEdge[]; nodes: Set<string> } {
+  const specFile = spec.component === '.' ? '.connor.spec' : `${spec.component}/.connor.spec`;
+  const openLines = new Set(
+    diagnostics
+      .filter((d) => d.code === 'C0011' && d.target === flow.name && d.file === specFile)
+      .map((d) => d.line),
+  );
+  const edges: FlowStepEdge[] = [];
+  const nodes = new Set<string>();
+  flow.steps.forEach((step, index) => {
+    const from = visibleOwner(step.from.folder, visible);
+    const to = visibleOwner(step.to.folder, visible);
+    if (from) nodes.add(from);
+    if (to) nodes.add(to);
+    if (!from || !to || from === to) return;
+    const fromSym = step.from.symbol ?? '';
+    const toSym = step.to.symbol ?? '';
+    const text = fromSym || toSym ? `${fromSym}${fromSym && toSym ? ' → ' : ''}${toSym}` : 'uses';
+    edges.push({ from, to, label: `${index + 1}. ${text}`, open: openLines.has(step.line) });
+  });
+  return { edges, nodes };
 }
