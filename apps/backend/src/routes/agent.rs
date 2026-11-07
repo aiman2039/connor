@@ -12,7 +12,8 @@ use serde_json::Value;
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
     AgentError, AgentEvent, AgentRunner, AgentThread, Approval, Decision, ForkHelpers, ForkInput,
-    PromptPreview, RunEnd, StoreError, ThreadHeader, ThreadStore,
+    NewWorktree, PromptPreview, RunEnd, StoreError, ThreadHeader, ThreadStore, ThreadWorktree,
+    WorktreeDiff, WorktreeError, WorktreeHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::{ContentBlock, Role};
@@ -29,6 +30,20 @@ pub struct CreateAgentThreadBody {
     pub scope: String,
     #[serde(default)]
     pub goal: String,
+    /// `false` = run in the main tree. Default: the thread gets its own git worktree and
+    /// branch (when the repo is a git repo and `CONNOR_WORKTREES` is not `off`).
+    #[serde(default)]
+    pub worktree: Option<bool>,
+}
+
+/// `POST /api/agent/threads/{id}/worktree`.
+#[derive(Deserialize)]
+pub struct AgentWorktreeBody {
+    /// `remove`: delete the worktree folder; the branch is kept.
+    pub action: String,
+    /// Discard uncommitted changes.
+    #[serde(default)]
+    pub force: bool,
 }
 
 #[derive(Deserialize)]
@@ -102,6 +117,24 @@ pub struct AgentThreadView {
     pub summary: Option<String>,
     /// Tokens the last model call used.
     pub context_tokens: u64,
+    /// The thread's git worktree; `None` = it runs in the main tree.
+    pub worktree: Option<WorktreeView>,
+    /// Things the user should know about this response (e.g. what a fork did not carry over).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeView {
+    /// Repo-relative folder, `.connor-state/worktrees/<id>`.
+    pub path: String,
+    /// `connor/<id>`. Connor never merges it: `git merge connor/<id>` or open a pull request.
+    pub branch: String,
+    /// The commit the branch started from.
+    pub base: String,
+    /// `false` after removal; the next run restores it from the branch.
+    pub exists: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -132,7 +165,13 @@ impl RouteHelpers {
                 reason: format!("scope `{scope}` is not a folder in the repo"),
             });
         }
+        let root = Self::canonical_root(&state)?;
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let worktree = if body.worktree == Some(false) {
+            None
+        } else {
+            Self::new_worktree(&root, &id, None)?
+        };
         let header = ThreadHeader {
             id: id.clone(),
             goal: body.goal.clone(),
@@ -142,22 +181,24 @@ impl RouteHelpers {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
             parent: None,
+            worktree,
         };
         let thread = AgentThread::new(id, scope, body.goal);
-        ThreadStore::new(&state.workspace_root)
+        ThreadStore::new(&root)
             .create(&header, &thread)
             .map_err(Self::store_error)?;
-        Ok(Json(Self::view(&header, &thread)))
+        Ok(Json(Self::view(&root, &header, &thread)))
     }
 
     pub(super) async fn get_agent_thread(
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
     ) -> Result<Json<AgentThreadView>, BackendError> {
-        let (header, thread, _) = ThreadStore::new(&state.workspace_root)
+        let root = Self::canonical_root(&state)?;
+        let (header, thread, _) = ThreadStore::new(&root)
             .load(&id)
             .map_err(Self::store_error)?;
-        Ok(Json(Self::view(&header, &thread)))
+        Ok(Json(Self::view(&root, &header, &thread)))
     }
 
     pub(super) async fn send_agent_message(
@@ -175,11 +216,13 @@ impl RouteHelpers {
         Json(body): Json<AgentMessageBody>,
     ) -> Result<Json<PromptPreview>, BackendError> {
         let root = Self::canonical_root(&state)?;
-        let (_, thread, _) = ThreadStore::new(&root)
+        let (header, thread, _) = ThreadStore::new(&root)
             .load(&id)
             .map_err(Self::store_error)?;
+        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
+            .map_err(Self::worktree_error)?;
         Ok(Json(AgentRunner::preview(
-            &root,
+            &thread_root,
             &crate::config::HarnessConfig::default(),
             &thread,
             &body.text,
@@ -201,11 +244,12 @@ impl RouteHelpers {
     ) -> Result<Json<AgentThreadView>, BackendError> {
         let lock = state.agent_lock(&id).await;
         let _guard = lock.lock().await;
-        let store = ThreadStore::new(&state.workspace_root);
+        let root = Self::canonical_root(&state)?;
+        let store = ThreadStore::new(&root);
         let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
         thread.summary = Some(body.summary.trim().to_string()).filter(|s| !s.is_empty());
         store.save(&thread, saved).map_err(Self::store_error)?;
-        Ok(Json(Self::view(&header, &thread)))
+        Ok(Json(Self::view(&root, &header, &thread)))
     }
 
     /// A fresh thread with the same scope, goal and summary; the old one is kept.
@@ -213,21 +257,26 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
     ) -> Result<Json<AgentThreadView>, BackendError> {
-        let store = ThreadStore::new(&state.workspace_root);
+        let root = Self::canonical_root(&state)?;
+        let store = ThreadStore::new(&root);
         let (old_header, old, _) = store.load(&id).map_err(Self::store_error)?;
         let new_id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let (worktree, notices) = Self::follow_worktree(&root, &new_id, &old_header)?;
         let header = ThreadHeader {
             id: new_id.clone(),
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
             parent: Some(old_header.id.clone()),
+            worktree,
             ..old_header
         };
         let mut thread = AgentThread::new(new_id, old.scope, old.goal);
         thread.summary = old.summary;
         store.create(&header, &thread).map_err(Self::store_error)?;
-        Ok(Json(Self::view(&header, &thread)))
+        let mut view = Self::view(&root, &header, &thread);
+        view.notices = notices;
+        Ok(Json(view))
     }
 
     /// A new thread from a finished turn of `id`; the source is not changed.
@@ -248,7 +297,8 @@ impl RouteHelpers {
         if summary {
             Self::model_handle(&state)?;
         }
-        let store = ThreadStore::new(&state.workspace_root);
+        let root = Self::canonical_root(&state)?;
+        let store = ThreadStore::new(&root);
         let (source_header, source, _) = store.load(&id).map_err(Self::store_error)?;
         if let Some(scope) = &body.scope {
             let scope = ScopeHelpers::normalize_rel_folder(scope);
@@ -267,6 +317,7 @@ impl RouteHelpers {
             goal: body.goal.filter(|g| !g.trim().is_empty()),
         })
         .map_err(|reason| BackendError::BadRequest { reason })?;
+        let (worktree, notices) = Self::follow_worktree(&root, &new_id, &source_header)?;
         let header = ThreadHeader {
             id: new_id.clone(),
             goal: thread.goal.clone(),
@@ -274,14 +325,20 @@ impl RouteHelpers {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
             parent: Some(source_header.id.clone()),
+            worktree,
             ..source_header
         };
         store.create(&header, &thread).map_err(Self::store_error)?;
-        if summary {
-            let Json(run) = Self::run_agent(&state, &new_id, AgentInput::Compact).await?;
-            return Ok(Json(run.thread));
-        }
-        Ok(Json(Self::view(&header, &thread)))
+        let mut view = if summary {
+            Self::run_agent(&state, &new_id, AgentInput::Compact)
+                .await?
+                .0
+                .thread
+        } else {
+            Self::view(&root, &header, &thread)
+        };
+        view.notices = notices;
+        Ok(Json(view))
     }
 
     /// Adds context (e.g. marked chart nodes and edges) to the thread's next message.
@@ -298,7 +355,8 @@ impl RouteHelpers {
         }
         let lock = state.agent_lock(&id).await;
         let _guard = lock.lock().await;
-        let store = ThreadStore::new(&state.workspace_root);
+        let root = Self::canonical_root(&state)?;
+        let store = ThreadStore::new(&root);
         let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
         if thread.pending.is_some() {
             return Err(BackendError::BadRequest {
@@ -307,7 +365,7 @@ impl RouteHelpers {
         }
         thread.add_context(text);
         store.save(&thread, saved).map_err(Self::store_error)?;
-        Ok(Json(Self::view(&header, &thread)))
+        Ok(Json(Self::view(&root, &header, &thread)))
     }
 
     pub(super) async fn decide_agent_permission(
@@ -316,6 +374,51 @@ impl RouteHelpers {
         Json(body): Json<AgentDecisionBody>,
     ) -> Result<Json<AgentRunResponse>, BackendError> {
         Self::run_agent(&state, &id, AgentInput::Decision(body.decision)).await
+    }
+
+    /// What the thread changed in its worktree against the commit it started from.
+    pub(super) async fn agent_thread_diff(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+    ) -> Result<Json<WorktreeDiff>, BackendError> {
+        let lock = state.agent_lock(&id).await;
+        let _guard = lock.lock().await;
+        let root = Self::canonical_root(&state)?;
+        let (header, _, _) = ThreadStore::new(&root)
+            .load(&id)
+            .map_err(Self::store_error)?;
+        let worktree = Self::require_worktree(&header)?;
+        let diff = WorktreeHelpers::diff(&root, worktree).map_err(Self::worktree_error)?;
+        Ok(Json(diff))
+    }
+
+    /// Acts on the thread's worktree. `remove` deletes the folder and keeps the branch; it
+    /// refuses uncommitted changes unless `force`.
+    pub(super) async fn agent_thread_worktree(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+        Json(body): Json<AgentWorktreeBody>,
+    ) -> Result<Json<AgentThreadView>, BackendError> {
+        let AgentWorktreeBody { action, force } = body;
+        if action != "remove" {
+            return Err(BackendError::BadRequest {
+                reason: format!("worktree action `{action}` is not `remove`"),
+            });
+        }
+        let lock = state.agent_lock(&id).await;
+        let _guard = lock.lock().await;
+        let root = Self::canonical_root(&state)?;
+        let (header, thread, _) = ThreadStore::new(&root)
+            .load(&id)
+            .map_err(Self::store_error)?;
+        let worktree = Self::require_worktree(&header)?;
+        WorktreeHelpers::remove(&root, worktree, force).map_err(Self::worktree_error)?;
+        let mut view = Self::view(&root, &header, &thread);
+        view.notices.push(format!(
+            "Worktree removed. Branch `{0}` is kept: merge it with `git merge {0}`, open a pull request, or delete it with `git branch -D {0}`.",
+            worktree.branch
+        ));
+        Ok(Json(view))
     }
 
     async fn run_agent(
@@ -341,9 +444,11 @@ impl RouteHelpers {
                 ),
             });
         }
+        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
+            .map_err(Self::worktree_error)?;
         let runner = AgentRunner {
             client: &handle.client,
-            workspace_root: &root,
+            workspace_root: &thread_root,
             config: &crate::config::HarnessConfig::default(),
             model: &handle.settings.model,
             max_tokens: AGENT_MAX_TOKENS,
@@ -378,8 +483,61 @@ impl RouteHelpers {
         Ok(Json(AgentRunResponse {
             end,
             events,
-            thread: Self::view(&header, &thread),
+            thread: Self::view(&root, &header, &thread),
         }))
+    }
+
+    /// A worktree for a new thread, or `None` when the repo cannot have one.
+    fn new_worktree(
+        root: &std::path::Path,
+        id: &str,
+        from: Option<&str>,
+    ) -> Result<Option<ThreadWorktree>, BackendError> {
+        WorktreeHelpers::create(NewWorktree {
+            root,
+            thread_id: id,
+            from,
+        })
+        .map_err(Self::worktree_error)
+    }
+
+    /// A fork or handoff gets its own worktree when the source has one, branched from the
+    /// source branch tip. Uncommitted changes in the source worktree are not carried over.
+    fn follow_worktree(
+        root: &std::path::Path,
+        new_id: &str,
+        source: &ThreadHeader,
+    ) -> Result<(Option<ThreadWorktree>, Vec<String>), BackendError> {
+        let Some(source_wt) = &source.worktree else {
+            return Ok((None, Vec::new()));
+        };
+        let worktree = Self::new_worktree(root, new_id, Some(&source_wt.branch))?;
+        let mut notices = Vec::new();
+        if let Some(new_wt) = &worktree {
+            notices.push(format!(
+                "New branch `{}` starts from the last commit of `{}`.",
+                new_wt.branch, source_wt.branch
+            ));
+            if WorktreeHelpers::is_dirty(root, source_wt).unwrap_or(false) {
+                notices.push(format!(
+                    "The worktree of thread `{}` has uncommitted changes; they are not carried over. Commit them there and fork again to keep them.",
+                    source.id
+                ));
+            }
+        }
+        Ok((worktree, notices))
+    }
+
+    fn require_worktree(header: &ThreadHeader) -> Result<&ThreadWorktree, BackendError> {
+        header
+            .worktree
+            .as_ref()
+            .ok_or_else(|| BackendError::BadRequest {
+                reason: format!(
+                    "thread `{}` runs in the main tree; it has no worktree",
+                    header.id
+                ),
+            })
     }
 
     fn model_handle(state: &SharedState) -> Result<&super::ModelHandle, BackendError> {
@@ -401,7 +559,11 @@ impl RouteHelpers {
             })
     }
 
-    fn view(header: &ThreadHeader, thread: &AgentThread) -> AgentThreadView {
+    fn view(
+        root: &std::path::Path,
+        header: &ThreadHeader,
+        thread: &AgentThread,
+    ) -> AgentThreadView {
         let points = ForkHelpers::fork_points(thread);
         let mut transcript = Vec::new();
         for (index, message) in thread.messages.iter().enumerate() {
@@ -450,6 +612,13 @@ impl RouteHelpers {
             transcript,
             summary: thread.summary.clone(),
             context_tokens: thread.context_tokens,
+            worktree: header.worktree.as_ref().map(|w| WorktreeView {
+                path: w.path.clone(),
+                branch: w.branch.clone(),
+                base: w.base.clone(),
+                exists: WorktreeHelpers::exists(root, w),
+            }),
+            notices: Vec::new(),
         }
     }
 
@@ -458,6 +627,19 @@ impl RouteHelpers {
             StoreError::NotFound { id } => BackendError::NotFound {
                 item: format!("agent thread {id}"),
             },
+            other => BackendError::Provider {
+                reason: other.to_string(),
+            },
+        }
+    }
+
+    fn worktree_error(err: WorktreeError) -> BackendError {
+        match err {
+            WorktreeError::Dirty { .. } | WorktreeError::BranchGone { .. } => {
+                BackendError::Conflict {
+                    reason: err.to_string(),
+                }
+            }
             other => BackendError::Provider {
                 reason: other.to_string(),
             },

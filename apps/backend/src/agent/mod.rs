@@ -8,6 +8,7 @@ mod sandbox;
 mod store;
 mod thread;
 mod tools;
+mod worktree;
 
 pub use checks::{CheckRun, ChecksHelpers};
 pub use fork::{ForkHelpers, ForkInput};
@@ -17,3 +18,4 @@ pub use sandbox::Sandbox;
 pub use store::{StoreError, ThreadHeader, ThreadStore};
 pub use thread::{AgentEvent, AgentThread, ContextItem, Decision, PendingTools, RunEnd, ToolCall};
 pub use tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
+pub use worktree::{NewWorktree, ThreadWorktree, WorktreeDiff, WorktreeError, WorktreeHelpers};

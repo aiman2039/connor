@@ -193,3 +193,79 @@ fn bad_scope_and_missing_openai_model_fail() {
             .contains("a model is required for the openai provider (use --model)")
     );
 }
+
+fn git_repo() -> PathBuf {
+    let dir = repo();
+    std::fs::write(dir.join("b/keep.txt"), "").unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &["config", "user.email", "t@t"],
+        &["config", "user.name", "t"],
+        &["config", "commit.gpgsign", "false"],
+        &["add", "-A"],
+        &["commit", "-qm", "base"],
+    ] {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+    }
+    dir.canonicalize().unwrap()
+}
+
+#[test]
+fn threads_work_in_a_worktree_with_diff_and_remove() {
+    let dir = git_repo();
+    let file = script(&dir, "s.json", &write_then_done());
+    let out = chat(
+        &dir,
+        &[
+            "--scope",
+            "b",
+            "--scripted",
+            file.to_str().unwrap(),
+            "write",
+        ],
+        "",
+    );
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let id = thread_id(&out);
+    let worktree = format!(".connor-state/worktrees/{id}");
+    assert!(
+        text.contains(&format!("worktree {worktree} · branch connor/{id}")),
+        "{text}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join(&worktree).join("b/x.txt")).unwrap(),
+        "hi"
+    );
+    assert!(!dir.join("b/x.txt").exists(), "main tree untouched");
+
+    let diff = chat(&dir, &["--diff", &id], "");
+    assert!(
+        stdout(&diff).contains("1 file(s) changed\n  b/x.txt\n"),
+        "{}",
+        stdout(&diff)
+    );
+
+    let refused = chat(&dir, &["--remove-worktree", &id], "");
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(dir.join(&worktree).is_dir());
+    let removed = chat(&dir, &["--remove-worktree", &id, "--force"], "");
+    assert_eq!(removed.status.code(), Some(0), "{}", stdout(&removed));
+    assert!(!dir.join(&worktree).exists());
+
+    let plain = chat(
+        &dir,
+        &["--no-worktree", "--scripted", file.to_str().unwrap(), "x"],
+        "",
+    );
+    assert!(
+        stdout(&plain).contains("worktree: none"),
+        "{}",
+        stdout(&plain)
+    );
+}

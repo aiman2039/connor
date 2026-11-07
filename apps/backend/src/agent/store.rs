@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::thread::{AgentThread, PendingTools};
+use super::worktree::ThreadWorktree;
 use crate::llm::{Message, Role};
 
 /// Fixed facts about a thread, written once.
@@ -25,6 +26,10 @@ pub struct ThreadHeader {
     /// The thread this one was forked from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// The thread's own git worktree and branch. `None` (old threads, non-git repos,
+    /// worktrees off) = the thread runs in the main tree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<ThreadWorktree>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -279,7 +284,26 @@ mod tests {
             model: "claude-opus-5-5".to_string(),
             created_ms: 1,
             parent: None,
+            worktree: None,
         }
+    }
+
+    #[test]
+    fn old_logs_without_worktree_fields_still_load() {
+        let store = store();
+        std::fs::create_dir_all(&store.dir).unwrap();
+        std::fs::write(
+            store.path("old"),
+            concat!(
+                r#"{"type":"header","id":"old","goal":"g","provider":"anthropic","model":"m","created_ms":1}"#,
+                "\n",
+                r#"{"type":"state","scope":"a","pending":null,"allowed_commands":[],"rules_digest":null,"tail":null}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+        let (header, thread, _) = store.load("old").unwrap();
+        assert_eq!((header.worktree, thread.scope.as_str()), (None, "a"));
     }
 
     fn user(text: &str) -> Message {
