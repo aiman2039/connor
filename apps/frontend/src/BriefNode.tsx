@@ -27,6 +27,11 @@ export interface BriefNodeData {
   upstream: boolean;
   /** On the highlighted route. */
   onRoute: boolean;
+  /** The code facts changed since the description was reviewed. */
+  stale: boolean;
+  staleReason: string | null;
+  /** Faded by an overlay (Stale: not stale). */
+  dimmed: boolean;
   direction: 'DOWN' | 'RIGHT';
   onDrillIn?: () => void;
   [key: string]: unknown;
@@ -76,7 +81,7 @@ export function BriefNode({ id, data, selected }: NodeProps) {
   return (
     <div
       style={d.heat > 0 ? { boxShadow: `inset 0 0 0 999px rgba(240, 120, 60, ${(0.08 + d.heat * 0.32).toFixed(2)})` } : undefined}
-      className={`brief-node${compact ? ' compact' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}`}
+      className={`brief-node${compact ? ' compact' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}${d.dimmed ? ' dimmed' : ''}`}
     >
       <Handle type="target" position={targetPos} />
       <div className="brief-head">
@@ -89,6 +94,11 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         {d.findings > 0 && (
           <span className="brief-findings" title="connor check findings in this component">
             ⚠ {d.findings}
+          </span>
+        )}
+        {d.stale && (
+          <span className="brief-stale" title={`Description may be out of date: ${d.staleReason ?? 'facts changed'}`}>
+            stale
           </span>
         )}
       </div>

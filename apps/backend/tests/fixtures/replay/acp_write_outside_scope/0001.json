@@ -2,8 +2,8 @@
   "version": 1,
   "request": {
     "model": "recorded-model",
-    "system_sha256": "fc578be37fbb414328c6259a5ab23a3afad0ef2a341bdea617d85b933968b8c1",
-    "system": "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.\n\nACTIVE SCOPE: `a`. You may read anywhere in the repo. Writes outside the scope and edits to `.connor.jsonc` files pause for user approval. Follow the verification steps in the AGENTS.md rules below.\n\nRULE: Break decisions and plans into discrete items for one-by-one review. Never dump bulk lists without structured items.\n\nRULE: Respond brief-first: one-liner, then paragraph, then spec only on demand. Never dump a long plan.\n\nRULE: Before building, check for a well-established existing package/library and prefer it over building from scratch.\n\nRULE: Do not add a new dependency without flagging it for human approval.\n\n## AGENTS.md\nRoot rule: keep files short.",
+    "system_sha256": "77b9274c0c69b43ecaeb5797a83bcb49e40dcfd6d175eaf9306454a1d6be9365",
+    "system": "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.\n\nACTIVE SCOPE: `a`. You may read anywhere in the repo. Writes outside the scope and edits to `.connor.jsonc` files pause for user approval. For a change in another component, prefer `request_change` over editing across the boundary. Follow the verification steps in the AGENTS.md rules below.\n\nRULE: Break decisions and plans into discrete items for one-by-one review. Never dump bulk lists without structured items.\n\nRULE: Respond brief-first: one-liner, then paragraph, then spec only on demand. Never dump a long plan.\n\nRULE: Before building, check for a well-established existing package/library and prefer it over building from scratch.\n\nRULE: Do not add a new dependency without flagging it for human approval.\n\n## AGENTS.md\nRoot rule: keep files short.",
     "messages": [
       {
         "role": "user",
@@ -135,6 +135,33 @@
           },
           "required": [
             "path"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "request_change",
+        "description": "Ask for a change in another component (a folder with `.connor.jsonc` outside the active scope) instead of editing it. The user decides whether to open it as a new thread scoped to that component.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "component": {
+              "type": "string",
+              "description": "Repo-relative component folder"
+            },
+            "title": {
+              "type": "string",
+              "description": "One line: the change you need"
+            },
+            "details": {
+              "type": "string",
+              "description": "Why, what exactly, and how you will use it"
+            }
+          },
+          "required": [
+            "component",
+            "title",
+            "details"
           ],
           "additionalProperties": false
         }

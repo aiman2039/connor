@@ -412,3 +412,58 @@ fn fix_flags_need_fix() {
         STALE_SPEC
     );
 }
+
+#[test]
+fn api_diff_without_baseline_exits_2() {
+    let dir = fixture(&[(".connor.jsonc", VALID)]);
+    let out = connor(&["api", "diff", "--root", dir.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("no connor-api.json"), "{err}");
+}
+
+#[test]
+fn api_snapshot_then_diff_json() {
+    let rust_analyzer = Command::new("rust-analyzer").arg("--version").output();
+    if !rust_analyzer.is_ok_and(|o| o.status.success()) {
+        // Skipped: rust-analyzer is not installed.
+        return;
+    }
+    let dir = fixture(&[
+        (".connor.jsonc", VALID),
+        (
+            "Cargo.toml",
+            "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/lib.rs\"\n",
+        ),
+        ("src/lib.rs", "pub fn run(n: u8) {}\n\nfn private() {}\n"),
+    ]);
+    let root = dir.to_str().unwrap();
+    let out = connor(&["api", "snapshot", "--root", root]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        stdout(&out),
+        "wrote connor-api.json: 1 public item(s) in 1 component(s)\n"
+    );
+    let out = connor(&["api", "diff", "--root", root]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(stdout(&out), "public API matches connor-api.json\n");
+
+    std::fs::write(dir.join("src/lib.rs"), "pub fn run(n: u16) {}\n").unwrap();
+    let out = connor(&["api", "diff", "--format", "json", "--root", root]);
+    assert_eq!(out.status.code(), Some(1));
+    let value: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    assert_eq!(
+        value["components"][0]["changed"][0],
+        serde_json::json!({
+            "path": "x",
+            "kind": "Function",
+            "name": "run",
+            "before": "pub fn run(n: u8)",
+            "after": "pub fn run(n: u16)"
+        })
+    );
+    let out = connor(&["check", "--root", root]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stdout(&out).starts_with("error[C0013]: public API of `.` changed"));
+}

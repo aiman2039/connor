@@ -4,6 +4,9 @@ import {
   applySelect,
   commonFolder,
   compareOverlay,
+  dimmedForStale,
+  refreshSummary,
+  staleFolders,
   edgeDetails,
   selectionContext,
   edgeKey,
@@ -417,5 +420,39 @@ describe('selectionContext', () => {
     expect(selectionContext(nodes, edges, [], [{ from: 'a', to: 'c' }])).toBe(
       ['Selected on the chart:', '- edge backend -> cli: dependency'].join('\n'),
     );
+  });
+});
+
+describe('stale components', () => {
+  const nodes = [
+    { folder: 'b', stale: true },
+    { folder: 'a', stale: false },
+    { folder: 'c', stale: true },
+  ];
+
+  it('lists stale folders in order', () => {
+    expect(staleFolders(nodes)).toEqual(['b', 'c']);
+    expect(staleFolders([])).toEqual([]);
+  });
+
+  it('dims only fresh nodes, and only while the overlay is on', () => {
+    expect(dimmedForStale({ stale: false }, true)).toBe(true);
+    expect(dimmedForStale({ stale: true }, true)).toBe(false);
+    expect(dimmedForStale({ stale: false }, false)).toBe(false);
+  });
+
+  it('summarizes refresh results', () => {
+    expect(refreshSummary({ refreshed: [], failed: [] })).toEqual({
+      text: 'No stale components to refresh.',
+      level: 'info',
+    });
+    expect(refreshSummary({ refreshed: ['a', 'b'], failed: [] })).toEqual({
+      text: 'Refreshed 2 description(s) as draft: a, b',
+      level: 'info',
+    });
+    expect(refreshSummary({ refreshed: ['a'], failed: [{ component: 'c', error: 'timeout' }] })).toEqual({
+      text: 'Refreshed 1 description(s) as draft: a; 1 failed (c: timeout)',
+      level: 'warn',
+    });
   });
 });

@@ -1,0 +1,123 @@
+//! `connor api`: the approved public-API baseline (`connor-api.json`) and the drift from it.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::Subcommand;
+use connor_backend::api::{ApiHelpers, BASELINE_FILE, ComponentDrift};
+use connor_backend::check::CheckHelpers;
+use connor_backend::scip::ScipIndex;
+
+use super::{EXIT_FAILURE, EXIT_FINDINGS, Format, RootHelpers};
+
+#[derive(Subcommand)]
+pub enum ApiCommands {
+    /// Approve the current public API: write every component's public items to
+    /// `connor-api.json` at the repo root.
+    Snapshot {
+        /// Repo root. Default: git top-level of the current directory.
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
+    /// Print public items added, removed or changed since `connor-api.json`.
+    /// Exits 0 = no drift, 1 = drift, 2 = no baseline or could not run.
+    Diff {
+        /// Repo root. Default: git top-level of the current directory.
+        #[arg(long)]
+        root: Option<PathBuf>,
+        /// Output format.
+        #[arg(long, value_enum, default_value_t = Format::Text)]
+        format: Format,
+    },
+}
+
+pub struct ApiCommand;
+
+impl ApiCommand {
+    pub fn execute(command: &ApiCommands) -> Result<ExitCode, String> {
+        match command {
+            ApiCommands::Snapshot { root } => Self::snapshot(root.as_deref()),
+            ApiCommands::Diff { root, format } => Self::diff(root.as_deref(), *format),
+        }
+    }
+
+    fn snapshot(root: Option<&Path>) -> Result<ExitCode, String> {
+        let root = RootHelpers::resolve(root)?;
+        let api = CheckHelpers::api_surface(&root, &ScipIndex::new()).map_err(|e| e.to_string())?;
+        ApiHelpers::write(&root, &api).map_err(|e| e.to_string())?;
+        let items: usize = api.components.values().map(Vec::len).sum();
+        let _ = writeln!(
+            std::io::stdout(),
+            "wrote {BASELINE_FILE}: {items} public item(s) in {} component(s)",
+            api.components.len()
+        );
+        Ok(ExitCode::SUCCESS)
+    }
+
+    fn diff(root: Option<&Path>, format: Format) -> Result<ExitCode, String> {
+        let root = RootHelpers::resolve(root)?;
+        let Some(baseline) = ApiHelpers::read(&root).map_err(|e| e.to_string())? else {
+            let _ = writeln!(
+                std::io::stderr(),
+                "error: no {BASELINE_FILE}; run `connor api snapshot` to approve the current API"
+            );
+            return Ok(ExitCode::from(EXIT_FAILURE));
+        };
+        let current =
+            CheckHelpers::api_surface(&root, &ScipIndex::new()).map_err(|e| e.to_string())?;
+        let drift = ApiHelpers::diff(&baseline, &current);
+        let output = match format {
+            Format::Text => Self::text(&drift),
+            Format::Json => {
+                let value = serde_json::json!({ "baseline": BASELINE_FILE, "components": drift });
+                serde_json::to_string_pretty(&value).map_err(|e| e.to_string())? + "\n"
+            }
+        };
+        std::io::stdout()
+            .write_all(output.as_bytes())
+            .map_err(|err| format!("cannot write output: {err}"))?;
+        Ok(if drift.is_empty() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(EXIT_FINDINGS)
+        })
+    }
+
+    fn text(drift: &[ComponentDrift]) -> String {
+        if drift.is_empty() {
+            return format!("public API matches {BASELINE_FILE}\n");
+        }
+        let mut out = String::new();
+        for component in drift {
+            out.push_str(&format!(
+                "{}: {}\n",
+                component.component,
+                component.summary()
+            ));
+            for item in &component.added {
+                out.push_str(&format!(
+                    "  + {} {} {}: {}\n",
+                    item.path, item.kind, item.name, item.signature
+                ));
+            }
+            for item in &component.removed {
+                out.push_str(&format!(
+                    "  - {} {} {}: {}\n",
+                    item.path, item.kind, item.name, item.signature
+                ));
+            }
+            for change in &component.changed {
+                out.push_str(&format!(
+                    "  ~ {} {} {}\n      - {}\n      + {}\n",
+                    change.path, change.kind, change.name, change.before, change.after
+                ));
+            }
+        }
+        out.push_str(&format!(
+            "{} component(s) changed; approve with `connor api snapshot`\n",
+            drift.len()
+        ));
+        out
+    }
+}

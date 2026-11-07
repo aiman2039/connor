@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { alwaysLabel, describeApproval, describeToolCall, diffLineClass, mergeCommand, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
+import { alwaysLabel, clip, contextTabs, describeApproval, describeToolCall, diffLineClass, mergeCommand, requestOrigin, requestsLabel, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
 import { api } from './api.js';
 import { describeError } from './toasts.js';
 import { Icon } from './Icon.js';
 import { Select } from './Select.js';
-import type { AgentDecision, AgentRunResponse, AgentThreadHeader, AgentThreadView, PromptPreview, WorktreeDiff } from './types.js';
+import type { ContextTab } from './agentView.js';
+import type { AgentDecision, AgentRunResponse, AgentThreadHeader, AgentThreadView, ChangeRequest, PromptPreview, WorktreeDiff } from './types.js';
 
 export interface AgentScopeRequest {
   scope: string;
@@ -70,7 +71,8 @@ export function AgentPanel({ request, modelLabel }: Props) {
   const [error, setError] = useState('');
   const [summaryDraft, setSummaryDraft] = useState<string | null>(null);
   const [preview, setPreview] = useState<PromptPreview | null>(null);
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const [ctxTab, setCtxTab] = useState<ContextTab | null>(null);
+  const previewOpen = ctxTab !== null;
   const [mainId, setMainId] = useState<string | null>(() => readMain());
   const [forkDraft, setForkDraft] = useState<ForkDraft | null>(null);
   const [selectionDraft, setSelectionDraft] = useState<SelectionDraft | null>(null);
@@ -79,12 +81,50 @@ export function AgentPanel({ request, modelLabel }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   /** `confirm`: asked once; `dirty`: the server refused because of uncommitted changes. */
   const [removing, setRemoving] = useState<'idle' | 'confirm' | 'dirty'>('idle');
+  /** Open change requests agents filed for other components. */
+  const [requests, setRequests] = useState<ChangeRequest[]>([]);
+  const [requestsOpen, setRequestsOpen] = useState(false);
+
+  const refreshRequests = useCallback(async () => {
+    try {
+      setRequests(await api.requests('open'));
+    } catch {
+      // The count is a hint; a failed refresh keeps the last one.
+    }
+  }, []);
 
   // A different thread: close its diff and any pending remove confirmation.
   useEffect(() => {
     setDiff(null);
     setRemoving('idle');
-  }, [thread?.id]);
+    void refreshRequests();
+  }, [thread?.id, refreshRequests]);
+
+  async function acceptRequest(r: ChangeRequest) {
+    setBusy('Opening request…');
+    setError('');
+    try {
+      const { thread: opened } = await api.acceptRequest(r.id);
+      setThread(opened);
+      setNotes([`Opened change request “${clip(r.title, 80)}” as a thread scoped to ${r.component}. Its details go with your first message.`]);
+      setRequestsOpen(false);
+      await Promise.all([refreshList(), refreshRequests()]);
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function dismissRequest(r: ChangeRequest) {
+    setError('');
+    try {
+      await api.dismissRequest(r.id);
+      await refreshRequests();
+    } catch (e) {
+      setError(describeError(e));
+    }
+  }
 
   async function toggleDiff() {
     if (!thread) return;
@@ -259,6 +299,8 @@ export function AgentPanel({ request, modelLabel }: Props) {
       }
     } finally {
       setBusy('');
+      // The run may have filed change requests.
+      void refreshRequests();
     }
   }
 
@@ -363,11 +405,22 @@ export function AgentPanel({ request, modelLabel }: Props) {
       {thread && (
         <>
           <div className="agent-meta" title={`Server model: ${modelLabel || "checking…"} (CONNOR_PROVIDER / CONNOR_MODEL)`}>
+            <span className="agent-model-chip" title={`Provider ${thread.provider}, model ${thread.model}`}>
+              {thread.provider} · {thread.model}
+            </span>
             <span className="mono">{thread.scope === '.' ? 'repo root' : thread.scope}</span>
             <span>·</span>
-            <span>{thread.model}</span>
-            <span>·</span>
             <span>{Math.round(thread.contextTokens / 1000)}k tokens</span>
+            {requestsLabel(requests) && (
+              <button
+                className={`sm${requestsOpen ? ' on' : ''}`}
+                title="Changes agents asked for in other components"
+                aria-expanded={requestsOpen}
+                onClick={() => setRequestsOpen((o) => !o)}
+              >
+                {requestsLabel(requests)}
+              </button>
+            )}
           </div>
 
           {thread.worktree && (
@@ -422,6 +475,29 @@ export function AgentPanel({ request, modelLabel }: Props) {
           )}
 
           <div className="agent-scroll">
+          {requestsOpen && requests.length > 0 && (
+            <div className="agent-requests" aria-label="Change requests">
+              {requests.map((r) => (
+                <div key={r.id} className="agent-request">
+                  <div className="agent-request-head">
+                    <span className="chip mono">{r.component}</span>
+                    <strong>{r.title}</strong>
+                  </div>
+                  {r.details && <div className="agent-request-details">{clip(r.details, 280)}</div>}
+                  <div className="row">
+                    <span className="muted">{requestOrigin(r)}</span>
+                    <button className="sm primary" disabled={!!busy} onClick={() => void acceptRequest(r)}>
+                      Open as thread
+                    </button>
+                    <button className="sm" disabled={!!busy} onClick={() => void dismissRequest(r)}>
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
           {diff && (
             <div className="agent-diff">
               <div className="agent-preview-label">
@@ -457,38 +533,6 @@ export function AgentPanel({ request, modelLabel }: Props) {
           ))}
 
 
-          {(thread.summary || summaryDraft !== null) && (
-            <details className="agent-summary" open={summaryDraft !== null}>
-              <summary>Summary of earlier turns</summary>
-              {summaryDraft === null ? (
-                <>
-                  <pre>{thread.summary}</pre>
-                  <button onClick={() => setSummaryDraft(thread.summary ?? '')}>Edit</button>
-                </>
-              ) : (
-                <>
-                  <textarea value={summaryDraft} onChange={(e) => setSummaryDraft(e.target.value)} />
-                  <div className="row">
-                    <button
-                      className="primary"
-                      onClick={() =>
-                        void api
-                          .setAgentSummary(thread.id, summaryDraft)
-                          .then((t) => {
-                            setThread(t);
-                            setSummaryDraft(null);
-                          })
-                          .catch((e) => setError(describeError(e)))
-                      }
-                    >
-                      Save summary
-                    </button>
-                    <button onClick={() => setSummaryDraft(null)}>Cancel</button>
-                  </div>
-                </>
-              )}
-            </details>
-          )}
 
           <div className="chat-log agent-log">
             {thread.transcript.map((entry, i) => {
@@ -558,56 +602,144 @@ export function AgentPanel({ request, modelLabel }: Props) {
           </div>
 
           <div className="agent-composer">
-          {preview && (
-            <div className="agent-chips">
-              {wrapChip(preview) && (
-                <span className="chip warn" title={preview.wraps.map((w) => w.folder).join(', ')}>
-                  {wrapChip(preview)}
-                </span>
-              )}
-              <span className="chip" title="Rules re-sent on every model call">
-                rules ~{ruleTokens(preview)} tokens
-              </span>
-              {preview.promptHooks.length > 0 && (
-                <span className="chip" title={preview.promptHooks.join('\n')}>
-                  {preview.promptHooks.length} prompt hook(s)
-                </span>
-              )}
-            </div>
-          )}
-          {previewOpen && preview && (
-            <div className="agent-preview" aria-label="What will be sent">
-              <div className="agent-preview-label">Message as sent</div>
-              <pre>{preview.userMessage || '(empty)'}</pre>
-              {preview.wraps.length > 0 && (
+          <div className="agent-ctx-tabs" role="tablist" aria-label="Context">
+            {contextTabs(preview, {
+              messages: thread.transcript.filter((e) => e.kind === 'user' || e.kind === 'assistant').length,
+              contextTokens: thread.contextTokens,
+              summary: thread.summary,
+            }).map((t) => (
+              <button
+                key={t.id}
+                role="tab"
+                aria-selected={ctxTab === t.id}
+                className={`sm ghost${ctxTab === t.id ? ' on' : ''}${t.id === 'wraps' && preview && wrapChip(preview) ? ' warn' : ''}`}
+                title={t.title}
+                onClick={() => setCtxTab((cur) => (cur === t.id ? null : t.id))}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          {ctxTab && (
+            <div className="agent-preview" role="tabpanel">
+              {!preview && ctxTab !== 'history' && <div className="muted">Loading…</div>}
+              {preview && ctxTab === 'message' && (
                 <>
-                  <div className="agent-preview-label">Prompt wraps</div>
+                  <div className="agent-preview-label">Message as sent (prefix + your text + suffix)</div>
+                  <pre>{preview.userMessage || '(type a message to see it wrapped)'}</pre>
+                  {preview.promptHooks.length > 0 && (
+                    <div className="muted">Prompt hooks run on send and may add context or block: {preview.promptHooks.join(', ')}</div>
+                  )}
+                </>
+              )}
+              {preview && ctxTab === 'system' && (
+                <>
+                  <div className="agent-preview-label">System prompt · ~{preview.totalTokens} tokens</div>
                   <ul>
-                    {preview.wraps.map((w) => (
-                      <li key={w.folder}>
-                        <code>{w.folder}</code>{' '}
-                        {(['systemPrefix', 'systemSuffix', 'userPrefix', 'userSuffix'] as const)
-                          .filter((k) => (w.prompt[k] ?? '').trim())
-                          .join(', ')}
+                    {preview.items.map((i) => (
+                      <li key={i.source}>
+                        {i.source} <span className="muted">~{i.tokens}</span>
                       </li>
                     ))}
                   </ul>
+                  <details>
+                    <summary>Full text</summary>
+                    <pre>{preview.system}</pre>
+                  </details>
                 </>
               )}
-              <div className="agent-preview-label">System prompt · ~{preview.totalTokens} tokens</div>
-              <ul>
-                {preview.items.map((i) => (
-                  <li key={i.source}>
-                    {i.source} <span className="muted">~{i.tokens}</span>
-                  </li>
-                ))}
-              </ul>
-              <details>
-                <summary>Full system prompt</summary>
-                <pre>{preview.system}</pre>
-              </details>
-              {preview.promptHooks.length > 0 && (
-                <div className="muted">Prompt hooks run on send and may add context or block: {preview.promptHooks.join(', ')}</div>
+              {preview && ctxTab === 'wraps' && (
+                <>
+                  {preview.wraps.length === 0 && (
+                    <div className="muted">No prefix or suffix. Add a <code>prompt</code> block to a .connor.jsonc on this scope's path.</div>
+                  )}
+                  {preview.wraps.map((w) => (
+                    <div key={w.folder} className="agent-wrap">
+                      <div className="agent-preview-label">
+                        {w.folder === '.' ? 'repo root' : w.folder}/.connor.jsonc
+                      </div>
+                      {(
+                        [
+                          ['systemPrefix', 'System prefix'],
+                          ['systemSuffix', 'System suffix'],
+                          ['userPrefix', 'Message prefix'],
+                          ['userSuffix', 'Message suffix'],
+                        ] as const
+                      )
+                        .filter(([k]) => (w.prompt[k] ?? '').trim())
+                        .map(([k, label]) => (
+                          <div key={k}>
+                            <span className="muted">{label}</span>
+                            <pre>{w.prompt[k]}</pre>
+                          </div>
+                        ))}
+                    </div>
+                  ))}
+                </>
+              )}
+              {preview && ctxTab === 'rules' && (
+                <>
+                  <div className="agent-preview-label">Re-sent on every model call · ~{ruleTokens(preview)} tokens</div>
+                  <ul>
+                    {preview.items
+                      .filter((i) => i.rule)
+                      .map((i) => (
+                        <li key={i.source}>
+                          {i.source} <span className="muted">~{i.tokens}</span>
+                        </li>
+                      ))}
+                  </ul>
+                </>
+              )}
+              {ctxTab === 'history' && (
+                <>
+                  <div className="agent-preview-label">
+                    {thread.transcript.length} entries · last call ~{Math.round(thread.contextTokens / 1000)}k tokens
+                  </div>
+                  <div className="row">
+                    <button
+                      className="sm"
+                      disabled={!!busy || !!thread.pending || thread.transcript.length === 0}
+                      title="Summarize older turns now (also happens automatically above 150k tokens)"
+                      onClick={() => void run('Compacting…', () => api.compactAgent(thread.id))}
+                    >
+                      Compact now
+                    </button>
+                  </div>
+                  {!thread.summary && summaryDraft === null && <div className="muted">No summary yet. Compacting writes one.</div>}
+          {(thread.summary || summaryDraft !== null) && (
+            <details className="agent-summary" open>
+              <summary>Summary of earlier turns</summary>
+              {summaryDraft === null ? (
+                <>
+                  <pre>{thread.summary}</pre>
+                  <button onClick={() => setSummaryDraft(thread.summary ?? '')}>Edit</button>
+                </>
+              ) : (
+                <>
+                  <textarea value={summaryDraft} onChange={(e) => setSummaryDraft(e.target.value)} />
+                  <div className="row">
+                    <button
+                      className="primary"
+                      onClick={() =>
+                        void api
+                          .setAgentSummary(thread.id, summaryDraft)
+                          .then((t) => {
+                            setThread(t);
+                            setSummaryDraft(null);
+                          })
+                          .catch((e) => setError(describeError(e)))
+                      }
+                    >
+                      Save summary
+                    </button>
+                    <button onClick={() => setSummaryDraft(null)}>Cancel</button>
+                  </div>
+                </>
+              )}
+            </details>
+          )}
+                </>
               )}
             </div>
           )}
@@ -624,13 +756,6 @@ export function AgentPanel({ request, modelLabel }: Props) {
             />
             <div className="agent-input-bar">
               <span className="muted">⌘↵ to send</span>
-              <button
-                className={`sm ghost${previewOpen ? ' on' : ''}`}
-                title="Show exactly what will be sent: prompt wraps, rules and the system prompt"
-                onClick={() => setPreviewOpen((open) => !open)}
-              >
-                Preview
-              </button>
               <button className="sm primary" disabled={!!busy || !!thread.pending || !input.trim()} onClick={send}>
                 {busy || 'Send'}
               </button>

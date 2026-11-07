@@ -6,6 +6,8 @@
 //!   paths, symlinks).
 //! - Commands: an argv array, never a shell string. Allowlisted verify commands run
 //!   directly; anything else needs approval.
+//! - Change requests: `request_change` files a request for another component in Connor
+//!   state (no repo file changes, no approval); the user decides.
 
 use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
@@ -13,6 +15,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use super::requests::{ChangeRequest, NewRequest, RequestStore};
 use super::sandbox::Sandbox;
 use crate::llm::ToolSpec;
 use crate::scope::{META_FILE, ScopeHelpers};
@@ -55,6 +58,8 @@ pub struct ToolContext<'a> {
     pub workspace_root: &'a Path,
     /// Repo-relative scope folder, `.` for the whole repo.
     pub scope: &'a str,
+    /// The thread the tools run for.
+    pub thread_id: &'a str,
 }
 
 /// Something only the user can allow.
@@ -162,6 +167,15 @@ impl ToolHelpers {
                     "path": { "type": "string", "description": "Repo-relative folder" } },
                     "required": ["path"], "additionalProperties": false }),
             ),
+            spec(
+                "request_change",
+                "Ask for a change in another component (a folder with `.connor.jsonc` outside the active scope) instead of editing it. The user decides whether to open it as a new thread scoped to that component.",
+                json!({ "type": "object", "properties": {
+                    "component": { "type": "string", "description": "Repo-relative component folder" },
+                    "title": { "type": "string", "description": "One line: the change you need" },
+                    "details": { "type": "string", "description": "Why, what exactly, and how you will use it" } },
+                    "required": ["component", "title", "details"], "additionalProperties": false }),
+            ),
         ]
     }
 
@@ -178,6 +192,7 @@ impl ToolHelpers {
             "write_file" => Self::write_file(ctx, input, gate),
             "edit_file" => Self::edit_file(ctx, input, gate),
             "run_command" => Self::run_command(ctx, input, gate).await,
+            "request_change" => Self::request_change(ctx, input),
             other => Err(format!("unknown tool `{other}`")),
         };
         result.unwrap_or_else(ToolOutcome::error)
@@ -305,6 +320,64 @@ impl ToolHelpers {
         std::fs::write(&path, text.replacen(old.as_str(), &new, 1))
             .map_err(|err| format!("cannot write: {err}"))?;
         Ok(ToolOutcome::ok(format!("edited {rel}")))
+    }
+
+    /// Files a change request for a component outside the scope. Writes Connor state only.
+    fn request_change(ctx: &ToolContext<'_>, input: &Value) -> Result<ToolOutcome, String> {
+        let (component, path) = Self::resolve(ctx, &Self::str_arg(input, "component")?)?;
+        let title = Self::str_arg(input, "title")?;
+        let details = Self::str_arg(input, "details")?;
+        if title.trim().is_empty() {
+            return Err("`title` is empty".to_string());
+        }
+        if !path.join(META_FILE).is_file() {
+            let hint = Self::owner(ctx.workspace_root, &component)
+                .map(|owner| format!("; the component that owns it is `{owner}`"))
+                .unwrap_or_default();
+            return Err(format!(
+                "`{component}` is not a component folder (no `{META_FILE}`){hint}"
+            ));
+        }
+        if Self::in_scope(ctx.scope, &component) {
+            return Err(format!(
+                "`{component}` is inside your scope `{}`; make the change directly",
+                ctx.scope
+            ));
+        }
+        let request = ChangeRequest::open(NewRequest {
+            from_thread: ctx.thread_id,
+            from_scope: ctx.scope,
+            component: &component,
+            title: &title,
+            details: &details,
+        });
+        RequestStore::for_thread_root(ctx.workspace_root)
+            .save(&request)
+            .map_err(|err| err.to_string())?;
+        Ok(ToolOutcome::ok(format!(
+            "filed change request `{}` for `{component}`. The user decides whether to open it as a thread scoped to `{component}`; do not edit `{component}` yourself. Continue with the work in your scope.",
+            request.id
+        )))
+    }
+
+    /// Deepest folder at or above `rel` with a `.connor.jsonc`.
+    fn owner(root: &Path, rel: &str) -> Option<String> {
+        Path::new(rel)
+            .ancestors()
+            .map(|p| p.to_string_lossy().to_string())
+            .map(|p| if p.is_empty() { ".".to_string() } else { p })
+            .find(|p| root.join(p).join(META_FILE).is_file())
+    }
+
+    /// The tool result for a call the user denied. A denied write outside the scope
+    /// points to `request_change`.
+    pub fn denied(approval: &Approval, scope: &str) -> String {
+        match approval {
+            Approval::Write { path, .. } if !Self::in_scope(scope, path) => format!(
+                "denied by the user. `{path}` is outside your scope `{scope}`: do not edit it; to ask for this change, call `request_change` with the component that owns it."
+            ),
+            _ => "denied by the user".to_string(),
+        }
     }
 
     async fn run_command(
@@ -547,6 +620,7 @@ pub(crate) mod tests {
         let ctx = ToolContext {
             workspace_root: root,
             scope,
+            thread_id: "t1",
         };
         ToolHelpers::execute(&ctx, name, &input, Gate::Check).await
     }
@@ -643,6 +717,7 @@ pub(crate) mod tests {
         let ctx = ToolContext {
             workspace_root: &root,
             scope: "a",
+            thread_id: "t1",
         };
         let approved = ToolHelpers::execute(
             &ctx,
@@ -683,6 +758,7 @@ pub(crate) mod tests {
         let ctx = ToolContext {
             workspace_root: &root,
             scope: ".",
+            thread_id: "t1",
         };
         let out = ToolHelpers::execute(
             &ctx,
@@ -779,6 +855,7 @@ pub(crate) mod tests {
         let ctx = ToolContext {
             workspace_root: &root,
             scope: "a",
+            thread_id: "t1",
         };
         let run = |target: &str| json!({ "argv": ["touch", target] });
         let inside = ToolHelpers::execute(&ctx, "run_command", &run("a/ok"), Gate::Approved).await;
@@ -797,6 +874,79 @@ pub(crate) mod tests {
             ToolHelpers::execute(&ctx, "run_command", &run("b/no"), Gate::Unsandboxed).await;
         assert!(!content(&unsandboxed).1);
         assert!(root.join("b/no").exists());
+    }
+
+    #[tokio::test]
+    async fn request_change_files_a_request_for_other_components() {
+        let root = repo();
+        std::fs::write(root.join(".connor.jsonc"), "{}").unwrap();
+        std::fs::write(root.join("a/.connor.jsonc"), "{}").unwrap();
+        std::fs::write(root.join("b/.connor.jsonc"), "{}").unwrap();
+        let ask = |component: &str| json!({ "component": component, "title": "Add y", "details": "need y" });
+        let out = run(&root, "a", "request_change", ask("missing")).await;
+        assert!(content(&out).1);
+        let out = run(&root, "a", "request_change", ask("a/src")).await;
+        assert_eq!(
+            content(&out),
+            (
+                "`a/src` is not a component folder (no `.connor.jsonc`); the component that owns it is `a`",
+                true
+            )
+        );
+        let out = run(&root, "a", "request_change", ask("a")).await;
+        assert_eq!(
+            content(&out),
+            (
+                "`a` is inside your scope `a`; make the change directly",
+                true
+            )
+        );
+        assert!(RequestStore::new(&root).list(None).is_empty());
+        let out = run(&root, "a", "request_change", ask("b")).await;
+        let (text, is_error) = content(&out);
+        assert!(
+            !is_error && text.starts_with("filed change request `"),
+            "{text}"
+        );
+        let filed = RequestStore::new(&root).list(None);
+        assert_eq!(filed.len(), 1);
+        let r = &filed[0];
+        assert_eq!(
+            (
+                r.from_thread.as_str(),
+                r.from_scope.as_str(),
+                r.component.as_str()
+            ),
+            ("t1", "a", "b")
+        );
+        assert_eq!((r.title.as_str(), r.details.as_str()), ("Add y", "need y"));
+        assert_eq!(r.status, super::super::RequestStatus::Open);
+        assert!(text.contains(&r.id));
+        assert!(
+            root.join(format!(".connor-state/requests/{}.json", r.id))
+                .is_file()
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("b/x.txt")).unwrap(),
+            "x\n"
+        );
+    }
+
+    #[test]
+    fn denied_writes_outside_scope_suggest_request_change() {
+        let write = |path: &str| Approval::Write {
+            path: path.to_string(),
+            reason: String::new(),
+        };
+        assert!(ToolHelpers::denied(&write("b/x.txt"), "a").contains("`request_change`"));
+        assert_eq!(
+            ToolHelpers::denied(&write("a/.connor.jsonc"), "a"),
+            "denied by the user"
+        );
+        let command = Approval::Command {
+            argv: vec!["rm".to_string()],
+        };
+        assert_eq!(ToolHelpers::denied(&command, "a"), "denied by the user");
     }
 
     #[tokio::test]

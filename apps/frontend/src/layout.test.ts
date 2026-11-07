@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { layoutWithElk } from './layout.js';
+import { layoutWithElk, spacingOptions } from './layout.js';
 import type { FlowEdge, FlowNode } from './types.js';
 
 const node = (id: string): FlowNode =>
@@ -25,5 +25,26 @@ describe('layoutWithElk', () => {
     expect(pos.get('b')).toEqual({ x: 999, y: 111 });
     expect(pos.has('gone')).toBe(false);
     expect(pos.size).toBe(nodes.length);
+  });
+});
+
+describe('spacingOptions', () => {
+  it('scales spacing and merges edges only when wide', () => {
+    expect(spacingOptions('normal')['elk.spacing.nodeNode']).toBe('56');
+    expect(spacingOptions('compact')['elk.spacing.nodeNode']).toBe('39');
+    expect(spacingOptions('wide')['elk.spacing.nodeNode']).toBe('90');
+    expect(spacingOptions('wide')['elk.layered.mergeEdges']).toBe('true');
+    expect(spacingOptions('normal')['elk.layered.mergeEdges']).toBe('false');
+  });
+
+  it('uses measured sizes so tall cards do not overlap', async () => {
+    const nodes = [
+      { id: 'a', kind: 'folder', title: 'a', folder: 'a' },
+      { id: 'b', kind: 'folder', title: 'b', folder: 'b' },
+    ] as never[];
+    const edges = [{ from: 'a', to: 'b', kind: 'dependency' }] as never[];
+    const sizes = new Map([['a', { width: 228, height: 400 }], ['b', { width: 228, height: 100 }]]);
+    const pos = await layoutWithElk(nodes, edges, 'DOWN', undefined, { sizes });
+    expect(pos.get('b')!.y - pos.get('a')!.y).toBeGreaterThanOrEqual(400);
   });
 });

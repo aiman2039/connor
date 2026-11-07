@@ -154,7 +154,7 @@ impl AgentRunner<'_> {
         };
         match decision {
             Decision::Deny => {
-                let content = "denied by the user".to_string();
+                let content = ToolHelpers::denied(&approval, &thread.scope);
                 on_event(AgentEvent::ToolResult {
                     id: first.id.clone(),
                     content: content.clone(),
@@ -402,6 +402,7 @@ impl AgentRunner<'_> {
             let ctx = ToolContext {
                 workspace_root: self.workspace_root,
                 scope: &thread.scope,
+                thread_id: &thread.id,
             };
             let outcome = match mcp.execute(&call.name, &call.input, gate).await {
                 Some(outcome) => outcome,
@@ -916,7 +917,7 @@ impl AgentRunner<'_> {
         parts.push((
             "instructions".to_string(),
             format!(
-                "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.\n\nACTIVE SCOPE: `{}`. You may read anywhere in the repo. Writes outside the scope and edits to `{META_FILE}` files pause for user approval. Follow the verification steps in the AGENTS.md rules below.",
+                "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.\n\nACTIVE SCOPE: `{}`. You may read anywhere in the repo. Writes outside the scope and edits to `{META_FILE}` files pause for user approval. For a change in another component, prefer `request_change` over editing across the boundary. Follow the verification steps in the AGENTS.md rules below.",
                 thread.scope
             ),
             false,
@@ -1119,7 +1120,7 @@ mod tests {
         assert!(requests[0].system.contains("ACTIVE SCOPE: `a`"));
         assert!(requests[0].system.contains("GOAL: Fix a"));
         assert!(!requests[0].system.contains("structured JSON"));
-        assert_eq!(requests[0].tool_names.len(), 6);
+        assert_eq!(requests[0].tool_names.len(), 7);
         assert_eq!(f.thread.messages.len(), 4);
         assert_eq!(
             tool_results(&f.thread.messages[2]),
@@ -1692,9 +1693,9 @@ done
             })
         );
         let names = &f.requests()[0].tool_names;
-        assert_eq!(names.len(), 7, "{names:?}");
+        assert_eq!(names.len(), 8, "{names:?}");
         assert_eq!(
-            names[6], "mcp__fake__echo",
+            names[7], "mcp__fake__echo",
             "`other` is not on the allowlist"
         );
         assert!(mcp_calls(&f.root).is_empty());
@@ -1767,7 +1768,7 @@ done
             ]),
         );
         assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
-        assert_eq!(f.requests()[0].tool_names.len(), 6);
+        assert_eq!(f.requests()[0].tool_names.len(), 7);
         let notice = f.events.iter().find_map(|e| match e {
             AgentEvent::Notice { text } if text.contains("MCP server `fake`") => Some(text),
             _ => None,

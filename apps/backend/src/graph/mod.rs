@@ -1,8 +1,10 @@
 mod compare;
+mod facts;
 mod heat;
 mod inferred;
 
 pub use compare::{CompareHelpers, GraphDiff};
+pub use facts::{FactsHelpers, FactsInput};
 pub use heat::{HeatHelpers, HeatReport};
 pub use inferred::InferredHelpers;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -74,6 +76,9 @@ pub struct VersionedGraph {
     pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+    /// Components mode: node id -> current facts fingerprint (see `FactsHelpers`).
+    #[serde(skip)]
+    pub facts: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -104,6 +109,8 @@ pub struct LayoutSaveRequest<'a> {
     pub positions: &'a BTreeMap<String, (f64, f64)>,
     /// Node ids of the current graph. Saved positions for other ids are dropped.
     pub valid_ids: &'a BTreeSet<String>,
+    /// Drop the mode's earlier positions first.
+    pub replace: bool,
 }
 
 type BuiltGraph = (Vec<FlowNode>, Vec<FlowEdge>, String, Option<String>);
@@ -117,12 +124,17 @@ impl GraphHelpers {
         mode: GraphMode,
         scip: &ScipIndex,
     ) -> Result<VersionedGraph, BackendError> {
+        let mut facts = BTreeMap::new();
         let (mut nodes, mut edges, source, warning) = match mode {
             GraphMode::Files => {
                 let (n, e) = Self::build_files(workspace_root)?;
                 (n, e, "repo-static".to_string(), None)
             }
-            GraphMode::Components => Self::build_components(workspace_root, scip)?,
+            GraphMode::Components => {
+                let (built, component_facts) = Self::build_components(workspace_root, scip)?;
+                facts = component_facts;
+                built
+            }
             GraphMode::Functions => Self::build_functions(workspace_root, scip),
         };
         Self::normalize(&mut nodes, &mut edges);
@@ -138,6 +150,7 @@ impl GraphHelpers {
             edges,
             source,
             warning,
+            facts,
         })
     }
 
@@ -326,6 +339,7 @@ impl GraphHelpers {
             has_agents_md: false,
             has_connor_file: false,
             stale: false,
+            stale_reason: None,
             x: 0.0,
             y: 0.0,
             kind: "folder".to_string(),
@@ -369,10 +383,11 @@ impl GraphHelpers {
 
     // --- Mode 3: components / data flow --------------------------------
 
+    /// The component graph and each component's facts fingerprint (stale flags set).
     fn build_components(
         workspace_root: &Path,
         scip: &ScipIndex,
-    ) -> Result<BuiltGraph, BackendError> {
+    ) -> Result<(BuiltGraph, BTreeMap<String, String>), BackendError> {
         let snapshot = GraphScanHelpers::scan_workspace(workspace_root)?;
         let mut nodes = snapshot.nodes;
         let mut edges = snapshot.edges;
@@ -384,9 +399,10 @@ impl GraphHelpers {
         }
         // Cross-boundary calls and types. Always built, so the result does not depend on
         // which view was opened first.
-        let (source, warning) = match scip.load(workspace_root) {
+        let loaded = scip.load(workspace_root);
+        let (source, warning) = match &loaded {
             Ok(graph) => {
-                let scip_edges = Self::component_type_edges(&nodes, &graph);
+                let scip_edges = Self::component_type_edges(&nodes, graph);
                 // SCIP-resolved edges replace text-matched imports for the same pair.
                 let covered: BTreeSet<(String, String)> = scip_edges
                     .iter()
@@ -410,7 +426,15 @@ impl GraphHelpers {
         for node in &mut nodes {
             node.loc = Self::count_loc(&workspace_root.join(&node.folder), 0);
         }
-        Ok((nodes, edges, source, warning))
+        // Facts are read from the final, sorted edge list.
+        Self::normalize(&mut nodes, &mut edges);
+        let facts = FactsHelpers::annotate(FactsInput {
+            workspace_root,
+            nodes: &mut nodes,
+            edges: &edges,
+            scip: loaded.as_deref().ok(),
+        });
+        Ok(((nodes, edges, source, warning), facts))
     }
 
     fn count_loc(dir: &Path, depth: usize) -> usize {
@@ -726,6 +750,7 @@ impl GraphHelpers {
                     has_agents_md: false,
                     has_connor_file: false,
                     stale: false,
+                    stale_reason: None,
                     x: 0.0,
                     y: 0.0,
                     kind: s.kind.clone(),
@@ -780,6 +805,7 @@ impl GraphHelpers {
                 has_agents_md: false,
                 has_connor_file: false,
                 stale: false,
+                stale_reason: None,
                 x: 0.0,
                 y: 0.0,
                 kind: "route".to_string(),
@@ -966,13 +992,18 @@ impl GraphHelpers {
             mode,
             positions,
             valid_ids,
+            replace,
         } = *request;
         let path = Self::layout_path(workspace_root);
         let mut root_value: Value = std::fs::read_to_string(&path)
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_else(|| json!({}));
-        let mut merged = Self::load_layout(workspace_root, mode);
+        let mut merged = if replace {
+            BTreeMap::new()
+        } else {
+            Self::load_layout(workspace_root, mode)
+        };
         merged.extend(positions.clone());
         merged.retain(|id, _| valid_ids.contains(id));
         let map: Value = merged
@@ -1275,6 +1306,9 @@ impl GraphHelpers {
 #[serde(rename_all = "camelCase")]
 pub struct LayoutSaveInput {
     pub positions: BTreeMap<String, (f64, f64)>,
+    /// Replace this mode's saved positions instead of merging (`{}` + replace = reset).
+    #[serde(default)]
+    pub replace: bool,
 }
 
 /// One file's route scan. Routes are tagged with the `let` binding that built them, and
@@ -1546,6 +1580,7 @@ mod tests {
             has_agents_md: false,
             has_connor_file: false,
             stale: false,
+            stale_reason: None,
             x: 0.0,
             y: 0.0,
             kind: "fn".to_string(),
@@ -1580,6 +1615,7 @@ mod tests {
             ],
             source: "test".to_string(),
             warning: None,
+            facts: BTreeMap::new(),
         };
         let trace = GraphHelpers::trace(&graph, "a").unwrap();
         assert_eq!(trace.order, vec!["a", "b", "c", "d"]);
@@ -1622,11 +1658,24 @@ mod tests {
             mode: GraphMode::Components,
             positions: &positions,
             valid_ids: &valid_ids,
+            replace: false,
         })
         .unwrap();
         let loaded = GraphHelpers::load_layout(&dir, GraphMode::Components);
         assert_eq!(loaded.get("root"), Some(&(10.0, 20.0)));
         assert!(!loaded.contains_key("gone"));
+        GraphHelpers::save_layout(&LayoutSaveRequest {
+            workspace_root: &dir,
+            mode: GraphMode::Components,
+            positions: &BTreeMap::new(),
+            valid_ids: &valid_ids,
+            replace: true,
+        })
+        .unwrap();
+        assert!(
+            GraphHelpers::load_layout(&dir, GraphMode::Components).is_empty(),
+            "reset"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
