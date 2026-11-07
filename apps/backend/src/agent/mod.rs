@@ -1,6 +1,7 @@
 //! Connor's native agent loop and its scoped tools.
 
 mod checks;
+mod delegate;
 mod fork;
 mod hooks;
 mod mcp;
@@ -19,6 +20,9 @@ pub use requests::{ChangeRequest, NewRequest, RequestError, RequestStatus, Reque
 pub use runner::{AgentError, AgentRunner, PromptPreview, WrapSource};
 pub use sandbox::Sandbox;
 pub use store::{StoreError, ThreadHeader, ThreadStore};
-pub use thread::{AgentEvent, AgentThread, ContextItem, Decision, PendingTools, RunEnd, ToolCall};
+pub use thread::{
+    AgentEvent, AgentThread, ContextItem, Decision, DelegationStatus, PendingTools, RunEnd,
+    ToolCall,
+};
 pub use tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 pub use worktree::{NewWorktree, ThreadWorktree, WorktreeDiff, WorktreeError, WorktreeHelpers};

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { alwaysLabel, clip, contextTabs, diffLineClass, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadTitle, threadTree, wrapChip } from './agentView.js';
+import { alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadTitle, threadTree, wrapChip } from './agentView.js';
+import type { TranscriptEntry } from './types.js';
 
 describe('agent view helpers', () => {
   it('scopes folders to themselves and files to their folder', () => {
@@ -188,5 +189,29 @@ describe('contextTabs', () => {
       'Rules',
       'History · 0',
     ]);
+  });
+});
+
+describe('delegation', () => {
+  const transcript: TranscriptEntry[] = [
+    { kind: 'tool_call' as const, id: 'd1', name: 'delegate', input: { component: 'a/c', task: 'x' } },
+    { kind: 'tool_result' as const, id: 'd1', content: 'done', is_error: false },
+    { kind: 'tool_call' as const, id: 'd2', name: 'delegate', input: { component: 'a/e', task: 'y' } },
+    { kind: 'tool_call' as const, id: 'r1', name: 'read_file', input: { path: 'a' } },
+  ];
+  const threads = [
+    { id: 'p', goal: '', provider: 'anthropic', model: 'm', created_ms: 1 },
+    { id: 'c1', goal: 'x', provider: 'anthropic', model: 'm', created_ms: 2, parent: 'p', delegated_by_call: 'd1' },
+  ];
+
+  it('links a delegate call to its child thread and outcome', () => {
+    const call = (i: number) => transcript[i] as Extract<TranscriptEntry, { kind: 'tool_call' }>;
+    const done = delegationOf(call(0), transcript, threads, 'p');
+    expect(done).toEqual({ component: 'a/c', child: threads[1], ok: true });
+    expect(delegationLine(done!)).toBe('→ delegated to a/c (thread c1) ✓');
+    const running = delegationOf(call(2), transcript, threads, 'p');
+    expect(delegationLine(running!)).toBe('→ delegated to a/e …');
+    expect(delegationOf(call(3), transcript, threads, 'p')).toBeNull();
+    expect(delegationLine({ component: 'a/c', child: null, ok: false })).toBe('→ delegated to a/c ✗');
   });
 });

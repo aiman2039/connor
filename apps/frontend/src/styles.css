@@ -1866,6 +1866,13 @@ button.sm {
   padding: 2px 12px;
   overflow-wrap: anywhere;
 }
+/* A `delegate` call: one line that opens the child thread. */
+.agent-tool.delegation {
+  padding: 2px 12px;
+}
+.agent-tool.delegation.bad {
+  color: var(--danger);
+}
 .agent-result {
   font-size: var(--fs-mono);
   padding: 2px 12px;

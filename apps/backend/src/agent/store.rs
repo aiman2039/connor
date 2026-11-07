@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::thread::{AgentThread, PendingTools};
-use super::worktree::ThreadWorktree;
+use super::worktree::{ThreadWorktree, WorktreeHelpers};
 use crate::llm::{Message, Role};
 
 /// Facts about a thread, written first. A later header record (a model change) replaces it.
@@ -30,6 +30,10 @@ pub struct ThreadHeader {
     /// worktrees off) = the thread runs in the main tree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<ThreadWorktree>,
+    /// The parent's `delegate` tool call that started this thread. Set = a delegated
+    /// child of `parent`, sharing the parent's worktree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegated_by_call: Option<String>,
 }
 
 /// How a serialized header record starts (the tag is written first).
@@ -91,6 +95,11 @@ impl ThreadStore {
         Self {
             dir: workspace_root.join(".connor-state/threads"),
         }
+    }
+
+    /// The store of the main tree, also when `thread_root` is a thread worktree.
+    pub fn for_thread_root(thread_root: &Path) -> Self {
+        Self::new(&WorktreeHelpers::main_root(thread_root))
     }
 
     /// Writes the header and the initial state. Fails if the thread exists.
@@ -182,6 +191,20 @@ impl ThreadStore {
         thread.summary = summary;
         thread.context_tokens = context_tokens;
         Ok((header, thread, saved))
+    }
+
+    /// The thread's newest header, without loading its messages.
+    pub fn header(&self, id: &str) -> Result<ThreadHeader, StoreError> {
+        let path = self.path(id);
+        let text = std::fs::read_to_string(&path).map_err(|source| match source.kind() {
+            std::io::ErrorKind::NotFound => StoreError::NotFound { id: id.to_string() },
+            _ => Self::io(&path, source),
+        })?;
+        Self::last_header(&text).ok_or_else(|| StoreError::Corrupt {
+            path: path.display().to_string(),
+            line: 1,
+            reason: "missing header record".to_string(),
+        })
     }
 
     /// Headers of all saved threads, oldest first.
@@ -315,6 +338,7 @@ mod tests {
             created_ms: 1,
             parent: None,
             worktree: None,
+            delegated_by_call: None,
         }
     }
 
@@ -380,6 +404,7 @@ mod tests {
             approval: Approval::Command {
                 argv: vec!["make".to_string()],
             },
+            child_thread: Some("child".to_string()),
         });
         let saved = store.save(&thread, 0).unwrap();
         assert_eq!(saved, 2);

@@ -92,6 +92,15 @@ impl EventMapper {
             AgentEvent::StepLimit { steps } => Some(Self::thought(format!(
                 "Stopped after {steps} model calls; send a message to continue."
             ))),
+            AgentEvent::Delegated {
+                child_thread,
+                component,
+                status,
+                ..
+            } => Some(Self::thought(format!(
+                "Delegated to `{component}` (thread {child_thread}): {}.",
+                status.label()
+            ))),
             // Shown through `session/request_permission`; context and usage are not shown.
             AgentEvent::PermissionRequest { .. }
             | AgentEvent::Context { .. }

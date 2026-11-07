@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { alwaysLabel, clip, contextTabs, describeApproval, describeToolCall, diffLineClass, mergeCommand, requestOrigin, requestsLabel, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
+import { alwaysLabel, clip, contextTabs, describeApproval, delegationLine, delegationOf, describeToolCall, diffLineClass, mergeCommand, requestOrigin, requestsLabel, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
 import { AgentCenterView, type AgentCenterTab } from './AgentCenterView.js';
 import { contextChip, initialModel, modelKey, modelLabel, modelOptions, parseModelKey } from './agentModels.js';
 import { api } from './api.js';
@@ -371,8 +371,9 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
       }
     } finally {
       setBusy('');
-      // The run may have filed change requests.
+      // The run may have filed change requests or started delegated threads.
       void refreshRequests();
+      void refreshList();
     }
   }
 
@@ -408,7 +409,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
           options={threadTree(threads, mainId).map(({ thread: t, depth }) => ({
             value: t.id,
             // The open thread has its transcript, so it can fall back to the first user message.
-            label: `${'\u2003'.repeat(depth)}${depth ? '└ ' : ''}${t.id === mainId ? 'Main · you' : threadTitle(t.id === thread?.id ? thread : t)}`,
+            label: `${'\u2003'.repeat(depth)}${depth ? '└ ' : ''}${t.id === mainId ? 'Main · you' : threadTitle(t.id === thread?.id ? thread : t)}${t.delegated_by_call ? ' · delegated' : ''}`,
             hint: `${t.id} · ${t.model}`,
           }))}
           onChange={(id) => void open(id)}
@@ -537,7 +538,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                   >
                     Copy merge
                   </button>
-                  {removing === 'idle' && (
+                  {removing === 'idle' && !threads.find((t) => t.id === thread.id)?.delegated_by_call && (
                     <button className="sm" disabled={!!busy} title="Delete the worktree folder; the branch is kept" onClick={() => setRemoving('confirm')}>
                       Remove
                     </button>
@@ -649,12 +650,28 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                       <span className="agent-text">{entry.text}</span>
                     </div>
                   );
-                case 'tool_call':
+                case 'tool_call': {
+                  const delegation = delegationOf(entry, thread.transcript, threads, thread.id);
+                  if (delegation) {
+                    const child = delegation.child;
+                    return (
+                      <button
+                        key={i}
+                        className={`linkish agent-tool delegation mono${delegation.ok === false ? ' bad' : ''}`}
+                        disabled={!child}
+                        title={child ? 'Open the delegated thread' : 'The delegated thread is not in the list yet'}
+                        onClick={() => child && void open(child.id)}
+                      >
+                        {delegationLine(delegation)}
+                      </button>
+                    );
+                  }
                   return (
                     <div key={i} className="agent-tool mono">
                       → {describeToolCall(entry)}
                     </div>
                   );
+                }
                 case 'tool_result':
                   return (
                     <details key={i} className={`agent-result${entry.is_error ? ' bad' : ''}`}>
@@ -678,6 +695,15 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
             <div className="card approval-banner">
               <h3>Permission needed</h3>
               <p>{describeApproval(thread.pending)}</p>
+              {thread.pendingChild && (
+                <p className="muted">
+                  Asked by the delegated thread{' '}
+                  <button className="linkish" onClick={() => thread.pendingChild && void open(thread.pendingChild)}>
+                    {thread.pendingChild}
+                  </button>
+                  ; your decision continues it.
+                </p>
+              )}
               <div className="row">
                 <button className="primary" disabled={!!busy} onClick={() => decide('allow_once')}>
                   Allow once

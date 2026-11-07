@@ -153,6 +153,10 @@ pub struct PendingTools {
     /// Results of the calls in this step that already ran.
     pub results: Vec<ContentBlock>,
     pub approval: Approval,
+    /// Set when `calls[0]` is a `delegate` call whose child thread asks for `approval`:
+    /// the decision resumes that thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_thread: Option<String>,
 }
 
 /// The user's answer to a permission request (ACP: allow once / allow always / reject).
@@ -164,6 +168,30 @@ pub enum Decision {
     /// MCP: allow this server's tool for the thread.
     AllowAlways,
     Deny,
+}
+
+/// Where a delegated child thread is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DelegationStatus {
+    Started,
+    /// The child waits for a permission decision (asked as the parent's request).
+    Paused,
+    Done,
+    /// Step limit, stop, blocked, or model error; the parent gets an error result.
+    Failed,
+}
+
+impl DelegationStatus {
+    /// Short text for one-line renderings (CLI, TUI, ACP).
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Started => "started",
+            Self::Paused => "waiting for approval",
+            Self::Done => "done ✓",
+            Self::Failed => "failed ✗",
+        }
+    }
 }
 
 /// How a run stopped.
@@ -208,6 +236,17 @@ pub enum AgentEvent {
     PermissionRequest {
         tool_call_id: String,
         approval: Approval,
+        /// The delegated thread that asks (the call is the parent's `delegate` call).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        child_thread: Option<String>,
+    },
+    /// A `delegate` call started, paused, or finished a child thread. The child's own
+    /// events are in its transcript, not in this stream.
+    Delegated {
+        tool_call_id: String,
+        child_thread: String,
+        component: String,
+        status: DelegationStatus,
     },
     ScopeChanged {
         scope: String,

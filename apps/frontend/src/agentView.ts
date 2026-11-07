@@ -124,6 +124,37 @@ export function threadTree(
   return out;
 }
 
+/** A `delegate` call in a transcript: the child component, the child thread (from the
+ * thread list), and the outcome once its result is in. */
+export interface Delegation {
+  component: string;
+  child: AgentThreadHeader | null;
+  /** null while the call has no result (running or waiting for approval). */
+  ok: boolean | null;
+}
+
+export function delegationOf(
+  entry: Extract<TranscriptEntry, { kind: 'tool_call' }>,
+  transcript: readonly TranscriptEntry[],
+  threads: readonly AgentThreadHeader[],
+  parentId: string,
+): Delegation | null {
+  if (entry.name !== 'delegate') return null;
+  const input = (entry.input ?? {}) as { component?: unknown };
+  const result = transcript.find((e) => e.kind === 'tool_result' && e.id === entry.id);
+  return {
+    component: typeof input.component === 'string' ? input.component : '?',
+    child: threads.find((t) => t.parent === parentId && t.delegated_by_call === entry.id) ?? null,
+    ok: result && result.kind === 'tool_result' ? !result.is_error : null,
+  };
+}
+
+/** One line for a delegation: `→ delegated to a/c (thread abc) ✓`. */
+export function delegationLine(d: Delegation): string {
+  const mark = d.ok === null ? '…' : d.ok ? '✓' : '✗';
+  return `→ delegated to ${d.component}${d.child ? ` (thread ${d.child.id})` : ''} ${mark}`;
+}
+
 /** CSS class per unified-diff line, for colouring the worktree diff. */
 export function diffLineClass(line: string): 'add' | 'del' | 'hunk' | 'file' | '' {
   if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git')) return 'file';

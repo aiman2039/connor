@@ -190,6 +190,28 @@
           ],
           "additionalProperties": false
         }
+      },
+      {
+        "name": "delegate",
+        "description": "Hand a self-contained task to a sub-agent scoped to a child component (a folder with `.connor.jsonc` inside your active scope, not the scope itself). It runs to the end with that component's rules and returns its final message and the files it wrote. For a component outside your scope, use `request_change` instead.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "component": {
+              "type": "string",
+              "description": "Repo-relative child component folder"
+            },
+            "task": {
+              "type": "string",
+              "description": "What the sub-agent must do and report back"
+            }
+          },
+          "required": [
+            "component",
+            "task"
+          ],
+          "additionalProperties": false
+        }
       }
     ],
     "max_tokens": 16000
