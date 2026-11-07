@@ -15,7 +15,10 @@ const KEYS: &[(&str, &str)] = &[
     ("Esc, Ctrl+C", "cancel a run after its current step"),
     ("Tab, Shift+Tab", "move focus between panes"),
     ("PgUp, PgDn", "scroll the transcript"),
-    ("n f c (panes)", "new thread, fork, context view"),
+    (
+        "n f c d (panes)",
+        "new thread, fork, context view, diff view",
+    ),
     (
         "o a d",
         "allow once, allow always, deny a permission request",

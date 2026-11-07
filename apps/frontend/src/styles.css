@@ -2098,6 +2098,51 @@ button.sm {
 .diff-ctx {
   color: var(--muted);
 }
+/* `/diff` center view: files left, diff right. */
+.agent-diff-view {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(180px, 280px) 1fr;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+.agent-diff-files {
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  gap: 2px;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+.agent-diff-file {
+  justify-content: flex-start;
+  text-align: left;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: transparent;
+  border-color: transparent;
+}
+.agent-diff-file.on {
+  background: var(--accent-bg);
+  border-color: var(--accent-line);
+}
+.agent-diff-text {
+  overflow: auto;
+  min-width: 0;
+  padding: 8px 12px 40px;
+}
+.agent-diff-text pre {
+  max-height: none;
+  overflow: visible;
+  margin: 0 0 12px;
+  font-family: var(--mono);
+  font-size: var(--fs-mono);
+  white-space: pre;
+}
 .agent-model-chip {
   min-height: 0;
   padding: 2px 10px;

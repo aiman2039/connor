@@ -78,6 +78,8 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | n | threads, transcript | new thread |
 | f | threads, transcript | fork the open thread after its last finished reply |
 | c | threads, transcript | context view: system prompt parts with tokens, prompt wraps, prompt hooks, summary |
+| d | threads, transcript | diff view of the open thread's worktree (same as `/diff`) |
+| ↑ ↓ PgUp PgDn / ← → / Enter | diff view | scroll / previous, next file / jump to the selected file |
 | o / a / d | permission prompt | allow once / allow always / deny |
 | Esc, Ctrl+C | during a run | cancel after the current step |
 | q, Ctrl+Q, Ctrl+C (idle) | | quit (during a run: cancel, then quit) |
@@ -103,6 +105,10 @@ in progress". In the web UI, type `/` at the start of the agent composer, or pre
 | `/clear` | clear the visible transcript only; the thread and its history stay (open it again to see all) |
 | `/threads` (`/resume`) | TUI: focus the thread list; web: open the thread picker |
 | `/quit` (`/exit`) | TUI only: quit (same as `q`) |
+| `/diff [path]` | the thread's worktree diff against its base: file list with +/- counts and the colored diff (TUI overlay; web: the Diff center view); `path` keeps one file or folder; also during a run |
+| `/worktree` | path, branch, base commit, whether the folder exists, uncommitted files, and the merge command |
+| `/worktree merge-command` | `git merge connor/<id>` (TUI: printed; web: copied). Connor never merges |
+| `/worktree remove [--force]` | delete the worktree folder, keep the branch; refuses uncommitted changes without `--force`, during a run, and for a delegated thread |
 
 ## Use Connor in Zed
 

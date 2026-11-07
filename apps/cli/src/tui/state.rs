@@ -3,6 +3,7 @@
 use connor_backend::agent::{Approval, PromptPreview};
 use connor_backend::commands::{CommandHelpers, CommandSpec, Surface};
 
+use super::diff::DiffNav;
 use super::editor::Editor;
 use super::keys::{Focus, KeyContext};
 use super::transcript::Transcript;
@@ -27,6 +28,8 @@ pub struct Overlay {
     pub title: String,
     pub lines: Vec<String>,
     pub scroll: usize,
+    /// Set for the `/diff` view: its files and the selected one.
+    pub diff: Option<DiffNav>,
 }
 
 impl Overlay {
@@ -35,6 +38,7 @@ impl Overlay {
             title: title.to_string(),
             lines,
             scroll: 0,
+            diff: None,
         }
     }
 
@@ -181,6 +185,9 @@ impl App {
         if let Some(view) = &mut self.overlay {
             view.scroll = view.scroll.saturating_add_signed(delta);
             view.scroll = view.scroll.min(view.lines.len().saturating_sub(1));
+            if let Some(nav) = &mut view.diff {
+                nav.follow(view.scroll);
+            }
             return;
         }
         match self.focus {

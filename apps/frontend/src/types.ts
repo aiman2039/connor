@@ -402,6 +402,8 @@ export interface WorktreeDiff {
   files: string[];
   diff: string;
   truncated: boolean;
+  /** Files with uncommitted changes in the worktree. */
+  uncommitted: number;
 }
 
 /** What a slash-command argument names (GET /api/commands). */
