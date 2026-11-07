@@ -2,8 +2,8 @@
   "version": 1,
   "request": {
     "model": "recorded-model",
-    "system_sha256": "60ddc0f6a00a91b74e5f6380b6f8d123b9b6dce466e0fd0e6094f6454b421c75",
-    "system": "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.\n\nACTIVE SCOPE: `a`. You may read anywhere in the repo. Writes outside the scope and edits to `.connor.jsonc` files pause for user approval. Follow the verification steps in the AGENTS.md rules below.\n\nRULE: Break decisions and plans into discrete items for one-by-one review. Never dump bulk lists without structured items.\n\nRULE: Respond brief-first: one-liner, then paragraph, then spec only on demand. Never dump a long plan.\n\nRULE: Before building, check for a well-established existing package/library and prefer it over building from scratch.\n\nRULE: Do not add a new dependency without flagging it for human approval.\n\n## AGENTS.md\nRoot rule: keep files short.\n\nGOAL: Greet",
+    "system_sha256": "431cd8640e149d97206b8a390750b0e5f982c4a68e1ccfc4a0b38d0b1e6d10ba",
+    "system": "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.\n\nACTIVE SCOPE: `a`. You may read anywhere in the repo. Writes outside the scope and edits to `.connor.jsonc` files pause for user approval. For a change in another component, prefer `request_change` over editing across the boundary. Follow the verification steps in the AGENTS.md rules below.\n\nRULE: Break decisions and plans into discrete items for one-by-one review. Never dump bulk lists without structured items.\n\nRULE: Respond brief-first: one-liner, then paragraph, then spec only on demand. Never dump a long plan.\n\nRULE: Before building, check for a well-established existing package/library and prefer it over building from scratch.\n\nRULE: Do not add a new dependency without flagging it for human approval.\n\n## AGENTS.md\nRoot rule: keep files short.\n\nGOAL: Greet",
     "messages": [
       {
         "role": "user",
@@ -185,6 +185,33 @@
           },
           "required": [
             "path"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "name": "request_change",
+        "description": "Ask for a change in another component (a folder with `.connor.jsonc` outside the active scope) instead of editing it. The user decides whether to open it as a new thread scoped to that component.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "component": {
+              "description": "Repo-relative component folder",
+              "type": "string"
+            },
+            "details": {
+              "description": "Why, what exactly, and how you will use it",
+              "type": "string"
+            },
+            "title": {
+              "description": "One line: the change you need",
+              "type": "string"
+            }
+          },
+          "required": [
+            "component",
+            "title",
+            "details"
           ],
           "type": "object"
         }

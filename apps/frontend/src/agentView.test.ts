@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { alwaysLabel, clip, diffLineClass, mergeCommand, describeApproval, describeToolCall, ruleTokens, runNotes, scopeForNode, threadTitle, threadTree, wrapChip } from './agentView.js';
+import { alwaysLabel, clip, diffLineClass, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadTitle, threadTree, wrapChip } from './agentView.js';
 
 describe('agent view helpers', () => {
   it('scopes folders to themselves and files to their folder', () => {
@@ -151,5 +151,15 @@ describe('worktree helpers', () => {
       '',
     ]);
     expect(mergeCommand('connor/abc')).toBe('git merge connor/abc');
+  });
+});
+
+describe('change request helpers', () => {
+  it('labels open requests and their origin', () => {
+    expect(requestsLabel([])).toBeNull();
+    expect(requestsLabel([{ status: 'dismissed' }])).toBeNull();
+    expect(requestsLabel([{ status: 'open' }, { status: 'accepted' }, { status: 'open' }])).toBe('Requests (2)');
+    expect(requestOrigin({ from_scope: 'apps/cli', from_thread: 'abc' })).toBe('from apps/cli · thread abc');
+    expect(requestOrigin({ from_scope: '.', from_thread: 'abc' })).toBe('from repo root · thread abc');
   });
 });

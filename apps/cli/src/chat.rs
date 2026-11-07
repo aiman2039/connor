@@ -6,8 +6,9 @@ use std::process::ExitCode;
 
 use clap::ValueEnum;
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, AgentThread, Approval, Decision, NewWorktree, RunEnd, ThreadHeader,
-    ThreadStore, ThreadWorktree, WorktreeHelpers,
+    AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest, Decision, NewWorktree,
+    RequestStatus, RequestStore, RunEnd, ThreadHeader, ThreadStore, ThreadWorktree,
+    WorktreeHelpers,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::feedback::FeedbackLog;
@@ -56,6 +57,9 @@ pub struct ChatArgs {
     /// List saved threads and exit.
     #[arg(long)]
     list: bool,
+    /// List open change requests (filed by agents with `request_change`) and exit.
+    #[arg(long)]
+    requests: bool,
     /// Run a new thread in the main tree instead of its own git worktree and branch.
     /// `CONNOR_WORKTREES=off` does the same for every new thread.
     #[arg(long)]
@@ -100,6 +104,10 @@ impl ChatCommand {
             Self::list(&store)?;
             return Ok(ExitCode::SUCCESS);
         }
+        if args.requests {
+            Self::requests(&root);
+            return Ok(ExitCode::SUCCESS);
+        }
         if let Some(id) = &args.diff {
             Self::diff(&store, &root, id)?;
             return Ok(ExitCode::SUCCESS);
@@ -132,6 +140,11 @@ impl ChatCommand {
             thread,
             saved,
             usage: Usage::default(),
+            shown: RequestStore::new(&root)
+                .list(None)
+                .into_iter()
+                .map(|r| r.id)
+                .collect(),
         };
         Out::line(&format!(
             "thread {} · scope `{}` · {} {}",
@@ -183,6 +196,25 @@ impl ChatCommand {
             Out::line(&format!("{}  {} {}  {}", h.id, h.provider, h.model, h.goal));
         }
         Ok(())
+    }
+
+    fn requests(root: &Path) {
+        let open = RequestStore::new(root).list(Some(RequestStatus::Open));
+        if open.is_empty() {
+            Out::line("no open change requests");
+        }
+        for r in &open {
+            Out::line(&format!(
+                "{}  `{}`  {}  (from thread {}, scope `{}`)",
+                r.id, r.component, r.title, r.from_thread, r.from_scope
+            ));
+            if !r.details.is_empty() {
+                Out::line(&format!(
+                    "    {}",
+                    Render::short(&r.details, SHOWN_RESULT_CHARS)
+                ));
+            }
+        }
     }
 
     fn open_thread(
@@ -295,6 +327,8 @@ struct Session<'a> {
     thread: AgentThread,
     saved: usize,
     usage: Usage,
+    /// Change requests already shown (or filed before this session).
+    shown: std::collections::HashSet<String>,
 }
 
 impl Session<'_> {
@@ -359,9 +393,26 @@ impl Session<'_> {
                 .await;
             self.add_usage(usage);
             self.save()?;
+            self.show_filed();
             Self::report(result)?;
         }
         Ok(())
+    }
+
+    /// One line per change request this thread filed that was not shown yet.
+    fn show_filed(&mut self) {
+        let filed: Vec<ChangeRequest> = RequestStore::new(self.root)
+            .list(None)
+            .into_iter()
+            .filter(|r| r.from_thread == self.thread.id && !self.shown.contains(&r.id))
+            .collect();
+        for r in filed.iter().rev() {
+            Out::line(&format!(
+                "⇢ change request {} for `{}`: {} (open it from the UI; list: `connor chat --requests`)",
+                r.id, r.component, r.title
+            ));
+        }
+        self.shown.extend(filed.into_iter().map(|r| r.id));
     }
 
     async fn after(
@@ -369,6 +420,7 @@ impl Session<'_> {
         result: Result<RunEnd, connor_backend::agent::AgentError>,
     ) -> Result<(), String> {
         self.save()?;
+        self.show_filed();
         Self::report(result)?;
         self.decide_and_resume().await
     }

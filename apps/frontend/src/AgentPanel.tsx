@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { alwaysLabel, describeApproval, describeToolCall, diffLineClass, mergeCommand, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
+import { alwaysLabel, clip, describeApproval, describeToolCall, diffLineClass, mergeCommand, requestOrigin, requestsLabel, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
 import { api } from './api.js';
 import { describeError } from './toasts.js';
 import { Icon } from './Icon.js';
 import { Select } from './Select.js';
-import type { AgentDecision, AgentRunResponse, AgentThreadHeader, AgentThreadView, PromptPreview, WorktreeDiff } from './types.js';
+import type { AgentDecision, AgentRunResponse, AgentThreadHeader, AgentThreadView, ChangeRequest, PromptPreview, WorktreeDiff } from './types.js';
 
 export interface AgentScopeRequest {
   scope: string;
@@ -79,12 +79,50 @@ export function AgentPanel({ request, modelLabel }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   /** `confirm`: asked once; `dirty`: the server refused because of uncommitted changes. */
   const [removing, setRemoving] = useState<'idle' | 'confirm' | 'dirty'>('idle');
+  /** Open change requests agents filed for other components. */
+  const [requests, setRequests] = useState<ChangeRequest[]>([]);
+  const [requestsOpen, setRequestsOpen] = useState(false);
+
+  const refreshRequests = useCallback(async () => {
+    try {
+      setRequests(await api.requests('open'));
+    } catch {
+      // The count is a hint; a failed refresh keeps the last one.
+    }
+  }, []);
 
   // A different thread: close its diff and any pending remove confirmation.
   useEffect(() => {
     setDiff(null);
     setRemoving('idle');
-  }, [thread?.id]);
+    void refreshRequests();
+  }, [thread?.id, refreshRequests]);
+
+  async function acceptRequest(r: ChangeRequest) {
+    setBusy('Opening request…');
+    setError('');
+    try {
+      const { thread: opened } = await api.acceptRequest(r.id);
+      setThread(opened);
+      setNotes([`Opened change request “${clip(r.title, 80)}” as a thread scoped to ${r.component}. Its details go with your first message.`]);
+      setRequestsOpen(false);
+      await Promise.all([refreshList(), refreshRequests()]);
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function dismissRequest(r: ChangeRequest) {
+    setError('');
+    try {
+      await api.dismissRequest(r.id);
+      await refreshRequests();
+    } catch (e) {
+      setError(describeError(e));
+    }
+  }
 
   async function toggleDiff() {
     if (!thread) return;
@@ -259,6 +297,8 @@ export function AgentPanel({ request, modelLabel }: Props) {
       }
     } finally {
       setBusy('');
+      // The run may have filed change requests.
+      void refreshRequests();
     }
   }
 
@@ -368,6 +408,16 @@ export function AgentPanel({ request, modelLabel }: Props) {
             <span>{thread.model}</span>
             <span>·</span>
             <span>{Math.round(thread.contextTokens / 1000)}k tokens</span>
+            {requestsLabel(requests) && (
+              <button
+                className={`sm${requestsOpen ? ' on' : ''}`}
+                title="Changes agents asked for in other components"
+                aria-expanded={requestsOpen}
+                onClick={() => setRequestsOpen((o) => !o)}
+              >
+                {requestsLabel(requests)}
+              </button>
+            )}
           </div>
 
           {thread.worktree && (
@@ -422,6 +472,29 @@ export function AgentPanel({ request, modelLabel }: Props) {
           )}
 
           <div className="agent-scroll">
+          {requestsOpen && requests.length > 0 && (
+            <div className="agent-requests" aria-label="Change requests">
+              {requests.map((r) => (
+                <div key={r.id} className="agent-request">
+                  <div className="agent-request-head">
+                    <span className="chip mono">{r.component}</span>
+                    <strong>{r.title}</strong>
+                  </div>
+                  {r.details && <div className="agent-request-details">{clip(r.details, 280)}</div>}
+                  <div className="row">
+                    <span className="muted">{requestOrigin(r)}</span>
+                    <button className="sm primary" disabled={!!busy} onClick={() => void acceptRequest(r)}>
+                      Open as thread
+                    </button>
+                    <button className="sm" disabled={!!busy} onClick={() => void dismissRequest(r)}>
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
           {diff && (
             <div className="agent-diff">
               <div className="agent-preview-label">

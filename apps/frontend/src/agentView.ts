@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentRunResponse, AgentThreadHeader, Approval, FlowNode, PromptPreview, PromptWrapFields, TranscriptEntry } from './types.js';
+import type { AgentEvent, AgentRunResponse, AgentThreadHeader, Approval, ChangeRequest, FlowNode, PromptPreview, PromptWrapFields, TranscriptEntry } from './types.js';
 
 /** Scope folder for an agent thread opened on a node: folders scope to themselves, files to their folder. */
 export function scopeForNode(node: Pick<FlowNode, 'kind' | 'folder'>): string {
@@ -131,6 +131,18 @@ export function diffLineClass(line: string): 'add' | 'del' | 'hunk' | 'file' | '
   if (line.startsWith('+')) return 'add';
   if (line.startsWith('-')) return 'del';
   return '';
+}
+
+/** Label for the meta-row button, or null when no request is open. */
+export function requestsLabel(requests: readonly Pick<ChangeRequest, 'status'>[]): string | null {
+  const open = requests.filter((r) => r.status === 'open').length;
+  return open === 0 ? null : `Requests (${open})`;
+}
+
+/** Where a request came from: `from <scope> · thread <id>`. */
+export function requestOrigin(request: Pick<ChangeRequest, 'from_scope' | 'from_thread'>): string {
+  const scope = request.from_scope === '.' ? 'repo root' : request.from_scope;
+  return `from ${scope} · thread ${request.from_thread}`;
 }
 
 /** The command that brings a thread's work into the current branch. */
