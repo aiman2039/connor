@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { alwaysLabel, clip, describeApproval, describeToolCall, ruleTokens, runNotes, scopeForNode, threadTitle, threadTree, wrapChip } from './agentView.js';
+import { alwaysLabel, clip, diffLineClass, mergeCommand, describeApproval, describeToolCall, ruleTokens, runNotes, scopeForNode, threadTitle, threadTree, wrapChip } from './agentView.js';
 
 describe('agent view helpers', () => {
   it('scopes folders to themselves and files to their folder', () => {
@@ -130,5 +130,20 @@ describe('threadTree', () => {
     const t = (id: string, created_ms: number, parent?: string) => ({ id, goal: id, provider: 'p', model: 'm', created_ms, parent });
     const tree = threadTree([t('old', 1), t('main', 2), t('fork', 3, 'main'), t('fork2', 4, 'fork'), t('new', 5), t('orphan', 6, 'gone')], 'main');
     expect(tree.map((n) => `${n.depth}:${n.thread.id}`)).toEqual(['0:main', '1:fork', '2:fork2', '0:orphan', '0:new', '0:old']);
+  });
+});
+
+describe('worktree helpers', () => {
+  it('classifies diff lines and builds the merge command', () => {
+    expect(['diff --git a/x b/x', '--- a/x', '+++ b/x', '@@ -1 +1 @@', '+new', '-old', ' same'].map(diffLineClass)).toEqual([
+      'file',
+      'file',
+      'file',
+      'hunk',
+      'add',
+      'del',
+      '',
+    ]);
+    expect(mergeCommand('connor/abc')).toBe('git merge connor/abc');
   });
 });

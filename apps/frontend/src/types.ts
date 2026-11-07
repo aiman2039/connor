@@ -225,6 +225,10 @@ export interface AgentThreadView {
   provider: string;
   model: string;
   parent: string | null;
+  /** The thread's git worktree; null = it runs in the main tree. */
+  worktree?: AgentWorktree | null;
+  /** Things to tell the user about this response (e.g. what a fork did not carry over). */
+  notices?: string[];
   pending: Approval | null;
   transcript: TranscriptEntry[];
   summary: string | null;
@@ -335,4 +339,24 @@ export interface AgentForkBody {
   scope?: string;
   goal?: string;
   mode: 'full' | 'summary';
+}
+
+export interface AgentWorktree {
+  /** Repo-relative, `.connor-state/worktrees/<id>`. */
+  path: string;
+  /** `connor/<id>`; Connor never merges it. */
+  branch: string;
+  /** Commit the branch started from. */
+  base: string;
+  /** False after removal; the next run restores it from the branch. */
+  exists: boolean;
+}
+
+/** GET /api/agent/threads/{id}/diff */
+export interface WorktreeDiff {
+  branch: string;
+  base: string;
+  files: string[];
+  diff: string;
+  truncated: boolean;
 }
