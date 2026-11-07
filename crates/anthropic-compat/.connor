@@ -8,5 +8,6 @@
     "Rejects unsupported model-visible fields loudly",
     "Zero database or HTTP server dependencies"
   ],
-  "status": "approved"
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "anthropic-compat"]}]
 }

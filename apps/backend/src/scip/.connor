@@ -7,5 +7,6 @@
     "Rebuilds only when indexed sources change",
     "A crashed indexer never leaves a partial index in the cache"
   ],
-  "status": "approved"
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "scip::"]}]
 }

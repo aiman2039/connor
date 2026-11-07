@@ -8,5 +8,6 @@
     "Provides SseDecoder and ResponsesAccumulator",
     "Enforces pedantic clippy and panic/unwrap deny"
   ],
-  "status": "approved"
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "openai-compat"]}]
 }

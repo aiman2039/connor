@@ -370,6 +370,16 @@ impl Render {
                 summary.len()
             )),
             AgentEvent::Notice { text } => Out::line(&format!("! {text}")),
+            AgentEvent::Check { run } => Out::line(&if run.ok {
+                format!("✓ check `{}` ({})", run.command, run.component)
+            } else {
+                format!(
+                    "✗ check `{}` ({}) failed; the model sees it next turn: {}",
+                    run.command,
+                    run.component,
+                    Self::short(&run.output, SHOWN_RESULT_CHARS)
+                )
+            }),
             AgentEvent::Hook {
                 event,
                 command,

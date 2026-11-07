@@ -7,5 +7,6 @@
     "Gates out-of-scope writes on chat turns and batch submissions",
     "Persists approved batch specs into per-folder .connor JSONC"
   ],
-  "status": "approved"
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "routes::"]}]
 }

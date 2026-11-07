@@ -54,8 +54,8 @@ the folder without `.connor`:
 const C0002: &str = r#"C0002: a `.connor` file is invalid or misses a required field.
 
 A `.connor` file must be a JSONC object (JSON with comments). It must have a
-non-empty `title` and a non-empty `oneLiner`. Each entry in `hooks` must have a
-non-empty `command`.
+non-empty `title` and a non-empty `oneLiner`. Each entry in `hooks` and `checks`
+must have a non-empty `command`.
 
 Why it matters: Connor reads the title, the one-liner, and the hooks from this file.
 When the file does not parse, Connor cannot use the component's metadata.
@@ -76,7 +76,7 @@ Fix: make the file a valid JSONC object, and set `title` and `oneLiner`:
 
     { "title": "A", "oneLiner": "Does one thing." }
 
-For an empty hook, set `command` to a program and its arguments, for example
+For an empty hook or check, set `command` to a program and its arguments, for example
 ["scripts/hooks/check.sh"].
 
 Suppress: you cannot suppress C0002. A broken `.connor` file must always be fixed.

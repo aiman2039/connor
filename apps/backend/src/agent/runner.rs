@@ -2,6 +2,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use super::checks::ChecksHelpers;
 use super::hooks::{HookHelpers, HookOutcome};
 use super::thread::{
     AgentEvent, AgentThread, ContextItem, Decision, PendingTools, RunEnd, ToolCall,
@@ -235,6 +236,7 @@ impl AgentRunner<'_> {
                         }]);
                         continue;
                     }
+                    self.run_checks(thread, on_event).await;
                 }
                 on_event(AgentEvent::Done {
                     stop: response.stop.clone(),
@@ -353,6 +355,37 @@ impl AgentRunner<'_> {
             content,
             is_error,
         })
+    }
+
+    /// Runs the `checks` of every component this turn wrote into. Failures are queued as
+    /// a `[check]` note at the start of the next user turn; the run still ends.
+    async fn run_checks(
+        &self,
+        thread: &mut AgentThread,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) {
+        let touched = ChecksHelpers::touched(thread);
+        if touched.is_empty() {
+            return;
+        }
+        let (checks, warnings) = ChecksHelpers::for_paths(self.workspace_root, &touched);
+        for text in warnings {
+            on_event(AgentEvent::Notice { text });
+        }
+        let mut runs = Vec::new();
+        for (component, list) in &checks {
+            for check in list {
+                let run = ChecksHelpers::run(self.workspace_root, component, check).await;
+                on_event(AgentEvent::Check { run: run.clone() });
+                runs.push(run);
+            }
+        }
+        let failed: Vec<_> = runs.iter().filter(|r| !r.ok).collect();
+        if !failed.is_empty() {
+            thread.push_user_blocks(vec![ContentBlock::Text {
+                text: ChecksHelpers::note(&failed),
+            }]);
+        }
     }
 
     /// Hooks for the thread's current scope; unreadable `.connor` files become notices.
@@ -1162,6 +1195,62 @@ mod tests {
             hook_outcomes(&f.events),
             [("turn_end".to_string(), "block".to_string())]
         );
+    }
+
+    #[tokio::test]
+    async fn component_checks_warn_the_next_turn_without_blocking() {
+        let mut f = Fixture::new(vec![
+            call(
+                "c1",
+                "write_file",
+                json!({ "path": "a/x.rs", "content": "bad" }),
+            ),
+            text("done"),
+            call(
+                "c2",
+                "write_file",
+                json!({ "path": "a/x.rs", "content": "good" }),
+            ),
+            text("fixed"),
+        ]);
+        std::fs::write(
+            f.root.join("a/.connor"),
+            json!({ "title": "A", "oneLiner": "a", "checks": [ { "command":
+                ["sh", "-c", "grep -q good a/x.rs || { echo 'x.rs is bad'; exit 1; }"] } ] })
+            .to_string(),
+        )
+        .unwrap();
+        let checks = |events: &[AgentEvent]| -> Vec<bool> {
+            events
+                .iter()
+                .filter_map(|e| match e {
+                    AgentEvent::Check { run } => Some(run.ok),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(f.send("write").await, RunEnd::Done(StopReason::EndTurn));
+        assert_eq!(checks(&f.events), [false]);
+        assert_eq!(
+            f.requests().len(),
+            2,
+            "a failed check does not send the agent back"
+        );
+        f.events.clear();
+        assert_eq!(f.send("fix it").await, RunEnd::Done(StopReason::EndTurn));
+        let sent = &f.requests()[2].messages;
+        let user = &sent[sent.len() - 1].content;
+        assert!(
+            matches!(&user[0], ContentBlock::Text { text }
+                if text.starts_with("[check]") && text.contains("x.rs is bad") && text.contains("in `a`")),
+            "{user:?}"
+        );
+        assert!(matches!(&user[1], ContentBlock::Text { text } if text == "fix it"));
+        assert_eq!(checks(&f.events), [true]);
+        assert!(matches!(
+            f.thread.messages.last().unwrap().role,
+            Role::Assistant
+        ));
     }
 
     #[tokio::test]

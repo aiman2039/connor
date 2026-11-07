@@ -12,5 +12,6 @@
     "One-by-One staged review queue (answer, edit, comment, expand single item, submit batch)",
     "Providers OAuth (Browser & Device) + API keys + Usage & Injected Context inspector"
   ],
-  "status": "approved"
+  "status": "approved",
+  "checks": [{"command": ["npm", "--prefix", "apps/frontend", "test"]}]
 }

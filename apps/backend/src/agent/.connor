@@ -7,5 +7,6 @@
     "Paths never escape the repo; .git is never writable",
     "Commands are argv arrays, never shell strings"
   ],
-  "status": "approved"
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "agent::"]}]
 }

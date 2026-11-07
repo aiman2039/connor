@@ -7,5 +7,6 @@
     "All errors are reported, not only the first",
     "No dependency on the check module (check depends on spec)"
   ],
-  "status": "approved"
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "spec::"]}]
 }
