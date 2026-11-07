@@ -1999,6 +1999,52 @@ button.sm {
   background: var(--panel-3);
   color: var(--ink-2);
 }
+.agent-meta button.sm {
+  margin-left: auto;
+}
+.agent-requests {
+  display: grid;
+  gap: 6px;
+  max-height: 280px;
+  overflow: auto;
+}
+.agent-request {
+  display: grid;
+  gap: 4px;
+  padding: 6px 10px;
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+}
+.agent-request-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.agent-request-head .chip {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--panel-3);
+  color: var(--ink-2);
+}
+.agent-request-details {
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.agent-request .row {
+  align-items: center;
+  gap: 6px;
+}
+.agent-request .row .muted {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+}
 .agent-diff {
   display: grid;
   gap: 6px;
@@ -2036,6 +2082,25 @@ button.sm {
 }
 .diff-ctx {
   color: var(--muted);
+}
+.agent-model-chip {
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--accent-bg);
+  color: var(--ink-2);
+  font-size: 11px;
+}
+.agent-ctx-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.agent-ctx-tabs button.warn {
+  color: var(--warn);
+}
+.agent-wrap {
+  display: grid;
+  gap: 4px;
 }
 .agent-chips {
   display: flex;
@@ -2096,6 +2161,19 @@ button.sm {
 }
 .overlay-edge .react-flow__edge-text {
   font-size: 10px;
+}
+
+/* --- Stale components --- */
+.brief-stale {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: var(--radius);
+  color: var(--warn);
+  background: var(--warn-bg);
+  font-weight: 600;
+}
+.brief-node.dimmed {
+  opacity: 0.35;
 }
 
 /* --- Declared flows --- */

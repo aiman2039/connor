@@ -113,7 +113,43 @@ fn no_input_denies() {
     assert_eq!(out.status.code(), Some(0), "{text}");
     assert!(text.contains("(no input: denied)"), "{text}");
     assert!(text.contains("✗ denied by the user"), "{text}");
+    assert!(text.contains("`request_change`"), "{text}");
     assert!(!dir.join("b/x.txt").exists());
+}
+
+#[test]
+fn filed_change_requests_are_shown_and_listed() {
+    let dir = repo();
+    std::fs::write(dir.join("b/.connor.jsonc"), "{}").unwrap();
+    let file = script(
+        &dir,
+        "s.json",
+        &serde_json::json!([
+            { "content": [{ "type": "tool_use", "id": "c1", "name": "request_change",
+                            "input": { "component": "b", "title": "Add y", "details": "a needs y" } }],
+              "stop": "tool_use" },
+            { "content": [{ "type": "text", "text": "done" }], "stop": "end_turn" }
+        ]),
+    );
+    let out = chat(
+        &dir,
+        &[
+            "--scope",
+            "a",
+            "--scripted",
+            file.to_str().unwrap(),
+            "ask b",
+        ],
+        "",
+    );
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("⇢ change request "), "{text}");
+    assert!(text.contains(" for `b`: Add y"), "{text}");
+    let listed = chat(&dir, &["--requests"], "");
+    let listed = stdout(&listed);
+    assert!(listed.contains("`b`  Add y  (from thread "), "{listed}");
+    assert!(listed.contains("    a needs y"), "{listed}");
 }
 
 #[test]

@@ -54,7 +54,10 @@ export interface FlowNode {
   spec: string[];
   hasAgentsMd: boolean;
   hasConnorFile: boolean;
+  /** Components mode: the code facts changed since the description was reviewed. */
   stale: boolean;
+  /** Short reason for `stale`, e.g. "edges 3→4, files changed". */
+  staleReason?: string | null;
   x: number;
   y: number;
   kind?: NodeKind;
@@ -351,6 +354,21 @@ export interface AgentWorktree {
   base: string;
   /** False after removal; the next run restores it from the branch. */
   exists: boolean;
+}
+
+/** A change an agent asked for in another component (`request_change`). GET /api/requests */
+export interface ChangeRequest {
+  id: string;
+  created_ms: number;
+  from_thread: string;
+  from_scope: string;
+  /** Repo-relative component folder. */
+  component: string;
+  title: string;
+  details: string;
+  status: 'open' | 'accepted' | 'dismissed';
+  /** The thread opened from it (accepted). */
+  thread_id?: string;
 }
 
 /** GET /api/agent/threads/{id}/diff */

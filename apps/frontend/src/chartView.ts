@@ -400,3 +400,36 @@ export function selectionContext(
   }
   return lines.join('\n');
 }
+
+/** `POST /api/graph/refresh` result. */
+export interface RefreshResult {
+  refreshed: string[];
+  failed: { component: string; error: string }[];
+}
+
+/** Folders of the stale nodes, sorted. */
+export function staleFolders(nodes: readonly Pick<FlowNode, 'folder' | 'stale'>[]): string[] {
+  return nodes
+    .filter((n) => n.stale)
+    .map((n) => n.folder)
+    .sort();
+}
+
+/** True when the Stale overlay is on and the node is not stale (it is drawn faded). */
+export function dimmedForStale(node: Pick<FlowNode, 'stale'>, staleOverlay: boolean): boolean {
+  return staleOverlay && !node.stale;
+}
+
+/** One toast line for a refresh result, and its level. */
+export function refreshSummary(result: RefreshResult): { text: string; level: 'info' | 'warn' } {
+  const done = result.refreshed.length;
+  const failed = result.failed.length;
+  if (done === 0 && failed === 0) return { text: 'No stale components to refresh.', level: 'info' };
+  const parts: string[] = [];
+  if (done > 0) parts.push(`Refreshed ${done} description(s) as draft: ${result.refreshed.join(', ')}`);
+  if (failed > 0) {
+    const first = result.failed[0]!;
+    parts.push(`${failed} failed (${first.component}: ${first.error})`);
+  }
+  return { text: parts.join('; '), level: failed > 0 ? 'warn' : 'info' };
+}

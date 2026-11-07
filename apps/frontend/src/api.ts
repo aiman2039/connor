@@ -1,3 +1,4 @@
+import type { RefreshResult } from './chartView.js';
 import type {
   AgentDecision,
   CheckResponse,
@@ -8,6 +9,7 @@ import type {
   AgentThreadHeader,
   AgentThreadView,
   AgentForkBody,
+  ChangeRequest,
   WorktreeDiff,
   PromptPreview,
   ConnectedProvider,
@@ -135,8 +137,17 @@ export const api = {
   handoffAgent: (id: string) => post<AgentThreadView>(`/api/agent/threads/${id}/handoff`),
   decideAgent: (id: string, decision: AgentDecision) =>
     post<AgentRunResponse>(`/api/agent/threads/${id}/decision`, { decision }),
+  requests: (status: ChangeRequest['status'] = 'open') =>
+    get<ChangeRequest[]>(`/api/requests?status=${status}`),
+  acceptRequest: (id: string) =>
+    post<{ request: ChangeRequest; thread: AgentThreadView }>(`/api/requests/${id}/accept`),
+  dismissRequest: (id: string) => post<ChangeRequest>(`/api/requests/${id}/dismiss`),
   check: () => get<CheckResponse>('/api/check'),
   heat: () => get<HeatReport>('/api/heat'),
+  refreshStale: (components?: string[]) =>
+    post<RefreshResult>('/api/graph/refresh', components ? { components } : {}),
+  approveFacts: (component: string) =>
+    post<{ ok: boolean; component: string; factsHash: string }>('/api/graph/approve-facts', { component }),
   proposeEdges: (folder: string) =>
     post<{ added: number; rejected: { errors: string[] }[] }>('/api/graph/infer', { folder }),
   decideInferred: (folder: string, to: string, evidence: string, approve: boolean) =>
