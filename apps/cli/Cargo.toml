@@ -11,6 +11,7 @@ name = "connor"
 path = "src/main.rs"
 
 [dependencies]
+base64 = { workspace = true }
 clap = { workspace = true }
 connor-backend = { workspace = true }
 crossterm = { workspace = true }

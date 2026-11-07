@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { alwaysLabel, clip, contextTabs, describeApproval, delegationLine, delegationOf, describeToolCall, diffLineClass, mergeCommand, requestOrigin, requestsLabel, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
@@ -15,6 +15,7 @@ import { canRecall, loadHistory, pushHistory, queueAfterRun, queuePush, recallNe
 import { HistorySearch } from './HistorySearch.js';
 import { commandBlocked, completeCommands, completion, findCommand, moveSelection, needsArgs, parseCommandLine, popupQuery, suggestCommand } from './commands.js';
 import { parseContextArg, parseSummaryArg } from './historyCommands.js';
+import { activeMention, copyText, exportFileName, finishedReplies, firstLine, insertMention, parseMentions, rankFiles, replyToCopy } from './mentions.js';
 import { worktreeAction, worktreeLines } from './diffView.js';
 import { effortLine, parseModelArg } from './modelCommands.js';
 import { parseBang, planArg, todoMark, todoSummary } from './modeCommands.js';
@@ -59,6 +60,37 @@ function writeMain(id: string) {
   } catch {
     // Private mode or blocked storage: the main thread is just not remembered.
   }
+}
+
+/** `/copy` fallback: selects `text` in a hidden textarea and runs the copy command. */
+function selectCopy(text: string): boolean {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  area.remove();
+  return ok;
+}
+
+/** `/export`: saves `text` as a file through a Blob link. */
+function downloadText(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 interface ForkDraft {
@@ -167,6 +199,22 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   /** The message sent during a run; sent when the run ends. */
   const [queued, setQueued] = useState<QueuedMessage | null>(null);
   const queuedRef = useRef<QueuedMessage | null>(null);
+  /** The caret in the composer; the `@` picker reads the word at it. */
+  const [caret, setCaret] = useState(0);
+  /** The `@` picker: the server's files for the query, the active row, and the `@` Esc closed. */
+  const [mentionFiles, setMentionFiles] = useState<string[]>([]);
+  const [mentionPick, setMentionPick] = useState({ active: 0, closedAt: -1 });
+  /** `/rewind`: the reply picker is open. */
+  const [rewindOpen, setRewindOpen] = useState(false);
+  /** Notes for the next run's result (e.g. which `@` files were attached). */
+  const runPrefixNotes = useRef<string[]>([]);
+  /** Where the caret goes once the composer shows a picked `@path` (before the next key). */
+  const pendingCaret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (pendingCaret.current === null) return;
+    composerRef.current?.setSelectionRange(pendingCaret.current, pendingCaret.current);
+    pendingCaret.current = null;
+  }, [input]);
 
   const refreshModels = useCallback(async () => {
     try {
@@ -454,7 +502,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     try {
       response = await call();
       setThread(response.thread);
-      setNotes(runNotes(response));
+      setNotes([...runPrefixNotes.current.splice(0), ...runNotes(response)]);
     } catch (e) {
       setError(describeError(e));
       if (thread) {
@@ -483,7 +531,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     if (step.kind === 'wait') return;
     setQueue(null);
     if (step.kind === 'send') {
-      void run('Agent working…', () => api.sendAgentMessage(step.thread, step.text));
+      void run('Agent working…', () => sendWithMentions(step.thread, step.text));
       return;
     }
     setInput((current) => (current ? `${step.text}\n${current}` : step.text));
@@ -510,7 +558,16 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
       setQueue(queuePush(queuedRef.current, thread.id, text));
       return;
     }
-    void run('Agent working…', () => api.sendAgentMessage(thread.id, text));
+    void run('Agent working…', () => sendWithMentions(thread.id, text));
+  }
+
+  /** Attaches the files the message mentions (`@path`), then sends it (`@@` → `@`). */
+  async function sendWithMentions(id: string, text: string): Promise<AgentRunResponse> {
+    const parsed = parseMentions(text);
+    if (!parsed.paths.length) return api.sendAgentMessage(id, parsed.message);
+    const attached = await api.attachMentions(id, text);
+    if (attached.summary) runPrefixNotes.current.push(attached.summary);
+    return api.sendAgentMessage(id, attached.message);
   }
 
   /** `/queue`: show the queued message; `/queue clear`: drop it. */
@@ -764,6 +821,33 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     },
     // Input group (#270)
     queue: (args) => queueCommand(args[0]),
+    // Rewind, copy and export (#263 P1)
+    rewind: () => {
+      if (!thread) return;
+      if (!finishedReplies(thread.transcript).length) return setError('Nothing to rewind to: the thread has no finished reply yet.');
+      setRewindOpen(true);
+    },
+    copy: (args) => {
+      if (!thread) return;
+      const pick = replyToCopy(thread.transcript, args[0]);
+      if ('error' in pick) return setError(pick.error);
+      const which = pick.n === 1 ? 'the last reply' : `reply ${pick.n} from the end`;
+      void copyText(pick.text, { clipboard: navigator.clipboard ?? null, selectCopy })
+        .then((how) => setNotes([`Copied ${which} (${pick.text.length} chars)${how === 'selection' ? ' with the selection fallback' : ''}.`]))
+        .catch((e) => setError(describeError(e)));
+    },
+    export: (args) => {
+      if (!thread) return;
+      const id = thread.id;
+      const name = args.map((a) => a.trim()).find((a) => a && a !== '--force') ?? exportFileName(id);
+      void api
+        .exportAgent(id)
+        .then((markdown) => {
+          downloadText(name, markdown);
+          setNotes([`Downloaded ${name}.`]);
+        })
+        .catch((e) => setError(describeError(e)));
+    },
     // Inspect group (#263 P1)
     mcp: (args) => {
       if (!thread) return;
@@ -920,6 +1004,35 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     // `submit` reads this render's state; the nonce makes this a one-shot per request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [command, thread?.id]);
+
+  const mention = historySearch ? null : activeMention(input, caret);
+  const mentionOpen = mention !== null && mention.start !== mentionPick.closedAt;
+  const mentionQuery = mentionOpen ? mention.query : null;
+  const mentionItems = mentionOpen && thread ? rankFiles(mentionFiles, mention.query, thread.scope) : [];
+  const mentionActive = Math.min(mentionPick.active, Math.max(mentionItems.length - 1, 0));
+  // The `@` picker asks the server (debounced); the last list filters at once meanwhile.
+  useEffect(() => {
+    if (mentionQuery === null || !threadId) return;
+    const scope = thread?.scope ?? '.';
+    const timer = window.setTimeout(() => {
+      api
+        .files(mentionQuery, scope, threadId)
+        .then((r) => setMentionFiles(r.files))
+        .catch(() => setMentionFiles([]));
+    }, 120);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mentionQuery, threadId]);
+
+  /** A pick in the `@` picker: `@path ` replaces the typed mention. */
+  function pickMention(path: string) {
+    if (!mention) return;
+    const next = insertMention(input, mention.start, caret, path);
+    setInput(next.text);
+    setCaret(next.caret);
+    setMentionPick({ active: 0, closedAt: -1 });
+    pendingCaret.current = next.caret;
+  }
 
   const query = popupQuery(input);
   const popupCommands = commands && query !== null && !popup.closed && !historySearch ? completeCommands(commands.commands, query) : [];
@@ -1368,6 +1481,25 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                 }}
               />
             )}
+            {mentionItems.length > 0 && (
+              <div className="command-popup">
+                <ul id="composer-files" className="command-list" role="listbox" aria-label="Files" onMouseDown={(e) => e.preventDefault()}>
+                  {mentionItems.map((path, i) => (
+                    <li
+                      key={path}
+                      id={`composer-files-${i}`}
+                      role="option"
+                      aria-selected={i === mentionActive}
+                      className={`command-item${i === mentionActive ? ' active' : ''}`}
+                      onMouseEnter={() => setMentionPick({ active: i, closedAt: -1 })}
+                      onClick={() => pickMention(path)}
+                    >
+                      <span className="command-usage mono">@{path}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {popupCommands.length > 0 && (
               <div className="command-popup">
                 <CommandList
@@ -1393,9 +1525,30 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
               aria-controls={popupCommands.length ? 'composer-commands' : undefined}
               onChange={(e) => {
                 setInput(e.target.value);
+                setCaret(e.target.selectionStart);
                 setPopup({ active: 0, closed: false });
+                setMentionPick((m) => ({ ...m, active: 0 }));
               }}
+              onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               onKeyDown={(e) => {
+                if (mentionItems.length > 0 && mention) {
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setMentionPick({ active: moveSelection(mentionActive, e.key === 'ArrowDown' ? 1 : -1, mentionItems.length), closedAt: -1 });
+                    return;
+                  }
+                  if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+                    e.preventDefault();
+                    pickMention(mentionItems[mentionActive]!);
+                    return;
+                  }
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setMentionPick({ active: 0, closedAt: mention.start });
+                    return;
+                  }
+                }
                 if (popupCommands.length > 0) {
                   const spec = popupCommands[popupActive];
                   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -1455,7 +1608,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                   PLAN
                 </span>
               )}
-              <span className="muted">{running ? `${busy} · ⌘↵ queues` : '⌘↵ send · / commands · ↑ history · Ctrl+R search · ⌘K palette'}</span>
+              <span className="muted">{running ? `${busy} · ⌘↵ queues` : '⌘↵ send · / commands · @ files · ↑ history · Ctrl+R search · ⌘K palette'}</span>
               <button
                 className={`sm plan-toggle${thread.plan ? ' on' : ''}`}
                 aria-pressed={!!thread.plan}
@@ -1473,6 +1626,46 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
           {error && <div className="agent-error">{error}</div>}
           </div>
         </>
+      )}
+
+      {rewindOpen && thread && (
+        <div className="agent-dialog-bg" onClick={() => setRewindOpen(false)}>
+          <div
+            className="agent-dialog"
+            role="dialog"
+            aria-label="Rewind"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setRewindOpen(false);
+            }}
+          >
+            <h3>Rewind to an earlier reply</h3>
+            <p className="muted">The pick continues in a new thread with the history up to that reply. This thread stays as it is.</p>
+            <div className="rewind-list" role="list" aria-label="Finished replies">
+              {finishedReplies(thread.transcript)
+                .reverse()
+                .map((r, i) => (
+                  <button
+                    key={r.keep}
+                    role="listitem"
+                    className="command-item rewind-item"
+                    autoFocus={i === 0}
+                    disabled={!!busy}
+                    onClick={() => {
+                      setRewindOpen(false);
+                      void fork({ keep: r.keep, goal: '', scope: thread.scope, mode: 'full', model: keyOf(threadModel) });
+                    }}
+                  >
+                    <span className="command-usage mono">{i + 1}.</span>
+                    <span className="command-summary">{firstLine(r.text)}</span>
+                  </button>
+                ))}
+            </div>
+            <div className="row">
+              <button onClick={() => setRewindOpen(false)}>Cancel</button>
+            </div>
+          </div>
+        </div>
       )}
 
       {forkDraft && thread && (

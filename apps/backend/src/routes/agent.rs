@@ -1038,7 +1038,7 @@ impl RouteHelpers {
         }
     }
 
-    fn store_error(err: StoreError) -> BackendError {
+    pub(super) fn store_error(err: StoreError) -> BackendError {
         match err {
             StoreError::NotFound { id } => BackendError::NotFound {
                 item: format!("agent thread {id}"),
@@ -1049,7 +1049,7 @@ impl RouteHelpers {
         }
     }
 
-    fn worktree_error(err: WorktreeError) -> BackendError {
+    pub(super) fn worktree_error(err: WorktreeError) -> BackendError {
         match err {
             WorktreeError::Dirty { .. } | WorktreeError::BranchGone { .. } => {
                 BackendError::Conflict {

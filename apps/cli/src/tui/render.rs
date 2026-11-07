@@ -43,6 +43,7 @@ impl Render {
             Self::overlay(frame, app, main);
         }
         Self::popup(frame, app, main, input);
+        Self::mention(frame, app, main, input);
         if let Some(approval) = &app.modal {
             Self::modal(frame, approval, main);
         }
@@ -225,12 +226,14 @@ impl Render {
             "↑↓ scroll · q/Esc close"
         } else if !app.popup_matches().is_empty() {
             "↑↓ select · Tab complete · Enter run · Esc close"
+        } else if app.key_context().mention {
+            "↑↓ select · Tab/Enter insert the path · Esc close · @@ types a literal @"
         } else if app.status.running {
             "Enter queue · Esc/Ctrl+C cancel after this step · Tab focus · Ctrl+Q quit"
         } else {
             match app.focus {
                 Focus::Input => {
-                    "Enter send · / commands · ! run · ? help · Shift+Tab plan · ↑ history · Ctrl+R search · Ctrl+G editor · Alt+Enter newline · Tab focus · Ctrl+Q quit"
+                    "Enter send · / commands · @ files · ! run · ? help · Shift+Tab plan · ↑ history · Ctrl+R search · Ctrl+G editor · Ctrl+S stash · Esc Esc rewind · Alt+Enter newline · Tab focus · Ctrl+Q quit"
                 }
                 Focus::Threads => {
                     "↑↓ select · Enter open · n new · f fork · c context · Tab focus · q quit"
@@ -258,6 +261,12 @@ impl Render {
         ];
         if status.cancelling {
             parts.insert(0, "cancelling…".to_string());
+        }
+        if app.stashed > 0 {
+            parts.insert(
+                0,
+                format!("stash {} (Ctrl+S on empty input restores)", app.stashed),
+            );
         }
         let width = usize::from(area.width);
         let first = match &app.flash {
@@ -361,6 +370,35 @@ impl Render {
         let list = List::new(items)
             .block(Self::pane(" Commands ".to_string(), true))
             .highlight_style(Style::new().add_modifier(Modifier::REVERSED));
+        let mut state = ListState::default().with_selected(Some(selected));
+        frame.render_widget(Clear, area);
+        frame.render_stateful_widget(list, area, &mut state);
+    }
+
+    /// The `@` picker: matching files above the input, the selected one reversed.
+    fn mention(frame: &mut Frame<'_>, app: &App, main: Rect, input: Rect) {
+        let Some(picker) = app.mention.as_ref().filter(|_| app.key_context().mention) else {
+            return;
+        };
+        let rows = picker.items.len().min(POPUP_ROWS);
+        let height = (rows as u16 + 2).min(main.height);
+        let area = Rect {
+            x: input.x,
+            y: input.y.saturating_sub(height),
+            width: input.width,
+            height,
+        };
+        let width = usize::from(area.width.saturating_sub(2));
+        let items: Vec<ListItem<'_>> = picker
+            .items
+            .iter()
+            .map(|path| ListItem::new(Line::raw(LineHelpers::cut(path, width))))
+            .collect();
+        let title = format!(" Files: @{} ", picker.query);
+        let list = List::new(items)
+            .block(Self::pane(title, true))
+            .highlight_style(Style::new().add_modifier(Modifier::REVERSED));
+        let selected = picker.selected.min(picker.items.len().saturating_sub(1));
         let mut state = ListState::default().with_selected(Some(selected));
         frame.render_widget(Clear, area);
         frame.render_stateful_widget(list, area, &mut state);
@@ -619,5 +657,28 @@ mod tests {
             text.contains("reverse search `pars`: fix the parser"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn mention_picker_and_stash_count_show() {
+        let mut app = app();
+        app.input.restore("see @ma".into());
+        app.mention = Some(crate::tui::mention::MentionPicker {
+            start: 4,
+            query: "ma".into(),
+            items: vec!["src/main.rs".into(), "Makefile".into()],
+            selected: 1,
+        });
+        app.stashed = 2;
+        let text = screen(&app);
+        for want in [
+            "Files: @ma",
+            "src/main.rs",
+            "Makefile",
+            "Tab/Enter insert",
+            "stash 2",
+        ] {
+            assert!(text.contains(want), "missing `{want}` in:\n{text}");
+        }
     }
 }

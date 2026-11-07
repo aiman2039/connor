@@ -6,9 +6,11 @@
 //!   reducers. `external`: Ctrl+G opens the input in `$VISUAL` / `$EDITOR`.
 //! - `keys`: key → action. `render`, `lines`, `help`: drawing. `terminal`: setup and restore.
 //! - `external`: text edited in `$VISUAL` / `$EDITOR` while the full screen is left.
+//! - `mention`: the `@` file picker. `clipboard`: `/copy` (OSC 52 and native tools).
 //! - Slash commands: parsed by `connor_backend::commands`, run in `controller::commands`.
 
 mod bridge;
+mod clipboard;
 mod controller;
 mod diff;
 mod editor;
@@ -17,6 +19,7 @@ mod help;
 mod history;
 mod keys;
 mod lines;
+mod mention;
 mod queue;
 mod render;
 mod state;
@@ -132,6 +135,13 @@ impl TuiCommand {
             {
                 controller.dispatch(action);
             }
+            if controller.take_redraw() {
+                guard.terminal.clear().map_err(io)?;
+            }
+            if controller.take_suspend() {
+                guard.suspended(Self::stop_self)?;
+                guard.terminal.clear().map_err(io)?;
+            }
             if let Some(text) = controller.take_editor_request() {
                 Self::edit_externally(guard, controller, &text)?;
             }
@@ -147,6 +157,19 @@ impl TuiCommand {
             }
         }
         Ok(())
+    }
+
+    /// Ctrl+Z: stops the process group like a shell's Ctrl+Z; `fg` continues it here.
+    /// Raw mode turns off the terminal's own Ctrl+Z, so Connor sends the signal itself.
+    fn stop_self() {
+        use std::io::Write as _;
+        let _ = writeln!(
+            std::io::stderr(),
+            "connor tui is suspended; type `fg` to return"
+        );
+        let _ = std::process::Command::new("kill")
+            .args(["-TSTP", "0"])
+            .status();
     }
 
     /// Ctrl+G: leaves the full screen, runs `$VISUAL` / `$EDITOR` on the input, comes back.

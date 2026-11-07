@@ -3,6 +3,7 @@
 
 mod commands;
 mod input;
+mod mention;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,6 +23,7 @@ use connor_backend::scip::ScipIndex;
 use tokio::runtime::Handle;
 
 use super::bridge::{Bridge, BridgeInput, BridgeMsg, Finished, Job, RunInput};
+use super::clipboard::{ClipboardBackend, SystemClipboard};
 use super::external::EditRequest;
 use super::history::{InputHistory, Recall};
 use super::keys::{Action, Focus};
@@ -106,6 +108,18 @@ pub struct Controller {
     after_run: Option<AfterRun>,
     /// An edit in `$EDITOR` the main loop runs next (see [`Controller::take_edit`]).
     edit: Option<EditRequest>,
+    /// The `@` picker's file list and the root it came from (read once per mention).
+    files: Option<(PathBuf, Vec<String>)>,
+    /// Esc closed the `@` picker at this byte index; typing elsewhere opens it again.
+    mention_closed: Option<usize>,
+    /// Ctrl+S drafts, newest last.
+    stash: Vec<String>,
+    /// The last key was Esc on an empty input (a second one opens `/rewind`).
+    esc_armed: bool,
+    /// Ctrl+L / Ctrl+Z for the main loop.
+    redraw: bool,
+    suspend: bool,
+    clipboard: Box<dyn ClipboardBackend>,
 }
 
 impl Controller {
@@ -146,6 +160,13 @@ impl Controller {
             mcp_restart: None,
             after_run: None,
             edit: None,
+            files: None,
+            mention_closed: None,
+            stash: Vec::new(),
+            esc_armed: false,
+            redraw: false,
+            suspend: false,
+            clipboard: Box::new(SystemClipboard),
         };
         controller.app.status = controller.status();
         controller.app.transcript.notice(format!(
@@ -156,6 +177,12 @@ impl Controller {
         controller
     }
 
+    /// Replaces the system clipboard (tests).
+    #[cfg(test)]
+    pub fn set_clipboard(&mut self, clipboard: Box<dyn ClipboardBackend>) {
+        self.clipboard = clipboard;
+    }
+
     /// True once the user quit and no run is left to save.
     pub fn done(&self) -> bool {
         self.quitting && !self.app.status.running
@@ -163,9 +190,13 @@ impl Controller {
 
     pub fn dispatch(&mut self, action: Action) {
         self.app.flash = None;
-        let result = self.apply(action);
+        let esc_armed = std::mem::take(&mut self.esc_armed);
+        let result = self.apply(action, esc_armed);
         if let Err(reason) = result {
             self.app.transcript.notice(reason);
+        }
+        if !matches!(action, Action::MentionUp | Action::MentionDown) {
+            self.refresh_mention();
         }
     }
 
@@ -205,7 +236,7 @@ impl Controller {
         self.show(header, thread, saved)
     }
 
-    fn apply(&mut self, action: Action) -> Result<(), String> {
+    fn apply(&mut self, action: Action, esc_armed: bool) -> Result<(), String> {
         match action {
             Action::Quit => self.quit(),
             Action::Cancel => self.cancel_run(),
@@ -256,6 +287,14 @@ impl Controller {
             Action::SearchAccept => self.search_accept(),
             Action::SearchCancel => self.search_cancel(),
             Action::ExternalEditor => self.external_editor(),
+            Action::Redraw => self.redraw = true,
+            Action::Suspend => self.request_suspend(),
+            Action::Stash => self.stash_draft(),
+            Action::EscapeEmpty => self.escape_empty(esc_armed)?,
+            Action::MentionUp => self.move_mention(-1),
+            Action::MentionDown => self.move_mention(1),
+            Action::MentionPick => self.pick_mention(),
+            Action::MentionClose => self.close_mention(),
             Action::Insert(c) => {
                 self.app.input.insert(c);
                 self.reopen_popup();
@@ -362,6 +401,7 @@ impl Controller {
             self.app.input.restore(text);
             return Err(reason);
         }
+        let text = self.attach_mentions(text)?;
         self.app.transcript.push(Entry::User(text.clone()));
         self.start(Job::Send(text))
     }
@@ -483,6 +523,12 @@ impl Controller {
 
     /// A new thread from the open thread's last finished reply, on a branch from its tip.
     fn fork(&mut self) -> Result<(), String> {
+        self.fork_at(None)
+    }
+
+    /// A new thread with the open thread's messages up to `keep` (a fork point; `None` =
+    /// the last finished reply), branched like [`Self::fork`]. Opens it.
+    fn fork_at(&mut self, keep: Option<usize>) -> Result<(), String> {
         self.not_running("fork")?;
         let open = self.open.as_ref().ok_or("open a thread to fork it")?;
         let source = open.thread.as_ref().ok_or("a run is in progress")?;
@@ -490,7 +536,7 @@ impl Controller {
         let thread = ForkHelpers::fork(ForkInput {
             source,
             new_id: id.clone(),
-            keep: None,
+            keep,
             scope: None,
             goal: None,
         })?;
@@ -509,10 +555,17 @@ impl Controller {
         self.store
             .create(&header, &thread)
             .map_err(|err| err.to_string())?;
-        self.show(header, thread, 0)?;
+        // `create` wrote the copied messages (a fork always ends with a finished reply).
+        let saved = thread.messages.len();
+        self.show(header, thread, saved)?;
+        let at = if keep.is_some() {
+            "at the picked reply; that thread is unchanged"
+        } else {
+            "after its last finished reply"
+        };
         self.app
             .transcript
-            .notice(format!("forked from {from} after its last finished reply"));
+            .notice(format!("forked from {from} {at}"));
         Ok(())
     }
 

@@ -6,6 +6,7 @@ mod feedback;
 mod gate;
 mod grants;
 mod index;
+mod input;
 mod inspect;
 mod persist;
 mod requests;
@@ -575,6 +576,12 @@ impl RouteHelpers {
             .route(
                 "/agent/threads/{id}/grants",
                 get(Self::agent_thread_grants).delete(Self::revoke_agent_grant),
+            )
+            .route("/files", get(Self::list_files))
+            .route("/agent/threads/{id}/mentions", post(Self::attach_mentions))
+            .route(
+                "/agent/threads/{id}/export.md",
+                get(Self::export_agent_thread),
             )
             .route("/requests", get(Self::list_requests))
             .route("/requests/{id}/accept", post(Self::accept_request))

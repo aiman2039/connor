@@ -1,9 +1,22 @@
-//! Thread group (#265): help, new, fork, clear, threads, quit.
+//! Thread group (#265): help, new, fork, rewind, clear, threads, quit.
 
+use connor_backend::agent::{AgentThread, ForkHelpers};
 use connor_backend::commands::ParsedCommand;
+use connor_backend::llm::ContentBlock;
 
 use super::Controller;
 use crate::tui::keys::Focus;
+use crate::tui::lines::LineHelpers;
+use crate::tui::state::{Overlay, PickItem, PickKind, Picker};
+
+/// Characters of a reply's first line in the rewind picker.
+const REWIND_LINE: usize = 100;
+
+/// A finished reply: where a fork after it cuts, and its text.
+pub(in crate::tui::controller) struct Reply {
+    pub keep: usize,
+    pub text: String,
+}
 
 impl Controller {
     pub(super) fn thread_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
@@ -17,11 +30,84 @@ impl Controller {
                 self.fork()?;
                 self.app.focus = Focus::Input;
             }
+            "rewind" => self.show_rewind()?,
             "clear" => self.app.transcript.clear_view(),
             "threads" => self.app.focus = Focus::Threads,
             "quit" => self.quit(),
             _ => return Err(Self::not_wired(cmd)),
         }
+        Ok(())
+    }
+
+    /// The finished replies of `thread`, oldest first (the agent's last text of each
+    /// turn that called no tools).
+    pub(in crate::tui::controller) fn finished_replies(thread: &AgentThread) -> Vec<Reply> {
+        ForkHelpers::fork_points(thread)
+            .into_iter()
+            .map(|keep| {
+                let text = thread.messages[keep - 1]
+                    .content
+                    .iter()
+                    .filter_map(|b| match b {
+                        ContentBlock::Text { text } => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                Reply { keep, text }
+            })
+            .collect()
+    }
+
+    /// `/rewind`, Esc Esc: pick a finished reply (newest first) to fork from.
+    pub(in crate::tui::controller) fn show_rewind(&mut self) -> Result<(), String> {
+        self.not_running("rewind")?;
+        let open = self.open.as_ref().ok_or("open a thread to rewind it")?;
+        let thread = open.thread.as_ref().ok_or("a run is in progress")?;
+        let replies = Self::finished_replies(thread);
+        if replies.is_empty() {
+            return Err("nothing to rewind to: the thread has no finished reply yet".to_string());
+        }
+        let mut lines = vec![
+            "Enter: continue from the picked reply in a new thread (this thread stays as it is) · q closes".to_string(),
+            String::new(),
+        ];
+        let mut items = Vec::new();
+        for (n, reply) in replies.iter().rev().enumerate() {
+            items.push(PickItem {
+                line: lines.len(),
+                id: reply.keep.to_string(),
+            });
+            let first = reply
+                .text
+                .lines()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("(no text)");
+            lines.push(format!(
+                "  {:>2}. {}",
+                n + 1,
+                LineHelpers::cut(first.trim(), REWIND_LINE)
+            ));
+        }
+        self.app.overlay = Some(Overlay {
+            picker: Some(Picker {
+                kind: PickKind::Rewind,
+                items,
+                selected: 0,
+            }),
+            ..Overlay::new("Rewind", lines)
+        });
+        Ok(())
+    }
+
+    /// Enter in the rewind picker: fork at the picked reply and open the fork.
+    pub(in crate::tui::controller) fn rewind_to(&mut self, keep: &str) -> Result<(), String> {
+        let keep: usize = keep
+            .parse()
+            .map_err(|_| format!("not a reply position: {keep}"))?;
+        self.app.overlay = None;
+        self.fork_at(Some(keep))?;
+        self.app.focus = Focus::Input;
         Ok(())
     }
 }

@@ -1,4 +1,4 @@
-//! History group (#267): compact, summary, handoff, context.
+//! History group (#267): compact, summary, handoff, context, copy, export.
 
 use super::{ArgKind, ArgSpec, CommandGroup, CommandSpec};
 
@@ -42,5 +42,30 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .details(
         "`/context` shows what goes into the prompt (system prompt parts, wraps, hooks, summary, pending context). `/context add <text>` adds a `[context]` note to your next message (after any note already there); in the terminal, `/context add` with no text opens $EDITOR. `/context clear` removes the pending notes. Adding and clearing wait for a run to end.",
     )
+    .read_only(),
+    CommandSpec::new(
+        "copy",
+        CommandGroup::History,
+        "Copy the latest reply (or the Nth latest) to the clipboard",
+    )
+    .args(&[ArgSpec::optional("N", ArgKind::Text)])
+    .details(
+        "`/copy` copies the last finished reply; `/copy 2` the one before. Terminal: OSC 52 (works over SSH when the terminal allows it) and `pbcopy`, `wl-copy` or `xclip` when found; it says which worked. Web: the browser clipboard.",
+    )
+    .needs_thread()
+    .read_only(),
+    CommandSpec::new(
+        "export",
+        CommandGroup::History,
+        "Write the thread as Markdown",
+    )
+    .args(&[
+        ArgSpec::optional("file", ArgKind::Path),
+        ArgSpec::optional("--force", ArgKind::Text),
+    ])
+    .details(
+        "Goal, scope, model, the summary, then the messages; tool calls are collapsed with cut results. Terminal: writes `connor-thread-<id>.md` (or `file`) in the current folder and refuses to overwrite a file unless `--force`. Web: downloads the file. API: `GET /api/agent/threads/{id}/export.md`.",
+    )
+    .needs_thread()
     .read_only(),
 ];

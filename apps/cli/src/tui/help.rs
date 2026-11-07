@@ -25,6 +25,20 @@ const KEYS: &[(&str, &str)] = &[
         "search the history (Ctrl+R older, Enter use, Esc cancel)",
     ),
     ("Ctrl+G", "edit the input in $VISUAL / $EDITOR"),
+    (
+        "@",
+        "file picker (↑↓ select, Tab/Enter insert, Esc close); the file goes with the message; @@ is a literal @",
+    ),
+    (
+        "Ctrl+S",
+        "stash the draft; on an empty input, bring the last stash back",
+    ),
+    (
+        "Esc Esc (empty input)",
+        "rewind: fork from an earlier reply (/rewind)",
+    ),
+    ("Ctrl+L", "draw the screen again"),
+    ("Ctrl+Z", "suspend to the shell (Unix); `fg` comes back"),
     ("Esc, Ctrl+C", "cancel a run after its current step"),
     ("Tab", "move focus to the next pane"),
     (

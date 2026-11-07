@@ -21,7 +21,7 @@ use super::todo::TodoHelpers;
 use crate::llm::ToolSpec;
 use crate::scope::{META_FILE, ScopeHelpers};
 
-const MAX_READ_LINES: usize = 2000;
+pub(super) const MAX_READ_LINES: usize = 2000;
 const MAX_OUTPUT_BYTES: usize = 30_000;
 const COMMAND_TIMEOUT: Duration = Duration::from_mins(5);
 

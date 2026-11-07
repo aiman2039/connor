@@ -1,4 +1,5 @@
-//! History group (#267): compact, summary, handoff, context.
+//! History group (#267): compact, summary, handoff, context; `/copy` and `/export` run in
+//! `share.rs`.
 
 use connor_backend::agent::{AgentThread, ThreadHeader};
 use connor_backend::commands::ParsedCommand;
@@ -41,6 +42,8 @@ impl Controller {
             "summary" => self.summary_command(cmd.arg(0)),
             "handoff" => self.handoff_command(),
             "context" => self.context_command(cmd.arg(0)),
+            "copy" => self.copy_reply(cmd.arg(0)),
+            "export" => self.export_thread(&cmd.args),
             _ => Err(Self::not_wired(cmd)),
         }
     }

@@ -2,10 +2,13 @@
 
 mod checks;
 mod delegate;
+mod export;
+mod files;
 mod fork;
 mod grants;
 mod hooks;
 mod mcp;
+mod mentions;
 mod prune;
 mod requests;
 mod runner;
@@ -18,10 +21,13 @@ mod tools;
 mod worktree;
 
 pub use checks::{CheckRun, ChecksHelpers};
+pub use export::ThreadExport;
+pub use files::{FILE_SEARCH_LIMIT, FileQuery, FileSearch};
 pub use fork::{ForkHelpers, ForkInput};
 pub use grants::{Grant, GrantError, GrantHelpers, GrantKind, ScopeLink, ScopeView};
 pub use hooks::{HookHelpers, HookResult, HookRun, HookView};
 pub use mcp::{McpServerState, McpStart, McpState, McpTools};
+pub use mentions::{MentionHelpers, MentionInput, MentionReport, MentionSkip, MentionText};
 pub use requests::{
     AcceptRequest, AcceptedRequest, ChangeRequest, NewRequest, RequestError, RequestStatus,
     RequestStore,

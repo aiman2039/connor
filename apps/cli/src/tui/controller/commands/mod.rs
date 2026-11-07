@@ -8,6 +8,7 @@ mod input;
 mod inspect;
 mod mode;
 mod model;
+mod share;
 mod thread;
 mod worktree;
 

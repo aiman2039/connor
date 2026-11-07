@@ -12,6 +12,19 @@ impl Editor {
         &self.text
     }
 
+    /// The cursor as a byte index into [`Self::text`].
+    pub fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    /// Replaces `text[start..self.cursor]` with `with` and puts the cursor after it
+    /// (`@` mention picks). `start` must be a char boundary before the cursor.
+    pub fn replace_before_cursor(&mut self, start: usize, with: &str) {
+        let start = start.min(self.cursor);
+        self.text.replace_range(start..self.cursor, with);
+        self.cursor = start + with.len();
+    }
+
     pub fn insert(&mut self, c: char) {
         self.text.insert(self.cursor, c);
         self.cursor += c.len_utf8();

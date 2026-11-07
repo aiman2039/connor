@@ -14,6 +14,7 @@ import type {
   AgentModels,
   ChangeRequest,
   CommandCatalog,
+  MentionsResponse,
   WorktreeDiff,
   PromptPreview,
   ConnectedProvider,
@@ -146,6 +147,20 @@ export const api = {
   addAgentContext: (id: string, text: string) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/context`, { text }),
   agentDiff: (id: string) => get<WorktreeDiff>(`/api/agent/threads/${id}/diff`),
+  /** The `@` picker: files best first, the scope's first (the thread's worktree when given). */
+  files: (query: string, scope: string, thread?: string) =>
+    get<{ files: string[] }>(
+      `/api/files?query=${encodeURIComponent(query)}&scope=${encodeURIComponent(scope)}${thread ? `&thread=${encodeURIComponent(thread)}` : ''}`,
+    ),
+  /** Attaches the files `text` mentions to the next message; send `message` after. */
+  attachMentions: (id: string, text: string) => post<MentionsResponse>(`/api/agent/threads/${id}/mentions`, { text }),
+  /** `/export`: the thread as Markdown. */
+  exportAgent: async (id: string): Promise<string> => {
+    const url = `/api/agent/threads/${id}/export.md`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url} failed (${res.status}): ${await res.text()}`);
+    return res.text();
+  },
   removeAgentWorktree: (id: string, force = false) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/worktree`, { action: 'remove', force }),
   /** `focus`: what the summary must keep in detail (`/compact <focus>`). */
