@@ -7,6 +7,7 @@ mod allow;
 mod components;
 mod deps;
 mod diagnostic;
+mod flows;
 
 use std::path::Path;
 
@@ -15,6 +16,7 @@ pub use components::Component;
 use components::ComponentHelpers;
 use deps::DependencyHelpers;
 pub use diagnostic::{Code, Diagnostic};
+use flows::FlowHelpers;
 
 use crate::error::BackendError;
 use crate::scip::ScipIndex;
@@ -41,8 +43,15 @@ impl CheckHelpers {
             .iter()
             .map(|c| c.folder.as_str())
             .collect();
-        let edges = DependencyHelpers::collect(workspace_root, scip, &component_folders)?;
+        let graph = DependencyHelpers::load_scip(workspace_root, scip)?;
+        let edges = DependencyHelpers::collect(workspace_root, &graph, &component_folders)?;
         diagnostics.extend(DependencyHelpers::check(&loaded.components, &edges));
+        diagnostics.extend(FlowHelpers::check(
+            &loaded.components,
+            &component_folders,
+            &graph,
+            &edges,
+        ));
         let mut diagnostics = AllowHelpers::apply(&loaded.components, diagnostics);
         diagnostics.sort();
         Ok(CheckReport {
@@ -376,5 +385,71 @@ mod tests {
             "{:?}",
             report.diagnostics
         );
+    }
+
+    #[test]
+    fn real_index_checks_flow_steps() {
+        if !rust_analyzer_available() {
+            eprintln!("skipped: rust-analyzer not installed");
+            return;
+        }
+        let dir = workspace("");
+        std::fs::write(
+            dir.join("a/.connor"),
+            "{ \"title\": \"A\", \"oneLiner\": \"O\" }",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("a/.connor.spec"),
+            "component a\nuses b\nflow greet\n  a.run -> b.hello\n  a -> b\n  b.hello -> a.run\n  a.run -> b.missing\n  nope -> b\n",
+        )
+        .unwrap();
+        let report = run(&dir);
+        assert_eq!(
+            codes(&report),
+            [
+                (Code::C0011, "a/.connor.spec", Some(6)),
+                (Code::C0012, "a/.connor.spec", Some(7)),
+                (Code::C0012, "a/.connor.spec", Some(8)),
+            ],
+            "{:?}",
+            report.diagnostics
+        );
+        assert_eq!(
+            report.diagnostics[0].message,
+            "flow `greet` step `b.hello -> a.run` has no code behind it"
+        );
+        assert!(
+            report.diagnostics[1]
+                .message
+                .ends_with("unknown symbol `missing` in `b`")
+        );
+        assert!(
+            report.diagnostics[2]
+                .message
+                .ends_with("`nope` is not a component")
+        );
+    }
+
+    #[test]
+    fn real_index_open_flow_step_can_be_allowed() {
+        if !rust_analyzer_available() {
+            eprintln!("skipped: rust-analyzer not installed");
+            return;
+        }
+        let dir = workspace("");
+        std::fs::write(
+            dir.join("a/.connor"),
+            "{ \"title\": \"A\", \"oneLiner\": \"O\" }",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("a/.connor.spec"),
+            "component a\nuses b\nallow C0011 planned reason \"not built yet\"\nflow planned\n  b.hello -> a.run\n",
+        )
+        .unwrap();
+        // The allow's target is the flow name; it lives in the component that owns the spec.
+        let report = run(&dir);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     }
 }

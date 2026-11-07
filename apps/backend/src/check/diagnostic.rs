@@ -23,10 +23,14 @@ pub enum Code {
     C0009,
     /// A real dependency on a folder the spec lists under `never`.
     C0010,
+    /// A flow step with no code behind it (open circuit).
+    C0011,
+    /// A flow step names a symbol or folder that does not exist.
+    C0012,
 }
 
 impl Code {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 12] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -37,6 +41,8 @@ impl Code {
         Self::C0008,
         Self::C0009,
         Self::C0010,
+        Self::C0011,
+        Self::C0012,
     ];
 
     /// Parses a code as written in an `allow` entry.
@@ -51,7 +57,7 @@ impl Code {
     pub fn allowable(self) -> bool {
         matches!(
             self,
-            Self::C0001 | Self::C0003 | Self::C0004 | Self::C0005 | Self::C0010
+            Self::C0001 | Self::C0003 | Self::C0004 | Self::C0005 | Self::C0010 | Self::C0011
         )
     }
 }
