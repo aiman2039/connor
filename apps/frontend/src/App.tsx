@@ -4,8 +4,10 @@ import { AgentPanel, type AgentScopeRequest } from './AgentPanel.js';
 /** CodeMirror is large; load the editor only when a file opens. */
 const FileEditor = lazy(() => import('./FileEditor.js'));
 import { scopeForNode } from './agentView.js';
+import { ContextMenu, type MenuItem } from './ContextMenu.js';
 import {
   applySelect,
+  commonFolder,
   compareOverlay,
   edgeDetails,
   edgeKey,
@@ -232,6 +234,10 @@ export default function App() {
   /** Nodes in the box / Cmd-click selection (the primary one is `selectedId`). */
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   /** Node sizes React Flow measured; it keeps nodes hidden until they are passed back. */
+  /** Open right-click menu. */
+  const [menu, setMenu] = useState<{ x: number; y: number; title: string; items: MenuItem[] } | null>(null);
+  /** Nodes hidden from the canvas with "Hide". */
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [measured, setMeasured] = useState<Map<string, { width: number; height: number }>>(new Map());
   /** Edge shown in the Inspector: source and target node ids. */
   const [selectedEdge, setSelectedEdge] = useState<{ from: string; to: string } | null>(null);
@@ -343,6 +349,40 @@ export default function App() {
     }
   }
 
+  function toggleHeat() {
+    if (heatData) {
+      setHeatData(null);
+      return;
+    }
+    api
+      .heat()
+      .then((h) => {
+        setHeatData(h);
+        setWarning(`Heat: ${h.range}, ${Object.keys(h.components).length} component(s) changed`);
+      })
+      .catch((e) => setWarning(String(e)));
+  }
+
+  function toggleCompare() {
+    if (diffData) {
+      setDiffData(null);
+      return;
+    }
+    setBusy(`Comparing with ${compareBase}…`);
+    api
+      .compare(compareBase.trim())
+      .then((d) => {
+        setDiffData(d);
+        setWarning(
+          `vs ${d.base} (${d.baseCommit.slice(0, 8)}): +${d.addedNodes.length} / -${d.removedNodes.length} components` +
+            (d.removedNodes.length ? ` (removed: ${d.removedNodes.join(', ')})` : '') +
+            `, +${d.addedEdges.length} / -${d.removedEdges.length} dependencies`,
+        );
+      })
+      .catch((e) => setWarning(String(e)))
+      .finally(() => setBusy(''));
+  }
+
   async function toggleViolations() {
     if (showViolations) {
       setShowViolations(false);
@@ -356,10 +396,10 @@ export default function App() {
     setTraceEdges(null);
   }
 
-  async function runTrace() {
-    if (!selectedId) return;
+  async function runTrace(from: string | null = selectedId) {
+    if (!from) return;
     try {
-      const res = await api.trace(selectedId, graphMode);
+      const res = await api.trace(from, graphMode);
       setTraceOrder(res.order);
       setTraceEdges(new Set(res.edges.map(edgeKey)));
       setWarning(
@@ -504,7 +544,7 @@ export default function App() {
   }, [rootNodes]);
 
   // The component overview shows top-level components only; drilling shows one real folder level.
-  const visibleNodes = useMemo(() => {
+  const shownNodes = useMemo(() => {
     if (level.kind !== 'root') return nodes;
     if (traceOrder.length > 0) {
       const keep = new Set(traceOrder);
@@ -530,6 +570,10 @@ export default function App() {
       roleFilter,
     );
   }, [level.kind, nodes, edges, graphMode, traceOrder, roleFilter]);
+  const visibleNodes = useMemo(
+    () => (hiddenIds.size === 0 ? shownNodes : shownNodes.filter((n) => !hiddenIds.has(n.id))),
+    [shownNodes, hiddenIds],
+  );
   const visibleIds = useMemo(() => new Set(visibleNodes.map((n) => n.id)), [visibleNodes]);
 
   // Filter visible edges by active layer toggles
@@ -667,6 +711,131 @@ export default function App() {
     },
     [goToTrailIndex],
   );
+
+  const copyText = (text: string) => {
+    void navigator.clipboard?.writeText(text).catch(() => {});
+    setWarning(`Copied ${text}`);
+  };
+
+  const nodeMenu = (node: FlowNode): MenuItem[] => {
+    const isFolder = node.kind === 'folder';
+    const isFile = node.kind === 'file';
+    const connorFile = (name: string) => (node.folder === '.' ? name : `${node.folder}/${name}`);
+    return [
+      { label: isFile ? 'Open file' : 'Drill in', disabled: !(isFolder || isFile), onSelect: () => drillIntoNode(node) },
+      {
+        label: 'Agent here',
+        onSelect: () => {
+          setAgentRequest({ scope: scopeForNode(node), goal, nonce: Date.now() });
+          setRightTab('agent');
+        },
+      },
+      { separator: true },
+      {
+        label: 'Trace from here',
+        disabled: graphMode === 'files',
+        onSelect: () => {
+          setSelectedId(node.id);
+          void runTrace(node.id);
+        },
+      },
+      {
+        label: 'Route to…',
+        hint: 'Then click the target node',
+        onSelect: () => {
+          setRoutePath(null);
+          setRouteFrom(node.id);
+          setWarning('Route: click the target node.');
+        },
+      },
+      {
+        label: 'Focus (up / downstream)',
+        onSelect: () => {
+          setSelectedEdge(null);
+          setSelectedId(node.id);
+        },
+      },
+      {
+        label: 'Show evidence',
+        disabled: !isFolder,
+        onSelect: () => {
+          setSelectedEdge(null);
+          setSelectedId(node.id);
+          setRightTab('inspector');
+        },
+      },
+      { separator: true },
+      { label: 'Open .connor', disabled: !isFolder || !node.hasConnorFile, onSelect: () => openFileAt(connorFile('.connor'), 1) },
+      { label: 'Open .connor.spec', disabled: !isFolder || !node.hasConnorFile, onSelect: () => openFileAt(connorFile('.connor.spec'), 1) },
+      { label: 'Copy path', onSelect: () => copyText(node.folder) },
+      { separator: true },
+      { label: 'Hide', onSelect: () => setHiddenIds((prev) => new Set(prev).add(node.id)) },
+    ];
+  };
+
+  const selectionMenu = (ids: string[]): MenuItem[] => {
+    const picked = nodes.filter((n) => ids.includes(n.id));
+    const folders = picked.map((n) => n.folder);
+    const dependencyEdges = visibleEdges.filter((e) => e.kind !== 'contains');
+    return [
+      {
+        label: 'Route between the two',
+        disabled: picked.length !== 2,
+        onSelect: () => {
+          const [a, b] = picked;
+          const path = shortestPath(dependencyEdges, a!.id, b!.id) ?? shortestPath(dependencyEdges, b!.id, a!.id);
+          setRoutePath(path);
+          setWarning(path ? `Route: ${path.length - 1} hop(s)` : 'No route between those nodes.');
+        },
+      },
+      {
+        label: `Agent on common folder (${commonFolder(folders)})`,
+        onSelect: () => {
+          setAgentRequest({ scope: commonFolder(folders), goal, nonce: Date.now() });
+          setRightTab('agent');
+        },
+      },
+      { label: 'Copy paths', onSelect: () => copyText(folders.join('\n')) },
+      { separator: true },
+      {
+        label: `Hide ${picked.length} nodes`,
+        onSelect: () => {
+          setHiddenIds((prev) => new Set([...prev, ...ids]));
+          setSelectedIds(new Set());
+        },
+      },
+    ];
+  };
+
+  const edgeMenu = (from: string, to: string): MenuItem[] => {
+    const evidence = edgeDetails(edges, from, to).evidence;
+    return [
+      {
+        label: 'Show edge details',
+        onSelect: () => {
+          setSelectedId(null);
+          setSelectedEdge({ from, to });
+          setRightTab('inspector');
+        },
+      },
+      {
+        label: evidence[0] ? `Open ${evidence[0].file}${evidence[0].line !== null ? `:${evidence[0].line}` : ''}` : 'Open source line',
+        disabled: !evidence[0],
+        onSelect: () => openFileAt(evidence[0]!.file, evidence[0]!.line ?? 1),
+      },
+    ];
+  };
+
+  const canvasMenu = (): MenuItem[] => [
+    { label: 'Arrange', onSelect: () => void runElkLayout() },
+    { label: 'Fit view', onSelect: () => void flowInstance?.fitView({ padding: 0.18, maxZoom: 1.15, duration: 250 }) },
+    { separator: true },
+    { label: `${showViolations ? 'Hide' : 'Show'} violations`, disabled: graphMode !== 'components', onSelect: () => void toggleViolations() },
+    { label: `${heatData ? 'Hide' : 'Show'} change heat`, disabled: graphMode !== 'components', onSelect: toggleHeat },
+    { label: `${diffData ? 'Hide' : 'Show'} compare with ${compareBase}`, disabled: graphMode !== 'components', onSelect: toggleCompare },
+    { separator: true },
+    { label: `Show ${hiddenIds.size} hidden node(s)`, disabled: hiddenIds.size === 0, onSelect: () => setHiddenIds(new Set()) },
+  ];
 
   const runElkLayout = useCallback(async () => {
     if (visibleNodes.length === 0) return;
@@ -1152,25 +1321,7 @@ export default function App() {
                   className={diffData ? 'on' : ''}
                   disabled={graphMode !== 'components' || !compareBase.trim()}
                   title="Diff the components graph at the base revision with the working tree"
-                  onClick={() => {
-                    if (diffData) {
-                      setDiffData(null);
-                      return;
-                    }
-                    setBusy(`Comparing with ${compareBase}…`);
-                    api
-                      .compare(compareBase.trim())
-                      .then((d) => {
-                        setDiffData(d);
-                        setWarning(
-                          `vs ${d.base} (${d.baseCommit.slice(0, 8)}): +${d.addedNodes.length} / -${d.removedNodes.length} components` +
-                            (d.removedNodes.length ? ` (removed: ${d.removedNodes.join(', ')})` : '') +
-                            `, +${d.addedEdges.length} / -${d.removedEdges.length} dependencies`,
-                        );
-                      })
-                      .catch((e) => setWarning(String(e)))
-                      .finally(() => setBusy(''));
-                  }}
+                  onClick={toggleCompare}
                 >
                   Compare
                 </button>
@@ -1178,19 +1329,7 @@ export default function App() {
                   className={heatData ? 'on' : ''}
                   disabled={graphMode !== 'components'}
                   title="Shade components by files changed in the last 10 commits plus uncommitted work"
-                  onClick={() => {
-                    if (heatData) {
-                      setHeatData(null);
-                      return;
-                    }
-                    api
-                      .heat()
-                      .then((h) => {
-                        setHeatData(h);
-                        setWarning(`Heat: ${h.range}, ${Object.keys(h.components).length} component(s) changed`);
-                      })
-                      .catch((e) => setWarning(String(e)));
-                  }}
+                  onClick={toggleHeat}
                 >
                   Heat
                 </button>
@@ -1267,6 +1406,32 @@ export default function App() {
                   setSelectedEdge(null);
                   setSelectedId(n.id);
                   setRightTab('inspector');
+                }}
+                onNodeContextMenu={(e, n) => {
+                  e.preventDefault();
+                  const node = nodes.find((x) => x.id === n.id);
+                  if (!node) return;
+                  const multi = selectedIds.size > 1 && selectedIds.has(n.id);
+                  setMenu({
+                    x: e.clientX,
+                    y: e.clientY,
+                    title: multi ? `${selectedIds.size} selected` : node.title,
+                    items: multi ? selectionMenu([...selectedIds]) : nodeMenu(node),
+                  });
+                }}
+                onSelectionContextMenu={(e, picked) => {
+                  e.preventDefault();
+                  setMenu({ x: e.clientX, y: e.clientY, title: `${picked.length} selected`, items: selectionMenu(picked.map((n) => n.id)) });
+                }}
+                onEdgeContextMenu={(e, edge) => {
+                  e.preventDefault();
+                  const a = nodes.find((x) => x.id === edge.source)?.title ?? edge.source;
+                  const b = nodes.find((x) => x.id === edge.target)?.title ?? edge.target;
+                  setMenu({ x: e.clientX, y: e.clientY, title: `${a} → ${b}`, items: edgeMenu(edge.source, edge.target) });
+                }}
+                onPaneContextMenu={(e) => {
+                  e.preventDefault();
+                  setMenu({ x: e.clientX, y: e.clientY, title: 'Canvas', items: canvasMenu() });
                 }}
                 onNodesChange={(changes) => {
                   setSelectedIds((prev) => applySelect(prev, changes));
@@ -2170,6 +2335,7 @@ export default function App() {
           </div>
         </div>
       )}
+      {menu && <ContextMenu x={menu.x} y={menu.y} title={menu.title} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
   );
 }

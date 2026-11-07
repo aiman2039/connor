@@ -329,3 +329,16 @@ export function applySelect(
   }
   return next;
 }
+
+/** Deepest folder containing all `folders` (`.` when they share nothing). */
+export function commonFolder(folders: readonly string[]): string {
+  if (folders.length === 0) return '.';
+  const parts = folders.map((f) => (f === '.' ? [] : f.split('/')));
+  const shared: string[] = [];
+  for (let i = 0; ; i++) {
+    const seg = parts[0]![i];
+    if (seg === undefined || parts.some((p) => p[i] !== seg)) break;
+    shared.push(seg);
+  }
+  return shared.length ? shared.join('/') : '.';
+}
