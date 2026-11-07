@@ -1,13 +1,16 @@
 //! `connor check`: verifies a repo against Connor's component rules.
 //!
-//! A component is a folder with a `.connor` file. Every finding is an error.
+//! A component is a folder with a `.connor` file. Every finding is an error unless an
+//! `allow` entry with a reason covers it.
 
+mod allow;
 mod components;
 mod deps;
 mod diagnostic;
 
 use std::path::Path;
 
+use allow::AllowHelpers;
 pub use components::Component;
 use components::ComponentHelpers;
 use deps::DependencyHelpers;
@@ -40,6 +43,7 @@ impl CheckHelpers {
             .collect();
         let edges = DependencyHelpers::collect(workspace_root, scip, &component_folders)?;
         diagnostics.extend(DependencyHelpers::check(&loaded.components, &edges));
+        let mut diagnostics = AllowHelpers::apply(&loaded.components, diagnostics);
         diagnostics.sort();
         Ok(CheckReport {
             components: loaded.components,
@@ -245,5 +249,24 @@ mod tests {
         }
         let report = run(&workspace("\"b\""));
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    }
+
+    #[test]
+    fn allow_in_connor_suppresses_and_stale_allow_is_reported() {
+        let root = r#"{
+  "title": "T",
+  "oneLiner": "O",
+  "allow": [
+    { "code": "C0001", "target": "vendor/x", "reason": "vendored crate" },
+    { "code": "C0001", "target": "gone", "reason": "old" }
+  ]
+}"#;
+        let dir = fixture(&[(".connor", root), ("vendor/x/Cargo.toml", "")]);
+        let report = run(&dir);
+        assert_eq!(codes(&report), [(Code::C0007, ".connor", None)]);
+        assert_eq!(
+            report.diagnostics[0].message,
+            "`allow` for `C0001` `gone` matches no finding"
+        );
     }
 }

@@ -63,6 +63,8 @@ impl DependencyHelpers {
                         code: Code::C0003,
                         message: format!("`declaredDeps` entry `{dep}` {reason}"),
                         help: Some(format!("remove `\"{raw}\"` from `declaredDeps`")),
+                        component: Some(folder.to_string()),
+                        target: Some(dep.clone()),
                     }),
                     None => {
                         if !used.contains(&(folder, dep.as_str())) {
@@ -74,6 +76,8 @@ impl DependencyHelpers {
                                     "declared dependency `{dep}` is not used by `{folder}`"
                                 ),
                                 help: Some(format!("remove `\"{raw}\"` from `declaredDeps`")),
+                                component: Some(folder.to_string()),
+                                target: Some(dep.clone()),
                             });
                         }
                         valid.insert(dep);
@@ -100,6 +104,8 @@ impl DependencyHelpers {
                         edge.to,
                         ComponentHelpers::rel_file(&edge.from, ".connor")
                     )),
+                    component: Some(edge.from.clone()),
+                    target: Some(edge.to.clone()),
                 });
             }
         }
@@ -111,7 +117,7 @@ impl DependencyHelpers {
             Some("is the component itself".to_string())
         } else if !folders.contains(dep) {
             Some("is not a component (no `.connor` file)".to_string())
-        } else if Self::is_inside(dep, folder) {
+        } else if ComponentHelpers::is_inside(dep, folder) {
             Some(format!(
                 "is inside `{folder}`; a parent scope already includes it"
             ))
@@ -267,19 +273,14 @@ impl DependencyHelpers {
         folders
             .iter()
             .copied()
-            .filter(|f| *f == "." || path == *f || Self::is_inside(path, f))
+            .filter(|f| *f == "." || path == *f || ComponentHelpers::is_inside(path, f))
             .max_by_key(|f| (*f != ".", f.len()))
     }
 
     /// A dependency counts unless it stays inside one component or goes from a
     /// parent into its own descendant (the parent scope includes its children).
     fn counts(from: &str, to: &str) -> bool {
-        from != to && !Self::is_inside(to, from)
-    }
-
-    /// True when `path` is strictly inside `folder`.
-    fn is_inside(path: &str, folder: &str) -> bool {
-        folder == "." && path != "." || path.starts_with(&format!("{folder}/"))
+        from != to && !ComponentHelpers::is_inside(to, from)
     }
 
     /// Keeps the first edge per (from, to). SCIP edges come first, so code evidence

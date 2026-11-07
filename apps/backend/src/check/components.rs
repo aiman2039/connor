@@ -76,13 +76,19 @@ impl ComponentHelpers {
         Ok(folders)
     }
 
-    /// C0001: a folder with a package manifest but no `.connor` file.
+    /// C0001: a folder with a package manifest but no `.connor` file. The nearest
+    /// enclosing component may allow it.
     pub(super) fn missing_connor(folders: &[FolderFacts]) -> Vec<Diagnostic> {
         folders
             .iter()
             .filter(|f| !f.has_connor)
             .filter_map(|f| {
                 let manifest = f.manifest?;
+                let enclosing = folders
+                    .iter()
+                    .filter(|c| c.has_connor && Self::is_inside(&f.folder, &c.folder))
+                    .max_by_key(|c| (c.folder != ".", c.folder.len()))
+                    .map(|c| c.folder.clone());
                 Some(Diagnostic {
                     file: Self::rel_file(&f.folder, manifest),
                     line: None,
@@ -95,6 +101,8 @@ impl ComponentHelpers {
                         "add `{}` with `title` and `oneLiner`",
                         Self::rel_file(&f.folder, ".connor")
                     )),
+                    component: enclosing,
+                    target: Some(f.folder.clone()),
                 })
             })
             .collect()
@@ -142,6 +150,8 @@ impl ComponentHelpers {
             code: Code::C0002,
             message,
             help: Some("`.connor` must be a JSONC object".to_string()),
+            component: None,
+            target: None,
         };
         let value =
             jsonc_parser::parse_to_serde_value(raw, &Default::default()).map_err(|err| {
@@ -167,8 +177,15 @@ impl ComponentHelpers {
                 code: Code::C0002,
                 message: format!("missing required field `{field}`"),
                 help: Some(format!("add a non-empty `\"{field}\"` string")),
+                component: None,
+                target: None,
             })
             .collect()
+    }
+
+    /// True when `path` is strictly inside `folder` (everything but `.` is inside `.`).
+    pub(super) fn is_inside(path: &str, folder: &str) -> bool {
+        folder == "." && path != "." || path.starts_with(&format!("{folder}/"))
     }
 
     /// `name` inside `folder`, repo-relative (`name` alone for the root).
