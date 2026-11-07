@@ -67,7 +67,7 @@ impl PersistHelpers {
         }
     }
 
-    fn save(workspace_root: &Path, json: &str) -> std::io::Result<()> {
+    pub(super) fn save(workspace_root: &Path, json: &str) -> std::io::Result<()> {
         let path = Self::path(workspace_root);
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;

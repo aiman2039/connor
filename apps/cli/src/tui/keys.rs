@@ -58,6 +58,9 @@ pub enum Action {
     OverlayDismiss,
     /// `y` in an overlay that asks (`/init` proposal): do it. `n` closes.
     OverlayConfirm,
+    /// Another letter or digit in an overlay: acts on the selected row (`/review` `s`,
+    /// `/bisect` 1-9 `b` `s`).
+    OverlayKey(char),
     /// `?` on an empty input: the help overlay.
     Help,
     PopupUp,
@@ -245,6 +248,7 @@ impl KeyMap {
             KeyCode::Right | KeyCode::Char('l') => Some(Action::NextFile),
             KeyCode::Enter => Some(Action::JumpFile),
             KeyCode::PageDown => Some(Action::PageDown),
+            KeyCode::Char(c) if c.is_ascii_alphanumeric() => Some(Action::OverlayKey(c)),
             _ => None,
         }
     }
@@ -447,6 +451,12 @@ mod tests {
             KeyMap::action(overlay, key(KeyCode::Char('d'))),
             Some(Action::OverlayDismiss)
         );
+        for c in ['s', 'b', '1', '9'] {
+            assert_eq!(
+                KeyMap::action(overlay, key(KeyCode::Char(c))),
+                Some(Action::OverlayKey(c))
+            );
+        }
     }
 
     #[test]

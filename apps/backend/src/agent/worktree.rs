@@ -198,20 +198,7 @@ impl WorktreeHelpers {
     /// and untracked (not ignored) files.
     pub fn diff(root: &Path, worktree: &ThreadWorktree) -> Result<WorktreeDiff, WorktreeError> {
         let dir = Self::thread_root(root, Some(worktree))?;
-        let base = worktree.base.as_str();
-        let mut files: Vec<String> = Self::git(&dir, &["diff", "--name-only", "-z", base])?
-            .split('\0')
-            .filter(|f| !f.is_empty())
-            .map(str::to_string)
-            .collect();
-        let mut diff = Self::git(&dir, &["diff", "--no-color", "--no-ext-diff", base])?;
-        let untracked = Self::git(&dir, &["ls-files", "--others", "--exclude-standard", "-z"])?;
-        for file in untracked.split('\0').filter(|f| !f.is_empty()) {
-            diff.push_str(&Self::new_file_diff(&dir, file)?);
-            files.push(file.to_string());
-        }
-        files.sort();
-        files.dedup();
+        let (files, mut diff) = Self::diff_against(&dir, &worktree.base)?;
         let uncommitted = Self::uncommitted(root, worktree)?;
         let truncated = diff.len() > MAX_DIFF_BYTES;
         if truncated {
@@ -229,6 +216,36 @@ impl WorktreeHelpers {
             truncated,
             uncommitted,
         })
+    }
+
+    /// Changes of the checkout at `dir` against `base` (a commit or ref): committed and
+    /// uncommitted edits plus untracked (not ignored) files. A sorted file list and the
+    /// unified diff text, not cut.
+    pub fn diff_against(dir: &Path, base: &str) -> Result<(Vec<String>, String), WorktreeError> {
+        let mut files: Vec<String> = Self::git(dir, &["diff", "--name-only", "-z", base, "--"])?
+            .split('\0')
+            .filter(|f| !f.is_empty())
+            .map(str::to_string)
+            .collect();
+        let mut diff = Self::git(dir, &["diff", "--no-color", "--no-ext-diff", base, "--"])?;
+        let untracked = Self::git(dir, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+        for file in untracked.split('\0').filter(|f| !f.is_empty()) {
+            diff.push_str(&Self::new_file_diff(dir, file)?);
+            files.push(file.to_string());
+        }
+        files.sort();
+        files.dedup();
+        Ok((files, diff))
+    }
+
+    /// The full commit id of `rev` in the checkout at `dir`; an error when it names no commit.
+    pub fn resolve_commit(dir: &Path, rev: &str) -> Result<String, WorktreeError> {
+        let spec = format!("{rev}^{{commit}}");
+        Ok(
+            Self::git(dir, &["rev-parse", "--verify", "--quiet", &spec])?
+                .trim()
+                .to_string(),
+        )
     }
 
     /// Removes the worktree folder; the branch is kept. Refuses uncommitted changes unless

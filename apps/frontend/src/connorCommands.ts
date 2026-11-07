@@ -42,7 +42,7 @@ export interface ComponentCheck {
 }
 
 /** What the center pane shows for a Connor command. `nonce` reruns the same view. */
-export type ConnorView = { kind: 'requests' } | { kind: 'check'; component?: string; nonce: number } | { kind: 'scope'; nonce: number };
+export type ConnorView = { kind: 'requests' } | { kind: 'check'; component?: string; nonce: number } | { kind: 'scope'; nonce: number } | { kind: 'review'; nonce: number };
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);

@@ -3025,6 +3025,12 @@
       {
         "path": "connor_backend::agent::worktree::WorktreeHelpers",
         "kind": "StaticMethod",
+        "name": "diff_against",
+        "signature": "pub fn diff_against(dir: &Path, base: &str) -> Result<(Vec<String>, String), WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
         "name": "enabled",
         "signature": "pub fn enabled() -> bool"
       },
@@ -3051,6 +3057,12 @@
         "kind": "StaticMethod",
         "name": "remove",
         "signature": "pub fn remove(root: &Path, worktree: &ThreadWorktree, force: bool) -> Result<(), WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "resolve_commit",
+        "signature": "pub fn resolve_commit(dir: &Path, rev: &str) -> Result<String, WorktreeError>"
       },
       {
         "path": "connor_backend::agent::worktree::WorktreeHelpers",
@@ -4079,6 +4091,12 @@
         "signature": "pub struct ComponentFindings"
       },
       {
+        "path": "connor_backend::check::scoped",
+        "kind": "Struct",
+        "name": "TouchedFindings",
+        "signature": "pub struct TouchedFindings"
+      },
+      {
         "path": "connor_backend::check::scoped::CheckHelpers",
         "kind": "StaticMethod",
         "name": "component_findings",
@@ -4089,6 +4107,12 @@
         "kind": "StaticMethod",
         "name": "run_component",
         "signature": "pub fn run_component(workspace_root: &Path, scip: &ScipIndex, target: &CheckTarget) -> Result<ComponentFindings, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::scoped::CheckHelpers",
+        "kind": "StaticMethod",
+        "name": "touched_findings",
+        "signature": "pub fn touched_findings(report: CheckReport, files: &[String]) -> TouchedFindings"
       },
       {
         "path": "connor_backend::check::scoped::CheckTarget",
@@ -4119,6 +4143,18 @@
         "kind": "Field",
         "name": "index",
         "signature": "pub index: Vec<IndexStatus, Global>"
+      },
+      {
+        "path": "connor_backend::check::scoped::TouchedFindings",
+        "kind": "Field",
+        "name": "components",
+        "signature": "pub components: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::check::scoped::TouchedFindings",
+        "kind": "Field",
+        "name": "diagnostics",
+        "signature": "pub diagnostics: Vec<Diagnostic, Global>"
       }
     ],
     "apps/backend/src/commands": [
@@ -4427,6 +4463,12 @@
         "kind": "EnumMember",
         "name": "Model",
         "signature": "Model"
+      },
+      {
+        "path": "connor_backend::commands::CommandGroup",
+        "kind": "EnumMember",
+        "name": "Review",
+        "signature": "Review"
       },
       {
         "path": "connor_backend::commands::CommandGroup",
@@ -7981,6 +8023,404 @@
         "signature": "pub timestamp_ms: u64"
       }
     ],
+    "apps/backend/src/review": [
+      {
+        "path": "connor_backend",
+        "kind": "Module",
+        "name": "review",
+        "signature": "pub mod review"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Enum",
+        "name": "ReviewError",
+        "signature": "pub enum ReviewError"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Enum",
+        "name": "Severity",
+        "signature": "pub enum Severity"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "AskReviewInput",
+        "signature": "pub struct AskReviewInput<'a>"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "ComponentIntent",
+        "signature": "pub struct ComponentIntent"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "ReviewFinding",
+        "signature": "pub struct ReviewFinding"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "ReviewHelpers",
+        "signature": "pub struct ReviewHelpers"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "ReviewMaterial",
+        "signature": "pub struct ReviewMaterial"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "ReviewReport",
+        "signature": "pub struct ReviewReport"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "ReviewTarget",
+        "signature": "pub struct ReviewTarget"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "SkippedFile",
+        "signature": "pub struct SkippedFile"
+      },
+      {
+        "path": "connor_backend::review",
+        "kind": "Struct",
+        "name": "TargetInput",
+        "signature": "pub struct TargetInput<'a>"
+      },
+      {
+        "path": "connor_backend::review::AskReviewInput",
+        "kind": "Field",
+        "name": "client",
+        "signature": "pub client: &'a ModelClient"
+      },
+      {
+        "path": "connor_backend::review::AskReviewInput",
+        "kind": "Field",
+        "name": "material",
+        "signature": "pub material: &'a ReviewMaterial"
+      },
+      {
+        "path": "connor_backend::review::AskReviewInput",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: &'a str"
+      },
+      {
+        "path": "connor_backend::review::ComponentIntent",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::review::ComponentIntent",
+        "kind": "Field",
+        "name": "spec",
+        "signature": "pub spec: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewError",
+        "kind": "EnumMember",
+        "name": "Check",
+        "signature": "Check"
+      },
+      {
+        "path": "connor_backend::review::ReviewError",
+        "kind": "EnumMember",
+        "name": "Diff",
+        "signature": "Diff"
+      },
+      {
+        "path": "connor_backend::review::ReviewError",
+        "kind": "EnumMember",
+        "name": "Model",
+        "signature": "Model"
+      },
+      {
+        "path": "connor_backend::review::ReviewError",
+        "kind": "EnumMember",
+        "name": "NoChanges",
+        "signature": "NoChanges"
+      },
+      {
+        "path": "connor_backend::review::ReviewError",
+        "kind": "EnumMember",
+        "name": "Target",
+        "signature": "Target"
+      },
+      {
+        "path": "connor_backend::review::ReviewError::Check",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewError::Diff",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewError::Model",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewError::NoChanges",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewError::Target",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewFinding",
+        "kind": "Field",
+        "name": "detail",
+        "signature": "pub detail: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewFinding",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewFinding",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: Option<usize>"
+      },
+      {
+        "path": "connor_backend::review::ReviewFinding",
+        "kind": "Field",
+        "name": "severity",
+        "signature": "pub severity: Severity"
+      },
+      {
+        "path": "connor_backend::review::ReviewFinding",
+        "kind": "Field",
+        "name": "suggestion",
+        "signature": "pub suggestion: Option<String>"
+      },
+      {
+        "path": "connor_backend::review::ReviewFinding",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewHelpers",
+        "kind": "StaticMethod",
+        "name": "ask",
+        "signature": "pub async fn ask(input: AskReviewInput<'_>) -> Result<Vec<ReviewFinding>, ReviewError>"
+      },
+      {
+        "path": "connor_backend::review::ReviewHelpers",
+        "kind": "StaticMethod",
+        "name": "gather",
+        "signature": "pub fn gather(target: &ReviewTarget, scip: &ScipIndex) -> Result<ReviewMaterial, ReviewError>"
+      },
+      {
+        "path": "connor_backend::review::ReviewHelpers",
+        "kind": "StaticMethod",
+        "name": "report",
+        "signature": "pub fn report(material: ReviewMaterial, findings: Vec<ReviewFinding>) -> ReviewReport"
+      },
+      {
+        "path": "connor_backend::review::ReviewHelpers",
+        "kind": "StaticMethod",
+        "name": "target",
+        "signature": "pub fn target(input: TargetInput<'_>) -> Result<ReviewTarget, ReviewError>"
+      },
+      {
+        "path": "connor_backend::review::ReviewMaterial",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewMaterial",
+        "kind": "Field",
+        "name": "check",
+        "signature": "pub check: Vec<Diagnostic, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewMaterial",
+        "kind": "Field",
+        "name": "components",
+        "signature": "pub components: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewMaterial",
+        "kind": "Field",
+        "name": "diff",
+        "signature": "pub diff: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewMaterial",
+        "kind": "Field",
+        "name": "files",
+        "signature": "pub files: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewMaterial",
+        "kind": "Field",
+        "name": "intents",
+        "signature": "pub intents: Vec<ComponentIntent, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewMaterial",
+        "kind": "Field",
+        "name": "label",
+        "signature": "pub label: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewMaterial",
+        "kind": "Field",
+        "name": "skipped",
+        "signature": "pub skipped: Vec<SkippedFile, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewReport",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewReport",
+        "kind": "Field",
+        "name": "check",
+        "signature": "pub check: Vec<Diagnostic, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewReport",
+        "kind": "Field",
+        "name": "components",
+        "signature": "pub components: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewReport",
+        "kind": "Field",
+        "name": "context_note",
+        "signature": "pub context_note: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewReport",
+        "kind": "Field",
+        "name": "files",
+        "signature": "pub files: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewReport",
+        "kind": "Field",
+        "name": "findings",
+        "signature": "pub findings: Vec<ReviewFinding, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewReport",
+        "kind": "Field",
+        "name": "label",
+        "signature": "pub label: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewReport",
+        "kind": "Field",
+        "name": "skipped",
+        "signature": "pub skipped: Vec<SkippedFile, Global>"
+      },
+      {
+        "path": "connor_backend::review::ReviewTarget",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: String"
+      },
+      {
+        "path": "connor_backend::review::ReviewTarget",
+        "kind": "Field",
+        "name": "dir",
+        "signature": "pub dir: PathBuf"
+      },
+      {
+        "path": "connor_backend::review::ReviewTarget",
+        "kind": "Field",
+        "name": "label",
+        "signature": "pub label: String"
+      },
+      {
+        "path": "connor_backend::review::Severity",
+        "kind": "EnumMember",
+        "name": "High",
+        "signature": "High"
+      },
+      {
+        "path": "connor_backend::review::Severity",
+        "kind": "EnumMember",
+        "name": "Low",
+        "signature": "Low"
+      },
+      {
+        "path": "connor_backend::review::Severity",
+        "kind": "EnumMember",
+        "name": "Medium",
+        "signature": "Medium"
+      },
+      {
+        "path": "connor_backend::review::Severity",
+        "kind": "Method",
+        "name": "as_str",
+        "signature": "pub fn as_str(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::review::SkippedFile",
+        "kind": "Field",
+        "name": "bytes",
+        "signature": "pub bytes: usize"
+      },
+      {
+        "path": "connor_backend::review::SkippedFile",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::review::SkippedFile",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::review::TargetInput",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: Option<&'a str>"
+      },
+      {
+        "path": "connor_backend::review::TargetInput",
+        "kind": "Field",
+        "name": "thread_root",
+        "signature": "pub thread_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::review::TargetInput",
+        "kind": "Field",
+        "name": "worktree",
+        "signature": "pub worktree: Option<&'a ThreadWorktree>"
+      }
+    ],
     "apps/backend/src/routes": [
       {
         "path": "connor_backend",
@@ -9693,6 +10133,144 @@
         "signature": "pub usage_logs: Vec<UsageLogEntry, Global>"
       },
       {
+        "path": "connor_backend::routes::queue",
+        "kind": "Struct",
+        "name": "AskItemsInput",
+        "signature": "pub struct AskItemsInput<'a>"
+      },
+      {
+        "path": "connor_backend::routes::queue",
+        "kind": "Struct",
+        "name": "AskSubitemsInput",
+        "signature": "pub struct AskSubitemsInput<'a>"
+      },
+      {
+        "path": "connor_backend::routes::queue",
+        "kind": "Struct",
+        "name": "ProposedItems",
+        "signature": "pub struct ProposedItems"
+      },
+      {
+        "path": "connor_backend::routes::queue",
+        "kind": "Struct",
+        "name": "QueueHelpers",
+        "signature": "pub struct QueueHelpers"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskItemsInput",
+        "kind": "Field",
+        "name": "client",
+        "signature": "pub client: &'a ModelClient"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskItemsInput",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskItemsInput",
+        "kind": "Field",
+        "name": "request",
+        "signature": "pub request: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskItemsInput",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: &'a ScopedThread"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskItemsInput",
+        "kind": "Field",
+        "name": "workspace_root",
+        "signature": "pub workspace_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskSubitemsInput",
+        "kind": "Field",
+        "name": "client",
+        "signature": "pub client: &'a ModelClient"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskSubitemsInput",
+        "kind": "Field",
+        "name": "item",
+        "signature": "pub item: &'a ReviewItem"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskSubitemsInput",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskSubitemsInput",
+        "kind": "Field",
+        "name": "question",
+        "signature": "pub question: Option<&'a str>"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskSubitemsInput",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: &'a ScopedThread"
+      },
+      {
+        "path": "connor_backend::routes::queue::AskSubitemsInput",
+        "kind": "Field",
+        "name": "workspace_root",
+        "signature": "pub workspace_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::routes::queue::ProposedItems",
+        "kind": "Field",
+        "name": "items",
+        "signature": "pub items: Vec<ReviewItem, Global>"
+      },
+      {
+        "path": "connor_backend::routes::queue::ProposedItems",
+        "kind": "Field",
+        "name": "reply",
+        "signature": "pub reply: String"
+      },
+      {
+        "path": "connor_backend::routes::queue::QueueHelpers",
+        "kind": "StaticMethod",
+        "name": "add_items",
+        "signature": "pub fn add_items(thread: &mut ScopedThread, proposed: ProposedItems) -> usize"
+      },
+      {
+        "path": "connor_backend::routes::queue::QueueHelpers",
+        "kind": "StaticMethod",
+        "name": "ask_items",
+        "signature": "pub async fn ask_items(input: AskItemsInput<'_>) -> ProposedItems"
+      },
+      {
+        "path": "connor_backend::routes::queue::QueueHelpers",
+        "kind": "StaticMethod",
+        "name": "ask_subitems",
+        "signature": "pub async fn ask_subitems(input: AskSubitemsInput<'_>) -> Vec<ReviewItem>"
+      },
+      {
+        "path": "connor_backend::routes::queue::QueueHelpers",
+        "kind": "StaticMethod",
+        "name": "open_scope",
+        "signature": "pub fn open_scope(root: &Path, scope: &str, goal: &str) -> Result<ScopedThread, BackendError>"
+      },
+      {
+        "path": "connor_backend::routes::queue::QueueHelpers",
+        "kind": "StaticMethod",
+        "name": "save_thread",
+        "signature": "pub fn save_thread(root: &Path, thread: &ScopedThread) -> Result<(), BackendError>"
+      },
+      {
+        "path": "connor_backend::routes::queue::QueueHelpers",
+        "kind": "StaticMethod",
+        "name": "submit",
+        "signature": "pub fn submit(root: &Path, thread: &mut ScopedThread) -> Result<bool, BackendError>"
+      },
+      {
         "path": "connor_backend::routes::requests",
         "kind": "Struct",
         "name": "AcceptedRequest",
@@ -9721,6 +10299,18 @@
         "kind": "Field",
         "name": "status",
         "signature": "pub status: Option<RequestStatus>"
+      },
+      {
+        "path": "connor_backend::routes::review",
+        "kind": "Struct",
+        "name": "AgentReviewBody",
+        "signature": "pub struct AgentReviewBody"
+      },
+      {
+        "path": "connor_backend::routes::review::AgentReviewBody",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: Option<String>"
       },
       {
         "path": "connor_backend::routes::setup",
@@ -12801,6 +13391,12 @@
       {
         "path": "connor_cli::tui::keys::Action",
         "kind": "EnumMember",
+        "name": "OverlayKey",
+        "signature": "OverlayKey(char)"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
         "name": "PageDown",
         "signature": "PageDown"
       },
@@ -13461,8 +14057,20 @@
       {
         "path": "connor_cli::tui::state::PickKind",
         "kind": "EnumMember",
+        "name": "Queue",
+        "signature": "Queue"
+      },
+      {
+        "path": "connor_cli::tui::state::PickKind",
+        "kind": "EnumMember",
         "name": "Requests",
         "signature": "Requests"
+      },
+      {
+        "path": "connor_cli::tui::state::PickKind",
+        "kind": "EnumMember",
+        "name": "ReviewFindings",
+        "signature": "ReviewFindings"
       },
       {
         "path": "connor_cli::tui::state::PickKind",

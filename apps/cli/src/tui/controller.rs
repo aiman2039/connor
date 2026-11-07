@@ -103,6 +103,8 @@ pub struct Controller {
     init: Option<commands::InitJob>,
     /// The `/init` proposal the overlay shows; `y` writes it.
     init_proposal: Option<connor_backend::init::SpecProposal>,
+    /// `/review` and `/bisect`: jobs on the runtime and what they returned.
+    review: commands::ReviewJobs,
     /// Sent messages and commands (↑ ↓, Ctrl+R).
     history: InputHistory,
     /// ↑ ↓ browsing state.
@@ -164,6 +166,7 @@ impl Controller {
             mcp_restart: None,
             init: None,
             init_proposal: None,
+            review: commands::ReviewJobs::default(),
             after_run: None,
             edit: None,
             files: None,
@@ -214,6 +217,7 @@ impl Controller {
         self.poll_check();
         self.poll_mcp_restart();
         self.poll_init();
+        self.poll_review();
     }
 
     /// Waits for one bridge message and applies it (tests).
@@ -283,6 +287,7 @@ impl Controller {
             }
             Action::OverlayConfirm => self.overlay_confirm()?,
             Action::OverlayDismiss => self.overlay_dismiss()?,
+            Action::OverlayKey(c) => self.overlay_key(c)?,
             Action::Help => self.show_help(None)?,
             Action::PopupUp => self.app.move_popup(-1),
             Action::PopupDown => self.app.move_popup(1),

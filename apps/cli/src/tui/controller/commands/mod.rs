@@ -8,6 +8,7 @@ mod input;
 mod inspect;
 mod mode;
 mod model;
+mod review;
 mod setup;
 mod share;
 mod thread;
@@ -15,6 +16,7 @@ mod worktree;
 
 use connor_backend::commands::{CommandGroup, CommandHelpers, CommandSpec, ParsedCommand, Surface};
 pub(super) use inspect::McpRestart;
+pub(super) use review::ReviewJobs;
 pub(super) use setup::InitJob;
 
 use super::Controller;
@@ -36,6 +38,7 @@ impl Controller {
             CommandGroup::Input => self.input_command(cmd),
             CommandGroup::Mode => self.mode_command(cmd),
             CommandGroup::Setup => self.setup_command(cmd),
+            CommandGroup::Review => self.review_command(cmd),
         }
     }
 

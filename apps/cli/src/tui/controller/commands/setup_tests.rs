@@ -41,11 +41,11 @@ fn repo() -> PathBuf {
             r#"{ "title": "B", "oneLiner": "the b" }"#,
         ),
         (
-            ".connor/commands/review.md",
+            ".connor/commands/audit.md",
             "---\ndescription: Review a file\nargument-hint: <file>\n---\nReview $1 carefully.",
         ),
         (
-            "a/.connor/commands/review.md",
+            "a/.connor/commands/audit.md",
             "---\ndescription: Review in a\nargument-hint: <file>\n---\nReview $1 inside a. All: $ARGUMENTS",
         ),
         (
@@ -154,7 +154,7 @@ async fn custom_commands_show_in_the_popup_and_help_and_send_the_prompt() {
     let mut c = controller(&root, json!([reply("reviewed")]));
 
     // The popup lists custom commands of the scope (`a` wins over the root file).
-    type_text(&mut c, "/rev");
+    type_text(&mut c, "/aud");
     let rows: Vec<(String, String)> = c
         .app
         .popup_matches()
@@ -162,36 +162,36 @@ async fn custom_commands_show_in_the_popup_and_help_and_send_the_prompt() {
         .map(|item| (item.name().to_string(), item.summary()))
         .collect();
     assert!(
-        rows.contains(&("review".to_string(), "(custom) Review in a".to_string())),
+        rows.contains(&("audit".to_string(), "(custom) Review in a".to_string())),
         "{rows:?}"
     );
     assert!(
         c.app
             .popup_matches()
             .iter()
-            .any(|i| matches!(i, PopupItem::Custom(cmd) if cmd.usage() == "/review <file>"))
+            .any(|i| matches!(i, PopupItem::Custom(cmd) if cmd.usage() == "/audit <file>"))
     );
     c.app.input.take();
 
-    // `/help` lists them and the skipped file; `/help review` shows the template.
+    // `/help` lists them and the skipped file; `/help audit` shows the template.
     type_line(&mut c, "/help");
     let help = c.app.overlay.take().unwrap().lines.join("\n");
     for want in [
         "Custom (.connor/commands)",
-        "/review <file>",
+        "/audit <file>",
         "Review in a",
         "`/help` is a built-in command",
         "/init [component]",
     ] {
         assert!(help.contains(want), "missing `{want}` in:\n{help}");
     }
-    type_line(&mut c, "/help review");
+    type_line(&mut c, "/help audit");
     let one = c.app.overlay.take().unwrap().lines.join("\n");
-    assert!(one.contains("a/.connor/commands/review.md"), "{one}");
+    assert!(one.contains("a/.connor/commands/audit.md"), "{one}");
     assert!(one.contains("Review $1 inside a."), "{one}");
 
     // Enter sends the expanded prompt as the user message.
-    type_line(&mut c, "/review src/lib.rs \"with care\"");
+    type_line(&mut c, "/audit src/lib.rs \"with care\"");
     assert!(c.app.flash.is_none(), "{:?}", c.app.flash);
     assert_eq!(
         users(&c),
@@ -200,7 +200,7 @@ async fn custom_commands_show_in_the_popup_and_help_and_send_the_prompt() {
     assert!(
         notices(&c)
             .iter()
-            .any(|n| n == "/review (custom command from a/.connor/commands/review.md)")
+            .any(|n| n == "/audit (custom command from a/.connor/commands/audit.md)")
     );
     settle(&mut c).await;
     let _ = std::fs::remove_dir_all(&root);

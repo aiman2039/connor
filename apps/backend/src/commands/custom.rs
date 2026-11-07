@@ -1,7 +1,7 @@
 //! Custom commands (#263 P2): Markdown files in `.connor/commands/*.md` become `/name`.
 //!
 //! The format matches Claude Code (`.claude/commands`) and opencode (`.opencode/commands`):
-//! optional YAML frontmatter (`description`, `argument-hint`, `model`, `scope`) and a body
+//! optional frontmatter (`description`, `argument-hint`, `model`, `scope`) and a body
 //! that is the prompt template. `$ARGUMENTS` is the whole argument text, `$1`, `$2`, … are
 //! the words (quotes keep spaces). A template with no placeholder gets the arguments
 //! appended. Unknown frontmatter keys (`allowed-tools`, `agent`, …) are ignored.
@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use super::CommandHelpers;
 use crate::scope::ScopeHelpers;
@@ -102,19 +102,13 @@ impl CustomCommandSet {
     }
 }
 
-/// The frontmatter keys Connor reads. Values may be any YAML (Claude Code writes
-/// `argument-hint: [message]`, which YAML reads as a list).
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+/// The frontmatter keys Connor reads, each one line of plain text.
+#[derive(Debug, Default)]
 struct Frontmatter {
-    #[serde(default)]
-    description: Option<serde_yaml::Value>,
-    #[serde(default)]
-    argument_hint: Option<serde_yaml::Value>,
-    #[serde(default)]
-    model: Option<serde_yaml::Value>,
-    #[serde(default)]
-    scope: Option<serde_yaml::Value>,
+    description: Option<String>,
+    argument_hint: Option<String>,
+    model: Option<String>,
+    scope: Option<String>,
 }
 
 /// One `.md` file found on disk.
@@ -249,16 +243,15 @@ impl CustomCommands {
         let (front, body) = Self::split_frontmatter(&text);
         let front: Frontmatter = match front {
             None => Frontmatter::default(),
-            Some(yaml) if yaml.trim().is_empty() => Frontmatter::default(),
-            Some(yaml) => serde_yaml::from_str(yaml)
-                .or_else(|err| Self::loose_frontmatter(yaml).ok_or(err))
+            Some(front) if front.trim().is_empty() => Frontmatter::default(),
+            Some(front) => Self::read_frontmatter(front)
                 .map_err(|err| format!("{source}: skipped, bad frontmatter: {err}"))?,
         };
         let template = body.trim().to_string();
         if template.is_empty() {
             return Err(format!("{source}: skipped, the prompt is empty"));
         }
-        let model = Self::scalar(front.model);
+        let model = front.model;
         if let Some(model) = &model
             && !model.contains('/')
         {
@@ -268,40 +261,42 @@ impl CustomCommands {
         }
         Ok(CustomCommand {
             name,
-            description: Self::scalar(front.description).unwrap_or_default(),
-            argument_hint: Self::scalar(front.argument_hint),
+            description: front.description.unwrap_or_default(),
+            argument_hint: front.argument_hint,
             model,
-            scope: Self::scalar(front.scope).map(|s| ScopeHelpers::normalize_rel_folder(&s)),
+            scope: front.scope.map(|s| ScopeHelpers::normalize_rel_folder(&s)),
             template,
             source,
         })
     }
 
-    /// Claude Code writes `argument-hint: [file] [focus]`, which is not valid YAML. When
-    /// YAML fails, each top-level `key: value` line is read as plain text (quotes
-    /// dropped); `None` when a line is neither that, a comment, blank, nor indented.
-    fn loose_frontmatter(yaml: &str) -> Option<Frontmatter> {
+    /// Each top-level `key: value` line, read as plain text (one pair of surrounding
+    /// quotes dropped), so Claude Code's `argument-hint: [file] [focus]` reads as written.
+    /// Blank, `#` comment and indented lines are skipped; unknown keys are ignored.
+    fn read_frontmatter(text: &str) -> Result<Frontmatter, String> {
         let mut front = Frontmatter::default();
-        for line in yaml.lines() {
+        for (n, line) in text.lines().enumerate() {
             let trimmed = line.trim();
             if trimmed.is_empty() || trimmed.starts_with('#') || line.starts_with([' ', '\t']) {
                 continue;
             }
-            let (key, value) = line.split_once(':')?;
+            let bad = || format!("line {} is not `key: value`", n + 1);
+            let (key, value) = line.split_once(':').ok_or_else(bad)?;
             let key = key.trim();
             if key.is_empty()
                 || !key
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
             {
-                return None;
+                return Err(bad());
             }
             let value = value.trim();
             let value = ['"', '\'']
                 .iter()
                 .find_map(|q| value.strip_prefix(*q).and_then(|v| v.strip_suffix(*q)))
                 .unwrap_or(value);
-            let value = Some(serde_yaml::Value::String(value.to_string()));
+            let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
+            let value = (!value.is_empty()).then_some(value);
             match key {
                 "description" => front.description = value,
                 "argument-hint" => front.argument_hint = value,
@@ -310,7 +305,7 @@ impl CustomCommands {
                 _ => {}
             }
         }
-        Some(front)
+        Ok(front)
     }
 
     fn valid_name(name: &str) -> bool {
@@ -339,28 +334,6 @@ impl CustomCommands {
             offset += line.len();
         }
         (None, text)
-    }
-
-    /// One line of text from a YAML value: a string or number as it is, a list joined
-    /// with spaces (`[file]` → `[file]`), empty or null → `None`.
-    fn scalar(value: Option<serde_yaml::Value>) -> Option<String> {
-        use serde_yaml::Value;
-        let text = match value? {
-            Value::String(s) => s,
-            Value::Number(n) => n.to_string(),
-            Value::Bool(b) => b.to_string(),
-            Value::Sequence(items) => {
-                let parts: Vec<String> = items
-                    .into_iter()
-                    .filter_map(|v| Self::scalar(Some(v)))
-                    .map(|s| format!("[{s}]"))
-                    .collect();
-                parts.join(" ")
-            }
-            Value::Null | Value::Mapping(_) | Value::Tagged(_) => return None,
-        };
-        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        (!text.is_empty()).then_some(text)
     }
 
     /// Words of the argument text; quotes keep spaces. An open quote takes the rest.
@@ -532,23 +505,23 @@ mod tests {
     #[test]
     fn typed_lines_and_completion() {
         let dir = fixture(&[
-            (".connor/commands/review.md", "r $ARGUMENTS"),
-            (".connor/commands/pre-review.md", "p"),
+            (".connor/commands/audit.md", "r $ARGUMENTS"),
+            (".connor/commands/pre-audit.md", "p"),
         ]);
         let set = CustomCommands::load(&dir, ".");
-        let (cmd, args) = set.parse("  /review src/lib.rs  fast ").unwrap();
+        let (cmd, args) = set.parse("  /audit src/lib.rs  fast ").unwrap();
         assert_eq!(
             (cmd.name.as_str(), args.as_str()),
-            ("review", "src/lib.rs  fast")
+            ("audit", "src/lib.rs  fast")
         );
-        assert!(set.parse("//review").is_none());
-        assert!(set.parse("review").is_none());
+        assert!(set.parse("//audit").is_none());
+        assert!(set.parse("audit").is_none());
         assert!(set.parse("/nope").is_none());
         let names: Vec<&str> = set
-            .complete("/rev")
+            .complete("/aud")
             .iter()
             .map(|c| c.name.as_str())
             .collect();
-        assert_eq!(names, ["review", "pre-review"]);
+        assert_eq!(names, ["audit", "pre-audit"]);
     }
 }

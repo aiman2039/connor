@@ -235,10 +235,13 @@ in progress". In the web UI, type `/` at the start of the agent composer, or pre
 | `/init [component]` | draft or refresh the `.connor.md` of the component that holds the scope, or the named one; see [`/init`](components.md#init) |
 | `/<custom> [arguments]` | a [custom command](#custom-commands) from `.connor/commands/<custom>.md` |
 
+| `/review [base]` | the thread's model reviews the thread's changes: the worktree against the commit it started from, or the thread's checkout against the git rev `base` (a thread in the main tree needs one, e.g. `/review HEAD`). Connor sends the diff (whole files only, at most 20 KB per file and 60 KB in total; larger files are listed as "not reviewed"), the `connor check` findings (all stages) of the components the diff touches, and those components' ```` ```connor ```` blocks; the model returns findings `{file, line, severity: high\|medium\|low, title, detail, suggestion}` (bugs and scope or architecture violations, no style nits). TUI: overlay grouped by file, most severe first; Enter shows the code, `s` (or `/review send`) adds the findings as a `[context]` note for the next message. Web: center Review view with severity chips, a click opens the file (main tree) at the line, the check findings below, and **Send to agent**. Not during a run. API: `POST /api/agent/threads/{id}/review {base?}` → `{label, base, files, skipped, components, check, findings, contextNote}`; "Send to agent" posts `contextNote` to `…/context` |
+| `/bisect [request]` | the One-by-One review queue of the thread's scope (one queue per scope, the same one the web **Queue** tab shows). When the queue is empty, or with a request, the model adds 2–4 items for the request (default: the thread's goal). Web: opens the Queue tab (answer, split, submit there). TUI: overlay with each item's status, options and staged answer; 1-9 pick an option for the selected item, `b` splits it (the model, else Part A / Part B in place), `s` submits the batch (answers are saved as `spec` lines in the scope's `.connor.jsonc`; a target outside the scope pauses the submit until it is approved in the web Queue tab); `/bisect answer <n> <text>` stages a free answer, `/bisect split <n> [question]`, `/bisect submit`. The TUI reads and writes the queue in `.connor-state/web.json`; a running `connor serve` keeps its own copy and overwrites that file when its queue changes, so use one surface at a time. Not during a run |
+
 ### Custom commands
 
 A Markdown file in `.connor/commands/` is a slash command named after the file:
-`.connor/commands/review.md` is `/review`. The format is the one Claude Code
+`.connor/commands/bugs.md` is `/bugs`. The format is the one Claude Code
 (`.claude/commands`) and opencode (`.opencode/commands`) use, so those files work when
 copied. Optional YAML frontmatter, then the prompt:
 
@@ -271,7 +274,7 @@ Where Connor looks: `.connor/commands/` at the repo root and in each folder from
 down to the thread's scope, so `apps/cli/.connor/commands/*.md` serve threads scoped at
 `apps/cli` or below. On a name clash the deeper folder wins. A built-in command always
 wins: a file named like a built-in or an alias (`help.md`) is skipped. A file is also
-skipped when its name is not `a-z`, `0-9` and `-`, its frontmatter is not valid YAML, its
+skipped when its name is not `a-z`, `0-9` and `-`, its frontmatter has a line that is not `key: value`, its
 prompt is empty, its `model` has no `/`, or it is over 64 KB. `/help` lists skipped files
 with the reason. Files are read again on each use (typing `/`, Enter), so edits show at
 once. Custom commands do not run during a run. They use the main tree, not the thread's
