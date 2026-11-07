@@ -122,16 +122,29 @@ impl AgentRunner<'_> {
                 }
                 // The pre-tool hooks already ran before the pause.
                 let hooks = self.hooks(thread, on_event);
+                let gate = if matches!(approval, Approval::Unsandboxed { .. }) {
+                    Gate::Unsandboxed
+                } else {
+                    Gate::Approved
+                };
                 match self
-                    .execute_call(thread, &hooks, first, Gate::Approved, false, on_event)
+                    .execute_call(thread, &hooks, first, gate, false, on_event)
                     .await
                 {
                     CallEnd::Done(result) => results.push(result),
-                    CallEnd::NeedsApproval(_) => results.push(ContentBlock::ToolResult {
-                        tool_use_id: first.id.clone(),
-                        content: "approval did not apply".to_string(),
-                        is_error: true,
-                    }),
+                    // e.g. an approved command that the sandbox then stopped: ask again.
+                    CallEnd::NeedsApproval(next) => {
+                        on_event(AgentEvent::PermissionRequest {
+                            tool_call_id: first.id.clone(),
+                            approval: next.clone(),
+                        });
+                        thread.pending = Some(PendingTools {
+                            calls,
+                            results,
+                            approval: next.clone(),
+                        });
+                        return Ok(RunEnd::Paused(next));
+                    }
                 }
             }
         }
@@ -226,11 +239,7 @@ impl AgentRunner<'_> {
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> StepEnd {
         for (index, call) in calls.iter().enumerate() {
-            let gate = if Self::command_allowed(thread, call) {
-                Gate::Approved
-            } else {
-                Gate::Check
-            };
+            let gate = Self::remembered_gate(thread, call);
             match self
                 .execute_call(thread, hooks, call, gate, true, on_event)
                 .await
@@ -413,23 +422,36 @@ impl AgentRunner<'_> {
             Approval::Command { argv } => {
                 thread.allowed_commands.insert(argv.clone());
             }
+            Approval::Unsandboxed { argv, .. } => {
+                thread.unsandboxed_commands.insert(argv.clone());
+            }
         }
     }
 
-    fn command_allowed(thread: &AgentThread, call: &ToolCall) -> bool {
-        call.name == "run_command"
-            && call
-                .input
-                .get("argv")
-                .and_then(serde_json::Value::as_array)
-                .map(|items| {
-                    items
-                        .iter()
-                        .filter_map(serde_json::Value::as_str)
-                        .map(str::to_string)
-                        .collect::<Vec<_>>()
-                })
-                .is_some_and(|argv| thread.allowed_commands.contains(&argv))
+    /// The gate for a call the user already allowed for this thread, else `Check`.
+    fn remembered_gate(thread: &AgentThread, call: &ToolCall) -> Gate {
+        if call.name != "run_command" {
+            return Gate::Check;
+        }
+        let argv: Vec<String> = call
+            .input
+            .get("argv")
+            .and_then(serde_json::Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if thread.unsandboxed_commands.contains(&argv) {
+            Gate::Unsandboxed
+        } else if thread.allowed_commands.contains(&argv) {
+            Gate::Approved
+        } else {
+            Gate::Check
+        }
     }
 
     /// Deepest folder that contains both `a` and `b` (repo-relative, `.` for the root).
@@ -953,5 +975,32 @@ mod tests {
             hook_outcomes(&f.events),
             [("pre_tool".to_string(), "failed".to_string())]
         );
+    }
+
+    #[tokio::test]
+    async fn approved_command_blocked_by_sandbox_asks_again_then_runs_unsandboxed() {
+        if crate::agent::Sandbox::detect() == crate::agent::Sandbox::None {
+            eprintln!("skipped: no OS sandbox");
+            return;
+        }
+        let mut f = Fixture::new(vec![
+            call("c1", "run_command", json!({ "argv": ["touch", "b/x"] })),
+            text("done"),
+        ]);
+        f.root = crate::agent::tools::tests::repo_outside_temp("runner");
+        assert!(matches!(
+            f.send("touch b").await,
+            RunEnd::Paused(Approval::Command { .. })
+        ));
+        assert!(matches!(
+            f.resume(Decision::AllowOnce).await,
+            RunEnd::Paused(Approval::Unsandboxed { .. })
+        ));
+        assert!(!f.root.join("b/x").exists());
+        assert_eq!(
+            f.resume(Decision::AllowOnce).await,
+            RunEnd::Done(StopReason::EndTurn)
+        );
+        assert!(f.root.join("b/x").exists());
     }
 }

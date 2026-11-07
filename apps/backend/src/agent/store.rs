@@ -35,6 +35,8 @@ enum Record {
         scope: String,
         pending: Option<PendingTools>,
         allowed_commands: BTreeSet<Vec<String>>,
+        #[serde(default)]
+        unsandboxed_commands: BTreeSet<Vec<String>>,
         rules_digest: Option<String>,
         /// The trailing user message that was not sent yet.
         tail: Option<Message>,
@@ -120,15 +122,25 @@ impl ThreadStore {
                     scope,
                     pending,
                     allowed_commands,
+                    unsandboxed_commands,
                     rules_digest,
                     tail,
                 } => {
-                    thread = Some((scope, pending, allowed_commands, rules_digest, tail));
+                    thread = Some((
+                        scope,
+                        pending,
+                        allowed_commands,
+                        unsandboxed_commands,
+                        rules_digest,
+                        tail,
+                    ));
                 }
             }
         }
-        let (Some(header), Some((scope, pending, allowed_commands, rules_digest, tail))) =
-            (header, thread)
+        let (
+            Some(header),
+            Some((scope, pending, allowed_commands, unsandboxed_commands, rules_digest, tail)),
+        ) = (header, thread)
         else {
             return Err(StoreError::Corrupt {
                 path: path.display().to_string(),
@@ -142,6 +154,7 @@ impl ThreadStore {
         thread.messages = messages;
         thread.pending = pending;
         thread.allowed_commands = allowed_commands;
+        thread.unsandboxed_commands = unsandboxed_commands;
         thread.rules_digest = rules_digest;
         Ok((header, thread, saved))
     }
@@ -199,6 +212,7 @@ impl ThreadStore {
             scope: thread.scope.clone(),
             pending: thread.pending.clone(),
             allowed_commands: thread.allowed_commands.clone(),
+            unsandboxed_commands: thread.unsandboxed_commands.clone(),
             rules_digest: thread.rules_digest.clone(),
             tail: thread.messages.get(final_len).cloned(),
         })
