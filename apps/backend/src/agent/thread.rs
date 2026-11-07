@@ -100,6 +100,17 @@ pub enum RunEnd {
     Blocked(String),
 }
 
+/// One part of the system prompt and its estimated size (context receipt).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ContextItem {
+    /// `instructions`, a rule file label (e.g. `apps/cli/AGENTS.md`), `goal`, or `summary`.
+    pub source: String,
+    /// Estimated tokens (characters / 4, rounded up).
+    pub tokens: u64,
+    /// True for rule files, which count against the rules budget.
+    pub rule: bool,
+}
+
 /// Progress of a run, shaped like ACP `session/update` so an ACP frontend can map it 1:1.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -123,6 +134,11 @@ pub enum AgentEvent {
     },
     ScopeChanged {
         scope: String,
+    },
+    /// What the system prompt for this run contains (sent once per run).
+    Context {
+        items: Vec<ContextItem>,
+        total_tokens: u64,
     },
     /// Older turns were replaced by a summary.
     Compacted {

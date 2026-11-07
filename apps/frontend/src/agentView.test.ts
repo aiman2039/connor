@@ -29,6 +29,7 @@ describe('agent view helpers', () => {
     const notes = runNotes({
       end: 'step_limit',
       events: [
+        { type: 'context', items: [{ source: 'AGENTS.md', tokens: 120, rule: true }, { source: 'goal', tokens: 5, rule: false }], total_tokens: 125 },
         { type: 'notice', text: 'turn served by fallback model `x`' },
         { type: 'scope_changed', scope: '.' },
         { type: 'usage', usage: {} },
@@ -37,6 +38,7 @@ describe('agent view helpers', () => {
       ],
     });
     expect(notes).toEqual([
+      'Context ~125 tokens: AGENTS.md 120, goal 5',
       'turn served by fallback model `x`',
       'Scope widened to .',
       'Compacted 4 older message(s) into the summary',

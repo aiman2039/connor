@@ -37,6 +37,10 @@ export function runNotes(response: Pick<AgentRunResponse, 'end' | 'events'>): st
   const notes: string[] = [];
   for (const event of response.events as AgentEvent[]) {
     if (event.type === 'notice' && typeof event.text === 'string') notes.push(event.text);
+    if (event.type === 'context' && Array.isArray(event.items) && typeof event.total_tokens === 'number') {
+      const items = event.items as { source: string; tokens: number }[];
+      notes.push(`Context ~${event.total_tokens} tokens: ${items.map((i) => `${i.source} ${i.tokens}`).join(', ')}`);
+    }
     if (event.type === 'compacted' && typeof event.removed_messages === 'number')
       notes.push(`Compacted ${event.removed_messages} older message(s) into the summary`);
     if (event.type === 'scope_changed' && typeof event.scope === 'string')

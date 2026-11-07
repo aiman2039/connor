@@ -3,7 +3,9 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::hooks::{HookHelpers, HookOutcome};
-use super::thread::{AgentEvent, AgentThread, Decision, PendingTools, RunEnd, ToolCall};
+use super::thread::{
+    AgentEvent, AgentThread, ContextItem, Decision, PendingTools, RunEnd, ToolCall,
+};
 use super::tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 use crate::config::{ConfigHelpers, HarnessConfig};
 use crate::llm::{ContentBlock, LlmError, ModelClient, ModelRequest, StopReason};
@@ -36,6 +38,9 @@ pub struct AgentRunner<'a> {
 
 /// Instructions for the summary that replaces compacted turns.
 const SUMMARY_PROMPT: &str = "Summarize the conversation below so another engineer can continue the task without it. Keep: the goal, decisions and their reasons, files changed (paths), commands run and their results, open problems, and the next steps. Be specific and brief; use short bullet points.";
+/// Rule files above this many estimated tokens trigger a warning: rules are re-sent every
+/// turn and must leave room for the conversation.
+const RULES_BUDGET_TOKENS: u64 = 32_000;
 /// Each compacted tool result keeps at most this many characters in the transcript.
 const SUMMARY_RESULT_CHARS: usize = 2_000;
 
@@ -176,14 +181,17 @@ impl AgentRunner<'_> {
     ) -> Result<RunEnd, AgentError> {
         let tools = ToolHelpers::specs();
         let hooks = self.hooks(thread, on_event);
-        for _ in 0..self.max_steps {
+        for step in 0..self.max_steps {
             if self.compact_at_tokens > 0
                 && thread.context_tokens > self.compact_at_tokens
                 && Self::compact_cut(thread) > 0
             {
                 self.compact(thread, on_event).await?;
             }
-            let system = self.system_prompt(thread);
+            let (system, items) = self.system_prompt(thread);
+            if step == 0 {
+                Self::report_context(items, on_event);
+            }
             let response = self
                 .client
                 .complete(&ModelRequest {
@@ -638,7 +646,28 @@ impl AgentRunner<'_> {
     /// Rebuilt before every model call: byte-identical while the rules are unchanged.
     /// When the AGENTS.md chain changed, a one-line note goes into the user turn about to
     /// be sent (never into a sent turn).
-    fn system_prompt(&self, thread: &mut AgentThread) -> String {
+    /// Emits the context receipt and warns when the rules exceed their budget.
+    fn report_context(items: Vec<ContextItem>, on_event: &mut (dyn FnMut(AgentEvent) + Send)) {
+        let rules: u64 = items.iter().filter(|i| i.rule).map(|i| i.tokens).sum();
+        if rules > RULES_BUDGET_TOKENS {
+            on_event(AgentEvent::Notice {
+                text: format!(
+                    "rules use about {rules} tokens, over the budget of {RULES_BUDGET_TOKENS}; they are re-sent every turn — shorten AGENTS.md / .connor rules"
+                ),
+            });
+        }
+        let total_tokens = items.iter().map(|i| i.tokens).sum();
+        on_event(AgentEvent::Context {
+            items,
+            total_tokens,
+        });
+    }
+
+    fn estimate_tokens(text: &str) -> u64 {
+        (text.chars().count() as u64).div_ceil(4)
+    }
+
+    fn system_prompt(&self, thread: &mut AgentThread) -> (String, Vec<ContextItem>) {
         let chain = ScopeHelpers::collect_agents_chain(self.workspace_root, &thread.scope);
         let digest: String = chain
             .iter()
@@ -656,31 +685,58 @@ impl AgentRunner<'_> {
         }
         thread.rules_digest = Some(digest);
 
-        let mut parts = vec![
-            "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.".to_string(),
+        // (source, text, counts against the rules budget)
+        let mut parts: Vec<(String, String, bool)> = vec![(
+            "instructions".to_string(),
             format!(
-                "ACTIVE SCOPE: `{}`. You may read anywhere in the repo. Writes outside the scope and edits to `.connor` files pause for user approval. Follow the verification steps in the AGENTS.md rules below.",
+                "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.\n\nACTIVE SCOPE: `{}`. You may read anywhere in the repo. Writes outside the scope and edits to `.connor` files pause for user approval. Follow the verification steps in the AGENTS.md rules below.",
                 thread.scope
             ),
-        ];
+            false,
+        )];
         for rule in ConfigHelpers::rules() {
             if self.config.rules.contains(&rule.id) {
-                parts.push(format!("RULE: {}", rule.prompt));
+                parts.push((
+                    format!("rule toggle: {}", rule.id),
+                    format!("RULE: {}", rule.prompt),
+                    true,
+                ));
             }
         }
         for (path, content, _) in &chain {
-            parts.push(format!("## {path}\n{}", content.trim()));
+            parts.push((path.clone(), format!("## {path}\n{}", content.trim()), true));
         }
         if !thread.goal.trim().is_empty() {
-            parts.push(format!("GOAL: {}", thread.goal.trim()));
-        }
-        if let Some(summary) = thread.summary.as_deref().filter(|s| !s.trim().is_empty()) {
-            parts.push(format!(
-                "EARLIER CONVERSATION (summary of compacted turns):\n{}",
-                summary.trim()
+            parts.push((
+                "goal".to_string(),
+                format!("GOAL: {}", thread.goal.trim()),
+                false,
             ));
         }
-        parts.join("\n\n")
+        if let Some(summary) = thread.summary.as_deref().filter(|s| !s.trim().is_empty()) {
+            parts.push((
+                "summary".to_string(),
+                format!(
+                    "EARLIER CONVERSATION (summary of compacted turns):\n{}",
+                    summary.trim()
+                ),
+                false,
+            ));
+        }
+        let items = parts
+            .iter()
+            .map(|(source, text, rule)| ContextItem {
+                source: source.clone(),
+                tokens: Self::estimate_tokens(text),
+                rule: *rule,
+            })
+            .collect();
+        let prompt = parts
+            .into_iter()
+            .map(|(_, text, _)| text)
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        (prompt, items)
     }
 }
 
@@ -1183,5 +1239,35 @@ mod tests {
         let compacted = runner.compact(&mut f.thread, &mut |_| {}).await.unwrap();
         assert!(!compacted);
         assert_eq!(f.thread.messages.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn context_receipt_lists_prompt_parts_and_warns_over_budget() {
+        let mut f = Fixture::new(vec![text("ok"), text("ok")]);
+        f.send("go").await;
+        let context = f.events.iter().find_map(|e| match e {
+            AgentEvent::Context {
+                items,
+                total_tokens,
+            } => Some((items.clone(), *total_tokens)),
+            _ => None,
+        });
+        let (items, total) = context.unwrap();
+        let sources: Vec<&str> = items.iter().map(|i| i.source.as_str()).collect();
+        assert_eq!(sources.first(), Some(&"instructions"));
+        assert!(
+            sources.contains(&"AGENTS.md") && sources.contains(&"goal"),
+            "{sources:?}"
+        );
+        assert_eq!(total, items.iter().map(|i| i.tokens).sum::<u64>());
+        assert!(
+            !f.events
+                .iter()
+                .any(|e| matches!(e, AgentEvent::Notice { text } if text.contains("budget")))
+        );
+        std::fs::write(f.root.join("AGENTS.md"), "x".repeat(200_000)).unwrap();
+        f.events.clear();
+        f.send("again").await;
+        assert!(f.events.iter().any(|e| matches!(e, AgentEvent::Notice { text } if text.contains("over the budget of 32000"))));
     }
 }
