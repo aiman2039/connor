@@ -24,7 +24,7 @@ pub use mermaid::MermaidHelpers;
 pub use migrate::{MigrateHelpers, MigrateOutcome};
 pub use parser::SpecParser;
 
-/// File name of a component's spec, beside its `.connor`.
+/// File name of a component's spec, beside its `.connor.jsonc`.
 pub const SPEC_FILE: &str = ".connor.spec";
 
 /// A parsed `.connor.spec`. Every item keeps its 1-based line for diagnostics.

@@ -3,6 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::scope::META_FILE;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ReviewItemStatus {
@@ -127,9 +129,9 @@ impl BisectHelpers {
             goal.trim().to_string()
         };
         let default_target = if scope_folder == "." {
-            ".connor".to_string()
+            META_FILE.to_string()
         } else {
-            format!("{scope_folder}/.connor")
+            format!("{scope_folder}/{META_FILE}")
         };
         vec![
             ReviewItem {
@@ -176,7 +178,7 @@ impl BisectHelpers {
                 ),
                 options: vec![
                     "Run cargo test + clippy + frontend build at the end".to_string(),
-                    "Update .connor JSONC spec and inspect graph".to_string(),
+                    format!("Update {META_FILE} spec and inspect graph"),
                 ],
                 draft_answer: String::new(),
                 comments: Vec::new(),
@@ -364,7 +366,7 @@ impl BisectHelpers {
             id: Uuid::new_v4().to_string(),
             role: "assistant".to_string(),
             text: format!(
-                "Batch committed ({} items locked in scope '{}') and saved to '{}/.connor'.",
+                "Batch committed ({} items locked in scope '{}') and saved to '{}/{META_FILE}'.",
                 thread.review_queue.len(),
                 thread.scope_folder,
                 thread.scope_folder
@@ -421,17 +423,18 @@ mod tests {
                 .prompt
                 .contains("for component 'repo root'")
         );
-        assert!(
-            root.review_queue
-                .iter()
-                .all(|i| i.target_files == [".connor"] && i.status == ReviewItemStatus::Unanswered)
-        );
+        assert!(root.review_queue.iter().all(
+            |i| i.target_files == [".connor.jsonc"] && i.status == ReviewItemStatus::Unanswered
+        ));
         assert_eq!(root.messages.len(), 1);
         assert_eq!(root.messages[0].role, "assistant");
         assert!(root.pending_write_approval.is_none());
 
         let scoped = thread("apps/cli", " Ship it ");
-        assert_eq!(scoped.review_queue[0].target_files, ["apps/cli/.connor"]);
+        assert_eq!(
+            scoped.review_queue[0].target_files,
+            ["apps/cli/.connor.jsonc"]
+        );
         assert!(scoped.review_queue[1].prompt.contains("for Ship it before"));
         assert_ne!(scoped.review_queue[0].id, scoped.review_queue[1].id);
         assert_eq!(BisectHelpers::display_scope("."), "repo root");
@@ -514,7 +517,7 @@ mod tests {
             t.review_queue[2].title,
             "2. Existing package reuse check (Part B: Follow-up)"
         );
-        assert_eq!(t.review_queue[2].target_files, ["a/.connor"]);
+        assert_eq!(t.review_queue[2].target_files, ["a/.connor.jsonc"]);
 
         assert!(BisectHelpers::bisect_item_in_place(
             &mut t,

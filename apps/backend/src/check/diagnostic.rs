@@ -3,9 +3,9 @@ use serde::Serialize;
 /// Stable rule codes. Every diagnostic is an error: it fails the check unless allowed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub enum Code {
-    /// A folder has a package manifest but no `.connor` file.
+    /// A folder has a package manifest but no `.connor.jsonc` file.
     C0001,
-    /// A `.connor` file is invalid or misses a required field.
+    /// A `.connor.jsonc` file is invalid or misses a required field.
     C0002,
     /// A `declaredDeps` entry is not a valid dependency target.
     C0003,
@@ -17,9 +17,9 @@ pub enum Code {
     C0006,
     /// An `allow` entry that matches no finding.
     C0007,
-    /// A `.connor.spec` file is invalid (or has no `.connor` beside it).
+    /// A `.connor.spec` file is invalid (or has no `.connor.jsonc` beside it).
     C0008,
-    /// Dependencies or allows declared in both `.connor` and `.connor.spec`.
+    /// Dependencies or allows declared in both `.connor.jsonc` and `.connor.spec`.
     C0009,
     /// A real dependency on a folder the spec lists under `never`.
     C0010,
@@ -53,7 +53,7 @@ impl Code {
             .find(|code| code.to_string() == raw.trim())
     }
 
-    /// Codes an `allow` entry may suppress. A broken `.connor` or a broken `allow`
+    /// Codes an `allow` entry may suppress. A broken `.connor.jsonc` or a broken `allow`
     /// must always be fixed, never suppressed.
     pub fn allowable(self) -> bool {
         matches!(
@@ -81,7 +81,7 @@ pub struct Diagnostic {
     pub code: Code,
     pub message: String,
     pub help: Option<String>,
-    /// Component whose `.connor` may hold an `allow` for this finding.
+    /// Component whose `.connor.jsonc` may hold an `allow` for this finding.
     pub component: Option<String>,
     /// What the finding is about, matched against `allow.target`.
     pub target: Option<String>,

@@ -1,6 +1,6 @@
 //! `connor check`: verifies a repo against Connor's component rules.
 //!
-//! A component is a folder with a `.connor` file. Every finding is an error unless an
+//! A component is a folder with a `.connor.jsonc` file. Every finding is an error unless an
 //! `allow` entry with a reason covers it.
 
 mod allow;
@@ -31,7 +31,7 @@ pub struct CheckReport {
 
 pub struct CheckHelpers;
 
-/// A folder `connor check` reports as C0001 (a manifest, no `.connor`, not allowed).
+/// A folder `connor check` reports as C0001 (a manifest, no `.connor.jsonc`, not allowed).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Uncovered {
     pub folder: String,
@@ -42,7 +42,7 @@ pub struct Uncovered {
 /// The repo's component folders and the folders `connor check` wants to be components.
 #[derive(Clone, Debug)]
 pub struct FolderLayout {
-    /// Folders with a `.connor` file, sorted (`.` first).
+    /// Folders with a `.connor.jsonc` file, sorted (`.` first).
     pub components: Vec<String>,
     pub uncovered: Vec<Uncovered>,
 }
@@ -54,7 +54,7 @@ pub struct SpecSet {
 }
 
 impl CheckHelpers {
-    /// Writes `.connor.spec` for every component that has a valid `.connor` and no spec,
+    /// Writes `.connor.spec` for every component that has a valid `.connor.jsonc` and no spec,
     /// moving `declaredDeps` / `allow` into it. Returns the migrated folders.
     pub fn migrate_specs(workspace_root: &Path) -> Result<Vec<String>, BackendError> {
         let folders = ComponentHelpers::scan(workspace_root)?;
@@ -106,7 +106,7 @@ impl CheckHelpers {
         Ok(edges.into_iter().map(|e| (e.from, e.to)).collect())
     }
 
-    /// Each component folder and its declared `uses` (from `.connor.spec`, else `.connor`
+    /// Each component folder and its declared `uses` (from `.connor.spec`, else `.connor.jsonc`
     /// `declaredDeps`). No indexers; cheap enough to run on an old checkout.
     pub fn declared(workspace_root: &Path) -> Result<Vec<(String, Vec<String>)>, BackendError> {
         let folders = ComponentHelpers::scan(workspace_root)?;
@@ -143,7 +143,7 @@ impl CheckHelpers {
         })
     }
 
-    /// Blocking: walks the repo, reads every `.connor` file, runs `cargo metadata`
+    /// Blocking: walks the repo, reads every `.connor.jsonc` file, runs `cargo metadata`
     /// and the SCIP indexers.
     pub fn run(workspace_root: &Path, scip: &ScipIndex) -> Result<CheckReport, BackendError> {
         let folders = ComponentHelpers::scan(workspace_root)?;
@@ -212,9 +212,9 @@ mod tests {
     #[test]
     fn clean_repo_has_no_findings() {
         let dir = fixture(&[
-            (".connor", VALID),
+            (".connor.jsonc", VALID),
             ("Cargo.toml", "[workspace]\nmembers = [\"crates/a\"]\n"),
-            ("crates/a/.connor", VALID),
+            ("crates/a/.connor.jsonc", VALID),
             (
                 "crates/a/Cargo.toml",
                 "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn manifest_without_connor_is_c0001() {
         let dir = fixture(&[
-            (".connor", VALID),
+            (".connor.jsonc", VALID),
             ("crates/b/Cargo.toml", "[package]\n"),
             ("web/package.json", "{}"),
         ]);
@@ -250,9 +250,31 @@ mod tests {
     }
 
     #[test]
+    fn only_connor_jsonc_marks_a_component() {
+        // The old name `.connor` is not read: the folder stays uncovered.
+        let dir = fixture(&[
+            (".connor.jsonc", VALID),
+            ("old/.connor", VALID),
+            ("old/Cargo.toml", "[package]\n"),
+        ]);
+        let report = run(&dir);
+        assert_eq!(codes(&report), [(Code::C0001, "old/Cargo.toml", None)]);
+        let folders: Vec<&str> = report
+            .components
+            .iter()
+            .map(|c| c.folder.as_str())
+            .collect();
+        assert_eq!(folders, ["."]);
+        assert_eq!(
+            report.diagnostics[0].help.as_deref(),
+            Some("add `old/.connor.jsonc` with `title` and `oneLiner`")
+        );
+    }
+
+    #[test]
     fn skipped_and_ignored_folders_are_not_checked() {
         let dir = fixture(&[
-            (".connor", VALID),
+            (".connor.jsonc", VALID),
             (".gitignore", "/generated\n"),
             ("generated/Cargo.toml", "[package]\n"),
             ("target/debug/Cargo.toml", "[package]\n"),
@@ -265,24 +287,27 @@ mod tests {
 
     #[test]
     fn invalid_jsonc_is_c0002_with_line() {
-        let dir = fixture(&[(".connor", "{\n  \"title\": \"T\",\n  \"oneLiner\": ,\n}\n")]);
+        let dir = fixture(&[(
+            ".connor.jsonc",
+            "{\n  \"title\": \"T\",\n  \"oneLiner\": ,\n}\n",
+        )]);
         let report = run(&dir);
-        assert_eq!(codes(&report), [(Code::C0002, ".connor", Some(3))]);
+        assert_eq!(codes(&report), [(Code::C0002, ".connor.jsonc", Some(3))]);
         assert!(report.components[0].meta.is_none());
     }
 
     #[test]
     fn wrong_field_type_is_c0002() {
-        let dir = fixture(&[(".connor", "{ \"title\": 5, \"oneLiner\": \"O\" }")]);
+        let dir = fixture(&[(".connor.jsonc", "{ \"title\": 5, \"oneLiner\": \"O\" }")]);
         let report = run(&dir);
-        assert_eq!(codes(&report), [(Code::C0002, ".connor", None)]);
+        assert_eq!(codes(&report), [(Code::C0002, ".connor.jsonc", None)]);
     }
 
     #[test]
     fn missing_or_blank_fields_are_c0002() {
         let dir = fixture(&[
-            (".connor", "{ \"title\": \"  \" }"),
-            ("empty/.connor", "// only a comment\n"),
+            (".connor.jsonc", "{ \"title\": \"  \" }"),
+            ("empty/.connor.jsonc", "// only a comment\n"),
         ]);
         let report = run(&dir);
         let messages: Vec<(&str, &str)> = report
@@ -293,10 +318,10 @@ mod tests {
         assert_eq!(
             messages,
             [
-                (".connor", "missing required field `oneLiner`"),
-                (".connor", "missing required field `title`"),
-                ("empty/.connor", "missing required field `oneLiner`"),
-                ("empty/.connor", "missing required field `title`"),
+                (".connor.jsonc", "missing required field `oneLiner`"),
+                (".connor.jsonc", "missing required field `title`"),
+                ("empty/.connor.jsonc", "missing required field `oneLiner`"),
+                ("empty/.connor.jsonc", "missing required field `title`"),
             ]
         );
     }
@@ -304,10 +329,10 @@ mod tests {
     #[test]
     fn output_is_deterministic() {
         let files = [
-            (".connor", "{}"),
+            (".connor.jsonc", "{}"),
             ("z/Cargo.toml", "[package]\n"),
             ("a/package.json", "{}"),
-            ("m/.connor", "{"),
+            ("m/.connor.jsonc", "{"),
         ];
         let first = run(&fixture(&files)).diagnostics;
         let second = run(&fixture(&files)).diagnostics;
@@ -321,18 +346,18 @@ mod tests {
         let a_connor =
             format!("{{ \"title\": \"A\", \"oneLiner\": \"O\", \"declaredDeps\": [{a_deps}] }}");
         fixture(&[
-            (".connor", VALID),
+            (".connor.jsonc", VALID),
             (
                 "Cargo.toml",
                 "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n",
             ),
-            ("a/.connor", &a_connor),
+            ("a/.connor.jsonc", &a_connor),
             (
                 "a/Cargo.toml",
                 "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nb = { path = \"../b\" }\n",
             ),
             ("a/src/lib.rs", "pub fn run() -> u8 {\n    b::hello()\n}\n"),
-            ("b/.connor", VALID),
+            ("b/.connor.jsonc", VALID),
             (
                 "b/Cargo.toml",
                 "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
@@ -382,9 +407,9 @@ mod tests {
     { "code": "C0001", "target": "gone", "reason": "old" }
   ]
 }"#;
-        let dir = fixture(&[(".connor", root), ("vendor/x/Cargo.toml", "")]);
+        let dir = fixture(&[(".connor.jsonc", root), ("vendor/x/Cargo.toml", "")]);
         let report = run(&dir);
-        assert_eq!(codes(&report), [(Code::C0007, ".connor", None)]);
+        assert_eq!(codes(&report), [(Code::C0007, ".connor.jsonc", None)]);
         assert_eq!(
             report.diagnostics[0].message,
             "`allow` for `C0001` `gone` matches no finding"
@@ -395,11 +420,11 @@ mod tests {
     fn invalid_hooks_are_c0002() {
         let dir = fixture(&[
             (
-                ".connor",
+                ".connor.jsonc",
                 r#"{ "title": "T", "oneLiner": "O", "hooks": [ { "event": "turn_end", "command": [] } ], "checks": [ { "command": ["cargo", "test"] }, { "command": [" "] } ] }"#,
             ),
             (
-                "a/.connor",
+                "a/.connor.jsonc",
                 r#"{ "title": "T", "oneLiner": "O", "hooks": [ { "event": "on_save", "command": ["x"] } ] }"#,
             ),
         ]);
@@ -410,8 +435,14 @@ mod tests {
             .map(|d| (d.file.as_str(), d.message.as_str()))
             .collect();
         assert_eq!(messages.len(), 3, "{messages:?}");
-        assert_eq!(messages[0], (".connor", "check 2 has an empty `command`"));
-        assert_eq!(messages[1], (".connor", "hook 1 has an empty `command`"));
+        assert_eq!(
+            messages[0],
+            (".connor.jsonc", "check 2 has an empty `command`")
+        );
+        assert_eq!(
+            messages[1],
+            (".connor.jsonc", "hook 1 has an empty `command`")
+        );
         assert!(
             messages[2].1.contains("unknown variant `on_save`"),
             "{messages:?}"
@@ -423,7 +454,7 @@ mod tests {
     #[test]
     fn spec_errors_are_c0008_with_lines() {
         let dir = fixture(&[
-            (".connor", SPEC_ROOT),
+            (".connor.jsonc", SPEC_ROOT),
             (".connor.spec", "component .\nuses nope/../x\nflwo f\n"),
             ("orphan/.connor.spec", "component orphan\n"),
         ]);
@@ -442,19 +473,19 @@ mod tests {
     fn deps_in_both_files_are_c0009() {
         let dir = fixture(&[
             (
-                ".connor",
+                ".connor.jsonc",
                 "{ \"title\": \"T\", \"oneLiner\": \"O\", \"declaredDeps\": [\"a\"] }",
             ),
             (".connor.spec", "component .\n"),
         ]);
-        assert_eq!(codes(&run(&dir)), [(Code::C0009, ".connor", None)]);
+        assert_eq!(codes(&run(&dir)), [(Code::C0009, ".connor.jsonc", None)]);
     }
 
     #[test]
     fn spec_uses_and_allow_report_spec_lines() {
         let dir = fixture(&[
-            (".connor", SPEC_ROOT),
-            ("a/.connor", SPEC_ROOT),
+            (".connor.jsonc", SPEC_ROOT),
+            ("a/.connor.jsonc", SPEC_ROOT),
             (
                 "a/.connor.spec",
                 "component a\nuses missing\nallow C0004 b reason \"later\"\nallow C9999 b reason \"x\"\n",
@@ -471,7 +502,7 @@ mod tests {
         );
         assert_eq!(
             report.diagnostics[0].message,
-            "`uses` entry `missing` is not a component (no `.connor` file)"
+            "`uses` entry `missing` is not a component (no `.connor.jsonc` file)"
         );
     }
 
@@ -485,7 +516,7 @@ mod tests {
         std::fs::write(dir.join("a/.connor.spec"), "component a\nnever b\n").unwrap();
         // `a` must not carry declaredDeps when it has a spec.
         std::fs::write(
-            dir.join("a/.connor"),
+            dir.join("a/.connor.jsonc"),
             "{ \"title\": \"A\", \"oneLiner\": \"O\" }",
         )
         .unwrap();
@@ -508,7 +539,7 @@ mod tests {
         }
         let dir = workspace("");
         std::fs::write(
-            dir.join("a/.connor"),
+            dir.join("a/.connor.jsonc"),
             "{ \"title\": \"A\", \"oneLiner\": \"O\" }",
         )
         .unwrap();
@@ -552,7 +583,7 @@ mod tests {
         }
         let dir = workspace("");
         std::fs::write(
-            dir.join("a/.connor"),
+            dir.join("a/.connor.jsonc"),
             "{ \"title\": \"A\", \"oneLiner\": \"O\" }",
         )
         .unwrap();

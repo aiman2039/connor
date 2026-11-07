@@ -10,7 +10,7 @@ use super::thread::{
 use super::tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 use crate::config::{ConfigHelpers, HarnessConfig};
 use crate::llm::{ContentBlock, LlmError, ModelClient, ModelRequest, StopReason};
-use crate::scope::{HookEntry, HookEvent, PromptWrap, ScopeHelpers};
+use crate::scope::{HookEntry, HookEvent, META_FILE, PromptWrap, ScopeHelpers};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {
@@ -388,7 +388,7 @@ impl AgentRunner<'_> {
         }
     }
 
-    /// Hooks for the thread's current scope; unreadable `.connor` files become notices.
+    /// Hooks for the thread's current scope; unreadable `.connor.jsonc` files become notices.
     fn hooks(
         &self,
         thread: &AgentThread,
@@ -687,7 +687,7 @@ impl AgentRunner<'_> {
         if rules > RULES_BUDGET_TOKENS {
             on_event(AgentEvent::Notice {
                 text: format!(
-                    "rules use about {rules} tokens, over the budget of {RULES_BUDGET_TOKENS}; they are re-sent every turn — shorten AGENTS.md / .connor rules"
+                    "rules use about {rules} tokens, over the budget of {RULES_BUDGET_TOKENS}; they are re-sent every turn — shorten AGENTS.md / {META_FILE} rules"
                 ),
             });
         }
@@ -760,7 +760,7 @@ impl AgentRunner<'_> {
         parts.push((
             "instructions".to_string(),
             format!(
-                "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.\n\nACTIVE SCOPE: `{}`. You may read anywhere in the repo. Writes outside the scope and edits to `.connor` files pause for user approval. Follow the verification steps in the AGENTS.md rules below.",
+                "You are Connor's coding agent, working in one scoped folder of this repository. Use the tools to read, edit, and verify. Keep changes small and finish with a short summary.\n\nACTIVE SCOPE: `{}`. You may read anywhere in the repo. Writes outside the scope and edits to `{META_FILE}` files pause for user approval. Follow the verification steps in the AGENTS.md rules below.",
                 thread.scope
             ),
             false,
@@ -1103,11 +1103,11 @@ mod tests {
         assert_eq!(AgentRunner::common_ancestor(".", "a"), ".");
     }
 
-    /// Writes `script` as a hook and lists it in the root `.connor`.
+    /// Writes `script` as a hook and lists it in the root `.connor.jsonc`.
     fn add_hook(root: &Path, event: &str, tools: &[&str], script: &str) {
         let name = format!("hook-{event}.sh");
         std::fs::write(root.join(&name), script).unwrap();
-        let path = root.join(".connor");
+        let path = root.join(crate::scope::META_FILE);
         let mut meta: serde_json::Value = std::fs::read_to_string(&path)
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
@@ -1214,7 +1214,7 @@ mod tests {
             text("fixed"),
         ]);
         std::fs::write(
-            f.root.join("a/.connor"),
+            f.root.join("a/.connor.jsonc"),
             json!({ "title": "A", "oneLiner": "a", "checks": [ { "command":
                 ["sh", "-c", "grep -q good a/x.rs || { echo 'x.rs is bad'; exit 1; }"] } ] })
             .to_string(),
@@ -1409,12 +1409,12 @@ mod tests {
     async fn prompt_wrap_applies_to_requests_not_history() {
         let mut f = Fixture::new(vec![text("ok")]);
         std::fs::write(
-            f.root.join(".connor"),
+            f.root.join(".connor.jsonc"),
             r#"{ "title": "R", "oneLiner": "r", "prompt": { "systemPrefix": "SYS-PRE", "systemSuffix": "SYS-SUF", "userPrefix": "U-PRE", "userSuffix": "Answer briefly." } }"#,
         )
         .unwrap();
         std::fs::write(
-            f.root.join("a/.connor"),
+            f.root.join("a/.connor.jsonc"),
             r#"{ "title": "A", "oneLiner": "a", "prompt": { "userSuffix": "Stay in a/." } }"#,
         )
         .unwrap();

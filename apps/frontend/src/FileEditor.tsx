@@ -10,6 +10,7 @@ import { oneDark } from '@codemirror/theme-one-dark';
 
 import { api } from './api.js';
 import type { FilePreview, FlowNode } from './types.js';
+import { isJsonFile } from './componentFiles.js';
 
 export interface FileEditorProps {
   path: string;
@@ -19,14 +20,14 @@ export interface FileEditorProps {
   revealLine: number | null;
 }
 
-/** Language support by file name. `.connor` is JSONC; `.connor.spec` stays plain. */
+/** Language support by file name. `.connor.jsonc` is JSONC; `.connor.spec` stays plain. */
 export function languageFor(path: string): Extension[] {
   const name = path.split('/').pop() ?? path;
   if (name.endsWith('.rs')) return [rust()];
   if (/\.(ts|tsx|mts|cts)$/.test(name)) return [javascript({ typescript: true, jsx: name.endsWith('x') })];
   if (/\.(js|jsx|mjs|cjs)$/.test(name)) return [javascript({ jsx: name.endsWith('x') })];
   if (name.endsWith('.md')) return [markdown()];
-  if (name.endsWith('.json') || name === '.connor') return [json()];
+  if (isJsonFile(name)) return [json()];
   return [];
 }
 
