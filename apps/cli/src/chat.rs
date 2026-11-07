@@ -10,13 +10,12 @@ use connor_backend::agent::{
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{
-    AnthropicClient, ContentBlock, Message, ModelClient, ModelResponse, OpenAiClient, Role,
+    ContentBlock, Message, ModelClient, ModelResponse, ModelSettings, Provider, Role,
     ScriptedClient, StopReason, Usage,
 };
 
 use crate::RootHelpers;
 
-const DEFAULT_ANTHROPIC_MODEL: &str = "claude-opus-5-5";
 const MAX_TOKENS: u32 = 16_000;
 const SHOWN_RESULT_CHARS: usize = 400;
 
@@ -129,26 +128,18 @@ impl ChatCommand {
         if !root.join(&scope).is_dir() {
             return Err(format!("scope `{scope}` is not a folder in the repo"));
         }
-        let (provider, model) = match args.provider {
-            ProviderArg::Anthropic => (
-                "anthropic",
-                args.model
-                    .clone()
-                    .unwrap_or_else(|| DEFAULT_ANTHROPIC_MODEL.to_string()),
-            ),
-            ProviderArg::Openai => (
-                "openai",
-                args.model
-                    .clone()
-                    .ok_or("--model is required with --provider openai")?,
-            ),
+        let provider = match args.provider {
+            ProviderArg::Anthropic => Provider::Anthropic,
+            ProviderArg::Openai => Provider::OpenAi,
         };
+        let settings = ModelSettings::new(provider, args.model.clone(), &args.effort)
+            .map_err(|err| format!("{err} (use --model)"))?;
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
         let header = ThreadHeader {
             id: id.clone(),
             goal: args.goal.clone(),
-            provider: provider.to_string(),
-            model,
+            provider: settings.provider.as_str().to_string(),
+            model: settings.model,
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
@@ -181,11 +172,11 @@ impl ChatCommand {
                 .collect();
             return Ok(ModelClient::Scripted(ScriptedClient::new(responses)));
         }
-        let client = match header.provider.as_str() {
-            "openai" => OpenAiClient::from_env().map(ModelClient::OpenAi),
-            _ => AnthropicClient::from_env(&args.effort).map(ModelClient::Anthropic),
-        };
-        client.map_err(|err| err.to_string())
+        let provider = Provider::parse(&header.provider)
+            .ok_or_else(|| format!("unknown provider `{}` in thread", header.provider))?;
+        ModelSettings::new(provider, Some(header.model.clone()), &args.effort)
+            .and_then(|settings| settings.client())
+            .map_err(|err| err.to_string())
     }
 }
 

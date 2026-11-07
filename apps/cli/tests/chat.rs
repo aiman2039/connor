@@ -190,6 +190,6 @@ fn bad_scope_and_missing_openai_model_fail() {
     assert!(
         String::from_utf8(out.stderr)
             .unwrap()
-            .contains("--model is required")
+            .contains("a model is required for the openai provider (use --model)")
     );
 }
