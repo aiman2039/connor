@@ -3,12 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   edgeKey,
   findingFolder,
+  filterByRole,
   findingsByFolder,
   flowKey,
   flowOverlay,
   keepTraceEdges,
   pathEdgeKeys,
   reachable,
+  rolesOf,
   shortestPath,
   violationOverlay,
   visibleOwner,
@@ -132,6 +134,15 @@ describe('focus and route', () => {
     expect(shortestPath(edges, 'c', 'x')).toBeNull();
     expect(shortestPath(edges, 'a', 'a')).toEqual(['a']);
     expect([...pathEdgeKeys(['a', 'b', 'c'])]).toEqual([edgeKey({ from: 'a', to: 'b' }), edgeKey({ from: 'b', to: 'c' })]);
+  });
+});
+
+describe('role filter', () => {
+  const nodes = [{ role: 'rust-crate' }, { role: 'ts-package' }, { role: null }, { role: 'rust-crate' }];
+  it('lists roles and filters, keeping role-less nodes', () => {
+    expect(rolesOf(nodes)).toEqual(['rust-crate', 'ts-package']);
+    expect(filterByRole(nodes, new Set(['ts-package']))).toEqual([nodes[1], nodes[2]]);
+    expect(filterByRole(nodes, new Set())).toEqual(nodes);
   });
 });
 

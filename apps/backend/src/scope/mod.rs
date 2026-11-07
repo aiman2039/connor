@@ -134,6 +134,10 @@ pub struct FlowNode {
     /// True for entry points (HTTP routes, `main`, public APIs).
     #[serde(default)]
     pub entry: bool,
+    /// Component role for filtering (`rust-crate`, `rust-module`, `ts-package`, `root`,
+    /// `folder`); set on component nodes only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
 }
 
 fn default_node_kind() -> String {
@@ -513,6 +517,7 @@ impl GraphScanHelpers {
                 loc: 0,
                 signature: None,
                 entry: false,
+                role: Some(Self::role_for(workspace_root, folder).to_string()),
             });
         }
 
@@ -533,6 +538,23 @@ impl GraphScanHelpers {
             nodes,
             edges,
         })
+    }
+
+    /// Deterministic role of a component folder, from the files it holds.
+    fn role_for(workspace_root: &Path, folder: &str) -> &'static str {
+        let dir = workspace_root.join(folder);
+        let cargo = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default();
+        if folder == "." {
+            "root"
+        } else if cargo.contains("[package]") {
+            "rust-crate"
+        } else if dir.join("package.json").is_file() {
+            "ts-package"
+        } else if dir.join("mod.rs").is_file() || dir.join("lib.rs").is_file() {
+            "rust-module"
+        } else {
+            "folder"
+        }
     }
 
     fn find_parent_component(folder: &str, all_folders: &[String]) -> Option<String> {

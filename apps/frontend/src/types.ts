@@ -64,6 +64,8 @@ export interface FlowNode {
   loc?: number;
   signature?: string | null;
   entry?: boolean;
+  /** Component role (`rust-crate`, `rust-module`, `ts-package`, `root`, `folder`). */
+  role?: string | null;
 }
 
 export type GraphMode = 'files' | 'functions' | 'components';
