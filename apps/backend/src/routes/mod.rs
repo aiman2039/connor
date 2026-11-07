@@ -6,6 +6,7 @@ mod gate;
 mod index;
 mod persist;
 mod requests;
+mod runtime;
 
 pub use assets::AssetHelpers;
 pub use feedback::{PermissionFeedback, PermissionFeedbackInput};
@@ -518,6 +519,12 @@ impl RouteHelpers {
             .route("/graph/inferred", post(Self::decide_inferred))
             .route("/graph/refresh", post(Self::refresh_stale))
             .route("/graph/approve-facts", post(Self::approve_facts))
+            .route(
+                "/graph/runtime",
+                post(Self::import_runtime).layer(axum::extract::DefaultBodyLimit::max(
+                    runtime::RUNTIME_BODY_LIMIT,
+                )),
+            )
             .route("/feedback", get(Self::get_feedback))
             .route("/agent/threads/{id}/fork", post(Self::fork_agent_thread))
             .route(

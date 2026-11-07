@@ -332,6 +332,24 @@ export interface HeatReport {
   components: Record<string, number>;
 }
 
+/** Calls observed at runtime from one component into another (`POST /api/graph/runtime`). */
+export interface RuntimeEdge {
+  from: string;
+  to: string;
+  count: number;
+  /** Span names that crossed the boundary. */
+  examples: string[];
+}
+
+export interface RuntimeReport {
+  edges: RuntimeEdge[];
+  /** Records whose location maps to no component. */
+  unmapped: number;
+  records: number;
+  /** Lines that are not JSON. */
+  skipped: number;
+}
+
 export interface GraphDiff {
   base: string;
   baseCommit: string;

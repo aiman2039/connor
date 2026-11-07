@@ -31,6 +31,8 @@
   --select-bg: #15261d;
   --select-glow: rgba(62, 224, 138, 0.35);
   --select-box-bg: rgba(62, 224, 138, 0.08);
+  /* Runtime trace edges (Overlays → Runtime). */
+  --runtime: #2ec4b6;
   --radius: 6px;
   --ctl-h: 28px;
   --fs: 13px;

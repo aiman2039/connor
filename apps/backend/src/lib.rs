@@ -26,6 +26,7 @@ pub mod init;
 pub mod llm;
 pub mod providers;
 pub mod routes;
+pub mod runtime;
 pub mod scip;
 pub mod scope;
 pub mod spec;

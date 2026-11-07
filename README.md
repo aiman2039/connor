@@ -26,6 +26,7 @@ Requirements: Rust (toolchain from `rust-toolchain.toml`), Node 22 + npm.
     connor chat     # scoped agent in the terminal (line mode)
     connor tui      # full-screen terminal UI; see "Terminal UI"
     connor acp      # agent for editors (ACP over stdio); see "Use Connor in Zed"
+    connor trace import run.jsonl   # calls seen between components in a tracing trace; --format json; see "Runtime traces"
 
 ### Providers
 
@@ -54,6 +55,45 @@ Record and replay model calls (for tests, no network, no cost):
 `CONNOR_REPLAY=<dir>` returns those responses in order instead of calling a provider
 and fails when the system prompt, message roles, or tool names differ.
 Example fixture and test: `apps/backend/tests/fixtures/replay/`, `apps/backend/tests/replay.rs`.
+
+### Runtime traces
+
+Connor draws the calls that really happened between components from a `tracing` trace.
+The traced app needs no Connor code; it only writes JSON lines with
+`tracing_subscriber` (feature `json`):
+
+```rust
+tracing_subscriber::fmt()
+    .json()
+    .with_span_list(true)    // root-first `spans` on each record: gives span -> child span edges
+    .with_file(true)         // `filename`: maps each record to its component
+    .with_line_number(true)
+    .with_span_events(tracing_subscriber::fmt::format::FmtSpan::NEW) // optional: a `new` record per span
+    .with_writer(std::fs::File::create("run.jsonl")?)
+    .init();
+```
+
+Each line is one record, for example
+`{"fields":{"message":"work"},"target":"app::store","filename":"crates/store/src/lib.rs","line_number":9,"span":{"name":"save"},"spans":[{"name":"handle"},{"name":"save"}]}`.
+
+- Component of a record: the deepest `.connor.jsonc` folder of `filename` (repo-relative,
+  absolute under the repo, or relative to the target's crate). Without `filename`, the
+  `target` module path: crate (`Cargo.toml` package or lib name) → `src/<modules>.rs`
+  → its component. Records outside the repo (dependencies) count as `unmapped`.
+- Component of a span: the component of its `new` record (`FmtSpan::NEW`), else the
+  component most of its own events map to. Span list entries carry only the name and
+  fields, so spans with one name in two components take the more common one.
+- Edges: parent span → child span, and enclosing span → event, when the two components
+  differ. Counts are per span instance (a `new` record, or a change in the span list
+  between records); interleaved threads in one file make counts approximate.
+
+`connor trace import run.jsonl` prints the edges table (`--format json` for JSON).
+`POST /api/graph/runtime` takes the trace as the body (or `{"path": "traces/run.jsonl"}`
+for a repo-relative file; at most 50 MB) and returns
+`{edges: [{from, to, count, examples}], unmapped, records, skipped}`. In the web UI,
+Overlays → Runtime → "Load trace…" draws the edges thick, dashed and teal with counts;
+"Undeclared" marks in red the runtime edges that the caller's `.connor.md` does not
+list in `uses`.
 
 ## Terminal UI
 
