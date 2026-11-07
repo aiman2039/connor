@@ -289,3 +289,43 @@ export function compareOverlay(
   return { edges: [...out.values()], addedNodes };
 }
 
+
+/** Everything known about the dependency between two nodes, for the edge inspector. */
+export interface EdgeDetails {
+  kinds: string[];
+  labels: string[];
+  types: string[];
+  evidence: Evidence[];
+  inferred: boolean;
+}
+
+/** All non-containment edges from `from` to `to`, merged. */
+export function edgeDetails(
+  edges: readonly Pick<FlowEdge, 'from' | 'to' | 'kind' | 'label' | 'dataType' | 'evidence' | 'inferred'>[],
+  from: string,
+  to: string,
+): EdgeDetails {
+  const matching = edges.filter((e) => e.from === from && e.to === to && e.kind !== 'contains');
+  const uniq = (xs: (string | null | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort();
+  return {
+    kinds: uniq(matching.map((e) => e.kind)),
+    labels: uniq(matching.map((e) => e.label)),
+    types: uniq(matching.map((e) => e.dataType)),
+    evidence: evidenceFor(matching, from),
+    inferred: matching.some((e) => e.inferred),
+  };
+}
+
+/** Applies React Flow `select` changes to a selection set (box select, Cmd/Shift-click). */
+export function applySelect(
+  current: ReadonlySet<string>,
+  changes: readonly { type: string; id?: string; selected?: boolean }[],
+): Set<string> {
+  const next = new Set(current);
+  for (const c of changes) {
+    if (c.type !== 'select' || !c.id) continue;
+    if (c.selected) next.add(c.id);
+    else next.delete(c.id);
+  }
+  return next;
+}

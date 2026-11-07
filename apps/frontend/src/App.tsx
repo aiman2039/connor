@@ -5,7 +5,9 @@ import { AgentPanel, type AgentScopeRequest } from './AgentPanel.js';
 const FileEditor = lazy(() => import('./FileEditor.js'));
 import { scopeForNode } from './agentView.js';
 import {
+  applySelect,
   compareOverlay,
+  edgeDetails,
   edgeKey,
   evidenceFor,
   filterByRole,
@@ -29,6 +31,7 @@ import {
   type Node,
   type Edge,
   type ReactFlowInstance,
+  SelectionMode,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
@@ -226,6 +229,12 @@ export default function App() {
   );
   /** Route mode: the start node while waiting for a target click. */
   const [routeFrom, setRouteFrom] = useState<string | null>(null);
+  /** Nodes in the box / Cmd-click selection (the primary one is `selectedId`). */
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  /** Node sizes React Flow measured; it keeps nodes hidden until they are passed back. */
+  const [measured, setMeasured] = useState<Map<string, { width: number; height: number }>>(new Map());
+  /** Edge shown in the Inspector: source and target node ids. */
+  const [selectedEdge, setSelectedEdge] = useState<{ from: string; to: string } | null>(null);
   const [routePath, setRoutePath] = useState<string[] | null>(null);
   const routeNodes = useMemo(() => new Set(routePath ?? []), [routePath]);
   const routeEdges = useMemo(() => pathEdgeKeys(routePath ?? []), [routePath]);
@@ -699,7 +708,8 @@ export default function App() {
       id: n.id,
       type: 'brief',
       position: elkPos ?? { x: n.x, y: n.y },
-      selected: n.id === selectedId,
+      selected: n.id === selectedId || selectedIds.has(n.id),
+      measured: measured.get(n.id),
       data: {
         title: n.title,
         folder: n.folder,
@@ -1254,9 +1264,34 @@ export default function App() {
                     return;
                   }
                   setTreeSelected(null);
+                  setSelectedEdge(null);
                   setSelectedId(n.id);
                   setRightTab('inspector');
                 }}
+                onNodesChange={(changes) => {
+                  setSelectedIds((prev) => applySelect(prev, changes));
+                  const sizes = changes.flatMap((c) =>
+                    c.type === 'dimensions' && c.dimensions ? [[c.id, c.dimensions] as const] : [],
+                  );
+                  if (sizes.length > 0) {
+                    setMeasured((prev) => {
+                      const next = new Map(prev);
+                      for (const [id, d] of sizes) next.set(id, { width: d.width, height: d.height });
+                      return next;
+                    });
+                  }
+                }}
+                onEdgeClick={(_, e) => {
+                  setSelectedId(null);
+                  setSelectedIds(new Set());
+                  setSelectedEdge({ from: e.source, to: e.target });
+                  setRightTab('inspector');
+                }}
+                selectionOnDrag
+                selectionMode={SelectionMode.Partial}
+                panOnDrag={[1]}
+                panOnScroll
+                multiSelectionKeyCode={['Meta', 'Control', 'Shift']}
                 onNodeDoubleClick={(_, n) => {
                   const found = nodes.find((x) => x.id === n.id);
                   if (!found) return;
@@ -1282,7 +1317,11 @@ export default function App() {
                     .saveLayout(graphMode, { [n.id]: [pos.x, pos.y] })
                     .catch(() => {});
                 }}
-                onPaneClick={() => setSelectedId(null)}
+                onPaneClick={() => {
+                  setSelectedId(null);
+                  setSelectedIds(new Set());
+                  setSelectedEdge(null);
+                }}
               >
                 <Background gap={24} size={1} color="#1c2230" />
                 <Controls showInteractive={false} />
@@ -1294,7 +1333,10 @@ export default function App() {
                 {visibleNodes.length} nodes · {visibleEdges.length} edges ·{' '}
                 {level.kind === 'root' ? 'component overview' : `${level.kind}: ${level.path}`}
               </span>
-              <span>Click to inspect · double-click a folder or file to drill in</span>
+              <span>
+                {selectedIds.size > 1 ? `${selectedIds.size} selected · ` : ''}Click to inspect · drag to
+                select · Space+drag or scroll to pan · double-click to drill in
+              </span>
             </div>
           </section>
 
@@ -1618,10 +1660,75 @@ export default function App() {
 
               {rightTab === 'inspector' && (
                 <>
-                  {!selected && (
+                  {!selected && selectedEdge && (() => {
+                    const from = nodes.find((n) => n.id === selectedEdge.from);
+                    const to = nodes.find((n) => n.id === selectedEdge.to);
+                    const d = edgeDetails(edges, selectedEdge.from, selectedEdge.to);
+                    const spec = overlayEdges.find((o) => o.from === from?.folder && o.to === to?.folder);
+                    return (
+                      <div className="edge-inspector">
+                        <div className="inspector-head">
+                          <div>
+                            <h3>
+                              {from?.title ?? selectedEdge.from} → {to?.title ?? selectedEdge.to}
+                            </h3>
+                            <span className="mono">
+                              {from?.folder} → {to?.folder}
+                            </span>
+                          </div>
+                          {spec && <span className={`status overlay-${spec.status}`}>{spec.status}</span>}
+                        </div>
+                        {d.kinds.length === 0 && <p className="muted">No dependency facts on this edge (overlay or containment).</p>}
+                        {d.kinds.length > 0 && (
+                          <div className="inspector-section">
+                            <h4>Kind</h4>
+                            <p>
+                              {d.kinds.join(', ')}
+                              {d.inferred ? ' · inferred (not resolved from code)' : ''}
+                            </p>
+                          </div>
+                        )}
+                        {d.labels.length > 0 && (
+                          <div className="inspector-section">
+                            <h4>Calls / labels</h4>
+                            <ul className="evidence-list">{d.labels.map((l) => <li key={l} className="mono">{l}</li>)}</ul>
+                          </div>
+                        )}
+                        {d.types.length > 0 && (
+                          <div className="inspector-section">
+                            <h4>Types crossing</h4>
+                            <ul className="evidence-list">{d.types.map((t) => <li key={t} className="mono">{t}</li>)}</ul>
+                          </div>
+                        )}
+                        {d.evidence.length > 0 && (
+                          <div className="inspector-section">
+                            <h4>Evidence{graphCommit ? ` @ ${graphCommit.slice(0, 8)}` : ''}</h4>
+                            <ul className="evidence-list">
+                              {d.evidence.map((ev, i) => (
+                                <li key={i}>
+                                  <button className="linkish mono" onClick={() => openFileAt(ev.file, ev.line ?? 1)}>
+                                    {ev.file}
+                                    {ev.line !== null ? `:${ev.line}` : ''}
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {spec && spec.pairs.length > 1 && (
+                          <div className="inspector-section">
+                            <h4>Spec pairs</h4>
+                            <ul className="evidence-list">{spec.pairs.map((p) => <li key={p} className="mono">{p}</li>)}</ul>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {!selected && !selectedEdge && (
                     <div className="empty-state">
                       <h3>Nothing selected</h3>
-                      <p>Click a node on the canvas to inspect its .connor metadata.</p>
+                      <p>Click a node or an edge on the canvas to inspect it.</p>
                     </div>
                   )}
 
