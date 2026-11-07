@@ -64,7 +64,7 @@ describe('api client', () => {
     expect(calls).toEqual([
       { url: '/api/compile', method: 'POST', body: { goal: 'goal', scopeFolder: 'apps/cli', config }, contentType: 'application/json' },
       { url: '/api/threads/t1/bisect/submit', method: 'POST', body: {}, contentType: 'application/json' },
-      { url: '/api/graph/layout?mode=files', method: 'POST', body: { positions: { a: [1, 2] } }, contentType: 'application/json' },
+      { url: '/api/graph/layout?mode=files', method: 'POST', body: { positions: { a: [1, 2] }, replace: false }, contentType: 'application/json' },
     ]);
   });
 

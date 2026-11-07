@@ -68,6 +68,7 @@ import {
 import { api } from './api.js';
 import { Icon } from './Icon.js';
 import { Popover } from './Popover.js';
+import type { Spacing } from './layout.js';
 import { Select } from './Select.js';
 import { ToastStack } from './ToastStack.js';
 import { describeError, nextExpiry, pushToast, isExpired, type Toast, type ToastLevel } from './toasts.js';
@@ -128,6 +129,14 @@ export default function App() {
   const [treeSelected, setTreeSelected] = useState<FlowNode | null>(null);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('files');
   const [layoutDir, setLayoutDir] = useState<'DOWN' | 'RIGHT'>('DOWN');
+  const [spacing, setSpacing] = useState<Spacing>(() => {
+    try {
+      const v = window.localStorage.getItem('connor.spacing');
+      return v === 'compact' || v === 'wide' ? v : 'normal';
+    } catch {
+      return 'normal';
+    }
+  });
   const [showHierarchyEdges, setShowHierarchyEdges] = useState(false);
   const [showDependencyEdges, setShowDependencyEdges] = useState(true);
   const [showDataFlowEdges, setShowDataFlowEdges] = useState(true);
@@ -277,6 +286,9 @@ export default function App() {
   /** Nodes hidden from the canvas with "Hide". */
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [measured, setMeasured] = useState<Map<string, { width: number; height: number }>>(new Map());
+  // Read by the layout without re-running it on every measurement.
+  const measuredRef = useRef(measured);
+  measuredRef.current = measured;
   /** Edge shown in the Inspector: source and target node ids. */
   const [selectedEdge, setSelectedEdge] = useState<{ from: string; to: string } | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -997,6 +1009,7 @@ export default function App() {
 
   const canvasMenu = (): MenuItem[] => [
     { label: 'Arrange', onSelect: () => void runElkLayout() },
+    { label: 'Reset positions', hint: 'Forget moved nodes and lay out fresh', onSelect: () => void resetPositions() },
     { label: 'Fit view', onSelect: () => void flowInstance?.fitView({ padding: 0.18, maxZoom: 1.15, duration: 250 }) },
     { separator: true },
     { label: `${showViolations ? 'Hide' : 'Show'} violations`, disabled: graphMode !== 'components', onSelect: () => void toggleViolations() },
@@ -1004,8 +1017,21 @@ export default function App() {
     { label: `${diffData ? 'Hide' : 'Show'} compare with ${compareBase}`, disabled: graphMode !== 'components', onSelect: toggleCompare },
     { label: `Refresh stale (${staleList.length})`, disabled: staleList.length === 0, onSelect: () => void refreshDescriptions() },
     { separator: true },
+    { label: 'Export for archify (JSON)', hint: 'Graph as archify JSON for the archify diagram tool', onSelect: () => void exportArchify() },
     { label: `Show ${hiddenIds.size} hidden node(s)`, disabled: hiddenIds.size === 0, onSelect: () => setHiddenIds(new Set()) },
   ];
+
+  /** Forget saved and dragged positions for this view and lay everything out fresh. */
+  async function resetPositions() {
+    draggedRef.current = new Map();
+    setSavedPositions(new Map());
+    try {
+      await api.saveLayout(graphMode, {}, true);
+      notify('Positions reset; laid out fresh.');
+    } catch (e) {
+      notifyError(e);
+    }
+  }
 
   const runElkLayout = useCallback(async () => {
     if (visibleNodes.length === 0) return;
@@ -1014,10 +1040,13 @@ export default function App() {
         ? visibleEdges
         : edges.filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to));
     const pinned = new Map([...savedPositions, ...draggedRef.current]);
-    const pos = await layoutWithElk(visibleNodes, layoutEdges, layoutDir, pinned);
+    const pos = await layoutWithElk(visibleNodes, layoutEdges, layoutDir, pinned, {
+      spacing,
+      sizes: measuredRef.current,
+    });
     setElkPositions(pos);
     setLayoutVersion((v) => v + 1);
-  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, savedPositions]);
+  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, savedPositions, spacing]);
 
   useEffect(() => {
     void runElkLayout();
@@ -1646,16 +1675,51 @@ export default function App() {
                 )}
                 {checking && <span className="chip-text">Checking…</span>}
                 <span className="toolbar-sep" aria-hidden="true" />
-                <button onClick={() => void runElkLayout()}>Arrange</button>
-                <button
-                  title="Layout direction"
-                  onClick={() => setLayoutDir((d) => (d === 'DOWN' ? 'RIGHT' : 'DOWN'))}
-                >
-                  {layoutDir === 'DOWN' ? '↓ TB' : '→ LR'}
-                </button>
-                <button title="Export archify" onClick={() => void exportArchify()}>
-                  Export<span className="wide-only"> archify</span>
-                </button>
+                <Popover label="Layout" title="Arrange the chart" alignRight>
+                  <div className="popover-rows">
+                    <div className="popover-row">
+                      <span className="muted">Direction</span>
+                      <div className="seg" role="group" aria-label="Direction">
+                        <button className={layoutDir === 'DOWN' ? 'on' : ''} onClick={() => setLayoutDir('DOWN')}>
+                          ↓ Top-down
+                        </button>
+                        <button className={layoutDir === 'RIGHT' ? 'on' : ''} onClick={() => setLayoutDir('RIGHT')}>
+                          → Left-right
+                        </button>
+                      </div>
+                    </div>
+                    <div className="popover-row">
+                      <span className="muted">Spacing</span>
+                      <div className="seg" role="group" aria-label="Spacing">
+                        {(['compact', 'normal', 'wide'] as const).map((v) => (
+                          <button
+                            key={v}
+                            className={spacing === v ? 'on' : ''}
+                            title={v === 'wide' ? 'More room between nodes and edges; bundles parallel edges' : undefined}
+                            onClick={() => {
+                              setSpacing(v);
+                              try {
+                                window.localStorage.setItem('connor.spacing', v);
+                              } catch {
+                                // Not remembered in private mode.
+                              }
+                            }}
+                          >
+                            {v[0]!.toUpperCase() + v.slice(1)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="popover-row">
+                      <button onClick={() => void runElkLayout()} title="Lay out again; moved nodes stay where you put them">
+                        Arrange
+                      </button>
+                      <button onClick={() => void resetPositions()} title="Forget moved and saved positions, then lay out fresh (removes overlaps)">
+                        Reset positions
+                      </button>
+                    </div>
+                  </div>
+                </Popover>
                 <button className="primary" onClick={generateGraph} disabled={Boolean(busy)}>
                   Scan
                 </button>
@@ -1664,7 +1728,12 @@ export default function App() {
 
             {level.kind === 'file' ? (
               <Suspense fallback={<div className="empty-state">Loading editor…</div>}>
-                <FileEditor path={level.path} symbols={level.nodes} revealLine={revealLine} />
+                <FileEditor
+                  path={level.path}
+                  symbols={level.nodes}
+                  revealLine={revealLine}
+                  onClose={() => void goToTrailIndex(trail, Math.max(0, trail.length - 2))}
+                />
               </Suspense>
             ) : (
               <ReactFlow

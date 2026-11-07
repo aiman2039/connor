@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FlowNode } from './types.js';
 import { api } from './api.js';
+import { describeError } from './toasts.js';
 import { Icon } from './Icon.js';
 import { META_FILE } from './componentFiles.js';
 
@@ -110,14 +111,22 @@ export function FileTree({ activePath, onOpen }: FileTreeProps) {
   const [filter, setFilter] = useState('');
   const [error, setError] = useState('');
 
-  const load = useCallback(async (path: string) => {
+  /** Loads one folder. While the backend is unreachable or restarting (5xx, network),
+   * retries with backoff (1, 2, 4, 8 s) before showing the error with a Retry button. */
+  const load = useCallback(async (path: string, attempt = 0): Promise<void> => {
     setLoading((prev) => new Set(prev).add(path));
     try {
       const level = await api.explore(path === '' ? '.' : path);
       setChildrenByPath((prev) => ({ ...prev, [path]: level.nodes }));
       setError('');
     } catch (e) {
-      setError(String(e));
+      const text = describeError(e);
+      if (text.startsWith('Backend unreachable') && attempt < 4) {
+        setError(`${text}; retrying…`);
+        await new Promise((r) => window.setTimeout(r, 1000 * 2 ** attempt));
+        return load(path, attempt + 1);
+      }
+      setError(text);
     } finally {
       setLoading((prev) => {
         const next = new Set(prev);
@@ -186,7 +195,16 @@ export function FileTree({ activePath, onOpen }: FileTreeProps) {
           />
         ))}
         {rootChildren.length === 0 && !error && <p className="empty">Loading repository tree…</p>}
-        {error && <p className="empty">{error}</p>}
+        {error && (
+          <div className="empty tree-error">
+            <p>{error}</p>
+            {!error.endsWith('retrying…') && (
+              <button className="sm" onClick={() => void load('')}>
+                Retry
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

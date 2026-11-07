@@ -64,8 +64,8 @@ export const api = {
     get<{ mode: GraphMode; positions: Record<string, { x: number; y: number }> }>(
       `/api/graph/layout?mode=${mode}`,
     ),
-  saveLayout: (mode: GraphMode, positions: Record<string, [number, number]>) =>
-    post<{ ok: boolean }>(`/api/graph/layout?mode=${mode}`, { positions }),
+  saveLayout: (mode: GraphMode, positions: Record<string, [number, number]>, replace = false) =>
+    post<{ ok: boolean }>(`/api/graph/layout?mode=${mode}`, { positions, replace }),
   explore: (path: string) =>
     get<ExploredLevel>(`/api/explore?path=${encodeURIComponent(path)}`),
   compile: (goal: string, scopeFolder: string, config: HarnessConfig) =>

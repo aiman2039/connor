@@ -109,6 +109,8 @@ pub struct LayoutSaveRequest<'a> {
     pub positions: &'a BTreeMap<String, (f64, f64)>,
     /// Node ids of the current graph. Saved positions for other ids are dropped.
     pub valid_ids: &'a BTreeSet<String>,
+    /// Drop the mode's earlier positions first.
+    pub replace: bool,
 }
 
 type BuiltGraph = (Vec<FlowNode>, Vec<FlowEdge>, String, Option<String>);
@@ -990,13 +992,18 @@ impl GraphHelpers {
             mode,
             positions,
             valid_ids,
+            replace,
         } = *request;
         let path = Self::layout_path(workspace_root);
         let mut root_value: Value = std::fs::read_to_string(&path)
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_else(|| json!({}));
-        let mut merged = Self::load_layout(workspace_root, mode);
+        let mut merged = if replace {
+            BTreeMap::new()
+        } else {
+            Self::load_layout(workspace_root, mode)
+        };
         merged.extend(positions.clone());
         merged.retain(|id, _| valid_ids.contains(id));
         let map: Value = merged
@@ -1299,6 +1306,9 @@ impl GraphHelpers {
 #[serde(rename_all = "camelCase")]
 pub struct LayoutSaveInput {
     pub positions: BTreeMap<String, (f64, f64)>,
+    /// Replace this mode's saved positions instead of merging (`{}` + replace = reset).
+    #[serde(default)]
+    pub replace: bool,
 }
 
 /// One file's route scan. Routes are tagged with the `let` binding that built them, and
@@ -1648,11 +1658,24 @@ mod tests {
             mode: GraphMode::Components,
             positions: &positions,
             valid_ids: &valid_ids,
+            replace: false,
         })
         .unwrap();
         let loaded = GraphHelpers::load_layout(&dir, GraphMode::Components);
         assert_eq!(loaded.get("root"), Some(&(10.0, 20.0)));
         assert!(!loaded.contains_key("gone"));
+        GraphHelpers::save_layout(&LayoutSaveRequest {
+            workspace_root: &dir,
+            mode: GraphMode::Components,
+            positions: &BTreeMap::new(),
+            valid_ids: &valid_ids,
+            replace: true,
+        })
+        .unwrap();
+        assert!(
+            GraphHelpers::load_layout(&dir, GraphMode::Components).is_empty(),
+            "reset"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
