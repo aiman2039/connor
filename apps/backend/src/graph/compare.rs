@@ -6,9 +6,8 @@ use std::process::Command;
 
 use serde::Serialize;
 
-use super::{GraphHelpers, GraphMode, VersionedGraph};
+use crate::check::CheckHelpers;
 use crate::error::BackendError;
-use crate::scip::ScipIndex;
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -18,7 +17,7 @@ pub struct GraphDiff {
     /// Component folders.
     pub added_nodes: Vec<String>,
     pub removed_nodes: Vec<String>,
-    /// `[from folder, to folder]` dependency edges (containment excluded).
+    /// `[from, to]` declared dependencies (`uses` / `declaredDeps`).
     pub added_edges: Vec<[String; 2]>,
     pub removed_edges: Vec<[String; 2]>,
 }
@@ -26,8 +25,9 @@ pub struct GraphDiff {
 pub struct CompareHelpers;
 
 impl CompareHelpers {
-    /// Builds both sides without SCIP (folder scan, cargo metadata, imports) so they are
-    /// comparable and fast. `base` is any git revision (`HEAD~10`, a sha, a branch).
+    /// Compares components (`.connor` folders) and their declared dependencies at `base`
+    /// (any git revision) with the working tree. Declared intent is precise and cheap to
+    /// read from an old checkout; text-matched code edges would add false differences.
     pub fn compare(workspace_root: &Path, base: &str) -> Result<GraphDiff, BackendError> {
         if base.is_empty() || base.starts_with('-') || base.chars().any(char::is_whitespace) {
             return Err(BackendError::BadRequest {
@@ -77,31 +77,24 @@ impl CompareHelpers {
                 ),
             });
         }
-        let scip = ScipIndex::without_indexers();
-        let base_graph = GraphHelpers::build(&tmp, GraphMode::Components, &scip);
+        let before = CheckHelpers::declared(&tmp);
         let _ = git(workspace_root, &["worktree", "remove", "--force", &tmp_str]);
-        let head_graph = GraphHelpers::build(workspace_root, GraphMode::Components, &scip)?;
-        Ok(Self::diff(base, &sha, &base_graph?, &head_graph))
+        let after = CheckHelpers::declared(workspace_root)?;
+        Ok(Self::diff(base, &sha, &before?, &after))
     }
 
-    fn diff(base: &str, sha: &str, before: &VersionedGraph, after: &VersionedGraph) -> GraphDiff {
-        let nodes = |g: &VersionedGraph| {
-            g.nodes
-                .iter()
-                .map(|n| n.folder.clone())
-                .collect::<BTreeSet<_>>()
+    fn diff(
+        base: &str,
+        sha: &str,
+        before: &[(String, Vec<String>)],
+        after: &[(String, Vec<String>)],
+    ) -> GraphDiff {
+        let nodes = |side: &[(String, Vec<String>)]| {
+            side.iter().map(|(f, _)| f.clone()).collect::<BTreeSet<_>>()
         };
-        let edges = |g: &VersionedGraph| {
-            let folder = |id: &str| {
-                g.nodes
-                    .iter()
-                    .find(|n| n.id == id)
-                    .map(|n| n.folder.clone())
-            };
-            g.edges
-                .iter()
-                .filter(|e| e.kind != "contains")
-                .filter_map(|e| Some([folder(&e.from)?, folder(&e.to)?]))
+        let edges = |side: &[(String, Vec<String>)]| {
+            side.iter()
+                .flat_map(|(f, uses)| uses.iter().map(move |u| [f.clone(), u.clone()]))
                 .collect::<BTreeSet<_>>()
         };
         let (nb, na, eb, ea) = (nodes(before), nodes(after), edges(before), edges(after));
@@ -147,10 +140,16 @@ mod tests {
         };
         write(".connor", "{ \"title\": \"R\", \"oneLiner\": \"r\" }");
         write("old/.connor", "{ \"title\": \"O\", \"oneLiner\": \"o\" }");
+        write(
+            "keep/.connor",
+            "{ \"title\": \"K\", \"oneLiner\": \"k\", \"declaredDeps\": [\"old\"] }",
+        );
         run(&["add", "-A"]);
         run(&["commit", "-qm", "base"]);
         std::fs::remove_dir_all(dir.join("old")).unwrap();
         write("new/.connor", "{ \"title\": \"N\", \"oneLiner\": \"n\" }");
+        write("keep/.connor", "{ \"title\": \"K\", \"oneLiner\": \"k\" }");
+        write("keep/.connor.spec", "component keep\nuses new\n");
         let diff = CompareHelpers::compare(&dir, "HEAD").unwrap();
         assert_eq!(
             (diff.added_nodes, diff.removed_nodes),
