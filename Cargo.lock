@@ -120,7 +120,7 @@ dependencies = [
 
 [[package]]
 name = "anthropic-compat"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "openai-compat",
  "serde_json",
@@ -468,7 +468,7 @@ dependencies = [
 
 [[package]]
 name = "connor-backend"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "agent-client-protocol",
  "anthropic-compat",
@@ -507,7 +507,7 @@ dependencies = [
 
 [[package]]
 name = "connor-cli"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "clap",
  "connor-backend",
@@ -561,7 +561,7 @@ dependencies = [
 
 [[package]]
 name = "credentials"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "axum",
  "base64",
@@ -1360,7 +1360,7 @@ dependencies = [
 
 [[package]]
 name = "inference-relay"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -1804,7 +1804,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "openai-compat"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",
@@ -3138,6 +3138,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tracing-serde"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "704b1aeb7be0d0a84fc9828cae51dab5970fee5088f83d1dd7ee6f6246fc6ff1"
+dependencies = [
+ "serde",
+ "tracing-core",
+]
+
+[[package]]
 name = "tracing-subscriber"
 version = "0.3.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3147,12 +3157,15 @@ dependencies = [
  "nu-ansi-term",
  "once_cell",
  "regex-automata",
+ "serde",
+ "serde_json",
  "sharded-slab",
  "smallvec",
  "thread_local",
  "tracing",
  "tracing-core",
  "tracing-log",
+ "tracing-serde",
 ]
 
 [[package]]
