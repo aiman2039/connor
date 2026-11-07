@@ -57,9 +57,41 @@ fn findings_exit_1_with_text() {
         "{text}"
     );
     assert!(
-        text.ends_with("error: 1 finding in 1 components\n"),
+        text.ends_with(
+            "error: 1 finding in 1 components\n\
+             For more information about a code, run `connor check --explain C0001`\n"
+        ),
         "{text}"
     );
+}
+
+#[test]
+fn explain_prints_page_and_exits_0() {
+    let out = connor(&[
+        "check",
+        "--explain",
+        "C0004",
+        "--root",
+        "/nonexistent/connor-root",
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    assert!(
+        text.starts_with("C0004: a real dependency is not declared."),
+        "{text}"
+    );
+    assert!(text.contains("allow C0004 b reason"), "{text}");
+}
+
+#[test]
+fn explain_unknown_code_exits_2() {
+    let out = connor(&["check", "--explain", "C9999"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("unknown code `C9999`"), "{err}");
+    assert!(err.contains("C0001, C0002"), "{err}");
+    assert!(err.contains("C0012"), "{err}");
 }
 
 #[test]

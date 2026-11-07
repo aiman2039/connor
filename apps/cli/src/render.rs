@@ -3,7 +3,8 @@ use connor_backend::check::CheckReport;
 pub struct RenderHelpers;
 
 impl RenderHelpers {
-    /// rustc-style text: one block per finding, then a one-line summary.
+    /// rustc-style text: one block per finding, a one-line summary, and, when there
+    /// are findings, a hint that names `connor check --explain`.
     pub fn text(report: &CheckReport) -> String {
         let mut out = String::new();
         for d in &report.diagnostics {
@@ -23,6 +24,12 @@ impl RenderHelpers {
             1 => format!("error: 1 finding in {components} components\n"),
             n => format!("error: {n} findings in {components} components\n"),
         });
+        if let Some(first) = report.diagnostics.first() {
+            let code = first.code;
+            out.push_str(&format!(
+                "For more information about a code, run `connor check --explain {code}`\n"
+            ));
+        }
         out
     }
 
@@ -102,6 +109,7 @@ error[C0001]: folder `web` has `package.json` but no `.connor` file
   --> web/package.json
 
 error: 2 findings in 1 components
+For more information about a code, run `connor check --explain C0002`
 ";
         assert_eq!(RenderHelpers::text(&report(sample())), expected);
     }
