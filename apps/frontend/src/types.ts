@@ -307,3 +307,20 @@ export interface GraphDiff {
   addedEdges: [string, string][];
   removedEdges: [string, string][];
 }
+
+/** POST /api/agent/threads/{id}/preview: what a send would put in front of the model. */
+export interface PromptWrapFields {
+  systemPrefix?: string;
+  systemSuffix?: string;
+  userPrefix?: string;
+  userSuffix?: string;
+}
+
+export interface PromptPreview {
+  userMessage: string;
+  system: string;
+  items: { source: string; tokens: number; rule: boolean }[];
+  totalTokens: number;
+  wraps: { folder: string; prompt: PromptWrapFields }[];
+  promptHooks: string[];
+}
