@@ -1,0 +1,68 @@
+//! Slash commands in the terminal UI. The catalog (`connor_backend::commands`) parses
+//! them; this module runs them. Each command group has its own file with one
+//! `<group>_command` method, so a group adds its commands without touching the others.
+
+mod connor;
+mod history;
+mod input;
+mod model;
+mod thread;
+mod worktree;
+
+use connor_backend::commands::{CommandGroup, CommandHelpers, CommandSpec, ParsedCommand, Surface};
+
+use super::Controller;
+use crate::tui::help::HelpView;
+use crate::tui::state::Overlay;
+
+impl Controller {
+    /// Runs a parsed command. Mutating commands wait for the run to end; read-only
+    /// ones also run during a run.
+    pub(super) fn run_command(&mut self, cmd: &ParsedCommand) -> Result<(), String> {
+        self.command_allowed(cmd.spec)?;
+        match cmd.spec.group {
+            CommandGroup::Thread => self.thread_command(cmd),
+            CommandGroup::Model => self.model_command(cmd),
+            CommandGroup::History => self.history_command(cmd),
+            CommandGroup::Worktree => self.worktree_command(cmd),
+            CommandGroup::Connor => self.connor_command(cmd),
+            CommandGroup::Input => self.input_command(cmd),
+        }
+    }
+
+    /// The help overlay: every command and key, or one command's details.
+    pub(super) fn show_help(&mut self, command: Option<&str>) -> Result<(), String> {
+        let overlay = match command {
+            None => Overlay::new("Help", HelpView::all(Surface::Tui)),
+            Some(name) => {
+                let spec = CommandHelpers::find(name).ok_or_else(|| {
+                    let hint = CommandHelpers::suggest(name, Surface::Tui)
+                        .map(|s| format!("; did you mean `/{s}`?"))
+                        .unwrap_or_default();
+                    format!("unknown command `/{}`{hint}", name.trim_start_matches('/'))
+                })?;
+                Overlay::new("Help", HelpView::one(spec))
+            }
+        };
+        self.app.overlay = Some(overlay);
+        Ok(())
+    }
+
+    fn command_allowed(&self, spec: &CommandSpec) -> Result<(), String> {
+        if self.app.status.running && !spec.read_only {
+            return Err(format!(
+                "a run is in progress; `/{}` waits for it (or press Esc to cancel it)",
+                spec.name
+            ));
+        }
+        if spec.needs_thread && self.open.is_none() {
+            return Err(format!("`/{}` needs an open thread", spec.name));
+        }
+        Ok(())
+    }
+
+    /// For a command in the catalog that this surface does not run yet.
+    fn not_wired(cmd: &ParsedCommand) -> String {
+        format!("`/{}` is not available in the terminal UI yet", cmd.name())
+    }
+}

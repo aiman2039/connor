@@ -23,6 +23,8 @@ export interface SelectProps<T extends string = string> {
   className?: string;
   /** Runs when the button gets focus (for lazy option loading). */
   onFocus?: () => void;
+  /** Each new non-zero value opens the list and focuses the button (e.g. `/threads`). */
+  openSignal?: number;
 }
 
 interface Placement {
@@ -51,6 +53,7 @@ export function Select<T extends string = string>({
   'aria-label': ariaLabel,
   className,
   onFocus,
+  openSignal,
 }: SelectProps<T>) {
   const id = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -81,6 +84,14 @@ export function Select<T extends string = string>({
     close();
     if (option.value !== value) onChange(option.value);
   }
+
+  useEffect(() => {
+    if (!openSignal) return;
+    buttonRef.current?.focus();
+    show();
+    // Only a new signal opens the list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openSignal]);
 
   // Place the list under the button, or above it when the space below is short.
   useLayoutEffect(() => {

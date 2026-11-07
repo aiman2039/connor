@@ -12,6 +12,7 @@ import type {
   AgentModelChoice,
   AgentModels,
   ChangeRequest,
+  CommandCatalog,
   WorktreeDiff,
   PromptPreview,
   ConnectedProvider,
@@ -122,6 +123,7 @@ export const api = {
   createAgentThread: (scope: string, goal: string, model?: AgentModelChoice) =>
     post<AgentThreadView>('/api/agent/threads', { scope, goal, ...(model ?? {}) }),
   agentModels: () => get<AgentModels>('/api/agent/models'),
+  commands: () => get<CommandCatalog>('/api/commands'),
   setAgentModel: (id: string, model: AgentModelChoice) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/model`, model),
   replaceAgentContext: (id: string, text: string) =>
