@@ -269,4 +269,30 @@ mod tests {
             "`allow` for `C0001` `gone` matches no finding"
         );
     }
+
+    #[test]
+    fn invalid_hooks_are_c0002() {
+        let dir = fixture(&[
+            (
+                ".connor",
+                r#"{ "title": "T", "oneLiner": "O", "hooks": [ { "event": "turn_end", "command": [] } ] }"#,
+            ),
+            (
+                "a/.connor",
+                r#"{ "title": "T", "oneLiner": "O", "hooks": [ { "event": "on_save", "command": ["x"] } ] }"#,
+            ),
+        ]);
+        let report = run(&dir);
+        let messages: Vec<(&str, &str)> = report
+            .diagnostics
+            .iter()
+            .map(|d| (d.file.as_str(), d.message.as_str()))
+            .collect();
+        assert_eq!(messages.len(), 2, "{messages:?}");
+        assert_eq!(messages[0], (".connor", "hook 1 has an empty `command`"));
+        assert!(
+            messages[1].1.contains("unknown variant `on_save`"),
+            "{messages:?}"
+        );
+    }
 }

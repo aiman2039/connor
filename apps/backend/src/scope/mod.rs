@@ -25,6 +25,37 @@ pub struct ConnorFolderMeta {
     /// Suppressions for `connor check` findings. Each one needs a reason.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allow: Vec<AllowEntry>,
+    /// Commands run on agent loop events for threads scoped here or below.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hooks: Vec<HookEntry>,
+}
+
+/// When a hook runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HookEvent {
+    /// Before a user message is sent. Can block it or add context.
+    UserPromptSubmit,
+    /// Before a tool call runs. Can block it (the model sees the reason).
+    PreTool,
+    /// After a tool call. Can add context to its result.
+    PostTool,
+    /// When the model ends its turn. Can send it back to work with a reason.
+    TurnEnd,
+}
+
+/// One hook in `.connor` `hooks`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HookEntry {
+    pub event: HookEvent,
+    /// Program and arguments, run from the repo root without a shell.
+    pub command: Vec<String>,
+    /// For `pre_tool` / `post_tool`: only these tools. Empty = all tools.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
 }
 
 /// One `connor check` suppression, stored in the `.connor` of the component that owns
@@ -202,22 +233,8 @@ impl ScopeHelpers {
         workspace_root: &Path,
         scope_folder: &str,
     ) -> Vec<(String, String, String)> {
-        let normalized = Self::normalize_rel_folder(scope_folder);
-        let mut folders = vec![".".to_string()];
-        if normalized != "." {
-            let mut acc = String::new();
-            for segment in normalized.split('/') {
-                if acc.is_empty() {
-                    acc = segment.to_string();
-                } else {
-                    acc = format!("{acc}/{segment}");
-                }
-                folders.push(acc.clone());
-            }
-        }
-
         let mut chain = Vec::new();
-        for folder in folders {
+        for folder in Self::folder_chain(scope_folder) {
             let dir = if folder == "." {
                 workspace_root.to_path_buf()
             } else {
@@ -235,6 +252,25 @@ impl ScopeHelpers {
             }
         }
         chain
+    }
+
+    /// Folders from the repo root down to `scope_folder`: `["."]`, `[".", "a", "a/b"]`.
+    #[must_use]
+    pub fn folder_chain(scope_folder: &str) -> Vec<String> {
+        let normalized = Self::normalize_rel_folder(scope_folder);
+        let mut folders = vec![".".to_string()];
+        if normalized != "." {
+            let mut acc = String::new();
+            for segment in normalized.split('/') {
+                acc = if acc.is_empty() {
+                    segment.to_string()
+                } else {
+                    format!("{acc}/{segment}")
+                };
+                folders.push(acc.clone());
+            }
+        }
+        folders
     }
 
     #[must_use]

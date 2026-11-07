@@ -168,6 +168,20 @@ impl ComponentHelpers {
     }
 
     fn missing_fields(file: &str, meta: &ConnorFolderMeta) -> Vec<Diagnostic> {
+        let empty_hooks = meta
+            .hooks
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| h.command.first().is_none_or(|p| p.trim().is_empty()))
+            .map(|(index, _)| Diagnostic {
+                file: file.to_string(),
+                line: None,
+                code: Code::C0002,
+                message: format!("hook {} has an empty `command`", index + 1),
+                help: Some("set `command` to a program and its arguments, e.g. [\"scripts/hooks/check.sh\"]".to_string()),
+                component: None,
+                target: None,
+            });
         [("title", &meta.title), ("oneLiner", &meta.one_liner)]
             .into_iter()
             .filter(|(_, value)| value.as_deref().is_none_or(|v| v.trim().is_empty()))
@@ -180,6 +194,7 @@ impl ComponentHelpers {
                 component: None,
                 target: None,
             })
+            .chain(empty_hooks)
             .collect()
     }
 
