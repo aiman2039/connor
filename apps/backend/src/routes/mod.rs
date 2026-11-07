@@ -70,7 +70,7 @@ pub struct SharedState {
     pub scip: ScipIndex,
     /// One lock per agent thread, so a thread runs one request at a time.
     agent_locks: tokio::sync::Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// Serializes read-modify-write of `.connor-layout.json`.
+    /// Serializes read-modify-write of `.connor-state/layout.json`.
     pub layout_lock: std::sync::Mutex<()>,
 }
 

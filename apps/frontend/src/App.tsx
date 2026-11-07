@@ -68,6 +68,7 @@ import {
 import { api } from './api.js';
 import { Icon } from './Icon.js';
 import { Popover } from './Popover.js';
+import { Resizer, clampWidth } from './Resizer.js';
 import type { Spacing } from './layout.js';
 import type { NodeDetail } from './BriefNode.js';
 import { Select } from './Select.js';
@@ -152,7 +153,45 @@ export default function App() {
   const [elkPositions, setElkPositions] = useState<Map<string, { x: number; y: number }>>(
     () => new Map(),
   );
-  const [drawerOpen, setDrawerOpen] = useState(true);
+  // Side panels: open state and widths are remembered per browser.
+  const stored = (key: string, fallback: number) => {
+    try {
+      const v = Number(window.localStorage.getItem(key));
+      return Number.isFinite(v) && v > 0 ? v : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  const remember = (key: string, value: string) => {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+      // Not remembered in private mode.
+    }
+  };
+  const narrow = typeof window !== 'undefined' && window.innerWidth < 1400;
+  const DRAWER_DEFAULT = narrow ? 240 : 288;
+  const DOCK_DEFAULT = narrow ? 340 : 384;
+  const DRAWER_LIMITS = { min: 180, max: 560, minCanvas: 360 };
+  const DOCK_LIMITS = { min: 280, max: 760, minCanvas: 360 };
+  const [drawerOpen, setDrawerOpenRaw] = useState(() => stored('connor.drawerOpen', 1) === 1);
+  const [dockOpen, setDockOpenRaw] = useState(() => stored('connor.dockOpen', 1) === 1);
+  const [drawerW, setDrawerW] = useState(() => stored('connor.drawerW', DRAWER_DEFAULT));
+  const [dockW, setDockW] = useState(() => stored('connor.dockW', DOCK_DEFAULT));
+  /** Bumps when a panel resize ends, so the chart re-fits once (not on every drag frame). */
+  const [panelCommit, setPanelCommit] = useState(0);
+  const setDrawerOpen = (next: boolean | ((open: boolean) => boolean)) =>
+    setDrawerOpenRaw((open) => {
+      const value = typeof next === 'function' ? next(open) : next;
+      remember('connor.drawerOpen', value ? '1' : '2');
+      return value;
+    });
+  const setDockOpen = (next: boolean | ((open: boolean) => boolean)) =>
+    setDockOpenRaw((open) => {
+      const value = typeof next === 'function' ? next(open) : next;
+      remember('connor.dockOpen', value ? '1' : '2');
+      return value;
+    });
   const [rightTab, setRightTab] = useState<RightTab>('queue');
   const [flowInstance, setFlowInstance] = useState<ReactFlowInstance | null>(null);
   const [layoutVersion, setLayoutVersion] = useState(0);
@@ -1077,7 +1116,7 @@ export default function App() {
       void flowInstance.fitView({ padding: 0.18, maxZoom: 1.15, duration: 200 });
     }, 220);
     return () => window.clearTimeout(timer);
-  }, [flowInstance, drawerOpen]);
+  }, [flowInstance, drawerOpen, dockOpen, panelCommit]);
 
   const rfNodes: Node[] = visibleNodes.map((n) => {
     const u = ui[n.id] ?? freshUi();
@@ -1349,8 +1388,30 @@ export default function App() {
       )}
 
       {activeTab === 'workspace' && (
-        <main className={`workspace${drawerOpen ? ' with-drawer' : ''}`}>
+        <main
+          className={`workspace${drawerOpen ? ' with-drawer' : ''}`}
+          style={{
+            gridTemplateColumns: `${drawerOpen ? `${drawerW}px ` : ''}minmax(0, 1fr)${dockOpen ? ` ${dockW}px` : ''}`,
+          }}
+        >
           <aside className={`drawer${drawerOpen ? ' open' : ''}`}>
+            {drawerOpen && (
+              <Resizer
+                side="left"
+                width={drawerW}
+                label="Resize the left panel"
+                onResize={(w) => setDrawerW(clampWidth(w, DRAWER_LIMITS, window.innerWidth, dockOpen ? dockW : 0))}
+                onCommit={() => {
+                  remember('connor.drawerW', String(drawerW));
+                  setPanelCommit((n) => n + 1);
+                }}
+                onReset={() => {
+                  setDrawerW(DRAWER_DEFAULT);
+                  remember('connor.drawerW', String(DRAWER_DEFAULT));
+                  setPanelCommit((n) => n + 1);
+                }}
+              />
+            )}
             <div className="drawer-head">
               <div className="drawer-tabs">
                 <button
@@ -1761,6 +1822,14 @@ export default function App() {
                 <button className="primary" onClick={generateGraph} disabled={Boolean(busy)}>
                   Scan
                 </button>
+                <button
+                  className={`icon ghost${dockOpen ? ' on' : ''}`}
+                  onClick={() => setDockOpen((open) => !open)}
+                  title={dockOpen ? 'Hide the right panel (queue, agent, inspector)' : 'Show the right panel'}
+                  aria-label="Toggle right panel"
+                >
+                  <Icon name="panelRight" />
+                </button>
               </div>
             </div>
 
@@ -1930,7 +1999,22 @@ export default function App() {
             </div>
           </section>
 
-          <aside className="dock">
+          <aside className="dock" hidden={!dockOpen}>
+            <Resizer
+              side="right"
+              width={dockW}
+              label="Resize the right panel"
+              onResize={(w) => setDockW(clampWidth(w, DOCK_LIMITS, window.innerWidth, drawerOpen ? drawerW : 0))}
+              onCommit={() => {
+                remember('connor.dockW', String(dockW));
+                setPanelCommit((n) => n + 1);
+              }}
+              onReset={() => {
+                setDockW(DOCK_DEFAULT);
+                remember('connor.dockW', String(DOCK_DEFAULT));
+                setPanelCommit((n) => n + 1);
+              }}
+            />
             <div className="dock-tabs">
               <button
                 className={rightTab === 'queue' ? 'active' : ''}

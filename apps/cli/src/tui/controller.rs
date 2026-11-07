@@ -1,0 +1,511 @@
+//! Applies actions and bridge messages to the view state and the saved threads.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use connor_backend::agent::{
+    AgentRunner, AgentThread, Decision, ForkHelpers, ForkInput, NewWorktree, RunEnd, ThreadHeader,
+    ThreadStore, ThreadWorktree, WorktreeHelpers,
+};
+use connor_backend::config::HarnessConfig;
+use connor_backend::feedback::FeedbackLog;
+use connor_backend::llm::{ModelClient, ModelSettings, Provider};
+use connor_backend::routes::{PermissionFeedback, PermissionFeedbackInput};
+use tokio::runtime::Handle;
+
+use super::bridge::{Bridge, BridgeInput, BridgeMsg, Finished, Job, RunInput};
+use super::keys::{Action, Focus};
+use super::state::{App, ContextView, Status};
+use super::transcript::{Entry, Transcript};
+use super::tree::TreeHelpers;
+
+/// Lines a page key moves.
+const PAGE: isize = 10;
+
+/// How new threads start.
+pub struct NewThreadDefaults {
+    /// Repo-relative, normalized.
+    pub scope: String,
+    pub goal: String,
+    pub settings: ModelSettings,
+    /// Give each new thread its own git worktree (when the root is a git top-level).
+    pub worktree: bool,
+}
+
+/// Where model clients come from.
+pub enum ClientSource {
+    /// Each thread's saved provider and model, with this effort.
+    Provider { effort: String },
+    /// One client for every thread (scripted runs).
+    Fixed(Arc<ModelClient>),
+}
+
+pub struct ControllerInput {
+    pub handle: Handle,
+    /// Canonical repo root.
+    pub root: PathBuf,
+    pub defaults: NewThreadDefaults,
+    pub clients: ClientSource,
+    pub max_steps: usize,
+    pub compact_at_tokens: u64,
+}
+
+/// The thread on screen. `thread` is `None` while a run holds it.
+struct OpenThread {
+    header: ThreadHeader,
+    thread: Option<AgentThread>,
+    saved: usize,
+    thread_root: PathBuf,
+    client: Result<Arc<ModelClient>, String>,
+}
+
+pub struct Controller {
+    pub app: App,
+    root: PathBuf,
+    store: ThreadStore,
+    config: Arc<HarnessConfig>,
+    defaults: NewThreadDefaults,
+    clients: ClientSource,
+    bridge: Bridge,
+    open: Option<OpenThread>,
+    /// Shared with the open thread's `cancel`; set by Esc / Ctrl+C during a run.
+    cancel: Arc<AtomicBool>,
+    quitting: bool,
+}
+
+impl Controller {
+    pub fn new(input: ControllerInput) -> Self {
+        let ControllerInput {
+            handle,
+            root,
+            defaults,
+            clients,
+            max_steps,
+            compact_at_tokens,
+        } = input;
+        let config = Arc::new(HarnessConfig::default());
+        let bridge = Bridge::new(BridgeInput {
+            handle,
+            root: root.clone(),
+            config: config.clone(),
+            max_steps,
+            compact_at_tokens,
+        });
+        let mut controller = Self {
+            app: App::default(),
+            store: ThreadStore::new(&root),
+            root,
+            config,
+            defaults,
+            clients,
+            bridge,
+            open: None,
+            cancel: Arc::new(AtomicBool::new(false)),
+            quitting: false,
+        };
+        controller.app.status = controller.status();
+        controller.app.transcript.notice(format!(
+            "Type a message to start a thread in scope `{}`, or open one on the left (Tab, Enter).",
+            controller.defaults.scope
+        ));
+        controller.refresh_threads();
+        controller
+    }
+
+    /// True once the user quit and no run is left to save.
+    pub fn done(&self) -> bool {
+        self.quitting && !self.app.status.running
+    }
+
+    pub fn dispatch(&mut self, action: Action) {
+        let result = self.apply(action);
+        if let Err(reason) = result {
+            self.app.transcript.notice(reason);
+        }
+    }
+
+    /// Applies every bridge message that arrived.
+    pub fn drain(&mut self) {
+        while let Some(msg) = self.bridge.try_recv() {
+            self.handle(msg);
+        }
+    }
+
+    /// Waits for one bridge message and applies it (tests).
+    #[cfg(test)]
+    pub async fn next(&mut self) -> bool {
+        match self.bridge.recv().await {
+            Some(msg) => {
+                self.handle(msg);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn handle(&mut self, msg: BridgeMsg) {
+        match msg {
+            BridgeMsg::Event(event) => self.app.transcript.apply(&event),
+            BridgeMsg::Finished(finished) => self.finish(*finished),
+        }
+    }
+
+    /// Opens the thread `id` from the store.
+    pub fn open_thread(&mut self, id: &str) -> Result<(), String> {
+        self.not_running("open another thread")?;
+        let (header, thread, saved) = self.store.load(id).map_err(|err| err.to_string())?;
+        self.show(header, thread, saved)
+    }
+
+    fn apply(&mut self, action: Action) -> Result<(), String> {
+        match action {
+            Action::Quit => self.quit(),
+            Action::Cancel => self.cancel_run(),
+            Action::FocusNext => self.app.focus = self.app.focus.next(),
+            Action::FocusPrev => self.app.focus = self.app.focus.prev(),
+            Action::Up => self.app.move_cursor(-1),
+            Action::Down => self.app.move_cursor(1),
+            Action::PageUp => self.app.move_cursor(-PAGE),
+            Action::PageDown => self.app.move_cursor(PAGE),
+            Action::Open => {
+                if let Some(id) = self.app.selected_thread().map(str::to_string) {
+                    self.open_thread(&id)?;
+                    self.app.focus = Focus::Input;
+                }
+            }
+            Action::Toggle => self.app.transcript.toggle_selected(),
+            Action::NewThread => {
+                self.new_thread()?;
+                self.app.focus = Focus::Input;
+            }
+            Action::Fork => {
+                self.fork()?;
+                self.app.focus = Focus::Input;
+            }
+            Action::ToggleContext => self.toggle_context(),
+            Action::Decide(decision) => self.decide(decision)?,
+            Action::Send => self.send()?,
+            Action::Insert(c) => self.app.input.insert(c),
+            Action::Newline => self.app.input.insert('\n'),
+            Action::Backspace => self.app.input.backspace(),
+            Action::Delete => self.app.input.delete(),
+            Action::Left => self.app.input.left(),
+            Action::Right => self.app.input.right(),
+            Action::Home => self.app.input.home(),
+            Action::End => self.app.input.end(),
+        }
+        Ok(())
+    }
+
+    fn quit(&mut self) {
+        self.quitting = true;
+        if self.app.status.running {
+            self.cancel_run();
+            self.app
+                .transcript
+                .notice("quitting after the current step…".to_string());
+        }
+    }
+
+    fn cancel_run(&mut self) {
+        if self.app.status.running {
+            self.cancel.store(true, Ordering::SeqCst);
+            self.app.status.cancelling = true;
+        }
+    }
+
+    fn send(&mut self) -> Result<(), String> {
+        if self.app.status.running {
+            return Err("a run is in progress; wait, or press Esc to cancel it".to_string());
+        }
+        let text = self.app.input.take();
+        if text.trim().is_empty() {
+            return Ok(());
+        }
+        if self.open.is_none() {
+            self.new_thread()?;
+        }
+        if let Some(open) = &self.open
+            && let Err(reason) = &open.client
+        {
+            let reason = format!("cannot call the model: {reason}");
+            self.app.input.restore(text);
+            return Err(reason);
+        }
+        self.app.transcript.push(Entry::User(text.clone()));
+        self.start(Job::Send(text))
+    }
+
+    fn decide(&mut self, decision: Decision) -> Result<(), String> {
+        let Some(open) = &self.open else {
+            return Ok(());
+        };
+        if let Some(thread) = &open.thread {
+            let input = PermissionFeedbackInput {
+                header: &open.header,
+                thread,
+                decision,
+            };
+            if let Some(entry) = PermissionFeedback::entry(input) {
+                FeedbackLog::record(&self.root, &entry);
+            }
+        }
+        self.app.modal = None;
+        self.start(Job::Resume(decision))
+    }
+
+    /// Moves the open thread into a background run.
+    fn start(&mut self, job: Job) -> Result<(), String> {
+        let open = self.open.as_mut().ok_or("no thread is open")?;
+        let client = open.client.clone()?;
+        let thread = open.thread.take().ok_or("a run is in progress")?;
+        self.cancel.store(false, Ordering::SeqCst);
+        self.app.context = None;
+        self.app.status.running = true;
+        self.app.status.cancelling = false;
+        self.bridge.start(RunInput {
+            client,
+            thread,
+            saved: open.saved,
+            thread_root: open.thread_root.clone(),
+            model: open.header.model.clone(),
+            job,
+        });
+        Ok(())
+    }
+
+    fn finish(&mut self, finished: Finished) {
+        let Finished {
+            thread,
+            saved,
+            result,
+        } = finished;
+        self.app.status.running = false;
+        self.app.status.cancelling = false;
+        match &result {
+            Err(reason) => self.app.transcript.notice(format!("error: {reason}")),
+            Ok(RunEnd::Blocked(reason)) => self.app.transcript.notice(format!("stopped: {reason}")),
+            Ok(_) => {}
+        }
+        self.app.modal = thread.pending.as_ref().map(|p| p.approval.clone());
+        if let Some(open) = &mut self.open {
+            open.thread = Some(thread);
+            open.saved = saved;
+        }
+        self.app.status.scope = self.scope();
+        self.refresh_threads();
+    }
+
+    fn new_thread(&mut self) -> Result<(), String> {
+        self.not_running("start a new thread")?;
+        let id = Self::new_id();
+        let worktree = if self.defaults.worktree {
+            WorktreeHelpers::create(NewWorktree {
+                root: &self.root,
+                thread_id: &id,
+                from: None,
+            })
+            .map_err(|err| err.to_string())?
+        } else {
+            None
+        };
+        let header = ThreadHeader {
+            id: id.clone(),
+            goal: self.defaults.goal.clone(),
+            provider: self.defaults.settings.provider.as_str().to_string(),
+            model: self.defaults.settings.model.clone(),
+            created_ms: Self::now_ms(),
+            parent: None,
+            worktree,
+        };
+        let thread = AgentThread::new(id, self.defaults.scope.clone(), self.defaults.goal.clone());
+        self.store
+            .create(&header, &thread)
+            .map_err(|err| err.to_string())?;
+        self.show(header, thread, 0)
+    }
+
+    /// A new thread from the open thread's last finished reply, on a branch from its tip.
+    fn fork(&mut self) -> Result<(), String> {
+        self.not_running("fork")?;
+        let open = self.open.as_ref().ok_or("open a thread to fork it")?;
+        let source = open.thread.as_ref().ok_or("a run is in progress")?;
+        let id = Self::new_id();
+        let thread = ForkHelpers::fork(ForkInput {
+            source,
+            new_id: id.clone(),
+            keep: None,
+            scope: None,
+            goal: None,
+        })?;
+        let source_header = open.header.clone();
+        let worktree = self.follow_worktree(&id, source_header.worktree.as_ref())?;
+        let from = source_header.id.clone();
+        let header = ThreadHeader {
+            id,
+            goal: thread.goal.clone(),
+            created_ms: Self::now_ms(),
+            parent: Some(from.clone()),
+            worktree,
+            ..source_header
+        };
+        self.store
+            .create(&header, &thread)
+            .map_err(|err| err.to_string())?;
+        self.show(header, thread, 0)?;
+        self.app
+            .transcript
+            .notice(format!("forked from {from} after its last finished reply"));
+        Ok(())
+    }
+
+    /// Branches the fork's worktree from the source branch tip; uncommitted changes in
+    /// the source stay there.
+    fn follow_worktree(
+        &mut self,
+        id: &str,
+        source: Option<&ThreadWorktree>,
+    ) -> Result<Option<ThreadWorktree>, String> {
+        let Some(source) = source else {
+            return Ok(None);
+        };
+        if WorktreeHelpers::is_dirty(&self.root, source).unwrap_or(false) {
+            self.app.transcript.notice(format!(
+                "uncommitted changes in {} are not carried over; commit them first to keep them",
+                source.path
+            ));
+        }
+        WorktreeHelpers::create(NewWorktree {
+            root: &self.root,
+            thread_id: id,
+            from: Some(&source.branch),
+        })
+        .map_err(|err| err.to_string())
+    }
+
+    /// Makes `thread` the open thread and shows it.
+    fn show(
+        &mut self,
+        header: ThreadHeader,
+        mut thread: AgentThread,
+        saved: usize,
+    ) -> Result<(), String> {
+        let thread_root = WorktreeHelpers::thread_root(&self.root, header.worktree.as_ref())
+            .map_err(|err| err.to_string())?;
+        thread.cancel = Some(self.cancel.clone());
+        let client = self.client_for(&header);
+        let mut transcript = Transcript::from_messages(&thread.messages);
+        if let Err(reason) = &client {
+            transcript.notice(format!("cannot call the model: {reason}"));
+        }
+        self.app.transcript = transcript;
+        self.app.modal = thread.pending.as_ref().map(|p| p.approval.clone());
+        self.app.context = None;
+        self.open = Some(OpenThread {
+            header,
+            thread: Some(thread),
+            saved,
+            thread_root,
+            client,
+        });
+        self.app.status = self.status();
+        self.refresh_threads();
+        Ok(())
+    }
+
+    fn toggle_context(&mut self) {
+        if self.app.context.take().is_some() {
+            return;
+        }
+        let draft;
+        let (root, thread) = match &self.open {
+            Some(OpenThread {
+                thread: Some(thread),
+                thread_root,
+                ..
+            }) => (thread_root.as_path(), thread),
+            Some(_) => {
+                self.app
+                    .transcript
+                    .notice("the context view opens when the run ends".to_string());
+                return;
+            }
+            None => {
+                draft = AgentThread::new(
+                    "draft".to_string(),
+                    self.defaults.scope.clone(),
+                    self.defaults.goal.clone(),
+                );
+                (self.root.as_path(), &draft)
+            }
+        };
+        let preview = AgentRunner::preview(root, &self.config, thread, "");
+        self.app.context = Some(ContextView::build(&preview, thread.summary.as_deref()));
+    }
+
+    fn client_for(&self, header: &ThreadHeader) -> Result<Arc<ModelClient>, String> {
+        match &self.clients {
+            ClientSource::Fixed(client) => Ok(client.clone()),
+            ClientSource::Provider { effort } => {
+                let provider = Provider::parse(&header.provider)
+                    .ok_or_else(|| format!("unknown provider `{}`", header.provider))?;
+                ModelSettings::new(provider, Some(header.model.clone()), effort)
+                    .and_then(|settings| settings.client())
+                    .map(Arc::new)
+                    .map_err(|err| err.to_string())
+            }
+        }
+    }
+
+    fn not_running(&self, what: &str) -> Result<(), String> {
+        if self.app.status.running {
+            return Err(format!(
+                "cannot {what} during a run; wait, or press Esc to cancel it"
+            ));
+        }
+        Ok(())
+    }
+
+    fn refresh_threads(&mut self) {
+        let headers = self.store.list().unwrap_or_default();
+        let current = self.open.as_ref().map(|o| o.header.id.clone());
+        self.app
+            .set_threads(TreeHelpers::rows(&headers), current.as_deref());
+    }
+
+    fn status(&self) -> Status {
+        let Some(open) = &self.open else {
+            return Status {
+                model: self.defaults.settings.label(),
+                scope: self.defaults.scope.clone(),
+                ..Status::default()
+            };
+        };
+        Status {
+            model: format!("{} {}", open.header.provider, open.header.model),
+            scope: self.scope(),
+            branch: open.header.worktree.as_ref().map(|w| w.branch.clone()),
+            thread_id: Some(open.header.id.clone()),
+            running: self.app.status.running,
+            cancelling: self.app.status.cancelling,
+        }
+    }
+
+    fn scope(&self) -> String {
+        self.open
+            .as_ref()
+            .and_then(|o| o.thread.as_ref())
+            .map_or_else(|| self.app.status.scope.clone(), |t| t.scope.clone())
+    }
+
+    fn new_id() -> String {
+        uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
+    }
+
+    fn now_ms() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64)
+    }
+}

@@ -1,0 +1,107 @@
+//! The multi-line message input.
+
+/// Text and a cursor (a byte index on a char boundary).
+#[derive(Debug, Default)]
+pub struct Editor {
+    text: String,
+    cursor: usize,
+}
+
+impl Editor {
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn insert(&mut self, c: char) {
+        self.text.insert(self.cursor, c);
+        self.cursor += c.len_utf8();
+    }
+
+    pub fn backspace(&mut self) {
+        if let Some(c) = self.text[..self.cursor].chars().next_back() {
+            self.cursor -= c.len_utf8();
+            self.text.remove(self.cursor);
+        }
+    }
+
+    pub fn delete(&mut self) {
+        if self.cursor < self.text.len() {
+            self.text.remove(self.cursor);
+        }
+    }
+
+    pub fn left(&mut self) {
+        if let Some(c) = self.text[..self.cursor].chars().next_back() {
+            self.cursor -= c.len_utf8();
+        }
+    }
+
+    pub fn right(&mut self) {
+        if let Some(c) = self.text[self.cursor..].chars().next() {
+            self.cursor += c.len_utf8();
+        }
+    }
+
+    /// Start of the cursor's line.
+    pub fn home(&mut self) {
+        self.cursor = self.text[..self.cursor].rfind('\n').map_or(0, |i| i + 1);
+    }
+
+    /// End of the cursor's line.
+    pub fn end(&mut self) {
+        self.cursor += self.text[self.cursor..]
+            .find('\n')
+            .unwrap_or(self.text.len() - self.cursor);
+    }
+
+    /// Takes the text and clears the input.
+    pub fn take(&mut self) -> String {
+        self.cursor = 0;
+        std::mem::take(&mut self.text)
+    }
+
+    /// Puts text back (e.g. a message that could not be sent).
+    pub fn restore(&mut self, text: String) {
+        self.cursor = text.len();
+        self.text = text;
+    }
+
+    /// Cursor as (line, column in chars).
+    pub fn cursor_position(&self) -> (usize, usize) {
+        let before = &self.text[..self.cursor];
+        let line = before.matches('\n').count();
+        let column = before
+            .rfind('\n')
+            .map_or(before, |i| &before[i + 1..])
+            .chars()
+            .count();
+        (line, column)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edits_lines_and_tracks_the_cursor() {
+        let mut e = Editor::default();
+        for c in "ab\ncé".chars() {
+            e.insert(c);
+        }
+        assert_eq!(e.cursor_position(), (1, 2));
+        e.backspace();
+        e.left();
+        e.insert('x');
+        assert_eq!(e.text(), "ab\nxc");
+        e.home();
+        assert_eq!(e.cursor_position(), (1, 0));
+        e.left();
+        e.home();
+        e.delete();
+        e.end();
+        assert_eq!(e.cursor_position(), (0, 1));
+        assert_eq!(e.take(), "b\nxc");
+        assert_eq!((e.text(), e.cursor_position()), ("", (0, 0)));
+    }
+}

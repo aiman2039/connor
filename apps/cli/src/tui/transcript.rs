@@ -1,0 +1,336 @@
+//! The transcript view state and the reducers that fill it from saved messages and
+//! live [`AgentEvent`]s.
+
+use connor_backend::agent::AgentEvent;
+use connor_backend::llm::{ContentBlock, Message, Role, StopReason, Usage};
+
+/// Where a tool call is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolStatus {
+    Running,
+    /// Paused for a permission decision.
+    Waiting,
+    Ok,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolEntry {
+    pub id: String,
+    pub name: String,
+    /// The input as one line of JSON.
+    pub input: String,
+    pub status: ToolStatus,
+    pub result: Option<String>,
+    /// Show the full result under the call.
+    pub expanded: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Entry {
+    User(String),
+    Assistant(String),
+    Tool(ToolEntry),
+    Notice(String),
+}
+
+/// What the run reported about tokens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TokenUse {
+    pub usage: Usage,
+    /// Estimated system prompt tokens of the last run.
+    pub context: u64,
+}
+
+#[derive(Debug, Default)]
+pub struct Transcript {
+    pub entries: Vec<Entry>,
+    /// Entry under the cursor when the transcript has focus.
+    pub selected: Option<usize>,
+    /// Lines scrolled up from the bottom.
+    pub scroll: usize,
+    pub tokens: TokenUse,
+    /// Set by a `ScopeChanged` event.
+    pub scope: Option<String>,
+}
+
+impl Transcript {
+    /// The view of a saved history: text, tool calls with their results.
+    pub fn from_messages(messages: &[Message]) -> Self {
+        let mut transcript = Self::default();
+        for message in messages {
+            for block in &message.content {
+                transcript.apply_block(message.role, block);
+            }
+        }
+        transcript
+    }
+
+    fn apply_block(&mut self, role: Role, block: &ContentBlock) {
+        match (role, block) {
+            (Role::User, ContentBlock::Text { text }) => self.push(Entry::User(text.clone())),
+            (_, ContentBlock::Text { text }) => self.push(Entry::Assistant(text.clone())),
+            (_, ContentBlock::ToolUse { id, name, input }) => self.push(Entry::Tool(ToolEntry {
+                id: id.clone(),
+                name: name.clone(),
+                input: input.to_string(),
+                status: ToolStatus::Running,
+                result: None,
+                expanded: false,
+            })),
+            (
+                _,
+                ContentBlock::ToolResult {
+                    tool_use_id,
+                    content,
+                    is_error,
+                },
+            ) => self.finish_tool(tool_use_id, content, *is_error),
+        }
+    }
+
+    /// Applies one live event of a run.
+    pub fn apply(&mut self, event: &AgentEvent) {
+        match event {
+            AgentEvent::Message { text } => self.push(Entry::Assistant(text.clone())),
+            AgentEvent::ToolCall { id, name, input } => self.push(Entry::Tool(ToolEntry {
+                id: id.clone(),
+                name: name.clone(),
+                input: input.to_string(),
+                status: ToolStatus::Running,
+                result: None,
+                expanded: false,
+            })),
+            AgentEvent::ToolResult {
+                id,
+                content,
+                is_error,
+            } => self.finish_tool(id, content, *is_error),
+            AgentEvent::PermissionRequest { tool_call_id, .. } => {
+                if let Some(tool) = self.tool_mut(tool_call_id) {
+                    tool.status = ToolStatus::Waiting;
+                }
+            }
+            AgentEvent::ScopeChanged { scope } => {
+                self.scope = Some(scope.clone());
+                self.notice(format!("scope widened to `{scope}`"));
+            }
+            AgentEvent::Context { total_tokens, .. } => self.tokens.context = *total_tokens,
+            AgentEvent::Compacted {
+                removed_messages, ..
+            } => self.notice(format!(
+                "compacted {removed_messages} older message(s) into a summary (c shows it)"
+            )),
+            AgentEvent::Hook {
+                event,
+                command,
+                outcome,
+                text,
+            } => self.notice(format!(
+                "{} hook `{command}` {outcome}{}",
+                event.as_str(),
+                text.as_deref()
+                    .map(|t| format!(": {t}"))
+                    .unwrap_or_default()
+            )),
+            AgentEvent::Notice { text } => self.notice(text.clone()),
+            AgentEvent::Check { run } => self.notice(if run.ok {
+                format!("check `{}` ({}) passed", run.command, run.component)
+            } else {
+                format!(
+                    "check `{}` ({}) failed; the model sees it next turn: {}",
+                    run.command, run.component, run.output
+                )
+            }),
+            AgentEvent::Usage { usage } => Self::add_usage(&mut self.tokens.usage, usage),
+            AgentEvent::Done { stop } => match stop {
+                StopReason::EndTurn | StopReason::ToolUse => {}
+                StopReason::MaxTokens => self.notice("stopped: output token limit".to_string()),
+                StopReason::Refusal(why) => self.notice(format!("declined: {why}")),
+            },
+            AgentEvent::StepLimit { steps } => self.notice(format!(
+                "stopped after {steps} model calls; send a message to continue"
+            )),
+        }
+    }
+
+    pub fn push(&mut self, entry: Entry) {
+        self.entries.push(entry);
+        self.scroll = 0;
+    }
+
+    pub fn notice(&mut self, text: String) {
+        self.push(Entry::Notice(text));
+    }
+
+    /// Expands or collapses the selected tool result.
+    pub fn toggle_selected(&mut self) {
+        if let Some(Entry::Tool(tool)) = self.selected.and_then(|i| self.entries.get_mut(i)) {
+            tool.expanded = !tool.expanded;
+        }
+    }
+
+    pub fn select_prev(&mut self) {
+        let last = self.entries.len().checked_sub(1);
+        self.selected = match (self.selected, last) {
+            (_, None) => None,
+            (None, Some(last)) => Some(last),
+            (Some(i), Some(_)) => Some(i.saturating_sub(1)),
+        };
+    }
+
+    pub fn select_next(&mut self) {
+        let last = self.entries.len().checked_sub(1);
+        self.selected = match (self.selected, last) {
+            (_, None) => None,
+            (None, Some(last)) => Some(last),
+            (Some(i), Some(last)) => Some((i + 1).min(last)),
+        };
+    }
+
+    fn finish_tool(&mut self, id: &str, content: &str, is_error: bool) {
+        match self.tool_mut(id) {
+            Some(tool) => {
+                tool.status = if is_error {
+                    ToolStatus::Failed
+                } else {
+                    ToolStatus::Ok
+                };
+                tool.result = Some(content.to_string());
+            }
+            None => self.notice(format!("result of an unknown tool call: {content}")),
+        }
+    }
+
+    fn tool_mut(&mut self, id: &str) -> Option<&mut ToolEntry> {
+        self.entries.iter_mut().rev().find_map(|e| match e {
+            Entry::Tool(tool) if tool.id == id => Some(tool),
+            _ => None,
+        })
+    }
+
+    fn add_usage(total: &mut Usage, usage: &Usage) {
+        total.input_tokens += usage.input_tokens;
+        total.output_tokens += usage.output_tokens;
+        total.cache_read_tokens += usage.cache_read_tokens;
+        total.cache_write_tokens += usage.cache_write_tokens;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use connor_backend::agent::Approval;
+    use serde_json::json;
+
+    fn tool_at(t: &Transcript, i: usize) -> &ToolEntry {
+        match t.entries.get(i) {
+            Some(Entry::Tool(tool)) => tool,
+            other => unreachable!("tool entry expected, got {other:?}"),
+        }
+    }
+
+    fn tool_call(id: &str) -> AgentEvent {
+        AgentEvent::ToolCall {
+            id: id.into(),
+            name: "write_file".into(),
+            input: json!({ "path": "b/x.txt" }),
+        }
+    }
+
+    #[test]
+    fn events_update_tool_status_and_tokens() {
+        let mut t = Transcript::default();
+        t.apply(&AgentEvent::Message { text: "hi".into() });
+        t.apply(&tool_call("c1"));
+        t.apply(&AgentEvent::PermissionRequest {
+            tool_call_id: "c1".into(),
+            approval: Approval::Command {
+                argv: vec!["ls".into()],
+            },
+        });
+        let tool = tool_at(&t, 1);
+        assert_eq!(tool.status, ToolStatus::Waiting);
+        t.apply(&AgentEvent::ToolResult {
+            id: "c1".into(),
+            content: "denied".into(),
+            is_error: true,
+        });
+        t.apply(&AgentEvent::Usage {
+            usage: Usage {
+                input_tokens: 10,
+                output_tokens: 2,
+                ..Usage::default()
+            },
+        });
+        t.apply(&AgentEvent::Usage {
+            usage: Usage {
+                input_tokens: 5,
+                ..Usage::default()
+            },
+        });
+        t.apply(&AgentEvent::Context {
+            items: Vec::new(),
+            total_tokens: 99,
+        });
+        t.apply(&AgentEvent::StepLimit { steps: 3 });
+        let tool = tool_at(&t, 1);
+        assert_eq!(
+            (tool.status, tool.result.as_deref()),
+            (ToolStatus::Failed, Some("denied"))
+        );
+        assert_eq!(t.tokens.usage.input_tokens, 15);
+        assert_eq!(t.tokens.context, 99);
+        assert!(matches!(&t.entries[2], Entry::Notice(n) if n.contains("after 3 model calls")));
+    }
+
+    #[test]
+    fn saved_history_pairs_calls_with_results_and_toggles() {
+        let msg = |role, content| Message {
+            role,
+            content,
+            raw: None,
+        };
+        let messages = [
+            msg(
+                Role::User,
+                vec![ContentBlock::Text {
+                    text: "do it".into(),
+                }],
+            ),
+            msg(
+                Role::Assistant,
+                vec![ContentBlock::ToolUse {
+                    id: "1".into(),
+                    name: "read_file".into(),
+                    input: json!({}),
+                }],
+            ),
+            msg(
+                Role::User,
+                vec![ContentBlock::ToolResult {
+                    tool_use_id: "1".into(),
+                    content: "body".into(),
+                    is_error: false,
+                }],
+            ),
+            msg(
+                Role::Assistant,
+                vec![ContentBlock::Text {
+                    text: "done".into(),
+                }],
+            ),
+        ];
+        let mut t = Transcript::from_messages(&messages);
+        assert_eq!(t.entries.len(), 3);
+        assert_eq!(t.entries[0], Entry::User("do it".into()));
+        assert_eq!(t.entries[2], Entry::Assistant("done".into()));
+        t.select_prev();
+        t.select_prev();
+        assert_eq!(t.selected, Some(1));
+        t.toggle_selected();
+        let tool = tool_at(&t, 1);
+        assert!(tool.expanded);
+        assert_eq!(tool.status, ToolStatus::Ok);
+    }
+}

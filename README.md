@@ -23,7 +23,8 @@ Requirements: Rust (toolchain from `rust-toolchain.toml`), Node 22 + npm.
     connor api snapshot  # approve the public Rust API of every component: writes connor-api.json
     connor api diff      # items added / removed / changed since connor-api.json (exit 1 on drift); --format json
     connor serve    # web UI + API on 127.0.0.1:3001; open the printed URL (session token)
-    connor chat     # scoped agent in the terminal
+    connor chat     # scoped agent in the terminal (line mode)
+    connor tui      # full-screen terminal UI; see "Terminal UI"
     connor acp      # agent for editors (ACP over stdio); see "Use Connor in Zed"
 
 Model settings come from the environment: `CONNOR_PROVIDER` (`anthropic` or `openai`),
@@ -35,6 +36,33 @@ Record and replay model calls (for tests, no network, no cost):
 `CONNOR_REPLAY=<dir>` returns those responses in order instead of calling a provider
 and fails when the system prompt, message roles, or tool names differ.
 Example fixture and test: `apps/backend/tests/fixtures/replay/`, `apps/backend/tests/replay.rs`.
+
+## Terminal UI
+
+`connor tui [--scope DIR] [--thread ID] [--goal G]` opens a full-screen UI (ratatui) over
+the same agent loop and thread store as `connor chat` and the web UI. Left: saved threads
+as a tree (forks under their parent). Center: the transcript (one line per tool call with
+its status: `…` running, `?` waits for you, `✓`, `✗`). Bottom: the message input and a
+footer with keys, model, scope, worktree branch and token use. The model runs in the
+background; events show as they arrive. Without `--thread`, the first message starts a
+new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps`,
+`--compact-at`, `--no-worktree`, `--root` as for `connor chat`.
+
+| Key | Where | Action |
+| --- | --- | --- |
+| Enter | input | send |
+| Alt+Enter, Ctrl+J (Shift+Enter where the terminal reports it) | input | new line |
+| Tab / Shift+Tab | anywhere | next / previous pane |
+| ↑ ↓ (j k) | threads, transcript | select |
+| Enter | threads | open the thread |
+| Enter | transcript | expand / collapse a tool result |
+| PgUp / PgDn | input, transcript | scroll the transcript |
+| n | threads, transcript | new thread |
+| f | threads, transcript | fork the open thread after its last finished reply |
+| c | threads, transcript | context view: system prompt parts with tokens, prompt wraps, prompt hooks, summary |
+| o / a / d | permission prompt | allow once / allow always / deny |
+| Esc, Ctrl+C | during a run | cancel after the current step |
+| q, Ctrl+Q, Ctrl+C (idle) | | quit (during a run: cancel, then quit) |
 
 ## Use Connor in Zed
 

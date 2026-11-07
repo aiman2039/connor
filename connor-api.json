@@ -8209,6 +8209,1086 @@
         "kind": "StaticMethod",
         "name": "text",
         "signature": "pub fn text(report: &CheckReport) -> String"
+      },
+      {
+        "path": "connor_cli::tui",
+        "kind": "Struct",
+        "name": "TuiArgs",
+        "signature": "pub struct TuiArgs"
+      },
+      {
+        "path": "connor_cli::tui",
+        "kind": "Struct",
+        "name": "TuiCommand",
+        "signature": "pub struct TuiCommand"
+      },
+      {
+        "path": "connor_cli::tui::TuiCommand",
+        "kind": "StaticMethod",
+        "name": "execute",
+        "signature": "pub fn execute(args: &TuiArgs) -> Result<ExitCode, String>"
+      },
+      {
+        "path": "connor_cli::tui::bridge",
+        "kind": "Enum",
+        "name": "BridgeMsg",
+        "signature": "pub enum BridgeMsg"
+      },
+      {
+        "path": "connor_cli::tui::bridge",
+        "kind": "Enum",
+        "name": "Job",
+        "signature": "pub enum Job"
+      },
+      {
+        "path": "connor_cli::tui::bridge",
+        "kind": "Struct",
+        "name": "Bridge",
+        "signature": "pub struct Bridge"
+      },
+      {
+        "path": "connor_cli::tui::bridge",
+        "kind": "Struct",
+        "name": "BridgeInput",
+        "signature": "pub struct BridgeInput"
+      },
+      {
+        "path": "connor_cli::tui::bridge",
+        "kind": "Struct",
+        "name": "Finished",
+        "signature": "pub struct Finished"
+      },
+      {
+        "path": "connor_cli::tui::bridge",
+        "kind": "Struct",
+        "name": "RunInput",
+        "signature": "pub struct RunInput"
+      },
+      {
+        "path": "connor_cli::tui::bridge::Bridge",
+        "kind": "Method",
+        "name": "recv",
+        "signature": "pub async fn recv(&mut self) -> Option<BridgeMsg>"
+      },
+      {
+        "path": "connor_cli::tui::bridge::Bridge",
+        "kind": "Method",
+        "name": "start",
+        "signature": "pub fn start(&self, run: RunInput)"
+      },
+      {
+        "path": "connor_cli::tui::bridge::Bridge",
+        "kind": "Method",
+        "name": "try_recv",
+        "signature": "pub fn try_recv(&mut self) -> Option<BridgeMsg>"
+      },
+      {
+        "path": "connor_cli::tui::bridge::Bridge",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(shared: BridgeInput) -> Self"
+      },
+      {
+        "path": "connor_cli::tui::bridge::BridgeInput",
+        "kind": "Field",
+        "name": "compact_at_tokens",
+        "signature": "pub compact_at_tokens: u64"
+      },
+      {
+        "path": "connor_cli::tui::bridge::BridgeInput",
+        "kind": "Field",
+        "name": "config",
+        "signature": "pub config: Arc<HarnessConfig, Global>"
+      },
+      {
+        "path": "connor_cli::tui::bridge::BridgeInput",
+        "kind": "Field",
+        "name": "handle",
+        "signature": "pub handle: Handle"
+      },
+      {
+        "path": "connor_cli::tui::bridge::BridgeInput",
+        "kind": "Field",
+        "name": "max_steps",
+        "signature": "pub max_steps: usize"
+      },
+      {
+        "path": "connor_cli::tui::bridge::BridgeInput",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: PathBuf"
+      },
+      {
+        "path": "connor_cli::tui::bridge::BridgeMsg",
+        "kind": "EnumMember",
+        "name": "Event",
+        "signature": "Event(AgentEvent)"
+      },
+      {
+        "path": "connor_cli::tui::bridge::BridgeMsg",
+        "kind": "EnumMember",
+        "name": "Finished",
+        "signature": "Finished(Box<Finished>)"
+      },
+      {
+        "path": "connor_cli::tui::bridge::Finished",
+        "kind": "Field",
+        "name": "result",
+        "signature": "pub result: Result<RunEnd, String>"
+      },
+      {
+        "path": "connor_cli::tui::bridge::Finished",
+        "kind": "Field",
+        "name": "saved",
+        "signature": "pub saved: usize"
+      },
+      {
+        "path": "connor_cli::tui::bridge::Finished",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: AgentThread"
+      },
+      {
+        "path": "connor_cli::tui::bridge::Job",
+        "kind": "EnumMember",
+        "name": "Resume",
+        "signature": "Resume(Decision)"
+      },
+      {
+        "path": "connor_cli::tui::bridge::Job",
+        "kind": "EnumMember",
+        "name": "Send",
+        "signature": "Send(String)"
+      },
+      {
+        "path": "connor_cli::tui::bridge::RunInput",
+        "kind": "Field",
+        "name": "client",
+        "signature": "pub client: Arc<ModelClient, Global>"
+      },
+      {
+        "path": "connor_cli::tui::bridge::RunInput",
+        "kind": "Field",
+        "name": "job",
+        "signature": "pub job: Job"
+      },
+      {
+        "path": "connor_cli::tui::bridge::RunInput",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
+      },
+      {
+        "path": "connor_cli::tui::bridge::RunInput",
+        "kind": "Field",
+        "name": "saved",
+        "signature": "pub saved: usize"
+      },
+      {
+        "path": "connor_cli::tui::bridge::RunInput",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: AgentThread"
+      },
+      {
+        "path": "connor_cli::tui::bridge::RunInput",
+        "kind": "Field",
+        "name": "thread_root",
+        "signature": "pub thread_root: PathBuf"
+      },
+      {
+        "path": "connor_cli::tui::controller",
+        "kind": "Enum",
+        "name": "ClientSource",
+        "signature": "pub enum ClientSource"
+      },
+      {
+        "path": "connor_cli::tui::controller",
+        "kind": "Struct",
+        "name": "Controller",
+        "signature": "pub struct Controller"
+      },
+      {
+        "path": "connor_cli::tui::controller",
+        "kind": "Struct",
+        "name": "ControllerInput",
+        "signature": "pub struct ControllerInput"
+      },
+      {
+        "path": "connor_cli::tui::controller",
+        "kind": "Struct",
+        "name": "NewThreadDefaults",
+        "signature": "pub struct NewThreadDefaults"
+      },
+      {
+        "path": "connor_cli::tui::controller::ClientSource",
+        "kind": "EnumMember",
+        "name": "Fixed",
+        "signature": "Fixed(Arc<ModelClient>)"
+      },
+      {
+        "path": "connor_cli::tui::controller::ClientSource",
+        "kind": "EnumMember",
+        "name": "Provider",
+        "signature": "Provider"
+      },
+      {
+        "path": "connor_cli::tui::controller::ClientSource::Provider",
+        "kind": "Field",
+        "name": "effort",
+        "signature": "pub effort: String"
+      },
+      {
+        "path": "connor_cli::tui::controller::Controller",
+        "kind": "Field",
+        "name": "app",
+        "signature": "pub app: App"
+      },
+      {
+        "path": "connor_cli::tui::controller::Controller",
+        "kind": "Method",
+        "name": "dispatch",
+        "signature": "pub fn dispatch(&mut self, action: Action)"
+      },
+      {
+        "path": "connor_cli::tui::controller::Controller",
+        "kind": "Method",
+        "name": "done",
+        "signature": "pub fn done(&self) -> bool"
+      },
+      {
+        "path": "connor_cli::tui::controller::Controller",
+        "kind": "Method",
+        "name": "drain",
+        "signature": "pub fn drain(&mut self)"
+      },
+      {
+        "path": "connor_cli::tui::controller::Controller",
+        "kind": "Method",
+        "name": "handle",
+        "signature": "pub fn handle(&mut self, msg: BridgeMsg)"
+      },
+      {
+        "path": "connor_cli::tui::controller::Controller",
+        "kind": "Method",
+        "name": "next",
+        "signature": "pub async fn next(&mut self) -> bool"
+      },
+      {
+        "path": "connor_cli::tui::controller::Controller",
+        "kind": "Method",
+        "name": "open_thread",
+        "signature": "pub fn open_thread(&mut self, id: &str) -> Result<(), String>"
+      },
+      {
+        "path": "connor_cli::tui::controller::Controller",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(input: ControllerInput) -> Self"
+      },
+      {
+        "path": "connor_cli::tui::controller::ControllerInput",
+        "kind": "Field",
+        "name": "clients",
+        "signature": "pub clients: ClientSource"
+      },
+      {
+        "path": "connor_cli::tui::controller::ControllerInput",
+        "kind": "Field",
+        "name": "compact_at_tokens",
+        "signature": "pub compact_at_tokens: u64"
+      },
+      {
+        "path": "connor_cli::tui::controller::ControllerInput",
+        "kind": "Field",
+        "name": "defaults",
+        "signature": "pub defaults: NewThreadDefaults"
+      },
+      {
+        "path": "connor_cli::tui::controller::ControllerInput",
+        "kind": "Field",
+        "name": "handle",
+        "signature": "pub handle: Handle"
+      },
+      {
+        "path": "connor_cli::tui::controller::ControllerInput",
+        "kind": "Field",
+        "name": "max_steps",
+        "signature": "pub max_steps: usize"
+      },
+      {
+        "path": "connor_cli::tui::controller::ControllerInput",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: PathBuf"
+      },
+      {
+        "path": "connor_cli::tui::controller::NewThreadDefaults",
+        "kind": "Field",
+        "name": "goal",
+        "signature": "pub goal: String"
+      },
+      {
+        "path": "connor_cli::tui::controller::NewThreadDefaults",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: String"
+      },
+      {
+        "path": "connor_cli::tui::controller::NewThreadDefaults",
+        "kind": "Field",
+        "name": "settings",
+        "signature": "pub settings: ModelSettings"
+      },
+      {
+        "path": "connor_cli::tui::controller::NewThreadDefaults",
+        "kind": "Field",
+        "name": "worktree",
+        "signature": "pub worktree: bool"
+      },
+      {
+        "path": "connor_cli::tui::editor",
+        "kind": "Struct",
+        "name": "Editor",
+        "signature": "pub struct Editor"
+      },
+      {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
+        "name": "backspace",
+        "signature": "pub fn backspace(&mut self)"
+      },
+      {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
+        "name": "cursor_position",
+        "signature": "pub fn cursor_position(&self) -> (usize, usize)"
+      },
+      {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
+        "name": "delete",
+        "signature": "pub fn delete(&mut self)"
+      },
+      {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
+        "name": "end",
+        "signature": "pub fn end(&mut self)"
+      },
+      {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
+        "name": "home",
+        "signature": "pub fn home(&mut self)"
+      },
+      {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
+        "name": "insert",
+        "signature": "pub fn insert(&mut self, c: char)"
+      },
+      {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
+        "name": "left",
+        "signature": "pub fn left(&mut self)"
+      },
+      {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
+        "name": "restore",
+        "signature": "pub fn restore(&mut self, text: String)"
+      },
+      {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
+        "name": "right",
+        "signature": "pub fn right(&mut self)"
+      },
+      {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
+        "name": "take",
+        "signature": "pub fn take(&mut self) -> String"
+      },
+      {
+        "path": "connor_cli::tui::editor::Editor",
+        "kind": "Method",
+        "name": "text",
+        "signature": "pub fn text(&self) -> &str"
+      },
+      {
+        "path": "connor_cli::tui::keys",
+        "kind": "Enum",
+        "name": "Action",
+        "signature": "pub enum Action"
+      },
+      {
+        "path": "connor_cli::tui::keys",
+        "kind": "Enum",
+        "name": "Focus",
+        "signature": "pub enum Focus"
+      },
+      {
+        "path": "connor_cli::tui::keys",
+        "kind": "Struct",
+        "name": "KeyContext",
+        "signature": "pub struct KeyContext"
+      },
+      {
+        "path": "connor_cli::tui::keys",
+        "kind": "Struct",
+        "name": "KeyMap",
+        "signature": "pub struct KeyMap"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Backspace",
+        "signature": "Backspace"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Cancel",
+        "signature": "Cancel"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Decide",
+        "signature": "Decide(Decision)"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Delete",
+        "signature": "Delete"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Down",
+        "signature": "Down"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "End",
+        "signature": "End"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "FocusNext",
+        "signature": "FocusNext"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "FocusPrev",
+        "signature": "FocusPrev"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Fork",
+        "signature": "Fork"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Home",
+        "signature": "Home"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Insert",
+        "signature": "Insert(char)"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Left",
+        "signature": "Left"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "NewThread",
+        "signature": "NewThread"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Newline",
+        "signature": "Newline"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Open",
+        "signature": "Open"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "PageDown",
+        "signature": "PageDown"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "PageUp",
+        "signature": "PageUp"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Quit",
+        "signature": "Quit"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Right",
+        "signature": "Right"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Send",
+        "signature": "Send"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Toggle",
+        "signature": "Toggle"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "ToggleContext",
+        "signature": "ToggleContext"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "Up",
+        "signature": "Up"
+      },
+      {
+        "path": "connor_cli::tui::keys::Focus",
+        "kind": "EnumMember",
+        "name": "Input",
+        "signature": "Input"
+      },
+      {
+        "path": "connor_cli::tui::keys::Focus",
+        "kind": "EnumMember",
+        "name": "Threads",
+        "signature": "Threads"
+      },
+      {
+        "path": "connor_cli::tui::keys::Focus",
+        "kind": "EnumMember",
+        "name": "Transcript",
+        "signature": "Transcript"
+      },
+      {
+        "path": "connor_cli::tui::keys::Focus",
+        "kind": "Method",
+        "name": "next",
+        "signature": "pub fn next(self) -> Self"
+      },
+      {
+        "path": "connor_cli::tui::keys::Focus",
+        "kind": "Method",
+        "name": "prev",
+        "signature": "pub fn prev(self) -> Self"
+      },
+      {
+        "path": "connor_cli::tui::keys::KeyContext",
+        "kind": "Field",
+        "name": "focus",
+        "signature": "pub focus: Focus"
+      },
+      {
+        "path": "connor_cli::tui::keys::KeyContext",
+        "kind": "Field",
+        "name": "modal",
+        "signature": "pub modal: bool"
+      },
+      {
+        "path": "connor_cli::tui::keys::KeyContext",
+        "kind": "Field",
+        "name": "overlay",
+        "signature": "pub overlay: bool"
+      },
+      {
+        "path": "connor_cli::tui::keys::KeyContext",
+        "kind": "Field",
+        "name": "running",
+        "signature": "pub running: bool"
+      },
+      {
+        "path": "connor_cli::tui::keys::KeyMap",
+        "kind": "StaticMethod",
+        "name": "action",
+        "signature": "pub fn action(ctx: KeyContext, key: KeyEvent) -> Option<Action>"
+      },
+      {
+        "path": "connor_cli::tui::lines",
+        "kind": "Struct",
+        "name": "Laid",
+        "signature": "pub struct Laid"
+      },
+      {
+        "path": "connor_cli::tui::lines",
+        "kind": "Struct",
+        "name": "LineHelpers",
+        "signature": "pub struct LineHelpers"
+      },
+      {
+        "path": "connor_cli::tui::lines::Laid",
+        "kind": "Field",
+        "name": "lines",
+        "signature": "pub lines: Vec<Line<'static>, Global>"
+      },
+      {
+        "path": "connor_cli::tui::lines::Laid",
+        "kind": "Field",
+        "name": "starts",
+        "signature": "pub starts: Vec<usize, Global>"
+      },
+      {
+        "path": "connor_cli::tui::lines::LineHelpers",
+        "kind": "StaticMethod",
+        "name": "cut",
+        "signature": "pub fn cut(text: &str, max: usize) -> String"
+      },
+      {
+        "path": "connor_cli::tui::lines::LineHelpers",
+        "kind": "StaticMethod",
+        "name": "layout",
+        "signature": "pub fn layout(transcript: &Transcript, width: usize) -> Laid"
+      },
+      {
+        "path": "connor_cli::tui::lines::LineHelpers",
+        "kind": "StaticMethod",
+        "name": "wrap",
+        "signature": "pub fn wrap(text: &str, width: usize) -> Vec<String>"
+      },
+      {
+        "path": "connor_cli::tui::render",
+        "kind": "Struct",
+        "name": "Render",
+        "signature": "pub struct Render"
+      },
+      {
+        "path": "connor_cli::tui::render::Render",
+        "kind": "StaticMethod",
+        "name": "draw",
+        "signature": "pub fn draw(frame: &mut Frame<'_>, app: &App)"
+      },
+      {
+        "path": "connor_cli::tui::state",
+        "kind": "Struct",
+        "name": "App",
+        "signature": "pub struct App"
+      },
+      {
+        "path": "connor_cli::tui::state",
+        "kind": "Struct",
+        "name": "ContextView",
+        "signature": "pub struct ContextView"
+      },
+      {
+        "path": "connor_cli::tui::state",
+        "kind": "Struct",
+        "name": "Status",
+        "signature": "pub struct Status"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Field",
+        "name": "context",
+        "signature": "pub context: Option<ContextView>"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Field",
+        "name": "focus",
+        "signature": "pub focus: Focus"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Field",
+        "name": "input",
+        "signature": "pub input: Editor"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Field",
+        "name": "modal",
+        "signature": "pub modal: Option<Approval>"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Field",
+        "name": "status",
+        "signature": "pub status: Status"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Field",
+        "name": "thread_cursor",
+        "signature": "pub thread_cursor: usize"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Field",
+        "name": "threads",
+        "signature": "pub threads: Vec<TreeRow, Global>"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Field",
+        "name": "transcript",
+        "signature": "pub transcript: Transcript"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Method",
+        "name": "key_context",
+        "signature": "pub fn key_context(&self) -> KeyContext"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Method",
+        "name": "move_cursor",
+        "signature": "pub fn move_cursor(&mut self, delta: isize)"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Method",
+        "name": "selected_thread",
+        "signature": "pub fn selected_thread(&self) -> Option<&str>"
+      },
+      {
+        "path": "connor_cli::tui::state::App",
+        "kind": "Method",
+        "name": "set_threads",
+        "signature": "pub fn set_threads(&mut self, rows: Vec<TreeRow>, current: Option<&str>)"
+      },
+      {
+        "path": "connor_cli::tui::state::ContextView",
+        "kind": "Field",
+        "name": "lines",
+        "signature": "pub lines: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::tui::state::ContextView",
+        "kind": "Field",
+        "name": "scroll",
+        "signature": "pub scroll: usize"
+      },
+      {
+        "path": "connor_cli::tui::state::ContextView",
+        "kind": "StaticMethod",
+        "name": "build",
+        "signature": "pub fn build(preview: &PromptPreview, summary: Option<&str>) -> Self"
+      },
+      {
+        "path": "connor_cli::tui::state::Status",
+        "kind": "Field",
+        "name": "branch",
+        "signature": "pub branch: Option<String>"
+      },
+      {
+        "path": "connor_cli::tui::state::Status",
+        "kind": "Field",
+        "name": "cancelling",
+        "signature": "pub cancelling: bool"
+      },
+      {
+        "path": "connor_cli::tui::state::Status",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
+      },
+      {
+        "path": "connor_cli::tui::state::Status",
+        "kind": "Field",
+        "name": "running",
+        "signature": "pub running: bool"
+      },
+      {
+        "path": "connor_cli::tui::state::Status",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: String"
+      },
+      {
+        "path": "connor_cli::tui::state::Status",
+        "kind": "Field",
+        "name": "thread_id",
+        "signature": "pub thread_id: Option<String>"
+      },
+      {
+        "path": "connor_cli::tui::terminal",
+        "kind": "Struct",
+        "name": "TerminalGuard",
+        "signature": "pub struct TerminalGuard"
+      },
+      {
+        "path": "connor_cli::tui::terminal::TerminalGuard",
+        "kind": "Field",
+        "name": "terminal",
+        "signature": "pub terminal: Terminal<CrosstermBackend<Stdout>>"
+      },
+      {
+        "path": "connor_cli::tui::terminal::TerminalGuard",
+        "kind": "StaticMethod",
+        "name": "enter",
+        "signature": "pub fn enter() -> Result<Self, String>"
+      },
+      {
+        "path": "connor_cli::tui::transcript",
+        "kind": "Enum",
+        "name": "Entry",
+        "signature": "pub enum Entry"
+      },
+      {
+        "path": "connor_cli::tui::transcript",
+        "kind": "Enum",
+        "name": "ToolStatus",
+        "signature": "pub enum ToolStatus"
+      },
+      {
+        "path": "connor_cli::tui::transcript",
+        "kind": "Struct",
+        "name": "TokenUse",
+        "signature": "pub struct TokenUse"
+      },
+      {
+        "path": "connor_cli::tui::transcript",
+        "kind": "Struct",
+        "name": "ToolEntry",
+        "signature": "pub struct ToolEntry"
+      },
+      {
+        "path": "connor_cli::tui::transcript",
+        "kind": "Struct",
+        "name": "Transcript",
+        "signature": "pub struct Transcript"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Entry",
+        "kind": "EnumMember",
+        "name": "Assistant",
+        "signature": "Assistant(String)"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Entry",
+        "kind": "EnumMember",
+        "name": "Notice",
+        "signature": "Notice(String)"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Entry",
+        "kind": "EnumMember",
+        "name": "Tool",
+        "signature": "Tool(ToolEntry)"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Entry",
+        "kind": "EnumMember",
+        "name": "User",
+        "signature": "User(String)"
+      },
+      {
+        "path": "connor_cli::tui::transcript::TokenUse",
+        "kind": "Field",
+        "name": "context",
+        "signature": "pub context: u64"
+      },
+      {
+        "path": "connor_cli::tui::transcript::TokenUse",
+        "kind": "Field",
+        "name": "usage",
+        "signature": "pub usage: Usage"
+      },
+      {
+        "path": "connor_cli::tui::transcript::ToolEntry",
+        "kind": "Field",
+        "name": "expanded",
+        "signature": "pub expanded: bool"
+      },
+      {
+        "path": "connor_cli::tui::transcript::ToolEntry",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_cli::tui::transcript::ToolEntry",
+        "kind": "Field",
+        "name": "input",
+        "signature": "pub input: String"
+      },
+      {
+        "path": "connor_cli::tui::transcript::ToolEntry",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_cli::tui::transcript::ToolEntry",
+        "kind": "Field",
+        "name": "result",
+        "signature": "pub result: Option<String>"
+      },
+      {
+        "path": "connor_cli::tui::transcript::ToolEntry",
+        "kind": "Field",
+        "name": "status",
+        "signature": "pub status: ToolStatus"
+      },
+      {
+        "path": "connor_cli::tui::transcript::ToolStatus",
+        "kind": "EnumMember",
+        "name": "Failed",
+        "signature": "Failed"
+      },
+      {
+        "path": "connor_cli::tui::transcript::ToolStatus",
+        "kind": "EnumMember",
+        "name": "Ok",
+        "signature": "Ok"
+      },
+      {
+        "path": "connor_cli::tui::transcript::ToolStatus",
+        "kind": "EnumMember",
+        "name": "Running",
+        "signature": "Running"
+      },
+      {
+        "path": "connor_cli::tui::transcript::ToolStatus",
+        "kind": "EnumMember",
+        "name": "Waiting",
+        "signature": "Waiting"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Transcript",
+        "kind": "Field",
+        "name": "entries",
+        "signature": "pub entries: Vec<Entry, Global>"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Transcript",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: Option<String>"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Transcript",
+        "kind": "Field",
+        "name": "scroll",
+        "signature": "pub scroll: usize"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Transcript",
+        "kind": "Field",
+        "name": "selected",
+        "signature": "pub selected: Option<usize>"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Transcript",
+        "kind": "Field",
+        "name": "tokens",
+        "signature": "pub tokens: TokenUse"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Transcript",
+        "kind": "Method",
+        "name": "apply",
+        "signature": "pub fn apply(&mut self, event: &AgentEvent)"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Transcript",
+        "kind": "Method",
+        "name": "notice",
+        "signature": "pub fn notice(&mut self, text: String)"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Transcript",
+        "kind": "Method",
+        "name": "push",
+        "signature": "pub fn push(&mut self, entry: Entry)"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Transcript",
+        "kind": "Method",
+        "name": "select_next",
+        "signature": "pub fn select_next(&mut self)"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Transcript",
+        "kind": "Method",
+        "name": "select_prev",
+        "signature": "pub fn select_prev(&mut self)"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Transcript",
+        "kind": "Method",
+        "name": "toggle_selected",
+        "signature": "pub fn toggle_selected(&mut self)"
+      },
+      {
+        "path": "connor_cli::tui::transcript::Transcript",
+        "kind": "StaticMethod",
+        "name": "from_messages",
+        "signature": "pub fn from_messages(messages: &[Message]) -> Self"
+      },
+      {
+        "path": "connor_cli::tui::tree",
+        "kind": "Struct",
+        "name": "TreeHelpers",
+        "signature": "pub struct TreeHelpers"
+      },
+      {
+        "path": "connor_cli::tui::tree",
+        "kind": "Struct",
+        "name": "TreeRow",
+        "signature": "pub struct TreeRow"
+      },
+      {
+        "path": "connor_cli::tui::tree::TreeHelpers",
+        "kind": "StaticMethod",
+        "name": "rows",
+        "signature": "pub fn rows(headers: &[ThreadHeader]) -> Vec<TreeRow>"
+      },
+      {
+        "path": "connor_cli::tui::tree::TreeRow",
+        "kind": "Field",
+        "name": "depth",
+        "signature": "pub depth: usize"
+      },
+      {
+        "path": "connor_cli::tui::tree::TreeRow",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_cli::tui::tree::TreeRow",
+        "kind": "Field",
+        "name": "label",
+        "signature": "pub label: String"
       }
     ],
     "crates/anthropic-compat": [
