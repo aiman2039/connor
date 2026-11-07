@@ -29,11 +29,10 @@ impl DependencyHelpers {
     /// silently hide dependencies.
     pub(super) fn collect(
         workspace_root: &Path,
-        scip: &ScipIndex,
+        graph: &ScipGraph,
         folders: &[&str],
     ) -> Result<Vec<Edge>, BackendError> {
-        let graph = Self::load_scip(workspace_root, scip)?;
-        let mut edges = Self::scip_edges(folders, &graph);
+        let mut edges = Self::scip_edges(folders, graph);
         edges.extend(Self::cargo_edges(workspace_root, folders)?);
         Ok(Self::first_per_pair(edges))
     }
@@ -153,7 +152,7 @@ impl DependencyHelpers {
         }
     }
 
-    fn load_scip(
+    pub(super) fn load_scip(
         workspace_root: &Path,
         scip: &ScipIndex,
     ) -> Result<std::sync::Arc<ScipGraph>, BackendError> {
@@ -296,7 +295,7 @@ impl DependencyHelpers {
     }
 
     /// Deepest component folder that contains `path`.
-    fn owner<'a>(folders: &[&'a str], path: &str) -> Option<&'a str> {
+    pub(super) fn owner<'a>(folders: &[&'a str], path: &str) -> Option<&'a str> {
         folders
             .iter()
             .copied()
