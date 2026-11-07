@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 
 import { ruleTokens } from './agentView.js';
 import { customModel, groupModels, modelLabel, sameModel } from './agentModels.js';
+import { AgentStatusView } from './AgentStatusView.js';
 import { commandUsage, findCommand, groupCommands } from './commands.js';
 import { Select } from './Select.js';
 import type { ContextTab } from './agentView.js';
 import type { AgentModelChoice, AgentModels, AgentThreadView, CommandCatalog, PromptPreview } from './types.js';
 
 /** What the agent center view shows: one of the composer's context tabs, settings, or the command help. */
-export type AgentCenterTab = ContextTab | 'settings' | 'help';
+export type AgentCenterTab = ContextTab | 'settings' | 'help' | 'status';
 
 /** Every provider Connor knows and the variable that holds its key. */
 const PROVIDER_KEYS: [string, string][] = [
@@ -62,6 +63,7 @@ export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTa
     ...tabs,
     { id: 'settings', label: 'Settings', title: 'Provider and model for this thread' },
     { id: 'help', label: 'Commands', title: 'Slash commands (/help, ⌘K)' },
+    { id: 'status', label: 'Status', title: 'Model, effort, tokens, sandbox and MCP servers (/status)' },
   ];
 
   return (
@@ -86,6 +88,8 @@ export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTa
           <SettingsView thread={thread} models={models} busy={busy} onPickModel={onPickModel} />
         ) : tab === 'help' ? (
           <HelpView commands={commands} focus={helpFocus} />
+        ) : tab === 'status' ? (
+          <AgentStatusView thread={thread} />
         ) : !preview && tab !== 'history' ? (
           <div className="muted">Loading…</div>
         ) : (

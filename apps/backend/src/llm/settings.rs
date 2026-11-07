@@ -12,6 +12,32 @@ pub struct ModelSettings {
 impl ModelSettings {
     pub const DEFAULT_ANTHROPIC_MODEL: &'static str = "claude-opus-5-5";
     pub const DEFAULT_EFFORT: &'static str = "high";
+    /// Effort levels Anthropic accepts, lowest first.
+    pub const EFFORTS: [&'static str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+    /// A valid effort level for `provider`, lowercased. Fails for an unknown level or a
+    /// provider that has no effort setting.
+    pub fn check_effort(provider: Provider, raw: &str) -> Result<String, LlmError> {
+        let effort = raw.trim().to_ascii_lowercase();
+        if !Self::EFFORTS.contains(&effort.as_str()) {
+            return Err(LlmError::Config {
+                reason: format!(
+                    "effort `{}` is not one of {}",
+                    raw.trim(),
+                    Self::EFFORTS.join(", ")
+                ),
+            });
+        }
+        if !provider.supports_effort() {
+            return Err(LlmError::Config {
+                reason: format!(
+                    "the {} provider has no reasoning effort setting",
+                    provider.as_str()
+                ),
+            });
+        }
+        Ok(effort)
+    }
 
     /// `model` is required for OpenAI and OpenRouter; Anthropic defaults to
     /// [`Self::DEFAULT_ANTHROPIC_MODEL`].
@@ -117,6 +143,11 @@ impl Provider {
         }
     }
 
+    /// `true` when the provider uses the effort setting (Anthropic `output_config.effort`).
+    pub fn supports_effort(self) -> bool {
+        matches!(self, Self::Anthropic)
+    }
+
     /// A short curated list of model ids for pickers. Any other id of the provider works too.
     pub fn curated_models(self) -> &'static [&'static str] {
         match self {
@@ -182,6 +213,21 @@ mod tests {
 
         let bad = ModelSettings::from_vars(&vars(&[("CONNOR_PROVIDER", "gemini")])).unwrap_err();
         assert!(bad.to_string().contains("openrouter"));
+    }
+
+    #[test]
+    fn effort_is_checked_per_provider() {
+        assert_eq!(
+            ModelSettings::check_effort(Provider::Anthropic, " Low ").unwrap(),
+            "low"
+        );
+        let bad = ModelSettings::check_effort(Provider::Anthropic, "turbo").unwrap_err();
+        assert!(bad.to_string().contains("low, medium, high"));
+        let none = ModelSettings::check_effort(Provider::OpenAi, "low").unwrap_err();
+        assert!(
+            none.to_string()
+                .contains("openai provider has no reasoning effort")
+        );
     }
 
     #[test]
