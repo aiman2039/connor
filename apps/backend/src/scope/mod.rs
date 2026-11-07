@@ -44,6 +44,17 @@ pub enum HookEvent {
     TurnEnd,
 }
 
+impl HookEvent {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::UserPromptSubmit => "user_prompt_submit",
+            Self::PreTool => "pre_tool",
+            Self::PostTool => "post_tool",
+            Self::TurnEnd => "turn_end",
+        }
+    }
+}
+
 /// One hook in `.connor` `hooks`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

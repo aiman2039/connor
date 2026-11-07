@@ -76,7 +76,7 @@ pub struct AgentThreadView {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentRunResponse {
-    /// `done`, `paused`, or `step_limit`.
+    /// `done`, `paused`, `step_limit`, or `blocked` (a prompt hook refused the message).
     pub end: &'static str,
     pub events: Vec<AgentEvent>,
     pub thread: AgentThreadView,
@@ -194,6 +194,7 @@ impl RouteHelpers {
             RunEnd::Done(_) => "done",
             RunEnd::Paused(_) => "paused",
             RunEnd::StepLimit => "step_limit",
+            RunEnd::Blocked(_) => "blocked",
         };
         Ok(Json(AgentRunResponse {
             end,

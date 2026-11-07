@@ -32,11 +32,13 @@ describe('agent view helpers', () => {
         { type: 'notice', text: 'turn served by fallback model `x`' },
         { type: 'scope_changed', scope: '.' },
         { type: 'usage', usage: {} },
+        { type: 'hook', event: 'pre_tool', command: 'guard.sh', outcome: 'block', text: 'no writes' },
       ],
     });
     expect(notes).toEqual([
       'turn served by fallback model `x`',
       'Scope widened to .',
+      'Hook pre_tool (guard.sh) block: no writes',
       'Stopped at the step limit. Send a message to continue.',
     ]);
   });

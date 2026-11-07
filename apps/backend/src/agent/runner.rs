@@ -1,10 +1,13 @@
 use std::path::Path;
 
+use serde_json::{Value, json};
+
+use super::hooks::{HookHelpers, HookOutcome};
 use super::thread::{AgentEvent, AgentThread, Decision, PendingTools, RunEnd, ToolCall};
 use super::tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 use crate::config::{ConfigHelpers, HarnessConfig};
 use crate::llm::{ContentBlock, LlmError, ModelClient, ModelRequest, StopReason};
-use crate::scope::ScopeHelpers;
+use crate::scope::{HookEntry, HookEvent, ScopeHelpers};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {
@@ -34,6 +37,19 @@ enum StepEnd {
     Paused(Approval),
 }
 
+/// One tool call's result, or the approval it waits for.
+enum CallEnd {
+    Done(ContentBlock),
+    NeedsApproval(Approval),
+}
+
+/// What the hooks for one event decided: the first block wins; contexts accumulate.
+#[derive(Default)]
+struct HookVerdict {
+    block: Option<String>,
+    contexts: Vec<String>,
+}
+
 impl AgentRunner<'_> {
     /// Adds the user's message and runs until the model is done, needs approval, or
     /// hits the step limit.
@@ -46,9 +62,27 @@ impl AgentRunner<'_> {
         if thread.pending.is_some() {
             return Err(AgentError::AwaitingApproval);
         }
-        thread.push_user_blocks(vec![ContentBlock::Text {
+        let hooks = self.hooks(thread, on_event);
+        let verdict = self
+            .fire(
+                thread,
+                &hooks,
+                HookEvent::UserPromptSubmit,
+                None,
+                json!({ "prompt": text }),
+                on_event,
+            )
+            .await;
+        if let Some(reason) = verdict.block {
+            return Ok(RunEnd::Blocked(reason));
+        }
+        let mut blocks = vec![ContentBlock::Text {
             text: text.to_string(),
-        }]);
+        }];
+        blocks.extend(verdict.contexts.into_iter().map(|c| ContentBlock::Text {
+            text: format!("[hook] {c}"),
+        }));
+        thread.push_user_blocks(blocks);
         self.drive(thread, on_event).await
     }
 
@@ -86,10 +120,26 @@ impl AgentRunner<'_> {
                 if decision == Decision::AllowAlways {
                     Self::remember(thread, &approval, on_event);
                 }
-                results.push(self.run_call(thread, first, Gate::Approved, on_event).await);
+                // The pre-tool hooks already ran before the pause.
+                let hooks = self.hooks(thread, on_event);
+                match self
+                    .execute_call(thread, &hooks, first, Gate::Approved, false, on_event)
+                    .await
+                {
+                    CallEnd::Done(result) => results.push(result),
+                    CallEnd::NeedsApproval(_) => results.push(ContentBlock::ToolResult {
+                        tool_use_id: first.id.clone(),
+                        content: "approval did not apply".to_string(),
+                        is_error: true,
+                    }),
+                }
             }
         }
-        match self.run_calls(thread, rest, results, on_event).await {
+        let hooks = self.hooks(thread, on_event);
+        match self
+            .run_calls(thread, &hooks, rest, results, on_event)
+            .await
+        {
             StepEnd::Paused(approval) => Ok(RunEnd::Paused(approval)),
             StepEnd::Finished(results) => {
                 thread.push_user_blocks(results);
@@ -104,6 +154,7 @@ impl AgentRunner<'_> {
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
         let tools = ToolHelpers::specs();
+        let hooks = self.hooks(thread, on_event);
         for _ in 0..self.max_steps {
             let system = self.system_prompt(thread);
             let response = self
@@ -126,12 +177,34 @@ impl AgentRunner<'_> {
             thread.messages.push(response.message);
             if response.stop != StopReason::ToolUse || calls.is_empty() {
                 Self::close_unanswered(thread, &calls, &response.stop);
+                if response.stop == StopReason::EndTurn && calls.is_empty() {
+                    let last = Self::last_text(thread);
+                    let verdict = self
+                        .fire(
+                            thread,
+                            &hooks,
+                            HookEvent::TurnEnd,
+                            None,
+                            json!({ "lastMessage": last }),
+                            on_event,
+                        )
+                        .await;
+                    if let Some(reason) = verdict.block {
+                        thread.push_user_blocks(vec![ContentBlock::Text {
+                            text: format!("[hook] {reason}"),
+                        }]);
+                        continue;
+                    }
+                }
                 on_event(AgentEvent::Done {
                     stop: response.stop.clone(),
                 });
                 return Ok(RunEnd::Done(response.stop));
             }
-            match self.run_calls(thread, &calls, Vec::new(), on_event).await {
+            match self
+                .run_calls(thread, &hooks, &calls, Vec::new(), on_event)
+                .await
+            {
                 StepEnd::Paused(approval) => return Ok(RunEnd::Paused(approval)),
                 StepEnd::Finished(results) => thread.push_user_blocks(results),
             }
@@ -147,6 +220,7 @@ impl AgentRunner<'_> {
     async fn run_calls(
         &self,
         thread: &mut AgentThread,
+        hooks: &[HookEntry],
         calls: &[ToolCall],
         mut results: Vec<ContentBlock>,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
@@ -157,24 +231,12 @@ impl AgentRunner<'_> {
             } else {
                 Gate::Check
             };
-            let ctx = ToolContext {
-                workspace_root: self.workspace_root,
-                scope: &thread.scope,
-            };
-            match ToolHelpers::execute(&ctx, &call.name, &call.input, gate).await {
-                ToolOutcome::Done { content, is_error } => {
-                    on_event(AgentEvent::ToolResult {
-                        id: call.id.clone(),
-                        content: content.clone(),
-                        is_error,
-                    });
-                    results.push(ContentBlock::ToolResult {
-                        tool_use_id: call.id.clone(),
-                        content,
-                        is_error,
-                    });
-                }
-                ToolOutcome::NeedsApproval(approval) => {
+            match self
+                .execute_call(thread, hooks, call, gate, true, on_event)
+                .await
+            {
+                CallEnd::Done(result) => results.push(result),
+                CallEnd::NeedsApproval(approval) => {
                     on_event(AgentEvent::PermissionRequest {
                         tool_call_id: call.id.clone(),
                         approval: approval.clone(),
@@ -191,32 +253,144 @@ impl AgentRunner<'_> {
         StepEnd::Finished(results)
     }
 
-    async fn run_call(
+    /// One tool call with its hooks: `pre_tool` may block it (the model sees why);
+    /// `post_tool` may add context to the result. Hooks never bypass approvals.
+    async fn execute_call(
         &self,
         thread: &AgentThread,
+        hooks: &[HookEntry],
         call: &ToolCall,
         gate: Gate,
+        pre_hooks: bool,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
-    ) -> ContentBlock {
-        let ctx = ToolContext {
-            workspace_root: self.workspace_root,
-            scope: &thread.scope,
-        };
-        let (content, is_error) =
-            match ToolHelpers::execute(&ctx, &call.name, &call.input, gate).await {
-                ToolOutcome::Done { content, is_error } => (content, is_error),
-                ToolOutcome::NeedsApproval(_) => ("approval did not apply".to_string(), true),
+    ) -> CallEnd {
+        let tool = json!({ "id": call.id, "name": call.name, "input": call.input });
+        let (mut content, is_error, blocked) = 'run: {
+            if pre_hooks {
+                let verdict = self
+                    .fire(
+                        thread,
+                        hooks,
+                        HookEvent::PreTool,
+                        Some(&call.name),
+                        json!({ "tool": tool }),
+                        on_event,
+                    )
+                    .await;
+                if let Some(reason) = verdict.block {
+                    break 'run (format!("blocked by hook: {reason}"), true, true);
+                }
+            }
+            let ctx = ToolContext {
+                workspace_root: self.workspace_root,
+                scope: &thread.scope,
             };
+            match ToolHelpers::execute(&ctx, &call.name, &call.input, gate).await {
+                ToolOutcome::NeedsApproval(approval) => return CallEnd::NeedsApproval(approval),
+                ToolOutcome::Done { content, is_error } => (content, is_error, false),
+            }
+        };
+        if !blocked {
+            let payload =
+                json!({ "tool": tool, "result": { "content": content, "isError": is_error } });
+            let verdict = self
+                .fire(
+                    thread,
+                    hooks,
+                    HookEvent::PostTool,
+                    Some(&call.name),
+                    payload,
+                    on_event,
+                )
+                .await;
+            for note in verdict.contexts.into_iter().chain(verdict.block) {
+                content.push_str(&format!("\n[hook] {note}"));
+            }
+        }
         on_event(AgentEvent::ToolResult {
             id: call.id.clone(),
             content: content.clone(),
             is_error,
         });
-        ContentBlock::ToolResult {
+        CallEnd::Done(ContentBlock::ToolResult {
             tool_use_id: call.id.clone(),
             content,
             is_error,
+        })
+    }
+
+    /// Hooks for the thread's current scope; unreadable `.connor` files become notices.
+    fn hooks(
+        &self,
+        thread: &AgentThread,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Vec<HookEntry> {
+        let (hooks, warnings) = HookHelpers::collect(self.workspace_root, &thread.scope);
+        for text in warnings {
+            on_event(AgentEvent::Notice { text });
         }
+        hooks
+    }
+
+    /// Runs the matching hooks in order until one blocks.
+    async fn fire(
+        &self,
+        thread: &AgentThread,
+        hooks: &[HookEntry],
+        event: HookEvent,
+        tool: Option<&str>,
+        extra: Value,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> HookVerdict {
+        let mut payload =
+            json!({ "threadId": thread.id, "scope": thread.scope, "goal": thread.goal });
+        if let (Some(map), Value::Object(extra)) = (payload.as_object_mut(), extra) {
+            map.extend(extra);
+        }
+        let mut verdict = HookVerdict::default();
+        for hook in HookHelpers::matching(hooks, event, tool) {
+            let command = hook.command.join(" ");
+            let (outcome, text) = match HookHelpers::run(self.workspace_root, hook, &payload).await
+            {
+                HookOutcome::Continue { context: None } => continue,
+                HookOutcome::Continue { context: Some(c) } => {
+                    verdict.contexts.push(c.clone());
+                    ("context", c)
+                }
+                HookOutcome::Block { reason } => {
+                    verdict.block = Some(reason.clone());
+                    ("block", reason)
+                }
+                HookOutcome::Failed { reason } => ("failed", reason),
+            };
+            on_event(AgentEvent::Hook {
+                event,
+                command,
+                outcome: outcome.to_string(),
+                text: Some(text),
+            });
+            if verdict.block.is_some() {
+                break;
+            }
+        }
+        verdict
+    }
+
+    fn last_text(thread: &AgentThread) -> String {
+        thread
+            .messages
+            .last()
+            .map(|m| {
+                m.content
+                    .iter()
+                    .filter_map(|b| match b {
+                        ContentBlock::Text { text } => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_default()
     }
 
     /// "Allow always": widen the scope for a write, remember the argv for a command.
@@ -648,5 +822,136 @@ mod tests {
         assert_eq!(AgentRunner::common_ancestor("a", "b"), ".");
         assert_eq!(AgentRunner::common_ancestor("a", "a/x"), "a");
         assert_eq!(AgentRunner::common_ancestor(".", "a"), ".");
+    }
+
+    /// Writes `script` as a hook and lists it in the root `.connor`.
+    fn add_hook(root: &Path, event: &str, tools: &[&str], script: &str) {
+        let name = format!("hook-{event}.sh");
+        std::fs::write(root.join(&name), script).unwrap();
+        let path = root.join(".connor");
+        let mut meta: serde_json::Value = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_else(|| json!({ "title": "R", "oneLiner": "r", "hooks": [] }));
+        meta["hooks"].as_array_mut().unwrap().push(json!({
+            "event": event,
+            "command": ["sh", root.join(&name).display().to_string()],
+            "tools": tools,
+        }));
+        std::fs::write(path, meta.to_string()).unwrap();
+    }
+
+    fn hook_outcomes(events: &[AgentEvent]) -> Vec<(String, String)> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                AgentEvent::Hook { event, outcome, .. } => {
+                    Some((event.as_str().to_string(), outcome.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn pre_tool_hook_blocks_with_a_reason_the_model_sees() {
+        let mut f = Fixture::new(vec![
+            call(
+                "c1",
+                "write_file",
+                json!({ "path": "a/new.txt", "content": "x" }),
+            ),
+            text("ok"),
+        ]);
+        add_hook(
+            &f.root,
+            "pre_tool",
+            &["write_file"],
+            "echo 'no writes here' >&2; exit 2",
+        );
+        assert_eq!(f.send("write").await, RunEnd::Done(StopReason::EndTurn));
+        assert!(!f.root.join("a/new.txt").exists());
+        assert_eq!(
+            tool_results(&f.thread.messages[2]),
+            [("blocked by hook: no writes here".to_string(), true)]
+        );
+        assert_eq!(
+            hook_outcomes(&f.events),
+            [("pre_tool".to_string(), "block".to_string())]
+        );
+    }
+
+    #[tokio::test]
+    async fn post_tool_hook_context_is_appended_to_the_result() {
+        let mut f = Fixture::new(vec![
+            call("c1", "read_file", json!({ "path": "a/f.txt" })),
+            text("ok"),
+        ]);
+        add_hook(&f.root, "post_tool", &[], "echo 'remember the tests'");
+        f.send("read").await;
+        let results = tool_results(&f.thread.messages[2]);
+        assert!(
+            results[0].0.ends_with("\n[hook] remember the tests"),
+            "{results:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn turn_end_hook_sends_the_agent_back_once() {
+        let mut f = Fixture::new(vec![text("done"), text("checked")]);
+        add_hook(
+            &f.root,
+            "turn_end",
+            &[],
+            "if [ -f marker ]; then exit 0; fi; touch marker; echo 'run connor check first' >&2; exit 2",
+        );
+        assert_eq!(f.send("finish").await, RunEnd::Done(StopReason::EndTurn));
+        let requests = f.requests();
+        assert_eq!(requests.len(), 2);
+        let last_user = requests[1].messages.last().unwrap();
+        assert!(
+            matches!(&last_user.content[0], ContentBlock::Text { text } if text == "[hook] run connor check first")
+        );
+        assert_eq!(
+            hook_outcomes(&f.events),
+            [("turn_end".to_string(), "block".to_string())]
+        );
+    }
+
+    #[tokio::test]
+    async fn prompt_hook_blocks_or_adds_context() {
+        let mut f = Fixture::new(vec![text("ok")]);
+        add_hook(
+            &f.root,
+            "user_prompt_submit",
+            &[],
+            r#"case "$(cat)" in *secret*) echo 'no secrets' >&2; exit 2;; *) echo 'scope is a';; esac"#,
+        );
+        assert_eq!(
+            f.send("my secret").await,
+            RunEnd::Blocked("no secrets".to_string())
+        );
+        assert!(f.thread.messages.is_empty());
+        assert!(f.requests().is_empty());
+        f.send("hello").await;
+        let sent = &f.requests()[0].messages[0];
+        assert!(
+            matches!(&sent.content[1], ContentBlock::Text { text } if text == "[hook] scope is a")
+        );
+    }
+
+    #[tokio::test]
+    async fn failing_hook_is_reported_and_does_not_block() {
+        let mut f = Fixture::new(vec![
+            call("c1", "list_dir", json!({ "path": "a" })),
+            text("ok"),
+        ]);
+        add_hook(&f.root, "pre_tool", &[], "exit 7");
+        assert_eq!(f.send("list").await, RunEnd::Done(StopReason::EndTurn));
+        assert!(!tool_results(&f.thread.messages[2])[0].1);
+        assert_eq!(
+            hook_outcomes(&f.events),
+            [("pre_tool".to_string(), "failed".to_string())]
+        );
     }
 }

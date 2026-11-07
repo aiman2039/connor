@@ -228,11 +228,12 @@ export type AgentEvent =
   | { type: 'notice'; text: string }
   | { type: 'scope_changed'; scope: string }
   | { type: 'step_limit'; steps: number }
+  | { type: 'hook'; event: string; command: string; outcome: string; text: string | null }
   | { type: 'done'; stop: unknown }
   | { type: string; [key: string]: unknown };
 
 export interface AgentRunResponse {
-  end: 'done' | 'paused' | 'step_limit';
+  end: 'done' | 'paused' | 'step_limit' | 'blocked';
   events: AgentEvent[];
   thread: AgentThreadView;
 }
