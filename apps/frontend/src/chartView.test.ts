@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   edgeKey,
+  evidenceFor,
   findingFolder,
   filterByRole,
   findingsByFolder,
@@ -12,6 +13,7 @@ import {
   reachable,
   rolesOf,
   shortestPath,
+  snippet,
   violationOverlay,
   visibleOwner,
 } from './chartView.js';
@@ -143,6 +145,24 @@ describe('role filter', () => {
     expect(rolesOf(nodes)).toEqual(['rust-crate', 'ts-package']);
     expect(filterByRole(nodes, new Set(['ts-package']))).toEqual([nodes[1], nodes[2]]);
     expect(filterByRole(nodes, new Set())).toEqual(nodes);
+  });
+});
+
+describe('source evidence', () => {
+  it('lists outgoing evidence sorted and parses file:line', () => {
+    const edges = [
+      { from: 'a', to: 'b', kind: 'data-flow', label: 'run()', evidence: 'src/z.rs:9' },
+      { from: 'a', to: 'c', kind: 'dependency', label: null, evidence: 'Cargo.toml:3' },
+      { from: 'a', to: 'd', kind: 'contains', label: null, evidence: 'x:1' },
+      { from: 'b', to: 'a', kind: 'dependency', label: null, evidence: 'y:1' },
+    ];
+    expect(evidenceFor(edges, 'a')).toEqual([
+      { to: 'c', label: 'dependency', file: 'Cargo.toml', line: 3 },
+      { to: 'b', label: 'run()', file: 'src/z.rs', line: 9 },
+    ]);
+  });
+  it('cuts a numbered snippet around a line', () => {
+    expect(snippet('a\nb\nc\nd', 2, 1)).toBe('     1  a\n▶    2  b\n     3  c');
   });
 });
 

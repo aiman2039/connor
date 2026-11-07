@@ -3,6 +3,7 @@ import { AgentPanel, type AgentScopeRequest } from './AgentPanel.js';
 import { scopeForNode } from './agentView.js';
 import {
   edgeKey,
+  evidenceFor,
   filterByRole,
   findingsByFolder,
   flowKey,
@@ -12,6 +13,7 @@ import {
   reachable,
   rolesOf,
   shortestPath,
+  snippet,
   type OverlayStatus,
   violationOverlay,
 } from './chartView.js';
@@ -164,6 +166,10 @@ export default function App() {
   const [preview, setPreview] = useState<FilePreview | null>(null);
   const [agentRequest, setAgentRequest] = useState<AgentScopeRequest | null>(null);
   const [source, setSource] = useState('repo-static');
+  /** Commit the loaded graph was built from; evidence is pinned to it. */
+  const [graphCommit, setGraphCommit] = useState('');
+  /** Evidence location opened in the Inspector. */
+  const [evidenceView, setEvidenceView] = useState<{ file: string; line: number; text: string } | null>(null);
 
   const activeThread = useMemo(
     () => threads.find((t) => t.id === activeThreadId) ?? threads[0] ?? null,
@@ -181,6 +187,7 @@ export default function App() {
   );
   useEffect(() => {
     setPreview(null);
+    setEvidenceView(null);
     if (!selected || selected.kind !== 'file') return;
     let cancelled = false;
     api
@@ -295,6 +302,7 @@ export default function App() {
       }));
       setSelectedId(g.nodes.find((n) => n.entry)?.id ?? g.nodes[0]?.id ?? null);
       setSource(`${g.source} · ${g.mode} · ${g.commit.slice(0, 8)}`);
+      setGraphCommit(g.commit);
       if (g.warning) setWarning(g.warning);
     } catch (e) {
       setWarning(String(e));
@@ -1565,6 +1573,40 @@ export default function App() {
                             <pre className="file-preview">
                               {preview.text}
                               {preview.truncated ? '\n… (truncated)' : ''}
+                            </pre>
+                          )}
+                        </div>
+                      )}
+
+                      {selected.kind === 'folder' && evidenceFor(edges, selected.id).length > 0 && (
+                        <div className="inspector-section">
+                          <h4>
+                            Evidence{graphCommit ? ` @ ${graphCommit.slice(0, 8)}` : ''}
+                          </h4>
+                          <ul className="evidence-list">
+                            {evidenceFor(edges, selected.id).map((ev, i) => (
+                              <li key={i}>
+                                <button
+                                  className="linkish mono"
+                                  onClick={() => {
+                                    api
+                                      .file(ev.file)
+                                      .then((p) => setEvidenceView({ file: ev.file, line: ev.line ?? 1, text: p.text }))
+                                      .catch((e) => setWarning(String(e)));
+                                  }}
+                                >
+                                  {ev.file}
+                                  {ev.line !== null ? `:${ev.line}` : ''}
+                                </button>{' '}
+                                → {nodes.find((n) => n.id === ev.to)?.title ?? ev.to} <span className="muted">{ev.label}</span>
+                              </li>
+                            ))}
+                          </ul>
+                          {evidenceView && (
+                            <pre className="file-preview">
+                              {evidenceView.file}:{evidenceView.line}
+                              {'\n'}
+                              {snippet(evidenceView.text, evidenceView.line)}
                             </pre>
                           )}
                         </div>
