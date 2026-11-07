@@ -7,15 +7,5 @@
     "Exit codes: 0 clean, 1 findings, 2 failure",
     "JSON output is stable and sorted for agents"
   ],
-  "declaredDeps": [
-    "apps/backend",
-    "apps/backend/src/agent",
-    "apps/backend/src/check",
-    "apps/backend/src/config",
-    "apps/backend/src/llm",
-    "apps/backend/src/scip",
-    "apps/backend/src/scope",
-    "apps/backend/src/spec"
-  ],
   "status": "approved"
 }

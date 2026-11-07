@@ -7,9 +7,5 @@
     "Rebuilds only when indexed sources change",
     "A crashed indexer never leaves a partial index in the cache"
   ],
-  "declaredDeps": [
-    "apps/backend/src/error",
-    "apps/backend/src/scope"
-  ],
   "status": "approved"
 }

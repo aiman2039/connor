@@ -7,8 +7,5 @@
     "Enforces free repo-wide reads and gated out-of-scope writes",
     "Tracks SHA-256 digests of AGENTS.md files across turns"
   ],
-  "declaredDeps": [
-    "apps/backend/src/error"
-  ],
   "status": "approved"
 }

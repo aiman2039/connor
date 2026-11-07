@@ -44,6 +44,13 @@ enum SpecCommands {
         #[arg(long)]
         root: Option<PathBuf>,
     },
+    /// Write `.connor.spec` for components without one, moving `declaredDeps` and
+    /// `allow` out of `.connor` (comments and layout of `.connor` are kept).
+    Migrate {
+        /// Repo root. Default: git top-level of the current directory.
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
 }
 
 #[derive(clap::Args)]
@@ -71,6 +78,7 @@ fn main() -> ExitCode {
         Commands::Check(args) => CheckCommand::execute(&args),
         Commands::Chat(args) => ChatCommand::execute(&args),
         Commands::Spec(SpecCommands::Mermaid { root }) => SpecCommand::mermaid(root.as_deref()),
+        Commands::Spec(SpecCommands::Migrate { root }) => SpecCommand::migrate(root.as_deref()),
     };
     result.unwrap_or_else(|reason| {
         let _ = writeln!(std::io::stderr(), "error: {reason}");
@@ -103,6 +111,21 @@ impl CheckCommand {
 struct SpecCommand;
 
 impl SpecCommand {
+    fn migrate(root: Option<&Path>) -> Result<ExitCode, String> {
+        let root = RootHelpers::resolve(root)?;
+        let migrated = CheckHelpers::migrate_specs(&root).map_err(|err| err.to_string())?;
+        let mut out = std::io::stdout();
+        for folder in &migrated {
+            let _ = writeln!(out, "migrated {folder}");
+        }
+        let _ = writeln!(
+            out,
+            "{} component(s) migrated; run `connor check`",
+            migrated.len()
+        );
+        Ok(ExitCode::SUCCESS)
+    }
+
     fn mermaid(root: Option<&Path>) -> Result<ExitCode, String> {
         let root = RootHelpers::resolve(root)?;
         let set = CheckHelpers::specs(&root).map_err(|err| err.to_string())?;

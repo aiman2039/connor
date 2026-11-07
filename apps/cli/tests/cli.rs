@@ -102,3 +102,37 @@ fn spec_mermaid_prints_diagrams() {
     assert!(text.contains("## Flow `f` (a)"), "{text}");
     assert!(text.contains("p0->>p1: x → y"), "{text}");
 }
+
+#[test]
+fn spec_migrate_moves_deps_into_specs() {
+    let dir = fixture(&[
+        (".connor", VALID),
+        (
+            "a/.connor",
+            "{ \"title\": \"A\", \"oneLiner\": \"a\", \"declaredDeps\": [\"b\"] }",
+        ),
+        ("b/.connor", VALID),
+    ]);
+    let out = connor(&["spec", "migrate", "--root", dir.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(
+        stdout(&out).ends_with("3 component(s) migrated; run `connor check`\n"),
+        "{}",
+        stdout(&out)
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a/.connor.spec")).unwrap(),
+        "component a\npurpose \"a\"\nuses b\n"
+    );
+    assert!(
+        !std::fs::read_to_string(dir.join("a/.connor"))
+            .unwrap()
+            .contains("declaredDeps")
+    );
+    let again = connor(&["spec", "migrate", "--root", dir.to_str().unwrap()]);
+    assert!(
+        stdout(&again).starts_with("0 component(s) migrated"),
+        "{}",
+        stdout(&again)
+    );
+}

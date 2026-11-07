@@ -7,12 +7,5 @@
     "Normalizes OpenAI and Anthropic payloads to Responses wire shape",
     "Records exact injected AGENTS.md chain per turn"
   ],
-  "declaredDeps": [
-    "apps/backend/src/error",
-    "crates/anthropic-compat",
-    "crates/credentials",
-    "crates/inference-relay",
-    "crates/openai-compat"
-  ],
   "status": "approved"
 }
