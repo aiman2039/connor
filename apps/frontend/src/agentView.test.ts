@@ -59,6 +59,12 @@ describe('agent view helpers', () => {
     expect(alwaysLabel(retry)).toBe('Always run unsandboxed');
   });
 
+  it('describes MCP tool calls', () => {
+    const mcp = { kind: 'mcp' as const, server: 'docs', tool: 'search', input: { q: 'axum' } };
+    expect(describeApproval(mcp)).toBe('Call MCP tool `search` of server `docs` with {"q":"axum"}');
+    expect(alwaysLabel(mcp)).toBe('Always allow this MCP tool');
+  });
+
   it('scopes a file without a folder to the root', () => {
     expect(scopeForNode({ kind: 'file', folder: '' })).toBe('.');
     expect(scopeForNode({ kind: 'file', folder: '/x.rs' })).toBe('.');

@@ -581,6 +581,17 @@ impl Input {
                 ),
                 "always = run this exact command unsandboxed for the thread",
             ),
+            Approval::Mcp {
+                server,
+                tool,
+                input,
+            } => (
+                format!(
+                    "call MCP tool `{tool}` of server `{server}` with {}",
+                    Render::short(&input.to_string(), SHOWN_RESULT_CHARS)
+                ),
+                "always = allow this MCP tool for the thread",
+            ),
         };
         Out::line(&format!("? permission: {what}"));
         loop {
