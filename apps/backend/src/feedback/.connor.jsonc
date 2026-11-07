@@ -1,0 +1,12 @@
+// Feedback log module metadata (JSONC)
+{
+  "title": "feedback",
+  "oneLiner": "Local append-only log of human decisions on machine suggestions.",
+  "paragraph": "Writes one JSONL record per approve, reject, answer or permission decision to .connor-state/feedback/decisions.jsonl (git-ignored, local only) and reads the latest records with counts. Logging never fails the user action; CONNOR_FEEDBACK=off turns it off.",
+  "spec": [
+    "Never logs file contents, tool output or secrets; commands are logged as argv only",
+    "Long text is cut to 2 KB; unreadable lines are skipped on read"
+  ],
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "feedback::"]}]
+}
