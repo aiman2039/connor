@@ -80,3 +80,25 @@ fn missing_root_exits_2() {
     let err = String::from_utf8(out.stderr).unwrap();
     assert!(err.contains("is not a directory"), "{err}");
 }
+
+#[test]
+fn spec_mermaid_prints_diagrams() {
+    let dir = fixture(&[
+        (".connor", VALID),
+        ("a/.connor", VALID),
+        (
+            "a/.connor.spec",
+            "component a\nuses b\nflow f\n  a.x -> b.y\n",
+        ),
+        ("b/.connor", VALID),
+    ]);
+    let out = connor(&["spec", "mermaid", "--root", dir.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    assert!(
+        text.contains("flowchart LR\n  n0[\"a\"]\n  n1[\"b\"]\n  n0 --> n1\n"),
+        "{text}"
+    );
+    assert!(text.contains("## Flow `f` (a)"), "{text}");
+    assert!(text.contains("p0->>p1: x → y"), "{text}");
+}

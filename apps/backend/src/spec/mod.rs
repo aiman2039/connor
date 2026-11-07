@@ -14,10 +14,12 @@
 //!   emits report
 //! ```
 
+mod mermaid;
 mod parser;
 
 use serde::Serialize;
 
+pub use mermaid::MermaidHelpers;
 pub use parser::SpecParser;
 
 /// File name of a component's spec, beside its `.connor`.

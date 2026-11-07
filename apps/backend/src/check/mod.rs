@@ -30,7 +30,32 @@ pub struct CheckReport {
 
 pub struct CheckHelpers;
 
+/// Valid specs of all components, plus how many specs failed to parse.
+pub struct SpecSet {
+    pub specs: Vec<crate::spec::Spec>,
+    pub invalid: usize,
+}
+
 impl CheckHelpers {
+    /// Blocking: walks the repo and parses every `.connor.spec` (no indexers).
+    pub fn specs(workspace_root: &Path) -> Result<SpecSet, BackendError> {
+        let folders = ComponentHelpers::scan(workspace_root)?;
+        let loaded = ComponentHelpers::load(workspace_root, &folders)?;
+        let invalid = loaded
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == Code::C0008)
+            .count();
+        Ok(SpecSet {
+            specs: loaded
+                .components
+                .into_iter()
+                .filter_map(|c| c.spec)
+                .collect(),
+            invalid,
+        })
+    }
+
     /// Blocking: walks the repo, reads every `.connor` file, runs `cargo metadata`
     /// and the SCIP indexers.
     pub fn run(workspace_root: &Path, scip: &ScipIndex) -> Result<CheckReport, BackendError> {
