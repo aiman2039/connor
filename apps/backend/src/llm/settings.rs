@@ -1,4 +1,4 @@
-use super::{AnthropicClient, LlmError, ModelClient, OpenAiClient, Provider};
+use super::{AnthropicClient, LlmError, ModelClient, OpenAiClient, Provider, ReplayClient};
 
 /// Which provider and model to use. Shared by `connor chat` and the server.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,13 +46,23 @@ impl ModelSettings {
     }
 
     /// Builds the client. Fails when the provider's API key is not set.
+    ///
+    /// `CONNOR_REPLAY=<dir>` replaces the provider with a [`ReplayClient`] for that
+    /// recording (no key, no network). `CONNOR_RECORD=<dir>` writes every call to `dir`.
     pub fn client(&self) -> Result<ModelClient, LlmError> {
-        match self.provider {
-            Provider::OpenAi => OpenAiClient::from_env().map(ModelClient::OpenAi),
-            Provider::Anthropic => {
+        let replay = std::env::var("CONNOR_REPLAY")
+            .ok()
+            .filter(|v| !v.trim().is_empty());
+        let client = match (replay, self.provider) {
+            (Some(dir), _) => {
+                ReplayClient::load(std::path::Path::new(&dir)).map(ModelClient::Replay)
+            }
+            (None, Provider::OpenAi) => OpenAiClient::from_env().map(ModelClient::OpenAi),
+            (None, Provider::Anthropic) => {
                 AnthropicClient::from_env(&self.effort).map(ModelClient::Anthropic)
             }
-        }
+        }?;
+        client.record_from_env()
     }
 
     /// `anthropic claude-opus-5-5`.

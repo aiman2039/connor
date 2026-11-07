@@ -26,6 +26,12 @@ Model settings come from the environment: `CONNOR_PROVIDER` (`anthropic` or `ope
 `CONNOR_MODEL`, and the provider key (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`;
 `*_BASE_URL` for compatible endpoints such as OpenRouter).
 
+Record and replay model calls (for tests, no network, no cost):
+`CONNOR_RECORD=<dir>` writes each call (request + response) to `<dir>/0001.json`, …;
+`CONNOR_REPLAY=<dir>` returns those responses in order instead of calling a provider
+and fails when the system prompt, message roles, or tool names differ.
+Example fixture and test: `apps/backend/tests/fixtures/replay/`, `apps/backend/tests/replay.rs`.
+
 ## Develop
 
     scripts/run_local.sh   # backend under cargo-watch + Vite with HMR; reads .env
