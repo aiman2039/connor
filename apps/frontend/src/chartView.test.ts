@@ -8,6 +8,7 @@ import {
   findingsByFolder,
   flowKey,
   flowOverlay,
+  heatByFolder,
   keepTraceEdges,
   pathEdgeKeys,
   reachable,
@@ -163,6 +164,16 @@ describe('source evidence', () => {
   });
   it('cuts a numbered snippet around a line', () => {
     expect(snippet('a\nb\nc\nd', 2, 1)).toBe('     1  a\n▶    2  b\n     3  c');
+  });
+});
+
+describe('change heat', () => {
+  it('rolls counts up and scales to the hottest', () => {
+    const heat = heatByFolder({ 'apps/backend/src/llm': 3, 'apps/backend': 1, 'apps/cli': 2 }, ['.', 'apps/backend', 'apps/cli']);
+    expect([...heat]).toEqual([
+      ['apps/backend', 1],
+      ['apps/cli', 0.5],
+    ]);
   });
 });
 

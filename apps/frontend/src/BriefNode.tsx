@@ -15,6 +15,8 @@ export interface BriefNodeData {
   impacted: boolean;
   /** `connor check` findings for this node (violations overlay); 0 when off. */
   findings: number;
+  /** Change heat 0..1 (0 = none / off). */
+  heat: number;
   /** Part of the declared flow drawn on the chart. */
   inFlow: boolean;
   /** The selected node depends on this one (focus). */
@@ -61,6 +63,7 @@ export function BriefNode({ id, data, selected }: NodeProps) {
 
   return (
     <div
+      style={d.heat > 0 ? { boxShadow: `inset 0 0 0 999px rgba(240, 120, 60, ${(0.08 + d.heat * 0.32).toFixed(2)})` } : undefined}
       className={`brief-node kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.status === 'locked' ? ' locked' : ''}`}
     >
       <Handle type="target" position={targetPos} />

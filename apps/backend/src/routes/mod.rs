@@ -397,6 +397,7 @@ impl RouteHelpers {
             .route("/agent/threads/{id}", get(Self::get_agent_thread))
             .route("/check", get(Self::run_check))
             .route("/file", get(Self::file_preview))
+            .route("/heat", get(Self::change_heat))
             .route(
                 "/agent/threads/{id}/messages",
                 post(Self::send_agent_message),
@@ -587,6 +588,19 @@ impl RouteHelpers {
             path: &query.path,
         })?;
         Ok(Json(level))
+    }
+
+    async fn change_heat(
+        State(state): State<Arc<SharedState>>,
+    ) -> Result<Json<crate::graph::HeatReport>, BackendError> {
+        let root = state.workspace_root.clone();
+        let report =
+            tokio::task::spawn_blocking(move || crate::graph::HeatHelpers::heat(&root, 10))
+                .await
+                .map_err(|err| BackendError::Provider {
+                    reason: format!("heat task failed: {err}"),
+                })??;
+        Ok(Json(report))
     }
 
     async fn file_preview(

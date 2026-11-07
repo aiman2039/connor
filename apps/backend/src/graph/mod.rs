@@ -1,3 +1,6 @@
+mod heat;
+
+pub use heat::{HeatHelpers, HeatReport};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Command;
