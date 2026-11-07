@@ -8,6 +8,7 @@
     "Commands are argv arrays, never shell strings"
   ],
   "declaredDeps": [
+    "apps/backend/src/config",
     "apps/backend/src/llm",
     "apps/backend/src/scope"
   ],

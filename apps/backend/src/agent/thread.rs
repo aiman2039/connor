@@ -1,0 +1,124 @@
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::tools::Approval;
+use crate::llm::{ContentBlock, Message, Role, StopReason, Usage};
+
+/// One scoped conversation. Serializable so it can be saved and resumed.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AgentThread {
+    pub id: String,
+    /// Repo-relative scope folder. Only "allow always" on a write widens it.
+    pub scope: String,
+    pub goal: String,
+    /// Append-only history sent in full on every call.
+    pub messages: Vec<Message>,
+    /// Tool calls waiting for the user. Set while the run is paused.
+    pub pending: Option<PendingTools>,
+    /// Exact commands the user allowed for the rest of the thread.
+    pub allowed_commands: BTreeSet<Vec<String>>,
+    /// Digest of the AGENTS.md chain last sent, to note rule changes in the history.
+    pub rules_digest: Option<String>,
+}
+
+impl AgentThread {
+    pub fn new(id: String, scope: String, goal: String) -> Self {
+        Self {
+            id,
+            scope,
+            goal,
+            messages: Vec::new(),
+            pending: None,
+            allowed_commands: BTreeSet::new(),
+            rules_digest: None,
+        }
+    }
+
+    /// Adds blocks to the user turn about to be sent: the last message when it is an
+    /// unsent user message, else a new one. Never edits a sent turn.
+    pub(super) fn push_user_blocks(&mut self, blocks: Vec<ContentBlock>) {
+        match self.messages.last_mut() {
+            Some(last) if last.role == Role::User => last.content.extend(blocks),
+            _ => self.messages.push(Message {
+                role: Role::User,
+                content: blocks,
+                raw: None,
+            }),
+        }
+    }
+}
+
+/// A tool call from the model.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub input: Value,
+}
+
+/// The rest of a tool step, stopped at `calls[0]` until the user decides.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PendingTools {
+    pub calls: Vec<ToolCall>,
+    /// Results of the calls in this step that already ran.
+    pub results: Vec<ContentBlock>,
+    pub approval: Approval,
+}
+
+/// The user's answer to a permission request (ACP: allow once / allow always / reject).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decision {
+    AllowOnce,
+    /// Write: widen the scope to cover the path. Command: allow this exact argv for the thread.
+    AllowAlways,
+    Deny,
+}
+
+/// How a run stopped.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunEnd {
+    Done(StopReason),
+    Paused(Approval),
+    StepLimit,
+}
+
+/// Progress of a run, shaped like ACP `session/update` so an ACP frontend can map it 1:1.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AgentEvent {
+    Message {
+        text: String,
+    },
+    ToolCall {
+        id: String,
+        name: String,
+        input: Value,
+    },
+    ToolResult {
+        id: String,
+        content: String,
+        is_error: bool,
+    },
+    PermissionRequest {
+        tool_call_id: String,
+        approval: Approval,
+    },
+    ScopeChanged {
+        scope: String,
+    },
+    Notice {
+        text: String,
+    },
+    Usage {
+        usage: Usage,
+    },
+    Done {
+        stop: StopReason,
+    },
+    StepLimit {
+        steps: usize,
+    },
+}

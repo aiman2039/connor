@@ -7,12 +7,14 @@
 
 mod anthropic;
 mod openai;
+mod scripted;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use anthropic::AnthropicClient;
 pub use openai::OpenAiClient;
+pub use scripted::{RecordedRequest, ScriptedClient};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -143,6 +145,7 @@ pub enum LlmError {
 pub enum ModelClient {
     OpenAi(OpenAiClient),
     Anthropic(AnthropicClient),
+    Scripted(ScriptedClient),
 }
 
 impl ModelClient {
@@ -150,6 +153,7 @@ impl ModelClient {
         match self {
             Self::OpenAi(client) => client.complete(request).await,
             Self::Anthropic(client) => client.complete(request).await,
+            Self::Scripted(client) => client.complete(request),
         }
     }
 }
