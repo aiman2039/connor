@@ -34,7 +34,7 @@ enum Commands {
     /// Check the repo against Connor's component rules. Exits 1 on any finding.
     Check(CheckArgs),
     /// Work with Connor's agent in one scoped folder. Writes outside the scope ask first.
-    Chat(ChatArgs),
+    Chat(Box<ChatArgs>),
     /// Bootstrap an existing repo: a `.connor.jsonc` and `.connor.spec` for the root and every
     /// folder `connor check` reports as C0001, plus a root AGENTS.md. Never overwrites.
     Init(InitArgs),
