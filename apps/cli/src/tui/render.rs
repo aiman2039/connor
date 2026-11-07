@@ -1,6 +1,6 @@
 //! Draws [`App`] into a frame. Reads state only.
 
-use connor_backend::agent::Approval;
+use connor_backend::agent::{Approval, TodoStatus};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -17,13 +17,16 @@ const INPUT_HEIGHT: u16 = 5;
 const FOOTER_HEIGHT: u16 = 2;
 /// Rows the `/` popup shows at most.
 const POPUP_ROWS: usize = 8;
+/// Todo items shown above the input at most (Ctrl+T folds the list).
+const TODO_ROWS: usize = 6;
 
 pub struct Render;
 
 impl Render {
     pub fn draw(frame: &mut Frame<'_>, app: &App) {
-        let [main, input, footer] = Layout::vertical([
+        let [main, todos, input, footer] = Layout::vertical([
             Constraint::Min(3),
+            Constraint::Length(Self::todo_height(app)),
             Constraint::Length(INPUT_HEIGHT),
             Constraint::Length(FOOTER_HEIGHT),
         ])
@@ -33,6 +36,7 @@ impl Render {
                 .areas(main);
         Self::threads(frame, app, threads);
         Self::transcript(frame, app, transcript);
+        Self::todos(frame, app, todos);
         Self::input(frame, app, input);
         Self::footer(frame, app, footer);
         if app.overlay.is_some() {
@@ -110,6 +114,57 @@ impl Render {
         frame.render_widget(Paragraph::new(visible).block(block), area);
     }
 
+    /// Rows of the todo list: none without items, one when folded, else a header and up
+    /// to [`TODO_ROWS`] items.
+    fn todo_height(app: &App) -> u16 {
+        match (app.todos.len(), app.todos_hidden) {
+            (0, _) => 0,
+            (_, true) => 1,
+            (n, false) => (n.min(TODO_ROWS) + 1) as u16,
+        }
+    }
+
+    /// The model's checklist: a count, then the items around the first unfinished one.
+    fn todos(frame: &mut Frame<'_>, app: &App, area: Rect) {
+        if area.height == 0 {
+            return;
+        }
+        let width = usize::from(area.width);
+        let done = app
+            .todos
+            .iter()
+            .filter(|i| i.status == TodoStatus::Done)
+            .count();
+        let fold = if app.todos_hidden { "show" } else { "fold" };
+        let mut lines = vec![Line::styled(
+            LineHelpers::cut(
+                &format!("Todo {done}/{} done · Ctrl+T {fold}", app.todos.len()),
+                width,
+            ),
+            Style::new().fg(Color::DarkGray),
+        )];
+        if !app.todos_hidden {
+            let first_open = app
+                .todos
+                .iter()
+                .position(|i| i.status != TodoStatus::Done)
+                .unwrap_or(0);
+            let start = first_open
+                .saturating_sub(1)
+                .min(app.todos.len().saturating_sub(TODO_ROWS));
+            for item in app.todos.iter().skip(start).take(TODO_ROWS) {
+                let style = match item.status {
+                    TodoStatus::Done => Style::new().fg(Color::DarkGray),
+                    TodoStatus::InProgress => Style::new().add_modifier(Modifier::BOLD),
+                    TodoStatus::Pending => Style::new(),
+                };
+                let text = format!(" {} {}", item.status.mark(), item.text);
+                lines.push(Line::styled(LineHelpers::cut(&text, width), style));
+            }
+        }
+        frame.render_widget(Paragraph::new(lines), area);
+    }
+
     fn input(frame: &mut Frame<'_>, app: &App, area: Rect) {
         let focused = app.focus == Focus::Input;
         let title = if app.status.running {
@@ -175,7 +230,7 @@ impl Render {
         } else {
             match app.focus {
                 Focus::Input => {
-                    "Enter send · / commands · ? help · ↑ history · Ctrl+R search · Ctrl+G editor · Alt+Enter newline · Tab focus · Ctrl+Q quit"
+                    "Enter send · / commands · ! run · ? help · Shift+Tab plan · ↑ history · Ctrl+R search · Ctrl+G editor · Alt+Enter newline · Tab focus · Ctrl+Q quit"
                 }
                 Focus::Threads => {
                     "↑↓ select · Enter open · n new · f fork · c context · Tab focus · q quit"
@@ -216,9 +271,28 @@ impl Render {
         };
         let lines = vec![
             first,
-            Line::from(Span::raw(LineHelpers::cut(&parts.join(" · "), width))),
+            Self::status_line(status.plan, &parts.join(" · "), width),
         ];
         frame.render_widget(Paragraph::new(lines), area);
+    }
+
+    /// The status parts, after a PLAN badge in plan mode.
+    fn status_line(plan: bool, text: &str, width: usize) -> Line<'static> {
+        const BADGE: &str = " PLAN ";
+        if !plan {
+            return Line::from(Span::raw(LineHelpers::cut(text, width)));
+        }
+        let rest = width.saturating_sub(BADGE.len() + 1);
+        Line::from(vec![
+            Span::styled(
+                BADGE,
+                Style::new()
+                    .fg(Color::Black)
+                    .bg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(format!(" {}", LineHelpers::cut(text, rest))),
+        ])
     }
 
     fn overlay(frame: &mut Frame<'_>, app: &App, area: Rect) {
@@ -423,6 +497,7 @@ mod tests {
             thread_id: Some("t1".into()),
             running: false,
             cancelling: false,
+            plan: false,
         };
         app.transcript.push(Entry::User("add a flag".into()));
         app.transcript.push(Entry::Tool(ToolEntry {
@@ -487,6 +562,42 @@ mod tests {
         );
         app.flash = Some("unknown command `/x`".into());
         assert!(screen(&app).contains("unknown command `/x`"));
+    }
+
+    #[test]
+    fn plan_badge_and_todo_list_show_and_fold() {
+        use connor_backend::agent::TodoItem;
+        let mut app = app();
+        assert!(!screen(&app).contains(" PLAN "));
+        app.status.plan = true;
+        app.todos = vec![
+            TodoItem {
+                text: "read the parser".into(),
+                status: TodoStatus::Done,
+            },
+            TodoItem {
+                text: "add the flag".into(),
+                status: TodoStatus::InProgress,
+            },
+            TodoItem {
+                text: "run the tests".into(),
+                status: TodoStatus::Pending,
+            },
+        ];
+        let text = screen(&app);
+        for want in [
+            " PLAN  anthropic",
+            "Todo 1/3 done · Ctrl+T fold",
+            "[x] read the parser",
+            "[~] add the flag",
+            "[ ] run the tests",
+        ] {
+            assert!(text.contains(want), "missing `{want}` in:\n{text}");
+        }
+        app.todos_hidden = true;
+        let text = screen(&app);
+        assert!(text.contains("Todo 1/3 done · Ctrl+T show"), "{text}");
+        assert!(!text.contains("[~] add the flag"), "{text}");
     }
 
     #[test]

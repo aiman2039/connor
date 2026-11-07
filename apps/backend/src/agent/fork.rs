@@ -66,6 +66,8 @@ impl ForkHelpers {
             AgentThread::new(new_id, scope, goal.unwrap_or_else(|| source.goal.clone()));
         thread.messages = source.messages[..keep].to_vec();
         thread.summary.clone_from(&source.summary);
+        thread.plan = source.plan;
+        thread.todos.clone_from(&source.todos);
         Ok(thread)
     }
 }

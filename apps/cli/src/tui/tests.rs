@@ -106,8 +106,7 @@ async fn one_turn_with_a_permission_prompt() {
     let headers = ThreadStore::new(&root).list().unwrap();
     assert_eq!(headers.len(), 1);
     assert_eq!(c.app.threads.len(), 1);
-    c.dispatch(Action::FocusPrev);
-    c.dispatch(Action::FocusPrev);
+    c.dispatch(Action::FocusNext);
     assert_eq!(c.app.focus, Focus::Threads);
     c.dispatch(Action::Open);
     assert!(
@@ -118,7 +117,7 @@ async fn one_turn_with_a_permission_prompt() {
     );
 
     // Fork after the last finished reply: a child thread in the tree.
-    c.dispatch(Action::FocusPrev);
+    c.dispatch(Action::FocusNext);
     c.dispatch(Action::Fork);
     assert_eq!(c.app.threads.len(), 2);
     assert_eq!(c.app.threads[1].depth, 1);

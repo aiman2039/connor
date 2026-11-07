@@ -170,6 +170,8 @@ impl Transcript {
             AgentEvent::StepLimit { steps } => self.notice(format!(
                 "stopped after {steps} model calls; send a message to continue"
             )),
+            // Shown as the checklist above the input (the controller keeps it).
+            AgentEvent::Todo { .. } => {}
         }
     }
 

@@ -108,6 +108,14 @@ impl EventMapper {
                 "Delegated to `{component}` (thread {child_thread}): {}.",
                 status.label()
             ))),
+            AgentEvent::Todo { items } => Some(Self::thought(format!(
+                "Todo:\n{}",
+                items
+                    .iter()
+                    .map(|i| format!("{} {}", i.status.mark(), i.text))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ))),
             // Shown through `session/request_permission`; context and usage are not shown.
             AgentEvent::PermissionRequest { .. }
             | AgentEvent::Context { .. }

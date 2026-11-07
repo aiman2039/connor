@@ -786,6 +786,12 @@ impl Render {
             AgentEvent::StepLimit { steps } => Out::line(&format!(
                 "! stopped after {steps} model calls; send a message to continue"
             )),
+            AgentEvent::Todo { items } => {
+                Out::line("☐ todo:");
+                for item in items {
+                    Out::line(&format!("  {} {}", item.status.mark(), item.text));
+                }
+            }
         }
     }
 
