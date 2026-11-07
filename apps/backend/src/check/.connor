@@ -11,7 +11,8 @@
   "declaredDeps": [
     "apps/backend/src/error",
     "apps/backend/src/scip",
-    "apps/backend/src/scope"
+    "apps/backend/src/scope",
+    "apps/backend/src/spec"
   ],
   "status": "approved"
 }

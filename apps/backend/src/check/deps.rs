@@ -4,7 +4,7 @@ use std::process::Command;
 
 use serde_json::Value;
 
-use super::components::{Component, ComponentHelpers};
+use super::components::{Component, ComponentHelpers, Intent};
 use super::diagnostic::{Code, Diagnostic};
 use crate::error::BackendError;
 use crate::scip::{ScipGraph, ScipIndex, TYPE_KINDS};
@@ -38,7 +38,7 @@ impl DependencyHelpers {
         Ok(Self::first_per_pair(edges))
     }
 
-    /// C0003, C0004, C0005 for components whose `.connor` parsed.
+    /// C0003, C0004, C0005, C0010 from each component's intent (`.connor.spec` or `.connor`).
     pub(super) fn check(components: &[Component], edges: &[Edge]) -> Vec<Diagnostic> {
         let folders: BTreeSet<&str> = components.iter().map(|c| c.folder.as_str()).collect();
         let used: BTreeSet<(&str, &str)> = edges
@@ -46,50 +46,79 @@ impl DependencyHelpers {
             .map(|e| (e.from.as_str(), e.to.as_str()))
             .collect();
         let mut out = Vec::new();
-        let mut declared: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+        let mut intents: BTreeMap<&str, (Intent, BTreeSet<String>)> = BTreeMap::new();
         for component in components {
-            let Some(meta) = &component.meta else {
+            let Some(intent) = component.intent() else {
                 continue;
             };
             let folder = component.folder.as_str();
-            let file = ComponentHelpers::rel_file(folder, ".connor");
+            let list = if intent.from_spec {
+                "uses"
+            } else {
+                "declaredDeps"
+            };
             let mut valid = BTreeSet::new();
-            for raw in &meta.declared_deps {
-                let dep = ScopeHelpers::normalize_rel_folder(raw);
-                if let Some(reason) = Self::invalid_target(folder, &dep, &folders) {
+            for dep in &intent.uses {
+                let target = dep.folder.clone();
+                let base = Diagnostic {
+                    file: intent.file.clone(),
+                    line: dep.line,
+                    code: Code::C0003,
+                    message: String::new(),
+                    help: Some(format!("remove `{target}` from `{list}`")),
+                    component: Some(folder.to_string()),
+                    target: Some(target.clone()),
+                };
+                if let Some(reason) = Self::invalid_target(folder, &target, &folders) {
                     out.push(Diagnostic {
-                        file: file.clone(),
-                        line: None,
-                        code: Code::C0003,
-                        message: format!("`declaredDeps` entry `{dep}` {reason}"),
-                        help: Some(format!("remove `\"{raw}\"` from `declaredDeps`")),
-                        component: Some(folder.to_string()),
-                        target: Some(dep.clone()),
+                        message: format!("`{list}` entry `{target}` {reason}"),
+                        ..base
                     });
-                } else {
-                    if !used.contains(&(folder, dep.as_str())) {
-                        out.push(Diagnostic {
-                            file: file.clone(),
-                            line: None,
-                            code: Code::C0005,
-                            message: format!(
-                                "declared dependency `{dep}` is not used by `{folder}`"
-                            ),
-                            help: Some(format!("remove `\"{raw}\"` from `declaredDeps`")),
-                            component: Some(folder.to_string()),
-                            target: Some(dep.clone()),
-                        });
-                    }
-                    valid.insert(dep);
+                    continue;
                 }
+                if !used.contains(&(folder, target.as_str())) {
+                    out.push(Diagnostic {
+                        code: Code::C0005,
+                        message: format!(
+                            "declared dependency `{target}` is not used by `{folder}`"
+                        ),
+                        ..base
+                    });
+                }
+                valid.insert(target);
             }
-            declared.insert(folder, valid);
+            intents.insert(folder, (intent, valid));
         }
         for edge in edges {
-            let Some(allowed) = declared.get(edge.from.as_str()) else {
+            let Some((intent, allowed)) = intents.get(edge.from.as_str()) else {
                 continue;
             };
-            if !allowed.contains(&edge.to) {
+            if let Some(never) = intent
+                .never
+                .iter()
+                .find(|n| n.folder == edge.to || ComponentHelpers::is_inside(&edge.to, &n.folder))
+            {
+                out.push(Diagnostic {
+                    file: edge.file.clone(),
+                    line: edge.line,
+                    code: Code::C0010,
+                    message: format!(
+                        "forbidden dependency: `{}` uses `{}` ({}); the spec says `never {}`",
+                        edge.from, edge.to, edge.via, never.folder
+                    ),
+                    help: Some(format!(
+                        "remove the dependency, or change `never {}` in `{}`",
+                        never.folder, intent.file
+                    )),
+                    component: Some(edge.from.clone()),
+                    target: Some(edge.to.clone()),
+                });
+            } else if !allowed.contains(&edge.to) {
+                let list = if intent.from_spec {
+                    "uses"
+                } else {
+                    "declaredDeps"
+                };
                 out.push(Diagnostic {
                     file: edge.file.clone(),
                     line: edge.line,
@@ -99,9 +128,8 @@ impl DependencyHelpers {
                         edge.from, edge.to, edge.via
                     ),
                     help: Some(format!(
-                        "add `\"{}\"` to `declaredDeps` in `{}`",
-                        edge.to,
-                        ComponentHelpers::rel_file(&edge.from, ".connor")
+                        "add `{}` to `{list}` in `{}`",
+                        edge.to, intent.file
                     )),
                     component: Some(edge.from.clone()),
                     target: Some(edge.to.clone()),
@@ -326,6 +354,7 @@ mod tests {
                 declared_deps: deps.iter().map(ToString::to_string).collect(),
                 ..ConnorFolderMeta::default()
             }),
+            spec: None,
         }
     }
 
@@ -405,7 +434,7 @@ mod tests {
         assert_eq!(diagnostics[0].file, "a/src/lib.rs");
         assert_eq!(
             diagnostics[0].help.as_deref(),
-            Some("add `\"b\"` to `declaredDeps` in `a/.connor`")
+            Some("add `b` to `declaredDeps` in `a/.connor`")
         );
     }
 
@@ -446,6 +475,7 @@ mod tests {
             Component {
                 folder: "a".to_string(),
                 meta: None,
+                spec: None,
             },
             component("b", &[]),
         ];

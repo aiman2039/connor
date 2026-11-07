@@ -4,7 +4,8 @@ use ignore::WalkBuilder;
 
 use super::diagnostic::{Code, Diagnostic};
 use crate::error::BackendError;
-use crate::scope::{ConnorFolderMeta, ScopeHelpers};
+use crate::scope::{AllowEntry, ConnorFolderMeta, ScopeHelpers};
+use crate::spec::{SPEC_FILE, Spec, SpecParser};
 
 /// A file in one of these marks a folder as a candidate component.
 const MANIFESTS: [&str; 2] = ["Cargo.toml", "package.json"];
@@ -18,12 +19,78 @@ pub struct Component {
     pub folder: String,
     /// `None` when the `.connor` file failed to parse.
     pub meta: Option<ConnorFolderMeta>,
+    /// The parsed `.connor.spec`, when the folder has a valid one.
+    pub spec: Option<Spec>,
+}
+
+/// One declared folder (a `uses` or `never` entry) and where it was written.
+#[derive(Clone, Debug)]
+pub struct Declared {
+    pub folder: String,
+    pub line: Option<usize>,
+}
+
+/// A component's declared intent, from `.connor.spec` when present, else from `.connor`.
+#[derive(Clone, Debug)]
+pub struct Intent {
+    /// The file the entries come from (for diagnostics).
+    pub file: String,
+    pub from_spec: bool,
+    pub uses: Vec<Declared>,
+    pub never: Vec<Declared>,
+    pub allows: Vec<(AllowEntry, Option<usize>)>,
+}
+
+impl Component {
+    /// `None` when neither file could be read.
+    pub fn intent(&self) -> Option<Intent> {
+        if let Some(spec) = &self.spec {
+            let declared = |r: &crate::spec::FolderRef| Declared {
+                folder: r.folder.clone(),
+                line: Some(r.line),
+            };
+            return Some(Intent {
+                file: ComponentHelpers::rel_file(&self.folder, SPEC_FILE),
+                from_spec: true,
+                uses: spec.uses.iter().map(declared).collect(),
+                never: spec.never.iter().map(declared).collect(),
+                allows: spec
+                    .allows
+                    .iter()
+                    .map(|a| {
+                        let entry = AllowEntry {
+                            code: a.code.clone(),
+                            target: a.target.clone(),
+                            reason: Some(a.reason.clone()),
+                        };
+                        (entry, Some(a.line))
+                    })
+                    .collect(),
+            });
+        }
+        let meta = self.meta.as_ref()?;
+        Some(Intent {
+            file: ComponentHelpers::rel_file(&self.folder, ".connor"),
+            from_spec: false,
+            uses: meta
+                .declared_deps
+                .iter()
+                .map(|d| Declared {
+                    folder: ScopeHelpers::normalize_rel_folder(d),
+                    line: None,
+                })
+                .collect(),
+            never: Vec::new(),
+            allows: meta.allow.iter().map(|a| (a.clone(), None)).collect(),
+        })
+    }
 }
 
 /// What the walk records for one folder.
 pub(super) struct FolderFacts {
     folder: String,
     has_connor: bool,
+    has_spec: bool,
     manifest: Option<&'static str>,
 }
 
@@ -69,6 +136,7 @@ impl ComponentHelpers {
                     &rel.to_string_lossy().replace('\\', "/"),
                 ),
                 has_connor: dir.join(".connor").is_file(),
+                has_spec: dir.join(SPEC_FILE).is_file(),
                 manifest: MANIFESTS.into_iter().find(|m| dir.join(m).is_file()),
             });
         }
@@ -132,15 +200,84 @@ impl ComponentHelpers {
                     None
                 }
             };
+            let spec = if facts.has_spec {
+                Self::load_spec(workspace_root, &facts.folder, &mut diagnostics)?
+            } else {
+                None
+            };
+            if spec.is_some()
+                && let Some(meta) = &meta
+                && (!meta.declared_deps.is_empty() || !meta.allow.is_empty())
+            {
+                diagnostics.push(Diagnostic {
+                    file: file.clone(),
+                    line: None,
+                    code: Code::C0009,
+                    message: "dependencies are declared in both `.connor` and `.connor.spec`".to_string(),
+                    help: Some("keep `uses` / `allow` in `.connor.spec`; remove `declaredDeps` / `allow` from `.connor`".to_string()),
+                    component: None,
+                    target: None,
+                });
+            }
             components.push(Component {
                 folder: facts.folder.clone(),
                 meta,
+                spec,
+            });
+        }
+        for facts in folders.iter().filter(|f| f.has_spec && !f.has_connor) {
+            diagnostics.push(Diagnostic {
+                file: Self::rel_file(&facts.folder, SPEC_FILE),
+                line: None,
+                code: Code::C0008,
+                message: format!(
+                    "folder `{}` has `.connor.spec` but no `.connor`",
+                    facts.folder
+                ),
+                help: Some(format!(
+                    "add `{}` with `title` and `oneLiner`",
+                    Self::rel_file(&facts.folder, ".connor")
+                )),
+                component: None,
+                target: None,
             });
         }
         Ok(LoadedComponents {
             components,
             diagnostics,
         })
+    }
+
+    /// Parses `<folder>/.connor.spec`; errors become C0008 with their line.
+    fn load_spec(
+        workspace_root: &Path,
+        folder: &str,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) -> Result<Option<Spec>, BackendError> {
+        let file = Self::rel_file(folder, SPEC_FILE);
+        let path = workspace_root.join(&file);
+        let text = std::fs::read_to_string(&path).map_err(|source| BackendError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        match SpecParser::parse(&text, folder) {
+            Ok(spec) => Ok(Some(spec)),
+            Err(errors) => {
+                diagnostics.extend(errors.into_iter().map(|e| Diagnostic {
+                    file: file.clone(),
+                    line: Some(e.line),
+                    code: Code::C0008,
+                    message: e.message,
+                    help: Some(format!(
+                        "see the `.connor.spec` grammar (column {})",
+                        e.column
+                    )),
+                    component: None,
+                    target: None,
+                }));
+                Ok(None)
+            }
+        }
     }
 
     fn parse_meta(file: &str, raw: &str) -> Result<ConnorFolderMeta, Diagnostic> {

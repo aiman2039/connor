@@ -1,4 +1,4 @@
-use super::components::{Component, ComponentHelpers};
+use super::components::Component;
 use super::diagnostic::{Code, Diagnostic};
 use crate::scope::{AllowEntry, ScopeHelpers};
 
@@ -7,7 +7,10 @@ struct ActiveAllow<'a> {
     component: &'a str,
     code: Code,
     target: String,
-    entry: &'a AllowEntry,
+    entry: AllowEntry,
+    /// Where the allow is written (`.connor` or `.connor.spec`) and its line.
+    file: String,
+    line: Option<usize>,
     used: bool,
 }
 
@@ -40,28 +43,30 @@ impl AllowHelpers {
         let mut active = Vec::new();
         let mut invalid = Vec::new();
         for component in components {
-            let Some(meta) = &component.meta else {
+            let Some(intent) = component.intent() else {
                 continue;
             };
-            for entry in &meta.allow {
-                match Self::validate(entry) {
+            for (entry, line) in intent.allows {
+                match Self::validate(&entry) {
                     Ok(code) => active.push(ActiveAllow {
                         component: &component.folder,
                         code,
                         target: ScopeHelpers::normalize_rel_folder(&entry.target),
                         entry,
+                        file: intent.file.clone(),
+                        line,
                         used: false,
                     }),
                     Err(problem) => invalid.push(Diagnostic {
-                        file: ComponentHelpers::rel_file(&component.folder, ".connor"),
-                        line: None,
+                        file: intent.file.clone(),
+                        line,
                         code: Code::C0006,
                         message: format!(
                             "`allow` for `{}` `{}` {problem}",
                             entry.code, entry.target
                         ),
                         help: Some(
-                            "fix the entry: `{ \"code\": \"C0004\", \"target\": \"<folder>\", \"reason\": \"<why>\" }`"
+                            "fix the entry, e.g. `allow C0004 <folder> reason \"<why>\"`"
                                 .to_string(),
                         ),
                         component: Some(component.folder.clone()),
@@ -96,14 +101,14 @@ impl AllowHelpers {
 
     fn unused(allow: &ActiveAllow<'_>) -> Diagnostic {
         Diagnostic {
-            file: ComponentHelpers::rel_file(allow.component, ".connor"),
-            line: None,
+            file: allow.file.clone(),
+            line: allow.line,
             code: Code::C0007,
             message: format!(
                 "`allow` for `{}` `{}` matches no finding",
                 allow.entry.code, allow.entry.target
             ),
-            help: Some("delete this `allow` entry".to_string()),
+            help: Some("delete this `allow`".to_string()),
             component: Some(allow.component.to_string()),
             target: None,
         }
@@ -129,6 +134,7 @@ mod tests {
                     .collect(),
                 ..ConnorFolderMeta::default()
             }),
+            spec: None,
         }
     }
 
@@ -175,7 +181,7 @@ mod tests {
             line: None,
             code: Code::C0007,
             message: "`allow` for `C0004` `b` matches no finding".to_string(),
-            help: Some("delete this `allow` entry".to_string()),
+            help: Some("delete this `allow`".to_string()),
             component: Some("a".to_string()),
             target: None,
         });

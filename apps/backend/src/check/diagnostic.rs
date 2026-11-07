@@ -17,10 +17,16 @@ pub enum Code {
     C0006,
     /// An `allow` entry that matches no finding.
     C0007,
+    /// A `.connor.spec` file is invalid (or has no `.connor` beside it).
+    C0008,
+    /// Dependencies or allows declared in both `.connor` and `.connor.spec`.
+    C0009,
+    /// A real dependency on a folder the spec lists under `never`.
+    C0010,
 }
 
 impl Code {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 10] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -28,6 +34,9 @@ impl Code {
         Self::C0005,
         Self::C0006,
         Self::C0007,
+        Self::C0008,
+        Self::C0009,
+        Self::C0010,
     ];
 
     /// Parses a code as written in an `allow` entry.
@@ -40,7 +49,10 @@ impl Code {
     /// Codes an `allow` entry may suppress. A broken `.connor` or a broken `allow`
     /// must always be fixed, never suppressed.
     pub fn allowable(self) -> bool {
-        matches!(self, Self::C0001 | Self::C0003 | Self::C0004 | Self::C0005)
+        matches!(
+            self,
+            Self::C0001 | Self::C0003 | Self::C0004 | Self::C0005 | Self::C0010
+        )
     }
 }
 
