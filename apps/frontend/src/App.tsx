@@ -1776,7 +1776,7 @@ export default function App() {
               </button>
             </div>
 
-            <div className="dock-body">
+            <div className={`dock-body${rightTab === 'agent' ? ' agent-body' : ''}`}>
               {activeThread?.pendingWriteApproval && (
                 <div className="card approval-banner">
                   <h3>Out-of-scope write blocked</h3>

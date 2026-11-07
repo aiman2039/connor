@@ -8,6 +8,9 @@ const PATHS = {
   drill: 'M5 5l6 6M11 6v5H6',
   home: 'M2.5 7.5L8 3l5.5 4.5M4 6.5V13h3V9.5h2V13h3V6.5',
   help: 'M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4M8 11.6v.1M8 14.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z',
+  fork: 'M5 2.5v3.5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2V2.5M8 8v5.5M5 2.5h0M11 2.5h0',
+  plus: 'M8 3v10M3 8h10',
+  more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
 } as const;
 
 export type IconName = keyof typeof PATHS;

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { alwaysLabel, describeApproval, describeToolCall, diffLineClass, mergeCommand, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
 import { api } from './api.js';
+import { describeError } from './toasts.js';
+import { Icon } from './Icon.js';
 import { Select } from './Select.js';
 import type { AgentDecision, AgentRunResponse, AgentThreadHeader, AgentThreadView, PromptPreview, WorktreeDiff } from './types.js';
 
@@ -74,6 +76,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
   const [selectionDraft, setSelectionDraft] = useState<SelectionDraft | null>(null);
   const [listed, setListed] = useState(false);
   const [diff, setDiff] = useState<WorktreeDiff | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   /** `confirm`: asked once; `dirty`: the server refused because of uncommitted changes. */
   const [removing, setRemoving] = useState<'idle' | 'confirm' | 'dirty'>('idle');
 
@@ -93,7 +96,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
     try {
       setDiff(await api.agentDiff(thread.id));
     } catch (e) {
-      setError(String(e));
+      setError(describeError(e));
     }
   }
 
@@ -107,7 +110,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
     } catch (e) {
       const text = String(e);
       if (!force && text.includes('409')) setRemoving('dirty');
-      else setError(text);
+      else setError(describeError(e));
     }
   }
 
@@ -135,7 +138,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
       setThreads(await api.agentThreads());
       setListed(true);
     } catch (e) {
-      setError(String(e));
+      setError(describeError(e));
     }
   }, []);
 
@@ -160,7 +163,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
         setThread((current) => current ?? created);
         await refreshList();
       } catch (e) {
-        setError(`Could not create the main thread: ${String(e)}`);
+        setError(`Could not create the main thread: ${describeError(e)}`);
       }
     })();
     // Runs once the list is loaded; `open` is stable enough for this one-shot.
@@ -193,7 +196,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
       setNotes(context?.trim() ? ['The selection is added to your next message.'] : []);
       await refreshList();
     } catch (e) {
-      setError(String(e));
+      setError(describeError(e));
     } finally {
       setBusy('');
     }
@@ -205,7 +208,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
       setThread(await api.addAgentContext(id, context));
       setNotes(['The selection is added to your next message.']);
     } catch (e) {
-      setError(String(e));
+      setError(describeError(e));
     }
   }
 
@@ -225,7 +228,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
       setForkDraft(null);
       await refreshList();
     } catch (e) {
-      setError(String(e));
+      setError(describeError(e));
     } finally {
       setBusy('');
     }
@@ -237,7 +240,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
       setThread(await api.agentThread(id));
       setNotes([]);
     } catch (e) {
-      setError(String(e));
+      setError(describeError(e));
     }
   }
 
@@ -249,7 +252,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
       setThread(response.thread);
       setNotes(runNotes(response));
     } catch (e) {
-      setError(String(e));
+      setError(describeError(e));
       if (thread) {
         // The server saves the thread even when the model call fails; show what it kept.
         void open(thread.id);
@@ -293,7 +296,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
           aria-label="Fork thread"
           onClick={() => thread && setForkDraft({ goal: '', scope: thread.scope, mode: 'full' })}
         >
-          ⑂
+          <Icon name="fork" />
         </button>
         <button
           className="icon ghost"
@@ -302,11 +305,52 @@ export function AgentPanel({ request, modelLabel }: Props) {
           aria-label="New thread"
           onClick={() => void startThread('.', '')}
         >
-          ＋
+          <Icon name="plus" />
         </button>
-      </div>
-      <div className="agent-model mono" title="Set with CONNOR_PROVIDER / CONNOR_MODEL">
-        {modelLabel || 'model: checking…'}
+        <div className="agent-menu-wrap">
+          <button
+            className="icon ghost"
+            disabled={!thread}
+            aria-label="Thread actions"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((o) => !o)}
+          >
+            <Icon name="more" />
+          </button>
+          {menuOpen && thread && (
+            <div className="agent-menu" role="menu" onMouseLeave={() => setMenuOpen(false)}>
+              <button
+                role="menuitem"
+                disabled={!!busy || !!thread.pending || thread.transcript.length === 0}
+                title="Summarize older turns now (also happens automatically above 150k tokens)"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void run('Compacting…', () => api.compactAgent(thread.id));
+                }}
+              >
+                Compact history
+              </button>
+              <button
+                role="menuitem"
+                disabled={!!busy}
+                title="Start a fresh thread with the same scope, goal and summary"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void api
+                    .handoffAgent(thread.id)
+                    .then(async (fresh) => {
+                      setThread(fresh);
+                      setNotes([`Handed off from ${thread.id}`]);
+                      await refreshList();
+                    })
+                    .catch((e) => setError(describeError(e)));
+                }}
+              >
+                Hand off to a fresh thread
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {!thread && (
@@ -318,11 +362,12 @@ export function AgentPanel({ request, modelLabel }: Props) {
 
       {thread && (
         <>
-          <div className="chat-head">
-            <h3>{thread.id === mainId ? 'Main · you' : thread.goal || 'Agent thread'}</h3>
-            <span className="mono">
-              scope {thread.scope} · {thread.model} · {Math.round(thread.contextTokens / 1000)}k tokens
-            </span>
+          <div className="agent-meta" title={`Server model: ${modelLabel || "checking…"} (CONNOR_PROVIDER / CONNOR_MODEL)`}>
+            <span className="mono">{thread.scope === '.' ? 'repo root' : thread.scope}</span>
+            <span>·</span>
+            <span>{thread.model}</span>
+            <span>·</span>
+            <span>{Math.round(thread.contextTokens / 1000)}k tokens</span>
           </div>
 
           {thread.worktree && (
@@ -332,40 +377,41 @@ export function AgentPanel({ request, modelLabel }: Props) {
               </span>
               {thread.worktree.exists ? (
                 <>
-                  <button className={diff ? 'on' : ''} onClick={() => void toggleDiff()}>
+                  <button className={`sm${diff ? ' on' : ''}`} onClick={() => void toggleDiff()}>
                     Diff
                   </button>
                   <button
-                    title="Connor never merges; run this in your main checkout"
+                    className="sm"
+                    title="Copy `git merge <branch>`. Connor never merges; run it in your main checkout"
                     onClick={() => {
                       const cmd = mergeCommand(thread.worktree!.branch);
                       void navigator.clipboard?.writeText(cmd).catch(() => {});
                       setNotes([`Copied: ${cmd}`]);
                     }}
                   >
-                    Copy merge command
+                    Copy merge
                   </button>
                   {removing === 'idle' && (
-                    <button disabled={!!busy} onClick={() => setRemoving('confirm')}>
-                      Remove worktree
+                    <button className="sm" disabled={!!busy} title="Delete the worktree folder; the branch is kept" onClick={() => setRemoving('confirm')}>
+                      Remove
                     </button>
                   )}
                   {removing === 'confirm' && (
                     <>
                       <span className="muted">Delete the folder? The branch is kept.</span>
-                      <button className="danger" onClick={() => void removeWorktree(false)}>
+                      <button className="sm danger" onClick={() => void removeWorktree(false)}>
                         Remove
                       </button>
-                      <button onClick={() => setRemoving('idle')}>Cancel</button>
+                      <button className="sm" onClick={() => setRemoving('idle')}>Cancel</button>
                     </>
                   )}
                   {removing === 'dirty' && (
                     <>
                       <span className="muted">It has uncommitted changes.</span>
-                      <button className="danger" onClick={() => void removeWorktree(true)}>
+                      <button className="sm danger" onClick={() => void removeWorktree(true)}>
                         Discard and remove
                       </button>
-                      <button onClick={() => setRemoving('idle')}>Keep</button>
+                      <button className="sm" onClick={() => setRemoving('idle')}>Keep</button>
                     </>
                   )}
                 </>
@@ -375,6 +421,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
             </div>
           )}
 
+          <div className="agent-scroll">
           {diff && (
             <div className="agent-diff">
               <div className="agent-preview-label">
@@ -409,31 +456,6 @@ export function AgentPanel({ request, modelLabel }: Props) {
             </div>
           ))}
 
-          <div className="row">
-            <button
-              disabled={!!busy || !!thread.pending || thread.transcript.length === 0}
-              title="Summarize older turns now (also happens automatically above 150k tokens)"
-              onClick={() => void run('Compacting…', () => api.compactAgent(thread.id))}
-            >
-              Compact
-            </button>
-            <button
-              disabled={!!busy}
-              title="Start a fresh thread with the same scope, goal and summary"
-              onClick={() =>
-                void api
-                  .handoffAgent(thread.id)
-                  .then(async (fresh) => {
-                    setThread(fresh);
-                    setNotes([`Handed off from ${thread.id}`]);
-                    await refreshList();
-                  })
-                  .catch((e) => setError(String(e)))
-              }
-            >
-              Handoff
-            </button>
-          </div>
 
           {(thread.summary || summaryDraft !== null) && (
             <details className="agent-summary" open={summaryDraft !== null}>
@@ -456,7 +478,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
                             setThread(t);
                             setSummaryDraft(null);
                           })
-                          .catch((e) => setError(String(e)))
+                          .catch((e) => setError(describeError(e)))
                       }
                     >
                       Save summary
@@ -533,6 +555,9 @@ export function AgentPanel({ request, modelLabel }: Props) {
             </div>
           )}
 
+          </div>
+
+          <div className="agent-composer">
           {preview && (
             <div className="agent-chips">
               {wrapChip(preview) && (
@@ -589,6 +614,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
           <div className="agent-input">
             <textarea
               value={input}
+              rows={2}
               placeholder={thread.pending ? 'Answer the permission request first' : 'Ask the agent…'}
               disabled={!!busy || !!thread.pending}
               onChange={(e) => setInput(e.target.value)}
@@ -596,16 +622,21 @@ export function AgentPanel({ request, modelLabel }: Props) {
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send();
               }}
             />
-            <button
-              className={previewOpen ? 'on' : ''}
-              title="Show exactly what will be sent: prompt wraps, rules and the system prompt"
-              onClick={() => setPreviewOpen((open) => !open)}
-            >
-              Preview
-            </button>
-            <button className="primary" disabled={!!busy || !!thread.pending || !input.trim()} onClick={send}>
-              {busy || 'Send'}
-            </button>
+            <div className="agent-input-bar">
+              <span className="muted">⌘↵ to send</span>
+              <button
+                className={`sm ghost${previewOpen ? ' on' : ''}`}
+                title="Show exactly what will be sent: prompt wraps, rules and the system prompt"
+                onClick={() => setPreviewOpen((open) => !open)}
+              >
+                Preview
+              </button>
+              <button className="sm primary" disabled={!!busy || !!thread.pending || !input.trim()} onClick={send}>
+                {busy || 'Send'}
+              </button>
+            </div>
+          </div>
+          {error && <div className="agent-error">{error}</div>}
           </div>
         </>
       )}
@@ -717,7 +748,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
         </div>
       )}
 
-      {error && <div className="agent-error">{error}</div>}
+      {error && !thread && <div className="agent-error">{error}</div>}
     </div>
   );
 }
