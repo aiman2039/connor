@@ -80,6 +80,9 @@ struct CheckArgs {
     /// first stage with findings (1 metadata, 2 intent, 3 dependencies, 4 flows).
     #[arg(long)]
     all: bool,
+    /// Also print how each SCIP index was obtained (cached or rebuilt, with time).
+    #[arg(long, short)]
+    verbose: bool,
     /// Apply mechanical fixes, then check again (runs every stage): remove unused `uses`
     /// entries (C0005) and unused `allow` lines (C0007), and create draft metadata for
     /// C0001 folders. Other findings need a human.
@@ -147,6 +150,7 @@ impl CheckCommand {
             format,
             explain,
             all,
+            verbose,
             fix,
             fix_uses,
             dry_run,
@@ -171,6 +175,9 @@ impl CheckCommand {
         let report =
             CheckHelpers::run(&root, &ScipIndex::new(), mode).map_err(|err| err.to_string())?;
         let output = match format {
+            Format::Text if *verbose => {
+                RenderHelpers::text(&report) + &RenderHelpers::index_line(&report)
+            }
             Format::Text => RenderHelpers::text(&report),
             Format::Json => RenderHelpers::json(&report).map_err(|err| err.to_string())?,
         };

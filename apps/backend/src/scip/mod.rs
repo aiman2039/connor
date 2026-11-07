@@ -1,30 +1,18 @@
+mod cache;
+mod sources;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use protobuf::Message;
+pub use cache::IndexStatus;
+use cache::{IndexCacheHelpers, IndexPlan};
 
 use crate::error::BackendError;
 use crate::scope::{GraphScanHelpers, ScopeHelpers};
 
 /// SCIP indexer version, pinned in `apps/frontend/package.json`. Bump only after a spike re-check.
 pub const SCIP_TYPESCRIPT_VERSION: &str = "0.4.0";
-
-/// Git pathspecs for files that change what the indexers produce.
-const INDEXED_PATHSPECS: &[&str] = &[
-    "*.rs",
-    "*.ts",
-    "*.tsx",
-    "*.mts",
-    "*.cts",
-    "*.js",
-    "*.jsx",
-    "*Cargo.toml",
-    "*Cargo.lock",
-    "*package.json",
-    "*tsconfig.json",
-];
 
 /// SCIP kinds that name something you can call.
 const CALLABLE_KINDS: &[&str] = &[
@@ -94,8 +82,10 @@ pub struct ScipRef {
 
 #[derive(Clone, Debug, Default)]
 pub struct ScipGraph {
-    /// Fingerprint of the indexed sources.
+    /// Fingerprint of the indexed sources: one hash over every index key.
     pub fingerprint: String,
+    /// How each index was obtained (cache hit or indexer run), in build order.
+    pub index: Vec<IndexStatus>,
     pub symbols: Vec<ScipSymbol>,
     pub refs: Vec<ScipRef>,
     /// Indexer problems that did not stop the build (for example a missing TS indexer).
@@ -162,36 +152,53 @@ impl ScipIndex {
                 reason: "SCIP indexers are disabled".to_string(),
             });
         }
-        let fingerprint = ScipHelpers::fingerprint(workspace_root);
+        let plans = IndexCacheHelpers::plan(workspace_root);
+        let fingerprint = IndexCacheHelpers::fingerprint(&plans);
         let mut cached = self.cached.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(graph) = cached.as_ref()
             && graph.fingerprint == fingerprint
         {
             return Ok(Arc::clone(graph));
         }
-        let graph = Arc::new(ScipHelpers::build_graph(workspace_root, &fingerprint)?);
+        let graph = Arc::new(ScipHelpers::build_graph(
+            workspace_root,
+            &plans,
+            &fingerprint,
+        )?);
         *cached = Some(Arc::clone(&graph));
         Ok(graph)
+    }
+
+    /// How the indexes of the last loaded graph were obtained; empty before the first load.
+    /// Waits while a build runs.
+    pub fn status(&self) -> Vec<IndexStatus> {
+        let cached = self.cached.lock().unwrap_or_else(PoisonError::into_inner);
+        cached.as_ref().map(|g| g.index.clone()).unwrap_or_default()
     }
 }
 
 pub struct ScipHelpers;
 
 impl ScipHelpers {
-    fn build_graph(workspace_root: &Path, fingerprint: &str) -> Result<ScipGraph, BackendError> {
-        let dir = Self::cache_root(workspace_root).join(fingerprint);
-        let (indexes, mut errors) = Self::ensure_indexes(workspace_root, &dir);
+    fn build_graph(
+        workspace_root: &Path,
+        plans: &[IndexPlan],
+        fingerprint: &str,
+    ) -> Result<ScipGraph, BackendError> {
         let mut merged = ScipGraph {
             fingerprint: fingerprint.to_string(),
             ..ScipGraph::default()
         };
-        for (path, prefix) in indexes {
-            match Self::parse_index(workspace_root, &path, &prefix) {
-                Ok(part) => {
+        let mut errors = Vec::new();
+        for plan in plans {
+            match IndexCacheHelpers::load(workspace_root, plan) {
+                Ok((index, status)) => {
+                    let part = Self::graph_from_index(workspace_root, &index, &plan.prefix);
                     merged.symbols.extend(part.symbols);
                     merged.refs.extend(part.refs);
+                    merged.index.push(status);
                 }
-                Err(err) => errors.push(err.to_string()),
+                Err(err) => errors.push(err),
             }
         }
         // Nothing to index (no Cargo workspace, no frontend) is an empty graph, not an error.
@@ -200,7 +207,7 @@ impl ScipHelpers {
                 reason: format!("no SCIP symbols produced: {}", errors.join("; ")),
             });
         }
-        Self::prune_cache(workspace_root, fingerprint);
+        IndexCacheHelpers::prune(workspace_root, plans);
         merged.warnings = errors;
         merged.symbols.sort_by(|a, b| a.id.cmp(&b.id));
         merged.symbols.dedup_by(|a, b| a.id == b.id);
@@ -215,97 +222,6 @@ impl ScipHelpers {
         merged.refs.sort_by_key(key);
         merged.refs.dedup_by(|a, b| key(a) == key(b));
         Ok(merged)
-    }
-
-    fn cache_root(workspace_root: &Path) -> PathBuf {
-        workspace_root.join(".connor-cache/scip")
-    }
-
-    /// Removes index folders of older source states.
-    fn prune_cache(workspace_root: &Path, keep: &str) {
-        let Ok(read) = std::fs::read_dir(Self::cache_root(workspace_root)) else {
-            return;
-        };
-        for entry in read.flatten() {
-            if entry.file_name().to_string_lossy() != keep && entry.path().is_dir() {
-                let _ = std::fs::remove_dir_all(entry.path());
-            }
-        }
-    }
-
-    /// Changes whenever an indexed source changes; layout and cache files do not count.
-    /// In a git repo: hash of HEAD, the diff of indexed files, and untracked indexed files.
-    /// Outside git: hash of every indexed file's path and content.
-    fn fingerprint(workspace_root: &Path) -> String {
-        let material = Self::git_material(workspace_root)
-            .unwrap_or_else(|| Self::file_material(workspace_root));
-        ScopeHelpers::sha256_hex(&format!("{SCIP_TYPESCRIPT_VERSION}\n{material}"))[..16]
-            .to_string()
-    }
-
-    /// `None` when `workspace_root` is not inside a git work tree.
-    fn git_material(workspace_root: &Path) -> Option<String> {
-        let head = Command::new("git")
-            .args(["rev-parse", "HEAD"])
-            .current_dir(workspace_root)
-            .output()
-            .ok()
-            .filter(|o| o.status.success())?;
-        let git = |args: &[&str]| {
-            Command::new("git")
-                .args(args)
-                .args(INDEXED_PATHSPECS)
-                .current_dir(workspace_root)
-                .output()
-                .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
-                .unwrap_or_default()
-        };
-        let diff = git(&["diff", "HEAD", "--no-ext-diff", "--"]);
-        let untracked = git(&["ls-files", "--others", "--exclude-standard", "--"]);
-        let mut untracked_files: Vec<&str> = untracked.lines().collect();
-        untracked_files.sort_unstable();
-        let mut material = format!("{}\n{diff}\n", String::from_utf8_lossy(&head.stdout));
-        for file in untracked_files {
-            material.push_str(&Self::file_line(workspace_root, file));
-        }
-        Some(material)
-    }
-
-    /// Every indexed file (same set as [`INDEXED_PATHSPECS`]) with its content hash, sorted.
-    fn file_material(workspace_root: &Path) -> String {
-        let suffixes: Vec<&str> = INDEXED_PATHSPECS
-            .iter()
-            .map(|p| p.trim_start_matches('*'))
-            .collect();
-        let mut files = Vec::new();
-        for folder in ScopeHelpers::walk_folders(workspace_root).unwrap_or_default() {
-            let Ok(entries) = std::fs::read_dir(workspace_root.join(&folder)) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                if entry.path().is_file() && suffixes.iter().any(|s| name.ends_with(s)) {
-                    files.push(if folder == "." {
-                        name
-                    } else {
-                        format!("{folder}/{name}")
-                    });
-                }
-            }
-        }
-        files.sort();
-        files
-            .iter()
-            .map(|f| Self::file_line(workspace_root, f))
-            .collect()
-    }
-
-    fn file_line(workspace_root: &Path, file: &str) -> String {
-        let content = std::fs::read(workspace_root.join(file)).unwrap_or_default();
-        format!(
-            "{file} {}\n",
-            ScopeHelpers::sha256_hex(&String::from_utf8_lossy(&content))
-        )
     }
 
     /// TypeScript projects: folders with both `tsconfig.json` and `package.json`, outermost
@@ -343,98 +259,12 @@ impl ScipHelpers {
         })
     }
 
-    /// Returns `(index_path, workspace-relative prefix for its documents)` and indexer errors.
-    fn ensure_indexes(workspace_root: &Path, dir: &Path) -> (Vec<(PathBuf, String)>, Vec<String>) {
-        let mut out = Vec::new();
-        let mut errors = Vec::new();
-        if let Err(err) = std::fs::create_dir_all(dir) {
-            errors.push(format!("cannot create {}: {err}", dir.display()));
-            return (out, errors);
-        }
-
-        if workspace_root.join("Cargo.toml").exists() {
-            let rust_index = dir.join("index-rust.scip");
-            let mut command = Command::new("rust-analyzer");
-            command.args(["scip", "."]).current_dir(workspace_root);
-            match Self::run_indexer(command, &rust_index) {
-                Ok(()) => out.push((rust_index, String::new())),
-                Err(err) => errors.push(format!("rust-analyzer scip: {err}")),
-            }
-        }
-
-        for project in Self::ts_projects(workspace_root) {
-            let project_dir = workspace_root.join(&project);
-            let Some(bin) = Self::ts_indexer(workspace_root, &project_dir) else {
-                errors.push(format!(
-                    "scip-typescript not found for `{project}`; run `npm install` there (with \
-                     `@sourcegraph/scip-typescript` as a dev dependency) or install it globally"
-                ));
-                continue;
-            };
-            let name = if project == "." {
-                "root".to_string()
-            } else {
-                project.replace('/', "__")
-            };
-            let ts_index = dir.join(format!("index-ts-{name}.scip"));
-            let mut command = Command::new(&bin);
-            command.arg("index").current_dir(&project_dir);
-            let prefix = if project == "." {
-                String::new()
-            } else {
-                project.clone()
-            };
-            match Self::run_indexer(command, &ts_index) {
-                Ok(()) => out.push((ts_index, prefix)),
-                Err(err) => errors.push(format!("scip-typescript in `{project}`: {err}")),
-            }
-        }
-        (out, errors)
-    }
-
-    /// Runs an indexer into a temp file and renames it on success, so a crash never
-    /// leaves a partial index in the cache.
-    fn run_indexer(mut command: Command, target: &Path) -> Result<(), String> {
-        if target.exists() {
-            return Ok(());
-        }
-        // Unique per process: the server and the CLI may index the same commit at once.
-        let tmp = target.with_extension(format!("scip.{}.tmp", std::process::id()));
-        let output = command
-            .arg("--output")
-            .arg(&tmp)
-            .output()
-            .map_err(|err| err.to_string())?;
-        if output.status.success() && !tmp.exists() && target.exists() {
-            return Ok(());
-        }
-        if !output.status.success() || !tmp.exists() {
-            let _ = std::fs::remove_file(&tmp);
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let tail: Vec<&str> = stderr.lines().rev().take(3).collect();
-            return Err(format!(
-                "exit {}: {}",
-                output.status,
-                tail.into_iter().rev().collect::<Vec<_>>().join(" | ")
-            ));
-        }
-        std::fs::rename(&tmp, target).map_err(|err| err.to_string())
-    }
-
-    fn parse_index(
+    /// Symbols and cross-symbol references of one decoded index.
+    fn graph_from_index(
         workspace_root: &Path,
-        path: &Path,
+        index: &scip::types::Index,
         prefix: &str,
-    ) -> Result<ScipGraph, BackendError> {
-        let bytes = std::fs::read(path).map_err(|source| BackendError::Io {
-            path: path.display().to_string(),
-            source,
-        })?;
-        let index =
-            scip::types::Index::parse_from_bytes(&bytes).map_err(|err| BackendError::Provider {
-                reason: format!("SCIP parse failed for {}: {err}", path.display()),
-            })?;
-
+    ) -> ScipGraph {
         let mut info: BTreeMap<String, SymbolInfo> = BTreeMap::new();
         let symbol_info = |sym: &scip::types::SymbolInformation| SymbolInfo {
             display: sym.display_name.clone(),
@@ -570,7 +400,7 @@ impl ScipHelpers {
                 });
             }
         }
-        Ok(graph)
+        graph
     }
 
     /// Uses the SCIP kind when the indexer sets one. scip-typescript leaves kinds unset,
@@ -710,33 +540,6 @@ mod tests {
             ScipHelpers::ts_indexer(&dir, &dir.join("web")),
             Some(dir.join("web/node_modules/.bin/scip-typescript")),
             "the project's own first"
-        );
-    }
-
-    #[test]
-    fn fingerprint_without_git_follows_file_contents() {
-        let dir = std::env::temp_dir().join(format!("connor-scip-nogit-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("src")).unwrap();
-        std::fs::write(dir.join("src/lib.rs"), "pub fn a() {}\n").unwrap();
-        std::fs::write(dir.join("notes.md"), "not indexed").unwrap();
-        let first = ScipHelpers::fingerprint(&dir);
-        assert_eq!(
-            first,
-            ScipHelpers::fingerprint(&dir),
-            "stable without changes"
-        );
-        std::fs::write(dir.join("notes.md"), "still not indexed").unwrap();
-        assert_eq!(
-            first,
-            ScipHelpers::fingerprint(&dir),
-            "non-indexed files do not count"
-        );
-        std::fs::write(dir.join("src/lib.rs"), "pub fn b() {}\n").unwrap();
-        assert_ne!(
-            first,
-            ScipHelpers::fingerprint(&dir),
-            "an edit rebuilds the index"
         );
     }
 }

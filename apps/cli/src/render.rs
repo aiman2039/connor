@@ -56,9 +56,30 @@ impl RenderHelpers {
         out
     }
 
+    /// One line on how each SCIP index was obtained, for `--verbose`:
+    /// `index: rust (cached), ts apps/frontend (rebuilt 3.2s)`.
+    pub fn index_line(report: &CheckReport) -> String {
+        if report.index.is_empty() {
+            return "index: not loaded (no stage needed it)\n".to_string();
+        }
+        let parts: Vec<String> = report
+            .index
+            .iter()
+            .map(|i| {
+                if i.from_cache {
+                    format!("{} (cached)", i.indexer)
+                } else {
+                    format!("{} (rebuilt {:.1}s)", i.indexer, i.built_ms as f64 / 1000.0)
+                }
+            })
+            .collect();
+        format!("index: {}\n", parts.join(", "))
+    }
+
     /// Stable JSON for agents and tools: component folders and diagnostics, both sorted.
     /// Each diagnostic has its `stage` (1 to 4); `stoppedAtStage` is the stage the run
-    /// stopped after, or `null` when every stage ran.
+    /// stopped after, or `null` when every stage ran. `index` says how each SCIP index
+    /// was obtained (`indexer`, `key`, `builtMs`, `fromCache`).
     pub fn json(report: &CheckReport) -> Result<String, serde_json::Error> {
         Self::pretty(&Self::json_value(report))
     }
@@ -132,6 +153,7 @@ impl RenderHelpers {
             "components": components,
             "diagnostics": report.diagnostics,
             "stoppedAtStage": report.stopped_at,
+            "index": report.index,
         })
     }
 
@@ -196,6 +218,7 @@ mod tests {
             }],
             diagnostics,
             stopped_at: None,
+            index: Vec::new(),
         }
     }
 
@@ -222,6 +245,27 @@ mod tests {
                 stage: Stage::Metadata,
             },
         ]
+    }
+
+    #[test]
+    fn index_line_names_cached_and_rebuilt_indexes() {
+        let status = |indexer: &str, built_ms, from_cache| connor_backend::scip::IndexStatus {
+            indexer: indexer.to_string(),
+            key: "k".to_string(),
+            built_ms,
+            from_cache,
+        };
+        let report = CheckReport {
+            index: vec![
+                status("rust", 40, true),
+                status("ts apps/frontend", 3210, false),
+            ],
+            ..report(vec![])
+        };
+        assert_eq!(
+            RenderHelpers::index_line(&report),
+            "index: rust (cached), ts apps/frontend (rebuilt 3.2s)\n"
+        );
     }
 
     #[test]
@@ -276,6 +320,7 @@ For more information about a code, run `connor check --explain C0002`
       "target": "web"
     }
   ],
+  "index": [],
   "stoppedAtStage": null
 }
 "#;

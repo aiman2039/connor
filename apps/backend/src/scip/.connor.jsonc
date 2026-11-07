@@ -2,9 +2,10 @@
 {
   "title": "scip",
   "oneLiner": "Runs rust-analyzer and scip-typescript, caches the indexes, and parses them into symbols and references.",
-  "paragraph": "Keys the cache on a git fingerprint of indexed sources under .connor-cache/scip. A repo with nothing to index gives an empty graph; indexer failures are errors or warnings.",
+  "paragraph": "Caches each index under its own key in .connor-cache/scip/<indexer>/<key>.scip. The Rust key covers only Rust inputs; each TypeScript project's key covers only that project's inputs. Keeps the current and the last used previous key per indexer. A repo with nothing to index gives an empty graph; indexer failures are errors or warnings.",
   "spec": [
-    "Rebuilds only when indexed sources change",
+    "Rebuilds an index only when that indexer's inputs change",
+    "A corrupt cached index is rebuilt once",
     "A crashed indexer never leaves a partial index in the cache"
   ],
   "status": "approved",

@@ -358,6 +358,8 @@ pub struct GraphApiResponse {
     pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+    /// How each SCIP index behind the graph was obtained; empty when the mode uses none.
+    pub index: Vec<crate::scip::IndexStatus>,
 }
 
 impl From<VersionedGraph> for GraphApiResponse {
@@ -371,6 +373,7 @@ impl From<VersionedGraph> for GraphApiResponse {
             edges: graph.edges,
             source: graph.source,
             warning: graph.warning,
+            index: Vec::new(),
         }
     }
 }
@@ -408,6 +411,7 @@ impl RouteHelpers {
         }
         let state = SharedState::new(workspace_root.clone(), model);
         PersistHelpers::spawn(Arc::clone(&state));
+        Self::warm_scip(&state);
         let app = Self::build_router(state, gate.clone());
         let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
         let listener =
@@ -528,6 +532,16 @@ impl RouteHelpers {
             ))
     }
 
+    /// Builds the SCIP indexes in the background, so the first chart or check request
+    /// finds them ready. A request that comes first waits for this build (one at a time).
+    fn warm_scip(state: &Arc<SharedState>) {
+        let state = Arc::clone(state);
+        tokio::task::spawn_blocking(move || match state.scip.load(&state.workspace_root) {
+            Ok(graph) => tracing::info!("SCIP index ready ({} indexes)", graph.index.len()),
+            Err(err) => tracing::warn!("SCIP warm-up failed: {err}"),
+        });
+    }
+
     async fn health(State(state): State<Arc<SharedState>>) -> Json<Value> {
         let (ok, detail) = match &state.model {
             Ok(handle) => (true, handle.settings.label()),
@@ -577,6 +591,7 @@ impl RouteHelpers {
             "diagnostics": report.diagnostics,
             "intents": intents,
             "specs": specs,
+            "index": report.index,
         })))
     }
 
@@ -629,7 +644,15 @@ impl RouteHelpers {
         Query(query): Query<GraphQuery>,
     ) -> Result<Json<GraphApiResponse>, BackendError> {
         let mode = GraphMode::parse(query.mode.as_deref());
-        Ok(Json(Self::build_graph(&state, mode).await?.into()))
+        let mut response: GraphApiResponse = Self::build_graph(&state, mode).await?.into();
+        if mode != GraphMode::Files {
+            // The SCIP lock may be held by a build; wait for it off the async runtime.
+            let worker = Arc::clone(&state);
+            response.index = tokio::task::spawn_blocking(move || worker.scip.status())
+                .await
+                .unwrap_or_default();
+        }
+        Ok(Json(response))
     }
 
     async fn get_trace(
@@ -1003,6 +1026,7 @@ impl RouteHelpers {
                         edges: snapshot.edges,
                         source: "model".to_string(),
                         warning: None,
+                        index: Vec::new(),
                     }));
                 }
             }
@@ -1017,6 +1041,7 @@ impl RouteHelpers {
             edges: snapshot.edges,
             source: "repo-static".to_string(),
             warning,
+            index: Vec::new(),
         }))
     }
 
@@ -2787,7 +2812,7 @@ mod tests {
         assert_eq!(status, axum::http::StatusCode::OK);
         let mut keys: Vec<&String> = body.as_object().unwrap().keys().collect();
         keys.sort();
-        assert_eq!(keys, ["diagnostics", "intents", "specs"]);
+        assert_eq!(keys, ["diagnostics", "index", "intents", "specs"]);
         let missing = body["diagnostics"]
             .as_array()
             .unwrap()
