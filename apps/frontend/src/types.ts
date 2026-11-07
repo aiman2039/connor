@@ -224,6 +224,8 @@ export interface AgentThreadView {
   model: string;
   pending: Approval | null;
   transcript: TranscriptEntry[];
+  summary: string | null;
+  contextTokens: number;
 }
 
 /** Only the event fields the panel reads; the server sends ACP-shaped events. */

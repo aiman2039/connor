@@ -1768,3 +1768,15 @@ pre {
   height: 100%;
   font-size: 12px;
 }
+
+.agent-summary pre {
+  white-space: pre-wrap;
+  font-size: 11px;
+  max-height: 200px;
+  overflow: auto;
+}
+.agent-summary textarea {
+  width: 100%;
+  min-height: 140px;
+}
+

@@ -43,6 +43,10 @@ pub struct ChatArgs {
     /// Model calls per message before Connor stops and asks you to continue.
     #[arg(long, default_value_t = 50)]
     max_steps: usize,
+    /// Compact older turns into a summary once a model call used more tokens than this
+    /// (0 = never). Also: `/compact`, `/summary`, `/handoff` in interactive mode.
+    #[arg(long, default_value_t = 150_000)]
+    compact_at: u64,
     /// Continue a saved thread.
     #[arg(long)]
     resume: Option<String>,
@@ -93,10 +97,12 @@ impl ChatCommand {
             model: &header.model,
             max_tokens: MAX_TOKENS,
             max_steps: args.max_steps,
+            compact_at_tokens: args.compact_at,
         };
         let mut session = Session {
             runner,
             store: &store,
+            header: header.clone(),
             thread,
             saved,
             usage: Usage::default(),
@@ -183,6 +189,7 @@ impl ChatCommand {
 struct Session<'a> {
     runner: AgentRunner<'a>,
     store: &'a ThreadStore,
+    header: ThreadHeader,
     thread: AgentThread,
     saved: usize,
     usage: Usage,
@@ -203,6 +210,14 @@ impl Session<'_> {
             match line.trim() {
                 "" => {}
                 "/exit" | "/quit" => return Ok(()),
+                "/compact" => self.compact().await?,
+                "/summary" => Out::line(
+                    self.thread
+                        .summary
+                        .as_deref()
+                        .unwrap_or("(no summary yet; /compact makes one)"),
+                ),
+                "/handoff" => self.handoff().await?,
                 text => self.turn(text).await?,
             }
         }
@@ -251,6 +266,46 @@ impl Session<'_> {
         result.map(|_| ()).map_err(|err| err.to_string())
     }
 
+    async fn compact(&mut self) -> Result<(), String> {
+        let mut usage = Usage::default();
+        self.runner
+            .compact(&mut self.thread, &mut |event| {
+                Render::event(&event, &mut usage);
+            })
+            .await
+            .map_err(|err| err.to_string())?;
+        self.save()
+    }
+
+    /// Starts a fresh thread with the same scope and goal, seeded with this thread's
+    /// summary (compacting first when there is none), and switches to it.
+    async fn handoff(&mut self) -> Result<(), String> {
+        if self.thread.summary.is_none() && !self.thread.messages.is_empty() {
+            self.compact().await?;
+        }
+        let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let header = ThreadHeader {
+            id: id.clone(),
+            created_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+            ..self.header.clone()
+        };
+        let mut fresh = AgentThread::new(id, self.thread.scope.clone(), self.thread.goal.clone());
+        fresh.summary.clone_from(&self.thread.summary);
+        self.store
+            .create(&header, &fresh)
+            .map_err(|err| err.to_string())?;
+        Out::line(&format!(
+            "handed off {} → new thread {} (scope `{}`, summary carried over)",
+            self.header.id, header.id, fresh.scope
+        ));
+        self.header = header;
+        self.thread = fresh;
+        self.saved = 0;
+        Ok(())
+    }
+
     fn add_usage(&mut self, usage: Usage) {
         self.usage.input_tokens += usage.input_tokens;
         self.usage.output_tokens += usage.output_tokens;
@@ -296,6 +351,13 @@ impl Render {
             }
             AgentEvent::PermissionRequest { .. } => {}
             AgentEvent::ScopeChanged { scope } => Out::line(&format!("scope widened to `{scope}`")),
+            AgentEvent::Compacted {
+                summary,
+                removed_messages,
+            } => Out::line(&format!(
+                "⇣ compacted {removed_messages} older message(s) into a summary ({} chars; /summary to read)",
+                summary.len()
+            )),
             AgentEvent::Notice { text } => Out::line(&format!("! {text}")),
             AgentEvent::Hook {
                 event,

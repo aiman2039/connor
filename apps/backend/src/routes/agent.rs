@@ -21,6 +21,8 @@ use crate::scope::ScopeHelpers;
 /// Model calls per request before the run stops and asks the user to continue.
 const AGENT_MAX_STEPS: usize = 30;
 const AGENT_MAX_TOKENS: u32 = 16_000;
+/// Compact a thread once a model call used more tokens than this.
+const AGENT_COMPACT_AT_TOKENS: u64 = 150_000;
 
 #[derive(Deserialize)]
 pub struct CreateAgentThreadBody {
@@ -32,6 +34,11 @@ pub struct CreateAgentThreadBody {
 #[derive(Deserialize)]
 pub struct AgentMessageBody {
     pub text: String,
+}
+
+#[derive(Deserialize)]
+pub struct AgentSummaryBody {
+    pub summary: String,
 }
 
 #[derive(Deserialize)]
@@ -71,6 +78,10 @@ pub struct AgentThreadView {
     pub model: String,
     pub pending: Option<Approval>,
     pub transcript: Vec<TranscriptEntry>,
+    /// Summary of compacted turns (editable).
+    pub summary: Option<String>,
+    /// Tokens the last model call used.
+    pub context_tokens: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -136,6 +147,49 @@ impl RouteHelpers {
         Self::run_agent(&state, &id, AgentInput::Message(body.text)).await
     }
 
+    pub(super) async fn compact_agent_thread(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+    ) -> Result<Json<AgentRunResponse>, BackendError> {
+        Self::run_agent(&state, &id, AgentInput::Compact).await
+    }
+
+    /// Replaces the thread's summary (the user's edit); empty text clears it.
+    pub(super) async fn set_agent_summary(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+        Json(body): Json<AgentSummaryBody>,
+    ) -> Result<Json<AgentThreadView>, BackendError> {
+        let lock = state.agent_lock(&id).await;
+        let _guard = lock.lock().await;
+        let store = ThreadStore::new(&state.workspace_root);
+        let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
+        thread.summary = Some(body.summary.trim().to_string()).filter(|s| !s.is_empty());
+        store.save(&thread, saved).map_err(Self::store_error)?;
+        Ok(Json(Self::view(&header, &thread)))
+    }
+
+    /// A fresh thread with the same scope, goal and summary; the old one is kept.
+    pub(super) async fn handoff_agent_thread(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+    ) -> Result<Json<AgentThreadView>, BackendError> {
+        let store = ThreadStore::new(&state.workspace_root);
+        let (old_header, old, _) = store.load(&id).map_err(Self::store_error)?;
+        let new_id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        let header = ThreadHeader {
+            id: new_id.clone(),
+            created_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+            ..old_header
+        };
+        let mut thread = AgentThread::new(new_id, old.scope, old.goal);
+        thread.summary = old.summary;
+        store.create(&header, &thread).map_err(Self::store_error)?;
+        Ok(Json(Self::view(&header, &thread)))
+    }
+
     pub(super) async fn decide_agent_permission(
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
@@ -174,6 +228,7 @@ impl RouteHelpers {
             model: &handle.settings.model,
             max_tokens: AGENT_MAX_TOKENS,
             max_steps: AGENT_MAX_STEPS,
+            compact_at_tokens: AGENT_COMPACT_AT_TOKENS,
         };
         let mut events = Vec::new();
         let result = match input {
@@ -187,6 +242,10 @@ impl RouteHelpers {
                     .resume(&mut thread, decision, &mut |e| events.push(e))
                     .await
             }
+            AgentInput::Compact => runner
+                .compact(&mut thread, &mut |e| events.push(e))
+                .await
+                .map(|_| RunEnd::Done(crate::llm::StopReason::EndTurn)),
         };
         // Save even when the model call failed: the user's message is kept as the unsent tail.
         store.save(&thread, saved).map_err(Self::store_error)?;
@@ -261,6 +320,8 @@ impl RouteHelpers {
             model: header.model.clone(),
             pending: thread.pending.as_ref().map(|p| p.approval.clone()),
             transcript,
+            summary: thread.summary.clone(),
+            context_tokens: thread.context_tokens,
         }
     }
 
@@ -290,4 +351,5 @@ impl RouteHelpers {
 enum AgentInput {
     Message(String),
     Decision(Decision),
+    Compact,
 }

@@ -425,6 +425,18 @@ impl RouteHelpers {
                 post(Self::send_agent_message),
             )
             .route(
+                "/agent/threads/{id}/compact",
+                post(Self::compact_agent_thread),
+            )
+            .route(
+                "/agent/threads/{id}/summary",
+                axum::routing::put(Self::set_agent_summary),
+            )
+            .route(
+                "/agent/threads/{id}/handoff",
+                post(Self::handoff_agent_thread),
+            )
+            .route(
                 "/agent/threads/{id}/decision",
                 post(Self::decide_agent_permission),
             )

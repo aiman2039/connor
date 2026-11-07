@@ -28,19 +28,25 @@ pub struct ThreadHeader {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Record {
     Header(ThreadHeader),
-    Message {
-        message: Message,
-    },
-    State {
-        scope: String,
-        pending: Option<PendingTools>,
-        allowed_commands: BTreeSet<Vec<String>>,
-        #[serde(default)]
-        unsandboxed_commands: BTreeSet<Vec<String>>,
-        rules_digest: Option<String>,
-        /// The trailing user message that was not sent yet.
-        tail: Option<Message>,
-    },
+    Message { message: Message },
+    State(ThreadState),
+}
+
+/// Everything about a thread except its final messages.
+#[derive(Serialize, Deserialize)]
+struct ThreadState {
+    scope: String,
+    pending: Option<PendingTools>,
+    allowed_commands: BTreeSet<Vec<String>>,
+    #[serde(default)]
+    unsandboxed_commands: BTreeSet<Vec<String>>,
+    rules_digest: Option<String>,
+    #[serde(default)]
+    summary: Option<String>,
+    #[serde(default)]
+    context_tokens: u64,
+    /// The trailing user message that was not sent yet.
+    tail: Option<Message>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -118,30 +124,10 @@ impl ThreadStore {
             match record {
                 Record::Header(h) => header = Some(h),
                 Record::Message { message } => messages.push(message),
-                Record::State {
-                    scope,
-                    pending,
-                    allowed_commands,
-                    unsandboxed_commands,
-                    rules_digest,
-                    tail,
-                } => {
-                    thread = Some((
-                        scope,
-                        pending,
-                        allowed_commands,
-                        unsandboxed_commands,
-                        rules_digest,
-                        tail,
-                    ));
-                }
+                Record::State(state) => thread = Some(state),
             }
         }
-        let (
-            Some(header),
-            Some((scope, pending, allowed_commands, unsandboxed_commands, rules_digest, tail)),
-        ) = (header, thread)
-        else {
+        let (Some(header), Some(state)) = (header, thread) else {
             return Err(StoreError::Corrupt {
                 path: path.display().to_string(),
                 line: 1,
@@ -149,13 +135,25 @@ impl ThreadStore {
             });
         };
         let saved = messages.len();
-        messages.extend(tail);
+        let ThreadState {
+            scope,
+            pending,
+            allowed_commands,
+            unsandboxed_commands,
+            rules_digest,
+            summary,
+            context_tokens,
+            tail,
+        } = state;
         let mut thread = AgentThread::new(header.id.clone(), scope, header.goal.clone());
         thread.messages = messages;
+        thread.messages.extend(tail);
         thread.pending = pending;
         thread.allowed_commands = allowed_commands;
         thread.unsandboxed_commands = unsandboxed_commands;
         thread.rules_digest = rules_digest;
+        thread.summary = summary;
+        thread.context_tokens = context_tokens;
         Ok((header, thread, saved))
     }
 
@@ -208,14 +206,16 @@ impl ThreadStore {
     }
 
     fn state_line(thread: &AgentThread, final_len: usize) -> String {
-        Self::line(&Record::State {
+        Self::line(&Record::State(ThreadState {
             scope: thread.scope.clone(),
             pending: thread.pending.clone(),
             allowed_commands: thread.allowed_commands.clone(),
             unsandboxed_commands: thread.unsandboxed_commands.clone(),
             rules_digest: thread.rules_digest.clone(),
+            summary: thread.summary.clone(),
+            context_tokens: thread.context_tokens,
             tail: thread.messages.get(final_len).cloned(),
-        })
+        }))
     }
 
     fn line(record: &Record) -> String {

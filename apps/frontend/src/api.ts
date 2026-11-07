@@ -117,6 +117,10 @@ export const api = {
   agentThread: (id: string) => get<AgentThreadView>(`/api/agent/threads/${id}`),
   sendAgentMessage: (id: string, text: string) =>
     post<AgentRunResponse>(`/api/agent/threads/${id}/messages`, { text }),
+  compactAgent: (id: string) => post<AgentRunResponse>(`/api/agent/threads/${id}/compact`),
+  setAgentSummary: (id: string, summary: string) =>
+    put<AgentThreadView>(`/api/agent/threads/${id}/summary`, { summary }),
+  handoffAgent: (id: string) => post<AgentThreadView>(`/api/agent/threads/${id}/handoff`),
   decideAgent: (id: string, decision: AgentDecision) =>
     post<AgentRunResponse>(`/api/agent/threads/${id}/decision`, { decision }),
   check: () => get<CheckResponse>('/api/check'),
