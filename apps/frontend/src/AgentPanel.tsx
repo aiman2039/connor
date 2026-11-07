@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { alwaysLabel, clip, contextTabs, describeApproval, describeToolCall, diffLineClass, mergeCommand, requestOrigin, requestsLabel, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
+import { AgentCenterView, type AgentCenterTab } from './AgentCenterView.js';
+import { contextChip, initialModel, modelKey, modelLabel, modelOptions, parseModelKey } from './agentModels.js';
 import { api } from './api.js';
 import { describeError } from './toasts.js';
 import { Icon } from './Icon.js';
 import { Select } from './Select.js';
-import type { ContextTab } from './agentView.js';
-import type { AgentDecision, AgentRunResponse, AgentThreadHeader, AgentThreadView, ChangeRequest, PromptPreview, WorktreeDiff } from './types.js';
+import type { AgentDecision, AgentModelChoice, AgentModels, AgentRunResponse, AgentThreadHeader, AgentThreadView, ChangeRequest, PromptPreview, WorktreeDiff } from './types.js';
 
 export interface AgentScopeRequest {
   scope: string;
@@ -44,6 +46,15 @@ interface ForkDraft {
   goal: string;
   scope: string;
   mode: 'full' | 'summary';
+  /** `provider|model` (see `modelKey`). */
+  model: string;
+}
+
+interface NewDraft {
+  scope: string;
+  goal: string;
+  /** `provider|model`. */
+  model: string;
 }
 
 interface SelectionDraft {
@@ -52,6 +63,8 @@ interface SelectionDraft {
   context: string;
   where: 'new' | 'continue';
   target: string;
+  /** `provider|model` for a new thread. */
+  model: string;
 }
 
 interface Props {
@@ -59,20 +72,28 @@ interface Props {
   request: AgentScopeRequest | null;
   /** Server model label, shown so the user knows what runs. */
   modelLabel: string;
+  /** Where the agent's context and settings views render (the center pane). */
+  centerSlot: HTMLElement | null;
+  /** Tells the app whether the center pane shows the agent view instead of the chart. */
+  onCenterChange: (open: boolean) => void;
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ request, modelLabel }: Props) {
+export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCenterChange }: Props) {
   const [threads, setThreads] = useState<AgentThreadHeader[]>([]);
   const [thread, setThread] = useState<AgentThreadView | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const [summaryDraft, setSummaryDraft] = useState<string | null>(null);
   const [preview, setPreview] = useState<PromptPreview | null>(null);
-  const [ctxTab, setCtxTab] = useState<ContextTab | null>(null);
-  const previewOpen = ctxTab !== null;
+  /** The view shown in the center pane, or null for the chart. */
+  const [center, setCenter] = useState<AgentCenterTab | null>(null);
+  const previewOpen = center !== null && center !== 'settings';
+  const [models, setModels] = useState<AgentModels | null>(null);
+  const [newDraft, setNewDraft] = useState<NewDraft | null>(null);
+  /** The pending-context box: closed, shown, or being edited (the draft text). */
+  const [contextBox, setContextBox] = useState<{ draft: string | null } | null>(null);
   const [mainId, setMainId] = useState<string | null>(() => readMain());
   const [forkDraft, setForkDraft] = useState<ForkDraft | null>(null);
   const [selectionDraft, setSelectionDraft] = useState<SelectionDraft | null>(null);
@@ -84,6 +105,52 @@ export function AgentPanel({ request, modelLabel }: Props) {
   /** Open change requests agents filed for other components. */
   const [requests, setRequests] = useState<ChangeRequest[]>([]);
   const [requestsOpen, setRequestsOpen] = useState(false);
+
+  const refreshModels = useCallback(async () => {
+    try {
+      const m = await api.agentModels();
+      setModels(m);
+      return m;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshModels();
+  }, [refreshModels]);
+
+  useEffect(() => {
+    onCenterChange(center !== null && thread !== null);
+  }, [center, thread === null, onCenterChange]);
+  useEffect(() => () => onCenterChange(false), [onCenterChange]);
+
+  /** The model Select's value for a choice, or '' when there is none. */
+  const keyOf = (choice: AgentModelChoice | null) => (choice ? modelKey(choice) : '');
+  const threadModel = thread ? { provider: thread.provider, model: thread.model } : null;
+
+  async function pickModel(choice: AgentModelChoice) {
+    if (!thread) return;
+    setError('');
+    try {
+      setThread(await api.setAgentModel(thread.id, choice));
+      setNotes([`Now on ${modelLabel(choice)}. The history goes to it as it is.`]);
+      await refreshList();
+    } catch (e) {
+      setError(describeError(e));
+    }
+  }
+
+  async function saveContext(text: string) {
+    if (!thread) return;
+    setError('');
+    try {
+      setThread(await api.replaceAgentContext(thread.id, text));
+      setContextBox(text.trim() ? { draft: null } : null);
+    } catch (e) {
+      setError(describeError(e));
+    }
+  }
 
   const refreshRequests = useCallback(async () => {
     try {
@@ -97,6 +164,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
   useEffect(() => {
     setDiff(null);
     setRemoving('idle');
+    setContextBox(null);
     void refreshRequests();
   }, [thread?.id, refreshRequests]);
 
@@ -196,7 +264,9 @@ export function AgentPanel({ request, modelLabel }: Props) {
     }
     void (async () => {
       try {
-        const created = await api.createAgentThread('.', 'Main');
+        // The server default; when it has no key, the first model that has one.
+        const m = await refreshModels();
+        const created = await api.createAgentThread('.', 'Main', m?.default ? undefined : m?.available[0]);
         writeMain(created.id);
         setMainId(created.id);
         // The user may have opened or started a thread while this was in flight.
@@ -219,6 +289,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
         context: request.context ?? '',
         where: 'new',
         target: thread?.id ?? mainId ?? '',
+        model: keyOf(initialModel(models, threadModel)),
       });
       return;
     }
@@ -226,14 +297,14 @@ export function AgentPanel({ request, modelLabel }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);
 
-  async function startThread(scope: string, goal: string, context?: string) {
+  async function startThread(scope: string, goal: string, context?: string, model?: string) {
     setBusy('Creating thread…');
     setError('');
     try {
-      let created = await api.createAgentThread(scope, goal);
+      let created = await api.createAgentThread(scope, goal, parseModelKey(model ?? '') ?? undefined);
       if (context?.trim()) created = await api.addAgentContext(created.id, context);
       setThread(created);
-      setNotes(context?.trim() ? ['The selection is added to your next message.'] : []);
+      setNotes(context?.trim() ? ['The selection is attached to your next message. Open “Context attached” to read or edit it.'] : []);
       await refreshList();
     } catch (e) {
       setError(describeError(e));
@@ -246,7 +317,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
     setError('');
     try {
       setThread(await api.addAgentContext(id, context));
-      setNotes(['The selection is added to your next message.']);
+      setNotes(['The selection is attached to your next message. Open “Context attached” to read or edit it.']);
     } catch (e) {
       setError(describeError(e));
     }
@@ -262,6 +333,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
         goal: draft.goal.trim() || undefined,
         scope: draft.scope.trim() || undefined,
         mode: draft.mode,
+        ...(parseModelKey(draft.model) ?? {}),
       });
       setThread(forked);
       setNotes([`Forked from ${threadTitle(thread)}`]);
@@ -311,10 +383,20 @@ export function AgentPanel({ request, modelLabel }: Props) {
     void run('Agent working…', () => api.sendAgentMessage(thread.id, text));
   }
 
+  const closeCenter = useCallback(() => setCenter(null), []);
+
   function decide(decision: AgentDecision) {
     if (!thread) return;
     void run('Continuing…', () => api.decideAgent(thread.id, decision));
   }
+
+  const tabs = thread
+    ? contextTabs(preview, {
+        messages: thread.transcript.filter((e) => e.kind === 'user' || e.kind === 'assistant').length,
+        contextTokens: thread.contextTokens,
+        summary: thread.summary,
+      })
+    : [];
 
   return (
     <div className="agent-panel">
@@ -336,16 +418,19 @@ export function AgentPanel({ request, modelLabel }: Props) {
           disabled={!thread || !!busy || !!thread.pending}
           title="Fork this thread after its last finished reply"
           aria-label="Fork thread"
-          onClick={() => thread && setForkDraft({ goal: '', scope: thread.scope, mode: 'full' })}
+          onClick={() => thread && setForkDraft({ goal: '', scope: thread.scope, mode: 'full', model: keyOf(threadModel) })}
         >
           <Icon name="fork" />
         </button>
         <button
           className="icon ghost"
           disabled={!!busy}
-          title="New thread at the repo root"
+          title="New thread"
           aria-label="New thread"
-          onClick={() => void startThread('.', '')}
+          onClick={() => {
+            void refreshModels();
+            setNewDraft({ scope: '.', goal: '', model: keyOf(initialModel(models, threadModel)) });
+          }}
         >
           <Icon name="plus" />
         </button>
@@ -404,10 +489,18 @@ export function AgentPanel({ request, modelLabel }: Props) {
 
       {thread && (
         <>
-          <div className="agent-meta" title={`Server model: ${modelLabel || "checking…"} (CONNOR_PROVIDER / CONNOR_MODEL)`}>
-            <span className="agent-model-chip" title={`Provider ${thread.provider}, model ${thread.model}`}>
-              {thread.provider} · {thread.model}
-            </span>
+          <div className="agent-meta">
+            <button
+              className={`agent-model-chip${center === 'settings' ? ' on' : ''}`}
+              title={`This thread: ${thread.provider} ${thread.model}. Server default: ${serverLabel || 'checking…'}. Click to change the model.`}
+              aria-label={`Model ${modelLabel(threadModel!)}; open agent settings`}
+              onClick={() => {
+                void refreshModels();
+                setCenter((c) => (c === 'settings' ? null : 'settings'));
+              }}
+            >
+              {modelLabel(threadModel!)} ▾
+            </button>
             <span className="mono">{thread.scope === '.' ? 'repo root' : thread.scope}</span>
             <span>·</span>
             <span>{Math.round(thread.contextTokens / 1000)}k tokens</span>
@@ -547,7 +640,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
                           <button
                             className="linkish fork-here"
                             disabled={!!busy || !!thread.pending}
-                            onClick={() => setForkDraft({ keep: entry.fork_at, goal: '', scope: thread.scope, mode: 'full' })}
+                            onClick={() => setForkDraft({ keep: entry.fork_at, goal: '', scope: thread.scope, mode: 'full', model: keyOf(threadModel) })}
                           >
                             ⑂ Fork from here
                           </button>
@@ -603,143 +696,62 @@ export function AgentPanel({ request, modelLabel }: Props) {
 
           <div className="agent-composer">
           <div className="agent-ctx-tabs" role="tablist" aria-label="Context">
-            {contextTabs(preview, {
-              messages: thread.transcript.filter((e) => e.kind === 'user' || e.kind === 'assistant').length,
-              contextTokens: thread.contextTokens,
-              summary: thread.summary,
-            }).map((t) => (
+            {tabs.map((t) => (
               <button
                 key={t.id}
                 role="tab"
-                aria-selected={ctxTab === t.id}
-                className={`sm ghost${ctxTab === t.id ? ' on' : ''}${t.id === 'wraps' && preview && wrapChip(preview) ? ' warn' : ''}`}
-                title={t.title}
-                onClick={() => setCtxTab((cur) => (cur === t.id ? null : t.id))}
+                aria-selected={center === t.id}
+                className={`pill${center === t.id ? ' on' : ''}${t.id === 'wraps' && preview && wrapChip(preview) ? ' warn' : ''}`}
+                title={`${t.title} (opens in the center)`}
+                onClick={() => setCenter((cur) => (cur === t.id ? null : t.id))}
               >
                 {t.label}
               </button>
             ))}
           </div>
-          {ctxTab && (
-            <div className="agent-preview" role="tabpanel">
-              {!preview && ctxTab !== 'history' && <div className="muted">Loading…</div>}
-              {preview && ctxTab === 'message' && (
-                <>
-                  <div className="agent-preview-label">Message as sent (prefix + your text + suffix)</div>
-                  <pre>{preview.userMessage || '(type a message to see it wrapped)'}</pre>
-                  {preview.promptHooks.length > 0 && (
-                    <div className="muted">Prompt hooks run on send and may add context or block: {preview.promptHooks.join(', ')}</div>
-                  )}
-                </>
-              )}
-              {preview && ctxTab === 'system' && (
-                <>
-                  <div className="agent-preview-label">System prompt · ~{preview.totalTokens} tokens</div>
-                  <ul>
-                    {preview.items.map((i) => (
-                      <li key={i.source}>
-                        {i.source} <span className="muted">~{i.tokens}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <details>
-                    <summary>Full text</summary>
-                    <pre>{preview.system}</pre>
-                  </details>
-                </>
-              )}
-              {preview && ctxTab === 'wraps' && (
-                <>
-                  {preview.wraps.length === 0 && (
-                    <div className="muted">No prefix or suffix. Add a <code>prompt</code> block to a .connor.jsonc on this scope's path.</div>
-                  )}
-                  {preview.wraps.map((w) => (
-                    <div key={w.folder} className="agent-wrap">
-                      <div className="agent-preview-label">
-                        {w.folder === '.' ? 'repo root' : w.folder}/.connor.jsonc
+          {contextChip(thread.pendingContext) && (
+            <div className="agent-context-attached">
+              <button
+                className={`pill context${contextBox ? ' on' : ''}`}
+                aria-expanded={!!contextBox}
+                title="Context that goes with your next message"
+                onClick={() => setContextBox((b) => (b ? null : { draft: null }))}
+              >
+                {contextChip(thread.pendingContext)}
+              </button>
+              {contextBox && (
+                <div className="agent-context-box">
+                  {contextBox.draft === null ? (
+                    <>
+                      <pre>{thread.pendingContext}</pre>
+                      <div className="row">
+                        <button className="sm" disabled={!!busy || !!thread.pending} onClick={() => setContextBox({ draft: thread.pendingContext ?? '' })}>
+                          Edit
+                        </button>
+                        <button className="sm danger" disabled={!!busy || !!thread.pending} onClick={() => void saveContext('')}>
+                          Remove
+                        </button>
                       </div>
-                      {(
-                        [
-                          ['systemPrefix', 'System prefix'],
-                          ['systemSuffix', 'System suffix'],
-                          ['userPrefix', 'Message prefix'],
-                          ['userSuffix', 'Message suffix'],
-                        ] as const
-                      )
-                        .filter(([k]) => (w.prompt[k] ?? '').trim())
-                        .map(([k, label]) => (
-                          <div key={k}>
-                            <span className="muted">{label}</span>
-                            <pre>{w.prompt[k]}</pre>
-                          </div>
-                        ))}
-                    </div>
-                  ))}
-                </>
-              )}
-              {preview && ctxTab === 'rules' && (
-                <>
-                  <div className="agent-preview-label">Re-sent on every model call · ~{ruleTokens(preview)} tokens</div>
-                  <ul>
-                    {preview.items
-                      .filter((i) => i.rule)
-                      .map((i) => (
-                        <li key={i.source}>
-                          {i.source} <span className="muted">~{i.tokens}</span>
-                        </li>
-                      ))}
-                  </ul>
-                </>
-              )}
-              {ctxTab === 'history' && (
-                <>
-                  <div className="agent-preview-label">
-                    {thread.transcript.length} entries · last call ~{Math.round(thread.contextTokens / 1000)}k tokens
-                  </div>
-                  <div className="row">
-                    <button
-                      className="sm"
-                      disabled={!!busy || !!thread.pending || thread.transcript.length === 0}
-                      title="Summarize older turns now (also happens automatically above 150k tokens)"
-                      onClick={() => void run('Compacting…', () => api.compactAgent(thread.id))}
-                    >
-                      Compact now
-                    </button>
-                  </div>
-                  {!thread.summary && summaryDraft === null && <div className="muted">No summary yet. Compacting writes one.</div>}
-          {(thread.summary || summaryDraft !== null) && (
-            <details className="agent-summary" open>
-              <summary>Summary of earlier turns</summary>
-              {summaryDraft === null ? (
-                <>
-                  <pre>{thread.summary}</pre>
-                  <button onClick={() => setSummaryDraft(thread.summary ?? '')}>Edit</button>
-                </>
-              ) : (
-                <>
-                  <textarea value={summaryDraft} onChange={(e) => setSummaryDraft(e.target.value)} />
-                  <div className="row">
-                    <button
-                      className="primary"
-                      onClick={() =>
-                        void api
-                          .setAgentSummary(thread.id, summaryDraft)
-                          .then((t) => {
-                            setThread(t);
-                            setSummaryDraft(null);
-                          })
-                          .catch((e) => setError(describeError(e)))
-                      }
-                    >
-                      Save summary
-                    </button>
-                    <button onClick={() => setSummaryDraft(null)}>Cancel</button>
-                  </div>
-                </>
-              )}
-            </details>
-          )}
-                </>
+                    </>
+                  ) : (
+                    <>
+                      <textarea
+                        value={contextBox.draft}
+                        aria-label="Attached context"
+                        rows={6}
+                        onChange={(e) => setContextBox({ draft: e.target.value })}
+                      />
+                      <div className="row">
+                        <button className="sm primary" disabled={!!busy} onClick={() => void saveContext(contextBox.draft ?? '')}>
+                          Save
+                        </button>
+                        <button className="sm" onClick={() => setContextBox({ draft: null })}>
+                          Cancel
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -782,6 +794,16 @@ export function AgentPanel({ request, modelLabel }: Props) {
               <span>Scope</span>
               <input value={forkDraft.scope} onChange={(e) => setForkDraft({ ...forkDraft, scope: e.target.value })} />
             </label>
+            <div className="field">
+              <span>Model</span>
+              <Select
+                value={forkDraft.model}
+                aria-label="Model for the fork"
+                placeholder="Pick a model…"
+                options={modelOptions(models, threadModel)}
+                onChange={(model) => setForkDraft({ ...forkDraft, model })}
+              />
+            </div>
             <div className="field" role="radiogroup" aria-label="Start from">
               <span>Start from</span>
               {(
@@ -816,7 +838,16 @@ export function AgentPanel({ request, modelLabel }: Props) {
         <div className="agent-dialog-bg" onClick={() => setSelectionDraft(null)}>
           <div className="agent-dialog" role="dialog" aria-label="Agent with this selection" onClick={(e) => e.stopPropagation()}>
             <h3>Agent with this selection</h3>
-            <pre className="agent-selection">{selectionDraft.context}</pre>
+            <label className="field">
+              <span>Context sent with the first message (edit before Start)</span>
+              <textarea
+                className="agent-selection"
+                aria-label="Selection context"
+                rows={8}
+                value={selectionDraft.context}
+                onChange={(e) => setSelectionDraft({ ...selectionDraft, context: e.target.value })}
+              />
+            </label>
             <div className="field" role="radiogroup" aria-label="Where">
               <span>Where</span>
               <button
@@ -839,8 +870,20 @@ export function AgentPanel({ request, modelLabel }: Props) {
                 <small>Adds the selection to that thread's next message.</small>
               </button>
             </div>
+            {selectionDraft.where === 'new' && (
+              <div className="field">
+                <span>Model</span>
+                <Select
+                  value={selectionDraft.model}
+                  aria-label="Model for the new thread"
+                  placeholder="Pick a model…"
+                  options={modelOptions(models, threadModel)}
+                  onChange={(model) => setSelectionDraft({ ...selectionDraft, model })}
+                />
+              </div>
+            )}
             {selectionDraft.where === 'continue' && (
-              <label className="field">
+              <div className="field">
                 <span>Thread</span>
                 <Select
                   value={selectionDraft.target}
@@ -852,7 +895,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
                   }))}
                   onChange={(target) => setSelectionDraft({ ...selectionDraft, target })}
                 />
-              </label>
+              </div>
             )}
             <div className="row">
               <button onClick={() => setSelectionDraft(null)}>Cancel</button>
@@ -862,7 +905,7 @@ export function AgentPanel({ request, modelLabel }: Props) {
                 onClick={() => {
                   const d = selectionDraft;
                   setSelectionDraft(null);
-                  if (d.where === 'new') void startThread(d.scope, d.goal, d.context);
+                  if (d.where === 'new') void startThread(d.scope, d.goal, d.context, d.model);
                   else void continueWith(d.target, d.context);
                 }}
               >
@@ -872,6 +915,69 @@ export function AgentPanel({ request, modelLabel }: Props) {
           </div>
         </div>
       )}
+
+      {newDraft && (
+        <div className="agent-dialog-bg" onClick={() => setNewDraft(null)}>
+          <div className="agent-dialog" role="dialog" aria-label="New thread" onClick={(e) => e.stopPropagation()}>
+            <h3>New thread</h3>
+            <label className="field">
+              <span>Goal</span>
+              <input value={newDraft.goal} placeholder="Optional; re-sent every turn" onChange={(e) => setNewDraft({ ...newDraft, goal: e.target.value })} />
+            </label>
+            <label className="field">
+              <span>Scope</span>
+              <input value={newDraft.scope} onChange={(e) => setNewDraft({ ...newDraft, scope: e.target.value })} />
+            </label>
+            <div className="field">
+              <span>Model</span>
+              <Select
+                value={newDraft.model}
+                aria-label="Model for the new thread"
+                placeholder={models ? 'Pick a model…' : 'Loading models…'}
+                options={modelOptions(models, threadModel)}
+                onChange={(model) => setNewDraft({ ...newDraft, model })}
+              />
+            </div>
+            <div className="row">
+              <button onClick={() => setNewDraft(null)}>Cancel</button>
+              <button
+                className="primary"
+                disabled={!!busy}
+                onClick={() => {
+                  const d = newDraft;
+                  setNewDraft(null);
+                  void startThread(d.scope.trim() || '.', d.goal, undefined, d.model);
+                }}
+              >
+                Start
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {center && thread && centerSlot &&
+        createPortal(
+          <AgentCenterView
+            tab={center}
+            tabs={tabs}
+            thread={thread}
+            preview={preview}
+            models={models}
+            busy={busy}
+            onTab={setCenter}
+            onClose={closeCenter}
+            onPickModel={pickModel}
+            onCompact={() => void run('Compacting…', () => api.compactAgent(thread.id))}
+            onSaveSummary={(summary) =>
+              api
+                .setAgentSummary(thread.id, summary)
+                .then(setThread)
+                .catch((e) => setError(describeError(e)))
+            }
+          />,
+          centerSlot,
+        )}
 
       {error && !thread && <div className="agent-error">{error}</div>}
     </div>

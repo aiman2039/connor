@@ -272,6 +272,9 @@ export default function App() {
   }, [toasts]);
   const [health, setHealth] = useState('');
   const [modelLabel, setModelLabel] = useState('');
+  /** The agent's context and settings views render here, in place of the chart. */
+  const [agentCenterSlot, setAgentCenterSlot] = useState<HTMLDivElement | null>(null);
+  const [agentCenterOpen, setAgentCenterOpen] = useState(false);
   /** 'ok' | 'no-model' | 'down' — the dot next to the graph pill. */
   const [healthState, setHealthState] = useState<'ok' | 'no-model' | 'down' | ''>('');
   const [preview, setPreview] = useState<FilePreview | null>(null);
@@ -1276,7 +1279,7 @@ export default function App() {
             ...e,
             zIndex: 1000,
             className: `${e.className ?? ''} edge-selected`.trim(),
-            style: { ...e.style, stroke: '#ffd166', strokeWidth: 3 },
+            style: { ...e.style, stroke: 'var(--select)', strokeWidth: 3 },
             markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: '#ffd166' },
           }
         : e,
@@ -1833,7 +1836,9 @@ export default function App() {
               </div>
             </div>
 
-            {level.kind === 'file' ? (
+            {agentCenterOpen ? (
+              <div ref={setAgentCenterSlot} className="agent-center-slot" />
+            ) : level.kind === 'file' ? (
               <Suspense fallback={<div className="empty-state">Loading editor…</div>}>
                 <FileEditor
                   path={level.path}
@@ -2308,7 +2313,9 @@ export default function App() {
                 </>
               )}
 
-              {rightTab === 'agent' && <AgentPanel request={agentRequest} modelLabel={modelLabel} />}
+              {rightTab === 'agent' && (
+                <AgentPanel request={agentRequest} modelLabel={modelLabel} centerSlot={agentCenterSlot} onCenterChange={setAgentCenterOpen} />
+              )}
 
               {rightTab === 'inspector' && (
                 <>

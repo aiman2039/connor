@@ -9,40 +9,110 @@ use super::{
 };
 
 const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
+const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
+/// OpenRouter app attribution headers (optional; they name Connor on openrouter.ai).
+const OPENROUTER_REFERER: &str = "https://github.com/aiman2039/connor";
+const OPENROUTER_TITLE: &str = "Connor";
+
+/// Where an OpenAI-compatible Responses endpoint lives and how to call it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenAiConfig {
+    /// `OpenAi` or `OpenRouter`; tags the raw turns this client returns.
+    pub provider: Provider,
+    /// Without the trailing `/responses`.
+    pub base_url: String,
+    pub api_key: String,
+    /// Extra request headers (OpenRouter attribution).
+    pub headers: Vec<(&'static str, String)>,
+}
+
+impl OpenAiConfig {
+    /// `OpenAi`: `OPENAI_API_KEY`, `OPENAI_BASE_URL`. `OpenRouter`: `OPENROUTER_API_KEY`,
+    /// `OPENROUTER_BASE_URL` (default `https://openrouter.ai/api/v1`) and the attribution
+    /// headers. `var` reads one variable; empty counts as unset.
+    pub fn resolve(
+        provider: Provider,
+        var: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Self, LlmError> {
+        let (key_var, base_var, default_base) = match provider {
+            Provider::OpenRouter => (
+                "OPENROUTER_API_KEY",
+                "OPENROUTER_BASE_URL",
+                OPENROUTER_BASE_URL,
+            ),
+            Provider::OpenAi => ("OPENAI_API_KEY", "OPENAI_BASE_URL", DEFAULT_BASE_URL),
+            Provider::Anthropic => {
+                return Err(LlmError::Config {
+                    reason: "anthropic does not use the OpenAI-compatible adapter".to_string(),
+                });
+            }
+        };
+        let read = |name: &str| var(name).filter(|v| !v.trim().is_empty());
+        let api_key = read(key_var).ok_or(LlmError::MissingKey { var: key_var })?;
+        let base_url = read(base_var)
+            .unwrap_or_else(|| default_base.to_string())
+            .trim_end_matches('/')
+            .to_string();
+        let headers = if provider == Provider::OpenRouter {
+            vec![
+                ("HTTP-Referer", OPENROUTER_REFERER.to_string()),
+                ("X-Title", OPENROUTER_TITLE.to_string()),
+            ]
+        } else {
+            Vec::new()
+        };
+        Ok(Self {
+            provider,
+            base_url,
+            api_key,
+            headers,
+        })
+    }
+}
 
 pub struct OpenAiClient {
     http: reqwest::Client,
     url: String,
-    api_key: String,
+    config: OpenAiConfig,
 }
 
 impl OpenAiClient {
     /// Reads `OPENAI_API_KEY`, and `OPENAI_BASE_URL` when set (for proxies).
     pub fn from_env() -> Result<Self, LlmError> {
-        let api_key = HttpHelpers::env_key("OPENAI_API_KEY")?;
-        let url = format!(
-            "{}/responses",
-            HttpHelpers::base_url("OPENAI_BASE_URL", DEFAULT_BASE_URL)
-        );
+        Self::provider_from_env(Provider::OpenAi)
+    }
+
+    /// The OpenAI or OpenRouter client from the environment (see [`OpenAiConfig::resolve`]).
+    pub fn provider_from_env(provider: Provider) -> Result<Self, LlmError> {
+        let config = OpenAiConfig::resolve(provider, &|name| std::env::var(name).ok())?;
+        Self::new(config)
+    }
+
+    pub fn new(config: OpenAiConfig) -> Result<Self, LlmError> {
+        let url = format!("{}/responses", config.base_url);
         Ok(Self {
             http: HttpHelpers::client(&url)?,
             url,
-            api_key,
+            config,
         })
     }
 
     pub async fn complete(&self, request: &ModelRequest<'_>) -> Result<ModelResponse, LlmError> {
-        let body = OpenAiMapping::request_body(request);
-        let builder = self.http.post(&self.url).bearer_auth(&self.api_key);
+        let provider = self.config.provider;
+        let body = OpenAiMapping::request_body(request, provider);
+        let mut builder = self.http.post(&self.url).bearer_auth(&self.config.api_key);
+        for (name, value) in &self.config.headers {
+            builder = builder.header(*name, value);
+        }
         let value = HttpHelpers::post_json(builder, &self.url, &body).await?;
-        OpenAiMapping::parse_response(&value)
+        OpenAiMapping::parse_response(&value, provider)
     }
 }
 
 struct OpenAiMapping;
 
 impl OpenAiMapping {
-    fn request_body(request: &ModelRequest<'_>) -> Value {
+    fn request_body(request: &ModelRequest<'_>, provider: Provider) -> Value {
         let ModelRequest {
             model,
             system,
@@ -64,7 +134,7 @@ impl OpenAiMapping {
         json!({
             "model": model,
             "instructions": system,
-            "input": Self::input_items(messages),
+            "input": Self::input_items(messages, provider),
             "tools": tools,
             "max_output_tokens": max_tokens,
             "store": false,
@@ -72,10 +142,10 @@ impl OpenAiMapping {
         })
     }
 
-    fn input_items(messages: &[Message]) -> Vec<Value> {
+    fn input_items(messages: &[Message], provider: Provider) -> Vec<Value> {
         let mut items = Vec::new();
         for message in messages {
-            if let Some(raw) = message.raw_for(Provider::OpenAi) {
+            if let Some(raw) = message.raw_for(provider) {
                 items.extend(raw.iter().cloned());
                 continue;
             }
@@ -125,7 +195,7 @@ impl OpenAiMapping {
         }
     }
 
-    fn parse_response(value: &Value) -> Result<ModelResponse, LlmError> {
+    fn parse_response(value: &Value, provider: Provider) -> Result<ModelResponse, LlmError> {
         let output = value
             .get("output")
             .and_then(Value::as_array)
@@ -171,7 +241,7 @@ impl OpenAiMapping {
                 role: Role::Assistant,
                 content,
                 raw: Some(RawTurn {
-                    provider: Provider::OpenAi,
+                    provider,
                     items: output.clone(),
                 }),
             },
@@ -276,13 +346,16 @@ mod tests {
             },
         ];
         let tools = tools();
-        let body = OpenAiMapping::request_body(&ModelRequest {
-            model: "gpt-test",
-            system: "RULES",
-            messages: &messages,
-            tools: &tools,
-            max_tokens: 1000,
-        });
+        let body = OpenAiMapping::request_body(
+            &ModelRequest {
+                model: "gpt-test",
+                system: "RULES",
+                messages: &messages,
+                tools: &tools,
+                max_tokens: 1000,
+            },
+            Provider::OpenAi,
+        );
         let expected = json!({
             "model": "gpt-test",
             "instructions": "RULES",
@@ -319,7 +392,7 @@ mod tests {
             "output": output,
             "usage": { "input_tokens": 120, "output_tokens": 30, "input_tokens_details": { "cached_tokens": 100 } },
         });
-        let response = OpenAiMapping::parse_response(&value).unwrap();
+        let response = OpenAiMapping::parse_response(&value, Provider::OpenAi).unwrap();
         assert_eq!(response.stop, StopReason::ToolUse);
         assert_eq!(response.usage.cache_read_tokens, 100);
         assert_eq!(
@@ -353,24 +426,155 @@ mod tests {
     fn response_stop_reasons() {
         let text_only = json!({ "output": [{ "type": "message", "content": [{ "type": "output_text", "text": "done" }] }] });
         assert_eq!(
-            OpenAiMapping::parse_response(&text_only).unwrap().stop,
+            OpenAiMapping::parse_response(&text_only, Provider::OpenAi)
+                .unwrap()
+                .stop,
             StopReason::EndTurn
         );
         let truncated = json!({ "status": "incomplete", "incomplete_details": { "reason": "max_output_tokens" }, "output": [] });
         assert_eq!(
-            OpenAiMapping::parse_response(&truncated).unwrap().stop,
+            OpenAiMapping::parse_response(&truncated, Provider::OpenAi)
+                .unwrap()
+                .stop,
             StopReason::MaxTokens
         );
         let refused = json!({ "output": [{ "type": "message", "content": [{ "type": "refusal", "refusal": "no" }] }] });
         assert_eq!(
-            OpenAiMapping::parse_response(&refused).unwrap().stop,
+            OpenAiMapping::parse_response(&refused, Provider::OpenAi)
+                .unwrap()
+                .stop,
             StopReason::Refusal("no".to_string())
         );
     }
 
     #[test]
     fn response_without_output_is_decode_error() {
-        let err = OpenAiMapping::parse_response(&json!({ "error": "x" })).unwrap_err();
+        let err =
+            OpenAiMapping::parse_response(&json!({ "error": "x" }), Provider::OpenAi).unwrap_err();
         assert!(matches!(err, LlmError::Decode { .. }));
+    }
+
+    fn vars(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let map: std::collections::BTreeMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        move |name| map.get(name).cloned()
+    }
+
+    #[test]
+    fn openrouter_config_resolves_key_base_and_headers() {
+        let config = OpenAiConfig::resolve(
+            Provider::OpenRouter,
+            &vars(&[("OPENROUTER_API_KEY", "or-key"), ("OPENAI_API_KEY", "oa")]),
+        )
+        .unwrap();
+        assert_eq!(config.base_url, "https://openrouter.ai/api/v1");
+        assert_eq!(config.api_key, "or-key");
+        assert!(config.headers.contains(&("X-Title", "Connor".to_string())));
+        assert!(
+            config
+                .headers
+                .iter()
+                .any(|(name, _)| *name == "HTTP-Referer")
+        );
+
+        let custom = OpenAiConfig::resolve(
+            Provider::OpenRouter,
+            &vars(&[
+                ("OPENROUTER_API_KEY", "k"),
+                ("OPENROUTER_BASE_URL", "http://proxy/v1/"),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(custom.base_url, "http://proxy/v1");
+
+        let missing = OpenAiConfig::resolve(
+            Provider::OpenRouter,
+            &vars(&[("OPENAI_API_KEY", "oa"), ("OPENROUTER_API_KEY", " ")]),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            missing,
+            LlmError::MissingKey {
+                var: "OPENROUTER_API_KEY"
+            }
+        ));
+
+        let openai =
+            OpenAiConfig::resolve(Provider::OpenAi, &vars(&[("OPENAI_API_KEY", "oa")])).unwrap();
+        assert_eq!(openai.base_url, "https://api.openai.com/v1");
+        assert!(openai.headers.is_empty());
+    }
+
+    /// A local HTTP server stands in for OpenRouter: checks the path, key, headers and
+    /// that the raw turn is tagged `openrouter`.
+    #[tokio::test]
+    async fn openrouter_client_calls_responses_with_headers() {
+        use axum::http::HeaderMap;
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let log = std::sync::Arc::clone(&seen);
+        let app = axum::Router::new().route(
+            "/api/v1/responses",
+            axum::routing::post(move |headers: HeaderMap, body: axum::Json<Value>| {
+                let log = std::sync::Arc::clone(&log);
+                async move {
+                    let header = |name: &str| {
+                        headers
+                            .get(name)
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or_default()
+                            .to_string()
+                    };
+                    log.lock().unwrap().extend([
+                        header("authorization"),
+                        header("x-title"),
+                        header("http-referer"),
+                        body.0["model"].as_str().unwrap_or_default().to_string(),
+                    ]);
+                    axum::Json(json!({
+                        "output": [{ "type": "message", "content": [{ "type": "output_text", "text": "hi" }] }],
+                        "usage": { "input_tokens": 3, "output_tokens": 1 },
+                    }))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let config = OpenAiConfig::resolve(
+            Provider::OpenRouter,
+            &vars(&[
+                ("OPENROUTER_API_KEY", "test-key"),
+                ("OPENROUTER_BASE_URL", &format!("http://{addr}/api/v1")),
+            ]),
+        )
+        .unwrap();
+        let client = OpenAiClient::new(config).unwrap();
+        let messages = vec![text(Role::User, "hello")];
+        let response = client
+            .complete(&ModelRequest {
+                model: "openai/gpt-5-nano",
+                system: "S",
+                messages: &messages,
+                tools: &[],
+                max_tokens: 100,
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            response.message.raw.map(|raw| raw.provider),
+            Some(Provider::OpenRouter)
+        );
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [
+                "Bearer test-key",
+                "Connor",
+                OPENROUTER_REFERER,
+                "openai/gpt-5-nano"
+            ]
+        );
     }
 }

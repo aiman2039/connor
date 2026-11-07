@@ -75,6 +75,55 @@ impl AgentThread {
         }]);
     }
 
+    /// The `[context]` notes waiting in the unsent user turn, joined; `None` when there
+    /// are none. The text is shown and edited without the `[context] ` marker.
+    pub fn pending_context(&self) -> Option<String> {
+        let notes: Vec<&str> = self
+            .unsent_tail()
+            .map(|tail| tail.content.iter().filter_map(Self::context_text).collect())
+            .unwrap_or_default();
+        (!notes.is_empty()).then(|| notes.join("\n\n"))
+    }
+
+    /// Replaces the `[context]` notes of the unsent user turn with one note of `text`;
+    /// empty `text` removes them. Sent turns and other blocks are never changed.
+    pub fn replace_context(&mut self, text: &str) {
+        let text = text.trim();
+        let note = (!text.is_empty()).then(|| ContentBlock::Text {
+            text: format!("[context] {text}"),
+        });
+        let Some(tail) = self.messages.last_mut().filter(|m| m.role == Role::User) else {
+            if let Some(note) = note {
+                self.push_user_blocks(vec![note]);
+            }
+            return;
+        };
+        let at = tail
+            .content
+            .iter()
+            .position(|b| Self::context_text(b).is_some())
+            .unwrap_or(tail.content.len());
+        tail.content.retain(|b| Self::context_text(b).is_none());
+        if let Some(note) = note {
+            tail.content.insert(at.min(tail.content.len()), note);
+        }
+        if tail.content.is_empty() {
+            self.messages.pop();
+        }
+    }
+
+    /// The trailing user message, which has not been sent yet.
+    fn unsent_tail(&self) -> Option<&Message> {
+        self.messages.last().filter(|m| m.role == Role::User)
+    }
+
+    fn context_text(block: &ContentBlock) -> Option<&str> {
+        match block {
+            ContentBlock::Text { text } => text.strip_prefix("[context] "),
+            _ => None,
+        }
+    }
+
     /// Adds blocks to the user turn about to be sent: the last message when it is an
     /// unsent user message, else a new one. Never edits a sent turn.
     pub(super) fn push_user_blocks(&mut self, blocks: Vec<ContentBlock>) {
@@ -196,4 +245,53 @@ pub enum AgentEvent {
     StepLimit {
         steps: usize,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(t: &str) -> ContentBlock {
+        ContentBlock::Text {
+            text: t.to_string(),
+        }
+    }
+
+    #[test]
+    fn replace_context_edits_only_the_unsent_tail() {
+        let mut thread = AgentThread::new("t".to_string(), ".".to_string(), String::new());
+        thread.messages.push(Message {
+            role: Role::User,
+            content: vec![text("[context] sent before")],
+            raw: None,
+        });
+        thread.messages.push(Message {
+            role: Role::Assistant,
+            content: vec![text("ok")],
+            raw: None,
+        });
+        assert_eq!(thread.pending_context(), None);
+
+        thread.add_context("node a");
+        thread.add_context("node b");
+        assert_eq!(
+            thread.pending_context().as_deref(),
+            Some("node a\n\nnode b")
+        );
+
+        thread.replace_context("  edited  ");
+        assert_eq!(thread.pending_context().as_deref(), Some("edited"));
+        assert_eq!(thread.messages.len(), 3);
+
+        thread.replace_context("");
+        assert_eq!(thread.pending_context(), None);
+        assert_eq!(thread.messages.len(), 2);
+        assert_eq!(
+            thread.messages[0].content,
+            vec![text("[context] sent before")]
+        );
+
+        thread.replace_context("fresh");
+        assert_eq!(thread.pending_context().as_deref(), Some("fresh"));
+    }
 }

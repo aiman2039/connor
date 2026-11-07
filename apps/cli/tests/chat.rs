@@ -34,7 +34,15 @@ fn write_then_done() -> serde_json::Value {
 }
 
 fn chat(dir: &Path, args: &[&str], stdin: &str) -> Output {
+    chat_env(dir, args, stdin, &[])
+}
+
+/// `connor chat` with the model env cleared, then `env` set.
+fn chat_env(dir: &Path, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_connor"))
+        .env_remove("CONNOR_PROVIDER")
+        .env_remove("CONNOR_MODEL")
+        .envs(env.iter().copied())
         .arg("chat")
         .arg("--root")
         .arg(dir)
@@ -227,6 +235,67 @@ fn bad_scope_and_missing_openai_model_fail() {
         String::from_utf8(out.stderr)
             .unwrap()
             .contains("a model is required for the openai provider (use --model)")
+    );
+}
+
+#[test]
+fn provider_and_model_flags_override_env() {
+    let dir = repo();
+    let done = serde_json::json!([
+        { "content": [{ "type": "text", "text": "done" }], "stop": "end_turn" }
+    ]);
+    let file = script(&dir, "s.json", &done);
+    let env = [
+        ("CONNOR_PROVIDER", "openrouter"),
+        ("CONNOR_MODEL", "anthropic/claude-sonnet-5-5"),
+    ];
+    let scripted = ["--no-worktree", "--scripted", file.to_str().unwrap(), "hi"];
+    let out = chat_env(&dir, &scripted, "", &env);
+    assert!(
+        stdout(&out)
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with("openrouter anthropic/claude-sonnet-5-5"),
+        "{}",
+        stdout(&out)
+    );
+    let mut flags = vec!["--provider", "openai", "--model", "gpt-5-nano"];
+    flags.extend(scripted);
+    let out = chat_env(&dir, &flags, "", &env);
+    let id = thread_id(&out);
+    assert!(
+        stdout(&out)
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with("openai gpt-5-nano")
+    );
+
+    // `--resume` with `--model` moves the thread; the change is saved.
+    let resume = [
+        "--resume",
+        &id,
+        "--provider",
+        "openrouter",
+        "--model",
+        "openai/gpt-5-nano",
+        "--scripted",
+        file.to_str().unwrap(),
+        "again",
+    ];
+    let out = chat(&dir, &resume, "");
+    assert!(
+        stdout(&out)
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with("openrouter openai/gpt-5-nano")
+    );
+    let listed = stdout(&chat(&dir, &["--list"], ""));
+    assert!(
+        listed.contains(&format!("{id}  openrouter openai/gpt-5-nano")),
+        "{listed}"
     );
 }
 

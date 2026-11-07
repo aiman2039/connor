@@ -56,7 +56,8 @@ pub struct TuiArgs {
     goal: String,
     #[arg(long, value_enum, default_value_t = ProviderArg::Anthropic)]
     provider: ProviderArg,
-    /// Model id for new threads. Default for Anthropic: `claude-opus-5-5`. Required for OpenAI.
+    /// Model id for new threads. Default for Anthropic: `claude-opus-5-5`. Required for
+    /// OpenAI and OpenRouter.
     #[arg(long)]
     model: Option<String>,
     /// Anthropic effort: low, medium, high, xhigh, max.
@@ -81,6 +82,7 @@ pub struct TuiArgs {
 enum ProviderArg {
     Anthropic,
     Openai,
+    Openrouter,
 }
 
 /// One scripted model turn: the assistant blocks and the stop reason.
@@ -150,6 +152,7 @@ impl TuiCommand {
         let provider = match args.provider {
             ProviderArg::Anthropic => Provider::Anthropic,
             ProviderArg::Openai => Provider::OpenAi,
+            ProviderArg::Openrouter => Provider::OpenRouter,
         };
         let settings = ModelSettings::new(provider, args.model.clone(), &args.effort)
             .map_err(|err| format!("{err} (use --model)"))?;

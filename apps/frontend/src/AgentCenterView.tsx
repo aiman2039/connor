@@ -1,0 +1,343 @@
+import { useEffect, useState } from 'react';
+
+import { ruleTokens } from './agentView.js';
+import { customModel, groupModels, modelLabel, sameModel } from './agentModels.js';
+import { Select } from './Select.js';
+import type { ContextTab } from './agentView.js';
+import type { AgentModelChoice, AgentModels, AgentThreadView, PromptPreview } from './types.js';
+
+/** What the agent center view shows: one of the composer's context tabs, or settings. */
+export type AgentCenterTab = ContextTab | 'settings';
+
+/** Every provider Connor knows and the variable that holds its key. */
+const PROVIDER_KEYS: [string, string][] = [
+  ['anthropic', 'ANTHROPIC_API_KEY'],
+  ['openai', 'OPENAI_API_KEY'],
+  ['openrouter', 'OPENROUTER_API_KEY'],
+];
+
+const WRAP_FIELDS = [
+  ['systemPrefix', 'System prefix'],
+  ['systemSuffix', 'System suffix'],
+  ['userPrefix', 'Message prefix'],
+  ['userSuffix', 'Message suffix'],
+] as const;
+
+interface Props {
+  tab: AgentCenterTab;
+  /** The context tabs with their sizes (from `contextTabs`). */
+  tabs: { id: ContextTab; label: string; title: string }[];
+  thread: AgentThreadView;
+  preview: PromptPreview | null;
+  models: AgentModels | null;
+  busy: string;
+  onTab: (tab: AgentCenterTab) => void;
+  onClose: () => void;
+  onPickModel: (choice: AgentModelChoice) => Promise<void>;
+  onCompact: () => void;
+  onSaveSummary: (summary: string) => Promise<void>;
+}
+
+/** The agent's context and settings, roomy, in the center pane where the chart is. */
+export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary }: Props) {
+  // Escape goes back to the chart, unless a menu is open or the user is typing.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('.context-menu, .select-list, .popover-panel, .agent-dialog')) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT')) return;
+      onClose();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [onClose]);
+
+  const all: { id: AgentCenterTab; label: string; title: string }[] = [
+    ...tabs,
+    { id: 'settings', label: 'Settings', title: 'Provider and model for this thread' },
+  ];
+
+  return (
+    <div className="agent-center">
+      <div className="agent-center-bar">
+        <button className="icon ghost" title="Back to the chart (Esc)" aria-label="Close agent view" onClick={onClose}>
+          ✕
+        </button>
+        <div className="agent-pills" role="tablist" aria-label="Agent views">
+          {all.map((t) => (
+            <button key={t.id} role="tab" aria-selected={tab === t.id} className={`pill${tab === t.id ? ' on' : ''}`} title={t.title} onClick={() => onTab(t.id)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <span className="muted agent-center-thread" title={thread.id}>
+          {thread.goal || thread.id}
+        </span>
+      </div>
+      <div className="agent-center-body" role="tabpanel">
+        {tab === 'settings' ? (
+          <SettingsView thread={thread} models={models} busy={busy} onPickModel={onPickModel} />
+        ) : !preview && tab !== 'history' ? (
+          <div className="muted">Loading…</div>
+        ) : (
+          <ContextView tab={tab} thread={thread} preview={preview} busy={busy} onCompact={onCompact} onSaveSummary={onSaveSummary} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ContextView({
+  tab,
+  thread,
+  preview,
+  busy,
+  onCompact,
+  onSaveSummary,
+}: {
+  tab: ContextTab;
+  thread: AgentThreadView;
+  preview: PromptPreview | null;
+  busy: string;
+  onCompact: () => void;
+  onSaveSummary: (summary: string) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  useEffect(() => setDraft(null), [thread.id]);
+
+  if (tab === 'history') {
+    return (
+      <section className="agent-center-section">
+        <h2>History</h2>
+        <p className="muted">
+          {thread.transcript.length} entries · the last model call used ~{Math.round(thread.contextTokens / 1000)}k tokens. Older turns are compacted into the summary
+          (automatically above 150k tokens); the summary is sent with the system prompt.
+        </p>
+        <div className="row">
+          <button disabled={!!busy || !!thread.pending || thread.transcript.length === 0} onClick={onCompact}>
+            Compact now
+          </button>
+          {draft === null && <button onClick={() => setDraft(thread.summary ?? '')}>{thread.summary ? 'Edit summary' : 'Write a summary'}</button>}
+        </div>
+        <h3>Summary of earlier turns</h3>
+        {draft === null ? (
+          thread.summary ? <pre className="agent-center-pre">{thread.summary}</pre> : <p className="muted">No summary yet. Compacting writes one.</p>
+        ) : (
+          <>
+            <textarea className="agent-center-textarea" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Summary" />
+            <div className="row">
+              <button className="primary" onClick={() => void onSaveSummary(draft).then(() => setDraft(null))}>
+                Save summary
+              </button>
+              <button onClick={() => setDraft(null)}>Cancel</button>
+            </div>
+          </>
+        )}
+      </section>
+    );
+  }
+  if (!preview) return null;
+  if (tab === 'message') {
+    return (
+      <section className="agent-center-section">
+        <h2>Message as sent</h2>
+        <p className="muted">Prefix + your text in the composer + suffix. Updates as you type.</p>
+        <pre className="agent-center-pre">{preview.userMessage || '(type a message in the composer to see it wrapped)'}</pre>
+        {preview.promptHooks.length > 0 && <p className="muted">Prompt hooks run on send and may add context or block: {preview.promptHooks.join(', ')}</p>}
+      </section>
+    );
+  }
+  if (tab === 'system') {
+    return (
+      <section className="agent-center-section">
+        <h2>System prompt · ~{preview.totalTokens} tokens</h2>
+        <table className="agent-center-table">
+          <tbody>
+            {preview.items.map((i) => (
+              <tr key={i.source}>
+                <td className="mono">{i.source}</td>
+                <td className="muted">~{i.tokens}</td>
+                <td className="muted">{i.rule ? 'rule' : ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <h3>Full text</h3>
+        <pre className="agent-center-pre">{preview.system}</pre>
+      </section>
+    );
+  }
+  if (tab === 'wraps') {
+    return (
+      <section className="agent-center-section">
+        <h2>Prefix and suffix</h2>
+        {preview.wraps.length === 0 && (
+          <p className="muted">
+            No prefix or suffix. Add a <code>prompt</code> block to a .connor.jsonc on this scope's path.
+          </p>
+        )}
+        {preview.wraps.map((w) => (
+          <div key={w.folder} className="agent-center-card">
+            <h3 className="mono">{w.folder === '.' ? 'repo root' : w.folder}/.connor.jsonc</h3>
+            {WRAP_FIELDS.filter(([k]) => (w.prompt[k] ?? '').trim()).map(([k, label]) => (
+              <div key={k}>
+                <div className="muted">{label}</div>
+                <pre className="agent-center-pre">{w.prompt[k]}</pre>
+              </div>
+            ))}
+          </div>
+        ))}
+      </section>
+    );
+  }
+  return (
+    <section className="agent-center-section">
+      <h2>Rules · ~{ruleTokens(preview)} tokens</h2>
+      <p className="muted">AGENTS.md files and rule toggles, re-sent on every model call.</p>
+      <table className="agent-center-table">
+        <tbody>
+          {preview.items
+            .filter((i) => i.rule)
+            .map((i) => (
+              <tr key={i.source}>
+                <td className="mono">{i.source}</td>
+                <td className="muted">~{i.tokens}</td>
+              </tr>
+            ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function SettingsView({
+  thread,
+  models,
+  busy,
+  onPickModel,
+}: {
+  thread: AgentThreadView;
+  models: AgentModels | null;
+  busy: string;
+  onPickModel: (choice: AgentModelChoice) => Promise<void>;
+}) {
+  const current = { provider: thread.provider, model: thread.model };
+  const keyed = models?.providers ?? [];
+  const [otherProvider, setOtherProvider] = useState(thread.provider);
+  const [otherModel, setOtherModel] = useState('');
+  useEffect(() => setOtherProvider(keyed.includes(thread.provider) ? thread.provider : (keyed[0] ?? '')), [thread.provider, keyed.join()]);
+  const locked = !!busy || !!thread.pending;
+  const other = customModel(otherProvider, otherModel);
+
+  return (
+    <section className="agent-center-section">
+      <h2>Agent settings</h2>
+      <div className="agent-settings-current">
+        <span className="muted">This thread runs on</span>
+        <span className="agent-model-chip big">{modelLabel(current)}</span>
+      </div>
+      <p className="muted">
+        Pick another model between turns. The history goes to the new model as it is.
+        {thread.pending ? ' Answer the permission request first.' : ''}
+      </p>
+
+      {!models && <p className="muted">Loading models…</p>}
+      {models && keyed.length === 0 && <p className="muted">No provider has a key. Set one of the variables below and restart Connor.</p>}
+      {groupModels(models, current).map((g) => (
+        <div key={g.provider} className="agent-model-group">
+          <h3>{g.provider}</h3>
+          <div className="agent-model-list" role="radiogroup" aria-label={`${g.provider} models`}>
+            {g.models.map((m) => {
+              const choice = { provider: g.provider, model: m.model };
+              const on = sameModel(choice, current);
+              return (
+                <button
+                  key={m.model}
+                  role="radio"
+                  aria-checked={on}
+                  className={`pill${on ? ' on' : ''}`}
+                  disabled={locked || on || !keyed.includes(g.provider)}
+                  title={keyed.includes(g.provider) ? `Use ${modelLabel(choice)}` : `No key for ${g.provider}`}
+                  onClick={() => void onPickModel(choice)}
+                >
+                  <span className="mono">{m.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+
+      {keyed.length > 0 && (
+        <div className="agent-model-group">
+          <h3>Other model id…</h3>
+          <div className="row agent-model-other">
+            <Select
+              value={otherProvider}
+              aria-label="Provider for another model id"
+              options={keyed.map((p) => ({ value: p, label: p }))}
+              onChange={setOtherProvider}
+            />
+            <input
+              value={otherModel}
+              placeholder={otherProvider === 'openrouter' ? 'e.g. meta-llama/llama-4-maverick' : 'model id'}
+              aria-label="Model id"
+              onChange={(e) => setOtherModel(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && other && !locked) void onPickModel(other).then(() => setOtherModel(''));
+              }}
+            />
+            <button className="primary" disabled={!other || locked} onClick={() => other && void onPickModel(other).then(() => setOtherModel(''))}>
+              Use
+            </button>
+          </div>
+        </div>
+      )}
+
+      <h3>Providers</h3>
+      <table className="agent-center-table">
+        <tbody>
+          {PROVIDER_KEYS.map(([p, key]) => (
+            <tr key={p}>
+              <td className="mono">{p}</td>
+              <td>{keyed.includes(p) ? <span className="key-ok">key set</span> : <span className="muted">no key</span>}</td>
+              <td className="mono muted">{key}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="muted">
+        Server default: {models?.default ? <span className="mono">{modelLabel(models.default)}</span> : 'none (no key for CONNOR_PROVIDER)'} · set with CONNOR_PROVIDER and CONNOR_MODEL.
+      </p>
+
+      <h3>Thread</h3>
+      <table className="agent-center-table">
+        <tbody>
+          <tr>
+            <td>Thread</td>
+            <td className="mono">{thread.id}</td>
+          </tr>
+          <tr>
+            <td>Scope</td>
+            <td className="mono">{thread.scope === '.' ? 'repo root' : thread.scope}</td>
+          </tr>
+          <tr>
+            <td>Worktree</td>
+            <td className="mono">{thread.worktree ? `${thread.worktree.branch}${thread.worktree.exists ? '' : ' (folder removed)'}` : 'main tree'}</td>
+          </tr>
+          <tr>
+            <td>Token use</td>
+            <td>~{Math.round(thread.contextTokens / 1000)}k tokens on the last call</td>
+          </tr>
+          {thread.parent && (
+            <tr>
+              <td>Forked from</td>
+              <td className="mono">{thread.parent}</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </section>
+  );
+}

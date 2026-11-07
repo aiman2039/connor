@@ -27,9 +27,27 @@ Requirements: Rust (toolchain from `rust-toolchain.toml`), Node 22 + npm.
     connor tui      # full-screen terminal UI; see "Terminal UI"
     connor acp      # agent for editors (ACP over stdio); see "Use Connor in Zed"
 
-Model settings come from the environment: `CONNOR_PROVIDER` (`anthropic` or `openai`),
-`CONNOR_MODEL`, and the provider key (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`;
-`*_BASE_URL` for compatible endpoints such as OpenRouter).
+### Providers
+
+The default model comes from the environment: `CONNOR_PROVIDER`, `CONNOR_MODEL`, and
+`CONNOR_EFFORT` (Anthropic only, default `high`).
+
+| `CONNOR_PROVIDER` | Key | Base URL (optional) | `CONNOR_MODEL` |
+| --- | --- | --- | --- |
+| `anthropic` (default) | `ANTHROPIC_API_KEY` | `ANTHROPIC_BASE_URL` | default `claude-opus-5-5` |
+| `openai` | `OPENAI_API_KEY` | `OPENAI_BASE_URL` | required, e.g. `gpt-5` |
+| `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_BASE_URL` (default `https://openrouter.ai/api/v1`) | required, OpenRouter id, e.g. `anthropic/claude-sonnet-5-5` |
+
+`openrouter` uses the OpenAI-compatible Responses API and sends the `HTTP-Referer` and
+`X-Title: Connor` headers.
+
+Each agent thread has its own provider and model. Every provider with a key is
+available: pick it in the web UI (the model chip, New thread, Fork), or with the API
+(`GET /api/agent/models`; `provider` + `model` on `POST /api/agent/threads` and on fork;
+`POST /api/agent/threads/{id}/model` between turns). After a change the history goes to
+the new model as it is. `connor chat --provider openrouter --model openai/gpt-5-nano`
+overrides the environment for that run (with `--resume` it moves the thread).
+`connor acp` uses the environment default.
 
 Record and replay model calls (for tests, no network, no cost):
 `CONNOR_RECORD=<dir>` writes each call (request + response) to `<dir>/0001.json`, …;

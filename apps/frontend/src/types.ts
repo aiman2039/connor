@@ -237,6 +237,24 @@ export interface AgentThreadView {
   transcript: TranscriptEntry[];
   summary: string | null;
   contextTokens: number;
+  /** `[context]` notes waiting for the next message; editable until it is sent. */
+  pendingContext?: string | null;
+}
+
+/** A provider and one of its model ids. */
+export interface AgentModelChoice {
+  provider: string;
+  model: string;
+}
+
+/** GET /api/agent/models */
+export interface AgentModels {
+  /** The server's model (CONNOR_PROVIDER / CONNOR_MODEL); null when it has no key. */
+  default: AgentModelChoice | null;
+  /** Curated models of each provider with a key, plus the default. */
+  available: (AgentModelChoice & { label: string })[];
+  /** Providers with a key. */
+  providers: string[];
 }
 
 /** Only the event fields the panel reads; the server sends ACP-shaped events. */
@@ -343,6 +361,8 @@ export interface AgentForkBody {
   scope?: string;
   goal?: string;
   mode: 'full' | 'summary';
+  provider?: string;
+  model?: string;
 }
 
 export interface AgentWorktree {
