@@ -1,5 +1,10 @@
 mod agent;
+mod assets;
+mod gate;
 mod persist;
+
+pub use assets::AssetHelpers;
+pub use gate::AccessGate;
 
 pub use persist::PersistHelpers;
 
@@ -15,8 +20,6 @@ use credentials::ProviderId;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::RwLock;
-use tower_http::cors::CorsLayer;
-use tower_http::services::{ServeDir, ServeFile};
 use uuid::Uuid;
 
 use crate::bisect::{
@@ -380,7 +383,48 @@ impl ScopeHelpers {
 pub struct RouteHelpers;
 
 impl RouteHelpers {
-    pub fn build_router(state: Arc<SharedState>) -> Router {
+    /// Builds the state and serves the UI and API on `127.0.0.1:port` until the process
+    /// stops. `on_ready` gets the URL to open (with the session token).
+    pub async fn serve(
+        workspace_root: PathBuf,
+        port: u16,
+        gate: AccessGate,
+        on_ready: impl FnOnce(&str),
+    ) -> Result<(), BackendError> {
+        let model = ModelSettings::from_env()
+            .and_then(|settings| {
+                let client = settings.client()?;
+                Ok(ModelHandle { settings, client })
+            })
+            .map_err(|err| err.to_string());
+        match &model {
+            Ok(handle) => tracing::info!("model: {}", handle.settings.label()),
+            Err(reason) => tracing::warn!("model unavailable: {reason}"),
+        }
+        if !AssetHelpers::built() {
+            tracing::warn!("web UI not built; run `npm run build` in apps/frontend");
+        }
+        let state = SharedState::new(workspace_root.clone(), model);
+        PersistHelpers::spawn(Arc::clone(&state));
+        let app = Self::build_router(state, gate.clone());
+        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        let listener =
+            tokio::net::TcpListener::bind(addr)
+                .await
+                .map_err(|err| BackendError::Provider {
+                    reason: format!("cannot listen on {addr}: {err}"),
+                })?;
+        tracing::info!("workspace: {}", workspace_root.display());
+        on_ready(&gate.url(&format!("http://{addr}")));
+        axum::serve(listener, app)
+            .await
+            .map_err(|err| BackendError::Provider {
+                reason: format!("server stopped: {err}"),
+            })
+    }
+
+    /// The API under `/api`, the embedded web UI everywhere else, behind `gate`.
+    pub fn build_router(state: Arc<SharedState>, gate: AccessGate) -> Router {
         let api = Router::new()
             .route("/health", get(Self::health))
             .route("/config/defaults", get(Self::config_defaults))
@@ -460,14 +504,14 @@ impl RouteHelpers {
             )
             .with_state(state);
 
-        let dist_dir = PathBuf::from("apps/frontend/dist");
-        let index_file = dist_dir.join("index.html");
-        let static_service = ServeDir::new(dist_dir).not_found_service(ServeFile::new(index_file));
-
+        // No CORS layer: the UI is same-origin (embedded, or behind the Vite proxy).
         Router::new()
             .nest("/api", api)
-            .fallback_service(static_service)
-            .layer(CorsLayer::permissive())
+            .fallback(AssetHelpers::serve)
+            .layer(axum::middleware::from_fn_with_state(
+                gate,
+                AccessGate::guard,
+            ))
     }
 
     async fn health(State(state): State<Arc<SharedState>>) -> Json<Value> {
@@ -2463,7 +2507,7 @@ mod tests {
             }
             None => axum::body::Body::empty(),
         };
-        let response = RouteHelpers::build_router(state)
+        let response = RouteHelpers::build_router(state, AccessGate::disabled())
             .oneshot(request.body(body).unwrap())
             .await
             .unwrap();
