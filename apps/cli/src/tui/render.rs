@@ -1,0 +1,383 @@
+//! Draws [`App`] into a frame. Reads state only.
+
+use connor_backend::agent::Approval;
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
+
+use super::keys::Focus;
+use super::lines::LineHelpers;
+use super::state::App;
+
+const THREADS_WIDTH: u16 = 24;
+const INPUT_HEIGHT: u16 = 5;
+const FOOTER_HEIGHT: u16 = 2;
+
+pub struct Render;
+
+impl Render {
+    pub fn draw(frame: &mut Frame<'_>, app: &App) {
+        let [main, input, footer] = Layout::vertical([
+            Constraint::Min(3),
+            Constraint::Length(INPUT_HEIGHT),
+            Constraint::Length(FOOTER_HEIGHT),
+        ])
+        .areas(frame.area());
+        let [threads, transcript] =
+            Layout::horizontal([Constraint::Length(THREADS_WIDTH), Constraint::Min(10)])
+                .areas(main);
+        Self::threads(frame, app, threads);
+        Self::transcript(frame, app, transcript);
+        Self::input(frame, app, input);
+        Self::footer(frame, app, footer);
+        if app.context.is_some() {
+            Self::context(frame, app, main);
+        }
+        if let Some(approval) = &app.modal {
+            Self::modal(frame, approval, main);
+        }
+    }
+
+    fn pane(title: String, focused: bool) -> Block<'static> {
+        let style = if focused {
+            Style::new().fg(Color::Cyan)
+        } else {
+            Style::new().fg(Color::DarkGray)
+        };
+        Block::new()
+            .borders(Borders::ALL)
+            .border_style(style)
+            .title(title)
+    }
+
+    fn threads(frame: &mut Frame<'_>, app: &App, area: Rect) {
+        let current = app.status.thread_id.as_deref();
+        let width = usize::from(area.width.saturating_sub(2));
+        let items: Vec<ListItem<'_>> = app
+            .threads
+            .iter()
+            .map(|row| {
+                let mark = if Some(row.id.as_str()) == current {
+                    "●"
+                } else {
+                    " "
+                };
+                let indent = "  ".repeat(row.depth.min(4));
+                let text = format!("{mark} {indent}{}", row.label);
+                let style = if Some(row.id.as_str()) == current {
+                    Style::new().add_modifier(Modifier::BOLD)
+                } else {
+                    Style::new()
+                };
+                ListItem::new(Line::styled(LineHelpers::cut(&text, width), style))
+            })
+            .collect();
+        let focused = app.focus == Focus::Threads;
+        let list = List::new(items)
+            .block(Self::pane(" Threads ".to_string(), focused))
+            .highlight_style(Style::new().add_modifier(Modifier::REVERSED));
+        let mut state = ListState::default().with_selected(focused.then_some(app.thread_cursor));
+        frame.render_stateful_widget(list, area, &mut state);
+    }
+
+    fn transcript(frame: &mut Frame<'_>, app: &App, area: Rect) {
+        let focused = app.focus == Focus::Transcript;
+        let title = match &app.status.thread_id {
+            Some(id) => format!(" Thread {id} "),
+            None => " New thread ".to_string(),
+        };
+        let block = Self::pane(title, focused);
+        let inner = block.inner(area);
+        let laid = LineHelpers::layout(&app.transcript, usize::from(inner.width));
+        let height = usize::from(inner.height);
+        let total = laid.lines.len();
+        let bottom = total.saturating_sub(height);
+        let mut start = bottom.saturating_sub(app.transcript.scroll);
+        if focused && let Some(first) = app.transcript.selected.and_then(|i| laid.starts.get(i)) {
+            if *first < start {
+                start = *first;
+            } else if *first >= start + height {
+                start = first + 1 - height;
+            }
+        }
+        let visible: Vec<Line<'_>> = laid.lines.into_iter().skip(start).take(height).collect();
+        frame.render_widget(Paragraph::new(visible).block(block), area);
+    }
+
+    fn input(frame: &mut Frame<'_>, app: &App, area: Rect) {
+        let focused = app.focus == Focus::Input;
+        let title = if app.status.running {
+            " Message (running…) ".to_string()
+        } else {
+            " Message ".to_string()
+        };
+        let block = Self::pane(title, focused);
+        let inner = block.inner(area);
+        let (row, column) = app.input.cursor_position();
+        let height = usize::from(inner.height.max(1));
+        let top = (row + 1).saturating_sub(height);
+        let lines: Vec<Line<'_>> = app
+            .input
+            .text()
+            .split('\n')
+            .skip(top)
+            .take(height)
+            .map(Line::raw)
+            .collect();
+        frame.render_widget(Paragraph::new(lines).block(block), area);
+        if focused && app.modal.is_none() && app.context.is_none() {
+            let x = inner.x + (column as u16).min(inner.width.saturating_sub(1));
+            let y = inner.y + (row - top) as u16;
+            frame.set_cursor_position((x, y));
+        }
+    }
+
+    fn footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
+        let keys = if app.modal.is_some() {
+            "o allow once · a allow always · d deny"
+        } else if app.context.is_some() {
+            "↑↓ scroll · c/Esc close"
+        } else if app.status.running {
+            "Esc/Ctrl+C cancel after this step · Tab focus · Ctrl+Q quit"
+        } else {
+            match app.focus {
+                Focus::Input => {
+                    "Enter send · Alt+Enter newline · Tab focus · PgUp/PgDn scroll · Ctrl+Q quit"
+                }
+                Focus::Threads => {
+                    "↑↓ select · Enter open · n new · f fork · c context · Tab focus · q quit"
+                }
+                Focus::Transcript => {
+                    "↑↓ select · Enter expand · c context · n new · f fork · Tab focus · q quit"
+                }
+            }
+        };
+        let status = &app.status;
+        let usage = &app.transcript.tokens;
+        let mut parts = vec![
+            status.model.clone(),
+            format!("scope `{}`", status.scope),
+            status
+                .branch
+                .as_ref()
+                .map_or_else(|| "main tree".to_string(), |b| format!("branch {b}")),
+            format!(
+                "tok {} in / {} out · ctx ~{}",
+                Self::short_number(usage.usage.input_tokens + usage.usage.cache_read_tokens),
+                Self::short_number(usage.usage.output_tokens),
+                Self::short_number(usage.context)
+            ),
+        ];
+        if status.cancelling {
+            parts.insert(0, "cancelling…".to_string());
+        }
+        let width = usize::from(area.width);
+        let lines = vec![
+            Line::styled(
+                LineHelpers::cut(keys, width),
+                Style::new().fg(Color::DarkGray),
+            ),
+            Line::from(Span::raw(LineHelpers::cut(&parts.join(" · "), width))),
+        ];
+        frame.render_widget(Paragraph::new(lines), area);
+    }
+
+    fn context(frame: &mut Frame<'_>, app: &App, area: Rect) {
+        let Some(view) = &app.context else {
+            return;
+        };
+        let area = Self::centered(area, 90, 90);
+        let lines: Vec<Line<'_>> = view
+            .lines
+            .iter()
+            .skip(view.scroll)
+            .map(|l| Line::raw(l.as_str()))
+            .collect();
+        frame.render_widget(Clear, area);
+        frame.render_widget(
+            Paragraph::new(lines).block(Self::pane(" Context (c closes) ".to_string(), true)),
+            area,
+        );
+    }
+
+    fn modal(frame: &mut Frame<'_>, approval: &Approval, area: Rect) {
+        let (what, always) = Self::describe(approval);
+        let area = Self::centered(area, 80, 70);
+        let lines = vec![
+            Line::raw(what),
+            Line::raw(""),
+            Line::from(vec![
+                Span::styled("o", Style::new().add_modifier(Modifier::BOLD)),
+                Span::raw(" allow once   "),
+                Span::styled("a", Style::new().add_modifier(Modifier::BOLD)),
+                Span::raw(format!(" allow always ({always})   ")),
+                Span::styled("d", Style::new().add_modifier(Modifier::BOLD)),
+                Span::raw(" deny"),
+            ]),
+        ];
+        frame.render_widget(Clear, area);
+        frame.render_widget(
+            Paragraph::new(lines).wrap(Wrap { trim: false }).block(
+                Block::new()
+                    .borders(Borders::ALL)
+                    .border_style(Style::new().fg(Color::Magenta))
+                    .title(" Permission "),
+            ),
+            area,
+        );
+    }
+
+    /// The request in words, and what "always" means for it.
+    fn describe(approval: &Approval) -> (String, &'static str) {
+        match approval {
+            Approval::Write { path, reason } => {
+                (format!("Write `{path}`: {reason}"), "widen the scope")
+            }
+            Approval::Command { argv } => (
+                format!("Run `{}`", argv.join(" ")),
+                "this exact command, this thread",
+            ),
+            Approval::Unsandboxed { argv, output } => (
+                format!(
+                    "The sandbox blocked a write by `{}`. Run it WITHOUT the sandbox?\n{}",
+                    argv.join(" "),
+                    LineHelpers::cut(output, 400)
+                ),
+                "unsandboxed, this exact command",
+            ),
+            Approval::Mcp {
+                server,
+                tool,
+                input,
+            } => (
+                format!(
+                    "Call MCP tool `{tool}` of server `{server}` with {}",
+                    LineHelpers::cut(&input.to_string(), 400)
+                ),
+                "this MCP tool, this thread",
+            ),
+        }
+    }
+
+    fn centered(area: Rect, width_pct: u16, height_pct: u16) -> Rect {
+        let [_, middle, _] = Layout::vertical([
+            Constraint::Percentage((100 - height_pct) / 2),
+            Constraint::Percentage(height_pct),
+            Constraint::Percentage((100 - height_pct) / 2),
+        ])
+        .areas(area);
+        let [_, center, _] = Layout::horizontal([
+            Constraint::Percentage((100 - width_pct) / 2),
+            Constraint::Percentage(width_pct),
+            Constraint::Percentage((100 - width_pct) / 2),
+        ])
+        .areas(middle);
+        center
+    }
+
+    fn short_number(n: u64) -> String {
+        match n {
+            0..1_000 => n.to_string(),
+            1_000..1_000_000 => format!("{:.1}k", n as f64 / 1_000.0),
+            _ => format!("{:.1}M", n as f64 / 1_000_000.0),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::state::Status;
+    use crate::tui::transcript::{Entry, ToolEntry, ToolStatus};
+    use crate::tui::tree::TreeRow;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn screen(app: &App) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| Render::draw(f, app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let mut text = String::new();
+        for y in 0..buffer.area.height {
+            for x in 0..buffer.area.width {
+                text.push_str(buffer[(x, y)].symbol());
+            }
+            text.push('\n');
+        }
+        text
+    }
+
+    fn app() -> App {
+        let mut app = App::default();
+        app.set_threads(
+            vec![
+                TreeRow {
+                    id: "t1".into(),
+                    depth: 0,
+                    label: "fix the parser".into(),
+                },
+                TreeRow {
+                    id: "t2".into(),
+                    depth: 1,
+                    label: "fork of parser".into(),
+                },
+            ],
+            Some("t1"),
+        );
+        app.status = Status {
+            model: "anthropic claude-opus-5-5".into(),
+            scope: "apps/cli".into(),
+            branch: Some("connor/t1".into()),
+            thread_id: Some("t1".into()),
+            running: false,
+            cancelling: false,
+        };
+        app.transcript.push(Entry::User("add a flag".into()));
+        app.transcript.push(Entry::Tool(ToolEntry {
+            id: "c1".into(),
+            name: "write_file".into(),
+            input: r#"{"path":"b/x.txt"}"#.into(),
+            status: ToolStatus::Waiting,
+            result: None,
+            expanded: false,
+        }));
+        app.transcript
+            .push(Entry::Assistant("Added the flag.".into()));
+        app
+    }
+
+    #[test]
+    fn screen_shows_panes_transcript_and_footer() {
+        let text = screen(&app());
+        for want in [
+            "Threads",
+            "● fix the parser",
+            "fork of parser",
+            "you ›",
+            "add a flag",
+            "? write_file",
+            "connor ›",
+            "Added the flag.",
+            "Enter send",
+            "scope `apps/cli`",
+            "branch connor/t1",
+        ] {
+            assert!(text.contains(want), "missing `{want}` in:\n{text}");
+        }
+    }
+
+    #[test]
+    fn permission_modal_shows_request_and_keys() {
+        let mut app = app();
+        app.modal = Some(Approval::Write {
+            path: "b/x.txt".into(),
+            reason: "outside the scope `a`".into(),
+        });
+        let text = screen(&app);
+        for want in ["Permission", "Write `b/x.txt`", "allow once", "deny"] {
+            assert!(text.contains(want), "missing `{want}` in:\n{text}");
+        }
+    }
+}
