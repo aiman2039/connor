@@ -72,11 +72,13 @@ pub enum Code {
     C0011,
     /// A flow step names a symbol or folder that does not exist.
     C0012,
+    /// A component's public API differs from the approved baseline (`connor-api.json`).
+    C0013,
 }
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -89,6 +91,7 @@ impl Code {
         Self::C0010,
         Self::C0011,
         Self::C0012,
+        Self::C0013,
     ];
 
     /// The stage that reports this code. C0007 is reported in the later of
@@ -97,7 +100,7 @@ impl Code {
         match self {
             Self::C0001 | Self::C0002 | Self::C0008 | Self::C0009 => Stage::Metadata,
             Self::C0003 | Self::C0006 | Self::C0007 => Stage::Intent,
-            Self::C0004 | Self::C0005 | Self::C0010 => Stage::Dependencies,
+            Self::C0004 | Self::C0005 | Self::C0010 | Self::C0013 => Stage::Dependencies,
             Self::C0011 | Self::C0012 => Stage::Flows,
         }
     }
@@ -114,7 +117,13 @@ impl Code {
     pub fn allowable(self) -> bool {
         matches!(
             self,
-            Self::C0001 | Self::C0003 | Self::C0004 | Self::C0005 | Self::C0010 | Self::C0011
+            Self::C0001
+                | Self::C0003
+                | Self::C0004
+                | Self::C0005
+                | Self::C0010
+                | Self::C0011
+                | Self::C0013
         )
     }
 }
