@@ -82,7 +82,6 @@ pub struct BisectHelpers;
 impl BisectHelpers {
     #[must_use]
     pub fn new_thread(input: CreateThreadInput) -> ScopedThread {
-        let initial_items = Self::default_queue_for_scope(&input);
         let CreateThreadInput {
             title,
             scope_folder,
@@ -98,11 +97,12 @@ impl BisectHelpers {
                 id: Uuid::new_v4().to_string(),
                 role: "assistant".to_string(),
                 text: format!(
-                    "Scoped thread ready for '{scope_label}'. Review items one by one in the queue on the right; answers stay in local memory until you click Submit Batch."
+                    "Scoped thread ready for '{scope_label}'. Ask for review items; then answer them one by one. Answers stay in local memory until you click Submit Batch."
                 ),
                 scope_folder,
             }],
-            review_queue: initial_items,
+            // Starts empty: items come from the model ("Ask for review items") or the agent.
+            review_queue: Vec::new(),
             active_item_index: 0,
             pending_write_approval: None,
             approved_once_paths: BTreeSet::new(),
@@ -113,80 +113,6 @@ impl BisectHelpers {
     #[must_use]
     pub fn display_scope(folder: &str) -> &str {
         if folder == "." { "repo root" } else { folder }
-    }
-
-    #[must_use]
-    pub fn default_queue_for_scope(input: &CreateThreadInput) -> Vec<ReviewItem> {
-        let CreateThreadInput {
-            title: _,
-            scope_folder,
-            goal,
-        } = input;
-        let scope_label = Self::display_scope(scope_folder);
-        let topic = if goal.trim().is_empty() {
-            format!("component '{scope_label}'")
-        } else {
-            goal.trim().to_string()
-        };
-        let default_target = if scope_folder == "." {
-            META_FILE.to_string()
-        } else {
-            format!("{scope_folder}/{META_FILE}")
-        };
-        vec![
-            ReviewItem {
-                id: Uuid::new_v4().to_string(),
-                title: format!("1. Scope boundary for {scope_label}"),
-                prompt: format!(
-                    "Confirm write boundary for {topic}: writes stay inside '{scope_label}' and reads are allowed repo-wide."
-                ),
-                options: vec![
-                    "Keep strict folder write scope".to_string(),
-                    "Allow writes to parent folder too".to_string(),
-                    "Read-only exploration turn".to_string(),
-                ],
-                draft_answer: String::new(),
-                comments: Vec::new(),
-                status: ReviewItemStatus::Unanswered,
-                expanded_detail: None,
-                target_files: vec![default_target.clone()],
-            },
-            ReviewItem {
-                id: Uuid::new_v4().to_string(),
-                title: "2. Existing package reuse check".to_string(),
-                prompt: format!(
-                    "Which established crate/package should handle the core work for {topic} before writing custom code?"
-                ),
-                options: vec![
-                    "Use workspace crates (openai-compat / anthropic-compat / credentials)"
-                        .to_string(),
-                    "Use standard ecosystem crates (axum / petgraph / tree-sitter / elkjs)"
-                        .to_string(),
-                    "No new dependencies needed".to_string(),
-                ],
-                draft_answer: String::new(),
-                comments: Vec::new(),
-                status: ReviewItemStatus::Unanswered,
-                expanded_detail: None,
-                target_files: vec![default_target.clone()],
-            },
-            ReviewItem {
-                id: Uuid::new_v4().to_string(),
-                title: "3. Verification & acceptance step".to_string(),
-                prompt: format!(
-                    "How should we verify {topic} once all implementation steps finish?"
-                ),
-                options: vec![
-                    "Run cargo test + clippy + frontend build at the end".to_string(),
-                    format!("Update {META_FILE} spec and inspect graph"),
-                ],
-                draft_answer: String::new(),
-                comments: Vec::new(),
-                status: ReviewItemStatus::Unanswered,
-                expanded_detail: None,
-                target_files: vec![default_target],
-            },
-        ]
     }
 
     /// Updates a single item's staged answer, comments, or lock status in memory without submitting the batch.
@@ -382,12 +308,42 @@ impl BisectHelpers {
 mod tests {
     use super::*;
 
+    /// A review item like the model produces.
+    fn item(title: &str) -> ReviewItem {
+        ReviewItem {
+            id: Uuid::new_v4().to_string(),
+            title: title.to_string(),
+            prompt: format!("Decide on {title}"),
+            options: vec![
+                "Approve".to_string(),
+                "Revise".to_string(),
+                "Skip".to_string(),
+            ],
+            draft_answer: String::new(),
+            comments: Vec::new(),
+            status: ReviewItemStatus::Unanswered,
+            expanded_detail: None,
+            target_files: vec![META_FILE.to_string()],
+        }
+    }
+
+    /// A thread with three items in its queue.
     fn thread(scope: &str, goal: &str) -> ScopedThread {
-        BisectHelpers::new_thread(CreateThreadInput {
+        let mut t = BisectHelpers::new_thread(CreateThreadInput {
             title: "T".to_string(),
             scope_folder: scope.to_string(),
             goal: goal.to_string(),
-        })
+        });
+        let target = if scope == "." {
+            META_FILE.to_string()
+        } else {
+            format!("{scope}/{META_FILE}")
+        };
+        t.review_queue = vec![item("1. First"), item("2. Second"), item("3. Third")];
+        for i in &mut t.review_queue {
+            i.target_files = vec![target.clone()];
+        }
+        t
     }
 
     fn stage(thread: &mut ScopedThread, index: usize, update: StageItemUpdateInput) -> bool {
@@ -405,40 +361,18 @@ mod tests {
     }
 
     fn sub_item(title: &str) -> ReviewItem {
-        let mut item = thread(".", "").review_queue.remove(0);
-        item.title = title.to_string();
-        item
+        item(title)
     }
 
     #[test]
-    fn new_threads_seed_three_items_aimed_at_the_scope_connor_file() {
-        let root = thread(".", "  ");
-        assert_eq!(root.review_queue.len(), 3);
-        assert_eq!(
-            root.review_queue[0].title,
-            "1. Scope boundary for repo root"
-        );
-        assert!(
-            root.review_queue[0]
-                .prompt
-                .contains("for component 'repo root'")
-        );
-        assert!(root.review_queue.iter().all(
-            |i| i.target_files == [".connor.jsonc"] && i.status == ReviewItemStatus::Unanswered
-        ));
-        assert_eq!(root.messages.len(), 1);
-        assert_eq!(root.messages[0].role, "assistant");
-        assert!(root.pending_write_approval.is_none());
-
-        let scoped = thread("apps/cli", " Ship it ");
-        assert_eq!(
-            scoped.review_queue[0].target_files,
-            ["apps/cli/.connor.jsonc"]
-        );
-        assert!(scoped.review_queue[1].prompt.contains("for Ship it before"));
-        assert_ne!(scoped.review_queue[0].id, scoped.review_queue[1].id);
-        assert_eq!(BisectHelpers::display_scope("."), "repo root");
-        assert_eq!(BisectHelpers::display_scope("a"), "a");
+    fn new_threads_start_with_an_empty_queue() {
+        let t = BisectHelpers::new_thread(CreateThreadInput {
+            title: "T".to_string(),
+            scope_folder: "a/b".to_string(),
+            goal: String::new(),
+        });
+        assert!(t.review_queue.is_empty());
+        assert!(t.messages[0].text.contains("'a/b'"));
     }
 
     #[test]
@@ -502,10 +436,7 @@ mod tests {
         assert_eq!(t.review_queue.len(), 4);
         assert_eq!(t.active_item_index, 1);
         assert_eq!(t.review_queue[1].id, id);
-        assert_eq!(
-            t.review_queue[1].title,
-            "2. Existing package reuse check (Part A: Core)"
-        );
+        assert_eq!(t.review_queue[1].title, "2. Second (Part A: Core)");
         assert!(
             t.review_queue[1]
                 .expanded_detail
@@ -513,10 +444,7 @@ mod tests {
                 .unwrap()
                 .ends_with("Clarify edge cases and concrete interface before locking.")
         );
-        assert_eq!(
-            t.review_queue[2].title,
-            "2. Existing package reuse check (Part B: Follow-up)"
-        );
+        assert_eq!(t.review_queue[2].title, "2. Second (Part B: Follow-up)");
         assert_eq!(t.review_queue[2].target_files, ["a/.connor.jsonc"]);
 
         assert!(BisectHelpers::bisect_item_in_place(
@@ -557,15 +485,7 @@ mod tests {
             vec![sub_item("x"), sub_item("y")]
         ));
         let titles: Vec<&str> = t.review_queue.iter().map(|i| i.title.as_str()).collect();
-        assert_eq!(
-            titles,
-            [
-                "1. Scope boundary for a",
-                "2. Existing package reuse check",
-                "x",
-                "y"
-            ]
-        );
+        assert_eq!(titles, ["1. First", "2. Second", "x", "y"]);
         assert_eq!(t.active_item_index, 2);
     }
 
@@ -594,12 +514,12 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "1. 1. Scope boundary for a: strict [comments: keep it]",
-                "2. 2. Existing package reuse check: (unanswered)",
-                "3. 3. Verification & acceptance step: (unanswered)",
+                "1. 1. First: strict [comments: keep it]",
+                "2. 2. Second: (unanswered)",
+                "3. 3. Third: (unanswered)",
             ]
         );
-        assert_eq!(specs, ["1. Scope boundary for a: strict"]);
+        assert_eq!(specs, ["1. First: strict"]);
         let statuses: Vec<ReviewItemStatus> = t.review_queue.iter().map(|i| i.status).collect();
         assert_eq!(
             statuses,
