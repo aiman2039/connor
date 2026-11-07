@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  RUSTFLAGS: -D warnings
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, test)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  frontend:
+    name: Frontend (build, test)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+
+  connor-check:
+    name: connor check (architecture rules)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain + rust-analyzer (SCIP indexer)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add rust-analyzer
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+      - name: npm ci (scip-typescript)
+        run: npm ci
+        working-directory: apps/frontend
+      - run: cargo build -q -p connor-cli
+      - name: connor check
+        run: |
+          set +e
+          ./target/debug/connor check --format json > check.json
+          code=$?
+          set -e
+          # One annotation per finding on the PR diff; exit 2 (could not run) prints stderr.
+          jq -r '.diagnostics[]? | "::error file=\(.file),line=\(.line // 1),title=\(.code)::\(.message)"' check.json || true
+          ./target/debug/connor check || true
+          exit $code
