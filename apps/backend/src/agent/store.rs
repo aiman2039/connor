@@ -1,0 +1,369 @@
+//! Append-only thread logs: `.connor-state/threads/<id>.jsonl` (git-ignored).
+//!
+//! Line 1 is a header. Each save appends the messages that became final plus one state
+//! record. A trailing user message is not final (the loop may still add blocks to it
+//! before sending), so it lives in the state record instead. A torn last line from a
+//! crash is ignored on load; corruption anywhere else is an error.
+
+use std::collections::BTreeSet;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::thread::{AgentThread, PendingTools};
+use crate::llm::{Message, Role};
+
+/// Fixed facts about a thread, written once.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadHeader {
+    pub id: String,
+    pub goal: String,
+    pub provider: String,
+    pub model: String,
+    pub created_ms: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum Record {
+    Header(ThreadHeader),
+    Message {
+        message: Message,
+    },
+    State {
+        scope: String,
+        pending: Option<PendingTools>,
+        allowed_commands: BTreeSet<Vec<String>>,
+        rules_digest: Option<String>,
+        /// The trailing user message that was not sent yet.
+        tail: Option<Message>,
+    },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("thread log error on '{path}': {source}")]
+    Io {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("thread log '{path}' line {line} is corrupt: {reason}")]
+    Corrupt {
+        path: String,
+        line: usize,
+        reason: String,
+    },
+    #[error("thread `{id}` already exists")]
+    Exists { id: String },
+    #[error("thread `{id}` not found")]
+    NotFound { id: String },
+}
+
+pub struct ThreadStore {
+    dir: PathBuf,
+}
+
+impl ThreadStore {
+    pub fn new(workspace_root: &Path) -> Self {
+        Self {
+            dir: workspace_root.join(".connor-state/threads"),
+        }
+    }
+
+    /// Writes the header and the initial state. Fails if the thread exists.
+    pub fn create(&self, header: &ThreadHeader, thread: &AgentThread) -> Result<(), StoreError> {
+        let path = self.path(&header.id);
+        if path.exists() {
+            return Err(StoreError::Exists {
+                id: header.id.clone(),
+            });
+        }
+        std::fs::create_dir_all(&self.dir).map_err(|source| self.io(&self.dir, source))?;
+        let mut lines = Self::line(&Record::Header(header.clone()));
+        lines.push_str(&Self::state_line(thread, Self::final_len(thread)));
+        self.append_raw(&path, &lines)
+    }
+
+    /// Appends messages `saved..` that became final and a state record. Returns the new
+    /// `saved` count to pass next time.
+    pub fn save(&self, thread: &AgentThread, saved: usize) -> Result<usize, StoreError> {
+        let final_len = Self::final_len(thread);
+        let mut lines = String::new();
+        for message in thread.messages.iter().take(final_len).skip(saved) {
+            lines.push_str(&Self::line(&Record::Message {
+                message: message.clone(),
+            }));
+        }
+        lines.push_str(&Self::state_line(thread, final_len));
+        self.append_raw(&self.path(&thread.id), &lines)?;
+        Ok(final_len)
+    }
+
+    /// Rebuilds the thread. Also returns the `saved` count for the next [`Self::save`].
+    pub fn load(&self, id: &str) -> Result<(ThreadHeader, AgentThread, usize), StoreError> {
+        let path = self.path(id);
+        let text = std::fs::read_to_string(&path).map_err(|source| match source.kind() {
+            std::io::ErrorKind::NotFound => StoreError::NotFound { id: id.to_string() },
+            _ => self.io(&path, source),
+        })?;
+        let records = Self::parse(&path, &text)?;
+        let mut header = None;
+        let mut messages = Vec::new();
+        let mut thread = None;
+        for record in records {
+            match record {
+                Record::Header(h) => header = Some(h),
+                Record::Message { message } => messages.push(message),
+                Record::State {
+                    scope,
+                    pending,
+                    allowed_commands,
+                    rules_digest,
+                    tail,
+                } => {
+                    thread = Some((scope, pending, allowed_commands, rules_digest, tail));
+                }
+            }
+        }
+        let (Some(header), Some((scope, pending, allowed_commands, rules_digest, tail))) =
+            (header, thread)
+        else {
+            return Err(StoreError::Corrupt {
+                path: path.display().to_string(),
+                line: 1,
+                reason: "missing header or state record".to_string(),
+            });
+        };
+        let saved = messages.len();
+        messages.extend(tail);
+        let mut thread = AgentThread::new(header.id.clone(), scope, header.goal.clone());
+        thread.messages = messages;
+        thread.pending = pending;
+        thread.allowed_commands = allowed_commands;
+        thread.rules_digest = rules_digest;
+        Ok((header, thread, saved))
+    }
+
+    /// Headers of all saved threads, oldest first.
+    pub fn list(&self) -> Result<Vec<ThreadHeader>, StoreError> {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else {
+            return Ok(Vec::new());
+        };
+        let mut headers = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == "jsonl")
+                && let Ok(text) = std::fs::read_to_string(&path)
+                && let Some(Ok(Record::Header(header))) =
+                    text.lines().next().map(serde_json::from_str::<Record>)
+            {
+                headers.push(header);
+            }
+        }
+        headers.sort_by(|a, b| (a.created_ms, &a.id).cmp(&(b.created_ms, &b.id)));
+        Ok(headers)
+    }
+
+    fn parse(path: &Path, text: &str) -> Result<Vec<Record>, StoreError> {
+        let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        let mut records = Vec::with_capacity(lines.len());
+        for (index, line) in lines.iter().enumerate() {
+            match serde_json::from_str::<Record>(line) {
+                Ok(record) => records.push(record),
+                // A crash can tear only the last write.
+                Err(_) if index + 1 == lines.len() && index > 0 => break,
+                Err(err) => {
+                    return Err(StoreError::Corrupt {
+                        path: path.display().to_string(),
+                        line: index + 1,
+                        reason: err.to_string(),
+                    });
+                }
+            }
+        }
+        Ok(records)
+    }
+
+    /// Messages before a trailing user message are final.
+    fn final_len(thread: &AgentThread) -> usize {
+        match thread.messages.last() {
+            Some(last) if last.role == Role::User => thread.messages.len() - 1,
+            _ => thread.messages.len(),
+        }
+    }
+
+    fn state_line(thread: &AgentThread, final_len: usize) -> String {
+        Self::line(&Record::State {
+            scope: thread.scope.clone(),
+            pending: thread.pending.clone(),
+            allowed_commands: thread.allowed_commands.clone(),
+            rules_digest: thread.rules_digest.clone(),
+            tail: thread.messages.get(final_len).cloned(),
+        })
+    }
+
+    fn line(record: &Record) -> String {
+        // Serializing these plain data types cannot fail.
+        let mut line = serde_json::to_string(record).unwrap_or_default();
+        line.push('\n');
+        line
+    }
+
+    fn append_raw(&self, path: &Path, lines: &str) -> Result<(), StoreError> {
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .map_err(|source| self.io(path, source))?;
+        file.write_all(lines.as_bytes())
+            .and_then(|()| file.sync_data())
+            .map_err(|source| self.io(path, source))
+    }
+
+    fn path(&self, id: &str) -> PathBuf {
+        self.dir.join(format!("{id}.jsonl"))
+    }
+
+    fn io(&self, path: &Path, source: std::io::Error) -> StoreError {
+        StoreError::Io {
+            path: path.display().to_string(),
+            source,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::agent::Approval;
+    use crate::agent::thread::ToolCall;
+    use crate::llm::{ContentBlock, Provider, RawTurn};
+
+    fn store() -> ThreadStore {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "connor-store-test-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        ThreadStore::new(&dir)
+    }
+
+    fn header(id: &str) -> ThreadHeader {
+        ThreadHeader {
+            id: id.to_string(),
+            goal: "g".to_string(),
+            provider: "anthropic".to_string(),
+            model: "claude-opus-5-5".to_string(),
+            created_ms: 1,
+        }
+    }
+
+    fn user(text: &str) -> Message {
+        Message {
+            role: Role::User,
+            content: vec![ContentBlock::Text {
+                text: text.to_string(),
+            }],
+            raw: None,
+        }
+    }
+
+    fn assistant() -> Message {
+        Message {
+            role: Role::Assistant,
+            content: vec![ContentBlock::Text {
+                text: "ok".to_string(),
+            }],
+            raw: Some(RawTurn {
+                provider: Provider::Anthropic,
+                items: vec![json!({ "type": "thinking", "thinking": "", "signature": "s" })],
+            }),
+        }
+    }
+
+    #[test]
+    fn round_trip_keeps_messages_raw_tail_and_state() {
+        let store = store();
+        let mut thread = AgentThread::new("t1".to_string(), "a".to_string(), "g".to_string());
+        store.create(&header("t1"), &thread).unwrap();
+        thread.messages = vec![user("one"), assistant(), user("two")];
+        thread.scope = ".".to_string();
+        thread.allowed_commands.insert(vec!["make".to_string()]);
+        thread.pending = Some(PendingTools {
+            calls: vec![ToolCall {
+                id: "c1".to_string(),
+                name: "write_file".to_string(),
+                input: json!({}),
+            }],
+            results: vec![],
+            approval: Approval::Command {
+                argv: vec!["make".to_string()],
+            },
+        });
+        let saved = store.save(&thread, 0).unwrap();
+        assert_eq!(saved, 2);
+
+        // The trailing user message changes before it is sent; the log stays append-only.
+        thread.messages[2] = user("two, edited");
+        thread.messages.push(assistant());
+        let saved = store.save(&thread, saved).unwrap();
+        assert_eq!(saved, 4);
+
+        let (h, loaded, loaded_saved) = store.load("t1").unwrap();
+        assert_eq!(h, header("t1"));
+        assert_eq!(loaded_saved, 4);
+        assert_eq!(loaded.messages, thread.messages);
+        assert_eq!(loaded.scope, ".");
+        assert_eq!(loaded.pending, thread.pending);
+        assert_eq!(loaded.allowed_commands, thread.allowed_commands);
+    }
+
+    #[test]
+    fn torn_last_line_is_ignored_but_middle_corruption_fails() {
+        let store = store();
+        let mut thread = AgentThread::new("t2".to_string(), ".".to_string(), "g".to_string());
+        store.create(&header("t2"), &thread).unwrap();
+        thread.messages = vec![user("one"), assistant()];
+        store.save(&thread, 0).unwrap();
+        let path = store.path("t2");
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        file.write_all(b"{\"type\":\"message\",\"mess").unwrap();
+        assert_eq!(store.load("t2").unwrap().1.messages.len(), 2);
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(
+            &path,
+            text.replacen("\"type\":\"message\"", "\"type\":\"bogus\"", 1),
+        )
+        .unwrap();
+        assert!(matches!(
+            store.load("t2"),
+            Err(StoreError::Corrupt { line: 3, .. })
+        ));
+    }
+
+    #[test]
+    fn create_twice_fails_and_list_returns_headers() {
+        let store = store();
+        let thread = AgentThread::new("t3".to_string(), ".".to_string(), "g".to_string());
+        store.create(&header("t3"), &thread).unwrap();
+        assert!(matches!(
+            store.create(&header("t3"), &thread),
+            Err(StoreError::Exists { .. })
+        ));
+        assert!(matches!(
+            store.load("nope"),
+            Err(StoreError::NotFound { .. })
+        ));
+        assert_eq!(store.list().unwrap(), [header("t3")]);
+    }
+}
