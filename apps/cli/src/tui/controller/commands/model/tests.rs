@@ -85,7 +85,7 @@ fn last_notice(c: &Controller) -> String {
 }
 
 fn overlay(c: &Controller) -> (String, String) {
-    let overlay = c.app.overlay.as_ref().expect("an overlay is open");
+    let overlay = c.app.overlay.as_ref().unwrap();
     (overlay.title.clone(), overlay.lines.join("\n"))
 }
 

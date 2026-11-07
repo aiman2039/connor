@@ -79,26 +79,23 @@ impl Controller {
             .require_key(choice.provider)
             .map_err(|err| Self::key_error(choice.provider, &err))?;
         let label = choice.label();
-        match self.open_header()? {
-            Some(header) => {
-                self.save_header(ThreadHeader {
-                    provider: choice.provider.as_str().to_string(),
-                    model: choice.model,
-                    ..header
-                })?;
-                self.app
-                    .transcript
-                    .notice(format!("now on {label}; the history goes to it as it is"));
-            }
-            None => {
-                let effort = self.defaults.settings.effort.clone();
-                self.defaults.settings =
-                    ModelSettings::new(choice.provider, Some(choice.model), &effort)
-                        .map_err(|err| err.to_string())?;
-                self.app
-                    .transcript
-                    .notice(format!("new threads start on {label}"));
-            }
+        if let Some(header) = self.open_header()? {
+            self.save_header(ThreadHeader {
+                provider: choice.provider.as_str().to_string(),
+                model: choice.model,
+                ..header
+            })?;
+            self.app
+                .transcript
+                .notice(format!("now on {label}; the history goes to it as it is"));
+        } else {
+            let effort = self.defaults.settings.effort.clone();
+            self.defaults.settings =
+                ModelSettings::new(choice.provider, Some(choice.model), &effort)
+                    .map_err(|err| err.to_string())?;
+            self.app
+                .transcript
+                .notice(format!("new threads start on {label}"));
         }
         self.app.status = self.status();
         Ok(())
@@ -142,22 +139,19 @@ impl Controller {
         self.not_running("change the effort")?;
         let provider = self.current_choice().provider;
         let effort = ModelSettings::check_effort(provider, raw).map_err(|err| err.to_string())?;
-        match self.open_header()? {
-            Some(header) => {
-                self.save_header(ThreadHeader {
-                    effort: Some(effort.clone()),
-                    ..header
-                })?;
-                self.app
-                    .transcript
-                    .notice(format!("effort {effort} for this thread"));
-            }
-            None => {
-                self.defaults.settings.effort.clone_from(&effort);
-                self.app
-                    .transcript
-                    .notice(format!("effort {effort} for new threads"));
-            }
+        if let Some(header) = self.open_header()? {
+            self.save_header(ThreadHeader {
+                effort: Some(effort.clone()),
+                ..header
+            })?;
+            self.app
+                .transcript
+                .notice(format!("effort {effort} for this thread"));
+        } else {
+            self.defaults.settings.effort.clone_from(&effort);
+            self.app
+                .transcript
+                .notice(format!("effort {effort} for new threads"));
         }
         Ok(())
     }
@@ -168,16 +162,15 @@ impl Controller {
         let lines = match &self.open {
             Some(open) => {
                 let loaded;
-                let thread = match &open.thread {
-                    Some(thread) => thread,
-                    None => {
-                        loaded = self
-                            .store
-                            .load(&open.header.id)
-                            .map_err(|err| err.to_string())?
-                            .1;
-                        &loaded
-                    }
+                let thread = if let Some(thread) = &open.thread {
+                    thread
+                } else {
+                    loaded = self
+                        .store
+                        .load(&open.header.id)
+                        .map_err(|err| err.to_string())?
+                        .1;
+                    &loaded
                 };
                 let has_key =
                     Provider::parse(&open.header.provider).is_some_and(|p| self.models.has_key(p));
@@ -339,7 +332,7 @@ impl StatusLines {
         let digits = n.to_string();
         let mut out = String::new();
         for (i, c) in digits.chars().enumerate() {
-            if i > 0 && (digits.len() - i) % 3 == 0 {
+            if i > 0 && (digits.len() - i).is_multiple_of(3) {
                 out.push(',');
             }
             out.push(c);
