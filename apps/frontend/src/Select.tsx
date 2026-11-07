@@ -30,6 +30,8 @@ interface Placement {
   top?: number;
   bottom?: number;
   minWidth: number;
+  /** Keeps the list inside the viewport on the right (long option labels ellipsize). */
+  maxWidth: number;
   maxHeight: number;
 }
 
@@ -87,9 +89,11 @@ export function Select<T extends string = string>({
     const below = window.innerHeight - r.bottom - 8;
     const above = r.top - 8;
     const up = below < Math.min(MAX_LIST_HEIGHT, 160) && above > below;
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - Math.max(r.width, 160) - 8));
     setPlace({
-      left: Math.max(8, Math.min(r.left, window.innerWidth - Math.max(r.width, 160) - 8)),
+      left,
       minWidth: r.width,
+      maxWidth: Math.max(r.width, Math.min(480, window.innerWidth - left - 8)),
       maxHeight: Math.min(MAX_LIST_HEIGHT, up ? above : below),
       ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }),
     });

@@ -5,6 +5,7 @@ import {
   commonFolder,
   compareOverlay,
   edgeDetails,
+  selectionContext,
   edgeKey,
   evidenceFor,
   findingFolder,
@@ -392,3 +393,29 @@ describe('evidence edge cases', () => {
   });
 });
 
+describe('selectionContext', () => {
+  it('lists nodes and the edges between them with evidence', () => {
+    const nodes = [
+      { id: 'a', title: 'backend', folder: 'apps/backend' },
+      { id: 'b', title: 'compat', folder: 'crates/compat' },
+      { id: 'c', title: 'cli', folder: 'apps/cli' },
+    ];
+    const edges = [
+      { from: 'a', to: 'b', kind: 'data-flow', label: 'calls chat_to_responses', dataType: null, evidence: 'apps/backend/src/x.rs:12', inferred: false },
+      { from: 'a', to: 'c', kind: 'dependency', label: null, dataType: null, evidence: null, inferred: false },
+      { from: 'a', to: 'b', kind: 'contains', label: null, dataType: null, evidence: null, inferred: false },
+    ];
+    expect(selectionContext(nodes, edges, ['a', 'b'])).toBe(
+      [
+        'Selected on the chart:',
+        '- backend (apps/backend)',
+        '- compat (crates/compat)',
+        '- edge backend -> compat: data-flow',
+        '  - apps/backend/src/x.rs:12 calls chat_to_responses',
+      ].join('\n'),
+    );
+    expect(selectionContext(nodes, edges, [], [{ from: 'a', to: 'c' }])).toBe(
+      ['Selected on the chart:', '- edge backend -> cli: dependency'].join('\n'),
+    );
+  });
+});
