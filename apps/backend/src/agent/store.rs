@@ -44,7 +44,7 @@ const HEADER_LINE: &str = "{\"type\":\"header\"";
 enum Record {
     Header(ThreadHeader),
     Message { message: Message },
-    State(ThreadState),
+    State(Box<ThreadState>),
 }
 
 /// Everything about a thread except its final messages.
@@ -57,6 +57,10 @@ struct ThreadState {
     unsandboxed_commands: BTreeSet<Vec<String>>,
     #[serde(default)]
     allowed_mcp_tools: BTreeSet<(String, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    base_scope: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    scope_grants: BTreeSet<String>,
     rules_digest: Option<String>,
     #[serde(default)]
     summary: Option<String>,
@@ -175,11 +179,13 @@ impl ThreadStore {
             allowed_commands,
             unsandboxed_commands,
             allowed_mcp_tools,
+            base_scope,
+            scope_grants,
             rules_digest,
             summary,
             context_tokens,
             tail,
-        } = state;
+        } = *state;
         let mut thread = AgentThread::new(header.id.clone(), scope, header.goal.clone());
         thread.messages = messages;
         thread.messages.extend(tail);
@@ -187,6 +193,8 @@ impl ThreadStore {
         thread.allowed_commands = allowed_commands;
         thread.unsandboxed_commands = unsandboxed_commands;
         thread.allowed_mcp_tools = allowed_mcp_tools;
+        thread.base_scope = base_scope;
+        thread.scope_grants = scope_grants;
         thread.rules_digest = rules_digest;
         thread.summary = summary;
         thread.context_tokens = context_tokens;
@@ -266,17 +274,19 @@ impl ThreadStore {
     }
 
     fn state_line(thread: &AgentThread, final_len: usize) -> String {
-        Self::line(&Record::State(ThreadState {
+        Self::line(&Record::State(Box::new(ThreadState {
             scope: thread.scope.clone(),
             pending: thread.pending.clone(),
             allowed_commands: thread.allowed_commands.clone(),
             unsandboxed_commands: thread.unsandboxed_commands.clone(),
             allowed_mcp_tools: thread.allowed_mcp_tools.clone(),
+            base_scope: thread.base_scope.clone(),
+            scope_grants: thread.scope_grants.clone(),
             rules_digest: thread.rules_digest.clone(),
             summary: thread.summary.clone(),
             context_tokens: thread.context_tokens,
             tail: thread.messages.get(final_len).cloned(),
-        }))
+        })))
     }
 
     fn line(record: &Record) -> String {
@@ -390,6 +400,8 @@ mod tests {
         store.create(&header("t1"), &thread).unwrap();
         thread.messages = vec![user("one"), assistant(), user("two")];
         thread.scope = ".".to_string();
+        thread.base_scope = Some("a".to_string());
+        thread.scope_grants.insert("b".to_string());
         thread.allowed_commands.insert(vec!["make".to_string()]);
         thread
             .allowed_mcp_tools
@@ -423,6 +435,8 @@ mod tests {
         assert_eq!(loaded.pending, thread.pending);
         assert_eq!(loaded.allowed_commands, thread.allowed_commands);
         assert_eq!(loaded.allowed_mcp_tools, thread.allowed_mcp_tools);
+        assert_eq!(loaded.base_scope, thread.base_scope);
+        assert_eq!(loaded.scope_grants, thread.scope_grants);
     }
 
     #[test]

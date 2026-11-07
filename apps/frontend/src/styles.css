@@ -3240,3 +3240,53 @@ body.resizing {
   border-color: var(--accent-line);
   background: var(--accent-bg);
 }
+
+/* Connor commands (#269): /requests, /check, /scope in the center pane. */
+.connor-list {
+  outline: none;
+}
+.connor-list .agent-request.active,
+.connor-finding.active {
+  border-color: var(--accent-line);
+}
+.connor-findings {
+  display: grid;
+  gap: 6px;
+}
+.connor-finding {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  min-height: 0;
+  padding: 8px 10px;
+  text-align: left;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+}
+.connor-finding-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.connor-stale {
+  margin: 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent-line);
+  background: var(--accent-bg);
+}
+.connor-chain,
+.connor-grants {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+}
+.connor-grants li .chip {
+  margin-right: 8px;
+}
+.connor-grants li button {
+  margin-left: 8px;
+}

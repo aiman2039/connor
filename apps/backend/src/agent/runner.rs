@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::checks::ChecksHelpers;
 use super::delegate::DelegateEnd;
+use super::grants::GrantHelpers;
 use super::hooks::{HookHelpers, HookOutcome};
 use super::mcp::{McpStart, McpTools};
 use super::thread::{
@@ -724,9 +725,7 @@ impl AgentRunner<'_> {
         match approval {
             Approval::Write { path, .. } => {
                 let target = path.rsplit_once('/').map_or(".", |(dir, _)| dir);
-                let widened = Self::common_ancestor(&thread.scope, target);
-                if widened != thread.scope {
-                    thread.scope = widened;
+                if GrantHelpers::grant_path(thread, target) {
                     on_event(AgentEvent::ScopeChanged {
                         scope: thread.scope.clone(),
                     });
@@ -777,23 +776,6 @@ impl AgentRunner<'_> {
             Gate::Approved
         } else {
             Gate::Check
-        }
-    }
-
-    /// Deepest folder that contains both `a` and `b` (repo-relative, `.` for the root).
-    fn common_ancestor(a: &str, b: &str) -> String {
-        let a = ScopeHelpers::normalize_rel_folder(a);
-        let b = ScopeHelpers::normalize_rel_folder(b);
-        let shared: Vec<&str> = a
-            .split('/')
-            .zip(b.split('/'))
-            .take_while(|(x, y)| x == y && *x != ".")
-            .map(|(x, _)| x)
-            .collect();
-        if shared.is_empty() {
-            ".".to_string()
-        } else {
-            shared.join("/")
         }
     }
 
@@ -1300,14 +1282,6 @@ mod tests {
         assert!(
             matches!(&last_user.content[1], ContentBlock::Text { text } if text.contains("Rules changed"))
         );
-    }
-
-    #[test]
-    fn common_ancestor_cases() {
-        assert_eq!(AgentRunner::common_ancestor("a/b/c", "a/b/d"), "a/b");
-        assert_eq!(AgentRunner::common_ancestor("a", "b"), ".");
-        assert_eq!(AgentRunner::common_ancestor("a", "a/x"), "a");
-        assert_eq!(AgentRunner::common_ancestor(".", "a"), ".");
     }
 
     /// Writes `script` as a hook and lists it in the root `.connor.jsonc`.

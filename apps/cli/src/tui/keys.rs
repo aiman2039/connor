@@ -50,6 +50,10 @@ pub enum Action {
     ToggleContext,
     /// Close the open overlay (context, help).
     CloseOverlay,
+    /// Enter in an overlay with pickable rows (`/requests`, `/check`).
+    OverlayPick,
+    /// `d` in an overlay with pickable rows: dismiss the row (`/requests`).
+    OverlayDismiss,
     /// `?` on an empty input: the help overlay.
     Help,
     PopupUp,
@@ -153,6 +157,8 @@ impl KeyMap {
     fn overlay(key: KeyEvent) -> Option<Action> {
         match key.code {
             KeyCode::Char('c' | 'q') => Some(Action::CloseOverlay),
+            KeyCode::Enter => Some(Action::OverlayPick),
+            KeyCode::Char('d') => Some(Action::OverlayDismiss),
             KeyCode::Up | KeyCode::Char('k') => Some(Action::Up),
             KeyCode::Down | KeyCode::Char('j') => Some(Action::Down),
             KeyCode::PageUp => Some(Action::PageUp),
@@ -342,6 +348,14 @@ mod tests {
         assert_eq!(
             KeyMap::action(overlay, key(KeyCode::Char('q'))),
             Some(Action::CloseOverlay)
+        );
+        assert_eq!(
+            KeyMap::action(overlay, key(KeyCode::Enter)),
+            Some(Action::OverlayPick)
+        );
+        assert_eq!(
+            KeyMap::action(overlay, key(KeyCode::Char('d'))),
+            Some(Action::OverlayDismiss)
         );
     }
 }

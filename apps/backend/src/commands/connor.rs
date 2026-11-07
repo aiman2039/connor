@@ -1,8 +1,41 @@
-//! Connor group (#269: `/requests`, `/check`, `/scope`). Empty until that issue adds its
-//! entries.
+//! Connor group (#269): requests, check, scope.
 //!
-//! Add commands to `COMMANDS` with `CommandSpec::new(name, CommandGroup::Connor, summary)`.
+//! All three only read until the user picks an action. `/requests accept` opens a new
+//! thread and `/scope revoke` changes the open thread, so each surface makes those two
+//! wait for a run to end.
 
-use super::CommandSpec;
+use super::{ArgKind, ArgSpec, CommandGroup, CommandSpec};
 
-pub(super) const COMMANDS: &[CommandSpec] = &[];
+pub(super) const COMMANDS: &[CommandSpec] = &[
+    CommandSpec::new(
+        "requests",
+        CommandGroup::Connor,
+        "List open change requests; accept or dismiss one",
+    )
+    .args(&[ArgSpec::optional("accept|dismiss <id>", ArgKind::Text)])
+    .details(
+        "Agents file a change request instead of editing another component. `/requests` lists the open ones (component, title, from which thread). `/requests accept <id>` opens it as a new thread scoped to the component and switches to it; `/requests dismiss <id>` closes it. In the list: Enter accepts, `d` dismisses.",
+    )
+    .read_only(),
+    CommandSpec::new(
+        "check",
+        CommandGroup::Connor,
+        "Run `connor check` for this thread's component, or the one named",
+    )
+    .args(&[ArgSpec::optional("component", ArgKind::Component)])
+    .details(
+        "Runs every stage of `connor check` and shows the findings of the component that holds the thread's scope (or the named component folder) and of the components inside it: code, message, file:line, help. Enter on a finding opens the file at that line. The first run can take a while (code index).",
+    )
+    .read_only(),
+    CommandSpec::new(
+        "scope",
+        CommandGroup::Connor,
+        "Show the scope and what \"allow always\" remembered; revoke one",
+    )
+    .args(&[ArgSpec::optional("revoke <item>", ArgKind::Text)])
+    .details(
+        "Shows the thread's scope, the components from the root down to it, what the agent may write without asking, and the remembered approvals (folders, commands, MCP tools). `/scope revoke <item>` forgets one (its number in the list, or its text); revoking a folder narrows the scope back. The scope widens only when you choose \"allow always\" on a write.",
+    )
+    .needs_thread()
+    .read_only(),
+];

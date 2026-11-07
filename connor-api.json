@@ -203,6 +203,174 @@
         "signature": "pub source: &'a AgentThread"
       },
       {
+        "path": "connor_backend::agent::grants",
+        "kind": "Enum",
+        "name": "GrantError",
+        "signature": "pub enum GrantError"
+      },
+      {
+        "path": "connor_backend::agent::grants",
+        "kind": "Enum",
+        "name": "GrantKind",
+        "signature": "pub enum GrantKind"
+      },
+      {
+        "path": "connor_backend::agent::grants",
+        "kind": "Struct",
+        "name": "Grant",
+        "signature": "pub struct Grant"
+      },
+      {
+        "path": "connor_backend::agent::grants",
+        "kind": "Struct",
+        "name": "GrantHelpers",
+        "signature": "pub struct GrantHelpers"
+      },
+      {
+        "path": "connor_backend::agent::grants",
+        "kind": "Struct",
+        "name": "ScopeLink",
+        "signature": "pub struct ScopeLink"
+      },
+      {
+        "path": "connor_backend::agent::grants",
+        "kind": "Struct",
+        "name": "ScopeView",
+        "signature": "pub struct ScopeView"
+      },
+      {
+        "path": "connor_backend::agent::grants::Grant",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: GrantKind"
+      },
+      {
+        "path": "connor_backend::agent::grants::Grant",
+        "kind": "Field",
+        "name": "label",
+        "signature": "pub label: String"
+      },
+      {
+        "path": "connor_backend::agent::grants::Grant",
+        "kind": "Field",
+        "name": "value",
+        "signature": "pub value: String"
+      },
+      {
+        "path": "connor_backend::agent::grants::GrantError",
+        "kind": "EnumMember",
+        "name": "NotFound",
+        "signature": "NotFound"
+      },
+      {
+        "path": "connor_backend::agent::grants::GrantError::NotFound",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: GrantKind"
+      },
+      {
+        "path": "connor_backend::agent::grants::GrantError::NotFound",
+        "kind": "Field",
+        "name": "value",
+        "signature": "pub value: String"
+      },
+      {
+        "path": "connor_backend::agent::grants::GrantHelpers",
+        "kind": "StaticMethod",
+        "name": "list",
+        "signature": "pub fn list(thread: &AgentThread) -> Vec<Grant>"
+      },
+      {
+        "path": "connor_backend::agent::grants::GrantHelpers",
+        "kind": "StaticMethod",
+        "name": "revoke",
+        "signature": "pub fn revoke(thread: &mut AgentThread, kind: GrantKind, value: &str) -> Result<Grant, GrantError>"
+      },
+      {
+        "path": "connor_backend::agent::grants::GrantHelpers",
+        "kind": "StaticMethod",
+        "name": "scope_view",
+        "signature": "pub fn scope_view(workspace_root: &Path, thread: &AgentThread) -> ScopeView"
+      },
+      {
+        "path": "connor_backend::agent::grants::GrantKind",
+        "kind": "EnumMember",
+        "name": "Command",
+        "signature": "Command"
+      },
+      {
+        "path": "connor_backend::agent::grants::GrantKind",
+        "kind": "EnumMember",
+        "name": "Mcp",
+        "signature": "Mcp"
+      },
+      {
+        "path": "connor_backend::agent::grants::GrantKind",
+        "kind": "EnumMember",
+        "name": "Path",
+        "signature": "Path"
+      },
+      {
+        "path": "connor_backend::agent::grants::GrantKind",
+        "kind": "EnumMember",
+        "name": "Unsandboxed",
+        "signature": "Unsandboxed"
+      },
+      {
+        "path": "connor_backend::agent::grants::GrantKind",
+        "kind": "Method",
+        "name": "as_str",
+        "signature": "pub fn as_str(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::agent::grants::ScopeLink",
+        "kind": "Field",
+        "name": "folder",
+        "signature": "pub folder: String"
+      },
+      {
+        "path": "connor_backend::agent::grants::ScopeLink",
+        "kind": "Field",
+        "name": "one_liner",
+        "signature": "pub one_liner: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::grants::ScopeLink",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::grants::ScopeView",
+        "kind": "Field",
+        "name": "base_scope",
+        "signature": "pub base_scope: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::grants::ScopeView",
+        "kind": "Field",
+        "name": "chain",
+        "signature": "pub chain: Vec<ScopeLink, Global>"
+      },
+      {
+        "path": "connor_backend::agent::grants::ScopeView",
+        "kind": "Field",
+        "name": "grants",
+        "signature": "pub grants: Vec<Grant, Global>"
+      },
+      {
+        "path": "connor_backend::agent::grants::ScopeView",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: String"
+      },
+      {
+        "path": "connor_backend::agent::grants::ScopeView",
+        "kind": "Field",
+        "name": "writable",
+        "signature": "pub writable: Vec<String, Global>"
+      },
+      {
         "path": "connor_backend::agent::hooks",
         "kind": "Enum",
         "name": "HookOutcome",
@@ -1357,6 +1525,12 @@
       {
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
+        "name": "base_scope",
+        "signature": "pub base_scope: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
         "name": "cancel",
         "signature": "pub cancel: Option<Arc<Atomic<bool>, Global>>"
       },
@@ -1401,6 +1575,12 @@
         "kind": "Field",
         "name": "scope",
         "signature": "pub scope: String"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
+        "name": "scope_grants",
+        "signature": "pub scope_grants: BTreeSet<String, Global>"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -2919,6 +3099,60 @@
         "kind": "Method",
         "name": "explain",
         "signature": "pub fn explain(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::check::scoped",
+        "kind": "Enum",
+        "name": "CheckTarget",
+        "signature": "pub enum CheckTarget"
+      },
+      {
+        "path": "connor_backend::check::scoped",
+        "kind": "Struct",
+        "name": "ComponentFindings",
+        "signature": "pub struct ComponentFindings"
+      },
+      {
+        "path": "connor_backend::check::scoped::CheckHelpers",
+        "kind": "StaticMethod",
+        "name": "component_findings",
+        "signature": "pub fn component_findings(report: CheckReport, target: &CheckTarget) -> Result<ComponentFindings, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::scoped::CheckHelpers",
+        "kind": "StaticMethod",
+        "name": "run_component",
+        "signature": "pub fn run_component(workspace_root: &Path, scip: &ScipIndex, target: &CheckTarget) -> Result<ComponentFindings, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::scoped::CheckTarget",
+        "kind": "EnumMember",
+        "name": "Holding",
+        "signature": "Holding(String)"
+      },
+      {
+        "path": "connor_backend::check::scoped::CheckTarget",
+        "kind": "EnumMember",
+        "name": "Named",
+        "signature": "Named(String)"
+      },
+      {
+        "path": "connor_backend::check::scoped::ComponentFindings",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::check::scoped::ComponentFindings",
+        "kind": "Field",
+        "name": "diagnostics",
+        "signature": "pub diagnostics: Vec<Diagnostic, Global>"
+      },
+      {
+        "path": "connor_backend::check::scoped::ComponentFindings",
+        "kind": "Field",
+        "name": "index",
+        "signature": "pub index: Vec<IndexStatus, Global>"
       }
     ],
     "apps/backend/src/commands": [
@@ -7515,6 +7749,48 @@
         "signature": "pub fn with_token(token: &str) -> Self"
       },
       {
+        "path": "connor_backend::routes::grants",
+        "kind": "Struct",
+        "name": "CheckQuery",
+        "signature": "pub struct CheckQuery"
+      },
+      {
+        "path": "connor_backend::routes::grants",
+        "kind": "Struct",
+        "name": "RevokeGrantBody",
+        "signature": "pub struct RevokeGrantBody"
+      },
+      {
+        "path": "connor_backend::routes::grants::CheckQuery",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::grants::CheckQuery",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::grants::CheckQuery",
+        "kind": "Method",
+        "name": "target",
+        "signature": "pub fn target(&self) -> Option<CheckTarget>"
+      },
+      {
+        "path": "connor_backend::routes::grants::RevokeGrantBody",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: GrantKind"
+      },
+      {
+        "path": "connor_backend::routes::grants::RevokeGrantBody",
+        "kind": "Field",
+        "name": "value",
+        "signature": "pub value: String"
+      },
+      {
         "path": "connor_backend::routes::persist",
         "kind": "Struct",
         "name": "PersistHelpers",
@@ -9817,6 +10093,18 @@
       {
         "path": "connor_cli::tui::keys::Action",
         "kind": "EnumMember",
+        "name": "OverlayDismiss",
+        "signature": "OverlayDismiss"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
+        "name": "OverlayPick",
+        "signature": "OverlayPick"
+      },
+      {
+        "path": "connor_cli::tui::keys::Action",
+        "kind": "EnumMember",
         "name": "PageDown",
         "signature": "PageDown"
       },
@@ -10002,6 +10290,12 @@
       },
       {
         "path": "connor_cli::tui::state",
+        "kind": "Enum",
+        "name": "PickKind",
+        "signature": "pub enum PickKind"
+      },
+      {
+        "path": "connor_cli::tui::state",
         "kind": "Struct",
         "name": "App",
         "signature": "pub struct App"
@@ -10011,6 +10305,18 @@
         "kind": "Struct",
         "name": "Overlay",
         "signature": "pub struct Overlay"
+      },
+      {
+        "path": "connor_cli::tui::state",
+        "kind": "Struct",
+        "name": "PickItem",
+        "signature": "pub struct PickItem"
+      },
+      {
+        "path": "connor_cli::tui::state",
+        "kind": "Struct",
+        "name": "Picker",
+        "signature": "pub struct Picker"
       },
       {
         "path": "connor_cli::tui::state",
@@ -10135,6 +10441,12 @@
       {
         "path": "connor_cli::tui::state::Overlay",
         "kind": "Field",
+        "name": "picker",
+        "signature": "pub picker: Option<Picker>"
+      },
+      {
+        "path": "connor_cli::tui::state::Overlay",
+        "kind": "Field",
         "name": "scroll",
         "signature": "pub scroll: usize"
       },
@@ -10143,6 +10455,12 @@
         "kind": "Field",
         "name": "title",
         "signature": "pub title: String"
+      },
+      {
+        "path": "connor_cli::tui::state::Overlay",
+        "kind": "Method",
+        "name": "picked",
+        "signature": "pub fn picked(&self) -> Option<(PickKind, &PickItem)>"
       },
       {
         "path": "connor_cli::tui::state::Overlay",
@@ -10155,6 +10473,48 @@
         "kind": "StaticMethod",
         "name": "new",
         "signature": "pub fn new(title: &str, lines: Vec<String>) -> Self"
+      },
+      {
+        "path": "connor_cli::tui::state::PickItem",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_cli::tui::state::PickItem",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_cli::tui::state::PickKind",
+        "kind": "EnumMember",
+        "name": "Findings",
+        "signature": "Findings"
+      },
+      {
+        "path": "connor_cli::tui::state::PickKind",
+        "kind": "EnumMember",
+        "name": "Requests",
+        "signature": "Requests"
+      },
+      {
+        "path": "connor_cli::tui::state::Picker",
+        "kind": "Field",
+        "name": "items",
+        "signature": "pub items: Vec<PickItem, Global>"
+      },
+      {
+        "path": "connor_cli::tui::state::Picker",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: PickKind"
+      },
+      {
+        "path": "connor_cli::tui::state::Picker",
+        "kind": "Field",
+        "name": "selected",
+        "signature": "pub selected: usize"
       },
       {
         "path": "connor_cli::tui::state::Popup",

@@ -119,6 +119,9 @@ in progress". In the web UI, type `/` at the start of the agent composer, or pre
 | `/clear` | clear the visible transcript only; the thread and its history stay (open it again to see all) |
 | `/threads` (`/resume`) | TUI: focus the thread list; web: open the thread picker |
 | `/quit` (`/exit`) | TUI only: quit (same as `q`) |
+| `/requests [accept\|dismiss <id>]` | open change requests (component, title, from); TUI overlay: Enter accepts (new thread scoped to the component, opened), `d` dismisses; web: center Requests view |
+| `/check [component]` | `connor check` (all stages) in the background for the component that holds the thread's scope, or the named one: code, file:line, message, help. Enter opens the file at the line (web: center editor; TUI: the code around it). The web says when the code index is stale |
+| `/scope [revoke <item>]` | the scope, components root → scope with their one-liners, what the agent writes without asking, and what "allow always" remembered (folders, commands, MCP tools). `revoke` takes the number or the text; a folder narrows the scope back. API: `GET`/`DELETE /api/agent/threads/{id}/grants` (`{kind, value}`) |
 
 ## Use Connor in Zed
 

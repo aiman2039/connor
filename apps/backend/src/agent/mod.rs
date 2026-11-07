@@ -3,6 +3,7 @@
 mod checks;
 mod delegate;
 mod fork;
+mod grants;
 mod hooks;
 mod mcp;
 mod requests;
@@ -15,6 +16,7 @@ mod worktree;
 
 pub use checks::{CheckRun, ChecksHelpers};
 pub use fork::{ForkHelpers, ForkInput};
+pub use grants::{Grant, GrantError, GrantHelpers, GrantKind, ScopeLink, ScopeView};
 pub use hooks::HookHelpers;
 pub use requests::{
     AcceptRequest, AcceptedRequest, ChangeRequest, NewRequest, RequestError, RequestStatus,
