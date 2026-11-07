@@ -225,7 +225,7 @@ impl SpecParser {
     }
 
     /// Text before a `#` that is not inside quotes.
-    fn strip_comment(raw: &str) -> &str {
+    pub(super) fn strip_comment(raw: &str) -> &str {
         let mut in_quotes = false;
         let mut escaped = false;
         for (i, c) in raw.char_indices() {
@@ -258,7 +258,7 @@ impl SpecParser {
     }
 
     /// A repo-relative folder: `.` or `a/b-c_d` segments of letters, digits, `.`, `_`, `-`.
-    fn folder(text: &str) -> Option<String> {
+    pub(super) fn folder(text: &str) -> Option<String> {
         // Empty text would normalize to `.` (the root); it is never a folder here.
         if text.trim().is_empty() {
             return None;

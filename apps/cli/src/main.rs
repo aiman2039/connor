@@ -2,6 +2,8 @@
 //! `connor` command-line interface.
 //!
 //! Exit codes: `check`: 0 = no findings, 1 = findings, 2 = could not run.
+//! `check --fix`: 0 = no findings left, 1 = findings left, 2 = could not run.
+//! `check --fix --dry-run`: 0 = nothing to fix and no findings, 1 = otherwise.
 //! `check --explain <CODE>`: 0 = page printed, 2 = unknown code.
 //! `chat`: 0 = ok, 2 = could not run.
 //! `init`: 0 = ok (remaining findings are printed as next steps), 2 = could not run.
@@ -15,12 +17,13 @@ use std::process::{Command, ExitCode};
 
 use chat::{ChatArgs, ChatCommand};
 use clap::{Parser, Subcommand, ValueEnum};
-use connor_backend::check::{CheckHelpers, CheckMode, Code};
+use connor_backend::check::{CheckHelpers, CheckMode, CheckReport, Code};
+use connor_backend::fix::{FixHelpers, FixOptions};
 use connor_backend::init::InitHelpers;
 use connor_backend::routes::{AccessGate, RouteHelpers};
 use connor_backend::scip::ScipIndex;
 use connor_backend::spec::MermaidHelpers;
-use render::RenderHelpers;
+use render::{FixView, RenderHelpers};
 
 #[derive(Parser)]
 #[command(name = "connor", version, about = "Connor scoped agent harness")]
@@ -77,6 +80,27 @@ struct CheckArgs {
     /// first stage with findings (1 metadata, 2 intent, 3 dependencies, 4 flows).
     #[arg(long)]
     all: bool,
+    /// Apply mechanical fixes, then check again (runs every stage): remove unused `uses`
+    /// entries (C0005) and unused `allow` lines (C0007), and create draft metadata for
+    /// C0001 folders. Other findings need a human.
+    #[arg(long)]
+    fix: bool,
+    /// With `--fix`: also add undeclared dependencies (C0004) to `uses`. This changes
+    /// intent; a folder under `never` is never added.
+    #[arg(long, requires = "fix")]
+    fix_uses: bool,
+    /// With `--fix`: print a unified diff of the changes; write nothing. Exits 1 when
+    /// there is something to fix.
+    #[arg(long, requires = "fix")]
+    dry_run: bool,
+}
+
+/// One `connor check --fix` run.
+struct FixRun<'a> {
+    root: &'a Path,
+    format: Format,
+    add_uses: bool,
+    dry_run: bool,
 }
 
 #[derive(clap::Args)]
@@ -123,11 +147,22 @@ impl CheckCommand {
             format,
             explain,
             all,
+            fix,
+            fix_uses,
+            dry_run,
         } = args;
         if let Some(code) = explain {
             return Self::explain(code);
         }
         let root = RootHelpers::resolve(root.as_deref())?;
+        if *fix {
+            return Self::fix(&FixRun {
+                root: &root,
+                format: *format,
+                add_uses: *fix_uses,
+                dry_run: *dry_run,
+            });
+        }
         let mode = if *all {
             CheckMode::AllStages
         } else {
@@ -139,6 +174,58 @@ impl CheckCommand {
             Format::Text => RenderHelpers::text(&report),
             Format::Json => RenderHelpers::json(&report).map_err(|err| err.to_string())?,
         };
+        Self::finish(&output, &report)
+    }
+
+    /// Checks every stage, applies the mechanical fixes (or, in a dry run, only plans
+    /// them), and reports what is left.
+    fn fix(run: &FixRun<'_>) -> Result<ExitCode, String> {
+        let FixRun {
+            root,
+            format,
+            add_uses,
+            dry_run,
+        } = run;
+        let scip = ScipIndex::new();
+        let before =
+            CheckHelpers::run(root, &scip, CheckMode::AllStages).map_err(|err| err.to_string())?;
+        let options = FixOptions {
+            add_uses: *add_uses,
+        };
+        let plan =
+            FixHelpers::plan(root, &scip, &before, options).map_err(|err| err.to_string())?;
+        let report = if *dry_run {
+            CheckReport {
+                diagnostics: FixHelpers::unresolved(&before, &plan),
+                ..before
+            }
+        } else {
+            FixHelpers::write(root, &plan).map_err(|err| err.to_string())?;
+            CheckHelpers::run(root, &scip, CheckMode::AllStages).map_err(|err| err.to_string())?
+        };
+        let view = FixView {
+            plan: &plan,
+            dry_run: *dry_run,
+            add_uses: *add_uses,
+        };
+        let output = match format {
+            Format::Text => RenderHelpers::fix_text(&report, &view),
+            Format::Json => {
+                RenderHelpers::fix_json(&report, &view).map_err(|err| err.to_string())?
+            }
+        };
+        let pending = *dry_run && !plan.changes.is_empty();
+        Self::finish(&output, &report).map(|code| {
+            if pending {
+                ExitCode::from(EXIT_FINDINGS)
+            } else {
+                code
+            }
+        })
+    }
+
+    /// Prints `output`; the exit code follows the findings in `report`.
+    fn finish(output: &str, report: &CheckReport) -> Result<ExitCode, String> {
         std::io::stdout()
             .write_all(output.as_bytes())
             .map_err(|err| format!("cannot write output: {err}"))?;
