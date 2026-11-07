@@ -1,11 +1,12 @@
-//! Line-wise edits of `.connor.spec` text for `connor check --fix`. Every edit keeps
-//! comments, blank lines and the order of all other lines. A text that does not parse
-//! is never edited.
+//! Line-wise edits of `.connor.md` text for `connor check --fix`. Only lines inside the
+//! ```` ```connor ```` block change; the prose, the fences, comments, blank lines and the
+//! order of all other lines are kept. A text that does not parse is never edited.
 
+use super::markdown::{SpecBlock, SpecMarkdown};
 use super::{Spec, SpecParser};
 use crate::scope::ScopeHelpers;
 
-/// Edits one `.connor.spec` text. Each method returns the new text, or `None` when the
+/// Edits one `.connor.md` text. Each method returns the new text, or `None` when the
 /// text does not parse, the edit does not apply, or the result would not parse.
 pub struct SpecEditor;
 
@@ -34,6 +35,7 @@ impl SpecEditor {
     /// `purpose`. Never adds a folder the spec lists under `never`.
     pub fn add_uses(text: &str, folder: &str, target: &str) -> Option<String> {
         let spec = SpecParser::parse(text, folder).ok()?;
+        let block = SpecMarkdown::block(text).ok()?;
         let target = ScopeHelpers::normalize_rel_folder(target);
         if Self::lists(&spec, &target) {
             return None;
@@ -47,7 +49,7 @@ impl SpecEditor {
                 let edited = format!("{trimmed}, {target}{gap}{tail}");
                 out.replace(line, Some(edited));
             }
-            None => out.insert_after(Self::header_end(&out), format!("uses {target}")),
+            None => out.insert_after(Self::header_end(&out, &block), format!("uses {target}")),
         }
         Self::checked(out.join(), folder, text)
     }
@@ -100,12 +102,13 @@ impl SpecEditor {
         (!kept.is_empty()).then(|| format!("uses {}{gap}{tail}", kept.join(", ")))
     }
 
-    /// The last line of the `component` / `purpose` header (1-based).
-    fn header_end(lines: &Lines<'_>) -> usize {
+    /// The last line of the `component` / `purpose` header (1-based), inside the block.
+    fn header_end(lines: &Lines<'_>, block: &SpecBlock) -> usize {
         lines
             .items
             .iter()
             .enumerate()
+            .filter(|(index, _)| (block.first_line()..block.close_line).contains(&(index + 1)))
             .filter(|(_, (raw, _))| {
                 let (content, _) = Self::split_comment(raw);
                 let keyword = content.split_whitespace().next();
@@ -114,7 +117,7 @@ impl SpecEditor {
             })
             .map(|(index, _)| index + 1)
             .max()
-            .unwrap_or(0)
+            .unwrap_or(block.fence_line)
     }
 
     /// (text before the comment, the comment) of one line.
@@ -194,74 +197,90 @@ impl<'a> Lines<'a> {
 mod tests {
     use super::*;
 
+    /// Prose that looks like DSL; the editor must never touch it.
+    const PROSE: &str = "# A\n\ncomponent z is prose.\nuses q\n\n";
+    /// File line of DSL line 0 in [`md`] (DSL line `n` is file line `n + OFFSET`).
+    const OFFSET: usize = 6;
+
     const TEXT: &str = "# A header comment\ncomponent a\npurpose \"A\"   # why\n\nuses b, c,d   # deps\n# keep me\nuses e\nnever x\nallow C0004 f reason \"later\"  # temp\nallow C0001 g reason \"vendored\"\nflow f\n  a -> b\n";
+
+    fn md(dsl: &str) -> String {
+        format!("{PROSE}```connor\n{dsl}```\n\nMore prose.\n")
+    }
 
     #[test]
     fn remove_uses_keeps_comments_and_order() {
-        let out = SpecEditor::remove_uses(TEXT, "a", "c").unwrap();
+        let out = SpecEditor::remove_uses(&md(TEXT), "a", "c").unwrap();
         assert_eq!(
             out,
-            TEXT.replace("uses b, c,d   # deps", "uses b, d   # deps")
+            md(&TEXT.replace("uses b, c,d   # deps", "uses b, d   # deps"))
         );
-        let out = SpecEditor::remove_uses(TEXT, "a", "e").unwrap();
-        assert_eq!(out, TEXT.replace("uses e\n", ""));
+        let out = SpecEditor::remove_uses(&md(TEXT), "a", "e").unwrap();
+        assert_eq!(out, md(&TEXT.replace("uses e\n", "")));
     }
 
     #[test]
     fn remove_last_entry_removes_the_line() {
-        let text = "component a\nuses b  # only\n\n# tail\n";
-        let out = SpecEditor::remove_uses(text, "a", "b").unwrap();
-        assert_eq!(out, "component a\n\n# tail\n");
+        let text = md("component a\nuses b  # only\n\n# tail\n");
+        let out = SpecEditor::remove_uses(&text, "a", "b").unwrap();
+        assert_eq!(out, md("component a\n\n# tail\n"));
     }
 
     #[test]
     fn remove_allow_removes_only_that_line() {
-        let out = SpecEditor::remove_allow(TEXT, "a", "C0004", "f").unwrap();
+        let text = md(TEXT);
+        let out = SpecEditor::remove_allow(&text, "a", "C0004", "f").unwrap();
         assert_eq!(
             out,
-            TEXT.replace("allow C0004 f reason \"later\"  # temp\n", "")
+            md(&TEXT.replace("allow C0004 f reason \"later\"  # temp\n", ""))
         );
         assert_eq!(
-            SpecEditor::allow_at(TEXT, "a", 10),
+            SpecEditor::allow_at(&text, "a", 10 + OFFSET),
             Some(("C0001".to_string(), "g".to_string()))
         );
-        assert_eq!(SpecEditor::allow_at(TEXT, "a", 9).unwrap().1, "f");
-        assert!(SpecEditor::remove_allow(TEXT, "a", "C0004", "zz").is_none());
+        assert_eq!(SpecEditor::allow_at(&text, "a", 9 + OFFSET).unwrap().1, "f");
+        assert!(SpecEditor::allow_at(&text, "a", 9).is_none());
+        assert!(SpecEditor::remove_allow(&text, "a", "C0004", "zz").is_none());
     }
 
     #[test]
     fn add_uses_appends_to_the_last_uses_line() {
-        let out = SpecEditor::add_uses(TEXT, "a", "h").unwrap();
-        assert_eq!(out, TEXT.replace("uses e\n", "uses e, h\n"));
-        let out = SpecEditor::add_uses(TEXT, "a", "z").unwrap();
+        let out = SpecEditor::add_uses(&md(TEXT), "a", "h").unwrap();
+        assert_eq!(out, md(&TEXT.replace("uses e\n", "uses e, h\n")));
+        let out = SpecEditor::add_uses(&md(TEXT), "a", "z").unwrap();
         let out = SpecEditor::add_uses(&out, "a", "y").unwrap();
-        assert_eq!(out, TEXT.replace("uses e\n", "uses e, z, y\n"));
+        assert_eq!(out, md(&TEXT.replace("uses e\n", "uses e, z, y\n")));
     }
 
     #[test]
     fn add_uses_without_uses_goes_after_the_header() {
-        let text = "# c\ncomponent a\npurpose \"A\"\n\nnever x\n";
-        let out = SpecEditor::add_uses(text, "a", "b").unwrap();
-        assert_eq!(out, "# c\ncomponent a\npurpose \"A\"\nuses b\n\nnever x\n");
-        let out = SpecEditor::add_uses("component a", "a", "b").unwrap();
-        assert_eq!(out, "component a\nuses b\n");
-        let out = SpecEditor::add_uses("component a\r\n", "a", "b").unwrap();
-        assert_eq!(out, "component a\r\nuses b\r\n");
+        let text = md("# c\ncomponent a\npurpose \"A\"\n\nnever x\n");
+        let out = SpecEditor::add_uses(&text, "a", "b").unwrap();
+        assert_eq!(
+            out,
+            md("# c\ncomponent a\npurpose \"A\"\nuses b\n\nnever x\n")
+        );
+        let out = SpecEditor::add_uses(&md("component a\n"), "a", "b").unwrap();
+        assert_eq!(out, md("component a\nuses b\n"));
+        let out = SpecEditor::add_uses(&md("component a\r\n"), "a", "b").unwrap();
+        assert_eq!(out, md("component a\r\nuses b\r\n"));
     }
 
     #[test]
     fn never_and_existing_targets_are_not_added() {
-        assert!(SpecEditor::add_uses(TEXT, "a", "x").is_none());
-        assert!(SpecEditor::add_uses(TEXT, "a", "b").is_none());
+        assert!(SpecEditor::add_uses(&md(TEXT), "a", "x").is_none());
+        assert!(SpecEditor::add_uses(&md(TEXT), "a", "b").is_none());
     }
 
     #[test]
     fn unparseable_text_is_never_edited() {
-        let text = "component a\nuses b\nflwo f\n";
-        assert!(SpecEditor::remove_uses(text, "a", "b").is_none());
-        assert!(SpecEditor::add_uses(text, "a", "c").is_none());
-        assert!(SpecEditor::remove_allow(text, "a", "C0004", "b").is_none());
+        let text = md("component a\nuses b\nflwo f\n");
+        assert!(SpecEditor::remove_uses(&text, "a", "b").is_none());
+        assert!(SpecEditor::add_uses(&text, "a", "c").is_none());
+        assert!(SpecEditor::remove_allow(&text, "a", "C0004", "b").is_none());
         // Wrong folder: the `component` line does not match.
-        assert!(SpecEditor::remove_uses("component a\nuses b\n", "z", "b").is_none());
+        assert!(SpecEditor::remove_uses(&md("component a\nuses b\n"), "z", "b").is_none());
+        // No block: plain DSL is not a `.connor.md`.
+        assert!(SpecEditor::remove_uses("component a\nuses b\n", "a", "b").is_none());
     }
 }

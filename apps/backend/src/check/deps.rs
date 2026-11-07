@@ -66,7 +66,7 @@ impl DependencyHelpers {
         out
     }
 
-    /// C0004, C0005, C0010 from each component's intent (`.connor.spec` or `.connor.jsonc`)
+    /// C0004, C0005, C0010 from each component's intent (`.connor.md` or `.connor.jsonc`)
     /// and the real edges. Entries that are C0003 are skipped here.
     pub(super) fn check(components: &[Component], edges: &[Edge]) -> Vec<Diagnostic> {
         let folders = Self::folders(components);

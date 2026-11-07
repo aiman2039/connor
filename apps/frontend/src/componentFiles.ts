@@ -2,7 +2,7 @@
 export const META_FILE = '.connor.jsonc';
 
 /** File name of a component's spec (`SPEC_FILE` in the backend). */
-export const SPEC_FILE = '.connor.spec';
+export const SPEC_FILE = '.connor.md';
 
 /** `name` inside a repo-relative `folder` (`name` alone for the root `.`). */
 export function componentFile(folder: string, name: string): string {

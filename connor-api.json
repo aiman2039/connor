@@ -7897,6 +7897,78 @@
         "signature": "pub fn remove_uses(text: &str, folder: &str, target: &str) -> Option<String>"
       },
       {
+        "path": "connor_backend::spec::markdown",
+        "kind": "Struct",
+        "name": "SpecBlock",
+        "signature": "pub struct SpecBlock"
+      },
+      {
+        "path": "connor_backend::spec::markdown",
+        "kind": "Struct",
+        "name": "SpecDocument",
+        "signature": "pub struct SpecDocument<'a>"
+      },
+      {
+        "path": "connor_backend::spec::markdown",
+        "kind": "Struct",
+        "name": "SpecMarkdown",
+        "signature": "pub struct SpecMarkdown"
+      },
+      {
+        "path": "connor_backend::spec::markdown::SpecBlock",
+        "kind": "Field",
+        "name": "body",
+        "signature": "pub body: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::spec::markdown::SpecBlock",
+        "kind": "Field",
+        "name": "close_line",
+        "signature": "pub close_line: usize"
+      },
+      {
+        "path": "connor_backend::spec::markdown::SpecBlock",
+        "kind": "Field",
+        "name": "fence_line",
+        "signature": "pub fence_line: usize"
+      },
+      {
+        "path": "connor_backend::spec::markdown::SpecBlock",
+        "kind": "Method",
+        "name": "first_line",
+        "signature": "pub fn first_line(&self) -> usize"
+      },
+      {
+        "path": "connor_backend::spec::markdown::SpecDocument",
+        "kind": "Field",
+        "name": "dsl",
+        "signature": "pub dsl: &'a str"
+      },
+      {
+        "path": "connor_backend::spec::markdown::SpecDocument",
+        "kind": "Field",
+        "name": "prose",
+        "signature": "pub prose: Option<&'a str>"
+      },
+      {
+        "path": "connor_backend::spec::markdown::SpecDocument",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: &'a str"
+      },
+      {
+        "path": "connor_backend::spec::markdown::SpecMarkdown",
+        "kind": "StaticMethod",
+        "name": "block",
+        "signature": "pub fn block(text: &str) -> Result<SpecBlock, SpecError>"
+      },
+      {
+        "path": "connor_backend::spec::markdown::SpecMarkdown",
+        "kind": "StaticMethod",
+        "name": "render",
+        "signature": "pub fn render(document: &SpecDocument<'_>) -> String"
+      },
+      {
         "path": "connor_backend::spec::mermaid",
         "kind": "Struct",
         "name": "MermaidHelpers",
@@ -7929,8 +8001,8 @@
       {
         "path": "connor_backend::spec::migrate::MigrateHelpers",
         "kind": "StaticMethod",
-        "name": "spec_text",
-        "signature": "pub fn spec_text(folder: &str, meta: &ConnorFolderMeta) -> String"
+        "name": "spec_document",
+        "signature": "pub fn spec_document(folder: &str, meta: &ConnorFolderMeta) -> String"
       },
       {
         "path": "connor_backend::spec::migrate::MigrateOutcome",
@@ -7955,6 +8027,12 @@
         "kind": "StaticMethod",
         "name": "parse",
         "signature": "pub fn parse(text: &str, folder: &str) -> Result<Spec, Vec<SpecError>>"
+      },
+      {
+        "path": "connor_backend::spec::parser::SpecParser",
+        "kind": "StaticMethod",
+        "name": "parse_dsl",
+        "signature": "pub fn parse_dsl(text: &str, folder: &str) -> Result<Spec, Vec<SpecError>>"
       }
     ],
     "apps/cli": [

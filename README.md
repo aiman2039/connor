@@ -17,7 +17,7 @@ Requirements: Rust (toolchain from `rust-toolchain.toml`), Node 22 + npm.
 
 ## Use
 
-    connor init     # component metadata, .connor.spec drafts and AGENTS.md for a repo
+    connor init     # component metadata, .connor.md drafts and AGENTS.md for a repo
     connor check    # architecture findings (exit 1), first failing stage; --all, --format json, -v (index cache state), --explain C0004
     connor check --fix   # mechanical fixes (C0001 drafts, stale uses/allow); --dry-run diff, --fix-uses adds C0004 to uses
     connor api snapshot  # approve the public Rust API of every component: writes connor-api.json

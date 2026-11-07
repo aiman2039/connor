@@ -8,7 +8,7 @@ struct ActiveAllow<'a> {
     code: Code,
     target: String,
     entry: AllowEntry,
-    /// Where the allow is written (`.connor.jsonc` or `.connor.spec`) and its line.
+    /// Where the allow is written (`.connor.jsonc` or `.connor.md`) and its line.
     file: String,
     line: Option<usize>,
     used: bool,

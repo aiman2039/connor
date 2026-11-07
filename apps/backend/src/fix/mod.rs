@@ -1,15 +1,15 @@
 //! `connor check --fix`: mechanical fixes for `connor check` findings. It never decides
 //! intent for the user:
 //!
-//! - C0005 (unused `uses` entry): removes the entry from `.connor.spec`.
-//! - C0007 (unused `allow`): removes the `allow` line from `.connor.spec`.
-//! - C0001 (manifest, no `.connor.jsonc`): creates draft `.connor.jsonc` / `.connor.spec`
+//! - C0005 (unused `uses` entry): removes the entry from `.connor.md`.
+//! - C0007 (unused `allow`): removes the `allow` line from `.connor.md`.
+//! - C0001 (manifest, no `.connor.jsonc`): creates draft `.connor.jsonc` / `.connor.md`
 //!   with the `connor init` code path.
 //! - C0004 (undeclared dependency): adds the target to `uses`, only when asked
 //!   (`--fix-uses`), because that changes intent. Never adds a `never` folder.
 //!
 //! Every other finding needs a human. Spec edits keep comments, blank lines and order;
-//! a `.connor.spec` that does not parse is never edited.
+//! a `.connor.md` that does not parse is never edited.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -63,7 +63,7 @@ pub struct FixOptions {
     pub add_uses: bool,
 }
 
-/// One edit of a `.connor.spec`.
+/// One edit of a `.connor.md`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum SpecOp {
     RemoveUses(String),
@@ -146,7 +146,7 @@ impl FixHelpers {
     }
 
     /// Spec edits per component folder, in finding order. Only components whose
-    /// `.connor.spec` parsed get edits.
+    /// `.connor.md` parsed get edits.
     fn spec_ops(
         workspace_root: &Path,
         report: &CheckReport,
@@ -191,7 +191,7 @@ impl FixHelpers {
         Ok(ops)
     }
 
-    /// Applies `ops` to one component's `.connor.spec`, one edit at a time.
+    /// Applies `ops` to one component's `.connor.md`, one edit at a time.
     fn plan_spec(
         workspace_root: &Path,
         folder: &str,
@@ -247,7 +247,7 @@ impl FixHelpers {
         }
     }
 
-    /// C0001: the draft `.connor.jsonc` / `.connor.spec` that `connor init` plans for each
+    /// C0001: the draft `.connor.jsonc` / `.connor.md` that `connor init` plans for each
     /// reported folder. Other `connor init` files (a root component, `AGENTS.md`) are skipped.
     fn plan_new_components(
         workspace_root: &Path,

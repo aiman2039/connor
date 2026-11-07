@@ -19,6 +19,7 @@ import { oneDark } from '@codemirror/theme-one-dark';
 import { api } from './api.js';
 import type { FilePreview, FlowNode } from './types.js';
 import { isJsonFile } from './componentFiles.js';
+import { connorSpec, isConnorFence } from './connorSpec.js';
 
 export interface FileEditorProps {
   path: string;
@@ -30,13 +31,17 @@ export interface FileEditorProps {
   onClose?: () => void;
 }
 
-/** Language support by file name. `.connor.jsonc` is JSONC; `.connor.spec` stays plain. */
+/** The spec DSL, for the ```connor block of a `.connor.md`. */
+const connorLanguage = StreamLanguage.define(connorSpec);
+
+/** Language support by file name. `.connor.jsonc` is JSONC; Markdown highlights a
+ *  ```connor block with the spec DSL. */
 export function languageFor(path: string): Extension[] {
   const name = path.split('/').pop() ?? path;
   if (name.endsWith('.rs')) return [rust()];
   if (/\.(ts|tsx|mts|cts)$/.test(name)) return [javascript({ typescript: true, jsx: name.endsWith('x') })];
   if (/\.(js|jsx|mjs|cjs)$/.test(name)) return [javascript({ jsx: name.endsWith('x') })];
-  if (name.endsWith('.md')) return [markdown()];
+  if (name.endsWith('.md')) return [markdown({ codeLanguages: (info) => (isConnorFence(info) ? connorLanguage : null) })];
   if (isJsonFile(name)) return [json()];
   if (name.endsWith('.toml') || name === 'Cargo.lock') return [StreamLanguage.define(toml)];
   if (/\.ya?ml$/.test(name)) return [StreamLanguage.define(yaml)];

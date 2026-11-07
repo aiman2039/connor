@@ -748,12 +748,12 @@ pub(crate) mod tests {
             &root,
             ".",
             "write_file",
-            json!({ "path": "a/.connor.spec", "content": "component a" }),
+            json!({ "path": "a/.connor.md", "content": "```connor\ncomponent a\n```\n" }),
         )
         .await;
         assert!(matches!(
             out,
-            ToolOutcome::NeedsApproval(Approval::Write { reason, .. }) if reason.contains("`.connor.spec` defines the component")
+            ToolOutcome::NeedsApproval(Approval::Write { reason, .. }) if reason.contains("`.connor.md` defines the component")
         ));
         let ctx = ToolContext {
             workspace_root: &root,

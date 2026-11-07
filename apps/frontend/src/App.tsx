@@ -1578,7 +1578,7 @@ export default function App() {
                     <Select
                       value={selectedFlow}
                       disabled={graphMode !== 'components'}
-                      title="Draw a flow declared in a .connor.spec"
+                      title="Draw a flow declared in a .connor.md"
                       aria-label="Flow"
                       onFocus={() => {
                         if (!checkData && !checking) void refreshCheck();

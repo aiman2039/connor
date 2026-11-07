@@ -2427,8 +2427,8 @@ mod tests {
         )
         .unwrap();
         std::fs::write(
-            root.join("a/.connor.spec"),
-            "component a\nuses .\nnever b\nflow f\n  a -> .\n",
+            root.join("a/.connor.md"),
+            "# A\n\n```connor\ncomponent a\nuses .\nnever b\nflow f\n  a -> .\n```\n",
         )
         .unwrap();
         std::fs::create_dir_all(root.join("b")).unwrap();
@@ -2814,7 +2814,11 @@ mod tests {
             "a/.connor.jsonc",
             "{ \"title\": \"A\", \"oneLiner\": \"a\" }",
         );
-        write(&root, "a/.connor.spec", "component a\nuses .\n");
+        write(
+            &root,
+            "a/.connor.md",
+            "```connor\ncomponent a\nuses .\n```\n",
+        );
         write(&root, "b/Cargo.toml", "");
         let state = SharedState::new(root, Err("no model".to_string()));
         let (status, body) = call(state, "GET", "/api/check", None).await;
@@ -2846,9 +2850,9 @@ mod tests {
         assert_eq!(
             body["intents"],
             json!([
-                // Without a `.connor.spec`, the intent comes from `.connor.jsonc` (no deps).
+                // Without a `.connor.md`, the intent comes from `.connor.jsonc` (no deps).
                 { "component": ".", "file": ".connor.jsonc", "uses": [], "never": [] },
-                { "component": "a", "file": "a/.connor.spec", "uses": ["."], "never": [] },
+                { "component": "a", "file": "a/.connor.md", "uses": ["."], "never": [] },
             ])
         );
         assert_eq!(body["specs"][0]["component"], "a");

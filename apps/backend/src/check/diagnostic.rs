@@ -4,7 +4,7 @@ use serde::{Serialize, Serializer};
 /// findings: a later stage is only as good as the files and intent before it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stage {
-    /// Stage 1: `.connor.jsonc` / `.connor.spec` files and folder layout.
+    /// Stage 1: `.connor.jsonc` / `.connor.md` files and folder layout.
     Metadata,
     /// Stage 2: declared intent is valid (`uses` targets, `allow` entries).
     Intent,
@@ -62,9 +62,9 @@ pub enum Code {
     C0006,
     /// An `allow` entry that matches no finding.
     C0007,
-    /// A `.connor.spec` file is invalid (or has no `.connor.jsonc` beside it).
+    /// A `.connor.md` file is invalid (or has no `.connor.jsonc` beside it).
     C0008,
-    /// Dependencies or allows declared in both `.connor.jsonc` and `.connor.spec`.
+    /// Dependencies or allows declared in both `.connor.jsonc` and `.connor.md`.
     C0009,
     /// A real dependency on a folder the spec lists under `never`.
     C0010,

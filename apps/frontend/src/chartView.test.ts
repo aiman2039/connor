@@ -48,7 +48,7 @@ describe('trace edges', () => {
 });
 
 
-const finding = (code: string, component: string | null, target: string | null, file = 'x/.connor.spec'): CheckDiagnostic => ({
+const finding = (code: string, component: string | null, target: string | null, file = 'x/.connor.md'): CheckDiagnostic => ({
   file,
   line: null,
   code,
@@ -69,7 +69,7 @@ describe('violations overlay', () => {
 
   it('colors declared, unused, undeclared and forbidden dependencies; worst wins', () => {
     const intents = [
-      { component: 'apps/cli', file: 'apps/cli/.connor.spec', uses: ['apps/backend/src/check', 'apps/backend/src/llm'], never: ['apps/frontend'] },
+      { component: 'apps/cli', file: 'apps/cli/.connor.md', uses: ['apps/backend/src/check', 'apps/backend/src/llm'], never: ['apps/frontend'] },
       { component: 'apps/backend/src/check', file: '', uses: ['apps/backend/src/scope'], never: [] },
     ];
     const diagnostics = [
@@ -113,7 +113,7 @@ describe('declared flows', () => {
   };
 
   it('numbers steps, rolls them up, and marks open steps', () => {
-    const open = finding('C0011', 'apps/cli', 'check', 'apps/cli/.connor.spec');
+    const open = finding('C0011', 'apps/cli', 'check', 'apps/cli/.connor.md');
     open.line = 10;
     const { edges, nodes } = flowOverlay({ component: 'apps/cli' }, flow, [open], visible);
     expect(edges).toEqual([
@@ -284,7 +284,7 @@ describe('folder helpers', () => {
 
 describe('overlay edge cases', () => {
   it('drops dependencies inside one visible node or without a visible owner', () => {
-    const intents = [{ component: 'a/x', file: 'a/x/.connor.spec', uses: ['a/y', 'b'], never: [] }];
+    const intents = [{ component: 'a/x', file: 'a/x/.connor.md', uses: ['a/y', 'b'], never: [] }];
     const diagnostics = [finding('C0004', 'a/x', null), finding('C9999', 'a/x', 'b')];
     expect(violationOverlay(intents, diagnostics, ['a'])).toEqual([]);
     expect(violationOverlay(intents, diagnostics, ['a', 'b'])).toEqual([
@@ -307,9 +307,9 @@ describe('overlay edge cases', () => {
         { from: { folder: 'b', symbol: null }, to: { folder: 'zz', symbol: null }, line: 4 },
       ],
     };
-    const open = finding('C0011', '.', 'f', '.connor.spec');
+    const open = finding('C0011', '.', 'f', '.connor.md');
     open.line = 3;
-    const otherFlow = finding('C0011', '.', 'g', '.connor.spec');
+    const otherFlow = finding('C0011', '.', 'g', '.connor.md');
     otherFlow.line = 2;
     const { edges, nodes } = flowOverlay({ component: '.' }, flow, [open, otherFlow], ['a', 'b']);
     expect(edges).toEqual([{ from: 'a', to: 'b', label: '2. go', open: true }]);

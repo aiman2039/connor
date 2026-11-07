@@ -1,3 +1,4 @@
+import { SPEC_FILE, componentFile } from './componentFiles.js';
 import type { CheckDiagnostic, ComponentIntent, FlowEdge, FlowNode, GraphDiff, SpecFlow, SpecView } from './types.js';
 
 /** Stable identity of a directed edge between two nodes. */
@@ -124,7 +125,7 @@ export function flowOverlay(
   diagnostics: readonly CheckDiagnostic[],
   visible: readonly string[],
 ): { edges: FlowStepEdge[]; nodes: Set<string> } {
-  const specFile = spec.component === '.' ? '.connor.spec' : `${spec.component}/.connor.spec`;
+  const specFile = componentFile(spec.component, SPEC_FILE);
   const openLines = new Set(
     diagnostics
       .filter((d) => d.code === 'C0011' && d.target === flow.name && d.file === specFile)
