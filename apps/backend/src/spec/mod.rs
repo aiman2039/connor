@@ -14,12 +14,14 @@
 //!   emits report
 //! ```
 
+mod editor;
 mod mermaid;
 mod migrate;
 mod parser;
 
 use serde::Serialize;
 
+pub use editor::SpecEditor;
 pub use mermaid::MermaidHelpers;
 pub use migrate::{MigrateHelpers, MigrateOutcome};
 pub use parser::SpecParser;

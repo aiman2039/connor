@@ -19,6 +19,7 @@ Requirements: Rust (toolchain from `rust-toolchain.toml`), Node 22 + npm.
 
     connor init     # component metadata, .connor.spec drafts and AGENTS.md for a repo
     connor check    # architecture findings (exit 1), first failing stage; --all, --format json, --explain C0004
+    connor check --fix   # mechanical fixes (C0001 drafts, stale uses/allow); --dry-run diff, --fix-uses adds C0004 to uses
     connor serve    # web UI + API on 127.0.0.1:3001; open the printed URL (session token)
     connor chat     # scoped agent in the terminal
 
