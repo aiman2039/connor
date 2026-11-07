@@ -36,6 +36,16 @@ pub struct CreateAgentThreadBody {
     pub worktree: Option<bool>,
 }
 
+/// Input for [`RouteHelpers::new_agent_thread`].
+pub(super) struct NewAgentThread<'a> {
+    pub scope: &'a str,
+    pub goal: String,
+    /// `Some(false)` = main tree; otherwise the default (own worktree when possible).
+    pub worktree: Option<bool>,
+    /// Added as a `[context]` note to the first message.
+    pub context: Option<String>,
+}
+
 /// `POST /api/agent/threads/{id}/worktree`.
 #[derive(Deserialize)]
 pub struct AgentWorktreeBody {
@@ -158,23 +168,51 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
         Json(body): Json<CreateAgentThreadBody>,
     ) -> Result<Json<AgentThreadView>, BackendError> {
-        let handle = Self::model_handle(&state)?;
-        let scope = ScopeHelpers::normalize_rel_folder(&body.scope);
+        let CreateAgentThreadBody {
+            scope,
+            goal,
+            worktree,
+        } = body;
+        let (root, header, thread) = Self::new_agent_thread(
+            &state,
+            NewAgentThread {
+                scope: &scope,
+                goal,
+                worktree,
+                context: None,
+            },
+        )?;
+        Ok(Json(Self::view(&root, &header, &thread)))
+    }
+
+    /// Creates and saves a thread. Shared by thread create and change-request accept.
+    pub(super) fn new_agent_thread(
+        state: &SharedState,
+        input: NewAgentThread<'_>,
+    ) -> Result<(PathBuf, ThreadHeader, AgentThread), BackendError> {
+        let NewAgentThread {
+            scope,
+            goal,
+            worktree,
+            context,
+        } = input;
+        let handle = Self::model_handle(state)?;
+        let scope = ScopeHelpers::normalize_rel_folder(scope);
         if !state.workspace_root.join(&scope).is_dir() {
             return Err(BackendError::BadRequest {
                 reason: format!("scope `{scope}` is not a folder in the repo"),
             });
         }
-        let root = Self::canonical_root(&state)?;
+        let root = Self::canonical_root(state)?;
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
-        let worktree = if body.worktree == Some(false) {
+        let worktree = if worktree == Some(false) {
             None
         } else {
             Self::new_worktree(&root, &id, None)?
         };
         let header = ThreadHeader {
             id: id.clone(),
-            goal: body.goal.clone(),
+            goal: goal.clone(),
             provider: handle.settings.provider.as_str().to_string(),
             model: handle.settings.model.clone(),
             created_ms: std::time::SystemTime::now()
@@ -183,11 +221,14 @@ impl RouteHelpers {
             parent: None,
             worktree,
         };
-        let thread = AgentThread::new(id, scope, body.goal);
+        let mut thread = AgentThread::new(id, scope, goal);
+        if let Some(text) = context.filter(|t| !t.trim().is_empty()) {
+            thread.add_context(&text);
+        }
         ThreadStore::new(&root)
             .create(&header, &thread)
             .map_err(Self::store_error)?;
-        Ok(Json(Self::view(&root, &header, &thread)))
+        Ok((root, header, thread))
     }
 
     pub(super) async fn get_agent_thread(
@@ -550,7 +591,7 @@ impl RouteHelpers {
             })
     }
 
-    fn canonical_root(state: &SharedState) -> Result<PathBuf, BackendError> {
+    pub(super) fn canonical_root(state: &SharedState) -> Result<PathBuf, BackendError> {
         state
             .workspace_root
             .canonicalize()
@@ -560,7 +601,7 @@ impl RouteHelpers {
             })
     }
 
-    fn view(
+    pub(super) fn view(
         root: &std::path::Path,
         header: &ThreadHeader,
         thread: &AgentThread,

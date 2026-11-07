@@ -111,7 +111,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'workspace' | 'providers' | 'usage' | 'settings'>(
     'workspace',
   );
-  const [goal, setGoal] = useState('Build and verify scoped agent features with One-by-One review');
+  const [goal, setGoal] = useState('');
   const [config, setConfig] = useState<HarnessConfig>(defaultConfig);
   const [rootNodes, setRootNodes] = useState<FlowNode[]>([]);
   const [rootEdges, setRootEdges] = useState<FlowEdge[]>([]);

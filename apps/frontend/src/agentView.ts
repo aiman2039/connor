@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentRunResponse, AgentThreadHeader, Approval, FlowNode, PromptPreview, PromptWrapFields, TranscriptEntry } from './types.js';
+import type { AgentEvent, AgentRunResponse, AgentThreadHeader, Approval, ChangeRequest, FlowNode, PromptPreview, PromptWrapFields, TranscriptEntry } from './types.js';
 
 /** Scope folder for an agent thread opened on a node: folders scope to themselves, files to their folder. */
 export function scopeForNode(node: Pick<FlowNode, 'kind' | 'folder'>): string {
@@ -133,7 +133,52 @@ export function diffLineClass(line: string): 'add' | 'del' | 'hunk' | 'file' | '
   return '';
 }
 
+/** Label for the meta-row button, or null when no request is open. */
+export function requestsLabel(requests: readonly Pick<ChangeRequest, 'status'>[]): string | null {
+  const open = requests.filter((r) => r.status === 'open').length;
+  return open === 0 ? null : `Requests (${open})`;
+}
+
+/** Where a request came from: `from <scope> · thread <id>`. */
+export function requestOrigin(request: Pick<ChangeRequest, 'from_scope' | 'from_thread'>): string {
+  const scope = request.from_scope === '.' ? 'repo root' : request.from_scope;
+  return `from ${scope} · thread ${request.from_thread}`;
+}
+
 /** The command that brings a thread's work into the current branch. */
 export function mergeCommand(branch: string): string {
   return `git merge ${branch}`;
+}
+
+export type ContextTab = 'message' | 'system' | 'wraps' | 'rules' | 'history';
+
+/** Labels for the composer's context buttons, with sizes (tokens, counts). */
+export function contextTabs(
+  preview: Pick<PromptPreview, 'items' | 'wraps' | 'totalTokens'> | null,
+  history: { messages: number; contextTokens: number; summary: string | null },
+): { id: ContextTab; label: string; title: string }[] {
+  const wraps = preview ? wrapChip(preview) : null;
+  return [
+    { id: 'message', label: 'Message', title: 'The message exactly as it will be sent' },
+    {
+      id: 'system',
+      label: preview ? `System ~${preview.totalTokens}` : 'System',
+      title: 'Every part of the system prompt, with token estimates',
+    },
+    {
+      id: 'wraps',
+      label: wraps ? `Prefix/suffix · ${preview!.wraps.length}` : 'Prefix/suffix · none',
+      title: 'Text that .connor.jsonc files put around the system prompt and your messages',
+    },
+    {
+      id: 'rules',
+      label: preview ? `Rules ~${ruleTokens(preview)}` : 'Rules',
+      title: 'AGENTS.md files and rule toggles re-sent on every model call',
+    },
+    {
+      id: 'history',
+      label: `History · ${history.messages}${history.summary ? ' + summary' : ''}`,
+      title: `Conversation so far; the last call used ~${Math.round(history.contextTokens / 1000)}k tokens`,
+    },
+  ];
 }

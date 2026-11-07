@@ -4,6 +4,7 @@ mod facts;
 mod feedback;
 mod gate;
 mod persist;
+mod requests;
 
 pub use assets::AssetHelpers;
 pub use feedback::{PermissionFeedback, PermissionFeedbackInput};
@@ -523,6 +524,9 @@ impl RouteHelpers {
                 "/agent/threads/{id}/worktree",
                 post(Self::agent_thread_worktree),
             )
+            .route("/requests", get(Self::list_requests))
+            .route("/requests/{id}/accept", post(Self::accept_request))
+            .route("/requests/{id}/dismiss", post(Self::dismiss_request))
             .with_state(state);
 
         // No CORS layer: the UI is same-origin (embedded, or behind the Vite proxy).
@@ -2200,10 +2204,10 @@ mod tests {
         .await
         .unwrap()
         .0;
-        // The main thread starts with seeded items; the model's items are appended after them.
-        let added = &thread.review_queue[thread.review_queue.len() - 2..];
+        // The queue starts empty; the model's items are numbered from 1.
+        let added = &thread.review_queue[..];
         let titles: Vec<&str> = added.iter().map(|i| i.title.as_str()).collect();
-        assert_eq!(titles, ["4. Add test", "5. Fix bug"]);
+        assert_eq!(titles, ["1. Add test", "2. Fix bug"]);
         assert_eq!(added[1].options, ["Approve", "Revise", "Skip"]);
     }
 
@@ -3038,6 +3042,115 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn change_requests_open_as_scoped_threads_or_are_dismissed() {
+        let root = repo();
+        write(&root, "a/.connor.jsonc", "{}");
+        write(&root, "b/.connor.jsonc", "{}");
+        let ask = ContentBlock::ToolUse {
+            id: "c1".to_string(),
+            name: "request_change".to_string(),
+            input: json!({ "component": "b", "title": "Add y to b", "details": "a needs y" }),
+        };
+        let done = ContentBlock::Text {
+            text: "filed".to_string(),
+        };
+        let state = SharedState::new(
+            root.clone(),
+            scripted_turns(vec![
+                (vec![ask], StopReason::ToolUse),
+                (vec![done], StopReason::EndTurn),
+            ]),
+        );
+        let (_, created) = call(
+            Arc::clone(&state),
+            "POST",
+            "/api/agent/threads",
+            Some(json!({ "scope": "a", "goal": "g" })),
+        )
+        .await;
+        let from = created["id"].as_str().unwrap().to_string();
+        let (status, sent) = call(
+            Arc::clone(&state),
+            "POST",
+            &format!("/api/agent/threads/{from}/messages"),
+            Some(json!({ "text": "go" })),
+        )
+        .await;
+        assert_eq!(status, 200, "{sent}");
+        let list = |query: &'static str| {
+            let state = Arc::clone(&state);
+            async move { call(state, "GET", &format!("/api/requests{query}"), None).await }
+        };
+        let (status, open) = list("?status=open").await;
+        assert_eq!(status, 200, "{open}");
+        let open = open.as_array().unwrap().clone();
+        assert_eq!(open.len(), 1, "{open:?}");
+        let id = open[0]["id"].as_str().unwrap().to_string();
+        assert_eq!(open[0]["from_thread"], json!(from));
+        assert_eq!(open[0]["from_scope"], json!("a"));
+        assert_eq!(open[0]["component"], json!("b"));
+
+        let (status, accepted) = call(
+            Arc::clone(&state),
+            "POST",
+            &format!("/api/requests/{id}/accept"),
+            None,
+        )
+        .await;
+        assert_eq!(status, 200, "{accepted}");
+        let thread = &accepted["thread"];
+        assert_eq!(thread["scope"], json!("b"));
+        assert_eq!(thread["goal"], json!("Add y to b"));
+        let note = thread["transcript"][0]["text"].as_str().unwrap();
+        assert!(note.starts_with("[context] Change request `"), "{note}");
+        assert!(note.contains("a needs y"), "{note}");
+        assert_eq!(accepted["request"]["status"], json!("accepted"));
+        assert_eq!(accepted["request"]["thread_id"], thread["id"]);
+        let (_, reloaded) = call(
+            Arc::clone(&state),
+            "GET",
+            &format!("/api/agent/threads/{}", thread["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+        assert_eq!(reloaded["transcript"][0]["text"], json!(note));
+        assert_eq!(list("?status=open").await.1, json!([]));
+        assert_eq!(
+            list("?status=accepted").await.1.as_array().unwrap().len(),
+            1
+        );
+        let accept_again = call(
+            Arc::clone(&state),
+            "POST",
+            &format!("/api/requests/{id}/accept"),
+            None,
+        )
+        .await;
+        assert_eq!(accept_again.0, 409);
+
+        let other = crate::agent::ChangeRequest::open(crate::agent::NewRequest {
+            from_thread: &from,
+            from_scope: "a",
+            component: "b",
+            title: "Other",
+            details: "",
+        });
+        crate::agent::RequestStore::new(&root).save(&other).unwrap();
+        let dismiss = |id: String| {
+            let state = Arc::clone(&state);
+            async move { call(state, "POST", &format!("/api/requests/{id}/dismiss"), None).await }
+        };
+        let (status, dismissed) = dismiss(other.id.clone()).await;
+        assert_eq!(status, 200, "{dismissed}");
+        assert_eq!(dismissed["status"], json!("dismissed"));
+        assert_eq!(dismiss(other.id.clone()).await.0, 409);
+        assert_eq!(dismiss("nope".to_string()).await.0, 404);
+        assert_eq!(list("?status=open").await.1, json!([]));
+        assert_eq!(list("").await.1.as_array().unwrap().len(), 2);
+        assert_eq!(list("?status=bogus").await.0, 400);
+    }
+
+    #[tokio::test]
     async fn unknown_threads_are_not_found() {
         let state = SharedState::new(repo(), Err("no model".to_string()));
         let (status, body) = call(state, "POST", "/api/threads/nope/bisect/submit", None).await;
@@ -3248,7 +3361,18 @@ mod tests {
     async fn submitted_review_answers_are_logged() {
         let state = SharedState::new(repo(), Err("no model".to_string()));
         let (thread_id, item_id, title) = {
-            let threads = state.threads.read().await;
+            let mut threads = state.threads.write().await;
+            threads[0].review_queue.push(crate::bisect::ReviewItem {
+                id: "item-1".to_string(),
+                title: "1. Scope".to_string(),
+                prompt: "Keep the scope?".to_string(),
+                options: vec!["Approve".to_string()],
+                draft_answer: String::new(),
+                comments: Vec::new(),
+                status: crate::bisect::ReviewItemStatus::Unanswered,
+                expanded_detail: None,
+                target_files: Vec::new(),
+            });
             let item = &threads[0].review_queue[0];
             (threads[0].id.clone(), item.id.clone(), item.title.clone())
         };
