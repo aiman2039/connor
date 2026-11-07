@@ -89,10 +89,12 @@ describe('api client', () => {
 
   it('sends agent decisions and messages to the thread', async () => {
     await api.sendAgentMessage('t9', 'hi');
+    await api.sendAgentMessage('t9', '', [{ media_type: 'image/png', data: 'aGk=', name: 'a.png' }]);
     await api.decideAgent('t9', 'allow_once');
     await api.decideInferred('a', 'b', 'a/x.rs:3', true);
     expect(calls.map((c) => [c.url, c.body])).toEqual([
       ['/api/agent/threads/t9/messages', { text: 'hi' }],
+      ['/api/agent/threads/t9/messages', { text: '', images: [{ media_type: 'image/png', data: 'aGk=', name: 'a.png' }] }],
       ['/api/agent/threads/t9/decision', { decision: 'allow_once' }],
       ['/api/graph/inferred', { folder: 'a', to: 'b', evidence: 'a/x.rs:3', approve: true }],
     ]);

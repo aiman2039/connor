@@ -146,7 +146,9 @@ impl Handlers {
             .agent_capabilities(
                 AgentCapabilities::new()
                     .load_session(true)
-                    .prompt_capabilities(PromptCapabilities::new().embedded_context(true)),
+                    .prompt_capabilities(
+                        PromptCapabilities::new().embedded_context(true).image(true),
+                    ),
             )
             .agent_info(Implementation::new("connor", env!("CARGO_PKG_VERSION")).title("Connor"))
     }

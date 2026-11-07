@@ -554,7 +554,12 @@ impl RouteHelpers {
             )
             .route(
                 "/agent/threads/{id}/messages",
-                post(Self::send_agent_message),
+                post(Self::send_agent_message)
+                    .layer(axum::extract::DefaultBodyLimit::max(agent::SEND_BODY_LIMIT)),
+            )
+            .route(
+                "/agent/threads/{id}/attachments/{sha}",
+                get(Self::agent_attachment),
             )
             .route(
                 "/agent/threads/{id}/compact",
@@ -2344,8 +2349,9 @@ mod tests {
         let paused = RouteHelpers::send_agent_message(
             State(Arc::clone(&state)),
             AxumPath(created.id.clone()),
-            Json(agent::AgentMessageBody {
+            Json(agent::AgentSendBody {
                 text: "write b".to_string(),
+                images: Vec::new(),
             }),
         )
         .await
@@ -2567,12 +2573,91 @@ mod tests {
         RouteHelpers::send_agent_message(
             State(Arc::clone(state)),
             AxumPath(id.to_string()),
-            Json(agent::AgentMessageBody {
+            Json(agent::AgentSendBody {
                 text: text.to_string(),
+                images: Vec::new(),
             }),
         )
         .await
         .map(|j| j.0)
+    }
+
+    #[tokio::test]
+    async fn images_are_sent_saved_and_served() {
+        use axum::response::IntoResponse;
+        use base64::Engine;
+        let state = SharedState::new(repo(), scripted(&["a picture"]));
+        let created =
+            RouteHelpers::create_agent_thread(State(Arc::clone(&state)), create_body(None, None))
+                .await
+                .unwrap()
+                .0;
+        // A 2x3 PNG header: enough for the type and size checks.
+        let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13];
+        png.extend(b"IHDR");
+        png.extend(2u32.to_be_bytes());
+        png.extend(3u32.to_be_bytes());
+        png.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        let data = base64::engine::general_purpose::STANDARD.encode(&png);
+        let image = |data: String| agent::AgentImageBody {
+            media_type: Some("image/png".to_string()),
+            data,
+            name: Some("shot.png".to_string()),
+        };
+        let bad = RouteHelpers::send_agent_message(
+            State(Arc::clone(&state)),
+            AxumPath(created.id.clone()),
+            Json(agent::AgentSendBody {
+                text: "x".to_string(),
+                images: vec![image(
+                    base64::engine::general_purpose::STANDARD.encode("text"),
+                )],
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(bad, BackendError::BadRequest { .. }), "{bad}");
+        let run = RouteHelpers::send_agent_message(
+            State(Arc::clone(&state)),
+            AxumPath(created.id.clone()),
+            Json(agent::AgentSendBody {
+                text: "what is this?".to_string(),
+                images: vec![image(format!("data:image/png;base64,{data}"))],
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(run.end, "done");
+        let agent::TranscriptEntry::Image {
+            sha256,
+            media_type,
+            width,
+            ..
+        } = &run.thread.transcript[0]
+        else {
+            panic!("no image entry: {:?}", run.thread.transcript);
+        };
+        assert_eq!((media_type.as_str(), *width), ("image/png", Some(2)));
+        let served = RouteHelpers::agent_attachment(
+            State(Arc::clone(&state)),
+            AxumPath((created.id.clone(), sha256.clone())),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        assert_eq!(served.headers()["content-type"], "image/png");
+        let body = axum::body::to_bytes(served.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(body.as_ref(), png.as_slice());
+        let missing = RouteHelpers::agent_attachment(
+            State(Arc::clone(&state)),
+            AxumPath((created.id.clone(), "0".repeat(64))),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(missing, BackendError::NotFound { .. }));
     }
 
     #[tokio::test]
