@@ -8,5 +8,6 @@
     "Parses Rust and TypeScript symbols with tree-sitter and skips oversized files",
     "Adds file-to-file import edges with file:line evidence inside a folder"
   ],
-  "status": "approved"
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "explore::"]}]
 }

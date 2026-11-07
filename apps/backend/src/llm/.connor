@@ -7,5 +7,6 @@
     "Official API keys only (OPENAI_API_KEY, ANTHROPIC_API_KEY)",
     "No network in tests: mapping is tested from fixtures"
   ],
-  "status": "approved"
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "llm::"]}]
 }

@@ -347,7 +347,7 @@ mod tests {
         let dir = fixture(&[
             (
                 ".connor",
-                r#"{ "title": "T", "oneLiner": "O", "hooks": [ { "event": "turn_end", "command": [] } ] }"#,
+                r#"{ "title": "T", "oneLiner": "O", "hooks": [ { "event": "turn_end", "command": [] } ], "checks": [ { "command": ["cargo", "test"] }, { "command": [" "] } ] }"#,
             ),
             (
                 "a/.connor",
@@ -360,10 +360,11 @@ mod tests {
             .iter()
             .map(|d| (d.file.as_str(), d.message.as_str()))
             .collect();
-        assert_eq!(messages.len(), 2, "{messages:?}");
-        assert_eq!(messages[0], (".connor", "hook 1 has an empty `command`"));
+        assert_eq!(messages.len(), 3, "{messages:?}");
+        assert_eq!(messages[0], (".connor", "check 2 has an empty `command`"));
+        assert_eq!(messages[1], (".connor", "hook 1 has an empty `command`"));
         assert!(
-            messages[1].1.contains("unknown variant `on_save`"),
+            messages[2].1.contains("unknown variant `on_save`"),
             "{messages:?}"
         );
     }

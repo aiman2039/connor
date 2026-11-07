@@ -39,6 +39,21 @@ pub struct ConnorFolderMeta {
     /// Commands run on agent loop events for threads scoped here or below.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hooks: Vec<HookEntry>,
+    /// Commands that verify this component (tests, lint). Run when an agent turn that
+    /// wrote here ends; a failure warns the model, it never blocks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<ComponentCheck>,
+}
+
+/// One `.connor` `checks` entry.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentCheck {
+    /// Program and arguments, run from the repo root without a shell.
+    pub command: Vec<String>,
+    /// Default 300.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
 }
 
 /// `.connor` `prompt`: fixed text around prompts. Every field is optional.

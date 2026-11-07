@@ -7,5 +7,6 @@
     "Exit codes: 0 clean, 1 findings, 2 failure",
     "JSON output is stable and sorted for agents"
   ],
-  "status": "approved"
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-cli"]}]
 }

@@ -8,5 +8,6 @@
     "Output is sorted and byte-stable for the same input",
     "Every diagnostic fails the check unless allowed"
   ],
-  "status": "approved"
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "check::"]}]
 }

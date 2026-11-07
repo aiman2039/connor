@@ -35,6 +35,8 @@ describe('agent view helpers', () => {
         { type: 'usage', usage: {} },
         { type: 'compacted', summary: 's', removed_messages: 4 },
         { type: 'hook', event: 'pre_tool', command: 'guard.sh', outcome: 'block', text: 'no writes' },
+        { type: 'check', run: { component: 'a', command: 'cargo test', ok: true, output: '' } },
+        { type: 'check', run: { component: 'a', command: 'npm test', ok: false, output: '1 failed' } },
       ],
     });
     expect(notes).toEqual([
@@ -43,6 +45,8 @@ describe('agent view helpers', () => {
       'Scope widened to .',
       'Compacted 4 older message(s) into the summary',
       'Hook pre_tool (guard.sh) block: no writes',
+      'Check passed: cargo test (a)',
+      'Check failed: npm test (a); the model sees it next turn: 1 failed',
       'Stopped at the step limit. Send a message to continue.',
     ]);
   });

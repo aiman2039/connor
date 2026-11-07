@@ -7,5 +7,6 @@
     "Same sources give a byte-identical graph",
     "Cross-component edges carry calls, types and file:line evidence"
   ],
-  "status": "approved"
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "graph::"]}]
 }

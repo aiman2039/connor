@@ -7,5 +7,6 @@
     "Enforces free repo-wide reads and gated out-of-scope writes",
     "Tracks SHA-256 digests of AGENTS.md files across turns"
   ],
-  "status": "approved"
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "scope::"]}]
 }

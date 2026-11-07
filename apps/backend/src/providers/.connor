@@ -7,5 +7,6 @@
     "Normalizes OpenAI and Anthropic payloads to Responses wire shape",
     "Records exact injected AGENTS.md chain per turn"
   ],
-  "status": "approved"
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "providers::"]}]
 }

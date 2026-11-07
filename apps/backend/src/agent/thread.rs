@@ -155,6 +155,10 @@ pub enum AgentEvent {
     Notice {
         text: String,
     },
+    /// A `.connor` `checks` command ran after a turn that wrote into its component.
+    Check {
+        run: super::checks::CheckRun,
+    },
     Usage {
         usage: Usage,
     },

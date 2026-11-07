@@ -8,5 +8,6 @@
     "Parses Retry-After seconds and HTTP dates",
     "No database or credential storage dependencies"
   ],
-  "status": "approved"
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "inference-relay"]}]
 }
