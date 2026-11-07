@@ -370,6 +370,7 @@ pre {
 }
 
 .drawer {
+  position: relative;
   min-height: 0;
   display: none;
   flex-direction: column;
@@ -1074,6 +1075,7 @@ pre {
 /* ---------- Right dock ---------- */
 
 .dock {
+  position: relative;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -1745,14 +1747,6 @@ pre {
 }
 
 @media (max-width: 1400px) {
-  .workspace {
-    grid-template-columns: minmax(0, 1fr) 340px;
-  }
-
-  .workspace.with-drawer {
-    grid-template-columns: 240px minmax(0, 1fr) 340px;
-  }
-
   .brand-sub {
     display: none;
   }
@@ -2852,4 +2846,46 @@ button.toast-close {
 }
 .markdown-body img {
   max-width: 100%;
+}
+
+/* Panel resize handles */
+.resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 15;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.resizer-left {
+  right: -4px;
+}
+.resizer-right {
+  left: -4px;
+}
+.resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: transparent;
+  transition: background 0.12s;
+}
+.resizer:hover::after,
+.resizer:focus-visible::after,
+body.resizing .resizer::after {
+  background: var(--accent);
+}
+.resizer:focus-visible {
+  outline: none;
+}
+body.resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+.dock[hidden] {
+  display: none;
 }
