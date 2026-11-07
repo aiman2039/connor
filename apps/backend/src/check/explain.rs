@@ -49,6 +49,9 @@ nearest parent component (the root component when there is no other). The target
 the folder without `.connor.jsonc`:
 
     allow C0001 web reason "generated package, not a component"
+
+Stage: 1 of 4 (metadata). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
 "#;
 
 const C0002: &str = r#"C0002: a `.connor.jsonc` file is invalid or misses a required field.
@@ -81,6 +84,9 @@ For an empty hook or check, set `command` to a program and its arguments, for ex
 
 Suppress: you cannot suppress C0002. A broken `.connor.jsonc` file must always be fixed.
 An `allow` for C0002 gives C0006.
+
+Stage: 1 of 4 (metadata). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
 "#;
 
 const C0003: &str = r#"C0003: a declared dependency is not a valid target.
@@ -113,13 +119,16 @@ Suppress: you can suppress this finding. Add the `allow` to the declaring compon
 `.connor.spec`. The target is the entry as written:
 
     allow C0003 nope reason "component lands in the next change"
+
+Stage: 2 of 4 (intent). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
 "#;
 
 const C0004: &str = r#"C0004: a real dependency is not declared.
 
-Connor finds the real dependencies between components from the code (calls and type
-references in the SCIP index) and from `cargo metadata` (path dependencies between
-workspace packages). Each real dependency from one component to another must be in
+Connor finds the real dependencies between components from the code (references in
+the SCIP index to functions, types, constants, statics, and enum variants) and from
+`cargo metadata` (path dependencies between workspace packages). Each real dependency from one component to another must be in
 the first component's `uses` list (or `declaredDeps` when there is no
 `.connor.spec`).
 
@@ -149,20 +158,23 @@ Fix: when the dependency is intended, declare it:
     component a
     uses b
 
-When it is not intended, remove the call, type use, or Cargo dependency.
+When it is not intended, remove the call, type use, constant use, or Cargo dependency.
 
 Suppress: you can suppress this finding. Add the `allow` to the depending component's
 `.connor.spec`. The target is the folder it depends on. Use this only for an
 intentional, temporary exception:
 
     allow C0004 b reason "migration until v2"
+
+Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
 "#;
 
 const C0005: &str = r#"C0005: a declared dependency is not used.
 
 A valid `uses` entry (or `declaredDeps` entry) names a component, but Connor finds no
-real dependency from this component to it: no call, no type reference, and no Cargo
-dependency.
+real dependency from this component to it: no call, no reference to a type, constant,
+static, or enum variant, and no Cargo dependency.
 
 Why it matters: a stale entry makes the spec wider than the code. It permits a
 coupling that does not exist, so a later real dependency on that component is not
@@ -186,6 +198,9 @@ Suppress: you can suppress this finding. Add the `allow` to the declaring compon
 `.connor.spec`. The target is the declared folder:
 
     allow C0005 b reason "first call lands in the next change"
+
+Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
 "#;
 
 const C0006: &str = r#"C0006: an `allow` entry is invalid.
@@ -217,6 +232,9 @@ fix the finding it tried to hide. The valid form is:
 
 Suppress: you cannot suppress C0006. A broken `allow` must always be fixed. An `allow`
 for C0006 gives another C0006.
+
+Stage: 2 of 4 (intent). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
 "#;
 
 const C0007: &str = r#"C0007: an `allow` entry matches no finding.
@@ -244,6 +262,11 @@ Fix: delete the `allow` entry. When it should match a finding, make sure the cod
 the target folder, and the component that holds the entry are correct.
 
 Suppress: you cannot suppress C0007. An `allow` for C0007 gives C0006.
+
+Stage: 2 of 4 (intent), or the stage of the code that the `allow` names when that
+stage is later. For example, an `allow` for C0004 is unused only when stage 3
+(dependencies) has run. By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
 "#;
 
 const C0008: &str = r#"C0008: a `.connor.spec` file is invalid or has no `.connor.jsonc` beside it.
@@ -291,6 +314,9 @@ For an orphan spec, add a `.connor.jsonc` file with `title` and `oneLiner`.
 
 Suppress: you cannot suppress C0008. A broken spec must always be fixed. An `allow`
 for C0008 gives C0006.
+
+Stage: 1 of 4 (metadata). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
 "#;
 
 const C0009: &str = r#"C0009: dependencies or allows are declared in both `.connor.jsonc` and `.connor.spec`.
@@ -319,6 +345,9 @@ from `.connor.jsonc`. For a component without a spec, `connor spec migrate` writ
 spec and removes the keys from `.connor.jsonc` for you.
 
 Suppress: you cannot suppress C0009. An `allow` for C0009 gives C0006.
+
+Stage: 1 of 4 (metadata). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
 "#;
 
 const C0010: &str = r#"C0010: a real dependency goes to a folder the spec forbids.
@@ -351,6 +380,9 @@ Suppress: you can suppress this finding. Add the `allow` to the depending compon
 `.connor.spec`. The target is the folder it depends on:
 
     allow C0010 b reason "legacy call, removal tracked in an issue"
+
+Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
 "#;
 
 const C0011: &str = r#"C0011: a flow step has no code behind it (open circuit).
@@ -384,6 +416,9 @@ built yet. Add the `allow` to the `.connor.spec` that holds the flow. The target
 the flow name:
 
     allow C0011 f reason "planned flow, built in the next change"
+
+Stage: 4 of 4 (flows). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
 "#;
 
 const C0012: &str = r"C0012: a flow step names a symbol or folder that does not exist.
@@ -410,6 +445,9 @@ step to the new name.
 
 Suppress: you cannot suppress C0012. A step that names nothing must be fixed. An
 `allow` for C0012 gives C0006.
+
+Stage: 4 of 4 (flows). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
 ";
 
 #[cfg(test)]
@@ -426,6 +464,15 @@ mod tests {
             );
             assert!(page.contains("Example"), "{code} page needs an example");
             assert!(page.contains("Fix:"), "{code} page needs a fix");
+            let stage = code.stage();
+            assert!(
+                page.contains(&format!(
+                    "Stage: {} of 4 ({})",
+                    stage.number(),
+                    stage.name()
+                )),
+                "{code} page must name its stage"
+            );
         }
     }
 

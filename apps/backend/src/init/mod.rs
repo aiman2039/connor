@@ -327,7 +327,8 @@ mod tests {
         assert!(InitHelpers::write(&dir, &plan).is_err());
         let again = InitHelpers::plan(&dir, &ScipIndex::new()).unwrap();
         assert!(again.files.is_empty(), "{:?}", paths(&again));
-        let report = CheckHelpers::run(&dir, &ScipIndex::new()).unwrap();
+        let report =
+            CheckHelpers::run(&dir, &ScipIndex::new(), crate::check::CheckMode::AllStages).unwrap();
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     }
 
@@ -376,7 +377,7 @@ mod tests {
             .unwrap();
         assert_eq!(spec.content, "component a\npurpose \"Calls b\"\nuses b\n");
         InitHelpers::write(&dir, &plan).unwrap();
-        let report = CheckHelpers::run(&dir, &scip).unwrap();
+        let report = CheckHelpers::run(&dir, &scip, crate::check::CheckMode::AllStages).unwrap();
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     }
 }

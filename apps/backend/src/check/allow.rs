@@ -1,5 +1,5 @@
 use super::components::Component;
-use super::diagnostic::{Code, Diagnostic};
+use super::diagnostic::{Code, Diagnostic, Stage};
 use crate::scope::{AllowEntry, ScopeHelpers};
 
 /// A valid `allow` entry, resolved to the component that holds it.
@@ -71,6 +71,7 @@ impl AllowHelpers {
                         ),
                         component: Some(component.folder.clone()),
                         target: None,
+                        stage: Stage::Intent,
                     }),
                 }
             }
@@ -111,6 +112,8 @@ impl AllowHelpers {
             help: Some("delete this `allow`".to_string()),
             component: Some(allow.component.to_string()),
             target: None,
+            // Known unused only once the stage of the allowed code has run.
+            stage: allow.code.stage().max(Stage::Intent),
         }
     }
 }
@@ -147,6 +150,7 @@ mod tests {
             help: None,
             component: Some(component.to_string()),
             target: Some(target.to_string()),
+            stage: code.stage(),
         }
     }
 
@@ -184,6 +188,7 @@ mod tests {
             help: Some("delete this `allow`".to_string()),
             component: Some("a".to_string()),
             target: None,
+            stage: Stage::Dependencies,
         });
         assert_eq!(out, expected);
     }

@@ -15,7 +15,7 @@ use std::process::{Command, ExitCode};
 
 use chat::{ChatArgs, ChatCommand};
 use clap::{Parser, Subcommand, ValueEnum};
-use connor_backend::check::{CheckHelpers, Code};
+use connor_backend::check::{CheckHelpers, CheckMode, Code};
 use connor_backend::init::InitHelpers;
 use connor_backend::routes::{AccessGate, RouteHelpers};
 use connor_backend::scip::ScipIndex;
@@ -31,7 +31,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Check the repo against Connor's component rules. Exits 1 on any finding.
+    /// Check the repo against Connor's component rules, stage by stage. Exits 1 on any finding.
     Check(CheckArgs),
     /// Work with Connor's agent in one scoped folder. Writes outside the scope ask first.
     Chat(Box<ChatArgs>),
@@ -73,6 +73,10 @@ struct CheckArgs {
     /// Print the explanation page for a code (e.g. C0004) and exit. Does not run the check.
     #[arg(long, value_name = "CODE")]
     explain: Option<String>,
+    /// Run every stage and report every finding. By default the check stops after the
+    /// first stage with findings (1 metadata, 2 intent, 3 dependencies, 4 flows).
+    #[arg(long)]
+    all: bool,
 }
 
 #[derive(clap::Args)]
@@ -118,12 +122,19 @@ impl CheckCommand {
             root,
             format,
             explain,
+            all,
         } = args;
         if let Some(code) = explain {
             return Self::explain(code);
         }
         let root = RootHelpers::resolve(root.as_deref())?;
-        let report = CheckHelpers::run(&root, &ScipIndex::new()).map_err(|err| err.to_string())?;
+        let mode = if *all {
+            CheckMode::AllStages
+        } else {
+            CheckMode::FirstFailingStage
+        };
+        let report =
+            CheckHelpers::run(&root, &ScipIndex::new(), mode).map_err(|err| err.to_string())?;
         let output = match format {
             Format::Text => RenderHelpers::text(&report),
             Format::Json => RenderHelpers::json(&report).map_err(|err| err.to_string())?,
@@ -198,7 +209,8 @@ impl InitCommand {
             .map(|file| format!("replace the placeholder `oneLiner` in {file}"))
             .collect();
         if !plan.files.is_empty() {
-            let report = CheckHelpers::run(root, scip).map_err(|err| err.to_string())?;
+            let report = CheckHelpers::run(root, scip, CheckMode::AllStages)
+                .map_err(|err| err.to_string())?;
             steps.extend(report.diagnostics.iter().map(|d| {
                 let at = d
                     .line

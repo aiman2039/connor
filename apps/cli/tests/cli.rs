@@ -59,6 +59,7 @@ fn findings_exit_1_with_text() {
     assert!(
         text.ends_with(
             "error: 1 finding in 1 components\n\
+             stage 1 of 4 (metadata): 1 finding; fix these first, later stages were not reported (`--all` runs every stage)\n\
              For more information about a code, run `connor check --explain C0001`\n"
         ),
         "{text}"
@@ -103,6 +104,68 @@ fn findings_exit_1_with_json() {
     assert_eq!(value["components"], serde_json::json!(["."]));
     assert_eq!(value["diagnostics"][0]["code"], "C0001");
     assert_eq!(value["diagnostics"][0]["file"], "b/Cargo.toml");
+}
+
+/// A stage 1 finding (C0001 for `b`) and a stage 2 finding (C0003 in `a`).
+fn two_stages() -> PathBuf {
+    fixture(&[
+        (".connor.jsonc", VALID),
+        ("a/.connor.jsonc", VALID),
+        ("a/.connor.spec", "component a\nuses missing\n"),
+        ("b/Cargo.toml", ""),
+    ])
+}
+
+#[test]
+fn default_reports_only_the_first_failing_stage() {
+    let dir = two_stages();
+    let out = connor(&["check", "--root", dir.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1));
+    let text = stdout(&out);
+    assert!(!text.contains("C0003"), "{text}");
+    assert!(
+        text.contains(
+            "error: 1 finding in 2 components\n\
+             stage 1 of 4 (metadata): 1 finding; fix these first, later stages were not reported (`--all` runs every stage)\n"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn all_reports_every_stage() {
+    let dir = two_stages();
+    let out = connor(&["check", "--all", "--root", dir.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1));
+    let text = stdout(&out);
+    assert!(text.contains("error[C0003]"), "{text}");
+    assert!(text.contains("error[C0001]"), "{text}");
+    assert!(
+        text.contains("error: 2 findings in 2 components\n"),
+        "{text}"
+    );
+    assert!(!text.contains("stage 1 of 4"), "{text}");
+}
+
+#[test]
+fn json_has_stage_and_stopped_at_stage() {
+    let dir = two_stages();
+    let root = dir.to_str().unwrap();
+    let out = connor(&["check", "--root", root, "--format", "json"]);
+    let value: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    assert_eq!(value["stoppedAtStage"], 1);
+    assert_eq!(value["diagnostics"][0]["stage"], 1);
+    assert_eq!(value["diagnostics"].as_array().unwrap().len(), 1);
+    let out = connor(&["check", "--all", "--root", root, "--format", "json"]);
+    let value: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    assert_eq!(value["stoppedAtStage"], serde_json::Value::Null);
+    let stages: Vec<&serde_json::Value> = value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| &d["stage"])
+        .collect();
+    assert_eq!(stages, [2, 1]);
 }
 
 #[test]

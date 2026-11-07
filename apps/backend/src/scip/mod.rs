@@ -50,6 +50,16 @@ pub const TYPE_KINDS: &[&str] = &[
     "Type",
 ];
 
+/// SCIP kinds that name a value defined once and read elsewhere, with the noun used in
+/// messages. rust-analyzer reports `const` items and associated consts as `Constant`,
+/// `static` items as `StaticVariable`, and enum variants as `EnumMember`.
+/// scip-typescript sets no kinds, so these never match TypeScript symbols.
+pub const VALUE_KINDS: &[(&str, &str)] = &[
+    ("Constant", "constant"),
+    ("StaticVariable", "static"),
+    ("EnumMember", "enum variant"),
+];
+
 #[derive(Clone, Debug)]
 pub struct ScipSymbol {
     /// SCIP symbol string.

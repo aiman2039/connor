@@ -5,9 +5,9 @@ use std::process::Command;
 use serde_json::Value;
 
 use super::components::{Component, ComponentHelpers, Intent};
-use super::diagnostic::{Code, Diagnostic};
+use super::diagnostic::{Code, Diagnostic, Stage};
 use crate::error::BackendError;
-use crate::scip::{ScipGraph, ScipIndex, TYPE_KINDS};
+use crate::scip::{ScipGraph, ScipIndex, ScipRef, TYPE_KINDS, VALUE_KINDS};
 use crate::scope::{META_FILE, ScopeHelpers};
 
 /// A real dependency between two components, with the first evidence found for it.
@@ -37,9 +37,39 @@ impl DependencyHelpers {
         Ok(Self::first_per_pair(edges))
     }
 
-    /// C0003, C0004, C0005, C0010 from each component's intent (`.connor.spec` or `.connor.jsonc`).
+    /// C0003: `uses` entries that do not name another component. Needs no index.
+    pub(super) fn targets(components: &[Component]) -> Vec<Diagnostic> {
+        let folders = Self::folders(components);
+        let mut out = Vec::new();
+        for component in components {
+            let Some(intent) = component.intent() else {
+                continue;
+            };
+            let folder = component.folder.as_str();
+            let list = Self::list_name(&intent);
+            for dep in &intent.uses {
+                let target = &dep.folder;
+                if let Some(reason) = Self::invalid_target(folder, target, &folders) {
+                    out.push(Diagnostic {
+                        file: intent.file.clone(),
+                        line: dep.line,
+                        code: Code::C0003,
+                        message: format!("`{list}` entry `{target}` {reason}"),
+                        help: Some(format!("remove `{target}` from `{list}`")),
+                        component: Some(folder.to_string()),
+                        target: Some(target.clone()),
+                        stage: Stage::Intent,
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// C0004, C0005, C0010 from each component's intent (`.connor.spec` or `.connor.jsonc`)
+    /// and the real edges. Entries that are C0003 are skipped here.
     pub(super) fn check(components: &[Component], edges: &[Edge]) -> Vec<Diagnostic> {
-        let folders: BTreeSet<&str> = components.iter().map(|c| c.folder.as_str()).collect();
+        let folders = Self::folders(components);
         let used: BTreeSet<(&str, &str)> = edges
             .iter()
             .map(|e| (e.from.as_str(), e.to.as_str()))
@@ -51,37 +81,25 @@ impl DependencyHelpers {
                 continue;
             };
             let folder = component.folder.as_str();
-            let list = if intent.from_spec {
-                "uses"
-            } else {
-                "declaredDeps"
-            };
+            let list = Self::list_name(&intent);
             let mut valid = BTreeSet::new();
             for dep in &intent.uses {
                 let target = dep.folder.clone();
-                let base = Diagnostic {
-                    file: intent.file.clone(),
-                    line: dep.line,
-                    code: Code::C0003,
-                    message: String::new(),
-                    help: Some(format!("remove `{target}` from `{list}`")),
-                    component: Some(folder.to_string()),
-                    target: Some(target.clone()),
-                };
-                if let Some(reason) = Self::invalid_target(folder, &target, &folders) {
-                    out.push(Diagnostic {
-                        message: format!("`{list}` entry `{target}` {reason}"),
-                        ..base
-                    });
+                if Self::invalid_target(folder, &target, &folders).is_some() {
                     continue;
                 }
                 if !used.contains(&(folder, target.as_str())) {
                     out.push(Diagnostic {
+                        file: intent.file.clone(),
+                        line: dep.line,
                         code: Code::C0005,
                         message: format!(
                             "declared dependency `{target}` is not used by `{folder}`"
                         ),
-                        ..base
+                        help: Some(format!("remove `{target}` from `{list}`")),
+                        component: Some(folder.to_string()),
+                        target: Some(target.clone()),
+                        stage: Stage::Dependencies,
                     });
                 }
                 valid.insert(target);
@@ -111,13 +129,9 @@ impl DependencyHelpers {
                     )),
                     component: Some(edge.from.clone()),
                     target: Some(edge.to.clone()),
+                    stage: Stage::Dependencies,
                 });
             } else if !allowed.contains(&edge.to) {
-                let list = if intent.from_spec {
-                    "uses"
-                } else {
-                    "declaredDeps"
-                };
                 out.push(Diagnostic {
                     file: edge.file.clone(),
                     line: edge.line,
@@ -127,15 +141,31 @@ impl DependencyHelpers {
                         edge.from, edge.to, edge.via
                     ),
                     help: Some(format!(
-                        "add `{}` to `{list}` in `{}`",
-                        edge.to, intent.file
+                        "add `{}` to `{}` in `{}`",
+                        edge.to,
+                        Self::list_name(intent),
+                        intent.file
                     )),
                     component: Some(edge.from.clone()),
                     target: Some(edge.to.clone()),
+                    stage: Stage::Dependencies,
                 });
             }
         }
         out
+    }
+
+    fn folders(components: &[Component]) -> BTreeSet<&str> {
+        components.iter().map(|c| c.folder.as_str()).collect()
+    }
+
+    /// The name of the list the intent's dependencies are written in.
+    fn list_name(intent: &Intent) -> &'static str {
+        if intent.from_spec {
+            "uses"
+        } else {
+            "declaredDeps"
+        }
     }
 
     fn invalid_target(folder: &str, dep: &str, folders: &BTreeSet<&str>) -> Option<String> {
@@ -170,13 +200,14 @@ impl DependencyHelpers {
         Ok(graph)
     }
 
-    /// Calls and type references that cross a component boundary.
+    /// Calls, type references, and constant / static / enum variant references that
+    /// cross a component boundary.
     fn scip_edges(folders: &[&str], graph: &ScipGraph) -> Vec<Edge> {
         graph
             .refs
             .iter()
-            .filter(|r| r.callee_callable || TYPE_KINDS.contains(&r.callee_kind.as_str()))
             .filter_map(|r| {
+                let via = Self::via(r)?;
                 let from = Self::owner(folders, &r.from_file)?;
                 let to = Self::owner(folders, &r.to_file)?;
                 Self::counts(from, to).then(|| Edge {
@@ -184,14 +215,27 @@ impl DependencyHelpers {
                     to: to.to_string(),
                     file: r.from_file.clone(),
                     line: Some(r.line as usize),
-                    via: if r.callee_callable {
-                        format!("calls `{}()`", r.callee_name)
-                    } else {
-                        format!("uses type `{}`", r.callee_name)
-                    },
+                    via,
                 })
             })
             .collect()
+    }
+
+    /// Why a reference is a dependency, e.g. "uses constant `META_FILE`"; `None` for
+    /// references that do not count (fields, modules, locals).
+    fn via(r: &ScipRef) -> Option<String> {
+        let name = &r.callee_name;
+        let kind = r.callee_kind.as_str();
+        if r.callee_callable {
+            return Some(format!("calls `{name}()`"));
+        }
+        if TYPE_KINDS.contains(&kind) {
+            return Some(format!("uses type `{name}`"));
+        }
+        VALUE_KINDS
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .map(|(_, noun)| format!("uses {noun} `{name}`"))
     }
 
     /// Dependencies between workspace packages, from `cargo metadata`.
@@ -325,7 +369,6 @@ impl DependencyHelpers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scip::ScipRef;
     use crate::scope::ConnorFolderMeta;
 
     const FOLDERS: [&str; 4] = [".", "a", "a/inner", "b"];
@@ -412,6 +455,37 @@ mod tests {
     }
 
     #[test]
+    fn scip_edges_count_constants_statics_and_enum_variants() {
+        let with_kind = |to_file: &str, name: &str, kind: &str| ScipRef {
+            callee_kind: kind.to_string(),
+            ..scip_ref("a/x.rs", to_file, name, false)
+        };
+        let graph = ScipGraph {
+            refs: vec![
+                with_kind("b/y.rs", "META_FILE", "Constant"),
+                with_kind("c/y.rs", "NEXT", "StaticVariable"),
+                with_kind("y.rs", "C0004", "EnumMember"),
+                with_kind("b/y.rs", "title", "Field"),
+                with_kind("b/y.rs", "b", "Module"),
+            ],
+            ..ScipGraph::default()
+        };
+        let edges = DependencyHelpers::scip_edges(&[".", "a", "b", "c"], &graph);
+        let pairs: Vec<(&str, &str)> = edges
+            .iter()
+            .map(|e| (e.to.as_str(), e.via.as_str()))
+            .collect();
+        assert_eq!(
+            pairs,
+            [
+                ("b", "uses constant `META_FILE`"),
+                ("c", "uses static `NEXT`"),
+                (".", "uses enum variant `C0004`"),
+            ]
+        );
+    }
+
+    #[test]
     fn first_evidence_per_pair_wins() {
         let mut later = edge("a", "b");
         later.file = "a/Cargo.toml".to_string();
@@ -461,11 +535,13 @@ mod tests {
             component("a", &["a", "missing", "a/inner"]),
             component("a/inner", &[]),
         ];
-        let found: Vec<Code> = DependencyHelpers::check(&components, &[])
+        let found: Vec<(Code, Stage)> = DependencyHelpers::targets(&components)
             .iter()
-            .map(|d| d.code)
+            .map(|d| (d.code, d.stage))
             .collect();
-        assert_eq!(found, [Code::C0003, Code::C0003, Code::C0003]);
+        assert_eq!(found, [(Code::C0003, Stage::Intent); 3]);
+        // The dependency stage skips them: no C0005 for an invalid entry.
+        assert!(DependencyHelpers::check(&components, &[]).is_empty());
     }
 
     #[test]

@@ -542,7 +542,11 @@ impl RouteHelpers {
     async fn run_check(State(state): State<Arc<SharedState>>) -> Result<Json<Value>, BackendError> {
         let worker = Arc::clone(&state);
         let report = tokio::task::spawn_blocking(move || {
-            crate::check::CheckHelpers::run(&worker.workspace_root, &worker.scip)
+            crate::check::CheckHelpers::run(
+                &worker.workspace_root,
+                &worker.scip,
+                crate::check::CheckMode::AllStages,
+            )
         })
         .await
         .map_err(|err| BackendError::Provider {
@@ -2795,6 +2799,7 @@ mod tests {
                 "help",
                 "line",
                 "message",
+                "stage",
                 "target"
             ]
         );

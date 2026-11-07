@@ -1,4 +1,4 @@
-use connor_backend::check::CheckReport;
+use connor_backend::check::{CheckReport, Stage};
 
 pub struct RenderHelpers;
 
@@ -24,6 +24,18 @@ impl RenderHelpers {
             1 => format!("error: 1 finding in {components} components\n"),
             n => format!("error: {n} findings in {components} components\n"),
         });
+        if let Some(stage) = report.stopped_at {
+            let total = Stage::ALL.len();
+            let findings = match report.diagnostics.len() {
+                1 => "1 finding".to_string(),
+                n => format!("{n} findings"),
+            };
+            out.push_str(&format!(
+                "stage {} of {total} ({}): {findings}; fix these first, later stages were not reported (`--all` runs every stage)\n",
+                stage.number(),
+                stage.name()
+            ));
+        }
         if let Some(first) = report.diagnostics.first() {
             let code = first.code;
             out.push_str(&format!(
@@ -34,6 +46,8 @@ impl RenderHelpers {
     }
 
     /// Stable JSON for agents and tools: component folders and diagnostics, both sorted.
+    /// Each diagnostic has its `stage` (1 to 4); `stoppedAtStage` is the stage the run
+    /// stopped after, or `null` when every stage ran.
     pub fn json(report: &CheckReport) -> Result<String, serde_json::Error> {
         let components: Vec<&str> = report
             .components
@@ -43,6 +57,7 @@ impl RenderHelpers {
         let value = serde_json::json!({
             "components": components,
             "diagnostics": report.diagnostics,
+            "stoppedAtStage": report.stopped_at,
         });
         let mut out = serde_json::to_string_pretty(&value)?;
         out.push('\n');
@@ -52,7 +67,7 @@ impl RenderHelpers {
 
 #[cfg(test)]
 mod tests {
-    use connor_backend::check::{Code, Component, Diagnostic};
+    use connor_backend::check::{Code, Component, Diagnostic, Stage};
 
     use super::*;
 
@@ -64,6 +79,7 @@ mod tests {
                 spec: None,
             }],
             diagnostics,
+            stopped_at: None,
         }
     }
 
@@ -77,6 +93,7 @@ mod tests {
                 help: Some("`.connor.jsonc` must be a JSONC object".to_string()),
                 component: None,
                 target: None,
+                stage: Stage::Metadata,
             },
             Diagnostic {
                 file: "web/package.json".to_string(),
@@ -86,6 +103,7 @@ mod tests {
                 help: None,
                 component: Some(".".to_string()),
                 target: Some("web".to_string()),
+                stage: Stage::Metadata,
             },
         ]
     }
@@ -128,6 +146,7 @@ For more information about a code, run `connor check --explain C0002`
       "help": "`.connor.jsonc` must be a JSONC object",
       "line": 3,
       "message": "invalid JSONC: Unexpected token",
+      "stage": 1,
       "target": null
     },
     {
@@ -137,11 +156,39 @@ For more information about a code, run `connor check --explain C0002`
       "help": null,
       "line": null,
       "message": "folder `web` has `package.json` but no `.connor.jsonc` file",
+      "stage": 1,
       "target": "web"
     }
-  ]
+  ],
+  "stoppedAtStage": null
 }
 "#;
         assert_eq!(RenderHelpers::json(&report(sample())).unwrap(), expected);
+    }
+
+    fn stopped() -> CheckReport {
+        CheckReport {
+            stopped_at: Some(Stage::Metadata),
+            ..report(sample())
+        }
+    }
+
+    #[test]
+    fn text_names_the_stage_it_stopped_at() {
+        let text = RenderHelpers::text(&stopped());
+        assert!(
+            text.ends_with(
+                "error: 2 findings in 1 components\n\
+                 stage 1 of 4 (metadata): 2 findings; fix these first, later stages were not reported (`--all` runs every stage)\n\
+                 For more information about a code, run `connor check --explain C0002`\n"
+            ),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn json_names_the_stage_it_stopped_at() {
+        let json = RenderHelpers::json(&stopped()).unwrap();
+        assert!(json.ends_with("  \"stoppedAtStage\": 1\n}\n"), "{json}");
     }
 }
