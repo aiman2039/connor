@@ -104,7 +104,9 @@ impl OpenAiClient {
         for (name, value) in &self.config.headers {
             builder = builder.header(*name, value);
         }
-        let value = HttpHelpers::post_json(builder, &self.url, &body).await?;
+        let value = HttpHelpers::post_json(builder, &self.url, &body)
+            .await
+            .map_err(|err| HttpHelpers::image_error(request, err))?;
         OpenAiMapping::parse_response(&value, provider)
     }
 }
@@ -192,6 +194,26 @@ impl OpenAiMapping {
                     content.clone()
                 },
             }),
+            ContentBlock::Image(image) => match (&image.data, role) {
+                (Some(data), Role::User) => json!({
+                    "type": "message",
+                    "role": "user",
+                    "content": [{
+                        "type": "input_image",
+                        "image_url": format!("data:{};base64,{data}", image.media_type),
+                    }],
+                }),
+                (_, role) => Self::canonical_item(
+                    role,
+                    &ContentBlock::Text {
+                        text: if image.data.is_some() {
+                            image.label()
+                        } else {
+                            image.missing_note()
+                        },
+                    },
+                ),
+            },
         }
     }
 
@@ -307,6 +329,48 @@ mod tests {
 
     /// After an intra-turn compaction the history starts with Connor's user note, then
     /// replayed assistant items and pruned tool results.
+    fn image(data: Option<&str>) -> ContentBlock {
+        ContentBlock::Image(crate::llm::ImageRef {
+            media_type: "image/png".to_string(),
+            path: ".connor-state/attachments/t/abc.png".to_string(),
+            sha256: "abc".to_string(),
+            name: Some("shot.png".to_string()),
+            width: Some(2),
+            height: Some(3),
+            bytes: 2,
+            data: data.map(std::sync::Arc::from),
+        })
+    }
+
+    #[test]
+    fn images_become_input_image_data_urls() {
+        let messages = vec![Message {
+            role: Role::User,
+            content: vec![
+                image(Some("aGk=")),
+                image(None),
+                ContentBlock::Text {
+                    text: "what is this?".to_string(),
+                },
+            ],
+            raw: None,
+        }];
+        assert_eq!(
+            OpenAiMapping::input_items(&messages, Provider::OpenRouter),
+            vec![
+                json!({ "type": "message", "role": "user", "content": [
+                    { "type": "input_image", "image_url": "data:image/png;base64,aGk=" },
+                ] }),
+                json!({ "type": "message", "role": "user", "content": [
+                    { "type": "input_text", "text": "[image: shot.png, 2x3] (the attachment file is missing)" },
+                ] }),
+                json!({ "type": "message", "role": "user", "content": [
+                    { "type": "input_text", "text": "what is this?" },
+                ] }),
+            ]
+        );
+    }
+
     #[test]
     fn mid_turn_compacted_history_is_a_valid_request() {
         let pruned = "head\n[… 160 lines / 4000 chars pruned by Connor to save context …]\ntail";

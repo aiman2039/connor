@@ -1,6 +1,7 @@
 //! `@path` mentions in a user message. Each mention of a readable text file under the
 //! thread root is attached to the next message as a `[context]` note (`[file path]` and
-//! the content, cut like `read_file`). `@@` is a literal `@`.
+//! the content, cut like `read_file`). A mention of a PNG, JPEG, GIF or WebP file attaches
+//! the image instead (see [`super::attachments`]). `@@` is a literal `@`.
 //!
 //! A mention starts with `@` at the start of the text or after whitespace and runs to the
 //! next whitespace; trailing punctuation (`.,;:!?)]}'"`) is not part of the path.
@@ -9,6 +10,7 @@ use std::path::{Component, Path};
 
 use serde::Serialize;
 
+use super::attachments::{AttachmentHelpers, AttachmentStore, NewImage};
 use super::thread::AgentThread;
 use super::tools::{MAX_READ_LINES, ToolHelpers};
 
@@ -41,6 +43,9 @@ pub struct MentionReport {
     pub message: String,
     /// Files attached with their content.
     pub attached: Vec<String>,
+    /// Image files attached as images.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
     pub skipped: Vec<MentionSkip>,
 }
 
@@ -55,6 +60,14 @@ impl MentionReport {
             parts.push(format!(
                 "attached: {n} {files} ({})",
                 self.attached.join(", ")
+            ));
+        }
+        if !self.images.is_empty() {
+            let n = self.images.len();
+            let images = if n == 1 { "image" } else { "images" };
+            parts.push(format!(
+                "attached: {n} {images} ({})",
+                self.images.join(", ")
             ));
         }
         if !self.skipped.is_empty() {
@@ -130,6 +143,13 @@ impl MentionHelpers {
             ..MentionReport::default()
         };
         for path in paths {
+            if AttachmentHelpers::is_image_path(&path) {
+                match Self::attach_image(thread, thread_root, &path) {
+                    Ok(()) => report.images.push(path),
+                    Err(reason) => report.skipped.push(MentionSkip { path, reason }),
+                }
+                continue;
+            }
             match Self::read(thread_root, &path) {
                 FileRead::Text { content } => {
                     thread.add_context(&format!("[file {path}]\n{content}"));
@@ -167,22 +187,52 @@ impl MentionHelpers {
         (!path.is_empty() && !path.starts_with('@')).then_some(path)
     }
 
-    fn read(root: &Path, rel: &str) -> FileRead {
+    /// Saves the mentioned image and adds it to the next message; the error is the skip
+    /// reason.
+    fn attach_image(thread: &mut AgentThread, root: &Path, rel: &str) -> Result<(), String> {
+        let real = Self::resolve(root, rel)?;
+        if real.is_dir() {
+            return Err("a folder".to_string());
+        }
+        let bytes = std::fs::read(&real).map_err(|err| format!("cannot read: {err}"))?;
+        let name = Path::new(rel).file_name().and_then(|n| n.to_str());
+        AttachmentStore::new(root)
+            .attach(
+                thread,
+                &[NewImage {
+                    name,
+                    bytes: &bytes,
+                }],
+            )
+            .map(|_| ())
+            .map_err(|err| err.to_string())
+    }
+
+    /// The real path of `rel` under `root`; the error is the skip reason.
+    fn resolve(root: &Path, rel: &str) -> Result<std::path::PathBuf, String> {
         let rel_path = Path::new(rel);
         let escapes = rel_path
             .components()
             .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir));
         if escapes {
-            return FileRead::Skip("outside the repo".to_string());
+            return Err("outside the repo".to_string());
         }
-        let path = root.join(rel_path);
-        let Ok(real) = path.canonicalize() else {
-            return FileRead::Skip("not found".to_string());
-        };
+        let real = root
+            .join(rel_path)
+            .canonicalize()
+            .map_err(|_| "not found".to_string())?;
         let inside = root.canonicalize().is_ok_and(|r| real.starts_with(r));
         if !inside {
-            return FileRead::Skip("outside the repo".to_string());
+            return Err("outside the repo".to_string());
         }
+        Ok(real)
+    }
+
+    fn read(root: &Path, rel: &str) -> FileRead {
+        let real = match Self::resolve(root, rel) {
+            Ok(real) => real,
+            Err(reason) => return FileRead::Skip(reason),
+        };
         let meta = match real.metadata() {
             Ok(meta) => meta,
             Err(err) => return FileRead::Skip(err.to_string()),
@@ -261,7 +311,7 @@ mod tests {
     fn attaches_text_files_and_notes_binary_and_large_ones() {
         let root = repo();
         std::fs::write(root.join("src/a.rs"), "fn a() {}\n").unwrap();
-        std::fs::write(root.join("logo.png"), [0x89, b'P', 0, 1, 2]).unwrap();
+        std::fs::write(root.join("logo.bin"), [0x89, b'P', 0, 1, 2]).unwrap();
         let big = "x\n".repeat(MAX_READ_LINES + 5);
         std::fs::write(root.join("long.txt"), &big).unwrap();
         let huge = vec![b'a'; MAX_MENTION_BYTES as usize + 1];
@@ -270,7 +320,7 @@ mod tests {
         let report = MentionHelpers::attach(MentionInput {
             thread: &mut thread,
             thread_root: &root,
-            text: "read @src/a.rs @logo.png @long.txt @huge.txt @src @missing.rs @../x @@lit",
+            text: "read @src/a.rs @logo.bin @long.txt @huge.txt @src @missing.rs @../x @@lit",
         });
         assert_eq!(report.attached, ["src/a.rs", "long.txt"]);
         let reasons: Vec<(&str, &str)> = report
@@ -281,7 +331,7 @@ mod tests {
         assert_eq!(
             reasons,
             [
-                ("logo.png", "binary"),
+                ("logo.bin", "binary"),
                 ("huge.txt", "too large"),
                 ("src", "a folder"),
                 ("../x", "outside the repo"),
@@ -293,7 +343,7 @@ mod tests {
             context.starts_with("[file src/a.rs]\nfn a() {}"),
             "{context}"
         );
-        assert!(context.contains("[file logo.png] not attached: binary (5 bytes)"));
+        assert!(context.contains("[file logo.bin] not attached: binary (5 bytes)"));
         assert!(context.contains("[file huge.txt] not attached: too large"));
         assert!(context.contains(&format!(
             "[truncated: first {MAX_READ_LINES} of {} lines",
@@ -301,7 +351,41 @@ mod tests {
         )));
         assert_eq!(
             report.summary().unwrap(),
-            "attached: 2 files (src/a.rs, long.txt) · not attached: logo.png (binary), huge.txt (too large), src (a folder), ../x (outside the repo)"
+            "attached: 2 files (src/a.rs, long.txt) · not attached: logo.bin (binary), huge.txt (too large), src (a folder), ../x (outside the repo)"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn image_mentions_attach_the_image() {
+        let root = repo();
+        std::fs::write(
+            root.join("shot.png"),
+            crate::agent::attachments::tests::png(),
+        )
+        .unwrap();
+        std::fs::write(root.join("fake.png"), "not an image").unwrap();
+        let mut thread = AgentThread::new("t".into(), ".".into(), String::new());
+        let report = MentionHelpers::attach(MentionInput {
+            thread: &mut thread,
+            thread_root: &root,
+            text: "look at @shot.png and @fake.png",
+        });
+        assert_eq!(report.images, ["shot.png"]);
+        assert_eq!(report.skipped.len(), 1);
+        assert!(report.skipped[0].reason.contains("not a PNG"));
+        assert_eq!(thread.pending_context(), None);
+        let image = match &thread.messages[0].content[0] {
+            crate::llm::ContentBlock::Image(image) => image.clone(),
+            other => panic!("not an image: {other:?}"),
+        };
+        assert_eq!(image.name.as_deref(), Some("shot.png"));
+        assert!(root.join(&image.path).is_file());
+        assert!(
+            report
+                .summary()
+                .unwrap()
+                .starts_with("attached: 1 image (shot.png)")
         );
         let _ = std::fs::remove_dir_all(&root);
     }

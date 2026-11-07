@@ -210,7 +210,9 @@ export type TranscriptEntry =
   | { kind: 'user'; text: string }
   | { kind: 'assistant'; text: string; fork_at?: number }
   | { kind: 'tool_call'; id: string; name: string; input: unknown }
-  | { kind: 'tool_result'; id: string; content: string; is_error: boolean };
+  | { kind: 'tool_result'; id: string; content: string; is_error: boolean }
+  /** An attached image; the file is at `GET …/attachments/{sha256}`. */
+  | { kind: 'image'; sha256: string; media_type: string; name?: string | null; width?: number | null; height?: number | null; bytes: number };
 
 export interface AgentThreadHeader {
   id: string;

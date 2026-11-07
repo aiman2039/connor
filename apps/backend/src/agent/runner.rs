@@ -3,6 +3,7 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::attachments::AttachmentStore;
 use super::checks::ChecksHelpers;
 use super::delegate::DelegateEnd;
 use super::grants::GrantHelpers;
@@ -145,9 +146,21 @@ impl AgentRunner<'_> {
         if let Some(reason) = verdict.block {
             return Ok(RunEnd::Blocked(reason));
         }
-        let mut blocks = vec![ContentBlock::Text {
-            text: text.to_string(),
-        }];
+        // A message of attached images only has no text block (providers reject empty
+        // text).
+        let images_only = text.trim().is_empty()
+            && thread.messages.last().is_some_and(|m| {
+                m.role == crate::llm::Role::User
+                    && m.content
+                        .iter()
+                        .any(|b| matches!(b, ContentBlock::Image(_)))
+            });
+        let mut blocks: Vec<ContentBlock> = (!images_only)
+            .then(|| ContentBlock::Text {
+                text: text.to_string(),
+            })
+            .into_iter()
+            .collect();
         blocks.extend(verdict.contexts.into_iter().map(|c| ContentBlock::Text {
             text: format!("[hook] {c}"),
         }));
@@ -366,6 +379,7 @@ impl AgentRunner<'_> {
             if step == 0 {
                 Self::report_context(items, on_event);
             }
+            AttachmentStore::new(self.workspace_root).hydrate(&mut thread.messages);
             let messages = Self::wrap_user_prompts(&thread.messages, &wrap);
             let response = self
                 .client
@@ -937,6 +951,9 @@ impl AgentRunner<'_> {
                         let mark = if *is_error { "error" } else { "result" };
                         out.push_str(&format!("Tool {mark}: {clipped}\n"));
                     }
+                    ContentBlock::Image(image) => {
+                        out.push_str(&format!("{who}: {}\n", image.label()));
+                    }
                 }
             }
         }
@@ -1086,8 +1103,17 @@ impl AgentRunner<'_> {
             .iter()
             .map(|m| {
                 let mut m = m.clone();
+                // Attached images come first; the wrap goes on the first block after them.
+                let first_text = m
+                    .content
+                    .iter_mut()
+                    .find(|b| !matches!(b, ContentBlock::Image(_)))
+                    .and_then(|b| match b {
+                        ContentBlock::Text { text } => Some(text),
+                        _ => None,
+                    });
                 if m.role == crate::llm::Role::User
-                    && let Some(ContentBlock::Text { text }) = m.content.first_mut()
+                    && let Some(text) = first_text
                 {
                     *text = wrap.wrap_user(text);
                 }
@@ -1360,6 +1386,48 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[tokio::test]
+    async fn attached_images_reach_the_model_and_compact_as_labels() {
+        use crate::agent::attachments::{AttachmentStore, NewImage, tests};
+        let mut f = Fixture::new(vec![text("a png"), text("still a png")]);
+        let bytes = tests::png();
+        let store = AttachmentStore::new(&f.root);
+        let image = NewImage {
+            name: Some("shot.png"),
+            bytes: &bytes,
+        };
+        store
+            .attach(&mut f.thread, std::slice::from_ref(&image))
+            .unwrap();
+        // As after a reload: the bytes are not in the thread log.
+        if let ContentBlock::Image(i) = &mut f.thread.messages[0].content[0] {
+            i.data = None;
+        }
+        f.send("what is this?").await;
+        let requests = f.requests();
+        match &requests[0].messages[0].content[..] {
+            [ContentBlock::Image(i), ContentBlock::Text { text }] => {
+                assert!(i.data.is_some());
+                assert_eq!(text, "what is this?");
+            }
+            other => panic!("unexpected blocks: {other:?}"),
+        }
+        let transcript = AgentRunner::transcript(None, &f.thread.messages);
+        assert!(
+            transcript.starts_with("User: [image: shot.png, 2x3]\nUser: what is this?\n"),
+            "{transcript}"
+        );
+        // Images only: no empty text block.
+        store
+            .attach(&mut f.thread, std::slice::from_ref(&image))
+            .unwrap();
+        f.send("  ").await;
+        let requests = f.requests();
+        let last = &requests[1].messages[2];
+        assert_eq!(last.content.len(), 1);
+        assert!(matches!(last.content[0], ContentBlock::Image(_)));
     }
 
     #[tokio::test]

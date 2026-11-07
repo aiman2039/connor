@@ -59,7 +59,9 @@ impl AnthropicClient {
         if self.first_party {
             builder = builder.header("anthropic-beta", BETAS);
         }
-        let value = HttpHelpers::post_json(builder, &self.url, &body).await?;
+        let value = HttpHelpers::post_json(builder, &self.url, &body)
+            .await
+            .map_err(|err| HttpHelpers::image_error(request, err))?;
         AnthropicMapping::parse_response(&value, request.model)
     }
 }
@@ -150,6 +152,17 @@ impl AnthropicMapping {
                 "content": content,
                 "is_error": is_error,
             }),
+            ContentBlock::Image(image) => match &image.data {
+                Some(data) => json!({
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": image.media_type,
+                        "data": data.as_ref(),
+                    },
+                }),
+                None => json!({ "type": "text", "text": image.missing_note() }),
+            },
         }
     }
 
@@ -371,6 +384,42 @@ mod tests {
             "cache_control": { "type": "ephemeral" },
         });
         assert_eq!(body, expected);
+    }
+
+    fn image(data: Option<&str>) -> ContentBlock {
+        ContentBlock::Image(crate::llm::ImageRef {
+            media_type: "image/png".to_string(),
+            path: ".connor-state/attachments/t/abc.png".to_string(),
+            sha256: "abc".to_string(),
+            name: Some("shot.png".to_string()),
+            width: Some(2),
+            height: Some(3),
+            bytes: 2,
+            data: data.map(std::sync::Arc::from),
+        })
+    }
+
+    #[test]
+    fn images_become_base64_image_blocks() {
+        let messages = vec![Message {
+            role: Role::User,
+            content: vec![
+                image(Some("aGk=")),
+                image(None),
+                ContentBlock::Text {
+                    text: "what is this?".to_string(),
+                },
+            ],
+            raw: None,
+        }];
+        assert_eq!(
+            AnthropicMapping::messages(&messages),
+            vec![json!({ "role": "user", "content": [
+                { "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": "aGk=" } },
+                { "type": "text", "text": "[image: shot.png, 2x3] (the attachment file is missing)" },
+                { "type": "text", "text": "what is this?" },
+            ] })]
+        );
     }
 
     #[test]
