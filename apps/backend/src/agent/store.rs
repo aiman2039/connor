@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::checks::NOTE_PREFIXES;
 use super::thread::{AgentThread, PendingTools};
 use super::todo::TodoItem;
 use super::worktree::{ThreadWorktree, WorktreeHelpers};
@@ -79,6 +80,66 @@ impl ThreadHeader {
 
 /// How a serialized header record starts (the tag is written first).
 const HEADER_LINE: &str = "{\"type\":\"header\"";
+/// How a serialized message record starts.
+const MESSAGE_LINE: &str = "{\"type\":\"message\"";
+/// How a serialized state record starts.
+const STATE_LINE: &str = "{\"type\":\"state\"";
+/// Longest thread preview kept, in characters.
+const MAX_PREVIEW_CHARS: usize = 80;
+
+/// A thread list row: the newest header plus facts read from the log.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ThreadSummary {
+    #[serde(flatten)]
+    pub header: ThreadHeader,
+    /// The first user message, on one line, cut to 80 characters. `None` = no message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
+    /// Last activity (the newest save), in ms. Old logs use the file time.
+    pub last_ms: u64,
+    /// The scope at the newest save; `None` = the log has no state record.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+}
+
+impl ThreadSummary {
+    /// What thread lists show: the title, else the goal, else the preview; `None` = an
+    /// empty thread.
+    pub fn label(&self) -> Option<&str> {
+        self.header.label().or(self.preview.as_deref())
+    }
+
+    /// The first user text of `message` that is not a Connor note, on one line, cut.
+    fn preview_of(message: &Message) -> Option<String> {
+        if message.role != Role::User {
+            return None;
+        }
+        message.content.iter().find_map(|block| {
+            let ContentBlock::Text { text } = block else {
+                return None;
+            };
+            let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            if one_line.is_empty() || NOTE_PREFIXES.iter().any(|p| one_line.starts_with(p)) {
+                return None;
+            }
+            if one_line.chars().count() <= MAX_PREVIEW_CHARS {
+                return Some(one_line);
+            }
+            let cut: String = one_line.chars().take(MAX_PREVIEW_CHARS - 1).collect();
+            Some(format!("{}…", cut.trim_end()))
+        })
+    }
+}
+
+/// The parts of a state record a thread list needs (other fields are skipped).
+#[derive(Deserialize)]
+struct StateBrief {
+    scope: String,
+    #[serde(default)]
+    saved_ms: u64,
+    #[serde(default)]
+    tail: Option<Message>,
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -122,6 +183,9 @@ struct ThreadState {
     todos: Vec<TodoItem>,
     /// The trailing user message that was not sent yet.
     tail: Option<Message>,
+    /// When the record was written, in ms. `0` = an old log.
+    #[serde(default)]
+    saved_ms: u64,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -171,6 +235,7 @@ impl ThreadStore {
             });
         }
         std::fs::create_dir_all(&self.dir).map_err(|source| Self::io(&self.dir, source))?;
+        self.ignore_state_dir()?;
         let mut lines = Self::line(&Record::Header(Box::new(header.clone())));
         let final_len = Self::final_len(thread);
         for message in thread.messages.iter().take(final_len) {
@@ -296,6 +361,7 @@ impl ThreadStore {
             plan,
             todos,
             tail,
+            saved_ms: _,
         } = *state;
         let mut thread = AgentThread::new(header.id.clone(), scope, header.goal.clone());
         for (index, content) in &rewritten_messages {
@@ -360,6 +426,70 @@ impl ThreadStore {
         Ok(headers)
     }
 
+    /// Thread list rows for all saved threads, newest activity first. Each log is read
+    /// once; only its newest header and state records and its first user message are
+    /// parsed.
+    pub fn summaries(&self) -> Result<Vec<ThreadSummary>, StoreError> {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else {
+            return Ok(Vec::new());
+        };
+        let mut rows = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == "jsonl")
+                && let Ok(text) = std::fs::read_to_string(&path)
+                && let Some(header) = Self::last_header(&text)
+            {
+                let modified_ms = entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+                rows.push(Self::summary(header, &text, modified_ms));
+            }
+        }
+        rows.sort_by(|a, b| (b.last_ms, &b.header.id).cmp(&(a.last_ms, &a.header.id)));
+        Ok(rows)
+    }
+
+    /// One list row from a log's text. `modified_ms` (the file time) stands in for the
+    /// save time of logs written before state records had one.
+    fn summary(header: ThreadHeader, text: &str, modified_ms: Option<u64>) -> ThreadSummary {
+        let state = text
+            .lines()
+            .rev()
+            .filter(|line| line.starts_with(STATE_LINE))
+            .find_map(|line| serde_json::from_str::<StateBrief>(line).ok());
+        let preview = text
+            .lines()
+            .filter(|line| line.starts_with(MESSAGE_LINE))
+            .filter_map(|line| match serde_json::from_str::<Record>(line) {
+                Ok(Record::Message { message }) => Some(message),
+                _ => None,
+            })
+            .chain(state.as_ref().and_then(|s| s.tail.clone()))
+            .find_map(|message| ThreadSummary::preview_of(&message));
+        let saved_ms = state.as_ref().map_or(0, |s| s.saved_ms);
+        let last_ms = if saved_ms > 0 {
+            saved_ms
+        } else {
+            modified_ms.unwrap_or(0)
+        };
+        ThreadSummary {
+            last_ms: last_ms.max(header.created_ms),
+            header,
+            preview,
+            scope: state.map(|s| s.scope),
+        }
+    }
+
+    fn now_ms() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+    }
+
     /// The newest header record: the first line, or a later model change.
     fn last_header(text: &str) -> Option<ThreadHeader> {
         text.lines()
@@ -421,6 +551,7 @@ impl ThreadStore {
             plan: thread.plan,
             todos: thread.todos.clone(),
             tail: thread.messages.get(final_len).cloned(),
+            saved_ms: Self::now_ms(),
         })))
     }
 
@@ -444,6 +575,19 @@ impl ThreadStore {
 
     fn path(&self, id: &str) -> PathBuf {
         self.dir.join(format!("{id}.jsonl"))
+    }
+
+    /// Keeps `.connor-state/` (thread logs, history, attachments, feedback) out of
+    /// `git status`, also in a repo whose `.gitignore` does not list it.
+    fn ignore_state_dir(&self) -> Result<(), StoreError> {
+        let Some(state) = self.dir.parent() else {
+            return Ok(());
+        };
+        let ignore = state.join(".gitignore");
+        if ignore.exists() {
+            return Ok(());
+        }
+        std::fs::write(&ignore, "*\n").map_err(|source| Self::io(&ignore, source))
     }
 
     fn io(path: &Path, source: std::io::Error) -> StoreError {
@@ -488,6 +632,40 @@ mod tests {
             delegated_by_call: None,
             archived: false,
         }
+    }
+
+    #[test]
+    fn creating_a_thread_keeps_the_state_folder_out_of_git_status() {
+        let root = std::env::temp_dir().join(format!("connor-store-ignore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(&root)
+                .output()
+                .unwrap()
+        };
+        assert!(git(&["init", "-q"]).status.success());
+        let store = ThreadStore::new(&root);
+        let thread = AgentThread::new("t1".into(), ".".into(), "g".into());
+        store.create(&header("t1"), &thread).unwrap();
+        std::fs::write(root.join(".connor-state/tui-history.jsonl"), "{}\n").unwrap();
+        let status = git(&["status", "--porcelain", "--untracked-files=all"]);
+        assert_eq!(String::from_utf8_lossy(&status.stdout), "");
+        // An existing ignore file is left as it is.
+        std::fs::write(root.join(".connor-state/.gitignore"), "threads/\n").unwrap();
+        store
+            .create(
+                &header("t2"),
+                &AgentThread::new("t2".into(), ".".into(), "g".into()),
+            )
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join(".connor-state/.gitignore")).unwrap(),
+            "threads/\n"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -847,5 +1025,99 @@ mod tests {
         h.title = None;
         h.goal = "  ".to_string();
         assert_eq!(h.label(), None);
+    }
+
+    #[test]
+    fn summaries_carry_preview_last_activity_and_scope_newest_first() {
+        let store = store();
+        let empty = AgentThread::new("e1".into(), "apps/web".into(), String::new());
+        store
+            .create(
+                &ThreadHeader {
+                    goal: String::new(),
+                    ..header("e1")
+                },
+                &empty,
+            )
+            .unwrap();
+        let mut busy = AgentThread::new("b1".into(), ".".into(), String::new());
+        store
+            .create(
+                &ThreadHeader {
+                    goal: String::new(),
+                    created_ms: 2,
+                    ..header("b1")
+                },
+                &busy,
+            )
+            .unwrap();
+        busy.push_user_blocks(vec![
+            ContentBlock::Text {
+                text: "[context] [file a.rs]\nfn a() {}".into(),
+            },
+            ContentBlock::Text {
+                text: format!("  Fix\n the   parser {}", "x".repeat(200)),
+            },
+        ]);
+        // Only the trailing (unsent) user message: the preview comes from the state tail.
+        store.save(&busy, 0).unwrap();
+        let rows = store.summaries().unwrap();
+        let busy_row = rows.iter().find(|r| r.header.id == "b1").unwrap();
+        let preview = busy_row.preview.as_deref().unwrap();
+        assert!(preview.starts_with("Fix the parser xxx"), "{preview}");
+        assert!(preview.ends_with('…'));
+        assert_eq!(preview.chars().count(), MAX_PREVIEW_CHARS);
+        assert_eq!(busy_row.label(), Some(preview), "no goal = the preview");
+        let empty_row = rows.iter().find(|r| r.header.id == "e1").unwrap();
+        assert_eq!(empty_row.preview, None);
+        assert_eq!(empty_row.label(), None);
+        assert_eq!(empty_row.scope.as_deref(), Some("apps/web"));
+        assert!(empty_row.last_ms > 1_000_000, "a real save time");
+
+        // A final message keeps the preview; newest activity sorts first.
+        busy.messages.push(Message {
+            role: Role::Assistant,
+            content: vec![ContentBlock::Text { text: "ok".into() }],
+            raw: None,
+        });
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        store.save(&busy, 0).unwrap();
+        let rows = store.summaries().unwrap();
+        assert_eq!(rows[0].header.id, "b1");
+        assert!(rows[0].last_ms > rows[1].last_ms);
+        assert!(rows[0].preview.as_deref().unwrap().starts_with("Fix the"));
+        let json = serde_json::to_value(&rows[1]).unwrap();
+        assert_eq!(json["id"], "e1", "the header fields stay at the top level");
+        assert!(json.get("preview").is_none());
+    }
+
+    #[test]
+    fn old_logs_without_save_times_still_list_and_load() {
+        let store = store();
+        std::fs::create_dir_all(&store.dir).unwrap();
+        let old = [
+            json!({"type": "header", "id": "old", "goal": "", "provider": "anthropic",
+                "model": "m", "created_ms": 5}),
+            json!({"type": "message", "message": {"role": "user",
+                "content": [{"type": "text", "text": "hello   there"}]}}),
+            json!({"type": "message", "message": {"role": "assistant",
+                "content": [{"type": "text", "text": "hi"}]}}),
+            json!({"type": "state", "scope": "crates/x", "pending": null,
+                "allowed_commands": [], "rules_digest": null, "tail": null}),
+        ]
+        .map(|v| v.to_string())
+        .join("\n");
+        std::fs::write(store.path("old"), old).unwrap();
+        let (_, thread, _) = store.load("old").unwrap();
+        assert_eq!(thread.messages.len(), 2);
+        let rows = store.summaries().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].preview.as_deref(), Some("hello there"));
+        assert_eq!(rows[0].scope.as_deref(), Some("crates/x"));
+        assert!(
+            rows[0].last_ms > 5,
+            "the file time stands in: {}",
+            rows[0].last_ms
+        );
     }
 }

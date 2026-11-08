@@ -14,7 +14,7 @@ use crate::agent::{
     AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentError, AttachmentHelpers,
     AttachmentStore, Decision, ForkHelpers, ForkInput, NewImage, NewWorktree, PromptPreview,
     RunEnd, StatusHelpers, StatusInput, StoreError, ThreadHeader, ThreadStatus, ThreadStore,
-    ThreadWorktree, TodoItem, WorktreeDiff, WorktreeError, WorktreeHelpers,
+    ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeError, WorktreeHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::{ContentBlock, LlmError, ModelChoice, ModelClient, ModelSettings, Provider, Role};
@@ -320,9 +320,9 @@ pub struct AgentRunResponse {
 impl RouteHelpers {
     pub(super) async fn list_agent_threads(
         State(state): State<Arc<SharedState>>,
-    ) -> Result<Json<Vec<ThreadHeader>>, BackendError> {
+    ) -> Result<Json<Vec<ThreadSummary>>, BackendError> {
         let store = ThreadStore::new(&state.workspace_root);
-        Ok(Json(store.list().map_err(Self::store_error)?))
+        Ok(Json(store.summaries().map_err(Self::store_error)?))
     }
 
     pub(super) async fn create_agent_thread(

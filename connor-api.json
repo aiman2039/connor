@@ -1913,6 +1913,12 @@
         "signature": "pub struct ThreadStore"
       },
       {
+        "path": "connor_backend::agent::store",
+        "kind": "Struct",
+        "name": "ThreadSummary",
+        "signature": "pub struct ThreadSummary"
+      },
+      {
         "path": "connor_backend::agent::store::StoreError",
         "kind": "EnumMember",
         "name": "Corrupt",
@@ -2106,6 +2112,12 @@
       },
       {
         "path": "connor_backend::agent::store::ThreadStore",
+        "kind": "Method",
+        "name": "summaries",
+        "signature": "pub fn summaries(&self) -> Result<Vec<ThreadSummary>, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadStore",
         "kind": "StaticMethod",
         "name": "for_thread_root",
         "signature": "pub fn for_thread_root(thread_root: &Path) -> Self"
@@ -2115,6 +2127,36 @@
         "kind": "StaticMethod",
         "name": "new",
         "signature": "pub fn new(workspace_root: &Path) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadSummary",
+        "kind": "Field",
+        "name": "header",
+        "signature": "pub header: ThreadHeader"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadSummary",
+        "kind": "Field",
+        "name": "last_ms",
+        "signature": "pub last_ms: u64"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadSummary",
+        "kind": "Field",
+        "name": "preview",
+        "signature": "pub preview: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadSummary",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::store::ThreadSummary",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(&self) -> Option<&str>"
       },
       {
         "path": "connor_backend::agent::thread",
@@ -15047,14 +15089,26 @@
       {
         "path": "connor_cli::tui::tree::TreeHelpers",
         "kind": "StaticMethod",
+        "name": "ago",
+        "signature": "pub fn ago(now_ms: u64, then_ms: u64) -> String"
+      },
+      {
+        "path": "connor_cli::tui::tree::TreeHelpers",
+        "kind": "StaticMethod",
         "name": "rows",
-        "signature": "pub fn rows(headers: &[ThreadHeader]) -> Vec<TreeRow>"
+        "signature": "pub fn rows(threads: &[ThreadSummary], now_ms: u64, scope: &str) -> Vec<TreeRow>"
       },
       {
         "path": "connor_cli::tui::tree::TreeRow",
         "kind": "Field",
         "name": "depth",
         "signature": "pub depth: usize"
+      },
+      {
+        "path": "connor_cli::tui::tree::TreeRow",
+        "kind": "Field",
+        "name": "detail",
+        "signature": "pub detail: String"
       },
       {
         "path": "connor_cli::tui::tree::TreeRow",

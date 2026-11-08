@@ -230,6 +230,12 @@ export interface AgentThreadHeader {
   delegated_by_call?: string;
   /** Hidden from thread lists (`/archive`); absent = shown. */
   archived?: boolean;
+  /** The first user message, on one line, cut to 80 characters; absent = none yet. */
+  preview?: string;
+  /** Last activity (the newest save), ms. */
+  last_ms?: number;
+  /** The thread's scope at its newest save. */
+  scope?: string;
 }
 
 export interface AgentThreadView {

@@ -234,3 +234,28 @@ fn the_context_note_lists_findings_check_and_skipped_files() {
     assert_eq!(json["findings"][0]["severity"], "high");
     assert!(json.get("contextNote").is_some());
 }
+
+#[tokio::test]
+async fn a_real_b_folder_keeps_its_prefix_and_a_diff_prefix_is_dropped() {
+    let finding = |file: &str| {
+        format!(
+            r#"{{"file": "{file}", "line": 1, "severity": "low", "title": "t", "detail": "d"}}"#
+        )
+    };
+    let client = ModelClient::Scripted(ScriptedClient::new(vec![reply(&format!(
+        r#"{{"findings": [{}, {}, {}]}}"#,
+        finding("b/new.txt"),
+        finding("b/a/f.txt"),
+        finding("./b/other.txt")
+    ))]));
+    let material = material(&["b/new.txt", "a/f.txt"]);
+    let findings = ReviewHelpers::ask(AskReviewInput {
+        client: &client,
+        model: "m",
+        material: &material,
+    })
+    .await
+    .unwrap();
+    let files: Vec<&str> = findings.iter().map(|f| f.file.as_str()).collect();
+    assert_eq!(files, ["a/f.txt", "b/new.txt", "b/other.txt"]);
+}

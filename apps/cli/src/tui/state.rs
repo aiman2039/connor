@@ -429,6 +429,7 @@ mod tests {
             id: id.into(),
             depth: 0,
             label: id.into(),
+            detail: String::new(),
         };
         let mut app = App::default();
         app.set_threads(vec![row("a"), row("b"), row("c")], Some("b"));

@@ -9,6 +9,8 @@ export interface SelectOption<T extends string = string> {
   disabled?: boolean;
   /** Tooltip for the option. */
   hint?: string;
+  /** Muted text after the label in the list (e.g. an age). */
+  detail?: string;
 }
 
 export interface SelectProps<T extends string = string> {
@@ -235,6 +237,7 @@ export function Select<T extends string = string>({
               onClick={() => choose(i)}
             >
               {option.label}
+              {option.detail && <span className="select-detail">{option.detail}</span>}
             </li>
           ))}
         </ul>

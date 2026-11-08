@@ -255,7 +255,7 @@ impl ReviewHelpers {
         .map_err(|err| ReviewError::Model {
             reason: err.to_string(),
         })?;
-        Ok(Self::parse_findings(&value))
+        Ok(Self::parse_findings(&value, &material.files))
     }
 
     /// The report for the surfaces, with the "Send to agent" note.
@@ -285,8 +285,9 @@ impl ReviewHelpers {
     }
 
     /// The model's `findings`, cleaned: a finding needs a file and a title; unknown
-    /// severities are `medium`; most severe first, then by file and line.
-    fn parse_findings(value: &Value) -> Vec<ReviewFinding> {
+    /// severities are `medium`; most severe first, then by file and line. `files` are
+    /// the changed files, used to undo a diff-style `b/` prefix.
+    fn parse_findings(value: &Value, files: &[String]) -> Vec<ReviewFinding> {
         let text = |item: &Value, key: &str| {
             item.get(key)
                 .and_then(Value::as_str)
@@ -302,10 +303,7 @@ impl ReviewHelpers {
             .iter()
             .filter_map(|item| {
                 Some(ReviewFinding {
-                    file: text(item, "file")?
-                        .trim_start_matches("./")
-                        .trim_start_matches("b/")
-                        .to_string(),
+                    file: Self::finding_path(&text(item, "file")?, files),
                     line: Self::line(item.get("line")),
                     severity: Severity::parse(&text(item, "severity").unwrap_or_default()),
                     title: text(item, "title")?,
@@ -317,6 +315,17 @@ impl ReviewHelpers {
             .collect();
         findings.sort_by(|a, b| (a.severity, &a.file, a.line).cmp(&(b.severity, &b.file, b.line)));
         findings
+    }
+
+    /// A finding's path as repo-relative: without `./`, and without the `b/` of a diff
+    /// header only when that names a changed file (a real `b/` folder keeps it).
+    fn finding_path(raw: &str, files: &[String]) -> String {
+        let path = raw.trim_start_matches("./");
+        let changed = |p: &str| files.iter().any(|f| f == p);
+        match path.strip_prefix("b/") {
+            Some(rest) if !changed(path) && changed(rest) => rest.to_string(),
+            _ => path.to_string(),
+        }
     }
 
     /// The `[context]` note: the findings and check findings, so the next message can

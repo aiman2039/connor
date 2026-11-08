@@ -11,7 +11,7 @@ use agent_client_protocol::schema::v1::{
 use agent_client_protocol::{Client, ConnectionTo, Error};
 use serde_json::json;
 
-use super::events::EventMapper;
+use super::events::{ChunkJoiner, EventMapper};
 use super::prompt::{PermissionView, PromptText};
 use super::server::Shared;
 use crate::agent::{
@@ -142,6 +142,7 @@ impl SessionHelpers {
     /// The saved transcript as updates (for `session/load`).
     pub(super) fn transcript(state: &SessionState) -> Vec<SessionUpdate> {
         let mut mapper = EventMapper::new(state.thread_root.clone(), false);
+        let mut joiner = ChunkJoiner::default();
         let mut updates = Vec::new();
         for message in &state.thread.messages {
             for block in &message.content {
@@ -173,7 +174,7 @@ impl SessionHelpers {
                     }),
                     (_, LlmBlock::Image(image)) => Some(EventMapper::user_message(image.label())),
                 };
-                updates.extend(update);
+                updates.extend(update.map(|u| joiner.join(u)));
             }
         }
         updates
@@ -223,6 +224,7 @@ struct UpdateStream {
     cx: ConnectionTo<Client>,
     session_id: SessionId,
     mapper: EventMapper,
+    joiner: ChunkJoiner,
 }
 
 impl UpdateStream {
@@ -232,7 +234,8 @@ impl UpdateStream {
         }
     }
 
-    fn send(&self, update: SessionUpdate) {
+    fn send(&mut self, update: SessionUpdate) {
+        let update = self.joiner.join(update);
         let notification = SessionNotification::new(self.session_id.clone(), update);
         if let Err(err) = self.cx.send_notification(notification) {
             tracing::warn!("cannot send session/update: {err}");
@@ -264,8 +267,9 @@ impl PromptRun<'_> {
             cx: self.cx.clone(),
             session_id: self.session_id.clone(),
             mapper: EventMapper::new(state.thread_root.clone(), true),
+            joiner: ChunkJoiner::default(),
         };
-        Self::announce(&mut state, &stream);
+        Self::announce(&mut state, &mut stream);
         self.settle_pending(&mut state, &mut stream).await?;
         let end = if self.slot.cancelled() {
             RunEnd::Blocked("cancelled by the user".to_string())
@@ -274,7 +278,7 @@ impl PromptRun<'_> {
             let first = self.send(&mut state, &input.text, &mut stream).await;
             self.settle(&mut state, &mut stream, first).await?
         };
-        Ok(PromptResponse::new(self.stop_reason(&end, &stream)))
+        Ok(PromptResponse::new(self.stop_reason(&end, &mut stream)))
     }
 
     fn runner<'r>(&'r self, thread_root: &'r Path, model: &'r str) -> AgentRunner<'r> {
@@ -290,7 +294,7 @@ impl PromptRun<'_> {
     }
 
     /// Says once per session where the thread works.
-    fn announce(state: &mut SessionState, stream: &UpdateStream) {
+    fn announce(state: &mut SessionState, stream: &mut UpdateStream) {
         if state.announced {
             return;
         }
@@ -393,7 +397,7 @@ impl PromptRun<'_> {
         &self,
         state: &SessionState,
         approval: &Approval,
-        stream: &UpdateStream,
+        stream: &mut UpdateStream,
     ) -> Decision {
         let call_id = state
             .thread
@@ -430,7 +434,7 @@ impl PromptRun<'_> {
         Ok(())
     }
 
-    fn stop_reason(&self, end: &RunEnd, stream: &UpdateStream) -> AcpStop {
+    fn stop_reason(&self, end: &RunEnd, stream: &mut UpdateStream) -> AcpStop {
         if self.slot.cancelled() {
             return AcpStop::Cancelled;
         }

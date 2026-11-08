@@ -3038,6 +3038,12 @@ textarea.agent-selection {
   cursor: default;
 }
 
+.select-detail {
+  margin-left: 8px;
+  color: var(--faint);
+  font-weight: 400;
+}
+
 .select-option.active {
   background: var(--hover);
   color: var(--ink);

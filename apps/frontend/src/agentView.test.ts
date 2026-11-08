@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadTitle, threadTree, wrapChip } from './agentView.js';
-import type { TranscriptEntry } from './types.js';
+import { alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, wrapChip } from './agentView.js';
+import type { AgentThreadHeader, TranscriptEntry } from './types.js';
 
 describe('agent view helpers', () => {
   it('scopes folders to themselves and files to their folder', () => {
@@ -100,7 +100,7 @@ describe('agent view helpers', () => {
 });
 
 describe('threadTitle', () => {
-  it('prefers the title, then the goal, then the first user message, then the id', () => {
+  it('prefers the title, then the goal, then the first user message, never the id', () => {
     expect(threadTitle({ id: 't0', title: ' Inspect work ', goal: 'Fix the gate' })).toBe('Inspect work');
     expect(threadTitle({ id: 't0', title: '  ', goal: 'Fix the gate' })).toBe('Fix the gate');
     expect(threadTitle({ id: 't1', goal: '  Fix the gate  ' })).toBe('Fix the gate');
@@ -114,7 +114,9 @@ describe('threadTitle', () => {
         ],
       }),
     ).toBe('Please rename the crate');
-    expect(threadTitle({ id: 't3', goal: '' })).toBe('t3');
+    expect(threadTitle({ id: 't3', goal: '' })).toBe('Empty thread');
+    expect(threadTitle({ id: 't5', goal: '', preview: 'Fix the parser' })).toBe('Fix the parser');
+    expect(threadTitle({ id: 't6', goal: '', transcript: [{ kind: 'user', text: '[context] [file a.rs]' }] })).toBe('Empty thread');
     expect(threadTitle({ id: 't4', goal: 'x'.repeat(80) }, 10)).toBe(`${'x'.repeat(10)}…`);
   });
 });
@@ -134,7 +136,38 @@ describe('prompt preview chips', () => {
   });
 });
 
+describe('threadLabel', () => {
+  const hour = 3_600_000;
+  const now = 100 * hour;
+  const t = (over: Partial<AgentThreadHeader>): AgentThreadHeader => ({ id: '82107ed8d58c', goal: '', provider: 'p', model: 'm', created_ms: 1, ...over });
+  const ctx = { nowMs: now, scope: 'apps/cli', mainId: 'main' };
+
+  it('labels with the preview and a muted age and scope, never the raw id', () => {
+    expect(threadLabel(t({ preview: 'Fix the parser', last_ms: now - 3 * hour, scope: 'apps/cli' }), ctx)).toEqual({ label: 'Fix the parser', detail: '3h ago' });
+    expect(threadLabel(t({ last_ms: now - 2 * 24 * hour, scope: 'apps/web' }), ctx)).toEqual({ label: 'Empty thread', detail: '2d ago · apps/web' });
+    expect(threadLabel(t({ id: 'main', last_ms: now, archived: true, delegated_by_call: 'c1' }), ctx)).toEqual({
+      label: 'Main · you',
+      detail: 'just now · delegated · archived',
+    });
+    expect(threadLabel(t({ title: 'Named', goal: 'goal', preview: 'p', created_ms: now - 5 * 60_000 }), { ...ctx, scope: null }).label).toBe('Named');
+    expect(threadLabel(t({ created_ms: now - 5 * 60_000, scope: 'x' }), { ...ctx, scope: null }).detail).toBe('5m ago');
+  });
+
+  it('reads ages as relative time', () => {
+    expect(timeAgo(now, now + 10)).toBe('just now');
+    expect(timeAgo(now, now - 59 * 60_000)).toBe('59m ago');
+    expect(timeAgo(now, now - 100 * 24 * hour)).toBe('3mo ago');
+    expect(timeAgo(1000 * 24 * hour, 0)).toBe('2y ago');
+  });
+});
+
 describe('threadTree', () => {
+  it('sorts by last activity, newest first, with main pinned on top', () => {
+    const t = (id: string, created_ms: number, last_ms: number) => ({ id, goal: id, provider: 'p', model: 'm', created_ms, last_ms });
+    const tree = threadTree([t('a', 1, 50), t('main', 2, 3), t('b', 3, 40), t('c', 4, 4)], 'main');
+    expect(tree.map((n) => n.thread.id)).toEqual(['main', 'a', 'b', 'c']);
+  });
+
   it('puts the main thread first and nests forks under their parent', () => {
     const t = (id: string, created_ms: number, parent?: string) => ({ id, goal: id, provider: 'p', model: 'm', created_ms, parent });
     const tree = threadTree([t('old', 1), t('main', 2), t('fork', 3, 'main'), t('fork2', 4, 'fork'), t('new', 5), t('orphan', 6, 'gone')], 'main');

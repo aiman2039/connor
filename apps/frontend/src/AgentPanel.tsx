@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { alwaysLabel, clip, contextTabs, describeApproval, delegationLine, delegationOf, describeToolCall, diffLineClass, mergeCommand, requestOrigin, requestsLabel, ruleTokens, runNotes, threadTitle, threadTree, wrapChip } from './agentView.js';
+import { alwaysLabel, clip, contextTabs, describeApproval, delegationLine, delegationOf, describeToolCall, diffLineClass, mergeCommand, requestOrigin, requestsLabel, ruleTokens, runNotes, threadLabel, threadTitle, threadTree, wrapChip } from './agentView.js';
 import { AgentCenterView, type AgentCenterTab } from './AgentCenterView.js';
 import { ConnorCenterView } from './ConnorCenterView.js';
 import { connorApi, pickGrant, splitAction, type ConnorView } from './connorCommands.js';
@@ -1343,6 +1343,8 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
       })
     : [];
 
+  const labelContext = { nowMs: Date.now(), scope: thread?.scope ?? null, mainId };
+
   return (
     <div className="agent-panel">
       <div className="agent-head">
@@ -1351,12 +1353,16 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
           openSignal={threadPicker}
           aria-label="Agent thread"
           placeholder={threads.length ? 'Open a thread…' : 'No agent threads yet'}
-          options={threadTree(visibleThreads(threads, showArchived, thread?.id ?? null), mainId).map(({ thread: t, depth }) => ({
-            value: t.id,
-            // The open thread has its transcript, so it can fall back to the first user message.
-            label: `${'\u2003'.repeat(depth)}${depth ? '└ ' : ''}${t.id === mainId ? 'Main · you' : threadTitle(t.id === thread?.id ? thread : t)}${t.delegated_by_call ? ' · delegated' : ''}${t.archived ? ' · archived' : ''}`,
-            hint: `${t.id} · ${t.model}`,
-          }))}
+          options={threadTree(visibleThreads(threads, showArchived, thread?.id ?? null), mainId).map(({ thread: t, depth }) => {
+            // The open thread has its transcript and its newest title and goal.
+            const row = threadLabel(t.id === thread?.id ? { ...t, title: thread.title ?? undefined, goal: thread.goal, transcript: thread.transcript } : t, labelContext);
+            return {
+              value: t.id,
+              label: `${'\u2003'.repeat(depth)}${depth ? '└ ' : ''}${row.label}`,
+              detail: row.detail,
+              hint: `${t.id} · ${t.model}`,
+            };
+          })}
           onChange={(id) => void open(id)}
         />
         <button
@@ -2161,10 +2167,10 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                   value={selectionDraft.target}
                   aria-label="Thread to continue"
                   placeholder="Pick a thread…"
-                  options={threadTree(visibleThreads(threads, showArchived, thread?.id ?? null), mainId).map(({ thread: t, depth }) => ({
-                    value: t.id,
-                    label: `${'\u2003'.repeat(depth)}${t.id === mainId ? 'Main · you' : threadTitle(t)}`,
-                  }))}
+                  options={threadTree(visibleThreads(threads, showArchived, thread?.id ?? null), mainId).map(({ thread: t, depth }) => {
+                    const row = threadLabel(t, labelContext);
+                    return { value: t.id, label: `${'\u2003'.repeat(depth)}${row.label}`, detail: row.detail, hint: `${t.id} · ${t.model}` };
+                  })}
                   onChange={(target) => setSelectionDraft({ ...selectionDraft, target })}
                 />
               </div>
