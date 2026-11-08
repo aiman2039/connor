@@ -56,11 +56,12 @@ the thread (a fork keeps it; a new thread in the TUI starts in the mode on scree
 While it is on:
 
 - These run as usual: `read_file`, `list_dir`, `load_rules`, `todo`, and `run_command`
-  with a read-only command: `git status`, `git diff`, `git log`, `git show`, `rg`, `ls`,
-  `cargo check`, `cargo clippy`, `cargo fmt --check`, `connor check`. The denied flags
-  (`--fix`, `--output`, …) still apply. The list is `PLAN_COMMANDS` in
-  `apps/backend/src/agent/tools.rs`, a subset of the command allowlist; `cargo test`,
-  `cargo build` and `cargo run` are left out because they run project code.
+  with a command that only reads files: `git status`, `git diff`, `git log`, `git show`,
+  `rg`, `ls`, `cargo fmt --check`. The denied flags (`--fix`, `--output`, …) still apply.
+  The list is `PLAN_COMMANDS` in `apps/backend/src/agent/tools.rs`, a subset of the
+  command allowlist. Plan mode is strictly read-only: anything that compiles or runs
+  project code (build scripts, proc macros, indexers) is left out, so `cargo check`,
+  `cargo clippy`, `cargo test`, `cargo build`, `cargo run` and `connor check` are refused.
 - Everything else is refused **without asking**: `write_file`, `edit_file`,
   `request_change`, `delegate`, MCP tools, and other commands. "Allow always" grants do
   not bypass it. The model gets an error result that says plan mode is on and that it
@@ -409,7 +410,9 @@ asks in a masked prompt; the web UI has a password field in Settings → Provide
   had no key at startup, a `/login` key for it makes the default model usable.
 - `/logout <provider>` (`DELETE …/key`) forgets it. An environment key cannot be cleared
   from Connor: unset it and restart.
-- The chart's structured asks (generate, expand, revise) keep the client built at
+- The chart's structured asks (generate, expand, revise, propose edges, refresh stale
+  descriptions, `/init`) get their client from the same pool on each ask, so they use the
+  `/login` key of the default provider at once, and work when that provider had no key at
   startup.
 
 OAuth sign-in is not offered here. The OpenAI device flow of the older Providers page

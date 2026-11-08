@@ -732,12 +732,14 @@ impl Controller {
     }
 
     fn refresh_threads(&mut self) {
-        let mut headers = self.store.list().unwrap_or_default();
+        let mut threads = self.store.summaries().unwrap_or_default();
         let current = self.open.as_ref().map(|o| o.header.id.clone());
         // Archived threads are hidden unless `/archive show`; the open one stays listed.
-        headers.retain(|h| self.show_archived || !h.archived || Some(&h.id) == current.as_ref());
-        self.app
-            .set_threads(TreeHelpers::rows(&headers), current.as_deref());
+        threads.retain(|t| {
+            self.show_archived || !t.header.archived || Some(&t.header.id) == current.as_ref()
+        });
+        let rows = TreeHelpers::rows(&threads, Self::now_ms(), &self.scope());
+        self.app.set_threads(rows, current.as_deref());
     }
 
     fn status(&self) -> Status {

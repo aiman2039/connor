@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use connor_backend::agent::ThreadHeader;
+use connor_backend::agent::ThreadSummary;
 
 /// One visible row of the thread list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -10,119 +10,193 @@ pub struct TreeRow {
     pub id: String,
     pub depth: usize,
     pub label: String,
+    /// Shown dimmed after the label: the age, and a scope other than the open one.
+    pub detail: String,
 }
 
 pub struct TreeHelpers;
 
 impl TreeHelpers {
-    /// Rows in display order: each root (oldest first), then its children depth-first.
-    /// A thread whose parent is not in the list is a root.
-    pub fn rows(headers: &[ThreadHeader]) -> Vec<TreeRow> {
-        let ids: HashSet<&str> = headers.iter().map(|h| h.id.as_str()).collect();
-        let mut children: HashMap<&str, Vec<&ThreadHeader>> = HashMap::new();
+    /// Rows in display order: each root (newest activity first), then its children
+    /// depth-first. A thread whose parent is not in the list is a root. `scope` = the open
+    /// thread's scope (rows in another scope name theirs).
+    pub fn rows(threads: &[ThreadSummary], now_ms: u64, scope: &str) -> Vec<TreeRow> {
+        let ids: HashSet<&str> = threads.iter().map(|t| t.header.id.as_str()).collect();
+        let mut children: HashMap<&str, Vec<&ThreadSummary>> = HashMap::new();
         let mut roots = Vec::new();
-        for header in headers {
-            match header.parent.as_deref().filter(|p| ids.contains(p)) {
-                Some(parent) => children.entry(parent).or_default().push(header),
-                None => roots.push(header),
+        for thread in threads {
+            match thread.header.parent.as_deref().filter(|p| ids.contains(p)) {
+                Some(parent) => children.entry(parent).or_default().push(thread),
+                None => roots.push(thread),
             }
         }
-        let by_age = |a: &&ThreadHeader, b: &&ThreadHeader| {
-            (a.created_ms, &a.id).cmp(&(b.created_ms, &b.id))
+        let newest = |a: &&ThreadSummary, b: &&ThreadSummary| {
+            (b.last_ms, &b.header.id).cmp(&(a.last_ms, &a.header.id))
         };
-        roots.sort_by(by_age);
+        roots.sort_by(newest);
         for list in children.values_mut() {
-            list.sort_by(by_age);
+            list.sort_by(newest);
         }
         // A parent cycle leaves threads unreachable from a root: they come last, as roots.
-        let mut rest: Vec<&ThreadHeader> = headers.iter().rev().collect();
-        let mut rows = Vec::with_capacity(headers.len());
-        let mut stack: Vec<(&ThreadHeader, usize)> =
-            roots.into_iter().rev().map(|h| (h, 0)).collect();
+        let mut rest: Vec<&ThreadSummary> = threads.iter().rev().collect();
+        let mut rows = Vec::with_capacity(threads.len());
+        let mut stack: Vec<(&ThreadSummary, usize)> =
+            roots.into_iter().rev().map(|t| (t, 0)).collect();
         let mut seen = HashSet::new();
-        while let Some((header, depth)) = stack.pop().or_else(|| rest.pop().map(|h| (h, 0))) {
-            if !seen.insert(header.id.as_str()) {
+        while let Some((thread, depth)) = stack.pop().or_else(|| rest.pop().map(|t| (t, 0))) {
+            if !seen.insert(thread.header.id.as_str()) {
                 continue;
             }
             rows.push(TreeRow {
-                id: header.id.clone(),
+                id: thread.header.id.clone(),
                 depth,
-                label: Self::label(header),
+                label: Self::label(thread),
+                detail: Self::detail(thread, now_ms, scope),
             });
-            if let Some(kids) = children.get(header.id.as_str()) {
+            if let Some(kids) = children.get(thread.header.id.as_str()) {
                 stack.extend(kids.iter().rev().map(|k| (*k, depth + 1)));
             }
         }
         rows
     }
 
-    /// The title (`/rename`), else the goal, else the short id.
-    fn label(header: &ThreadHeader) -> String {
-        let label = header.label().map_or_else(
-            || format!("({})", &header.id[..header.id.len().min(8)]),
-            str::to_string,
-        );
-        if header.archived {
+    /// The title (`/rename`), else the goal, else the first message, else "Empty thread".
+    fn label(thread: &ThreadSummary) -> String {
+        let label = thread.label().unwrap_or("Empty thread");
+        if thread.header.archived {
             format!("{label} [archived]")
         } else {
-            label
+            label.to_string()
+        }
+    }
+
+    /// `3h ago`, then the scope when it is not `scope`.
+    fn detail(thread: &ThreadSummary, now_ms: u64, scope: &str) -> String {
+        let ago = Self::ago(now_ms, thread.last_ms);
+        match thread.scope.as_deref().filter(|s| *s != scope) {
+            Some(own) => format!("{ago} · {own}"),
+            None => ago,
+        }
+    }
+
+    /// How long ago `then_ms` was: `just now`, `5m ago`, `3h ago`, `2d ago`, `4mo ago`,
+    /// `1y ago`.
+    pub fn ago(now_ms: u64, then_ms: u64) -> String {
+        let minutes = now_ms.saturating_sub(then_ms) / 60_000;
+        let hours = minutes / 60;
+        let days = hours / 24;
+        if minutes == 0 {
+            "just now".to_string()
+        } else if hours == 0 {
+            format!("{minutes}m ago")
+        } else if days == 0 {
+            format!("{hours}h ago")
+        } else if days < 30 {
+            format!("{days}d ago")
+        } else if days < 365 {
+            format!("{}mo ago", days / 30)
+        } else {
+            format!("{}y ago", days / 365)
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use connor_backend::agent::ThreadHeader;
+
     use super::*;
 
-    fn header(id: &str, parent: Option<&str>, created_ms: u64) -> ThreadHeader {
-        ThreadHeader {
-            title: None,
-            id: id.into(),
-            goal: if id == "c" {
-                String::new()
-            } else {
-                format!("goal {id}")
+    const HOUR: u64 = 3_600_000;
+
+    fn row(id: &str, parent: Option<&str>, last_ms: u64) -> ThreadSummary {
+        ThreadSummary {
+            header: ThreadHeader {
+                title: None,
+                id: id.into(),
+                goal: if id.starts_with('c') {
+                    String::new()
+                } else {
+                    format!("goal {id}")
+                },
+                provider: "anthropic".into(),
+                model: "m".into(),
+                effort: None,
+                created_ms: 1,
+                parent: parent.map(str::to_string),
+                worktree: None,
+                delegated_by_call: None,
+                archived: false,
             },
-            provider: "anthropic".into(),
-            model: "m".into(),
-            effort: None,
-            created_ms,
-            parent: parent.map(str::to_string),
-            worktree: None,
-            delegated_by_call: None,
-            archived: false,
+            preview: None,
+            last_ms,
+            scope: Some(".".into()),
         }
     }
 
     #[test]
-    fn children_follow_their_parent_and_orphans_are_roots() {
-        let named = ThreadHeader {
-            title: Some("Named b".into()),
-            ..header("b", None, 2)
-        };
-        let headers = [
-            header("a", None, 1),
+    fn children_follow_their_parent_newest_first_and_orphans_are_roots() {
+        let mut named = row("b", None, 2 * HOUR);
+        named.header.title = Some("Named b".into());
+        let mut chatted = row("c", Some("gone"), 6 * HOUR);
+        chatted.preview = Some("fix the parser".into());
+        chatted.scope = Some("apps/web".into());
+        let mut empty = row("c2", None, HOUR);
+        empty.header.archived = true;
+        let threads = [
+            row("a", None, 7 * HOUR),
             named,
-            header("a2", Some("a"), 5),
-            header("a1", Some("a"), 3),
-            header("a1x", Some("a1"), 4),
-            header("c", Some("gone"), 6),
+            row("a2", Some("a"), 5 * HOUR),
+            row("a1", Some("a"), 3 * HOUR),
+            row("a1x", Some("a1"), 4 * HOUR),
+            chatted,
+            empty,
         ];
-        let rows = TreeHelpers::rows(&headers);
+        let rows = TreeHelpers::rows(&threads, 8 * HOUR, ".");
         let order: Vec<(&str, usize)> = rows.iter().map(|r| (r.id.as_str(), r.depth)).collect();
         assert_eq!(
             order,
             [
                 ("a", 0),
+                ("a2", 1),
                 ("a1", 1),
                 ("a1x", 2),
-                ("a2", 1),
+                ("c", 0),
                 ("b", 0),
-                ("c", 0)
+                ("c2", 0)
             ]
         );
-        assert_eq!(rows[0].label, "goal a");
-        assert_eq!(rows[4].label, "Named b", "the title wins over the goal");
-        assert_eq!(rows[5].label, "(c)");
+        assert_eq!(
+            (rows[0].label.as_str(), rows[0].detail.as_str()),
+            ("goal a", "1h ago")
+        );
+        assert_eq!(rows[5].label, "Named b", "the title wins over the goal");
+        assert_eq!(
+            rows[4].label, "fix the parser",
+            "no goal = the first message"
+        );
+        assert_eq!(
+            rows[4].detail, "2h ago · apps/web",
+            "another scope is named"
+        );
+        assert_eq!(rows[6].label, "Empty thread [archived]", "never the raw id");
+        assert_eq!(rows[6].detail, "7h ago");
+    }
+
+    #[test]
+    fn ages_read_as_relative_time() {
+        let now = 1_000 * 24 * HOUR;
+        let ago = |ms| TreeHelpers::ago(now, now - ms);
+        assert_eq!(ago(10_000), "just now");
+        assert_eq!(ago(5 * 60_000), "5m ago");
+        assert_eq!(ago(3 * HOUR), "3h ago");
+        assert_eq!(ago(50 * HOUR), "2d ago");
+        assert_eq!(ago(100 * 24 * HOUR), "3mo ago");
+        assert_eq!(ago(400 * 24 * HOUR), "1y ago");
+        assert_eq!(
+            TreeHelpers::ago(0, 5),
+            "just now",
+            "clock skew is not negative"
+        );
     }
 }
