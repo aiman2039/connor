@@ -85,6 +85,7 @@ import { BriefNode } from './BriefNode.js';
 import { FileTree } from './FileTree.js';
 import { layoutWithElk } from './layout.js';
 import { META_FILE, SPEC_FILE, componentFile } from './componentFiles.js';
+import { EXTERNAL_KIND, OWN_FILES_KIND, canDrill, childComponents, componentLevel, edgesWithin, splitOwnEntries } from './componentLevel.js';
 
 interface NodeUi {
   status: NodeStatus;
@@ -106,6 +107,8 @@ interface TrailEntry {
   path: string;
   label: string;
   kind: LevelKind;
+  /** Components mode: `own` lists the folder's files that are in no child component. */
+  view?: 'own';
 }
 
 const ROOT_TRAIL: TrailEntry = { path: '', label: 'Components', kind: 'root' };
@@ -125,6 +128,11 @@ export default function App() {
   const [config, setConfig] = useState<HarnessConfig>(defaultConfig);
   const [rootNodes, setRootNodes] = useState<FlowNode[]>([]);
   const [rootEdges, setRootEdges] = useState<FlowEdge[]>([]);
+  /** Components mode: declared `uses` edges (intent), drawn on drilled levels. */
+  const rootDeclared = useRef<FlowEdge[]>([]);
+  // Read by the drill-down loader, which must not re-create on every graph load.
+  const rootGraph = useRef<{ nodes: FlowNode[]; edges: FlowEdge[] }>({ nodes: [], edges: [] });
+  rootGraph.current = { nodes: rootNodes, edges: rootEdges };
   const [level, setLevel] = useState<LevelState>({
     path: '',
     kind: 'root',
@@ -477,6 +485,7 @@ export default function App() {
       setSavedPositions(new Map(Object.entries(saved.positions)));
       setRootNodes(g.nodes);
       setRootEdges(g.edges);
+      rootDeclared.current = g.declared ?? [];
       setUi((prev) => ({
         ...prev,
         ...Object.fromEntries(g.nodes.map((n) => [n.id, prev[n.id] ?? freshUi()])),
@@ -853,15 +862,16 @@ export default function App() {
         setLevel({ path: '', kind: 'root', nodes: [], edges: [] });
         return;
       }
-      const cached = levelCache.current[entry.path];
+      const key = `${graphModeRef.current}:${entry.view ?? ''}:${entry.path}`;
+      const cached = levelCache.current[key];
       if (cached) {
         setLevel({ path: cached.path, kind: cached.kind, nodes: cached.nodes, edges: cached.edges });
         return;
       }
       setBusy(`Reading ${entry.path}…`);
       try {
-        const res = await api.explore(entry.path);
-        levelCache.current[entry.path] = res;
+        const res = await loadLevel(entry);
+        levelCache.current[key] = res;
         setLevel({ path: res.path, kind: res.kind, nodes: res.nodes, edges: res.edges });
         if (res.truncated) notify(`Level '${res.path}' was truncated to keep the canvas readable.`, 'warn');
       } catch (e) {
@@ -872,6 +882,42 @@ export default function App() {
     },
     [],
   );
+
+  /** One drill level. Components mode: a folder that holds components shows those
+   *  components and the edges between them (from the root graph); its other files are one
+   *  own-files node. Everything else is the plain explorer level. */
+  async function loadLevel(entry: TrailEntry): Promise<ExploredLevel> {
+    const components = graphModeRef.current === 'components' ? rootGraph.current.nodes : [];
+    const children = entry.kind === 'folder' ? childComponents(components, entry.path) : [];
+    if (children.length === 0) return api.explore(entry.path);
+    // Files and plain folders outside the child components, one explorer call per folder.
+    const childFolders = children.map((c) => c.folder);
+    const own: FlowNode[] = [];
+    const explored: ExploredLevel[] = [];
+    let queue = [entry.path];
+    for (let depth = 0; queue.length > 0 && depth < 6; depth++) {
+      const levels = await Promise.all(queue.map((p) => api.explore(p)));
+      explored.push(...levels);
+      queue = [];
+      for (const lvl of levels) {
+        const split = splitOwnEntries(lvl, childFolders);
+        own.push(...split.own);
+        queue.push(...split.descend);
+      }
+    }
+    const truncated = explored.some((l) => l.truncated);
+    if (entry.view === 'own') {
+      return { path: entry.path, kind: 'folder', nodes: own, edges: edgesWithin(explored, own), truncated };
+    }
+    const built = componentLevel({
+      path: entry.path,
+      components,
+      edges: rootGraph.current.edges,
+      declared: rootDeclared.current,
+      ownEntries: own,
+    });
+    return { path: entry.path, kind: 'folder', nodes: built?.nodes ?? [], edges: built?.edges ?? [], truncated };
+  }
 
   /** Home: back to the top-level components, nothing selected, whole graph in view. Overlays stay. */
   const flowRef = useRef<ReactFlowInstance | null>(null);
@@ -888,13 +934,25 @@ export default function App() {
 
   const drillIntoNode = useCallback(
     (node: FlowNode) => {
-      const isDrillable = node.kind === 'folder' || node.kind === 'file';
-      if (!isDrillable) return;
+      if (!canDrill(node)) return;
       setTreeSelected(null);
+      if (node.kind === EXTERNAL_KIND) {
+        // A stub for an outside component: go to that component's own level.
+        const segments = node.folder.split('/');
+        const crumbs: TrailEntry[] = segments.map((segment, index) => ({
+          path: segments.slice(0, index + 1).join('/'),
+          label: segment,
+          kind: 'folder',
+        }));
+        const nextTrail = [ROOT_TRAIL, ...crumbs];
+        void goToTrailIndex(nextTrail, nextTrail.length - 1);
+        return;
+      }
       const entry: TrailEntry = {
         path: node.folder,
-        label: node.title,
+        label: node.kind === OWN_FILES_KIND ? 'own files' : node.title,
         kind: node.kind === 'file' ? 'file' : 'folder',
+        ...(node.kind === OWN_FILES_KIND ? { view: 'own' as const } : {}),
       };
       const nextTrail = [...trail, entry];
       void goToTrailIndex(nextTrail, nextTrail.length - 1);
@@ -1021,7 +1079,7 @@ export default function App() {
     const isFile = node.kind === 'file';
     const connorFile = (name: string) => componentFile(node.folder, name);
     return [
-      { label: isFile ? 'Open file' : 'Drill in', disabled: !(isFolder || isFile), onSelect: () => drillIntoNode(node) },
+      { label: isFile ? 'Open file' : 'Drill in', disabled: !canDrill(node), onSelect: () => drillIntoNode(node) },
       {
         label: 'Agent here',
         onSelect: () => {
@@ -1320,7 +1378,8 @@ export default function App() {
       style: {
         stroke: color,
         strokeWidth: onRoute ? 2.6 : isImpacted || isUpstream ? 2 : 1.4,
-        strokeDasharray: e.inferred ? '5 4' : undefined,
+        // Declared `uses` without a code edge behind it: dotted.
+        strokeDasharray: e.inferred ? '5 4' : e.kind === 'uses' ? '2 4' : undefined,
       },
       className: isImpacted ? 'impact-edge' : '',
     };
@@ -1669,7 +1728,7 @@ export default function App() {
                     );
                   })}
                 </nav>
-                {selected && (selected.kind === 'folder' || selected.kind === 'file') && (
+                {selected && canDrill(selected) && (
                   <button
                     className="drill"
                     title={selected.kind === 'file' ? 'Open symbols' : 'Drill in'}
@@ -2113,7 +2172,7 @@ export default function App() {
                 onNodeDoubleClick={(_, n) => {
                   const found = nodes.find((x) => x.id === n.id);
                   if (!found) return;
-                  if (found.kind === 'folder' || found.kind === 'file') {
+                  if (canDrill(found)) {
                     drillIntoNode(found);
                   } else {
                     void openScopedThreadForNode(found);
@@ -2624,7 +2683,7 @@ export default function App() {
                         <p>{selected.paragraph}</p>
                       </div>
 
-                      {(selected.kind === 'folder' || selected.kind === 'file') && (
+                      {canDrill(selected) && (
                         <div className="row">
                           <button
                             className="primary"
@@ -2636,7 +2695,7 @@ export default function App() {
                             Agent here
                           </button>
                           <button onClick={() => void openScopedThreadForNode(selected)}>
-                            Pin thread to {selected.kind === 'folder' ? 'folder' : 'file'}
+                            Pin thread to {selected.kind === 'file' ? 'file' : 'folder'}
                           </button>
                           <button onClick={() => drillIntoNode(selected)}>
                             {selected.kind === 'file' ? 'Open symbols' : 'Drill in'}

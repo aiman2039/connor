@@ -391,6 +391,9 @@ pub struct GraphApiResponse {
     pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+    /// Components mode: declared `uses` edges (see `VersionedGraph::declared`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub declared: Vec<FlowEdge>,
     /// How each SCIP index behind the graph was obtained; empty when the mode uses none.
     pub index: Vec<crate::scip::LiveIndexStatus>,
 }
@@ -406,6 +409,7 @@ impl From<VersionedGraph> for GraphApiResponse {
             edges: graph.edges,
             source: graph.source,
             warning: graph.warning,
+            declared: graph.declared,
             index: Vec::new(),
         }
     }
@@ -1134,6 +1138,7 @@ impl RouteHelpers {
                         edges: snapshot.edges,
                         source: "model".to_string(),
                         warning: None,
+                        declared: Vec::new(),
                         index: Vec::new(),
                     }));
                 }
@@ -1149,6 +1154,7 @@ impl RouteHelpers {
             edges: snapshot.edges,
             source: "repo-static".to_string(),
             warning,
+            declared: Vec::new(),
             index: Vec::new(),
         }))
     }
@@ -3359,6 +3365,11 @@ mod tests {
         write(&root, "a/src/lib.rs", "pub fn a() {}\n");
         write(
             &root,
+            "a/.connor.md",
+            "# a\n\n```connor\ncomponent a\nuses b\n```\n",
+        );
+        write(
+            &root,
             "b/.connor.jsonc",
             "{ \"title\": \"B\", \"oneLiner\": \"b\" }",
         );
@@ -3383,6 +3394,10 @@ mod tests {
             out
         };
         assert_eq!(folders(&graph), [".", "a", "b"]);
+        // Declared `uses` come apart from the code edges.
+        assert_eq!(graph["declared"][0]["from"], "a");
+        assert_eq!(graph["declared"][0]["to"], "b");
+        assert_eq!(graph["declared"][0]["kind"], "uses");
 
         // Unknown modes fall back to components.
         let (_, fallback) = call(Arc::clone(&state), "GET", "/api/graph?mode=bogus", None).await;

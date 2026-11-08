@@ -109,6 +109,8 @@ export interface GraphResponse {
   edges: FlowEdge[];
   source: string;
   warning?: string;
+  /** Components mode: each spec's declared `uses` (kind `uses`), kept apart from code edges. */
+  declared?: FlowEdge[];
 }
 
 export type ReviewItemStatus = 'unanswered' | 'answered' | 'edited' | 'locked';

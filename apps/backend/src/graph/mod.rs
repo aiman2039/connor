@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use crate::error::BackendError;
 use crate::scip::{ScipGraph, ScipHelpers, ScipIndex, TYPE_KINDS};
 use crate::scope::{FlowEdge, FlowNode, GraphScanHelpers, ScopeHelpers};
+use crate::spec::{SPEC_FILE, SpecParser};
 
 pub const GRAPH_VERSION: u32 = 1;
 const MAX_FILE_NODES: usize = 2000;
@@ -76,6 +77,10 @@ pub struct VersionedGraph {
     pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+    /// Components mode: each spec's declared `uses`, as `uses` edges between component
+    /// ids. Intent, not code facts, so it stays out of `edges` (trace, compare, facts).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub declared: Vec<FlowEdge>,
     /// Components mode: node id -> current facts fingerprint (see `FactsHelpers`).
     #[serde(skip)]
     pub facts: BTreeMap<String, String>,
@@ -138,6 +143,11 @@ impl GraphHelpers {
             GraphMode::Functions => Self::build_functions(workspace_root, scip),
         };
         Self::normalize(&mut nodes, &mut edges);
+        let declared = if mode == GraphMode::Components {
+            Self::declared_edges(workspace_root, &nodes)
+        } else {
+            Vec::new()
+        };
         if nodes.iter().all(|n| n.x == 0.0 && n.y == 0.0) {
             GraphScanHelpers::assign_layout(&mut nodes);
         }
@@ -150,8 +160,52 @@ impl GraphHelpers {
             edges,
             source,
             warning,
+            declared,
             facts,
         })
+    }
+
+    /// The `uses` of each component's `.connor.md`, as `uses` edges to other components.
+    /// Specs that do not parse and targets that are not components are skipped.
+    fn declared_edges(workspace_root: &Path, nodes: &[FlowNode]) -> Vec<FlowEdge> {
+        let by_folder: BTreeMap<&str, &str> = nodes
+            .iter()
+            .map(|n| (n.folder.as_str(), n.id.as_str()))
+            .collect();
+        let mut edges = Vec::new();
+        for node in nodes {
+            let rel = if node.folder == "." {
+                SPEC_FILE.to_string()
+            } else {
+                format!("{}/{SPEC_FILE}", node.folder)
+            };
+            let Ok(text) = std::fs::read_to_string(workspace_root.join(&rel)) else {
+                continue;
+            };
+            let Ok(spec) = SpecParser::parse(&text, &node.folder) else {
+                continue;
+            };
+            for target in &spec.uses {
+                let Some(to) = by_folder.get(target.folder.as_str()) else {
+                    continue;
+                };
+                if *to == node.id {
+                    continue;
+                }
+                edges.push(FlowEdge {
+                    from: node.id.clone(),
+                    to: (*to).to_string(),
+                    kind: "uses".to_string(),
+                    label: Some("uses (declared)".to_string()),
+                    evidence: Some(format!("{rel}:{}", target.line)),
+                    inferred: false,
+                    data_type: None,
+                });
+            }
+        }
+        edges.sort_by(|a, b| (&a.from, &a.to).cmp(&(&b.from, &b.to)));
+        edges.dedup_by(|a, b| a.from == b.from && a.to == b.to);
+        edges
     }
 
     pub fn commit(workspace_root: &Path) -> String {
@@ -1488,6 +1542,37 @@ mod tests {
     }
 
     #[test]
+    fn components_carry_declared_uses_apart_from_code_edges() {
+        let dir = fixture();
+        std::fs::write(
+            dir.join("crates/a/.connor.md"),
+            "# a\n\n```connor\ncomponent crates/a\nuses crates/b, web, missing/folder\n```\n",
+        )
+        .unwrap();
+        let graph = build(&dir, GraphMode::Components);
+        let declared: Vec<(&str, &str, &str)> = graph
+            .declared
+            .iter()
+            .map(|e| {
+                (
+                    e.from.as_str(),
+                    e.to.as_str(),
+                    e.evidence.as_deref().unwrap_or(""),
+                )
+            })
+            .collect();
+        assert_eq!(
+            declared,
+            [
+                ("crates__a", "crates__b", "crates/a/.connor.md:5"),
+                ("crates__a", "web", "crates/a/.connor.md:5"),
+            ]
+        );
+        assert!(graph.edges.iter().all(|e| e.kind != "uses"));
+        assert!(build(&dir, GraphMode::Files).declared.is_empty());
+    }
+
+    #[test]
     fn graph_is_deterministic() {
         let dir = fixture();
         for mode in [GraphMode::Files, GraphMode::Components] {
@@ -1622,6 +1707,7 @@ mod tests {
             ],
             source: "test".to_string(),
             warning: None,
+            declared: Vec::new(),
             facts: BTreeMap::new(),
         };
         let trace = GraphHelpers::trace(&graph, "a").unwrap();

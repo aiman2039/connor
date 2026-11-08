@@ -892,6 +892,24 @@ pre {
   background: var(--panel-2);
 }
 
+.brief-node.kind-own-files {
+  background: var(--panel-2);
+  border-style: dashed;
+}
+
+/* Stub for a component outside the drilled folder: small, dashed, muted. */
+.brief-node.kind-external {
+  background: transparent;
+  border-style: dashed;
+  opacity: 0.8;
+  width: 200px;
+}
+
+.brief-node.kind-external p {
+  color: var(--muted);
+  -webkit-line-clamp: 1;
+}
+
 .brief-node.kind-symbol {
   background: var(--panel);
   border-left: 2px solid #3d5a85;
