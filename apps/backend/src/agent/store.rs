@@ -171,6 +171,7 @@ impl ThreadStore {
             });
         }
         std::fs::create_dir_all(&self.dir).map_err(|source| Self::io(&self.dir, source))?;
+        self.ignore_state_dir()?;
         let mut lines = Self::line(&Record::Header(Box::new(header.clone())));
         let final_len = Self::final_len(thread);
         for message in thread.messages.iter().take(final_len) {
@@ -446,6 +447,19 @@ impl ThreadStore {
         self.dir.join(format!("{id}.jsonl"))
     }
 
+    /// Keeps `.connor-state/` (thread logs, history, attachments, feedback) out of
+    /// `git status`, also in a repo whose `.gitignore` does not list it.
+    fn ignore_state_dir(&self) -> Result<(), StoreError> {
+        let Some(state) = self.dir.parent() else {
+            return Ok(());
+        };
+        let ignore = state.join(".gitignore");
+        if ignore.exists() {
+            return Ok(());
+        }
+        std::fs::write(&ignore, "*\n").map_err(|source| Self::io(&ignore, source))
+    }
+
     fn io(path: &Path, source: std::io::Error) -> StoreError {
         StoreError::Io {
             path: path.display().to_string(),
@@ -488,6 +502,40 @@ mod tests {
             delegated_by_call: None,
             archived: false,
         }
+    }
+
+    #[test]
+    fn creating_a_thread_keeps_the_state_folder_out_of_git_status() {
+        let root = std::env::temp_dir().join(format!("connor-store-ignore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(&root)
+                .output()
+                .unwrap()
+        };
+        assert!(git(&["init", "-q"]).status.success());
+        let store = ThreadStore::new(&root);
+        let thread = AgentThread::new("t1".into(), ".".into(), "g".into());
+        store.create(&header("t1"), &thread).unwrap();
+        std::fs::write(root.join(".connor-state/tui-history.jsonl"), "{}\n").unwrap();
+        let status = git(&["status", "--porcelain", "--untracked-files=all"]);
+        assert_eq!(String::from_utf8_lossy(&status.stdout), "");
+        // An existing ignore file is left as it is.
+        std::fs::write(root.join(".connor-state/.gitignore"), "threads/\n").unwrap();
+        store
+            .create(
+                &header("t2"),
+                &AgentThread::new("t2".into(), ".".into(), "g".into()),
+            )
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join(".connor-state/.gitignore")).unwrap(),
+            "threads/\n"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
