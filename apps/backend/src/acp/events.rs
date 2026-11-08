@@ -227,6 +227,43 @@ impl EventMapper {
     }
 }
 
+/// Keeps whole messages apart. Connor sends each message, thought or user block as one
+/// chunk, and an editor appends a chunk to the one before it of the same kind, so two
+/// messages in a row would run together ("Done.Next."). A chunk that follows a chunk of
+/// the same kind starts with a blank line.
+#[derive(Default)]
+pub(super) struct ChunkJoiner {
+    last: Option<ChunkKind>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChunkKind {
+    User,
+    Agent,
+    Thought,
+}
+
+impl ChunkJoiner {
+    pub(super) fn join(&mut self, mut update: SessionUpdate) -> SessionUpdate {
+        let (kind, chunk) = match &mut update {
+            SessionUpdate::UserMessageChunk(chunk) => (ChunkKind::User, chunk),
+            SessionUpdate::AgentMessageChunk(chunk) => (ChunkKind::Agent, chunk),
+            SessionUpdate::AgentThoughtChunk(chunk) => (ChunkKind::Thought, chunk),
+            _ => {
+                self.last = None;
+                return update;
+            }
+        };
+        if self.last == Some(kind)
+            && let ContentBlock::Text(text) = &mut chunk.content
+        {
+            text.text.insert_str(0, "\n\n");
+        }
+        self.last = Some(kind);
+        update
+    }
+}
+
 /// How a Connor tool call looks in the editor.
 pub(super) struct ToolView;
 
@@ -359,6 +396,32 @@ mod tests {
         };
         assert_eq!(diff.old_text.as_deref(), Some("hello\n"));
         assert_eq!(diff.new_text, "bye\n");
+    }
+
+    #[test]
+    fn chunks_of_the_same_kind_in_a_row_are_kept_apart() {
+        let text = |update: SessionUpdate| match update {
+            SessionUpdate::AgentMessageChunk(c)
+            | SessionUpdate::AgentThoughtChunk(c)
+            | SessionUpdate::UserMessageChunk(c) => match c.content {
+                ContentBlock::Text(t) => t.text,
+                other => panic!("not text: {other:?}"),
+            },
+            other => panic!("not a chunk: {other:?}"),
+        };
+        let mut joiner = ChunkJoiner::default();
+        let mut next = |update| text(joiner.join(update));
+        assert_eq!(next(EventMapper::message("Done.".into())), "Done.");
+        assert_eq!(next(EventMapper::message("Next.".into())), "\n\nNext.");
+        assert_eq!(next(EventMapper::thought("t".into())), "t");
+        assert_eq!(next(EventMapper::thought("u".into())), "\n\nu");
+        assert_eq!(next(EventMapper::user_message("q".into())), "q");
+        assert_eq!(next(EventMapper::message("a".into())), "a");
+        // Any other update ends the run of chunks.
+        let mut joiner = ChunkJoiner::default();
+        joiner.join(EventMapper::message("x".into()));
+        joiner.join(EventMapper::started("c1"));
+        assert_eq!(text(joiner.join(EventMapper::message("y".into()))), "y");
     }
 
     #[test]
