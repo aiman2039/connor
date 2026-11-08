@@ -37,6 +37,11 @@ export interface BriefNodeData {
   /** `auto`: title only when zoomed out; `full`: always the whole card; `names`: always the title. */
   detail?: NodeDetail;
   onDrillIn?: () => void;
+  /** Dense level: a small fixed-size card (title and fan-in / fan-out), see `density.ts`. */
+  dense?: boolean;
+  /** Nodes with an edge to this one, and nodes this one has an edge to. */
+  fanIn?: number;
+  fanOut?: number;
   [key: string]: unknown;
 }
 
@@ -88,13 +93,13 @@ export function BriefNode({ id, data, selected }: NodeProps) {
   const sourcePos = d.direction === 'RIGHT' ? Position.Right : Position.Bottom;
   const drillable = (isFolder || isFile || isGroup) && d.onDrillIn !== undefined;
   // Bucketed so nodes re-render only when the scale step changes, not on every zoom frame.
-  const scale = useStore((s) => titleScale(s.transform[2], d.detail));
+  const scale = useStore((s) => (d.dense ? 1 : titleScale(s.transform[2], d.detail)));
   const compact = scale > 1;
 
   return (
     <div
       style={d.heat > 0 ? { boxShadow: `inset 0 0 0 999px rgba(240, 120, 60, ${(0.08 + d.heat * 0.32).toFixed(2)})` } : undefined}
-      className={`brief-node${compact ? ' compact' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}${d.dimmed ? ' dimmed' : ''}`}
+      className={`brief-node${d.dense ? ' dense' : compact ? ' compact' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}${d.dimmed ? ' dimmed' : ''}`}
     >
       <Handle type="target" position={targetPos} />
       <div className="brief-head">
@@ -116,11 +121,19 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         )}
       </div>
 
-      {!compact && (isFolder || d.kind === EXTERNAL_KIND) && <div className="folder-tag">{d.folder}</div>}
-      {!compact && !isSymbol && <p>{d.oneLiner}</p>}
-      {!compact && isSymbol && <p className="signature">{d.oneLiner}</p>}
+      {d.dense && (
+        <div className="dense-degree" title={`${d.fanIn ?? 0} in, ${d.fanOut ?? 0} out`}>
+          <span>in {d.fanIn ?? 0}</span>
+          <span>out {d.fanOut ?? 0}</span>
+          {d.kind === EXTERNAL_KIND && <span>outside</span>}
+          {d.kind === OWN_FILES_KIND && <span>{d.childCount} files</span>}
+        </div>
+      )}
+      {!compact && !d.dense && (isFolder || d.kind === EXTERNAL_KIND) && <div className="folder-tag">{d.folder}</div>}
+      {!compact && !d.dense && !isSymbol && <p>{d.oneLiner}</p>}
+      {!compact && !d.dense && isSymbol && <p className="signature">{d.oneLiner}</p>}
 
-      {!compact && <div className="meta">
+      {!compact && !d.dense && <div className="meta">
         {drillable && (
           <button
             className="linkish"

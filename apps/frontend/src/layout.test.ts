@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { layoutWithElk, spacingOptions } from './layout.js';
+import { denseOptions, layoutWithElk, spacingOptions } from './layout.js';
 import type { FlowEdge, FlowNode } from './types.js';
 
 const node = (id: string): FlowNode =>
@@ -46,5 +46,21 @@ describe('spacingOptions', () => {
     const sizes = new Map([['a', { width: 228, height: 400 }], ['b', { width: 228, height: 100 }]]);
     const pos = await layoutWithElk(nodes, edges, 'DOWN', undefined, { sizes });
     expect(pos.get('b')!.y - pos.get('a')!.y).toBeGreaterThanOrEqual(400);
+  });
+});
+
+describe('dense layout', () => {
+  it('packs dense cards tighter than full cards', async () => {
+    const bottom = (pos: Map<string, { x: number; y: number }>) => Math.max(...[...pos.values()].map((p) => p.y));
+    const full = await layoutWithElk(nodes, edges);
+    const dense = await layoutWithElk(nodes, edges, 'DOWN', undefined, { dense: true });
+    expect(bottom(dense)).toBeLessThan(bottom(full));
+  });
+
+  it('routes polylines and gives left-right columns more room', () => {
+    expect(denseOptions('normal')['elk.edgeRouting']).toBe('POLYLINE');
+    const down = Number(denseOptions('normal', 'DOWN')['elk.layered.spacing.nodeNodeBetweenLayers']);
+    const right = Number(denseOptions('normal', 'RIGHT')['elk.layered.spacing.nodeNodeBetweenLayers']);
+    expect(right).toBeGreaterThan(down);
   });
 });

@@ -30,11 +30,21 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   to see those files. A component outside the folder that an edge reaches is a dashed
   stub; drill a stub to go to that component. A folder without child components, a file
   (its symbols) and the files and functions views show the real folder contents.
+- Dense levels (16 or more nodes, or 40 or more edges; for example `apps/backend/src`):
+  nodes are small cards (title, `in N out M` = nodes with an edge to it / from it), and
+  parallel edges between two nodes are one edge (`×N` in its label). Edges are faint
+  curves; point at a node (or select it) to draw its own edges strong (blue = out,
+  purple = in) with their labels and to fade the nodes it does not touch. The automatic
+  fit does not zoom out below 70%: when the level does not fit, it shows the most
+  connected part; pan for the rest, or use the fit button to see all. Small levels (the
+  root of this repo) look as before.
 - The breadcrumb and Home go back up.
 - **Layers**: which edge kinds to draw.
 - **Overlays** (components view):
   - Route: the shortest dependency route from the selected node to the next node you click.
   - Role: show only components with one role.
+  - Outside: the dashed stubs for components outside the drilled folder. `auto` hides
+    them on dense levels (the footer shows how many are hidden) and shows them on others.
   - Flow: draw a flow from a `.connor.md`.
   - Compare: diff the components graph at a base revision (default `HEAD~10`) with the
     working tree.
@@ -46,7 +56,8 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     `draft`).
   - Trace: walk calls and data flow from the selected node.
 - **Layout**: Direction, Spacing, Node detail. "Arrange" lays out again and keeps nodes you
-  moved; "Reset positions" forgets them.
+  moved; "Reset positions" forgets them. Node detail "Full" also shows whole cards on
+  dense levels.
 
 ### Runtime traces (chart overlay)
 

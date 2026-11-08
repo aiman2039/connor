@@ -3627,3 +3627,42 @@ button.sm.plan-toggle.on {
   color: var(--muted);
   background: var(--panel-2);
 }
+
+/* Dense levels (density.ts): small fixed-size cards; the layout uses the same size. */
+.brief-node.dense {
+  width: 176px;
+  height: 52px;
+  padding: 7px 10px;
+  overflow: hidden;
+}
+.brief-node.dense h4 {
+  font-size: 15px;
+}
+.brief-node.dense.kind-external {
+  width: 176px;
+}
+.dense-degree {
+  display: flex;
+  gap: 8px;
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+.brief-node.dense.impacted {
+  border-color: #6ea8fe;
+}
+.brief-node.dense.upstream {
+  border-color: #b58cff;
+}
+.brief-node.dimmed {
+  transition: opacity 0.12s ease;
+}
+/* Dense levels: labels only on the pointed-at node's edges, at any zoom. */
+.labels-hover .react-flow__edge.edge-focus .react-flow__edge-textwrapper {
+  opacity: 1;
+}
+.react-flow__edge.edge-focus .react-flow__edge-text {
+  font-size: 12px;
+  fill: var(--ink);
+}
