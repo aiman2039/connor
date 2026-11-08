@@ -4,6 +4,8 @@
 mod commands;
 mod input;
 mod mention;
+#[cfg(test)]
+mod reopen_tests;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -29,7 +31,7 @@ use super::history::{InputHistory, Recall};
 use super::keys::{Action, Focus};
 use super::queue::RunOutcome;
 use super::state::{App, Overlay, Popup, Status};
-use super::transcript::{Entry, Transcript};
+use super::transcript::{Entry, TokenUse, Transcript};
 use super::tree::TreeHelpers;
 
 /// Lines a page key moves.
@@ -485,18 +487,30 @@ impl Controller {
 
     fn finish(&mut self, finished: Finished) {
         let Finished {
-            thread,
-            saved,
+            mut thread,
+            mut saved,
             result,
         } = finished;
         let outcome = Self::outcome(&result, self.app.status.cancelling || self.quitting);
         self.app.status.running = false;
         self.app.status.cancelling = false;
-        match &result {
-            Err(reason) => self.app.transcript.notice(format!("error: {reason}")),
-            Ok(RunEnd::Blocked(reason)) => self.app.transcript.notice(format!("stopped: {reason}")),
-            Ok(_) => {}
+        let stop = match &result {
+            Err(reason) => Some(format!("error: {reason}")),
+            Ok(RunEnd::Blocked(reason)) => Some(format!("stopped: {reason}")),
+            Ok(_) => None,
+        };
+        if let Some(text) = stop {
+            let event = AgentEvent::Notice { text };
+            self.app.transcript.apply(&event);
+            // Kept in the log, so the reopened thread says it too.
+            thread.note(&event);
+            match self.store.save(&mut thread, saved) {
+                Ok(next) => saved = next,
+                Err(err) => self.app.transcript.notice(err.to_string()),
+            }
         }
+        // The thread's own counts (compaction and pruning change the context size).
+        self.app.transcript.tokens = TokenUse::of(&thread);
         self.app.modal = thread.pending.as_ref().map(|p| p.approval.clone());
         if let Some(open) = &mut self.open {
             open.thread = Some(thread);
@@ -641,7 +655,7 @@ impl Controller {
             .map_err(|err| err.to_string())?;
         thread.cancel = Some(self.cancel.clone());
         let client = self.client_for(&header);
-        let mut transcript = Transcript::from_messages(&thread.messages);
+        let mut transcript = Transcript::from_thread(&thread);
         if let Err(reason) = &client {
             transcript.notice(format!("cannot call the model: {reason}"));
         }

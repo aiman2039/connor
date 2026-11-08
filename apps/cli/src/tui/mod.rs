@@ -83,11 +83,14 @@ pub struct TuiArgs {
     scripted: Option<PathBuf>,
 }
 
-/// One scripted model turn: the assistant blocks and the stop reason.
+/// One scripted model turn: the assistant blocks, the stop reason, and the tokens it
+/// reports (default 0).
 #[derive(serde::Deserialize)]
 struct ScriptedTurn {
     content: Vec<ContentBlock>,
     stop: StopReason,
+    #[serde(default)]
+    usage: Usage,
 }
 
 pub struct TuiCommand;
@@ -223,7 +226,7 @@ impl TuiCommand {
                     raw: None,
                 },
                 stop: turn.stop,
-                usage: Usage::default(),
+                usage: turn.usage,
                 notices: Vec::new(),
             })
             .collect();

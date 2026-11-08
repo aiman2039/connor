@@ -1,8 +1,10 @@
 //! The transcript view state and the reducers that fill it from saved messages and
 //! live [`AgentEvent`]s.
 
-use connor_backend::agent::{AgentEvent, AttachmentHelpers};
-use connor_backend::llm::{ContentBlock, ImageRef, Message, Role, StopReason, Usage};
+use connor_backend::agent::{
+    AgentEvent, AgentThread, AttachmentHelpers, CommandRun, DisplayHelpers, DisplayItem,
+};
+use connor_backend::llm::{ContentBlock, ImageRef, Role, StopReason, Usage};
 
 /// Where a tool call is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,12 +36,23 @@ pub enum Entry {
     Notice(String),
 }
 
-/// What the run reported about tokens.
+/// The thread's tokens, as `/status` shows them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TokenUse {
+    /// Every model call of the thread, summed.
     pub usage: Usage,
-    /// Estimated system prompt tokens of the last run.
+    /// Tokens the last model call used (input incl. cache + output).
     pub context: u64,
+}
+
+impl TokenUse {
+    /// What the thread log holds.
+    pub fn of(thread: &AgentThread) -> Self {
+        Self {
+            usage: thread.usage,
+            context: thread.context_tokens,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -55,15 +68,51 @@ pub struct Transcript {
 }
 
 impl Transcript {
-    /// The view of a saved history: text, tool calls with their results.
-    pub fn from_messages(messages: &[Message]) -> Self {
-        let mut transcript = Self::default();
-        for message in messages {
-            for block in &message.content {
-                transcript.apply_block(message.role, block);
+    /// The view of a saved thread, as the live run showed it: text, tool calls with their
+    /// results, `!cmd` runs, attached files, logged notices, and the token use.
+    pub fn from_thread(thread: &AgentThread) -> Self {
+        let mut transcript = Self {
+            tokens: TokenUse::of(thread),
+            ..Self::default()
+        };
+        for item in DisplayHelpers::items(thread) {
+            match item {
+                DisplayItem::Block { role, block, .. } => transcript.apply_block(role, block),
+                DisplayItem::Command(run) => transcript.command(&run),
+                DisplayItem::Attached(summary) => transcript.notice(summary),
+                DisplayItem::Context(text) => transcript.notice(Self::context_line(text)),
+                DisplayItem::Event(event) => transcript.apply(event),
             }
         }
         transcript
+    }
+
+    /// A `!cmd`: the line the user typed and its `run_command` result.
+    fn command(&mut self, run: &CommandRun<'_>) {
+        self.push(Entry::User(format!("! {}", run.command)));
+        self.push(Entry::Tool(ToolEntry {
+            id: run.id.clone(),
+            name: "run_command".to_string(),
+            input: run.input().to_string(),
+            status: if run.is_error {
+                ToolStatus::Failed
+            } else {
+                ToolStatus::Ok
+            },
+            result: Some(run.output.to_string()),
+            expanded: false,
+        }));
+    }
+
+    /// `context: <first line>` for a `[context] …` note sent with a message.
+    fn context_line(text: &str) -> String {
+        let first = text.lines().next().unwrap_or_default();
+        let more = if text.lines().nth(1).is_some() {
+            " …"
+        } else {
+            ""
+        };
+        format!("context: {first}{more}")
     }
 
     fn apply_block(&mut self, role: Role, block: &ContentBlock) {
@@ -134,7 +183,6 @@ impl Transcript {
                 self.scope = Some(scope.clone());
                 self.notice(format!("scope widened to `{scope}`"));
             }
-            AgentEvent::Context { total_tokens, .. } => self.tokens.context = *total_tokens,
             AgentEvent::Compacted {
                 removed_messages,
                 tokens_before,
@@ -171,7 +219,11 @@ impl Transcript {
                     run.command, run.component, run.output
                 )
             }),
-            AgentEvent::Usage { usage } => Self::add_usage(&mut self.tokens.usage, usage),
+            AgentEvent::Usage { usage } => {
+                Self::add_usage(&mut self.tokens.usage, usage);
+                // As the runner counts it (`/status` shows the same).
+                self.tokens.context = usage.all_input() + usage.output_tokens;
+            }
             AgentEvent::Done { stop } => match stop {
                 StopReason::EndTurn | StopReason::ToolUse => {}
                 StopReason::MaxTokens => self.notice("stopped: output token limit".to_string()),
@@ -180,8 +232,9 @@ impl Transcript {
             AgentEvent::StepLimit { steps } => self.notice(format!(
                 "stopped after {steps} model calls; send a message to continue"
             )),
-            // Shown as the checklist above the input (the controller keeps it).
-            AgentEvent::Todo { .. } => {}
+            // Shown as the checklist above the input (the controller keeps it); the
+            // context receipt is in the context view (`c`).
+            AgentEvent::Todo { .. } | AgentEvent::Context { .. } => {}
         }
     }
 
@@ -261,6 +314,7 @@ impl Transcript {
 mod tests {
     use super::*;
     use connor_backend::agent::Approval;
+    use connor_backend::llm::Message;
     use serde_json::json;
 
     fn tool_at(t: &Transcript, i: usize) -> &ToolEntry {
@@ -321,7 +375,8 @@ mod tests {
             (ToolStatus::Failed, Some("denied"))
         );
         assert_eq!(t.tokens.usage.input_tokens, 15);
-        assert_eq!(t.tokens.context, 99);
+        // The last call's tokens, as `/status` counts them; not the context receipt.
+        assert_eq!(t.tokens.context, 5);
         assert!(matches!(&t.entries[2], Entry::Notice(n) if n.contains("after 3 model calls")));
     }
 
@@ -362,7 +417,9 @@ mod tests {
                 }],
             ),
         ];
-        let mut t = Transcript::from_messages(&messages);
+        let mut thread = AgentThread::new("t".into(), ".".into(), String::new());
+        thread.messages = messages.to_vec();
+        let mut t = Transcript::from_thread(&thread);
         assert_eq!(t.entries.len(), 3);
         assert_eq!(t.entries[0], Entry::User("do it".into()));
         assert_eq!(t.entries[2], Entry::Assistant("done".into()));

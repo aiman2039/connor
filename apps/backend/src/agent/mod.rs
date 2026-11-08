@@ -3,6 +3,7 @@
 mod attachments;
 mod checks;
 mod delegate;
+mod display;
 mod export;
 mod files;
 mod fork;
@@ -27,6 +28,7 @@ pub use attachments::{
     MAX_IMAGES_PER_MESSAGE, NewImage,
 };
 pub use checks::{CheckRun, ChecksHelpers};
+pub use display::{CommandRun, DisplayHelpers, DisplayItem};
 pub use export::ThreadExport;
 pub use files::{FILE_SEARCH_LIMIT, FileQuery, FileSearch};
 pub use fork::{ForkHelpers, ForkInput};
@@ -45,7 +47,7 @@ pub use status::{StatusHelpers, StatusInput, StatusWorktree, ThreadStatus};
 pub use store::{StoreError, ThreadHeader, ThreadStore, ThreadSummary};
 pub use thread::{
     AgentEvent, AgentThread, ContextItem, Decision, DelegationStatus, PendingTools, RunEnd,
-    ToolCall,
+    ThreadNotice, ToolCall,
 };
 pub use todo::{TodoItem, TodoStatus};
 pub use tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
