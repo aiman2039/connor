@@ -7,8 +7,7 @@ import {
   isDense,
   neighborhood,
   readableWindow,
-  showOutside,
-} from './density.js';
+  showOutside, edgeTypeFor } from './density.js';
 import type { FlowEdge } from './types.js';
 
 const e = (from: string, to: string, extra: Partial<FlowEdge> = {}): FlowEdge => ({ from, to, kind: 'imports', ...extra });
@@ -110,5 +109,16 @@ describe('readableWindow', () => {
       ['b', 5],
     ]);
     expect(readableWindow([box('a', 0, 0), box('b', 500, 0)], weights, { width: 10, height: 10 })).toEqual(['b']);
+  });
+});
+
+describe('edgeTypeFor', () => {
+  it('auto curves only dense levels', () => {
+    expect(edgeTypeFor('auto', false)).toBe('smoothstep');
+    expect(edgeTypeFor('auto', true)).toBe('default');
+  });
+  it('right and curved apply at every level', () => {
+    expect(edgeTypeFor('right', true)).toBe('smoothstep');
+    expect(edgeTypeFor('curved', false)).toBe('default');
   });
 });
