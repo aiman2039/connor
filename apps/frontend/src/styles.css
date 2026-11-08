@@ -3323,13 +3323,19 @@ body.resizing {
   margin-top: -14px;
   border-radius: 2px;
   background: var(--line-2);
-  opacity: 0;
-  transition: opacity 0.12s;
+  /* Always faintly visible: some webviews (wry/WKWebView in a host app) do not show
+     the col-resize cursor, so the grip is how the handle is found. */
+  opacity: 0.45;
+  transition: opacity 0.12s, background 0.12s;
 }
 .drawer:hover > .resizer::before,
-.dock:hover > .resizer::before,
-.resizer:hover::before {
+.dock:hover > .resizer::before {
   opacity: 1;
+}
+.resizer:hover::before,
+body.resizing .resizer::before {
+  opacity: 1;
+  background: var(--accent);
 }
 
 /* Everything clickable in the side panels shows the hand cursor. */
