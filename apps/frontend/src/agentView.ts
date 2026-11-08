@@ -36,33 +36,49 @@ export function clip(text: string, max: number): string {
   return flat.length <= max ? flat : `${flat.slice(0, max)}…`;
 }
 
-/** Lines worth showing from a run besides the transcript: notices, scope changes, stops. */
+/** The line a run event shows as; null = not a notice line (or malformed). The server logs
+ * these events in the thread, so the transcript shows them live and after a reopen. */
+export function eventNote(event: AgentEvent): string | null {
+  if (event.type === 'notice') return typeof event.text === 'string' ? event.text : null;
+  if (event.type === 'compacted') return compactedNote(event);
+  if (event.type === 'pruned') return prunedNote(event);
+  if (event.type === 'scope_changed') return typeof event.scope === 'string' ? `Scope widened to ${event.scope}` : null;
+  if (event.type === 'hook' && typeof event.event === 'string' && typeof event.outcome === 'string')
+    return `Hook ${event.event} (${String(event.command)}) ${event.outcome}${event.text ? `: ${String(event.text)}` : ''}`;
+  if (event.type === 'check' && event.run && typeof event.run === 'object') {
+    const run = event.run as { component: string; command: string; ok: boolean; output: string };
+    return run.ok
+      ? `Check passed: ${run.command} (${run.component})`
+      : `Check failed: ${run.command} (${run.component}); the model sees it next turn: ${clip(run.output, 400)}`;
+  }
+  if (event.type === 'step_limit') return 'Stopped at the step limit. Send a message to continue.';
+  if (event.type === 'delegated' && typeof event.component === 'string')
+    return `Delegated to ${event.component} (thread ${String(event.child_thread)}): ${String(event.status)}`;
+  if (event.type === 'done') {
+    if (event.stop === 'max_tokens') return 'Stopped: the output token limit was reached.';
+    const stop = event.stop as { refusal?: unknown } | null;
+    if (stop && typeof stop === 'object' && typeof stop.refusal === 'string') return `Declined: ${stop.refusal}`;
+  }
+  return null;
+}
+
+/** `not attached: x (a folder)` for the `@path` skips the thread keeps no note of (the
+ * transcript shows binary and too large files); null when there are none. */
+export function unloggedSkips(skipped: readonly { path: string; reason: string }[]): string | null {
+  const shown = skipped.filter((s) => s.reason !== 'binary' && s.reason !== 'too large');
+  return shown.length ? `not attached: ${shown.map((s) => `${s.path} (${s.reason})`).join(', ')}` : null;
+}
+
+/** Lines worth showing from a run besides the transcript: the context receipt and a
+ * blocked prompt. Notice events (see `eventNote`) are in the transcript. */
 export function runNotes(response: Pick<AgentRunResponse, 'end' | 'events'>): string[] {
   const notes: string[] = [];
   for (const event of response.events as AgentEvent[]) {
-    if (event.type === 'notice' && typeof event.text === 'string') notes.push(event.text);
     if (event.type === 'context' && Array.isArray(event.items) && typeof event.total_tokens === 'number') {
       const items = event.items as { source: string; tokens: number }[];
       notes.push(`Context ~${event.total_tokens} tokens: ${items.map((i) => `${i.source} ${i.tokens}`).join(', ')}`);
     }
-    const compacted = event.type === 'compacted' ? compactedNote(event) : null;
-    if (compacted) notes.push(compacted);
-    const pruned = event.type === 'pruned' ? prunedNote(event) : null;
-    if (pruned) notes.push(pruned);
-    if (event.type === 'scope_changed' && typeof event.scope === 'string')
-      notes.push(`Scope widened to ${event.scope}`);
-    if (event.type === 'hook' && typeof event.event === 'string' && typeof event.outcome === 'string')
-      notes.push(`Hook ${event.event} (${String(event.command)}) ${event.outcome}${event.text ? `: ${String(event.text)}` : ''}`);
-    if (event.type === 'check' && event.run && typeof event.run === 'object') {
-      const run = event.run as { component: string; command: string; ok: boolean; output: string };
-      notes.push(
-        run.ok
-          ? `Check passed: ${run.command} (${run.component})`
-          : `Check failed: ${run.command} (${run.component}); the model sees it next turn: ${clip(run.output, 400)}`,
-      );
-    }
   }
-  if (response.end === 'step_limit') notes.push('Stopped at the step limit. Send a message to continue.');
   if (response.end === 'blocked') notes.push('A prompt hook blocked this message; nothing was sent.');
   return notes;
 }

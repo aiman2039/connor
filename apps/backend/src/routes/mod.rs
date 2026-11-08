@@ -2296,10 +2296,20 @@ mod tests {
         .unwrap()
         .0;
         assert_eq!(ran.end, "done");
-        assert!(matches!(
-            ran.thread.transcript.last(),
-            Some(agent::TranscriptEntry::User { text }) if text.starts_with("[command] $ ls a")
-        ));
+        // The `[command]` note shows as the command and its result, as it ran.
+        let n = ran.thread.transcript.len();
+        assert!(
+            matches!(
+                &ran.thread.transcript[n - 3..],
+                [
+                    agent::TranscriptEntry::User { text },
+                    agent::TranscriptEntry::ToolCall { name, .. },
+                    agent::TranscriptEntry::ToolResult { content, is_error: false, .. },
+                ] if text == "! ls a" && name == "run_command" && content.starts_with("exit 0")
+            ),
+            "{:?}",
+            ran.thread.transcript
+        );
 
         let paused = RouteHelpers::run_agent_command(
             State(Arc::clone(&state)),
@@ -2343,6 +2353,18 @@ mod tests {
         .0;
         assert_eq!(refused.end, "done");
         assert!(refused.thread.plan && !root.join("a/other.txt").exists());
+        // The plan mode notice is logged: the reopened thread shows the same lines.
+        assert!(refused.thread.transcript.iter().any(|e| matches!(
+            e,
+            agent::TranscriptEntry::Event { event: crate::agent::AgentEvent::Notice { text } }
+                if text.contains("plan mode is on")
+        )));
+        let reopened =
+            RouteHelpers::get_agent_thread(State(Arc::clone(&state)), AxumPath(id.clone()))
+                .await
+                .unwrap()
+                .0;
+        assert_eq!(reopened.transcript, refused.thread.transcript);
 
         let empty = RouteHelpers::run_agent_command(State(state), AxumPath(id), command(&[]))
             .await
@@ -3587,13 +3609,15 @@ mod tests {
         // (a second model call would fail: the script is empty).
         let (status, again) = call(Arc::clone(&state), "POST", &compact_uri, None).await;
         assert_eq!(status, 200, "{again}");
+        // The kept turn, then the logged compaction notice; the second call adds its own.
+        let shown = compacted["thread"]["transcript"].as_array().unwrap();
+        assert_eq!(shown.len(), 3);
+        assert_eq!(shown[2]["event"]["type"], json!("compacted"));
+        let shown_again = again["thread"]["transcript"].as_array().unwrap();
+        assert_eq!(&shown_again[..3], &shown[..]);
         assert_eq!(
-            again["thread"]["transcript"],
-            compacted["thread"]["transcript"]
-        );
-        assert_eq!(
-            compacted["thread"]["transcript"].as_array().unwrap().len(),
-            2
+            shown_again[3]["event"]["text"],
+            json!("nothing to compact: the latest prompt is the first message")
         );
 
         let context_uri = format!("/api/agent/threads/{id}/context");

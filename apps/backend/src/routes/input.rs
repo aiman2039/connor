@@ -113,7 +113,7 @@ impl RouteHelpers {
             text: &body.text,
         });
         if thread.messages != before {
-            store.save(&thread, saved).map_err(Self::store_error)?;
+            store.save(&mut thread, saved).map_err(Self::store_error)?;
         }
         let summary = report.summary();
         Ok(Json(MentionsResponse {

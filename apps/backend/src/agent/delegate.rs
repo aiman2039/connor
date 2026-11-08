@@ -256,12 +256,12 @@ impl AgentRunner<'_> {
     fn finish(
         store: &ThreadStore,
         call: &ToolCall,
-        thread: AgentThread,
+        mut thread: AgentThread,
         saved: usize,
         result: Result<RunEnd, AgentError>,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> DelegateEnd {
-        let save_error = store.save(&thread, saved).err();
+        let save_error = store.save(&mut thread, saved).err();
         let (outcome, ok) = match result {
             Ok(RunEnd::Paused(approval)) if save_error.is_none() => {
                 Self::report(call, &thread, DelegationStatus::Paused, on_event);

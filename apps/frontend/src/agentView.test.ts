@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, wrapChip } from './agentView.js';
+import { alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip } from './agentView.js';
 import type { AgentThreadHeader, TranscriptEntry } from './types.js';
 
 describe('agent view helpers', () => {
@@ -26,22 +26,24 @@ describe('agent view helpers', () => {
     expect(clip('abcdef', 3)).toBe('abc…');
   });
 
-  it('collects run notes', () => {
-    const notes = runNotes({
-      end: 'step_limit',
-      events: [
-        { type: 'context', items: [{ source: 'AGENTS.md', tokens: 120, rule: true }, { source: 'goal', tokens: 5, rule: false }], total_tokens: 125 },
-        { type: 'notice', text: 'turn served by fallback model `x`' },
-        { type: 'scope_changed', scope: '.' },
-        { type: 'usage', usage: {} },
-        { type: 'compacted', summary: 's', removed_messages: 4 },
-        { type: 'hook', event: 'pre_tool', command: 'guard.sh', outcome: 'block', text: 'no writes' },
-        { type: 'check', run: { component: 'a', command: 'cargo test', ok: true, output: '' } },
-        { type: 'check', run: { component: 'a', command: 'npm test', ok: false, output: '1 failed' } },
-      ],
-    });
-    expect(notes).toEqual([
-      'Context ~125 tokens: AGENTS.md 120, goal 5',
+  it('collects run notes: the context receipt; notice events are in the transcript', () => {
+    const events = [
+      { type: 'context', items: [{ source: 'AGENTS.md', tokens: 120, rule: true }, { source: 'goal', tokens: 5, rule: false }], total_tokens: 125 },
+      { type: 'notice', text: 'turn served by fallback model `x`' },
+      { type: 'scope_changed', scope: '.' },
+      { type: 'usage', usage: {} },
+      { type: 'compacted', summary: 's', removed_messages: 4 },
+      { type: 'hook', event: 'pre_tool', command: 'guard.sh', outcome: 'block', text: 'no writes' },
+      { type: 'check', run: { component: 'a', command: 'cargo test', ok: true, output: '' } },
+      { type: 'check', run: { component: 'a', command: 'npm test', ok: false, output: '1 failed' } },
+      { type: 'step_limit', steps: 30 },
+      { type: 'delegated', tool_call_id: 'c1', child_thread: 'abc', component: 'a/b', status: 'done' },
+      { type: 'done', stop: 'max_tokens' },
+      { type: 'done', stop: { refusal: 'unsafe' } },
+      { type: 'done', stop: 'end_turn' },
+    ];
+    expect(runNotes({ end: 'step_limit', events })).toEqual(['Context ~125 tokens: AGENTS.md 120, goal 5']);
+    expect(events.map(eventNote).filter((n) => n !== null)).toEqual([
       'turn served by fallback model `x`',
       'Scope widened to .',
       'Compacted 4 older message(s) into the summary',
@@ -49,7 +51,15 @@ describe('agent view helpers', () => {
       'Check passed: cargo test (a)',
       'Check failed: npm test (a); the model sees it next turn: 1 failed',
       'Stopped at the step limit. Send a message to continue.',
+      'Delegated to a/b (thread abc): done',
+      'Stopped: the output token limit was reached.',
+      'Declined: unsafe',
     ]);
+  });
+
+  it('says only the mention skips the thread keeps no note of', () => {
+    expect(unloggedSkips([{ path: 'a.bin', reason: 'binary' }, { path: 'big.log', reason: 'too large' }])).toBeNull();
+    expect(unloggedSkips([{ path: 'src', reason: 'a folder' }, { path: 'a.bin', reason: 'binary' }])).toBe('not attached: src (a folder)');
   });
 
   it('describes unsandboxed retries', () => {
@@ -91,10 +101,11 @@ describe('agent view helpers', () => {
         { type: 'hook', event: 'turn_end', command: 'check.sh', outcome: 'continue' },
       ] as never,
     });
-    expect(notes).toEqual([
-      'Hook turn_end (check.sh) continue',
-      'A prompt hook blocked this message; nothing was sent.',
-    ]);
+    expect(notes).toEqual(['A prompt hook blocked this message; nothing was sent.']);
+    expect(eventNote({ type: 'notice', text: 42 } as never)).toBeNull();
+    expect(eventNote({ type: 'compacted', removed_messages: '3' } as never)).toBeNull();
+    expect(eventNote({ type: 'scope_changed' } as never)).toBeNull();
+    expect(eventNote({ type: 'hook', event: 'turn_end', command: 'check.sh', outcome: 'continue' } as never)).toBe('Hook turn_end (check.sh) continue');
     expect(runNotes({ end: 'done', events: [] })).toEqual([]);
   });
 });

@@ -22,7 +22,7 @@ const WRITE_TOOLS: [&str; 2] = ["write_file", "edit_file"];
 pub(super) const NOTE_PREFIXES: [&str; 3] = ["[hook]", "[check]", "[context]"];
 
 /// Result of one check command.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct CheckRun {
     pub component: String,
     pub command: String,

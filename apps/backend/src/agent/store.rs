@@ -6,6 +6,9 @@
 //! crash is ignored on load; corruption anywhere else is an error. Messages are never
 //! rewritten in place: edits to saved messages (pruned tool results, the note an
 //! intra-turn compaction puts first) are kept in the state record and applied on load.
+//! Run events the frontends show as notice lines (compaction, checks, hooks, …) are
+//! `notice` records with the number of message records before them; logs written before
+//! these records load without notices.
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -14,7 +17,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::checks::NOTE_PREFIXES;
-use super::thread::{AgentThread, PendingTools};
+use super::thread::{AgentThread, PendingTools, ThreadNotice};
 use super::todo::TodoItem;
 use super::worktree::{ThreadWorktree, WorktreeHelpers};
 use crate::llm::{ContentBlock, Message, Role, Usage};
@@ -146,6 +149,7 @@ struct StateBrief {
 enum Record {
     Header(Box<ThreadHeader>),
     Message { message: Message },
+    Notice(Box<ThreadNotice>),
     State(Box<ThreadState>),
 }
 
@@ -247,10 +251,11 @@ impl ThreadStore {
         Self::append_raw(&path, &lines)
     }
 
-    /// Appends the messages that became final since `saved` and a state record. Returns
-    /// the new `saved` count to pass next time. `saved` counts message records in the log,
-    /// including those compaction removed from `thread.messages`.
-    pub fn save(&self, thread: &AgentThread, saved: usize) -> Result<usize, StoreError> {
+    /// Appends the messages that became final since `saved`, the notices not written yet
+    /// and a state record. Returns the new `saved` count to pass next time. `saved` counts
+    /// message records in the log, including those compaction removed from
+    /// `thread.messages`.
+    pub fn save(&self, thread: &mut AgentThread, saved: usize) -> Result<usize, StoreError> {
         let final_len = Self::final_len(thread);
         let first_new = saved.saturating_sub(thread.compacted_messages);
         let mut lines = String::new();
@@ -270,8 +275,12 @@ impl ThreadStore {
                 message: message.clone(),
             }));
         }
+        for notice in thread.notices.iter().skip(thread.notices_saved) {
+            lines.push_str(&Self::line(&Record::Notice(Box::new(notice.clone()))));
+        }
         lines.push_str(&Self::state_line(thread, final_len));
         Self::append_raw(&self.path(&thread.id), &lines)?;
+        thread.notices_saved = thread.notices.len();
         Ok(thread.compacted_messages + final_len)
     }
 
@@ -328,11 +337,13 @@ impl ThreadStore {
         let records = Self::parse(&path, &text)?;
         let mut header = None;
         let mut messages = Vec::new();
+        let mut notices = Vec::new();
         let mut thread = None;
         for record in records {
             match record {
                 Record::Header(h) => header = Some(*h),
                 Record::Message { message } => messages.push(message),
+                Record::Notice(notice) => notices.push(*notice),
                 Record::State(state) => thread = Some(state),
             }
         }
@@ -390,6 +401,10 @@ impl ThreadStore {
         thread.usage = usage;
         thread.plan = plan;
         thread.todos = todos;
+        // Notices of compacted messages went with them into the summary.
+        notices.retain(|n| n.at >= compacted_messages);
+        thread.notices_saved = notices.len();
+        thread.notices = notices;
         Ok((header, thread, saved))
     }
 
@@ -603,8 +618,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::agent::Approval;
     use crate::agent::thread::ToolCall;
+    use crate::agent::{AgentEvent, Approval};
     use crate::llm::{ContentBlock, Provider, RawTurn};
 
     fn store() -> ThreadStore {
@@ -694,7 +709,7 @@ mod tests {
             content: vec![ContentBlock::Text { text: "a".into() }],
             raw: None,
         });
-        store.save(&thread, 0).unwrap();
+        store.save(&mut thread, 0).unwrap();
         let log = std::fs::read_to_string(root.join(".connor-state/threads/img.jsonl")).unwrap();
         assert!(log.contains("\"type\":\"image\""), "{log}");
         assert!(log.contains("\"media_type\":\"image/png\""));
@@ -730,14 +745,14 @@ mod tests {
         store.create(&header("c"), &thread).unwrap();
         thread.messages.push(msg(Role::User, "q1"));
         thread.messages.push(msg(Role::Assistant, "a1"));
-        let saved = store.save(&thread, 0).unwrap();
+        let saved = store.save(&mut thread, 0).unwrap();
         // A new prompt, then compaction in the same run (as automatic compaction does).
         thread.messages.push(msg(Role::User, "q2"));
         thread.messages.drain(..2);
         thread.compacted_messages = 2;
         thread.summary = Some("s".into());
         thread.messages.push(msg(Role::Assistant, "a2"));
-        let saved = store.save(&thread, saved).unwrap();
+        let saved = store.save(&mut thread, saved).unwrap();
         assert_eq!(saved, 4);
         let (_, loaded, loaded_saved) = store.load("c").unwrap();
         assert_eq!(loaded_saved, 4);
@@ -747,7 +762,7 @@ mod tests {
         let mut thread = loaded;
         thread.messages.push(msg(Role::User, "q3"));
         thread.messages.push(msg(Role::Assistant, "a3"));
-        store.save(&thread, loaded_saved).unwrap();
+        store.save(&mut thread, loaded_saved).unwrap();
         let (_, loaded, _) = store.load("c").unwrap();
         assert_eq!(loaded.messages.len(), 4);
         assert_eq!(loaded.messages, thread.messages);
@@ -769,14 +784,14 @@ mod tests {
         thread.messages.push(msg(Role::Assistant, "a1"));
         thread.messages.push(msg(Role::User, "long result"));
         thread.messages.push(msg(Role::Assistant, "a2"));
-        let saved = store.save(&thread, 0).unwrap();
+        let saved = store.save(&mut thread, 0).unwrap();
         // A saved message changes (a pruned result): the log keeps the old record.
         let pruned = vec![ContentBlock::Text {
             text: "short".into(),
         }];
         thread.messages[2].content.clone_from(&pruned);
         thread.rewritten_messages.insert(2, pruned);
-        let saved = store.save(&thread, saved).unwrap();
+        let saved = store.save(&mut thread, saved).unwrap();
         let (_, loaded, _) = store.load("r").unwrap();
         assert_eq!(loaded.messages, thread.messages);
         assert_eq!(loaded.rewritten_messages, thread.rewritten_messages);
@@ -794,7 +809,7 @@ mod tests {
         thread.messages[0].content.clone_from(&note);
         thread.rewritten_messages.retain(|&i, _| i >= 7);
         thread.rewritten_messages.insert(7, note);
-        let saved = store.save(&thread, saved).unwrap();
+        let saved = store.save(&mut thread, saved).unwrap();
         assert_eq!(saved, 12);
         let (_, loaded, loaded_saved) = store.load("r").unwrap();
         assert_eq!(loaded_saved, 12);
@@ -874,13 +889,13 @@ mod tests {
             text: "write tests".to_string(),
             status: crate::agent::TodoStatus::InProgress,
         }];
-        let saved = store.save(&thread, 0).unwrap();
+        let saved = store.save(&mut thread, 0).unwrap();
         assert_eq!(saved, 2);
 
         // The trailing user message changes before it is sent; the log stays append-only.
         thread.messages[2] = user("two, edited");
         thread.messages.push(assistant());
-        let saved = store.save(&thread, saved).unwrap();
+        let saved = store.save(&mut thread, saved).unwrap();
         assert_eq!(saved, 4);
 
         let (h, loaded, loaded_saved) = store.load("t1").unwrap();
@@ -906,7 +921,7 @@ mod tests {
         let (_, loaded, saved) = store.load("f1").unwrap();
         assert_eq!((loaded.messages.len(), saved), (2, 2));
         thread.messages.extend([user("two"), assistant()]);
-        store.save(&thread, saved).unwrap();
+        store.save(&mut thread, saved).unwrap();
         assert_eq!(store.load("f1").unwrap().1.messages, thread.messages);
     }
 
@@ -916,7 +931,7 @@ mod tests {
         let mut thread = AgentThread::new("t2".to_string(), ".".to_string(), "g".to_string());
         store.create(&header("t2"), &thread).unwrap();
         thread.messages = vec![user("one"), assistant()];
-        store.save(&thread, 0).unwrap();
+        store.save(&mut thread, 0).unwrap();
         let path = store.path("t2");
         let mut file = std::fs::OpenOptions::new()
             .append(true)
@@ -954,18 +969,85 @@ mod tests {
     }
 
     #[test]
+    fn notices_are_logged_once_and_load_where_they_happened() {
+        let store = store();
+        let mut thread = AgentThread::new("n1".into(), ".".into(), "g".into());
+        store.create(&header("n1"), &thread).unwrap();
+        let text = |role, text: &str| Message {
+            role,
+            content: vec![ContentBlock::Text {
+                text: text.to_string(),
+            }],
+            raw: None,
+        };
+        let notice = |text: &str| AgentEvent::Notice {
+            text: text.to_string(),
+        };
+        thread.messages.push(text(Role::User, "hi"));
+        thread.note(&notice("first"));
+        // Usage is in the state record, not a notice line.
+        thread.note(&AgentEvent::Usage {
+            usage: Usage::default(),
+        });
+        thread.messages.push(text(Role::Assistant, "ok"));
+        thread.note(&AgentEvent::StepLimit { steps: 3 });
+        let saved = store.save(&mut thread, 0).unwrap();
+        // A second save writes no notice again.
+        let saved = store.save(&mut thread, saved).unwrap();
+        thread.note(&notice("later"));
+        store.save(&mut thread, saved).unwrap();
+        let (_, loaded, saved) = store.load("n1").unwrap();
+        let at: Vec<(usize, &AgentEvent)> =
+            loaded.notices.iter().map(|n| (n.at, &n.event)).collect();
+        assert_eq!(
+            at,
+            [
+                (1, &notice("first")),
+                (2, &AgentEvent::StepLimit { steps: 3 }),
+                (2, &notice("later"))
+            ]
+        );
+        assert_eq!(loaded.notices_saved, 3);
+
+        // Notices of messages that compaction removed are dropped on load.
+        let mut compacted = loaded;
+        compacted.compacted_messages = 2;
+        compacted.messages.clear();
+        store.save(&mut compacted, saved).unwrap();
+        let (_, reloaded, _) = store.load("n1").unwrap();
+        assert_eq!(reloaded.notices.len(), 2);
+    }
+
+    #[test]
+    fn a_log_without_notice_records_still_loads_with_its_tokens() {
+        let store = store();
+        std::fs::create_dir_all(&store.dir).unwrap();
+        let header = serde_json::to_string(&Record::Header(Box::new(header("old")))).unwrap();
+        let message = r#"{"type":"message","message":{"role":"user","content":[{"type":"text","text":"[command] $ ls\nexit 0\na"}]}}"#;
+        let state = r#"{"type":"state","scope":".","pending":null,"allowed_commands":[],"rules_digest":null,"context_tokens":257,"usage":{"input_tokens":200,"output_tokens":57,"cache_read_tokens":0,"cache_write_tokens":0},"tail":null}"#;
+        std::fs::write(store.path("old"), format!("{header}\n{message}\n{state}\n")).unwrap();
+        let (_, thread, saved) = store.load("old").unwrap();
+        assert_eq!(saved, 1);
+        assert!(thread.notices.is_empty());
+        assert_eq!(
+            (thread.context_tokens, thread.usage.output_tokens),
+            (257, 57)
+        );
+    }
+
+    #[test]
     fn set_header_changes_the_model_for_load_and_list() {
         let store = store();
-        let thread = AgentThread::new("t4".to_string(), ".".to_string(), "g".to_string());
+        let mut thread = AgentThread::new("t4".to_string(), ".".to_string(), "g".to_string());
         store.create(&header("t4"), &thread).unwrap();
-        store.save(&thread, 0).unwrap();
+        store.save(&mut thread, 0).unwrap();
         let changed = ThreadHeader {
             provider: "openrouter".to_string(),
             model: "openai/gpt-5-nano".to_string(),
             ..header("t4")
         };
         store.set_header(&changed).unwrap();
-        store.save(&thread, 0).unwrap();
+        store.save(&mut thread, 0).unwrap();
         assert_eq!(store.load("t4").unwrap().0, changed);
         assert_eq!(store.list().unwrap(), [changed]);
         assert!(matches!(
@@ -1060,7 +1142,7 @@ mod tests {
             },
         ]);
         // Only the trailing (unsent) user message: the preview comes from the state tail.
-        store.save(&busy, 0).unwrap();
+        store.save(&mut busy, 0).unwrap();
         let rows = store.summaries().unwrap();
         let busy_row = rows.iter().find(|r| r.header.id == "b1").unwrap();
         let preview = busy_row.preview.as_deref().unwrap();
@@ -1081,7 +1163,7 @@ mod tests {
             raw: None,
         });
         std::thread::sleep(std::time::Duration::from_millis(5));
-        store.save(&busy, 0).unwrap();
+        store.save(&mut busy, 0).unwrap();
         let rows = store.summaries().unwrap();
         assert_eq!(rows[0].header.id, "b1");
         assert!(rows[0].last_ms > rows[1].last_ms);
