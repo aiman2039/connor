@@ -91,6 +91,9 @@ pub struct ModelPool {
     /// `/login` keys, in memory only. A session key wins over an inserted client and the
     /// environment.
     session: Mutex<BTreeMap<Provider, SessionKey>>,
+    /// Tests: builds the client for a session key in place of a real one (no network).
+    #[cfg(test)]
+    fake_build: Option<fn(Provider) -> ModelClient>,
 }
 
 impl ModelPool {
@@ -102,6 +105,8 @@ impl ModelPool {
             clients: Mutex::new(BTreeMap::new()),
             fixed: Mutex::new(BTreeMap::new()),
             session: Mutex::new(BTreeMap::new()),
+            #[cfg(test)]
+            fake_build: None,
         }
     }
 
@@ -113,6 +118,17 @@ impl ModelPool {
             clients: Mutex::new(BTreeMap::new()),
             fixed: Mutex::new(BTreeMap::new()),
             session: Mutex::new(BTreeMap::new()),
+            #[cfg(test)]
+            fake_build: None,
+        }
+    }
+
+    /// Tests: a pool whose session-key clients come from `build` (it never sees the key).
+    #[cfg(test)]
+    pub(crate) fn offline_with_fake_build(build: fn(Provider) -> ModelClient) -> Self {
+        Self {
+            fake_build: Some(build),
+            ..Self::offline()
         }
     }
 
@@ -239,6 +255,10 @@ impl ModelPool {
 
     /// A new client with the session key when there is one, else from the environment.
     fn build(&self, provider: Provider, effort: &str) -> Result<ModelClient, LlmError> {
+        #[cfg(test)]
+        if let Some(build) = self.fake_build {
+            return Ok(build(provider));
+        }
         let session = Self::guard(&self.session);
         let key = session.get(&provider).map(|k| k.0.as_str());
         ModelSettings::provider_client_with_key(provider, effort, key)

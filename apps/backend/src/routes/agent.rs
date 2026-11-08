@@ -1061,6 +1061,35 @@ impl RouteHelpers {
             })
     }
 
+    /// The default model and its client from the pool, as threads get theirs: a `/login`
+    /// key of its provider wins over the startup client and the environment key. The error
+    /// says why there is no model (never a key).
+    pub(super) fn default_model(
+        state: &SharedState,
+    ) -> Result<(Arc<ModelClient>, ModelChoice), String> {
+        let Some(choice) = Self::default_choice(state) else {
+            return Err(state
+                .model
+                .as_ref()
+                .err()
+                .cloned()
+                .unwrap_or_else(|| "no model configured".to_string()));
+        };
+        let client = state
+            .models
+            .client(choice.provider)
+            .map_err(|err| err.to_string())?;
+        Ok((client, choice))
+    }
+
+    /// `anthropic claude-opus-5-5`: the default model's label, or `unavailable`.
+    pub(super) fn default_label(state: &SharedState) -> String {
+        Self::default_choice(state).map_or_else(
+            || "unavailable".to_string(),
+            |c| format!("{} {}", c.provider.as_str(), c.model),
+        )
+    }
+
     fn parse_provider(raw: &str) -> Result<Provider, BackendError> {
         Provider::parse(raw).ok_or_else(|| BackendError::BadRequest {
             reason: format!("provider `{raw}` is not `anthropic`, `openai` or `openrouter`"),

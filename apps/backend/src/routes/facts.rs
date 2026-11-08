@@ -73,7 +73,7 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
         Json(body): Json<RefreshBody>,
     ) -> Result<Json<Value>, BackendError> {
-        if let Err(reason) = &state.model {
+        if let Err(reason) = Self::default_model(&state) {
             return Err(BackendError::BadRequest {
                 reason: format!(
                     "no model is configured ({reason}); configure a model to refresh descriptions, or use approve-facts to accept the current facts"

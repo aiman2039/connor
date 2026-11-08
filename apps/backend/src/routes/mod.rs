@@ -626,9 +626,9 @@ impl RouteHelpers {
     }
 
     async fn health(State(state): State<Arc<SharedState>>) -> Json<Value> {
-        let (ok, detail) = match &state.model {
-            Ok(handle) => (true, handle.settings.label()),
-            Err(reason) => (false, reason.clone()),
+        let (ok, detail) = match Self::default_model(&state) {
+            Ok(_) => (true, Self::default_label(&state)),
+            Err(reason) => (false, reason),
         };
         Json(json!({
             "ok": true,
@@ -705,17 +705,17 @@ impl RouteHelpers {
         })
     }
 
-    /// One structured ask against the configured model.
+    /// One structured ask against the default model, with the client the pool gives now.
     async fn ask_model(
         state: &SharedState,
         system: &str,
         user: &str,
         schema: &Value,
     ) -> Result<Value, String> {
-        let handle = state.model.as_ref().map_err(Clone::clone)?;
+        let (client, choice) = Self::default_model(state)?;
         StructuredHelpers::ask_json(&JsonAskInput {
-            client: &handle.client,
-            model: &handle.settings.model,
+            client: &client,
+            model: &choice.model,
             system,
             user,
             schema,
@@ -1078,10 +1078,7 @@ impl RouteHelpers {
             agents_chain: &pairs,
         });
 
-        let model_name = state
-            .model
-            .as_ref()
-            .map_or_else(|_| "unavailable".to_string(), |h| h.settings.label());
+        let model_name = Self::default_label(&state);
         let usage = ProviderHelpers::record_usage_entry(&RecordUsageInput {
             model: &model_name,
             source: &body.config.source,
@@ -1572,10 +1569,7 @@ impl RouteHelpers {
         drop(threads);
 
         let _ = thread_goal;
-        let model_name = state
-            .model
-            .as_ref()
-            .map_or_else(|_| "unavailable".to_string(), |h| h.settings.label());
+        let model_name = Self::default_label(&state);
         let usage = ProviderHelpers::record_usage_entry(&RecordUsageInput {
             model: &model_name,
             source: &body.config.source,
@@ -2053,6 +2047,86 @@ mod tests {
         assert_eq!(graph.source, "model");
         let root = graph.nodes.iter().find(|n| n.folder == ".").unwrap();
         assert_eq!((root.one_liner.as_str(), root.spec.len()), ("One", 2));
+    }
+
+    /// A session-key client: one chart summary reply (the key never reaches it).
+    fn login_client(_: Provider) -> ModelClient {
+        ModelClient::Scripted(ScriptedClient::new(vec![ModelResponse {
+            message: Message {
+                role: Role::Assistant,
+                content: vec![ContentBlock::Text {
+                    text: r#"{"oneLiner":"From login","paragraph":"P","spec":[]}"#.to_string(),
+                }],
+                raw: None,
+            },
+            stop: StopReason::EndTurn,
+            usage: Usage::default(),
+            notices: Vec::new(),
+        }]))
+    }
+
+    fn scripted_requests(client: &ModelClient) -> usize {
+        match client {
+            ModelClient::Scripted(client) => client.requests().len(),
+            _ => panic!("not a scripted client"),
+        }
+    }
+
+    #[tokio::test]
+    async fn chart_asks_use_a_login_key_set_after_startup() {
+        let startup = scripted(&[]);
+        let startup_client = Arc::clone(&startup.as_ref().unwrap().client);
+        let state = SharedState::with_models(
+            repo(),
+            startup,
+            ModelPool::offline_with_fake_build(login_client),
+        );
+        state
+            .models
+            .set_session_key(Provider::Anthropic, "sk-test-login")
+            .unwrap();
+        let graph = RouteHelpers::generate_graph(State(Arc::clone(&state)), generate_body())
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(graph.source, "model", "{:?}", graph.warning);
+        let root = graph.nodes.iter().find(|n| n.folder == ".").unwrap();
+        assert_eq!(root.one_liner, "From login");
+        // The session-key client got the ask; the startup client did not.
+        let login = state.models.client(Provider::Anthropic).unwrap();
+        assert!(!Arc::ptr_eq(&login, &startup_client));
+        assert_eq!(scripted_requests(&login), 1);
+        assert_eq!(scripted_requests(&startup_client), 0);
+    }
+
+    #[tokio::test]
+    async fn chart_asks_work_once_the_default_provider_gets_a_login_key() {
+        let state = SharedState::with_models(
+            repo(),
+            Err("no key".to_string()),
+            ModelPool::offline_with_fake_build(login_client),
+        );
+        let graph = RouteHelpers::generate_graph(State(Arc::clone(&state)), generate_body())
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(graph.source, "repo-static");
+        // The configured default comes from the environment of the test run.
+        let Ok(settings) = ModelSettings::from_env() else {
+            return;
+        };
+        state
+            .models
+            .set_session_key(settings.provider, "sk-test-login")
+            .unwrap();
+        let graph = RouteHelpers::generate_graph(State(Arc::clone(&state)), generate_body())
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(graph.source, "model", "{:?}", graph.warning);
+        let health = RouteHelpers::health(State(state)).await;
+        assert_eq!(health.0["model"]["ok"], true);
+        assert!(!health.0.to_string().contains("sk-test-login"));
     }
 
     #[tokio::test]
