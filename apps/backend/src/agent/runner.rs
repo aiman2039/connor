@@ -2630,7 +2630,7 @@ done
             &["git", "diff", "--stat"],
             &["rg", "fn main"],
             &["ls", "-la"],
-            &["cargo", "check", "-p", "x"],
+            &["cargo", "fmt", "--check"],
         ] {
             assert_eq!(
                 ToolHelpers::plan_refusal("run_command", &argv(ok)),
@@ -2642,6 +2642,9 @@ done
             &["cargo", "test"][..],
             &["cargo", "build"],
             &["cargo", "clippy", "--fix"],
+            &["cargo", "check", "-p", "x"],
+            &["cargo", "clippy"],
+            &["connor", "check"],
             &["git", "diff", "--output=x"],
             &["rm", "-rf", "a"],
             &["git", "commit"],
