@@ -119,10 +119,8 @@ impl RouteHelpers {
         let Some(id) = thread.filter(|t| !t.is_empty()) else {
             return Ok(InitPlace {
                 scope: ".".to_string(),
-                model: state
-                    .model
-                    .as_ref()
-                    .map(|h| (Arc::clone(&h.client), h.settings.model.clone()))
+                model: Self::default_model(state)
+                    .map(|(client, choice)| (client, choice.model))
                     .map_err(|reason| BackendError::BadRequest {
                         reason: format!("no model is configured ({reason})"),
                     }),

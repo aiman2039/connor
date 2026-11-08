@@ -410,7 +410,9 @@ asks in a masked prompt; the web UI has a password field in Settings → Provide
   had no key at startup, a `/login` key for it makes the default model usable.
 - `/logout <provider>` (`DELETE …/key`) forgets it. An environment key cannot be cleared
   from Connor: unset it and restart.
-- The chart's structured asks (generate, expand, revise) keep the client built at
+- The chart's structured asks (generate, expand, revise, propose edges, refresh stale
+  descriptions, `/init`) get their client from the same pool on each ask, so they use the
+  `/login` key of the default provider at once, and work when that provider had no key at
   startup.
 
 OAuth sign-in is not offered here. The OpenAI device flow of the older Providers page
