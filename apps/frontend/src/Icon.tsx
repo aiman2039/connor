@@ -13,6 +13,7 @@ const PATHS = {
   more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
   panelLeft: 'M2.5 3.5h11v9h-11zM6 3.5v9',
   panelRight: 'M2.5 3.5h11v9h-11zM10 3.5v9',
+  search: 'M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM10.3 10.3L13.5 13.5',
 } as const;
 
 export type IconName = keyof typeof PATHS;

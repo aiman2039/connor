@@ -10883,6 +10883,96 @@
         "signature": "pub base: Option<String>"
       },
       {
+        "path": "connor_backend::routes::search",
+        "kind": "Struct",
+        "name": "SearchHelpers",
+        "signature": "pub struct SearchHelpers"
+      },
+      {
+        "path": "connor_backend::routes::search",
+        "kind": "Struct",
+        "name": "SearchQuery",
+        "signature": "pub struct SearchQuery"
+      },
+      {
+        "path": "connor_backend::routes::search",
+        "kind": "Struct",
+        "name": "SearchResponse",
+        "signature": "pub struct SearchResponse"
+      },
+      {
+        "path": "connor_backend::routes::search",
+        "kind": "Struct",
+        "name": "SymbolHit",
+        "signature": "pub struct SymbolHit"
+      },
+      {
+        "path": "connor_backend::routes::search::SearchHelpers",
+        "kind": "StaticMethod",
+        "name": "folders",
+        "signature": "pub fn folders(files: &[String], needle: &str, limit: usize) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::routes::search::SearchHelpers",
+        "kind": "StaticMethod",
+        "name": "symbols",
+        "signature": "pub fn symbols(symbols: &[ScipSymbol], needle: &str, limit: usize) -> Vec<SymbolHit>"
+      },
+      {
+        "path": "connor_backend::routes::search::SearchQuery",
+        "kind": "Field",
+        "name": "query",
+        "signature": "pub query: String"
+      },
+      {
+        "path": "connor_backend::routes::search::SearchResponse",
+        "kind": "Field",
+        "name": "files",
+        "signature": "pub files: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::routes::search::SearchResponse",
+        "kind": "Field",
+        "name": "folders",
+        "signature": "pub folders: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::routes::search::SearchResponse",
+        "kind": "Field",
+        "name": "symbols",
+        "signature": "pub symbols: Vec<SymbolHit, Global>"
+      },
+      {
+        "path": "connor_backend::routes::search::SearchResponse",
+        "kind": "Field",
+        "name": "symbols_note",
+        "signature": "pub symbols_note: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::search::SymbolHit",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::routes::search::SymbolHit",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: String"
+      },
+      {
+        "path": "connor_backend::routes::search::SymbolHit",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: u32"
+      },
+      {
+        "path": "connor_backend::routes::search::SymbolHit",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
         "path": "connor_backend::routes::setup",
         "kind": "Enum",
         "name": "InitResult",

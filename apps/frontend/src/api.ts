@@ -19,6 +19,7 @@ import type {
   MentionsResponse,
   WorktreeDiff,
   PromptPreview,
+  RepoSearch,
   ConnectedProvider,
   ExploredLevel,
   FlowNode,
@@ -74,6 +75,8 @@ export const api = {
     ),
   saveLayout: (mode: GraphMode, positions: Record<string, [number, number]>, replace = false) =>
     post<{ ok: boolean }>(`/api/graph/layout?mode=${mode}`, { positions, replace }),
+  /** Chart search: folders, files and symbols matching `query`. */
+  search: (query: string) => get<RepoSearch>(`/api/search?query=${encodeURIComponent(query)}`),
   explore: (path: string) =>
     get<ExploredLevel>(`/api/explore?path=${encodeURIComponent(path)}`),
   compile: (goal: string, scopeFolder: string, config: HarnessConfig) =>

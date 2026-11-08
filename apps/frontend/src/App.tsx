@@ -1,6 +1,8 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentPanel, type AgentCommandRequest, type AgentScopeRequest } from './AgentPanel.js';
 import { CommandPalette } from './CommandMenu.js';
+import { ChartSearch, useSearchReveal } from './ChartSearch.js';
+import { levelMatches, searchTarget, type SearchResult } from './searchRank.js';
 import { needsArgs } from './commands.js';
 
 /** CodeMirror is large; load the editor only when a file opens. */
@@ -1046,6 +1048,30 @@ export default function App() {
     [rootNodes, goToTrailIndex],
   );
 
+  // Chart search: the live query dims the level; a pick drills to the result's level.
+  const [searchQuery, setSearchQuery] = useState('');
+  const searchDim = useMemo(() => levelMatches(visibleNodes, searchQuery), [visibleNodes, searchQuery]);
+  const searchComponents = graphMode === 'components' ? rootNodes : [];
+  const searchReveal = useSearchReveal({
+    nodes: visibleNodes,
+    flow: flowInstance,
+    layoutVersion,
+    onSelect: (id) => {
+      setSelectedEdge(null);
+      setSelectedIds(new Set());
+      setTreeSelected(null);
+      setSelectedId(id);
+      setRightTab('inspector');
+    },
+  });
+  const pickSearchResult = (result: SearchResult) => {
+    const target = searchTarget(result, searchComponents, graphMode);
+    if (target.kind === 'open') return openFileAt(target.path, target.line);
+    if (target.kind === 'select') return searchReveal.reveal({ id: target.id });
+    const nextTrail = [ROOT_TRAIL, ...target.crumbs];
+    void goToTrailIndex(nextTrail, nextTrail.length - 1).then(() => target.select && searchReveal.reveal(target.select));
+  };
+
   async function proposeLinks(node: FlowNode) {
     setBusy(`Asking the model for hidden links from ${node.folder}…`);
     try {
@@ -1359,6 +1385,7 @@ export default function App() {
       type: 'brief',
       position: elkPos ?? { x: n.x, y: n.y },
       selected: n.id === selectedId || selectedIds.has(n.id),
+      className: n.id === searchReveal.hit ? 'search-hit' : undefined,
       measured: measured.get(n.id),
       data: {
         title: n.title,
@@ -1377,7 +1404,7 @@ export default function App() {
         onRoute: routeNodes.has(n.id),
         stale: graphMode === 'components' && n.stale,
         staleReason: n.staleReason ?? null,
-        dimmed: (graphMode === 'components' && dimmedForStale(n, showStale)) || (focus !== null && !focus.nodes.has(n.id)),
+        dimmed: (graphMode === 'components' && dimmedForStale(n, showStale)) || (focus !== null && !focus.nodes.has(n.id)) || (searchDim !== null && !searchDim.has(n.id)),
         dense: dense && nodeDetail !== 'full',
         fanIn: nodeDegrees.get(n.id)?.in ?? 0,
         fanOut: nodeDegrees.get(n.id)?.out ?? 0,
@@ -1833,6 +1860,13 @@ export default function App() {
               </div>
 
               <div className="toolbar-group toolbar-tools">
+                <ChartSearch
+                  levelNodes={visibleNodes}
+                  components={searchComponents}
+                  enabled={!agentCenterOpen && level.kind !== 'file'}
+                  onQuery={setSearchQuery}
+                  onPick={pickSearchResult}
+                />
                 <Select<GraphMode>
                   className="graph-select"
                   value={graphMode}

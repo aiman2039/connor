@@ -14,6 +14,7 @@ mod queue;
 mod requests;
 mod review;
 mod runtime;
+mod search;
 mod setup;
 
 pub use account::{ProviderView, ProvidersView};
@@ -596,6 +597,7 @@ impl RouteHelpers {
                 get(Self::agent_thread_grants).delete(Self::revoke_agent_grant),
             )
             .route("/files", get(Self::list_files))
+            .route("/search", get(Self::search_repo))
             .route("/agent/threads/{id}/mentions", post(Self::attach_mentions))
             .route(
                 "/agent/threads/{id}/export.md",
