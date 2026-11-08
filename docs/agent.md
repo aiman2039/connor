@@ -56,11 +56,12 @@ the thread (a fork keeps it; a new thread in the TUI starts in the mode on scree
 While it is on:
 
 - These run as usual: `read_file`, `list_dir`, `load_rules`, `todo`, and `run_command`
-  with a read-only command: `git status`, `git diff`, `git log`, `git show`, `rg`, `ls`,
-  `cargo check`, `cargo clippy`, `cargo fmt --check`, `connor check`. The denied flags
-  (`--fix`, `--output`, …) still apply. The list is `PLAN_COMMANDS` in
-  `apps/backend/src/agent/tools.rs`, a subset of the command allowlist; `cargo test`,
-  `cargo build` and `cargo run` are left out because they run project code.
+  with a command that only reads files: `git status`, `git diff`, `git log`, `git show`,
+  `rg`, `ls`, `cargo fmt --check`. The denied flags (`--fix`, `--output`, …) still apply.
+  The list is `PLAN_COMMANDS` in `apps/backend/src/agent/tools.rs`, a subset of the
+  command allowlist. Plan mode is strictly read-only: anything that compiles or runs
+  project code (build scripts, proc macros, indexers) is left out, so `cargo check`,
+  `cargo clippy`, `cargo test`, `cargo build`, `cargo run` and `connor check` are refused.
 - Everything else is refused **without asking**: `write_file`, `edit_file`,
   `request_change`, `delegate`, MCP tools, and other commands. "Allow always" grants do
   not bypass it. The model gets an error result that says plan mode is on and that it

@@ -43,8 +43,9 @@ const ALLOWED_COMMANDS: &[&[&str]] = &[
     &["ls"],
 ];
 /// Plan mode (`/plan`): the commands that still run, a read-only subset of
-/// [`ALLOWED_COMMANDS`]. `cargo test`, `cargo build` and `cargo run` are left out: they
-/// run project code. [`DENIED_FLAGS`] apply here too. Plan mode refuses everything else
+/// [`ALLOWED_COMMANDS`] that only read files. Anything that compiles or runs project
+/// code (build scripts, proc macros, indexers) is left out: `cargo check`, `cargo
+/// clippy`, `cargo test`, `cargo build`, `cargo run` and `connor check`. [`DENIED_FLAGS`] apply here too. Plan mode refuses everything else
 /// without asking: writes, `request_change`, `delegate`, MCP tools, other commands.
 const PLAN_COMMANDS: &[&[&str]] = &[
     &["git", "status"],
@@ -53,12 +54,8 @@ const PLAN_COMMANDS: &[&[&str]] = &[
     &["git", "show"],
     &["rg"],
     &["ls"],
-    &["cargo", "check"],
-    &["cargo", "clippy"],
     &["cargo", "fmt", "--check"],
     &["cargo", "fmt", "--all", "--check"],
-    &["cargo", "run", "-q", "-p", "connor-cli", "--", "check"],
-    &["connor", "check"],
 ];
 /// Tools that only read (or keep the todo list), so plan mode runs them.
 const PLAN_TOOLS: &[&str] = &["read_file", "list_dir", "load_rules", "todo"];
