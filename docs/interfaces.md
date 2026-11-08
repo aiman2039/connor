@@ -31,6 +31,18 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   stub; drill a stub to go to that component. A folder without child components, a file
   (its symbols) and the files and functions views show the real folder contents.
 - The breadcrumb and Home go back up.
+- **Search** (toolbar; ⌘F / Ctrl+F when the focus is not in a text field or the editor,
+  or `/` on the chart; Esc closes): finds nodes of this level, all components (nested
+  ones too; components view only), folders, files and symbols (functions, types and
+  constants from the SCIP index). Fuzzy match on name and path; results are grouped by
+  kind with the path muted; ↑↓ and Enter, or click. While you type, the nodes of this level
+  that do not match are dimmed. A pick goes to the level that shows the result, selects
+  and centers it (the Inspector shows it) and pulses it once: a component on its outer
+  component's level, a file or folder in its folder level (in the components view: the
+  owner component's "own files" view when it has child components), a folder that holds
+  components on its own level. A symbol opens its file at the line. The backend part is
+  `GET /api/search?query=` → `{folders, files, symbols: [{name, kind, file, line}],
+  symbolsNote}` (`symbolsNote` says why symbols are missing when there is no SCIP index).
 - **Layers**: which edge kinds to draw.
 - **Overlays** (components view):
   - Route: the shortest dependency route from the selected node to the next node you click.

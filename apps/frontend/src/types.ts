@@ -536,3 +536,12 @@ export interface CommandCatalog {
   /** Custom commands of the thread's scope (`?thread=`), and skipped files. */
   custom?: { commands: CustomCommand[]; warnings: string[] };
 }
+
+/** `GET /api/search`: chart search over folders, files and SCIP symbols. */
+export interface RepoSearch {
+  folders: string[];
+  files: string[];
+  symbols: { name: string; kind: string; file: string; line: number }[];
+  /** Why symbols are missing (no SCIP index); null otherwise. */
+  symbolsNote?: string | null;
+}
