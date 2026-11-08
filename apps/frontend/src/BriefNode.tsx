@@ -1,6 +1,7 @@
 import { Handle, Position, useStore, type NodeProps } from '@xyflow/react';
 import { Icon } from './Icon.js';
 import { META_FILE } from './componentFiles.js';
+import { EXTERNAL_KIND, OWN_FILES_KIND } from './componentLevel.js';
 
 export interface BriefNodeData {
   title: string;
@@ -58,7 +59,8 @@ const GLYPHS: Record<string, string> = {
 
 function glyphFor(kind: string) {
   if (kind === 'folder' || kind === 'mod') return <Icon name="folder" size={13} />;
-  if (kind === 'file') return <Icon name="file" size={13} />;
+  if (kind === 'file' || kind === OWN_FILES_KIND) return <Icon name="file" size={13} />;
+  if (kind === EXTERNAL_KIND) return '↗';
   return GLYPHS[kind] ?? '◇';
 }
 
@@ -79,10 +81,12 @@ export function BriefNode({ id, data, selected }: NodeProps) {
   const d = data as unknown as BriefNodeData;
   const isFolder = d.kind === 'folder';
   const isFile = d.kind === 'file';
-  const isSymbol = !isFolder && !isFile;
+  // Components-mode drill levels: the own-files group and stubs for outside components.
+  const isGroup = d.kind === OWN_FILES_KIND || d.kind === EXTERNAL_KIND;
+  const isSymbol = !isFolder && !isFile && !isGroup;
   const targetPos = d.direction === 'RIGHT' ? Position.Left : Position.Top;
   const sourcePos = d.direction === 'RIGHT' ? Position.Right : Position.Bottom;
-  const drillable = (isFolder || isFile) && d.onDrillIn !== undefined;
+  const drillable = (isFolder || isFile || isGroup) && d.onDrillIn !== undefined;
   // Bucketed so nodes re-render only when the scale step changes, not on every zoom frame.
   const scale = useStore((s) => titleScale(s.transform[2], d.detail));
   const compact = scale > 1;
@@ -112,7 +116,7 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         )}
       </div>
 
-      {!compact && isFolder && <div className="folder-tag">{d.folder}</div>}
+      {!compact && (isFolder || d.kind === EXTERNAL_KIND) && <div className="folder-tag">{d.folder}</div>}
       {!compact && !isSymbol && <p>{d.oneLiner}</p>}
       {!compact && isSymbol && <p className="signature">{d.oneLiner}</p>}
 
@@ -120,14 +124,14 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         {drillable && (
           <button
             className="linkish"
-            title={isFile ? 'Open definitions' : 'Drill into this folder'}
+            title={isFile ? 'Open definitions' : d.kind === EXTERNAL_KIND ? 'Go to this component' : 'Drill into this folder'}
             onClick={(e) => {
               e.stopPropagation();
               d.onDrillIn?.();
             }}
           >
             <Icon name="drill" size={11} />
-            {isFile ? 'symbols' : `${d.childCount > 0 ? `${d.childCount} ` : ''}items`}
+            {isFile ? 'symbols' : d.kind === EXTERNAL_KIND ? 'open' : `${d.childCount > 0 ? `${d.childCount} ` : ''}items`}
           </button>
         )}
         {d.hasAgentsMd && <span className="pill on">AGENTS.md</span>}

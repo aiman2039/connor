@@ -22,6 +22,14 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
 - Click a node to select it; double-click to drill in. Right-click a node, an edge or the
   canvas for a menu ("Agent with this edge…", "Show edge details", "Open <file:line>",
   Arrange, Reset positions, Fit view, …).
+- Drill-down in the components view: a folder that holds components (for example
+  `apps/backend` or `apps/backend/src`) shows its nearest child components, with the code
+  edges between them and the declared `uses` (dotted) where no code edge exists. Edges
+  from or to deeper components roll up to their child component. The folder's other
+  files (for example `lib.rs`, `main.rs`) are one "<component> (own files)" node; drill it
+  to see those files. A component outside the folder that an edge reaches is a dashed
+  stub; drill a stub to go to that component. A folder without child components, a file
+  (its symbols) and the files and functions views show the real folder contents.
 - The breadcrumb and Home go back up.
 - **Layers**: which edge kinds to draw.
 - **Overlays** (components view):

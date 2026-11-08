@@ -6225,6 +6225,12 @@
       {
         "path": "connor_backend::graph::VersionedGraph",
         "kind": "Field",
+        "name": "declared",
+        "signature": "pub declared: Vec<FlowEdge, Global>"
+      },
+      {
+        "path": "connor_backend::graph::VersionedGraph",
+        "kind": "Field",
         "name": "edges",
         "signature": "pub edges: Vec<FlowEdge, Global>"
       },
@@ -9021,6 +9027,12 @@
         "kind": "Field",
         "name": "commit",
         "signature": "pub commit: String"
+      },
+      {
+        "path": "connor_backend::routes::GraphApiResponse",
+        "kind": "Field",
+        "name": "declared",
+        "signature": "pub declared: Vec<FlowEdge, Global>"
       },
       {
         "path": "connor_backend::routes::GraphApiResponse",
