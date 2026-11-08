@@ -33,7 +33,7 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
 - Dense levels (16 or more nodes, or 40 or more edges; for example `apps/backend/src`):
   nodes are small cards (title, `in N out M` = nodes with an edge to it / from it), and
   parallel edges between two nodes are one edge (`×N` in its label). Edges are faint
-  curves; point at a node (or select it) to draw its own edges strong (blue = out,
+  (curves with Layout → Arrows on Auto); point at a node (or select it) to draw its own edges strong (blue = out,
   purple = in) with their labels and to fade the nodes it does not touch. The automatic
   fit does not zoom out below 70%: when the level does not fit, it shows the most
   connected part; pan for the rest, or use the fit button to see all. Small levels (the
@@ -67,7 +67,8 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     reviewed. "Refresh stale" asks the model to rewrite stale descriptions (saved as
     `draft`).
   - Trace: walk calls and data flow from the selected node.
-- **Layout**: Direction, Spacing, Node detail. "Arrange" lays out again and keeps nodes you
+- **Layout**: Direction, Spacing, Arrows (Auto: right angles, curves on dense levels;
+  Right-angled; Curved; remembered in this browser), Node detail. "Arrange" lays out again and keeps nodes you
   moved; "Reset positions" forgets them. Node detail "Full" also shows whole cards on
   dense levels.
 

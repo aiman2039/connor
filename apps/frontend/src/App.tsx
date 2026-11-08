@@ -92,11 +92,13 @@ import {
   bundleEdges,
   bundleLabel,
   degrees,
+  edgeTypeFor,
   isDense,
   neighborhood,
   readableWindow,
   showOutside,
   type BundledEdge,
+  type EdgeShape,
   type OutsidePref,
 } from './density.js';
 import { META_FILE, SPEC_FILE, componentFile } from './componentFiles.js';
@@ -165,6 +167,15 @@ export default function App() {
     try {
       const v = window.localStorage.getItem('connor.nodeDetail');
       return v === 'full' || v === 'names' ? v : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  /** Arrow shape: auto = curves on dense levels (right angles share segments there), right angles elsewhere. */
+  const [edgeShape, setEdgeShape] = useState<EdgeShape>(() => {
+    try {
+      const v = window.localStorage.getItem('connor.edgeShape');
+      return v === 'right' || v === 'curved' ? v : 'auto';
     } catch {
       return 'auto';
     }
@@ -805,6 +816,7 @@ export default function App() {
     const count = edges.filter((e) => e.kind !== 'contains' && ids.has(e.from) && ids.has(e.to)).length;
     return isDense(shownNodes.length, count);
   }, [shownNodes, edges]);
+  const edgeType = edgeTypeFor(edgeShape, dense);
   const hideOutside = graphMode === 'components' && !showOutside(outsidePref, dense);
   const outsideCount = useMemo(() => shownNodes.filter((n) => n.kind === EXTERNAL_KIND).length, [shownNodes]);
   const visibleNodes = useMemo(
@@ -1437,7 +1449,7 @@ export default function App() {
         source,
         target,
         label: o.pairs.length > 1 ? `${o.status} ×${o.pairs.length}` : o.status,
-        type: 'smoothstep',
+        type: edgeType,
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: style.color },
         style: { stroke: style.color, strokeWidth: style.width, strokeDasharray: style.dash },
         className: `overlay-edge overlay-${o.status}`,
@@ -1460,7 +1472,7 @@ export default function App() {
       source: e.from,
       target: e.to,
       label: e.dataType ?? e.label ?? undefined,
-      type: 'smoothstep',
+      type: edgeType,
       animated: onRoute || Boolean(e.inferred),
       markerEnd: {
         type: MarkerType.ArrowClosed,
@@ -1488,8 +1500,7 @@ export default function App() {
       source: e.from,
       target: e.to,
       label: strong ? bundleLabel(e) : undefined,
-      // Curves: on a dense level, orthogonal steps share segments and hide where edges go.
-      type: 'default',
+      type: edgeType,
       animated: onRoute,
       zIndex: strong ? 5 : 0,
       markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12, color },
@@ -1513,7 +1524,7 @@ export default function App() {
         source,
         target,
         label: f.open ? `${f.label} (no code)` : f.label,
-        type: 'smoothstep',
+        type: edgeType,
         animated: !f.open,
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color },
         style: { stroke: color, strokeWidth: 2.2, strokeDasharray: f.open ? '6 4' : undefined },
@@ -1532,7 +1543,7 @@ export default function App() {
         source,
         target,
         label: d.change,
-        type: 'smoothstep',
+        type: edgeType,
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color },
         style: { stroke: color, strokeWidth: 2.2, strokeDasharray: d.change === 'removed' ? '6 4' : undefined },
         className: 'diff-edge',
@@ -1551,7 +1562,7 @@ export default function App() {
         target,
         label: runtimeEdgeLabel(r),
         ariaLabel: runtimeEdgeTitle(r),
-        type: 'smoothstep',
+        type: edgeType,
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: style.color },
         style: { stroke: style.color, strokeWidth: style.width, strokeDasharray: style.dash },
         className: `runtime-edge${r.undeclared.length ? ' runtime-undeclared' : ''}`,
@@ -1568,7 +1579,7 @@ export default function App() {
         source,
         target,
         label: g.items.length > 1 ? `proposed ×${g.items.length}` : 'proposed',
-        type: 'smoothstep',
+        type: edgeType,
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: '#e0b050' },
         style: { stroke: '#e0b050', strokeWidth: 1.8, strokeDasharray: '3 4' },
         className: 'proposal-edge',
@@ -2150,6 +2161,34 @@ export default function App() {
                             }}
                           >
                             {v[0]!.toUpperCase() + v.slice(1)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="popover-row">
+                      <span className="muted">Arrows</span>
+                      <div className="seg" role="group" aria-label="Arrows">
+                        {(
+                          [
+                            ['auto', 'Auto', 'Right angles; curves on dense levels, where right angles share segments'],
+                            ['right', 'Right-angled', 'Always right angles'],
+                            ['curved', 'Curved', 'Always curves'],
+                          ] as const
+                        ).map(([v, label, hint]) => (
+                          <button
+                            key={v}
+                            className={edgeShape === v ? 'on' : ''}
+                            title={hint}
+                            onClick={() => {
+                              setEdgeShape(v);
+                              try {
+                                window.localStorage.setItem('connor.edgeShape', v);
+                              } catch {
+                                // Not remembered in private mode.
+                              }
+                            }}
+                          >
+                            {label}
                           </button>
                         ))}
                       </div>

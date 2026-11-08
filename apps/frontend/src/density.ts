@@ -153,3 +153,14 @@ export function readableWindow(
   }
   return best.ids.sort();
 }
+
+/** The arrow shape setting in the Layout menu. */
+export type EdgeShape = 'auto' | 'right' | 'curved';
+
+/** React Flow edge type: `auto` curves only dense levels, where right-angled steps
+ * share segments and hide where an arrow goes. */
+export function edgeTypeFor(shape: EdgeShape, dense: boolean): 'smoothstep' | 'default' {
+  if (shape === 'curved') return 'default';
+  if (shape === 'right') return 'smoothstep';
+  return dense ? 'default' : 'smoothstep';
+}
