@@ -68,19 +68,54 @@ export function runNotes(response: Pick<AgentRunResponse, 'end' | 'events'>): st
 }
 
 /** Readable name for a thread: its title (`/rename`), else its goal, else its first user
- * message (clipped), else its id. */
+ * message (the list `preview`, or the transcript), clipped; else "Empty thread". Never the id. */
 export function threadTitle(
-  thread: { id: string; title?: string | null; goal?: string | null; transcript?: TranscriptEntry[] },
+  thread: { id?: string; title?: string | null; goal?: string | null; preview?: string | null; transcript?: TranscriptEntry[] },
   max = 60,
 ): string {
   const title = thread.title?.trim();
   if (title) return clip(title, max);
   const goal = thread.goal?.trim();
   if (goal) return clip(goal, max);
+  const preview = thread.preview?.trim();
+  if (preview) return clip(preview, max);
   for (const entry of thread.transcript ?? []) {
-    if (entry.kind === 'user' && entry.text.trim()) return clip(entry.text.replace(/\s+/g, ' '), max);
+    if (entry.kind === 'user' && entry.text.trim() && !/^\[(hook|check|context)\]/.test(entry.text.trim()))
+      return clip(entry.text.replace(/\s+/g, ' '), max);
   }
-  return thread.id;
+  return 'Empty thread';
+}
+
+/** How long ago `thenMs` was: `just now`, `5m ago`, `3h ago`, `2d ago`, `4mo ago`, `1y ago`. */
+export function timeAgo(nowMs: number, thenMs: number): string {
+  const minutes = Math.floor(Math.max(0, nowMs - thenMs) / 60_000);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (minutes === 0) return 'just now';
+  if (hours === 0) return `${minutes}m ago`;
+  if (days === 0) return `${hours}h ago`;
+  if (days < 30) return `${days}d ago`;
+  if (days < 365) return `${Math.floor(days / 30)}mo ago`;
+  return `${Math.floor(days / 365)}y ago`;
+}
+
+/** Last activity of a listed thread (older backends: its creation time). */
+export function lastActive(thread: Pick<AgentThreadHeader, 'created_ms' | 'last_ms'>): number {
+  return thread.last_ms ?? thread.created_ms;
+}
+
+/** A thread picker row: the readable name, and a muted part with the age, the scope when it
+ * is not `scope` (the open thread's), and delegated / archived marks. */
+export function threadLabel(
+  thread: AgentThreadHeader & { transcript?: TranscriptEntry[] },
+  context: { nowMs: number; scope: string | null; mainId: string | null },
+): { label: string; detail: string } {
+  const label = thread.id === context.mainId ? 'Main · you' : threadTitle(thread);
+  const parts = [timeAgo(context.nowMs, lastActive(thread))];
+  if (thread.scope && context.scope !== null && thread.scope !== context.scope) parts.push(thread.scope);
+  if (thread.delegated_by_call) parts.push('delegated');
+  if (thread.archived) parts.push('archived');
+  return { label, detail: parts.join(' · ') };
 }
 
 /** Chip text for the composer: which prompt wraps apply, or null when none do. */
@@ -99,9 +134,9 @@ export function ruleTokens(preview: Pick<PromptPreview, 'items'>): number {
   return preview.items.filter((i) => i.rule).reduce((sum, i) => sum + i.tokens, 0);
 }
 
-/** Threads as a tree for the picker: the main thread first, then other roots newest
- * first, each followed by its forks (depth = nesting). A thread whose parent is gone
- * counts as a root. */
+/** Threads as a tree for the picker: the main thread first, then other roots by last
+ * activity, newest first, each followed by its forks (depth = nesting). A thread whose
+ * parent is gone counts as a root. */
 export function threadTree(
   threads: readonly AgentThreadHeader[],
   mainId: string | null,
@@ -116,7 +151,7 @@ export function threadTree(
       roots.push(t);
     }
   }
-  const newest = (a: AgentThreadHeader, b: AgentThreadHeader) => b.created_ms - a.created_ms;
+  const newest = (a: AgentThreadHeader, b: AgentThreadHeader) => lastActive(b) - lastActive(a);
   roots.sort((a, b) => (a.id === mainId ? -1 : b.id === mainId ? 1 : newest(a, b)));
   const out: { thread: AgentThreadHeader; depth: number }[] = [];
   const seen = new Set<string>();

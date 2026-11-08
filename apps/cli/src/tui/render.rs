@@ -80,7 +80,17 @@ impl Render {
                 } else {
                     Style::new()
                 };
-                ListItem::new(Line::styled(LineHelpers::cut(&text, width), style))
+                let label = LineHelpers::cut(&text, width);
+                // The dimmed detail (age, other scope) takes what the label leaves.
+                let room = width.saturating_sub(label.chars().count() + 2);
+                let mut spans = vec![Span::styled(label, style)];
+                if !row.detail.is_empty() && room > 0 {
+                    spans.push(Span::styled(
+                        format!("  {}", LineHelpers::cut(&row.detail, room)),
+                        Style::new().fg(Color::DarkGray),
+                    ));
+                }
+                ListItem::new(Line::from(spans))
             })
             .collect();
         let focused = app.focus == Focus::Threads;
@@ -541,11 +551,13 @@ mod tests {
                     id: "t1".into(),
                     depth: 0,
                     label: "fix the parser".into(),
+                    detail: "3h ago".into(),
                 },
                 TreeRow {
                     id: "t2".into(),
                     depth: 1,
                     label: "fork of parser".into(),
+                    detail: String::new(),
                 },
             ],
             Some("t1"),

@@ -2621,7 +2621,7 @@ mod tests {
             .await
             .unwrap()
             .0;
-        assert_eq!(listed[0].model, "gpt-5-mini");
+        assert_eq!(listed[0].header.model, "gpt-5-mini");
 
         let no_key = RouteHelpers::set_agent_model(
             State(Arc::clone(&state)),
