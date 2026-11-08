@@ -97,7 +97,14 @@ selected node or edge).
 
 The **Agent** tab:
 
-- Thread list, "New thread" (scope, goal, provider and model), and the fork button.
+- Thread list, "New thread" (scope, goal, provider and model), and the fork button. The
+  list has Main first, then threads by last activity, newest first (forks under their
+  parent). A row shows the title, else the goal, else the first user message, else
+  "Empty thread", then (muted) how long ago it was active and its scope when that is not
+  the open thread's scope. The id is in the tooltip. `GET /api/agent/threads` gives each
+  header plus `preview` (the first user message, on one line, cut to 80 characters;
+  absent when there is none), `last_ms` (the newest save; logs from before this field use
+  the file time) and `scope`.
 - The transcript. Each tool call shows its status. "⑂ Fork from here" on a reply.
 - Permission prompts: allow once, allow always ("Widen scope" for writes), deny.
 - The model chip (switch the thread's model), the scope, and the token count.
@@ -148,7 +155,8 @@ Interactive commands: `/compact`, `/summary`, `/handoff`, `/exit`. See
 
 `connor tui [--scope DIR] [--thread ID] [--goal G]` opens a full-screen UI (ratatui) over
 the same agent loop and thread store as `connor chat` and the web UI. Left: saved threads
-as a tree (forks under their parent). Center: the transcript (one line per tool call with
+as a tree (forks under their parent), newest activity first, labeled like the web list
+(title, goal, first message or "Empty thread", then the age and a different scope, dimmed). Center: the transcript (one line per tool call with
 its status: `…` running, `?` waits for you, `✓`, `✗`). Bottom: the message input and a
 footer with keys, model, scope, worktree branch and token use. The model runs in the
 background; events show as they arrive. Without `--thread`, the first message starts a
