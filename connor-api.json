@@ -329,6 +329,114 @@
         "signature": "pub fn touched(thread: &AgentThread) -> Vec<String>"
       },
       {
+        "path": "connor_backend::agent::display",
+        "kind": "Enum",
+        "name": "DisplayItem",
+        "signature": "pub enum DisplayItem<'a>"
+      },
+      {
+        "path": "connor_backend::agent::display",
+        "kind": "Struct",
+        "name": "CommandRun",
+        "signature": "pub struct CommandRun<'a>"
+      },
+      {
+        "path": "connor_backend::agent::display",
+        "kind": "Struct",
+        "name": "DisplayHelpers",
+        "signature": "pub struct DisplayHelpers"
+      },
+      {
+        "path": "connor_backend::agent::display::CommandRun",
+        "kind": "Field",
+        "name": "command",
+        "signature": "pub command: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::display::CommandRun",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::display::CommandRun",
+        "kind": "Field",
+        "name": "is_error",
+        "signature": "pub is_error: bool"
+      },
+      {
+        "path": "connor_backend::agent::display::CommandRun",
+        "kind": "Field",
+        "name": "output",
+        "signature": "pub output: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::display::CommandRun<'_>",
+        "kind": "Method",
+        "name": "input",
+        "signature": "pub fn input(&self) -> serde_json::Value"
+      },
+      {
+        "path": "connor_backend::agent::display::DisplayHelpers",
+        "kind": "StaticMethod",
+        "name": "items",
+        "signature": "pub fn items(thread: &AgentThread) -> Vec<DisplayItem<'_>>"
+      },
+      {
+        "path": "connor_backend::agent::display::DisplayItem",
+        "kind": "EnumMember",
+        "name": "Attached",
+        "signature": "Attached(String)"
+      },
+      {
+        "path": "connor_backend::agent::display::DisplayItem",
+        "kind": "EnumMember",
+        "name": "Block",
+        "signature": "Block"
+      },
+      {
+        "path": "connor_backend::agent::display::DisplayItem",
+        "kind": "EnumMember",
+        "name": "Command",
+        "signature": "Command(CommandRun<'a>)"
+      },
+      {
+        "path": "connor_backend::agent::display::DisplayItem",
+        "kind": "EnumMember",
+        "name": "Context",
+        "signature": "Context(&'a str)"
+      },
+      {
+        "path": "connor_backend::agent::display::DisplayItem",
+        "kind": "EnumMember",
+        "name": "Event",
+        "signature": "Event(&'a AgentEvent)"
+      },
+      {
+        "path": "connor_backend::agent::display::DisplayItem::Block",
+        "kind": "Field",
+        "name": "at",
+        "signature": "pub at: usize"
+      },
+      {
+        "path": "connor_backend::agent::display::DisplayItem::Block",
+        "kind": "Field",
+        "name": "block",
+        "signature": "pub block: &'a ContentBlock"
+      },
+      {
+        "path": "connor_backend::agent::display::DisplayItem::Block",
+        "kind": "Field",
+        "name": "message",
+        "signature": "pub message: usize"
+      },
+      {
+        "path": "connor_backend::agent::display::DisplayItem::Block",
+        "kind": "Field",
+        "name": "role",
+        "signature": "pub role: Role"
+      },
+      {
         "path": "connor_backend::agent::export",
         "kind": "Struct",
         "name": "ThreadExport",
@@ -2096,7 +2204,7 @@
         "path": "connor_backend::agent::store::ThreadStore",
         "kind": "Method",
         "name": "save",
-        "signature": "pub fn save(&self, thread: &AgentThread, saved: usize) -> Result<usize, StoreError>"
+        "signature": "pub fn save(&self, thread: &mut AgentThread, saved: usize) -> Result<usize, StoreError>"
       },
       {
         "path": "connor_backend::agent::store::ThreadStore",
@@ -2203,6 +2311,12 @@
       {
         "path": "connor_backend::agent::thread",
         "kind": "Struct",
+        "name": "ThreadNotice",
+        "signature": "pub struct ThreadNotice"
+      },
+      {
+        "path": "connor_backend::agent::thread",
+        "kind": "Struct",
         "name": "ToolCall",
         "signature": "pub struct ToolCall"
       },
@@ -2301,6 +2415,12 @@
         "kind": "EnumMember",
         "name": "Usage",
         "signature": "Usage"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent",
+        "kind": "Method",
+        "name": "is_notice",
+        "signature": "pub fn is_notice(&self) -> bool"
       },
       {
         "path": "connor_backend::agent::thread::AgentEvent::Check",
@@ -2563,6 +2683,18 @@
       {
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
+        "name": "notices",
+        "signature": "pub notices: Vec<ThreadNotice, Global>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
+        "name": "notices_saved",
+        "signature": "pub notices_saved: usize"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
         "name": "pending",
         "signature": "pub pending: Option<PendingTools>"
       },
@@ -2637,6 +2769,12 @@
         "kind": "Method",
         "name": "cancel_requested",
         "signature": "pub fn cancel_requested(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Method",
+        "name": "note",
+        "signature": "pub fn note(&mut self, event: &AgentEvent)"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -2775,6 +2913,18 @@
         "kind": "EnumMember",
         "name": "StepLimit",
         "signature": "StepLimit"
+      },
+      {
+        "path": "connor_backend::agent::thread::ThreadNotice",
+        "kind": "Field",
+        "name": "at",
+        "signature": "pub at: usize"
+      },
+      {
+        "path": "connor_backend::agent::thread::ThreadNotice",
+        "kind": "Field",
+        "name": "event",
+        "signature": "pub event: AgentEvent"
       },
       {
         "path": "connor_backend::agent::thread::ToolCall",
@@ -9949,8 +10099,20 @@
       {
         "path": "connor_backend::routes::agent::TranscriptEntry",
         "kind": "EnumMember",
+        "name": "Event",
+        "signature": "Event"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry",
+        "kind": "EnumMember",
         "name": "Image",
         "signature": "Image"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry",
+        "kind": "EnumMember",
+        "name": "Notice",
+        "signature": "Notice"
       },
       {
         "path": "connor_backend::routes::agent::TranscriptEntry",
@@ -9981,6 +10143,12 @@
         "kind": "Field",
         "name": "text",
         "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry::Event",
+        "kind": "Field",
+        "name": "event",
+        "signature": "pub event: AgentEvent"
       },
       {
         "path": "connor_backend::routes::agent::TranscriptEntry::Image",
@@ -10017,6 +10185,12 @@
         "kind": "Field",
         "name": "width",
         "signature": "pub width: Option<u32>"
+      },
+      {
+        "path": "connor_backend::routes::agent::TranscriptEntry::Notice",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
       },
       {
         "path": "connor_backend::routes::agent::TranscriptEntry::ToolCall",
@@ -14931,6 +15105,12 @@
         "signature": "pub usage: Usage"
       },
       {
+        "path": "connor_cli::tui::transcript::TokenUse",
+        "kind": "StaticMethod",
+        "name": "of",
+        "signature": "pub fn of(thread: &AgentThread) -> Self"
+      },
+      {
         "path": "connor_cli::tui::transcript::ToolEntry",
         "kind": "Field",
         "name": "expanded",
@@ -15065,8 +15245,8 @@
       {
         "path": "connor_cli::tui::transcript::Transcript",
         "kind": "StaticMethod",
-        "name": "from_messages",
-        "signature": "pub fn from_messages(messages: &[Message]) -> Self"
+        "name": "from_thread",
+        "signature": "pub fn from_thread(thread: &AgentThread) -> Self"
       },
       {
         "path": "connor_cli::tui::transcript::Transcript",

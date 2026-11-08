@@ -113,7 +113,11 @@ The **Agent** tab:
   header plus `preview` (the first user message, on one line, cut to 80 characters;
   absent when there is none), `last_ms` (the newest save; logs from before this field use
   the file time) and `scope`.
-- The transcript. Each tool call shows its status. "⑂ Fork from here" on a reply.
+- The transcript. Each tool call shows its status. "⑂ Fork from here" on a reply. The
+  thread view's `transcript` also has `notice` entries (`{"kind": "notice", "text"}`: what
+  `@path` mentions attached) and `event` entries (`{"kind": "event", "event"}`: a logged
+  run event such as a compaction, a check or a hook), so a reopened thread shows the same
+  lines as the live run (see [agent.md](agent.md#reopening-a-thread)).
 - Permission prompts: allow once, allow always ("Widen scope" for writes), deny.
 - The model chip (switch the thread's model), the scope, and the token count.
 - The worktree bar: the branch name, **Diff** (what the thread changed), **Copy merge**
@@ -166,7 +170,9 @@ the same agent loop and thread store as `connor chat` and the web UI. Left: save
 as a tree (forks under their parent), newest activity first, labeled like the web list
 (title, goal, first message or "Empty thread", then the age and a different scope, dimmed). Center: the transcript (one line per tool call with
 its status: `…` running, `?` waits for you, `✓`, `✗`). Bottom: the message input and a
-footer with keys, model, scope, worktree branch and token use. The model runs in the
+footer with keys, model, scope, worktree branch and token use (`tok` in / out of all
+calls, `ctx` = the last call, as `/status` says; a reopened thread shows the saved
+numbers). The model runs in the
 background; events show as they arrive. Without `--thread`, the first message starts a
 new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps`,
 `--compact-at`, `--no-worktree`, `--root` as for `connor chat`.

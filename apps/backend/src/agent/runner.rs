@@ -132,6 +132,7 @@ impl AgentRunner<'_> {
         if thread.pending.is_some() {
             return Err(AgentError::AwaitingApproval);
         }
+        let first_notice = thread.notices.len();
         let hooks = self.hooks(thread, on_event);
         let verdict = self
             .fire(
@@ -165,6 +166,11 @@ impl AgentRunner<'_> {
             text: format!("[hook] {c}"),
         }));
         thread.push_user_blocks(blocks);
+        // Live, the prompt hooks show after the message: place them after it.
+        let at = thread.compacted_messages + thread.messages.len();
+        for notice in &mut thread.notices[first_notice..] {
+            notice.at = at;
+        }
         let mcp = self.mcp(thread, on_event).await;
         self.drive(thread, &mcp, on_event).await
     }
@@ -319,7 +325,7 @@ impl AgentRunner<'_> {
             CallEnd::Done(ContentBlock::ToolResult { content, .. }) if !refused => {
                 thread.add_command_note(&argv, &content);
             }
-            CallEnd::Done(_) => on_event(AgentEvent::Notice {
+            CallEnd::Done(_) => Self::emit(thread, on_event, AgentEvent::Notice {
                 text:
                     "plan mode is on: `!` runs only read-only commands; /plan off allows the others"
                         .to_string(),
@@ -366,9 +372,13 @@ impl AgentRunner<'_> {
         let hooks = self.hooks(thread, on_event);
         for step in 0..self.max_steps {
             if thread.cancel_requested() {
-                on_event(AgentEvent::Notice {
-                    text: CANCELLED.to_string(),
-                });
+                Self::emit(
+                    thread,
+                    on_event,
+                    AgentEvent::Notice {
+                        text: CANCELLED.to_string(),
+                    },
+                );
                 return Ok(RunEnd::Blocked(CANCELLED.to_string()));
             }
             if self.compact_at_tokens > 0 && thread.context_tokens > self.compact_at_tokens {
@@ -377,7 +387,7 @@ impl AgentRunner<'_> {
             let wrap = PromptWrap::collect(self.workspace_root, &thread.scope);
             let (system, items) = self.system_prompt(thread, &wrap);
             if step == 0 {
-                Self::report_context(items, on_event);
+                Self::report_context(thread, items, on_event);
             }
             AttachmentStore::new(self.workspace_root).hydrate(&mut thread.messages);
             let messages = Self::wrap_user_prompts(&thread.messages, &wrap);
@@ -392,7 +402,7 @@ impl AgentRunner<'_> {
                 })
                 .await?;
             for text in &response.notices {
-                on_event(AgentEvent::Notice { text: text.clone() });
+                Self::emit(thread, on_event, AgentEvent::Notice { text: text.clone() });
             }
             on_event(AgentEvent::Usage {
                 usage: response.usage,
@@ -424,9 +434,13 @@ impl AgentRunner<'_> {
                     }
                     self.run_checks(thread, on_event).await;
                 }
-                on_event(AgentEvent::Done {
-                    stop: response.stop.clone(),
-                });
+                Self::emit(
+                    thread,
+                    on_event,
+                    AgentEvent::Done {
+                        stop: response.stop.clone(),
+                    },
+                );
                 return Ok(RunEnd::Done(response.stop));
             }
             match self
@@ -437,9 +451,13 @@ impl AgentRunner<'_> {
                 StepEnd::Finished(results) => thread.push_user_blocks(results),
             }
         }
-        on_event(AgentEvent::StepLimit {
-            steps: self.max_steps,
-        });
+        Self::emit(
+            thread,
+            on_event,
+            AgentEvent::StepLimit {
+                steps: self.max_steps,
+            },
+        );
         Ok(RunEnd::StepLimit)
     }
 
@@ -549,7 +567,17 @@ impl AgentRunner<'_> {
                 }
             }
             if call.name == "delegate" {
-                match self.delegate(thread, call, resume_child, on_event).await {
+                let mut delegated = Vec::new();
+                let end = self
+                    .delegate(thread, call, resume_child, &mut |event: AgentEvent| {
+                        delegated.push(event.clone());
+                        on_event(event);
+                    })
+                    .await;
+                for event in &delegated {
+                    thread.note(event);
+                }
+                match end {
                     DelegateEnd::Paused {
                         approval,
                         child_thread,
@@ -623,6 +651,16 @@ impl AgentRunner<'_> {
         })
     }
 
+    /// Sends `event` and keeps it for the thread log when it is a notice line.
+    fn emit(
+        thread: &mut AgentThread,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+        event: AgentEvent,
+    ) {
+        thread.note(&event);
+        on_event(event);
+    }
+
     /// Runs the `checks` of every component this turn wrote into. Failures are queued as
     /// a `[check]` note at the start of the next user turn; the run still ends.
     async fn run_checks(
@@ -636,13 +674,13 @@ impl AgentRunner<'_> {
         }
         let (checks, warnings) = ChecksHelpers::for_paths(self.workspace_root, &touched);
         for text in warnings {
-            on_event(AgentEvent::Notice { text });
+            Self::emit(thread, on_event, AgentEvent::Notice { text });
         }
         let mut runs = Vec::new();
         for (component, list) in &checks {
             for check in list {
                 let run = ChecksHelpers::run(self.workspace_root, component, check).await;
-                on_event(AgentEvent::Check { run: run.clone() });
+                Self::emit(thread, on_event, AgentEvent::Check { run: run.clone() });
                 runs.push(run);
             }
         }
@@ -657,7 +695,7 @@ impl AgentRunner<'_> {
     /// The thread's MCP servers (started or reused); unavailable ones become notices.
     async fn mcp(
         &self,
-        thread: &AgentThread,
+        thread: &mut AgentThread,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> McpTools {
         let (mcp, notices) = McpTools::start(McpStart {
@@ -667,7 +705,7 @@ impl AgentRunner<'_> {
         })
         .await;
         for text in notices {
-            on_event(AgentEvent::Notice { text });
+            Self::emit(thread, on_event, AgentEvent::Notice { text });
         }
         mcp
     }
@@ -675,12 +713,12 @@ impl AgentRunner<'_> {
     /// Hooks for the thread's current scope; unreadable `.connor.jsonc` files become notices.
     fn hooks(
         &self,
-        thread: &AgentThread,
+        thread: &mut AgentThread,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Vec<HookEntry> {
         let (hooks, warnings) = HookHelpers::collect(self.workspace_root, &thread.scope);
         for text in warnings {
-            on_event(AgentEvent::Notice { text });
+            Self::emit(thread, on_event, AgentEvent::Notice { text });
         }
         hooks
     }
@@ -688,7 +726,7 @@ impl AgentRunner<'_> {
     /// Runs the matching hooks in order until one blocks.
     async fn fire(
         &self,
-        thread: &AgentThread,
+        thread: &mut AgentThread,
         hooks: &[HookEntry],
         event: HookEvent,
         tool: Option<&str>,
@@ -716,12 +754,16 @@ impl AgentRunner<'_> {
                 }
                 HookOutcome::Failed { reason } => ("failed", reason),
             };
-            on_event(AgentEvent::Hook {
-                event,
-                command,
-                outcome: outcome.to_string(),
-                text: Some(text),
-            });
+            Self::emit(
+                thread,
+                on_event,
+                AgentEvent::Hook {
+                    event,
+                    command,
+                    outcome: outcome.to_string(),
+                    text: Some(text),
+                },
+            );
             if verdict.block.is_some() {
                 break;
             }
@@ -780,11 +822,15 @@ impl AgentRunner<'_> {
         }
         let removed = (report.chars_before - report.chars_after) as u64;
         thread.context_tokens = thread.context_tokens.saturating_sub(removed / 4);
-        on_event(AgentEvent::Pruned {
-            results: report.results,
-            chars_before: report.chars_before,
-            chars_after: report.chars_after,
-        });
+        Self::emit(
+            thread,
+            on_event,
+            AgentEvent::Pruned {
+                results: report.results,
+                chars_before: report.chars_before,
+                chars_after: report.chars_after,
+            },
+        );
     }
 
     /// Replaces older history with a model-written summary (merged with any earlier
@@ -802,9 +848,13 @@ impl AgentRunner<'_> {
             return Err(AgentError::AwaitingApproval);
         }
         let Some(cut) = Self::compact_cut(thread) else {
-            on_event(AgentEvent::Notice {
-                text: "nothing to compact: the latest prompt is the first message".to_string(),
-            });
+            Self::emit(
+                thread,
+                on_event,
+                AgentEvent::Notice {
+                    text: "nothing to compact: the latest prompt is the first message".to_string(),
+                },
+            );
             return Ok(false);
         };
         let tokens_before = Self::history_tokens(thread);
@@ -812,12 +862,17 @@ impl AgentRunner<'_> {
         let removed_messages = Self::apply_cut(thread, &cut);
         thread.summary = Some(summary.clone());
         thread.context_tokens = 0;
-        on_event(AgentEvent::Compacted {
-            summary,
-            removed_messages,
-            tokens_before,
-            tokens_after: Self::history_tokens(thread),
-        });
+        let tokens_after = Self::history_tokens(thread);
+        Self::emit(
+            thread,
+            on_event,
+            AgentEvent::Compacted {
+                summary,
+                removed_messages,
+                tokens_before,
+                tokens_after,
+            },
+        );
         Ok(true)
     }
 
@@ -971,9 +1026,8 @@ impl AgentRunner<'_> {
             Approval::Write { path, .. } => {
                 let target = path.rsplit_once('/').map_or(".", |(dir, _)| dir);
                 if GrantHelpers::grant_path(thread, target) {
-                    on_event(AgentEvent::ScopeChanged {
-                        scope: thread.scope.clone(),
-                    });
+                    let scope = thread.scope.clone();
+                    Self::emit(thread, on_event, AgentEvent::ScopeChanged { scope });
                 }
             }
             Approval::Command { argv } => {
@@ -1069,14 +1123,22 @@ impl AgentRunner<'_> {
     /// When the AGENTS.md chain changed, a one-line note goes into the user turn about to
     /// be sent (never into a sent turn).
     /// Emits the context receipt and warns when the rules exceed their budget.
-    fn report_context(items: Vec<ContextItem>, on_event: &mut (dyn FnMut(AgentEvent) + Send)) {
+    fn report_context(
+        thread: &mut AgentThread,
+        items: Vec<ContextItem>,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) {
         let rules: u64 = items.iter().filter(|i| i.rule).map(|i| i.tokens).sum();
         if rules > RULES_BUDGET_TOKENS {
-            on_event(AgentEvent::Notice {
-                text: format!(
-                    "rules use about {rules} tokens, over the budget of {RULES_BUDGET_TOKENS}; they are re-sent every turn — shorten AGENTS.md / {META_FILE} rules"
-                ),
-            });
+            Self::emit(
+                thread,
+                on_event,
+                AgentEvent::Notice {
+                    text: format!(
+                        "rules use about {rules} tokens, over the budget of {RULES_BUDGET_TOKENS}; they are re-sent every turn — shorten AGENTS.md / {META_FILE} rules"
+                    ),
+                },
+            );
         }
         let total_tokens = items.iter().map(|i| i.tokens).sum();
         on_event(AgentEvent::Context {
@@ -2061,7 +2123,7 @@ mod tests {
         assert!(requests[7].system.contains("SUMMARY mid"));
         assert_eq!(f.thread.compacted_messages, 4);
         // Saved after the run (the cut messages were never saved), then loaded.
-        let saved = store.save(&f.thread, 0).unwrap();
+        let saved = store.save(&mut f.thread, 0).unwrap();
         let (_, loaded, loaded_saved) = store.load("t1").unwrap();
         assert_eq!(loaded_saved, saved);
         assert_eq!(loaded.messages, f.thread.messages);
@@ -2459,7 +2521,7 @@ done
 
         // A restart: the parent is reloaded from the store and still points at the child.
         let store = ThreadStore::new(&f.root);
-        store.save(&f.thread, 0).unwrap();
+        store.save(&mut f.thread, 0).unwrap();
         let (_, reloaded, _) = store.load("t1").unwrap();
         assert_eq!(reloaded.pending, f.thread.pending);
         f.thread = reloaded;

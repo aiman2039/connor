@@ -600,7 +600,7 @@ impl Session<'_> {
     fn save(&mut self) -> Result<(), String> {
         self.saved = self
             .store
-            .save(&self.thread, self.saved)
+            .save(&mut self.thread, self.saved)
             .map_err(|err| err.to_string())?;
         Ok(())
     }

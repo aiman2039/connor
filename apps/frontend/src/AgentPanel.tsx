@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { alwaysLabel, clip, contextTabs, describeApproval, delegationLine, delegationOf, describeToolCall, diffLineClass, mergeCommand, requestOrigin, requestsLabel, ruleTokens, runNotes, threadLabel, threadTitle, threadTree, wrapChip } from './agentView.js';
+import { alwaysLabel, clip, contextTabs, describeApproval, delegationLine, delegationOf, describeToolCall, diffLineClass, eventNote, mergeCommand, unloggedSkips, requestOrigin, requestsLabel, ruleTokens, runNotes, threadLabel, threadTitle, threadTree, wrapChip } from './agentView.js';
 import { AgentCenterView, type AgentCenterTab } from './AgentCenterView.js';
 import { ConnorCenterView } from './ConnorCenterView.js';
 import { connorApi, pickGrant, splitAction, type ConnorView } from './connorCommands.js';
@@ -624,7 +624,10 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     const parsed = parseMentions(text);
     if (!parsed.paths.length) return api.sendAgentMessage(id, parsed.message, attached);
     const mentioned = await api.attachMentions(id, text);
-    if (mentioned.summary) runPrefixNotes.current.push(mentioned.summary);
+    // The transcript shows the attached files (a `notice` entry); only a skip the thread
+    // keeps no note of (a folder, a path outside the repo) is said here.
+    const unlogged = unloggedSkips(mentioned.skipped);
+    if (unlogged) runPrefixNotes.current.push(unlogged);
     return api.sendAgentMessage(id, mentioned.message, attached);
   }
 
@@ -1695,6 +1698,20 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                       <span className="muted agent-image-caption">{imageCaption(entry)}</span>
                     </div>
                   );
+                case 'notice':
+                  return (
+                    <div key={i} className="agent-note">
+                      {entry.text}
+                    </div>
+                  );
+                case 'event': {
+                  const note = eventNote(entry.event);
+                  return note ? (
+                    <div key={i} className="agent-note">
+                      {note}
+                    </div>
+                  ) : null;
+                }
                 case 'tool_result':
                   return (
                     <details key={i} className={`agent-result${entry.is_error ? ' bad' : ''}`}>

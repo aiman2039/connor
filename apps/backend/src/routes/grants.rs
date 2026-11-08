@@ -72,7 +72,7 @@ impl RouteHelpers {
             },
         })?;
         store
-            .save(&thread, saved)
+            .save(&mut thread, saved)
             .map_err(Self::grant_store_error)?;
         Ok(Json(GrantHelpers::scope_view(&root, &thread)))
     }
@@ -135,7 +135,7 @@ mod tests {
         thread
             .allowed_commands
             .insert(vec!["make".into(), "test".into()]);
-        store.save(&thread, saved).unwrap();
+        store.save(&mut thread, saved).unwrap();
 
         let uri = format!("/api/agent/threads/{id}/grants");
         let (status, view) = call(Arc::clone(&state), "GET", &uri, None).await;
