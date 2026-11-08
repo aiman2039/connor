@@ -30,6 +30,14 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   to see those files. A component outside the folder that an edge reaches is a dashed
   stub; drill a stub to go to that component. A folder without child components, a file
   (its symbols) and the files and functions views show the real folder contents.
+- Dense levels (16 or more nodes, or 40 or more edges; for example `apps/backend/src`):
+  nodes are small cards (title, `in N out M` = nodes with an edge to it / from it), and
+  parallel edges between two nodes are one edge (`×N` in its label). Edges are faint
+  curves; point at a node (or select it) to draw its own edges strong (blue = out,
+  purple = in) with their labels and to fade the nodes it does not touch. The automatic
+  fit does not zoom out below 70%: when the level does not fit, it shows the most
+  connected part; pan for the rest, or use the fit button to see all. Small levels (the
+  root of this repo) look as before.
 - The breadcrumb and Home go back up.
 - **Search** (toolbar; ⌘F / Ctrl+F when the focus is not in a text field or the editor,
   or `/` on the chart; Esc closes): finds nodes of this level, all components (nested
@@ -47,6 +55,8 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
 - **Overlays** (components view):
   - Route: the shortest dependency route from the selected node to the next node you click.
   - Role: show only components with one role.
+  - Outside: the dashed stubs for components outside the drilled folder. `auto` hides
+    them on dense levels (the footer shows how many are hidden) and shows them on others.
   - Flow: draw a flow from a `.connor.md`.
   - Compare: diff the components graph at a base revision (default `HEAD~10`) with the
     working tree.
@@ -58,7 +68,8 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     `draft`).
   - Trace: walk calls and data flow from the selected node.
 - **Layout**: Direction, Spacing, Node detail. "Arrange" lays out again and keeps nodes you
-  moved; "Reset positions" forgets them.
+  moved; "Reset positions" forgets them. Node detail "Full" also shows whole cards on
+  dense levels.
 
 ### Runtime traces (chart overlay)
 
@@ -125,7 +136,11 @@ The **Agent** tab:
   header plus `preview` (the first user message, on one line, cut to 80 characters;
   absent when there is none), `last_ms` (the newest save; logs from before this field use
   the file time) and `scope`.
-- The transcript. Each tool call shows its status. "⑂ Fork from here" on a reply.
+- The transcript. Each tool call shows its status. "⑂ Fork from here" on a reply. The
+  thread view's `transcript` also has `notice` entries (`{"kind": "notice", "text"}`: what
+  `@path` mentions attached) and `event` entries (`{"kind": "event", "event"}`: a logged
+  run event such as a compaction, a check or a hook), so a reopened thread shows the same
+  lines as the live run (see [agent.md](agent.md#reopening-a-thread)).
 - Permission prompts: allow once, allow always ("Widen scope" for writes), deny.
 - The model chip (switch the thread's model), the scope, and the token count.
 - The worktree bar: the branch name, **Diff** (what the thread changed), **Copy merge**
@@ -178,7 +193,9 @@ the same agent loop and thread store as `connor chat` and the web UI. Left: save
 as a tree (forks under their parent), newest activity first, labeled like the web list
 (title, goal, first message or "Empty thread", then the age and a different scope, dimmed). Center: the transcript (one line per tool call with
 its status: `…` running, `?` waits for you, `✓`, `✗`). Bottom: the message input and a
-footer with keys, model, scope, worktree branch and token use. The model runs in the
+footer with keys, model, scope, worktree branch and token use (`tok` in / out of all
+calls, `ctx` = the last call, as `/status` says; a reopened thread shows the saved
+numbers). The model runs in the
 background; events show as they arrive. Without `--thread`, the first message starts a
 new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps`,
 `--compact-at`, `--no-worktree`, `--root` as for `connor chat`.

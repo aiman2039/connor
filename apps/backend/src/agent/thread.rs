@@ -64,6 +64,15 @@ pub struct AgentThread {
     /// The model's checklist (`todo` tool); each call replaces it.
     #[serde(default)]
     pub todos: Vec<TodoItem>,
+    /// Run events the frontends show as notice lines (compaction, checks, hooks, …), with
+    /// where they happened. The store writes them as `notice` records, so a reopened
+    /// thread shows them where a live run did.
+    #[serde(skip)]
+    pub notices: Vec<ThreadNotice>,
+    /// How many of `notices` the thread log holds; [`super::ThreadStore::save`] writes
+    /// the rest.
+    #[serde(skip)]
+    pub notices_saved: usize,
     /// Set by a frontend (ACP `session/cancel`) to stop the run: tool calls not yet run are
     /// answered "cancelled" and no further model call is made. Not saved.
     #[serde(skip)]
@@ -91,7 +100,20 @@ impl AgentThread {
             usage: Usage::default(),
             plan: false,
             todos: Vec::new(),
+            notices: Vec::new(),
+            notices_saved: 0,
             cancel: None,
+        }
+    }
+
+    /// Keeps `event` for the thread log when it is a notice line (see
+    /// [`AgentEvent::is_notice`]), placed after the messages the thread has now.
+    pub fn note(&mut self, event: &AgentEvent) {
+        if event.is_notice() {
+            self.notices.push(ThreadNotice {
+                at: self.compacted_messages + self.messages.len(),
+                event: event.clone(),
+            });
         }
     }
 
@@ -181,6 +203,15 @@ impl AgentThread {
     }
 }
 
+/// A run event kept in the thread log.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ThreadNotice {
+    /// Message records of the log before it (compacted ones included): it shows after
+    /// them.
+    pub at: usize,
+    pub event: AgentEvent,
+}
+
 /// A tool call from the model.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ToolCall {
@@ -253,7 +284,7 @@ pub enum RunEnd {
 }
 
 /// One part of the system prompt and its estimated size (context receipt).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextItem {
     /// `instructions`, a rule file label (e.g. `apps/cli/AGENTS.md`), `goal`, or `summary`.
     pub source: String,
@@ -264,7 +295,7 @@ pub struct ContextItem {
 }
 
 /// Progress of a run, shaped like ACP `session/update` so an ACP frontend can map it 1:1.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentEvent {
     Message {
@@ -345,6 +376,32 @@ pub enum AgentEvent {
     StepLimit {
         steps: usize,
     },
+}
+
+impl AgentEvent {
+    /// `true` for the events the frontends show as a notice line: these go into the
+    /// thread log. Messages and tool calls are in the messages; usage and the todo list
+    /// in the state record; context receipts and permission requests are not kept.
+    pub fn is_notice(&self) -> bool {
+        match self {
+            Self::Delegated { .. }
+            | Self::ScopeChanged { .. }
+            | Self::Compacted { .. }
+            | Self::Pruned { .. }
+            | Self::Hook { .. }
+            | Self::Notice { .. }
+            | Self::Check { .. }
+            | Self::StepLimit { .. } => true,
+            Self::Done { stop } => matches!(stop, StopReason::MaxTokens | StopReason::Refusal(_)),
+            Self::Message { .. }
+            | Self::ToolCall { .. }
+            | Self::ToolResult { .. }
+            | Self::PermissionRequest { .. }
+            | Self::Context { .. }
+            | Self::Todo { .. }
+            | Self::Usage { .. } => false,
+        }
+    }
 }
 
 #[cfg(test)]

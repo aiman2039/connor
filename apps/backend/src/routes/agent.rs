@@ -12,9 +12,10 @@ use serde_json::Value;
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
     AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentError, AttachmentHelpers,
-    AttachmentStore, Decision, ForkHelpers, ForkInput, NewImage, NewWorktree, PromptPreview,
-    RunEnd, StatusHelpers, StatusInput, StoreError, ThreadHeader, ThreadStatus, ThreadStore,
-    ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeError, WorktreeHelpers,
+    AttachmentStore, Decision, DisplayHelpers, DisplayItem, ForkHelpers, ForkInput, NewImage,
+    NewWorktree, PromptPreview, RunEnd, StatusHelpers, StatusInput, StoreError, ThreadHeader,
+    ThreadStatus, ThreadStore, ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff,
+    WorktreeError, WorktreeHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::{ContentBlock, LlmError, ModelChoice, ModelClient, ModelSettings, Provider, Role};
@@ -248,6 +249,14 @@ pub enum TranscriptEntry {
         id: String,
         content: String,
         is_error: bool,
+    },
+    /// A line the run showed: what `@path` mentions attached.
+    Notice {
+        text: String,
+    },
+    /// A logged run event shown as a notice line (compaction, a check, a hook, …).
+    Event {
+        event: AgentEvent,
     },
     /// An attached image; the file is at `GET …/attachments/{sha256}`.
     Image {
@@ -510,7 +519,7 @@ impl RouteHelpers {
         let store = ThreadStore::new(&root);
         let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
         thread.summary = Some(body.summary.trim().to_string()).filter(|s| !s.is_empty());
-        store.save(&thread, saved).map_err(Self::store_error)?;
+        store.save(&mut thread, saved).map_err(Self::store_error)?;
         Ok(Json(Self::view(&root, &header, &thread)))
     }
 
@@ -637,7 +646,7 @@ impl RouteHelpers {
             });
         }
         thread.add_context(text);
-        store.save(&thread, saved).map_err(Self::store_error)?;
+        store.save(&mut thread, saved).map_err(Self::store_error)?;
         Ok(Json(Self::view(&root, &header, &thread)))
     }
 
@@ -658,7 +667,7 @@ impl RouteHelpers {
             });
         }
         thread.replace_context(&body.text);
-        store.save(&thread, saved).map_err(Self::store_error)?;
+        store.save(&mut thread, saved).map_err(Self::store_error)?;
         Ok(Json(Self::view(&root, &header, &thread)))
     }
 
@@ -774,7 +783,7 @@ impl RouteHelpers {
         let store = ThreadStore::new(&root);
         let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
         thread.plan = body.on;
-        store.save(&thread, saved).map_err(Self::store_error)?;
+        store.save(&mut thread, saved).map_err(Self::store_error)?;
         Ok(Json(Self::view(&root, &header, &thread)))
     }
 
@@ -907,7 +916,7 @@ impl RouteHelpers {
                 .map(|_| RunEnd::Done(crate::llm::StopReason::EndTurn)),
         };
         // Save even when the model call failed: the user's message is kept as the unsent tail.
-        store.save(&thread, saved).map_err(Self::store_error)?;
+        store.save(&mut thread, saved).map_err(Self::store_error)?;
         let end = match result.map_err(Self::agent_error)? {
             RunEnd::Done(_) => "done",
             RunEnd::Paused(_) => "paused",
@@ -1112,56 +1121,97 @@ impl RouteHelpers {
             })
     }
 
+    /// The thread's lines as the UI shows them, live or reopened (see [`DisplayHelpers`]).
+    fn transcript(thread: &AgentThread) -> Vec<TranscriptEntry> {
+        let points = ForkHelpers::fork_points(thread);
+        let mut transcript = Vec::new();
+        for item in DisplayHelpers::items(thread) {
+            match item {
+                DisplayItem::Block {
+                    message,
+                    at,
+                    role,
+                    block,
+                } => {
+                    // The last text of a finished turn is a fork point.
+                    let last_text = thread.messages[message]
+                        .content
+                        .iter()
+                        .rposition(|b| matches!(b, ContentBlock::Text { .. }));
+                    let fork_at = (last_text == Some(at) && points.contains(&(message + 1)))
+                        .then_some(message + 1);
+                    transcript.push(Self::block_entry(role, block, fork_at));
+                }
+                DisplayItem::Command(run) => transcript.extend([
+                    TranscriptEntry::User {
+                        text: format!("! {}", run.command),
+                    },
+                    TranscriptEntry::ToolCall {
+                        id: run.id.clone(),
+                        name: "run_command".to_string(),
+                        input: run.input(),
+                    },
+                    TranscriptEntry::ToolResult {
+                        id: run.id,
+                        content: run.output.to_string(),
+                        is_error: run.is_error,
+                    },
+                ]),
+                DisplayItem::Attached(text) => transcript.push(TranscriptEntry::Notice { text }),
+                DisplayItem::Context(text) => transcript.push(TranscriptEntry::User {
+                    text: format!("[context] {text}"),
+                }),
+                DisplayItem::Event(event) => transcript.push(TranscriptEntry::Event {
+                    event: event.clone(),
+                }),
+            }
+        }
+        transcript
+    }
+
+    fn block_entry(role: Role, block: &ContentBlock, fork_at: Option<usize>) -> TranscriptEntry {
+        match (role, block) {
+            (Role::User, ContentBlock::Text { text }) => {
+                TranscriptEntry::User { text: text.clone() }
+            }
+            (Role::Assistant, ContentBlock::Text { text }) => TranscriptEntry::Assistant {
+                text: text.clone(),
+                fork_at,
+            },
+            (_, ContentBlock::ToolUse { id, name, input }) => TranscriptEntry::ToolCall {
+                id: id.clone(),
+                name: name.clone(),
+                input: input.clone(),
+            },
+            (
+                _,
+                ContentBlock::ToolResult {
+                    tool_use_id,
+                    content,
+                    is_error,
+                },
+            ) => TranscriptEntry::ToolResult {
+                id: tool_use_id.clone(),
+                content: content.clone(),
+                is_error: *is_error,
+            },
+            (_, ContentBlock::Image(image)) => TranscriptEntry::Image {
+                sha256: image.sha256.clone(),
+                media_type: image.media_type.clone(),
+                name: image.name.clone(),
+                width: image.width,
+                height: image.height,
+                bytes: image.bytes,
+            },
+        }
+    }
+
     pub(super) fn view(
         root: &std::path::Path,
         header: &ThreadHeader,
         thread: &AgentThread,
     ) -> AgentThreadView {
-        let points = ForkHelpers::fork_points(thread);
-        let mut transcript = Vec::new();
-        for (index, message) in thread.messages.iter().enumerate() {
-            let last_text = message
-                .content
-                .iter()
-                .rposition(|b| matches!(b, ContentBlock::Text { .. }));
-            for (at, block) in message.content.iter().enumerate() {
-                transcript.push(match (message.role, block) {
-                    (Role::User, ContentBlock::Text { text }) => {
-                        TranscriptEntry::User { text: text.clone() }
-                    }
-                    (Role::Assistant, ContentBlock::Text { text }) => TranscriptEntry::Assistant {
-                        text: text.clone(),
-                        fork_at: (Some(at) == last_text && points.contains(&(index + 1)))
-                            .then_some(index + 1),
-                    },
-                    (_, ContentBlock::ToolUse { id, name, input }) => TranscriptEntry::ToolCall {
-                        id: id.clone(),
-                        name: name.clone(),
-                        input: input.clone(),
-                    },
-                    (
-                        _,
-                        ContentBlock::ToolResult {
-                            tool_use_id,
-                            content,
-                            is_error,
-                        },
-                    ) => TranscriptEntry::ToolResult {
-                        id: tool_use_id.clone(),
-                        content: content.clone(),
-                        is_error: *is_error,
-                    },
-                    (_, ContentBlock::Image(image)) => TranscriptEntry::Image {
-                        sha256: image.sha256.clone(),
-                        media_type: image.media_type.clone(),
-                        name: image.name.clone(),
-                        width: image.width,
-                        height: image.height,
-                        bytes: image.bytes,
-                    },
-                });
-            }
-        }
+        let transcript = Self::transcript(thread);
         AgentThreadView {
             id: header.id.clone(),
             scope: thread.scope.clone(),

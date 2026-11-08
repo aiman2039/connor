@@ -3323,13 +3323,19 @@ body.resizing {
   margin-top: -14px;
   border-radius: 2px;
   background: var(--line-2);
-  opacity: 0;
-  transition: opacity 0.12s;
+  /* Always faintly visible: some webviews (wry/WKWebView in a host app) do not show
+     the col-resize cursor, so the grip is how the handle is found. */
+  opacity: 0.45;
+  transition: opacity 0.12s, background 0.12s;
 }
 .drawer:hover > .resizer::before,
-.dock:hover > .resizer::before,
-.resizer:hover::before {
+.dock:hover > .resizer::before {
   opacity: 1;
+}
+.resizer:hover::before,
+body.resizing .resizer::before {
+  opacity: 1;
+  background: var(--accent);
 }
 
 /* Everything clickable in the side panels shows the hand cursor. */
@@ -3714,4 +3720,43 @@ button.sm.plan-toggle.on {
   50% {
     box-shadow: 0 0 0 5px var(--select-glow);
   }
+}
+
+/* Dense levels (density.ts): small fixed-size cards; the layout uses the same size. */
+.brief-node.dense {
+  width: 176px;
+  height: 52px;
+  padding: 7px 10px;
+  overflow: hidden;
+}
+.brief-node.dense h4 {
+  font-size: 15px;
+}
+.brief-node.dense.kind-external {
+  width: 176px;
+}
+.dense-degree {
+  display: flex;
+  gap: 8px;
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+.brief-node.dense.impacted {
+  border-color: #6ea8fe;
+}
+.brief-node.dense.upstream {
+  border-color: #b58cff;
+}
+.brief-node.dimmed {
+  transition: opacity 0.12s ease;
+}
+/* Dense levels: labels only on the pointed-at node's edges, at any zoom. */
+.labels-hover .react-flow__edge.edge-focus .react-flow__edge-textwrapper {
+  opacity: 1;
+}
+.react-flow__edge.edge-focus .react-flow__edge-text {
+  font-size: 12px;
+  fill: var(--ink);
 }

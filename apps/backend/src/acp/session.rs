@@ -16,7 +16,8 @@ use super::prompt::{PermissionView, PromptText};
 use super::server::Shared;
 use crate::agent::{
     AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentStore, Decision,
-    NewImage, NewWorktree, RunEnd, ThreadHeader, ThreadStore, WorktreeHelpers,
+    DisplayHelpers, DisplayItem, NewImage, NewWorktree, RunEnd, ThreadHeader, ThreadStore,
+    WorktreeHelpers,
 };
 use crate::llm::{ContentBlock as LlmBlock, ModelClient, Role, StopReason};
 use crate::scope::ScopeHelpers;
@@ -139,45 +140,75 @@ impl SessionHelpers {
         }
     }
 
-    /// The saved transcript as updates (for `session/load`).
+    /// The saved transcript as updates (for `session/load`), as a live run showed it
+    /// (see [`DisplayHelpers`]).
     pub(super) fn transcript(state: &SessionState) -> Vec<SessionUpdate> {
         let mut mapper = EventMapper::new(state.thread_root.clone(), false);
         let mut joiner = ChunkJoiner::default();
         let mut updates = Vec::new();
-        for message in &state.thread.messages {
-            for block in &message.content {
-                let update = match (message.role, block) {
-                    (Role::User, LlmBlock::Text { text }) => {
-                        Some(EventMapper::user_message(text.clone()))
-                    }
-                    (Role::Assistant, LlmBlock::Text { text }) => {
-                        mapper.map(AgentEvent::Message { text: text.clone() })
-                    }
-                    (_, LlmBlock::ToolUse { id, name, input }) => {
-                        mapper.map(AgentEvent::ToolCall {
-                            id: id.clone(),
-                            name: name.clone(),
-                            input: input.clone(),
-                        })
-                    }
-                    (
-                        _,
-                        LlmBlock::ToolResult {
-                            tool_use_id,
-                            content,
-                            is_error,
-                        },
-                    ) => mapper.map(AgentEvent::ToolResult {
-                        id: tool_use_id.clone(),
-                        content: content.clone(),
-                        is_error: *is_error,
+        for item in DisplayHelpers::items(&state.thread) {
+            let item_updates = match item {
+                DisplayItem::Block { role, block, .. } => {
+                    Self::block_update(&mut mapper, role, block)
+                        .into_iter()
+                        .collect()
+                }
+                DisplayItem::Command(run) => vec![
+                    Some(EventMapper::user_message(format!("! {}", run.command))),
+                    mapper.map(AgentEvent::ToolCall {
+                        id: run.id.clone(),
+                        name: "run_command".to_string(),
+                        input: run.input(),
                     }),
-                    (_, LlmBlock::Image(image)) => Some(EventMapper::user_message(image.label())),
-                };
-                updates.extend(update.map(|u| joiner.join(u)));
-            }
+                    mapper.map(AgentEvent::ToolResult {
+                        id: run.id.clone(),
+                        content: run.output.to_string(),
+                        is_error: run.is_error,
+                    }),
+                ]
+                .into_iter()
+                .flatten()
+                .collect(),
+                DisplayItem::Attached(text) => vec![EventMapper::thought(text)],
+                DisplayItem::Context(text) => {
+                    vec![EventMapper::user_message(format!("[context] {text}"))]
+                }
+                DisplayItem::Event(event) => mapper.map(event.clone()).into_iter().collect(),
+            };
+            updates.extend(item_updates.into_iter().map(|u| joiner.join(u)));
         }
         updates
+    }
+
+    fn block_update(
+        mapper: &mut EventMapper,
+        role: Role,
+        block: &LlmBlock,
+    ) -> Option<SessionUpdate> {
+        match (role, block) {
+            (Role::User, LlmBlock::Text { text }) => Some(EventMapper::user_message(text.clone())),
+            (Role::Assistant, LlmBlock::Text { text }) => {
+                mapper.map(AgentEvent::Message { text: text.clone() })
+            }
+            (_, LlmBlock::ToolUse { id, name, input }) => mapper.map(AgentEvent::ToolCall {
+                id: id.clone(),
+                name: name.clone(),
+                input: input.clone(),
+            }),
+            (
+                _,
+                LlmBlock::ToolResult {
+                    tool_use_id,
+                    content,
+                    is_error,
+                },
+            ) => mapper.map(AgentEvent::ToolResult {
+                id: tool_use_id.clone(),
+                content: content.clone(),
+                is_error: *is_error,
+            }),
+            (_, LlmBlock::Image(image)) => Some(EventMapper::user_message(image.label())),
+        }
     }
 
     /// `(canonical repo root, scope)` for an absolute `cwd`.
@@ -429,7 +460,7 @@ impl PromptRun<'_> {
     fn save(state: &mut SessionState) -> Result<(), Error> {
         state.saved = state
             .store
-            .save(&state.thread, state.saved)
+            .save(&mut state.thread, state.saved)
             .map_err(SessionHelpers::internal)?;
         Ok(())
     }
@@ -450,5 +481,74 @@ impl PromptRun<'_> {
             }
             RunEnd::Done(_) | RunEnd::Paused(_) => AcpStop::EndTurn,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::llm::Message;
+
+    #[test]
+    fn load_replays_commands_mentions_and_notices_as_a_live_run_showed_them() {
+        let root = std::env::temp_dir().join(format!("connor-acp-load-{}", std::process::id()));
+        let mut thread = AgentThread::new("t".into(), ".".into(), String::new());
+        thread.add_command_note(&["ls".into(), "a".into()], "exit 0\nf.txt\n");
+        thread.add_context("[file a/f.txt]\nhello");
+        thread.messages[0].content.push(LlmBlock::Text {
+            text: "look at @a/f.txt".into(),
+        });
+        thread.messages.push(Message {
+            role: Role::Assistant,
+            content: vec![LlmBlock::Text {
+                text: "read it".into(),
+            }],
+            raw: None,
+        });
+        thread.note(&AgentEvent::StepLimit { steps: 3 });
+        let state = SessionState {
+            thread_root: root.clone(),
+            store: ThreadStore::new(&root),
+            header: ThreadHeader {
+                id: "t".into(),
+                goal: String::new(),
+                title: None,
+                provider: "anthropic".into(),
+                model: "m".into(),
+                effort: None,
+                created_ms: 0,
+                parent: None,
+                worktree: None,
+                delegated_by_call: None,
+                archived: false,
+            },
+            thread,
+            saved: 0,
+            announced: false,
+        };
+        let updates: Vec<String> = SessionHelpers::transcript(&state)
+            .iter()
+            .map(|u| format!("{u:?}"))
+            .collect();
+        let kinds: Vec<&str> = updates
+            .iter()
+            .map(|u| u.split('(').next().unwrap_or_default())
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                "UserMessageChunk",
+                "ToolCall",
+                "ToolCallUpdate",
+                "AgentThoughtChunk",
+                "UserMessageChunk",
+                "AgentMessageChunk",
+                "AgentThoughtChunk"
+            ]
+        );
+        assert!(updates[0].contains("! ls a"), "{}", updates[0]);
+        assert!(updates[3].contains("attached: 1 file (a/f.txt)"));
+        assert!(updates[6].contains("Stopped after 3 model calls"));
+        assert!(!updates.iter().any(|u| u.contains("[command]")));
     }
 }

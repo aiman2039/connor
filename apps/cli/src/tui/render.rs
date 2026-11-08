@@ -285,7 +285,7 @@ impl Render {
                 .as_ref()
                 .map_or_else(|| "main tree".to_string(), |b| format!("branch {b}")),
             format!(
-                "tok {} in / {} out · ctx ~{}",
+                "tok {} in / {} out · ctx {}",
                 Self::short_number(usage.usage.input_tokens + usage.usage.cache_read_tokens),
                 Self::short_number(usage.usage.output_tokens),
                 Self::short_number(usage.context)

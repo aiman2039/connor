@@ -81,7 +81,8 @@ sandbox, and the unsandboxed escalation; `pre_tool` / `post_tool` hooks run too.
 output (exit code and the last 30 KB of stdout and stderr, as for the tool) is shown, and
 added to the thread as a `[command] $ argv…` note at the start of the next message. It is
 not sent to the model at once, and no model call is made. A denied or plan-refused command
-adds no note. API: `POST /api/agent/threads/{id}/command {"argv": [...]}` returns a run
+adds no note. A reopened thread shows the note as it ran (`! argv` and the `run_command`
+result), not as the raw note. API: `POST /api/agent/threads/{id}/command {"argv": [...]}` returns a run
 response (`end: "done"`, or `"paused"` with the approval; `POST …/decision` finishes it).
 
 ## Todo list
@@ -313,6 +314,24 @@ Connor makes the context smaller before the next call, in two steps:
 `/compact` uses the same cut: at the latest prompt, else inside the turn. Pruned results
 and the cut are saved: the thread log is append-only, so the state record keeps the
 changed messages and Connor applies them on load.
+
+## Reopening a thread
+
+A thread opened again (TUI, web, `connor acp` `session/load`) shows what the live run
+showed:
+
+- Tokens: the footer and `/status` show the same numbers, from the thread log: `ctx` is
+  the tokens of the last model call (input incl. cache + output), `tok` the sum of all
+  calls.
+- `!cmd`: the command and its `run_command` result. `@path`: one `attached: N files (…)`
+  line (and `not attached: …` for binary or too large files) instead of the `[context]
+  [file …]` notes. `[hook]` and `[check]` notes are not shown; the hook and check lines
+  are.
+- Notice lines: each run event the frontends show as a line (notices, compaction,
+  pruning, scope widened, hooks, checks, delegation, step limit, max tokens, refusal) is a
+  `notice` record in the log with the number of messages before it, and shows at that
+  place. The TUI also logs its `error: …` and `stopped: …` lines. Notices of compacted
+  messages are dropped with them. Logs from before these records load without notices.
 
 In `connor chat` (interactive mode):
 

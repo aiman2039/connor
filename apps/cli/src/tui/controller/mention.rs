@@ -332,7 +332,7 @@ mod tests {
         assert_eq!((image.width, image.height), (Some(4), Some(5)));
         assert!(root.join(&image.path).is_file());
         // Reopened: the saved history shows the same line.
-        let reopened = crate::tui::transcript::Transcript::from_messages(&thread.messages);
+        let reopened = crate::tui::transcript::Transcript::from_thread(&thread);
         assert_eq!(reopened.entries[0], Entry::User(line));
         let _ = std::fs::remove_dir_all(&root);
     }

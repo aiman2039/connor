@@ -114,7 +114,7 @@ impl Bridge {
                     .await
                     .map(|_| RunEnd::Done(StopReason::EndTurn)),
             };
-            let (saved, result) = match ThreadStore::new(&root).save(&thread, saved) {
+            let (saved, result) = match ThreadStore::new(&root).save(&mut thread, saved) {
                 Ok(saved) => (saved, result.map_err(|err| err.to_string())),
                 Err(err) => (saved, Err(format!("cannot save the thread: {err}"))),
             };

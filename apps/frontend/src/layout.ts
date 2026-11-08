@@ -1,4 +1,5 @@
 import type { ELK as ElkInstance } from 'elkjs/lib/elk-api.js';
+import { DENSE_CARD } from './density.js';
 import type { FlowEdge, FlowNode } from './types.js';
 
 /** ELK is most of the bundle; load it on the first layout, not at page load. */
@@ -29,6 +30,25 @@ export function spacingOptions(spacing: Spacing): Record<string, string> {
   };
 }
 
+/** Dense levels: small cards, close layers. React Flow draws its own curved edges, so ELK
+ *  routes polylines (no orthogonal edge channels between layers) and network-simplex node
+ *  placement keeps layers narrow. */
+export function denseOptions(spacing: Spacing, direction: 'DOWN' | 'RIGHT' = 'DOWN'): Record<string, string> {
+  const k = spacing === 'compact' ? 0.7 : spacing === 'wide' ? 1.6 : 1;
+  const px = (n: number) => String(Math.round(n * k));
+  return {
+    'elk.edgeRouting': 'POLYLINE',
+    'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
+    'elk.spacing.nodeNode': px(28),
+    'elk.spacing.edgeNode': px(8),
+    'elk.spacing.edgeEdge': px(4),
+    // Left-right: edge labels sit between the columns, so the columns need more room.
+    'elk.layered.spacing.nodeNodeBetweenLayers': px(direction === 'RIGHT' ? 110 : 60),
+    'elk.layered.spacing.edgeNodeBetweenLayers': px(8),
+    'elk.layered.spacing.edgeEdgeBetweenLayers': px(4),
+  };
+}
+
 function heightFor(node: FlowNode): number {
   if (node.kind === 'folder') return 112;
   if (node.kind === 'file') return 100;
@@ -46,12 +66,18 @@ export async function layoutWithElk(
   edges: FlowEdge[],
   direction: 'DOWN' | 'RIGHT' = 'DOWN',
   saved?: SavedPositions,
-  opts: { spacing?: Spacing; sizes?: Map<string, { width: number; height: number }> } = {},
+  opts: {
+    spacing?: Spacing;
+    sizes?: Map<string, { width: number; height: number }>;
+    /** Dense level: small fixed-size cards and tighter spacing (see `density.ts`). */
+    dense?: boolean;
+  } = {},
 ): Promise<Map<string, { x: number; y: number }>> {
   const spacing = opts.spacing ?? 'normal';
   // Real card sizes (never smaller than the estimate, so zoomed-out compact cards do not
   // pack the layout tighter than the full cards).
   const size = (n: FlowNode) => {
+    if (opts.dense) return DENSE_CARD;
     const m = opts.sizes?.get(n.id);
     return { width: Math.max(m?.width ?? 0, NODE_WIDTH), height: Math.max(m?.height ?? 0, heightFor(n)) };
   };
@@ -75,6 +101,7 @@ export async function layoutWithElk(
       'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
       'elk.layered.crossingMinimization.strategy': 'LAYER_SWEEP',
       'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
+      ...(opts.dense ? denseOptions(spacing, direction) : {}),
     },
     children: sortedNodes.map((n) => ({ id: n.id, ...size(n) })),
     edges: validEdges.map((e, idx) => ({

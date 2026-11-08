@@ -86,6 +86,19 @@ import { describeError, nextExpiry, pushToast, isExpired, type Toast, type Toast
 import { BriefNode } from './BriefNode.js';
 import { FileTree } from './FileTree.js';
 import { layoutWithElk } from './layout.js';
+import {
+  DENSE_CARD,
+  READABLE_ZOOM,
+  bundleEdges,
+  bundleLabel,
+  degrees,
+  isDense,
+  neighborhood,
+  readableWindow,
+  showOutside,
+  type BundledEdge,
+  type OutsidePref,
+} from './density.js';
 import { META_FILE, SPEC_FILE, componentFile } from './componentFiles.js';
 import { EXTERNAL_KIND, OWN_FILES_KIND, canDrill, childComponents, componentLevel, edgesWithin, splitOwnEntries } from './componentLevel.js';
 
@@ -396,6 +409,10 @@ export default function App() {
   /** Zoom ≥ 1: show every edge label; below that, labels appear on hover/selection. */
   const [labelsOn, setLabelsOn] = useState(false);
   const [routePath, setRoutePath] = useState<string[] | null>(null);
+  /** Node under the pointer; on dense levels its edges are highlighted. */
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  /** Stubs for components outside the drilled folder: `auto` hides them on dense levels. */
+  const [outsidePref, setOutsidePref] = useState<OutsidePref>('auto');
   const activeOverlays = [
     (routeFrom || routePath) && 'route',
     roleFilter.size > 0 && 'role',
@@ -781,9 +798,21 @@ export default function App() {
       roleFilter,
     );
   }, [level.kind, nodes, edges, graphMode, traceOrder, roleFilter]);
+  // Dense level: many nodes or edges. Counted before outside stubs are hidden, so hiding
+  // them does not switch the dense drawing off.
+  const dense = useMemo(() => {
+    const ids = new Set(shownNodes.map((n) => n.id));
+    const count = edges.filter((e) => e.kind !== 'contains' && ids.has(e.from) && ids.has(e.to)).length;
+    return isDense(shownNodes.length, count);
+  }, [shownNodes, edges]);
+  const hideOutside = graphMode === 'components' && !showOutside(outsidePref, dense);
+  const outsideCount = useMemo(() => shownNodes.filter((n) => n.kind === EXTERNAL_KIND).length, [shownNodes]);
   const visibleNodes = useMemo(
-    () => (hiddenIds.size === 0 ? shownNodes : shownNodes.filter((n) => !hiddenIds.has(n.id))),
-    [shownNodes, hiddenIds],
+    () =>
+      hiddenIds.size === 0 && !hideOutside
+        ? shownNodes
+        : shownNodes.filter((n) => !hiddenIds.has(n.id) && !(hideOutside && n.kind === EXTERNAL_KIND)),
+    [shownNodes, hiddenIds, hideOutside],
   );
   const visibleIds = useMemo(() => new Set(visibleNodes.map((n) => n.id)), [visibleNodes]);
 
@@ -924,6 +953,9 @@ export default function App() {
   /** Home: back to the top-level components, nothing selected, whole graph in view. Overlays stay. */
   const flowRef = useRef<ReactFlowInstance | null>(null);
   flowRef.current = flowInstance;
+  const paneRef = useRef<HTMLDivElement>(null);
+  /** Fits the view after a layout, a panel resize or Home. Set on each render. */
+  const fitChartRef = useRef<(duration: number) => void>(() => {});
   function goHome() {
     setSelectedId(null);
     setSelectedIds(new Set());
@@ -931,7 +963,7 @@ export default function App() {
     setTreeSelected(null);
     void goToTrailIndex(trail, 0);
     // The level change re-runs the layout; fit again once it settles (also when already home).
-    window.setTimeout(() => void flowRef.current?.fitView({ padding: 0.18, maxZoom: 1.15, duration: 250 }), 350);
+    window.setTimeout(() => fitChartRef.current(250), 350);
   }
 
   const drillIntoNode = useCallback(
@@ -1285,10 +1317,11 @@ export default function App() {
     const pos = await layoutWithElk(visibleNodes, layoutEdges, layoutDir, pinned, {
       spacing,
       sizes: measuredRef.current,
+      dense: dense && nodeDetail !== 'full',
     });
     setElkPositions(pos);
     setLayoutVersion((v) => v + 1);
-  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, savedPositions, spacing]);
+  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, savedPositions, spacing, dense, nodeDetail]);
 
   useEffect(() => {
     void runElkLayout();
@@ -1297,20 +1330,52 @@ export default function App() {
   // Re-fit the viewport after each ELK pass, but not after manual node drags.
   useEffect(() => {
     if (!flowInstance || layoutVersion === 0) return;
-    const timer = window.setTimeout(() => {
-      void flowInstance.fitView({ padding: 0.18, maxZoom: 1.15, duration: 250 });
-    }, 80);
+    const timer = window.setTimeout(() => fitChartRef.current(250), 80);
     return () => window.clearTimeout(timer);
   }, [flowInstance, layoutVersion]);
 
   // The drawer docks beside the canvas, so re-fit the graph when its width changes.
   useEffect(() => {
     if (!flowInstance) return;
-    const timer = window.setTimeout(() => {
-      void flowInstance.fitView({ padding: 0.18, maxZoom: 1.15, duration: 200 });
-    }, 220);
+    const timer = window.setTimeout(() => fitChartRef.current(200), 220);
     return () => window.clearTimeout(timer);
   }, [flowInstance, drawerOpen, dockOpen, panelCommit]);
+
+  const baseEdges = (
+    overlayActive || flowView || diffView || runtimeView ? visibleEdges.filter((e) => e.kind === 'contains') : visibleEdges
+  ).filter((e) => e.kind !== 'proposed');
+  // Dense levels: one edge per connected pair, and only the hovered (else selected) node's
+  // own edges drawn strong, with labels; everything else faint.
+  const drawnEdges: BundledEdge[] = dense ? bundleEdges(baseEdges) : baseEdges.map((e) => ({ ...e, count: 1 }));
+  const depEdges = drawnEdges.filter((e) => e.kind !== 'contains');
+  const nodeDegrees = degrees(depEdges);
+  const focusId = dense ? ([hoverId, selectedId].find((id) => id !== null && visibleIds.has(id)) ?? null) : null;
+  const focus = focusId ? neighborhood(depEdges, focusId) : null;
+  fitChartRef.current = (duration) => {
+    const flow = flowRef.current;
+    if (!flow) return;
+    const pane = paneRef.current?.getBoundingClientRect();
+    const ids = visibleNodes.map((n) => n.id);
+    if (!dense || !pane || nodeDetail === 'full') {
+      void flow.fitView({ padding: 0.18, maxZoom: 1.15, duration });
+      return;
+    }
+    const boxes = ids.flatMap((id) => {
+      const p = elkPositions.get(id);
+      return p ? [{ id, ...p, ...DENSE_CARD }] : [];
+    });
+    const weights = new Map([...nodeDegrees].map(([id, d]) => [id, d.in + d.out]));
+    // 0.94: the fit padding (0.03 of the pane on each side).
+    const view = { width: (pane.width * 0.94) / READABLE_ZOOM, height: (pane.height * 0.94) / READABLE_ZOOM };
+    const part = readableWindow(boxes, weights, view);
+    void flow.fitView({
+      padding: 0.03,
+      minZoom: READABLE_ZOOM,
+      maxZoom: 1.15,
+      duration,
+      ...(part ? { nodes: part.map((id) => ({ id })) } : {}),
+    });
+  };
 
   const rfNodes: Node[] = visibleNodes.map((n) => {
     const u = ui[n.id] ?? freshUi();
@@ -1334,12 +1399,15 @@ export default function App() {
         hasConnorFile: n.hasConnorFile,
         childCount: n.childCount || rootChildCounts[n.slug] || 0,
         commentCount: u.comments.length,
-        impacted: impact.has(n.id),
-        upstream: upstream.has(n.id),
+        impacted: dense ? (focus?.outgoing.has(n.id) ?? false) : impact.has(n.id),
+        upstream: dense ? (focus?.incoming.has(n.id) ?? false) : upstream.has(n.id),
         onRoute: routeNodes.has(n.id),
         stale: graphMode === 'components' && n.stale,
         staleReason: n.staleReason ?? null,
-        dimmed: (graphMode === 'components' && dimmedForStale(n, showStale)) || (searchDim !== null && !searchDim.has(n.id)),
+        dimmed: (graphMode === 'components' && dimmedForStale(n, showStale)) || (focus !== null && !focus.nodes.has(n.id)) || (searchDim !== null && !searchDim.has(n.id)),
+        dense: dense && nodeDetail !== 'full',
+        fanIn: nodeDegrees.get(n.id)?.in ?? 0,
+        fanOut: nodeDegrees.get(n.id)?.out ?? 0,
         findings: findingCounts.get(n.folder) ?? 0,
         heat: heat.get(n.folder) ?? 0,
         added: diffView?.addedNodes.has(n.folder) ?? false,
@@ -1351,9 +1419,6 @@ export default function App() {
     };
   });
 
-  const baseEdges = (
-    overlayActive || flowView || diffView || runtimeView ? visibleEdges.filter((e) => e.kind === 'contains') : visibleEdges
-  ).filter((e) => e.kind !== 'proposed');
   const nodeIdByFolder = new Map(visibleNodes.map((n) => [n.folder, n.id]));
   const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string; width: number }> = {
     ok: { color: '#5fd0a0', width: 1.6 },
@@ -1380,7 +1445,8 @@ export default function App() {
     ];
   });
 
-  const rfEdges: Edge[] = baseEdges.map((e, i) => {
+  const rfEdges: Edge[] = drawnEdges.map((e, i) => {
+    if (dense) return denseEdge(e, i);
     const isImpacted =
       selectedId !== null &&
       (e.from === selectedId || (impact.has(e.to) && impact.has(e.from)));
@@ -1411,6 +1477,31 @@ export default function App() {
       className: isImpacted ? 'impact-edge' : '',
     };
   });
+  function denseEdge(e: BundledEdge, i: number): Edge {
+    const onRoute = routeEdges.has(edgeKey(e));
+    const out = focusId !== null && e.from === focusId;
+    const inc = focusId !== null && e.to === focusId;
+    const strong = onRoute || out || inc;
+    const color = onRoute ? '#f0a35e' : out ? '#6ea8fe' : inc ? '#b58cff' : '#4a5568';
+    return {
+      id: `${e.from}-${e.to}-${i}`,
+      source: e.from,
+      target: e.to,
+      label: strong ? bundleLabel(e) : undefined,
+      // Curves: on a dense level, orthogonal steps share segments and hide where edges go.
+      type: 'default',
+      animated: onRoute,
+      zIndex: strong ? 5 : 0,
+      markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12, color },
+      style: {
+        stroke: color,
+        strokeWidth: strong ? 2 : 1,
+        opacity: strong ? 1 : focusId !== null ? 0.1 : 0.45,
+        strokeDasharray: e.inferred ? '5 4' : e.kind === 'uses' ? '2 4' : undefined,
+      },
+      className: strong ? 'edge-focus' : 'edge-faint',
+    };
+  }
   const flowRfEdges: Edge[] = (flowView?.edges ?? []).flatMap((f, i) => {
     const source = nodeIdByFolder.get(f.from);
     const target = nodeIdByFolder.get(f.to);
@@ -1861,6 +1952,20 @@ export default function App() {
                       onChange={(v) => setRoleFilter(v ? new Set([v]) : new Set())}
                     />
 
+                    <span className="overlay-label">Outside</span>
+                    <Select
+                      value={outsidePref}
+                      disabled={graphMode !== 'components' || level.kind === 'root'}
+                      title="Stubs for components outside this folder. Auto hides them on dense levels."
+                      aria-label="Outside components"
+                      options={[
+                        { value: 'auto', label: `Outside: auto (${hideOutside ? 'hidden' : 'shown'})` },
+                        { value: 'show', label: 'Outside: show' },
+                        { value: 'hide', label: 'Outside: hide' },
+                      ]}
+                      onChange={(v) => setOutsidePref(v as OutsidePref)}
+                    />
+
                     <span className="overlay-label">Flow</span>
                     <Select
                       value={selectedFlow}
@@ -2114,6 +2219,7 @@ export default function App() {
               </Suspense>
             ) : (
               <ReactFlow
+                ref={paneRef}
                 nodes={rfNodes}
                 edges={canvasEdges}
                 nodeTypes={nodeTypes}
@@ -2193,6 +2299,8 @@ export default function App() {
                   }
                 }}
                 onEdgeClick={(_, e) => selectEdge(e.source, e.target)}
+                onNodeMouseEnter={(_, n) => setHoverId(n.id)}
+                onNodeMouseLeave={() => setHoverId(null)}
                 onMove={(_, viewport) => setLabelsOn(viewport.zoom >= 1)}
                 className={labelsOn ? 'labels-on' : 'labels-hover'}
                 defaultEdgeOptions={{ interactionWidth: 40 }}
@@ -2239,8 +2347,10 @@ export default function App() {
 
             <div className="canvas-foot">
               <span>
-                {visibleNodes.length} nodes · {visibleEdges.length} edges ·{' '}
+                {visibleNodes.length} nodes · {dense ? `${depEdges.length} links` : `${visibleEdges.length} edges`} ·{' '}
                 {level.kind === 'root' ? 'component overview' : `${level.kind}: ${level.path}`}
+                {hideOutside && outsideCount > 0 && ` · ${outsideCount} outside hidden`}
+                {dense && ' · dense: point at a node to see its edges'}
               </span>
               <span className="canvas-foot-right">
                 {selectedIds.size > 1 && `${selectedIds.size} selected`}
@@ -2263,6 +2373,7 @@ export default function App() {
                     <div><kbd>Double-click</kbd> drill in</div>
                     <div><kbd>Right-click</kbd> actions</div>
                     <div>Hover an arrow or zoom in to see its label</div>
+                    <div>Dense levels: point at a node to see its edges</div>
                   </div>
                 )}
               </span>
