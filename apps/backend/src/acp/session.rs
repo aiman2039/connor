@@ -20,7 +20,7 @@ use crate::agent::{
     ThreadLock, ThreadStore, WorktreeHelpers,
 };
 use crate::llm::{ContentBlock as LlmBlock, ModelClient, Role, StopReason};
-use crate::scope::ScopeHelpers;
+use crate::scope::{RepoTrust, ScopeHelpers};
 
 /// Output tokens per model call (as `connor chat`).
 const MAX_TOKENS: u32 = 16_000;
@@ -69,6 +69,7 @@ impl SessionHelpers {
     /// to the root, empty goal, its own worktree unless worktrees are off.
     pub(super) fn create(shared: &Shared, cwd: &Path) -> Result<SessionState, Error> {
         let (root, scope) = Self::locate(cwd)?;
+        Self::require_trust(&root)?;
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
         let worktree = WorktreeHelpers::create(NewWorktree {
             root: &root,
@@ -111,6 +112,7 @@ impl SessionHelpers {
     /// The saved thread `id` of the repo that holds `cwd`.
     pub(super) fn load(shared: &Shared, cwd: &Path, id: &str) -> Result<SessionState, Error> {
         let (root, _) = Self::locate(cwd)?;
+        Self::require_trust(&root)?;
         let store = ThreadStore::new(&root);
         let not_found = |err: StoreError| {
             Error::resource_not_found(None).data(json!(format!("thread `{id}`: {err}")))
@@ -238,6 +240,21 @@ impl SessionHelpers {
         let rel = cwd.strip_prefix(&root).unwrap_or(Path::new(""));
         let scope = ScopeHelpers::normalize_rel_folder(&rel.to_string_lossy().replace('\\', "/"));
         Ok((root, scope))
+    }
+
+    /// Refuses a repo that is not trusted: stdin and stdout carry the protocol, so ACP
+    /// cannot ask, and no session means no repo code runs.
+    fn require_trust(root: &Path) -> Result<(), Error> {
+        if RepoTrust::is_trusted(root) {
+            return Ok(());
+        }
+        let reason = format!(
+            "{} `connor acp` cannot ask in the editor: to trust this repo, run `connor check` in it in a terminal, or add `--trust` to the `connor acp` command.",
+            RepoTrust::refusal(root)
+        );
+        let mut error = Error::invalid_params().data(json!(reason));
+        error.message = reason;
+        Err(error)
     }
 
     fn git_toplevel(cwd: &Path) -> Option<PathBuf> {

@@ -12,8 +12,8 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
-fn repo() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("connor-acp-stdio-{}", std::process::id()));
+fn repo(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("connor-acp-stdio-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("a")).unwrap();
     std::fs::create_dir_all(dir.join("b")).unwrap();
@@ -54,9 +54,89 @@ fn send(stdin: &mut impl Write, message: &Value) {
     stdin.flush().unwrap();
 }
 
+/// `connor acp` with no trust from the environment and a home folder of its own. Sends
+/// one `session/new` and one `session/load`, and returns the two responses.
+fn sessions_without_ambient_trust(repo: &Path, home: &Path, extra_args: &[&str]) -> (Value, Value) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_connor"))
+        .arg("acp")
+        .args(extra_args)
+        .env("CONNOR_PROVIDER", "anthropic")
+        .env("CONNOR_MODEL", "recorded-model")
+        .env("CONNOR_REPLAY", fixture())
+        .env("HOME", home)
+        .env_remove("CONNOR_RECORD")
+        .env_remove("CONNOR_TRUST_REPO")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut next = || -> Value { serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap() };
+    send(
+        &mut stdin,
+        &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                 "params": { "protocolVersion": 1, "clientCapabilities": {} } }),
+    );
+    assert_eq!(next()["result"]["protocolVersion"], 1);
+    send(
+        &mut stdin,
+        &json!({ "jsonrpc": "2.0", "id": 2, "method": "session/new",
+                 "params": { "cwd": repo.join("a"), "mcpServers": [] } }),
+    );
+    let created = next();
+    send(
+        &mut stdin,
+        &json!({ "jsonrpc": "2.0", "id": 3, "method": "session/load",
+                 "params": { "sessionId": "missing", "cwd": repo.join("a"), "mcpServers": [] } }),
+    );
+    let loaded = next();
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+    (created, loaded)
+}
+
+fn home(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("connor-acp-home-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join(".connor")).unwrap();
+    dir.canonicalize().unwrap()
+}
+
+#[test]
+fn an_untrusted_repo_gets_an_error_that_says_how_to_trust_it_and_nothing_runs() {
+    let repo = repo("untrusted");
+    let (created, loaded) = sessions_without_ambient_trust(&repo, &home("untrusted"), &[]);
+    for response in [&created, &loaded] {
+        let message = response["error"]["message"].as_str().unwrap();
+        assert!(message.contains("not trusted"), "{response}");
+        assert!(message.contains("--trust"), "{response}");
+        assert!(message.contains("connor check"), "{response}");
+    }
+    assert!(!repo.join(".connor-state").exists());
+}
+
+#[test]
+fn a_saved_trust_record_or_the_trust_flag_opens_a_session() {
+    let repo_saved = repo("saved");
+    let saved_home = home("saved");
+    std::fs::write(
+        saved_home.join(".connor/trusted-repos.json"),
+        json!({ "repos": [repo_saved] }).to_string(),
+    )
+    .unwrap();
+    let (created, _) = sessions_without_ambient_trust(&repo_saved, &saved_home, &[]);
+    assert!(created["result"]["sessionId"].is_string(), "{created}");
+
+    let repo_flag = repo("flag");
+    let (created, _) = sessions_without_ambient_trust(&repo_flag, &home("flag"), &["--trust"]);
+    assert!(created["result"]["sessionId"].is_string(), "{created}");
+}
+
 #[test]
 fn prompt_with_permission_over_stdio() {
-    let repo = repo();
+    let repo = repo("prompt");
     let mut child = Command::new(env!("CARGO_BIN_EXE_connor"))
         .arg("acp")
         .env("CONNOR_PROVIDER", "anthropic")
