@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip } from './agentView.js';
+import { IDLE_RUN, runStateReducer, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip } from './agentView.js';
 import type { AgentThreadHeader, TranscriptEntry } from '../api/types.js';
 
 describe('agent view helpers', () => {
@@ -270,5 +270,28 @@ describe('event notes', () => {
 
   it('shows pruning', () => {
     expect(eventNote({ type: 'pruned', results: 2, chars_before: 50, chars_after: 10 })).toBe('Pruned 2 old tool result(s) (50 → 10 chars)');
+  });
+});
+
+describe('runStateReducer', () => {
+  it('runs an operation to the end', () => {
+    const on = runStateReducer(IDLE_RUN, { type: 'op', label: 'Forking…' });
+    expect(on).toEqual({ kind: 'op', label: 'Forking…' });
+    expect(runStateReducer(on, { type: 'op-end' })).toEqual(IDLE_RUN);
+  });
+
+  it('keeps a run when an operation starts or ends during it', () => {
+    const running = runStateReducer(IDLE_RUN, { type: 'run', label: 'Agent working…' });
+    expect(runStateReducer(running, { type: 'op', label: 'Other' })).toBe(running);
+    expect(runStateReducer(running, { type: 'op-end' })).toBe(running);
+    expect(runStateReducer(running, { type: 'run-end' })).toEqual(IDLE_RUN);
+  });
+
+  it('lets a run follow an operation that is still open', () => {
+    const op = runStateReducer(IDLE_RUN, { type: 'op', label: 'Starting…' });
+    const running = runStateReducer(op, { type: 'run', label: 'Agent working…' });
+    expect(running.kind).toBe('running');
+    // The run ends, then the operation's `finally` clears nothing further.
+    expect(runStateReducer(runStateReducer(running, { type: 'run-end' }), { type: 'op-end' })).toEqual(IDLE_RUN);
   });
 });

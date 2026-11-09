@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type SetStateAction } from 'react';
 import { readStored, removeStored, writeStored } from '../ui/safeStorage.js';
 import { createPortal } from 'react-dom';
 
-import { STARTER_PROMPTS, alwaysLabel, clip, contextTabs, describeApproval, delegationLine, delegationOf, describeToolCall, diffLineClass, eventNote, mergeCommand, unloggedSkips, requestOrigin, requestsLabel, ruleTokens, runNotes, threadLabel, threadTitle, threadTree, wrapChip } from './agentView.js';
+import { IDLE_RUN, runStateReducer, STARTER_PROMPTS, alwaysLabel, clip, contextTabs, describeApproval, delegationLine, delegationOf, describeToolCall, diffLineClass, eventNote, mergeCommand, unloggedSkips, requestOrigin, requestsLabel, ruleTokens, runNotes, threadLabel, threadTitle, threadTree, wrapChip } from './agentView.js';
 import { AgentCenterView, type AgentCenterTab } from './AgentCenterView.js';
 import { ConnorCenterView } from './ConnorCenterView.js';
 import { connorApi, pickGrant, splitAction, type ConnorView } from '../commands/connorCommands.js';
@@ -141,10 +141,26 @@ interface Props {
 /** Native agent threads: scoped tool use with permission prompts. */
 export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onOpenQueue }: Props) {
   const [threads, setThreads] = useState<AgentThreadHeader[]>([]);
-  const [thread, setThread] = useState<AgentThreadView | null>(null);
+  const [thread, setThreadState] = useState<AgentThreadView | null>(null);
+  const threadRef = useRef<AgentThreadView | null>(null);
+  const setThread = useCallback((next: SetStateAction<AgentThreadView | null>) => {
+    const value = typeof next === 'function' ? next(threadRef.current) : next;
+    threadRef.current = value;
+    setThreadState(value);
+  }, []);
+  /** A server answer for a thread that is no longer open is dropped. */
+  const applyThread = useCallback(
+    (updated: AgentThreadView) => {
+      if (threadRef.current?.id === updated.id) setThread(updated);
+    },
+    [setThread],
+  );
   const [notes, setNotes] = useState<string[]>([]);
   const [input, setInput] = useState('');
-  const [busy, setBusy] = useState('');
+  const [runState, dispatchRun] = useReducer(runStateReducer, IDLE_RUN);
+  const busy = runState.kind === 'idle' ? '' : runState.label;
+  const running = runState.kind === 'running';
+  const setBusy = useCallback((label: string) => dispatchRun(label ? { type: 'op', label } : { type: 'op-end' }), []);
   const [error, setError] = useState('');
   const showError = useCallback((e: unknown) => setError(describeError(e)), []);
   /** Runs `fn` and shows a thrown error; with `label`, the busy line shows it during the call. */
@@ -222,7 +238,6 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
   /** Ctrl+R search popup. */
   const [historySearch, setHistorySearch] = useState(false);
   /** A run is in progress: the composer queues instead of sending. The ref is for callbacks. */
-  const [running, setRunning] = useState(false);
   const runningRef = useRef(false);
   /** The message sent during a run; sent when the run ends. */
   const [queued, setQueued] = useState<QueuedMessage | null>(null);
@@ -319,7 +334,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     if (!thread) return;
     setError('');
     await guarded(async () => {
-      setThread(await api.setAgentModel(thread.id, choice));
+      applyThread(await api.setAgentModel(thread.id, choice));
       setNotes([`Now on ${modelLabel(choice)}. The history goes to it as it is.`]);
       await refreshList();
     });
@@ -329,7 +344,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     if (!thread) return;
     setError('');
     await guarded(async () => {
-      setThread(await api.replaceAgentContext(thread.id, text));
+      applyThread(await api.replaceAgentContext(thread.id, text));
       setContextBox(text.trim() ? { draft: null } : null);
     });
   }
@@ -386,7 +401,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     if (!thread) return;
     setError('');
     try {
-      setThread(await api.removeAgentWorktree(thread.id, force));
+      applyThread(await api.removeAgentWorktree(thread.id, force));
       setRemoving('idle');
       setDiff(null);
     } catch (e) {
@@ -516,27 +531,28 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
   }
 
   async function run(label: string, call: () => Promise<AgentRunResponse>) {
-    setBusy(label);
+    dispatchRun({ type: 'run', label });
     setError('');
     runningRef.current = true;
-    setRunning(true);
+    const startedOn = thread?.id;
     let response: AgentRunResponse | null = null;
     try {
       response = await call();
       onModelCall?.();
-      setThread(response.thread);
-      setNotes([...runPrefixNotes.current.splice(0), ...runNotes(response)]);
+      const stillOpen = threadRef.current?.id === response.thread.id;
+      applyThread(response.thread);
+      if (stillOpen) setNotes([...runPrefixNotes.current.splice(0), ...runNotes(response)]);
+      else runPrefixNotes.current.splice(0);
     } catch (e) {
       setError(describeError(e));
       onModelCall?.();
-      if (thread) {
+      if (startedOn && threadRef.current?.id === startedOn) {
         // The server saves the thread even when the model call fails; show what it kept.
-        void open(thread.id, true);
+        void open(startedOn, true);
       }
     } finally {
-      setBusy('');
+      dispatchRun({ type: 'run-end' });
       runningRef.current = false;
-      setRunning(false);
       // The run may have filed change requests or started delegated threads.
       void refreshRequests();
       void refreshList();
@@ -715,7 +731,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
       void api
         .setAgentEffort(thread.id, args[0])
         .then((t) => {
-          setThread(t);
+          applyThread(t);
           setNotes([`Effort ${t.effort} for this thread.`]);
         })
         .catch(showError);
@@ -776,7 +792,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
       void api
         .addAgentContext(thread.id, action.text)
         .then((updated) => {
-          setThread(updated);
+          applyThread(updated);
           setContextBox({ draft: null });
         })
         .catch(showError);
@@ -980,7 +996,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
       void inspectApi
         .setGoal(thread.id, args[0])
         .then((t) => {
-          setThread(t);
+          applyThread(t);
           setNotes([`Goal changed to “${clip(t.goal, 80)}”; the model sees it from the next call.`]);
           return refreshList();
         })
@@ -991,7 +1007,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
       void inspectApi
         .setTitle(thread.id, args[0] ?? '')
         .then((t) => {
-          setThread(t);
+          applyThread(t);
           setNotes([t.title ? `Thread title: “${t.title}”.` : 'Title removed; lists show the goal.']);
           return refreshList();
         })
@@ -1115,7 +1131,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     if (!done) return setError('No review for this thread yet; run /review first.');
     if (runningRef.current) return setError('A run is in progress; the review is sent when it ends.');
     await guarded(async () => {
-      setThread(await api.addAgentContext(thread.id, done.contextNote));
+      applyThread(await api.addAgentContext(thread.id, done.contextNote));
       setConnorView(null);
       setNotes([`Review findings added as context to your next message (${done.findings.length} finding(s)); say “fix these”.`]);
     });
@@ -1174,7 +1190,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     if (!thread) return;
     if (runningRef.current) return setError('A run is in progress; plan mode changes when it ends.');
     await guarded(async () => {
-      setThread(await api.setAgentPlan(thread.id, on));
+      applyThread(await api.setAgentPlan(thread.id, on));
       setNotes([on ? 'Plan mode on: the agent reads and proposes; writes and other commands are refused.' : 'Plan mode off: the agent may change files again.']);
     });
   }
