@@ -4,8 +4,9 @@
 //! call id) on the caller's provider, model and worktree, with a narrower scope and its
 //! own step limit. It runs to the end inside the tool call. When it needs approval, the
 //! caller pauses with that request (tagged with the child id) and the decision resumes
-//! the child. The caller gets the child's final message and a one-line summary, never
-//! the child's transcript.
+//! the child, only while the child still asks that request (it can move on when the user
+//! answers in the child itself). The caller gets the child's final message and a one-line
+//! summary, never the child's transcript.
 //!
 //! Persistence: the child is saved after each of its runs, and the caller's pending state
 //! names the child, so a paused delegation survives a restart. A child that cannot be
@@ -19,7 +20,9 @@ use serde_json::Value;
 use super::checks::ChecksHelpers;
 use super::runner::{AgentError, AgentRunner};
 use super::store::{StoreError, ThreadHeader, ThreadStore};
-use super::thread::{AgentEvent, AgentThread, Decision, DelegationStatus, RunEnd, ToolCall};
+use super::thread::{
+    AgentEvent, AgentThread, ChildRef, Decision, DelegationStatus, RunEnd, ToolCall,
+};
 use super::tools::{Approval, ToolContext, ToolHelpers};
 use crate::llm::{ContentBlock, Role, StopReason};
 
@@ -41,8 +44,17 @@ pub(super) enum DelegateEnd {
     /// The child waits for the user; the caller pauses with this request.
     Paused {
         approval: Approval,
-        child_thread: String,
+        child: ChildRef,
     },
+}
+
+/// A decision of the caller for the child that paused its `delegate` call: `approval` is
+/// the request the user answered.
+#[derive(Clone, Copy)]
+pub(super) struct ResumeChild<'a> {
+    pub(super) child: &'a ChildRef,
+    pub(super) approval: &'a Approval,
+    pub(super) decision: Decision,
 }
 
 impl DelegateEnd {
@@ -71,14 +83,14 @@ impl AgentRunner<'_> {
         &'f self,
         parent: &'f AgentThread,
         call: &'f ToolCall,
-        resume: Option<(&'f str, Decision)>,
+        resume: Option<ResumeChild<'f>>,
         on_event: &'f mut (dyn FnMut(AgentEvent) + Send),
     ) -> DelegateRun<'f> {
         Box::pin(async move {
             let store = ThreadStore::for_thread_root(self.workspace_root);
             match resume {
-                Some((child_id, decision)) => {
-                    self.resume_child(&store, parent, call, child_id, decision, on_event)
+                Some(resume) => {
+                    self.resume_child(&store, parent, call, resume, on_event)
                         .await
                 }
                 None => self.start_child(&store, parent, call, on_event).await,
@@ -124,19 +136,33 @@ impl AgentRunner<'_> {
         store: &ThreadStore,
         parent: &AgentThread,
         call: &ToolCall,
-        child_id: &str,
-        decision: Decision,
+        resume: ResumeChild<'_>,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> DelegateEnd {
-        let _lock = match store.lock(child_id) {
+        let ResumeChild {
+            child,
+            approval,
+            decision,
+        } = resume;
+        let _lock = match store.lock(&child.id) {
             Ok(lock) => Some(lock),
-            Err(err @ StoreError::Locked { .. }) => return DelegateEnd::error(err.to_string()),
-            Err(_) => None,
+            Err(StoreError::NotFound { .. }) => None,
+            // Another writer has the child now: the caller keeps waiting for it.
+            Err(err @ StoreError::Locked { .. }) => {
+                on_event(AgentEvent::Notice {
+                    text: format!("decision not applied: {err}; answer again when it is free"),
+                });
+                return DelegateEnd::Paused {
+                    approval: approval.clone(),
+                    child: child.clone(),
+                };
+            }
+            Err(err) => return DelegateEnd::error(err.to_string()),
         };
-        let Ok((_, mut thread, saved)) = store.load(child_id) else {
-            return DelegateEnd::error(format!("delegation interrupted; open thread {child_id}"));
+        let Ok((_, mut thread, saved)) = store.load(&child.id) else {
+            return DelegateEnd::error(format!("delegation interrupted; open thread {}", child.id));
         };
-        if thread.pending.is_none() {
+        let Some(pending) = &thread.pending else {
             // The user answered in the child thread itself; report where it stands.
             return Self::finish(
                 store,
@@ -146,6 +172,24 @@ impl AgentRunner<'_> {
                 Ok(RunEnd::Done(StopReason::EndTurn)),
                 on_event,
             );
+        };
+        if !child.still_asks(pending, approval) {
+            // The child moved on to another request: the decision was not for that one.
+            let paused = DelegateEnd::Paused {
+                approval: pending.approval().clone(),
+                child: ChildRef {
+                    id: child.id.clone(),
+                    call_id: Some(pending.head().id.clone()),
+                },
+            };
+            on_event(AgentEvent::Notice {
+                text: format!(
+                    "decision not applied: thread {} now asks something else",
+                    child.id
+                ),
+            });
+            Self::report(call, &thread, DelegationStatus::Paused, on_event);
+            return paused;
         }
         thread.cancel.clone_from(&parent.cancel);
         let child = self.child_runner();
@@ -276,9 +320,13 @@ impl AgentRunner<'_> {
         let (outcome, ok) = match result {
             Ok(RunEnd::Paused(approval)) if save_error.is_none() => {
                 Self::report(call, &thread, DelegationStatus::Paused, on_event);
+                let call_id = thread.pending.as_ref().map(|p| p.head().id.clone());
                 return DelegateEnd::Paused {
                     approval,
-                    child_thread: thread.id,
+                    child: ChildRef {
+                        id: thread.id,
+                        call_id,
+                    },
                 };
             }
             Ok(RunEnd::Paused(_)) => (

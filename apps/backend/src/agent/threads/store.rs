@@ -782,7 +782,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::agent::thread::{ToolCall, ToolStep};
+    use crate::agent::thread::{ChildRef, ToolCall, ToolStep};
     use crate::agent::{AgentEvent, Approval};
     use crate::llm::{ContentBlock, Provider, RawTurn};
 
@@ -1048,7 +1048,10 @@ mod tests {
             approval: Approval::Command {
                 argv: vec!["make".to_string()],
             },
-            child_thread: "child".to_string(),
+            child: ChildRef {
+                id: "child".to_string(),
+                call_id: Some("d1".to_string()),
+            },
         });
         thread.plan = true;
         thread.todos = vec![TodoItem {
@@ -1117,7 +1120,10 @@ mod tests {
         };
         assert!(matches!(
             Pending::try_from(record(json!({ "child_thread": "kid" }))),
-            Ok(Pending::Child { .. })
+            Ok(Pending::Child {
+                child: ChildRef { call_id: None, .. },
+                ..
+            })
         ));
         assert!(matches!(
             Pending::try_from(record(json!({ "user_command": true }))),
