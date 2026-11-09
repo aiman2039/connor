@@ -10,6 +10,21 @@ const edge = (from: string, to: string, kind = 'dependency'): FlowEdge => ({ fro
 const card = { ...DENSE_CARD, columns: 4, titlePx: 15 };
 const options = { card, columns: 4 };
 
+const file = (name: string): FlowNode => ({ ...node(`c/${name}`), kind: 'file' }) as FlowNode;
+
+describe('a level with no links', () => {
+  const rowsOf = (out: Awaited<ReturnType<typeof layoutChart>>) => {
+    const byRow = new Map<number, string[]>();
+    for (const [id, p] of out.positions) byRow.set(p.y, [...(byRow.get(p.y) ?? []), id]);
+    return [...byRow.entries()].sort((a, b) => a[0] - b[0]).map(([, ids]) => ids);
+  };
+
+  it('fills rows from the top, code before config', async () => {
+    const out = await layoutChart([file('package.json'), file('c.ts'), file('a.ts'), file('b.ts'), file('d.ts')], [], { card, columns: 3, base: 'c' });
+    expect(rowsOf(out)).toEqual([['c/a.ts', 'c/b.ts', 'c/c.ts'], ['c/d.ts', 'c/package.json']]);
+  });
+});
+
 const NODES = [
   node('backend', 'apps/backend'),
   node('cli', 'apps/cli'),

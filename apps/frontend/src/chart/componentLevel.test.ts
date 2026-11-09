@@ -198,7 +198,7 @@ describe('expandParts', () => {
     const first = level([entry('c/src', 'folder'), entry('c/Cargo.toml', 'file')]);
     const src = level([entry('c/src/a.rs', 'file'), entry('c/src/b.rs', 'file')], [{ from: 'c/src/a.rs', to: 'c/src/b.rs' } as FlowEdge]);
     const out = await expandParts(first, async () => src);
-    expect(out.nodes.map((n) => n.id)).toEqual(['c/src/a.rs', 'c/src/b.rs', 'c/Cargo.toml']);
+    expect(out.nodes.map((n) => n.id)).toEqual(['c/Cargo.toml', 'c/src/a.rs', 'c/src/b.rs']);
     expect(out.edges).toHaveLength(1);
   });
 
@@ -209,12 +209,16 @@ describe('expandParts', () => {
     expect(out.nodes.map((n) => n.id)).toEqual(['c/lib']);
   });
 
-  it('always opens src and puts config after the code', async () => {
+  it('leaves the component metadata files out', async () => {
+    const first = level([entry('c/.connor.jsonc', 'file'), entry('c/.connor.md', 'file'), entry('c/a.ts', 'file')]);
+    const out = await expandParts(first, async () => level([]));
+    expect(out.nodes.map((n) => n.id)).toEqual(['c/a.ts']);
+  });
+
+  it('always opens src', async () => {
     const first = level([entry('c/package.json', 'file'), entry('c/src', 'folder')]);
     const big = level(Array.from({ length: 5 }, (_, i) => entry(`c/src/${i}.ts`, 'file')));
     const out = await expandParts(first, async () => big, 4);
     expect(out.nodes).toHaveLength(6);
-    expect(out.nodes[0]?.id).toBe('c/src/0.ts');
-    expect(out.nodes[5]?.id).toBe('c/package.json');
   });
 });
