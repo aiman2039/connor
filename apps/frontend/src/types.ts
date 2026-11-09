@@ -32,6 +32,8 @@ export interface HarnessConfig {
   skills: string[];
   hooks: string[];
   source: 'model' | 'mock';
+  /** The model for this request; absent means the server's default. */
+  model?: AgentModelChoice;
 }
 
 export const defaultConfig = (): HarnessConfig => ({
@@ -186,6 +188,8 @@ export interface ModelDescriptor {
 }
 
 export interface UsageLogEntry {
+  /** False when the provider reported these token counts. */
+  estimated?: boolean;
   id: string;
   timestampMs: number;
   model: string;

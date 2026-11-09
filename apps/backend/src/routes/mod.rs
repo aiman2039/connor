@@ -45,16 +45,18 @@ use crate::bisect::{
     BisectHelpers, CreateThreadInput, PendingWriteApproval, ScopedThread, StageItemUpdateInput,
     ThreadMessage,
 };
-use crate::config::{CompilePromptInput, ConfigHelpers, HarnessConfig};
+use crate::config::{CompilePromptInput, ConfigHelpers, HarnessConfig, ModelOverride};
 use crate::error::BackendError;
 use crate::explore::{ExploreInput, ExplorerHelpers, ExplorerLevel};
 use crate::graph::{
     GraphHelpers, GraphMode, LayoutSaveInput, LayoutSaveRequest, TraceResult, VersionedGraph,
 };
-use crate::llm::{JsonAskInput, ModelClient, ModelPool, ModelSettings, StructuredHelpers};
+use crate::llm::{
+    JsonAskInput, ModelChoice, ModelClient, ModelPool, ModelSettings, Provider, StructuredHelpers,
+};
 use crate::providers::{
     CompleteBrowserOAuthInput, ConnectedProvider, PendingBrowserOAuth, PendingDeviceOAuth,
-    ProviderHelpers, RecordUsageInput, UsageLogEntry,
+    ProviderHelpers, RecordUsageInput, ReportedUsage, UsageLogEntry,
 };
 use crate::scip::ScipIndex;
 use crate::scope::{
@@ -82,6 +84,8 @@ pub struct SharedState {
     pub browser_oauth: RwLock<BTreeMap<String, PendingBrowserOAuth>>,
     pub device_oauth: RwLock<BTreeMap<String, PendingDeviceOAuth>>,
     pub usage_logs: RwLock<Vec<UsageLogEntry>>,
+    /// How the last model call ended; `None` before the first call.
+    model_last_call: std::sync::Mutex<Option<Result<(), String>>>,
     /// Parsed SCIP graph for the current sources; rebuilt when they change.
     pub scip: ScipIndex,
     /// One lock per agent thread, so a thread runs one request at a time.
@@ -91,6 +95,21 @@ pub struct SharedState {
 }
 
 impl SharedState {
+    /// Records how a model call ended; `failure` is the reason, `None` means it worked.
+    pub(crate) fn note_model_call(&self, failure: Option<String>) {
+        *self
+            .model_last_call
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(failure.map_or(Ok(()), Err));
+    }
+
+    fn last_model_call(&self) -> Option<Result<(), String>> {
+        self.model_last_call
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
     /// The lock for one agent thread, created on first use.
     pub(crate) async fn agent_lock(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
         let mut locks = self.agent_locks.lock().await;
@@ -132,11 +151,19 @@ impl SharedState {
             browser_oauth: RwLock::new(BTreeMap::new()),
             device_oauth: RwLock::new(BTreeMap::new()),
             usage_logs: RwLock::new(saved.usage_logs),
+            model_last_call: std::sync::Mutex::new(None),
             scip: ScipIndex::new(),
             layout_lock: std::sync::Mutex::new(()),
             agent_locks: tokio::sync::Mutex::new(BTreeMap::new()),
         })
     }
+}
+
+/// A structured answer and what it cost.
+struct ModelAnswer {
+    value: Value,
+    label: String,
+    usage: ReportedUsage,
 }
 
 #[derive(Deserialize)]
@@ -636,10 +663,19 @@ impl RouteHelpers {
             Ok(_) => (true, Self::default_label(&state)),
             Err(reason) => (false, reason),
         };
+        let mut model = json!({ "ok": ok, "detail": detail });
+        match state.last_model_call() {
+            Some(Ok(())) => model["lastCall"] = json!("ok"),
+            Some(Err(reason)) => {
+                model["lastCall"] = json!("failed");
+                model["lastError"] = json!(reason);
+            }
+            None => {}
+        }
         Json(json!({
             "ok": true,
             "workspaceRoot": state.workspace_root.display().to_string(),
-            "model": { "ok": ok, "detail": detail },
+            "model": model,
         }))
     }
 
@@ -718,8 +754,33 @@ impl RouteHelpers {
         user: &str,
         schema: &Value,
     ) -> Result<Value, String> {
-        let (client, choice) = Self::default_model(state)?;
-        StructuredHelpers::ask_json(&JsonAskInput {
+        Self::ask_model_as(state, None, system, user, schema)
+            .await
+            .map(|call| call.value)
+    }
+
+    /// One structured ask on `chosen`, or on the server's default model.
+    async fn ask_model_as(
+        state: &SharedState,
+        chosen: Option<&ModelOverride>,
+        system: &str,
+        user: &str,
+        schema: &Value,
+    ) -> Result<ModelAnswer, String> {
+        let (client, choice) = match chosen {
+            Some(m) => {
+                let provider = Provider::parse(&m.provider)
+                    .ok_or_else(|| format!("unknown provider `{}`", m.provider))?;
+                let client = state
+                    .models
+                    .client(provider)
+                    .map_err(|err| err.to_string())?;
+                let model = m.model.clone();
+                (client, ModelChoice { provider, model })
+            }
+            None => Self::default_model(state)?,
+        };
+        let asked = StructuredHelpers::ask_json_counted(&JsonAskInput {
             client: &client,
             model: &choice.model,
             system,
@@ -728,7 +789,23 @@ impl RouteHelpers {
             max_tokens: STRUCTURED_MAX_TOKENS,
         })
         .await
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.to_string());
+        state.note_model_call(asked.as_ref().err().cloned());
+        let (value, usage) = asked?;
+        // OpenAI-style providers count cached tokens inside the input tokens.
+        let input = match choice.provider {
+            Provider::Anthropic => usage.all_input(),
+            Provider::OpenAi | Provider::OpenRouter => usage.input_tokens,
+        };
+        Ok(ModelAnswer {
+            value,
+            label: format!("{} {}", choice.provider.as_str(), choice.model),
+            usage: ReportedUsage {
+                input,
+                output: usage.output_tokens,
+                cached: usage.cache_read_tokens,
+            },
+        })
     }
 
     async fn config_defaults() -> Json<Value> {
@@ -1084,19 +1161,11 @@ impl RouteHelpers {
             agents_chain: &pairs,
         });
 
-        let model_name = Self::default_label(&state);
-        let usage = ProviderHelpers::record_usage_entry(&RecordUsageInput {
-            model: &model_name,
-            source: &body.config.source,
-            scope_folder: &body.scope_folder,
-            compiled_system_prompt: &system_prompt,
-            agents_chain: &raw_chain,
-        });
-        state.usage_logs.write().await.push(usage);
-
-        // Start from the deterministic repository skeleton so nodes always match real component folders
-        let snapshot = GraphScanHelpers::scan_workspace(&state.workspace_root)?;
-        let mut warning = None;
+        // The same graph the chart loads, so a rescan keeps the code index and its edges.
+        let mut response: GraphApiResponse = Self::build_graph(&state, GraphMode::Components)
+            .await?
+            .into();
+        let mut answered = None;
         if ConfigHelpers::uses_model(&body.config.source) {
             let schema = json!({
                 "type": "object",
@@ -1111,19 +1180,28 @@ impl RouteHelpers {
                 "Summarize goal '{}' for scope folder '{}'.",
                 body.goal, body.scope_folder
             );
-            match Self::ask_model(&state, &system_prompt, &user, &schema).await {
-                Err(reason) => warning = Some(format!("model unavailable: {reason}")),
-                Ok(overlay) => {
-                    let mut nodes = snapshot.nodes;
+            match Self::ask_model_as(
+                &state,
+                body.config.model.as_ref(),
+                &system_prompt,
+                &user,
+                &schema,
+            )
+            .await
+            {
+                Err(reason) => response.warning = Some(format!("model unavailable: {reason}")),
+                Ok(call) => {
                     let target_slug = GraphScanHelpers::slug_for(&body.scope_folder);
-                    if let Some(root_node) = nodes.iter_mut().find(|n| n.slug == target_slug) {
-                        if let Some(one) = overlay.get("oneLiner").and_then(Value::as_str) {
+                    if let Some(root_node) =
+                        response.nodes.iter_mut().find(|n| n.slug == target_slug)
+                    {
+                        if let Some(one) = call.value.get("oneLiner").and_then(Value::as_str) {
                             root_node.one_liner = one.to_string();
                         }
-                        if let Some(par) = overlay.get("paragraph").and_then(Value::as_str) {
+                        if let Some(par) = call.value.get("paragraph").and_then(Value::as_str) {
                             root_node.paragraph = par.to_string();
                         }
-                        if let Some(arr) = overlay.get("spec").and_then(Value::as_array) {
+                        if let Some(arr) = call.value.get("spec").and_then(Value::as_array) {
                             root_node.spec = arr
                                 .iter()
                                 .filter_map(Value::as_str)
@@ -1131,34 +1209,28 @@ impl RouteHelpers {
                                 .collect();
                         }
                     }
-                    return Ok(Json(GraphApiResponse {
-                        version: crate::graph::GRAPH_VERSION,
-                        mode: "components".to_string(),
-                        commit: GraphHelpers::commit(&state.workspace_root),
-                        workspace_root: snapshot.workspace_root,
-                        nodes,
-                        edges: snapshot.edges,
-                        source: "model".to_string(),
-                        warning: None,
-                        declared: Vec::new(),
-                        index: Vec::new(),
-                    }));
+                    response.source = if response.source.contains("scip") {
+                        "model+scip".to_string()
+                    } else {
+                        "model".to_string()
+                    };
+                    answered = Some(call);
                 }
             }
         }
-
-        Ok(Json(GraphApiResponse {
-            version: crate::graph::GRAPH_VERSION,
-            mode: "components".to_string(),
-            commit: GraphHelpers::commit(&state.workspace_root),
-            workspace_root: snapshot.workspace_root,
-            nodes: snapshot.nodes,
-            edges: snapshot.edges,
-            source: "repo-static".to_string(),
-            warning,
-            declared: Vec::new(),
-            index: Vec::new(),
-        }))
+        let model_name = answered
+            .as_ref()
+            .map_or_else(|| Self::default_label(&state), |call| call.label.clone());
+        let usage = ProviderHelpers::record_usage_entry(&RecordUsageInput {
+            model: &model_name,
+            source: &body.config.source,
+            scope_folder: &body.scope_folder,
+            compiled_system_prompt: &system_prompt,
+            agents_chain: &raw_chain,
+            actual: answered.as_ref().map(|call| call.usage),
+        });
+        state.usage_logs.write().await.push(usage);
+        Ok(Json(response))
     }
 
     async fn expand_node(
@@ -1519,15 +1591,27 @@ impl RouteHelpers {
         drop(threads);
 
         let mut proposed = ProposedItems::default();
+        let mut answered = None;
         if ConfigHelpers::uses_model(&body.config.source) {
             let user_prompt = QueueHelpers::items_prompt(&scope_folder, &body.message);
             let schema = QueueHelpers::items_schema();
-            match Self::ask_model(&state, &compiled_system, &user_prompt, &schema).await {
+            match Self::ask_model_as(
+                &state,
+                body.config.model.as_ref(),
+                &compiled_system,
+                &user_prompt,
+                &schema,
+            )
+            .await
+            {
                 Err(reason) => {
                     proposed.reply =
                         format!("Model unavailable ({reason}); default review items shown.");
                 }
-                Ok(val) => proposed = QueueHelpers::parse_items(&val, next_idx),
+                Ok(call) => {
+                    proposed = QueueHelpers::parse_items(&call.value, next_idx);
+                    answered = Some(call);
+                }
             }
         }
         if proposed.items.is_empty() {
@@ -1577,13 +1661,16 @@ impl RouteHelpers {
         drop(threads);
 
         let _ = thread_goal;
-        let model_name = Self::default_label(&state);
+        let model_name = answered
+            .as_ref()
+            .map_or_else(|| Self::default_label(&state), |call| call.label.clone());
         let usage = ProviderHelpers::record_usage_entry(&RecordUsageInput {
             model: &model_name,
             source: &body.config.source,
             scope_folder: &updated_thread.scope_folder,
             compiled_system_prompt: &compiled_system,
             agents_chain: &raw_chain,
+            actual: answered.as_ref().map(|call| call.usage),
         });
         state.usage_logs.write().await.push(usage);
 
@@ -1947,7 +2034,7 @@ impl RouteHelpers {
 mod tests {
     use super::*;
     use crate::llm::{
-        ContentBlock, Message, ModelResponse, Provider, Role, ScriptedClient, StopReason, Usage,
+        ContentBlock, Message, ModelResponse, Role, ScriptedClient, StopReason, Usage,
     };
 
     pub(super) fn repo() -> PathBuf {
@@ -2043,6 +2130,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn health_reports_how_the_last_model_call_ended() {
+        let state = SharedState::new(repo(), scripted(&[]));
+        state.note_model_call(Some("HTTP 401".to_string()));
+        let failed = RouteHelpers::health(State(Arc::clone(&state))).await;
+        assert_eq!(failed.0["model"]["lastCall"], "failed");
+        assert_eq!(failed.0["model"]["lastError"], "HTTP 401");
+        state.note_model_call(None);
+        let fine = RouteHelpers::health(State(state)).await;
+        assert_eq!(fine.0["model"]["lastCall"], "ok");
+        assert!(fine.0["model"].get("lastError").is_none());
+    }
+
+    #[tokio::test]
     async fn generate_overlays_the_model_summary() {
         let state = SharedState::new(
             repo(),
@@ -2052,7 +2152,7 @@ mod tests {
             .await
             .unwrap()
             .0;
-        assert_eq!(graph.source, "model");
+        assert!(graph.source.starts_with("model"));
         let root = graph.nodes.iter().find(|n| n.folder == ".").unwrap();
         assert_eq!((root.one_liner.as_str(), root.spec.len()), ("One", 2));
     }
@@ -2097,7 +2197,7 @@ mod tests {
             .await
             .unwrap()
             .0;
-        assert_eq!(graph.source, "model", "{:?}", graph.warning);
+        assert!(graph.source.starts_with("model"), "{:?}", graph.warning);
         let root = graph.nodes.iter().find(|n| n.folder == ".").unwrap();
         assert_eq!(root.one_liner, "From login");
         // The session-key client got the ask; the startup client did not.
@@ -2118,7 +2218,7 @@ mod tests {
             .await
             .unwrap()
             .0;
-        assert_eq!(graph.source, "repo-static");
+        assert!(graph.source.starts_with("repo-static"));
         // The configured default comes from the environment of the test run.
         let Ok(settings) = ModelSettings::from_env() else {
             return;
@@ -2131,7 +2231,7 @@ mod tests {
             .await
             .unwrap()
             .0;
-        assert_eq!(graph.source, "model", "{:?}", graph.warning);
+        assert!(graph.source.starts_with("model"), "{:?}", graph.warning);
         let health = RouteHelpers::health(State(state)).await;
         assert_eq!(health.0["model"]["ok"], true);
         assert!(!health.0.to_string().contains("sk-test-login"));
@@ -2144,7 +2244,7 @@ mod tests {
             .await
             .unwrap()
             .0;
-        assert_eq!(graph.source, "repo-static");
+        assert!(graph.source.starts_with("repo-static"));
         assert_eq!(
             graph.warning.as_deref(),
             Some("model unavailable: ANTHROPIC_API_KEY is not set")

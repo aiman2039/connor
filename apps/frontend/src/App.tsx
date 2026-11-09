@@ -85,18 +85,20 @@ import { ToastStack } from './ToastStack.js';
 import { describeError, nextExpiry, pushToast, isExpired, type Toast, type ToastLevel } from './toasts.js';
 import { BriefNode } from './BriefNode.js';
 import { FileTree } from './FileTree.js';
-import { layoutWithElk } from './layout.js';
-import { clearOverviewPins, frameBoxes, layoutOverview, loadOverviewPins, saveOverviewPin, type OverviewLayout } from './overviewLayout.js';
+import { clearOverviewPins, columnsFor, frameBoxes, gridCard, layoutOverview, loadOverviewPins, saveOverviewPin, type OverviewLayout } from './overviewLayout.js';
+import { StagedAnswerInput } from './StagedAnswerInput.js';
+import type { AgentModels } from './types.js';
 import { RoutedEdge } from './RoutedEdge.js';
 import { FrameNode } from './FrameNode.js';
 import { EvidenceGroups } from './EvidenceGroups.js';
 import { UsagePage } from './UsagePage.js';
 import { ProviderSetupCard } from './ProviderSetupCard.js';
 import { displayScope } from './chartView.js';
-import { serverModelLabel } from './agentModels.js';
+import { modelKey, parseModelKey, sameModel, serverModelLabel } from './agentModels.js';
 import {
   DENSE_CARD,
-  READABLE_ZOOM,
+  capFunctions,
+  readableZoom,
   bundleEdges,
   bundleLabel,
   degrees,
@@ -110,7 +112,7 @@ import {
   type OutsidePref,
 } from './density.js';
 import { META_FILE, SPEC_FILE, componentFile } from './componentFiles.js';
-import { EXTERNAL_KIND, OWN_FILES_KIND, canDrill, childComponents, componentLevel, edgesWithin, splitOwnEntries, withoutIdleRoot } from './componentLevel.js';
+import { EXTERNAL_KIND, OWN_FILES_KIND, canDrill, childComponents, componentLevel, edgesWithin, expandParts, ownerComponent, splitOwnEntries, withoutIdleRoot } from './componentLevel.js';
 
 interface NodeUi {
   status: NodeStatus;
@@ -334,7 +336,11 @@ export default function App() {
   const [agentCenterSlot, setAgentCenterSlot] = useState<HTMLDivElement | null>(null);
   const [agentCenterOpen, setAgentCenterOpen] = useState(false);
   /** 'ok' | 'no-model' | 'down' — the dot next to the graph pill. */
-  const [healthState, setHealthState] = useState<'ok' | 'no-model' | 'down' | ''>('');
+  const [healthState, setHealthState] = useState<'ok' | 'no-model' | 'model-error' | 'auth' | 'down' | ''>('');
+  const [modelAnswered, setModelAnswered] = useState(false);
+  const [queueModels, setQueueModels] = useState<AgentModels | null>(null);
+  const [paneSize, setPaneSize] = useState({ width: 842, height: 770 });
+  const functionsTotal = useRef(0);
   const [preview, setPreview] = useState<FilePreview | null>(null);
   /** Line the center editor should reveal (evidence links). */
   const [revealLine, setRevealLine] = useState<number | null>(null);
@@ -458,6 +464,26 @@ export default function App() {
     setActiveThreadId(updated.id);
   };
 
+  const refreshHealth = useCallback(async () => {
+    try {
+      const h = await api.health();
+      setModelLabel(h.model.ok ? h.model.detail : `unavailable: ${h.model.detail}`);
+      setModelAnswered(h.model.lastCall === 'ok');
+      const failed = h.model.lastCall === 'failed';
+      setHealthState(!h.model.ok ? 'no-model' : failed ? 'model-error' : 'ok');
+      setHealth(
+        !h.model.ok
+          ? `Model unavailable (${h.model.detail}) · root: ${h.workspaceRoot}`
+          : failed
+            ? `Last model call failed: ${h.model.lastError ?? 'unknown error'}`
+            : `${h.model.detail}${h.model.lastCall ? '' : ' · no call made yet'} · root: ${h.workspaceRoot}`,
+      );
+    } catch (e) {
+      setHealthState(String(e).includes('(401)') ? 'auth' : 'down');
+      setHealth(`Health check failed: ${String(e)}`);
+    }
+  }, []);
+
   const refreshUsageAndProviders = useCallback(async () => {
     try {
       const [p, m, u] = await Promise.all([api.providers(), api.models(), api.usage()]);
@@ -468,25 +494,17 @@ export default function App() {
     } catch {
       // Non-fatal on startup
     }
-  }, []);
+    void refreshHealth();
+    api.agentModels().then(setQueueModels).catch(() => {});
+  }, [refreshHealth]);
 
   useEffect(() => {
-    api
-      .health()
-      .then((h) => {
-        setModelLabel(h.model.ok ? h.model.detail : `unavailable: ${h.model.detail}`);
-        setHealthState(h.model.ok ? 'ok' : 'no-model');
-        setHealth(
-          h.model.ok
-            ? `Model ready (${h.model.detail}) · root: ${h.workspaceRoot}`
-            : `Model unavailable (${h.model.detail}) · root: ${h.workspaceRoot}`,
-        );
-      })
-      .catch((e) => {
-        setHealthState('down');
-        setHealth(`Health check failed: ${String(e)}`);
-      });
+    void refreshHealth();
+    const timer = window.setInterval(() => void refreshHealth(), 30000);
+    return () => window.clearInterval(timer);
+  }, [refreshHealth]);
 
+  useEffect(() => {
     void loadGraphMode('components');
 
     api
@@ -635,9 +653,7 @@ export default function App() {
       const res = await api.trace(from, graphMode);
       setTraceOrder(res.order);
       setTraceEdges(new Set(res.edges.map(edgeKey)));
-      notify(
-        `Trace (${res.order.length} nodes): ${res.nodes.map((n) => n.title).join(' -> ')}`,
-      );
+      notify(`Trace: ${res.order.length} nodes from ${nodes.find((n) => n.id === from)?.title ?? from}`);
     } catch (e) {
       notifyError(e);
     }
@@ -814,7 +830,9 @@ export default function App() {
         frontier = next;
       }
       const shown = nodes.filter((n) => keep.has(n.id));
-      return shown.length > 0 ? shown : nodes.slice(0, 300);
+      const list = shown.length > 0 ? shown : nodes;
+      functionsTotal.current = list.length;
+      return capFunctions(list, edges);
     }
     const top = filterByRole(
       nodes.filter((n) => !n.parent || n.parent === 'root'),
@@ -822,17 +840,18 @@ export default function App() {
     );
     return graphMode === 'components' && !showHierarchyEdges ? withoutIdleRoot(top, edges) : top;
   }, [level.kind, nodes, edges, graphMode, traceOrder, roleFilter, showHierarchyEdges]);
-  // The top-level component chart: a grid with routed edges. Left-right and full cards
-  // use the general layout.
-  const overview = graphMode === 'components' && level.kind === 'root' && traceOrder.length === 0 && nodeDetail !== 'full' && layoutDir === 'DOWN';
+  // Every chart level is a grid with routed edges; only an open file has no chart.
+  const overview = level.kind !== 'file';
+  const card = gridCard(nodeDetail);
+  const gridColumns = columnsFor(card, layoutDir === 'DOWN' ? paneSize.width : paneSize.height, layoutDir);
   // Dense level: many nodes or edges. Counted before outside stubs are hidden, so hiding
   // them does not switch the dense drawing off.
   const dense = useMemo(() => {
     const ids = new Set(shownNodes.map((n) => n.id));
     const count = edges.filter((e) => e.kind !== 'contains' && ids.has(e.from) && ids.has(e.to)).length;
-    return overview || isDense(shownNodes.length, count);
-  }, [shownNodes, edges, overview]);
-  const edgeType = edgeTypeFor(edgeShape, dense && !overview);
+    return isDense(shownNodes.length, count);
+  }, [shownNodes, edges]);
+  const edgeType = edgeTypeFor(edgeShape, false);
   const hideOutside = graphMode === 'components' && !showOutside(outsidePref, dense);
   const outsideCount = useMemo(() => shownNodes.filter((n) => n.kind === EXTERNAL_KIND).length, [shownNodes]);
   const visibleNodes = useMemo(
@@ -948,7 +967,12 @@ export default function App() {
   async function loadLevel(entry: TrailEntry): Promise<ExploredLevel> {
     const components = graphModeRef.current === 'components' ? rootGraph.current.nodes : [];
     const children = entry.kind === 'folder' ? childComponents(components, entry.path) : [];
-    if (children.length === 0) return api.explore(entry.path);
+    if (children.length === 0) {
+      const first = await api.explore(entry.path);
+      // Inside a component: its folders and files are its parts, with their import links.
+      const inside = entry.kind === 'folder' && ownerComponent(components, entry.path) !== null;
+      return inside ? expandParts(first, (folder) => api.explore(folder)) : first;
+    }
     // Files and plain folders outside the child components, one explorer call per folder.
     const childFolders = children.map((c) => c.folder);
     const own: FlowNode[] = [];
@@ -985,6 +1009,7 @@ export default function App() {
   /** Fits the view after a layout, a panel resize or Home. Set on each render. */
   const fitChartRef = useRef<(duration: number) => void>(() => {});
   function goHome() {
+    clearTrace();
     setSelectedId(null);
     setSelectedIds(new Set());
     setSelectedEdge(null);
@@ -1343,28 +1368,43 @@ export default function App() {
       visibleEdges.length > 0
         ? visibleEdges
         : edges.filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to));
-    if (overview) {
-      const laidOut = layoutOverview(visibleNodes, layoutEdges, spacing);
-      const moved = new Map([...loadOverviewPins(), ...draggedRef.current]);
-      setOverviewLayoutData(laidOut);
-      setElkPositions(new Map([...laidOut.positions].map(([id, p]) => [id, moved.get(id) ?? p])));
-      setLayoutVersion((v) => v + 1);
-      return;
-    }
-    setOverviewLayoutData(null);
-    const pinned = new Map([...savedPositions, ...draggedRef.current]);
-    const pos = await layoutWithElk(visibleNodes, layoutEdges, layoutDir, pinned, {
+    if (!overview) return;
+    const laidOut = layoutOverview(visibleNodes, layoutEdges, {
       spacing,
-      sizes: measuredRef.current,
-      dense: dense && nodeDetail !== 'full',
+      direction: layoutDir,
+      card: { ...gridCard(nodeDetail), columns: gridColumns },
+      base: level.path,
+      pins: loadOverviewPins(),
     });
-    setElkPositions(pos);
+    setOverviewLayoutData(laidOut);
+    setElkPositions(laidOut.positions);
     setLayoutVersion((v) => v + 1);
-  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, savedPositions, spacing, dense, nodeDetail, overview]);
+  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, spacing, nodeDetail, overview, gridColumns, level.path]);
 
   useEffect(() => {
     void runElkLayout();
   }, [runElkLayout]);
+
+  // The chart follows its pane: window resizes re-flow the grid and fit again.
+  useEffect(() => {
+    const pane = paneRef.current;
+    if (!pane) return;
+    let timer = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const { width, height } = entry.contentRect;
+        setPaneSize((prev) => (Math.abs(prev.width - width) < 2 && Math.abs(prev.height - height) < 2 ? prev : { width, height }));
+        setPanelCommit((n) => n + 1);
+      }, 150);
+    });
+    observer.observe(pane);
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [overview, flowInstance]);
 
   // Re-fit the viewport after each ELK pass, but not after manual node drags.
   useEffect(() => {
@@ -1385,31 +1425,32 @@ export default function App() {
   ).filter((e) => e.kind !== 'proposed');
   // Dense levels: one edge per connected pair, and only the hovered (else selected) node's
   // own edges drawn strong, with labels; everything else faint.
-  const drawnEdges: BundledEdge[] = dense ? bundleEdges(baseEdges) : baseEdges.map((e) => ({ ...e, count: 1 }));
+  const drawnEdges: BundledEdge[] = bundleEdges(baseEdges);
   const depEdges = drawnEdges.filter((e) => e.kind !== 'contains');
   const nodeDegrees = degrees(depEdges);
-  const focusId = dense ? ([hoverId, selectedId].find((id) => id !== null && visibleIds.has(id)) ?? null) : null;
+  const focusId = [hoverId, selectedId].find((id) => id !== null && visibleIds.has(id)) ?? null;
   const focus = focusId ? neighborhood(depEdges, focusId) : null;
   fitChartRef.current = (duration) => {
     const flow = flowRef.current;
     if (!flow) return;
     const pane = paneRef.current?.getBoundingClientRect();
     const ids = visibleNodes.map((n) => n.id);
-    if (!dense || !pane || nodeDetail === 'full') {
+    if (!pane) {
       void flow.fitView({ padding: 0.18, maxZoom: 1.15, duration });
       return;
     }
     const boxes = ids.flatMap((id) => {
       const p = elkPositions.get(id);
-      return p ? [{ id, ...p, ...DENSE_CARD }] : [];
+      return p ? [{ id, ...p, width: card.width, height: card.height }] : [];
     });
     const weights = new Map([...nodeDegrees].map(([id, d]) => [id, d.in + d.out]));
+    const minZoom = readableZoom(card.titlePx);
     // 0.94: the fit padding (0.03 of the pane on each side).
-    const view = { width: (pane.width * 0.94) / READABLE_ZOOM, height: (pane.height * 0.94) / READABLE_ZOOM };
+    const view = { width: (pane.width * 0.94) / minZoom, height: (pane.height * 0.94) / minZoom };
     const part = readableWindow(boxes, weights, view);
     void flow.fitView({
       padding: 0.03,
-      minZoom: READABLE_ZOOM,
+      minZoom,
       maxZoom: 1.15,
       duration,
       ...(part ? { nodes: part.map((id) => ({ id })) } : {}),
@@ -1420,7 +1461,7 @@ export default function App() {
     ? frameBoxes(visibleNodes.flatMap((n) => {
         const p = elkPositions.get(n.id);
         return p ? [{ folder: n.folder, ...p }] : [];
-      })).map((f) => ({
+      }), { card, base: level.path, direction: layoutDir }).map((f) => ({
         id: f.id,
         type: 'frame',
         position: { x: f.x, y: f.y },
@@ -1465,13 +1506,14 @@ export default function App() {
         hasConnorFile: n.hasConnorFile,
         childCount: n.childCount || rootChildCounts[n.slug] || 0,
         commentCount: u.comments.length,
-        impacted: dense ? (focus?.outgoing.has(n.id) ?? false) : impact.has(n.id),
-        upstream: dense ? (focus?.incoming.has(n.id) ?? false) : upstream.has(n.id),
+        impacted: focus?.outgoing.has(n.id) ?? false,
+        upstream: focus?.incoming.has(n.id) ?? false,
         onRoute: routeNodes.has(n.id),
         stale: graphMode === 'components' && n.stale,
         staleReason: n.staleReason ?? null,
-        dimmed: (graphMode === 'components' && dimmedForStale(n, showStale)) || (focus !== null && !focus.nodes.has(n.id)) || (searchDim !== null && !searchDim.has(n.id)),
-        dense: dense && nodeDetail !== 'full',
+        dimmed: (graphMode === 'components' && dimmedForStale(n, showStale)) || (dense && focus !== null && !focus.nodes.has(n.id)) || (searchDim !== null && !searchDim.has(n.id)),
+        dense: nodeDetail !== 'full',
+        cardHeight: nodeDetail === 'full' ? card.height : undefined,
         fanIn: nodeDegrees.get(n.id)?.in ?? 0,
         fanOut: nodeDegrees.get(n.id)?.out ?? 0,
         findings: findingCounts.get(n.folder) ?? 0,
@@ -1486,6 +1528,12 @@ export default function App() {
   });
 
   const rfNodes: Node[] = [...frameNodes, ...cardNodes];
+  const countWord = graphMode === 'functions' ? 'functions' : graphMode === 'files' ? 'items' : level.kind === 'root' ? 'components' : 'parts';
+  const capped = graphMode === 'functions' && level.kind === 'root' && functionsTotal.current > visibleNodes.length;
+  const footText = !overview
+    ? level.path
+    : `${visibleNodes.length}${capped ? ` of ${functionsTotal.current}` : ''} ${countWord} · ${depEdges.length} links${level.kind === 'root' ? '' : ` · ${level.path}`}${capped ? ' · search finds the rest' : ''}`;
+  const openFileSelected = (node: FlowNode) => node.kind === 'file' && level.kind === 'file' && level.path === node.folder;
 
   const nodeIdByFolder = new Map(visibleNodes.map((n) => [n.folder, n.id]));
   const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string; width: number }> = {
@@ -1513,38 +1561,7 @@ export default function App() {
     ];
   });
 
-  const rfEdges: Edge[] = drawnEdges.map((e, i) => {
-    if (dense) return denseEdge(e, i);
-    const isImpacted =
-      selectedId !== null &&
-      (e.from === selectedId || (impact.has(e.to) && impact.has(e.from)));
-    const isUpstream =
-      selectedId !== null &&
-      (e.to === selectedId || (upstream.has(e.to) && upstream.has(e.from)));
-    const onRoute = routeEdges.has(edgeKey(e));
-    const color = onRoute ? 'var(--edge-route)' : isImpacted ? 'var(--accent)' : isUpstream ? 'var(--edge-in)' : 'var(--edge-idle)';
-    return {
-      id: `${e.from}-${e.to}-${i}`,
-      source: e.from,
-      target: e.to,
-      label: e.dataType ?? e.label ?? undefined,
-      type: edgeType,
-      animated: onRoute || Boolean(e.inferred),
-      markerEnd: {
-        type: MarkerType.ArrowClosed,
-        width: 14,
-        height: 14,
-        color,
-      },
-      style: {
-        stroke: color,
-        strokeWidth: onRoute ? 2.6 : isImpacted || isUpstream ? 2 : 1.4,
-        // Declared `uses` without a code edge behind it: dotted.
-        strokeDasharray: e.inferred ? '5 4' : e.kind === 'uses' ? '2 4' : undefined,
-      },
-      className: isImpacted ? 'impact-edge' : '',
-    };
-  });
+  const rfEdges: Edge[] = drawnEdges.map((e, i) => denseEdge(e, i));
   function denseEdge(e: BundledEdge, i: number): Edge {
     const onRoute = routeEdges.has(edgeKey(e));
     const out = focusId !== null && e.from === focusId;
@@ -1556,20 +1573,21 @@ export default function App() {
       id: `${e.from}-${e.to}-${i}`,
       source: e.from,
       target: e.to,
-      label: strong ? bundleLabel(e) : undefined,
+      label: bundleLabel(e),
       type: points ? 'routed' : edgeType,
       data: points ? { points } : undefined,
       animated: onRoute,
-      zIndex: strong ? 5 : 0,
+      // Under the cards: routes never cross one, and a card must keep its clicks.
+      zIndex: 0,
       markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12, color },
       style: {
         stroke: color,
         strokeWidth: strong ? 2 : 1,
-        opacity: strong ? 1 : focusId !== null ? (overview ? 0.6 : 0.1) : overview ? 0.8 : 0.45,
+        opacity: strong ? 1 : focusId !== null ? (dense ? 0.12 : 0.6) : dense ? 0.35 : 0.8,
         strokeDasharray: e.inferred ? '5 4' : e.kind === 'uses' ? '2 4' : undefined,
       },
-      // Overview: labels on hover only, the gaps between cards are too narrow for them.
-      className: strong && !overview ? 'edge-focus' : 'edge-faint',
+      // Labels on hover only: the gaps between cards are too narrow for them.
+      className: 'edge-faint',
     };
   }
   const flowRfEdges: Edge[] = (flowView?.edges ?? []).flatMap((f, i) => {
@@ -1728,11 +1746,18 @@ export default function App() {
         </label>
         <label className="field">
           <span>Model</span>
-          <input
-            className="mono"
-            value={serverModelLabel(modelLabel) || 'checking…'}
-            readOnly
-            title="Set with CONNOR_PROVIDER / CONNOR_MODEL when starting the server"
+          <Select
+            value={config.model ? modelKey(config.model) : ''}
+            aria-label="Model"
+            disabled={config.source !== 'model'}
+            title="The server default is set with CONNOR_PROVIDER / CONNOR_MODEL"
+            options={[
+              { value: '', label: serverModelLabel(modelLabel) || 'Server default' },
+              ...(queueModels?.available ?? [])
+                .filter((m) => !queueModels?.default || !sameModel(m, queueModels.default))
+                .map((m) => ({ value: modelKey(m), label: m.label || m.model })),
+            ]}
+            onChange={(key) => setConfig((c) => ({ ...c, model: parseModelKey(key) ?? undefined }))}
           />
         </label>
       </div>
@@ -1789,13 +1814,15 @@ export default function App() {
           </button>
         </nav>
         <div className="actions">
-          <span className={`status-item${healthState === 'down' ? ' bad' : healthState === 'no-model' ? ' warn' : ''}`} title={health || 'Checking health…'}>
-            <span className={`health${healthState === 'down' ? ' bad' : healthState === 'no-model' ? ' warn' : ''}`} />
-            {healthState === 'down' ? 'Server down' : healthState === 'no-model' ? 'No model' : healthState === 'ok' ? 'Model ready' : 'Checking…'}
+          <span className={`status-item${healthState === 'down' || healthState === 'auth' || healthState === 'model-error' ? ' bad' : healthState === 'no-model' ? ' warn' : ''}`} title={health || 'Checking health…'}>
+            <span className={`health${healthState === 'down' || healthState === 'auth' || healthState === 'model-error' ? ' bad' : healthState === 'no-model' ? ' warn' : ''}`} />
+            {healthState === 'down' ? 'Server down' : healthState === 'auth' ? 'Not signed in' : healthState === 'no-model' ? 'No model' : healthState === 'model-error' ? 'Model error' : healthState === 'ok' ? (modelAnswered ? 'Model ready' : 'Model set') : 'Checking…'}
           </span>
-          <span className="badge" title={`Graph data: ${source} (repo-static = folder scan, +scip = code index)`}>
-            {source.includes('scip') ? 'Code index ready' : 'Folder scan only'}
-          </span>
+          {healthState !== 'auth' && healthState !== 'down' && (
+            <span className="badge" title={`Graph data: ${source} (repo-static = folder scan, +scip = code index)`}>
+              {source.includes('scip') ? 'Code index ready' : 'Folder scan only'}
+            </span>
+          )}
           {graphCommit && <span className="badge mono">{graphCommit.slice(0, 8)}</span>}
         </div>
       </header>
@@ -1946,7 +1973,8 @@ export default function App() {
                     );
                   })}
                 </nav>
-                {selected && canDrill(selected) && (
+                {trail.length === 1 && <span className="crumb-root wide-only">{graphMode === 'files' ? 'Files' : graphMode === 'functions' ? 'Functions' : 'Components'}</span>}
+                {selected && canDrill(selected) && !openFileSelected(selected) && (
                   <button
                     className="drill"
                     title={selected.kind === 'file' ? 'Open symbols' : 'Drill in'}
@@ -1959,7 +1987,7 @@ export default function App() {
                 )}
               </div>
 
-              <div className="toolbar-group toolbar-tools">
+              <div className={`toolbar-group toolbar-tools${overview && !agentCenterOpen ? '' : ' chart-off'}`}>
                 <ChartSearch
                   levelNodes={visibleNodes}
                   components={searchComponents}
@@ -2202,22 +2230,6 @@ export default function App() {
                     </div>
                   </div>
                 </Popover>
-                {routeFrom && (
-                  <button className="chip on" title="Click a target node, or click here to cancel" onClick={() => setRouteFrom(null)}>
-                    Pick target…
-                  </button>
-                )}
-                {routePath && (
-                  <button className="chip" onClick={() => setRoutePath(null)}>
-                    Clear route
-                  </button>
-                )}
-                {traceOrder.length > 0 && (
-                  <button className="chip" onClick={() => clearTrace()}>
-                    Clear trace
-                  </button>
-                )}
-                {checking && <span className="chip-text">Checking…</span>}
                 <span className="toolbar-sep" aria-hidden="true" />
                 <Popover label="Layout" title="Arrange the chart" alignRight>
                   <div className="popover-rows">
@@ -2325,7 +2337,7 @@ export default function App() {
                   <span className="wide-only">Rescan</span>
                 </button>
                 <button
-                  className={`icon ghost${dockOpen ? ' on' : ''}`}
+                  className={`icon ghost keep${dockOpen ? ' on' : ''}`}
                   onClick={() => setDockOpen((open) => !open)}
                   title={dockOpen ? 'Hide the right panel (queue, agent, inspector)' : 'Show the right panel'}
                   aria-label="Toggle right panel"
@@ -2334,6 +2346,31 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            <div className="canvas-chips">
+                {routeFrom && (
+                  <button className="chip on" title="Click a target node, or click here to cancel" onClick={() => setRouteFrom(null)}>
+                    Pick target…
+                  </button>
+                )}
+                {routePath && (
+                  <button className="chip" onClick={() => setRoutePath(null)}>
+                    Clear route
+                  </button>
+                )}
+                {traceOrder.length > 0 && (
+                  <button className="chip" onClick={() => clearTrace()}>
+                    Clear trace
+                  </button>
+                )}
+                {checking && <span className="chip-text">Checking…</span>}
+            </div>
+            {healthState === 'auth' && (
+              <div className="empty-state chart-auth">
+                <h3>This browser has no session</h3>
+                <p>Open the URL that Connor printed when the server started. It carries the session token.</p>
+              </div>
+            )}
 
             {agentCenterOpen ? (
               <div ref={setAgentCenterSlot} className="agent-center-slot" />
@@ -2432,8 +2469,9 @@ export default function App() {
                 onNodeMouseEnter={(_, n) => setHoverId(n.id)}
                 onNodeMouseLeave={() => setHoverId(null)}
                 onMove={(_, viewport) => setLabelsOn(viewport.zoom >= 1)}
-                className={labelsOn && !overview ? 'labels-on' : 'labels-hover'}
-                defaultEdgeOptions={{ interactionWidth: 40 }}
+                className="labels-hover"
+                defaultEdgeOptions={{ interactionWidth: 16 }}
+                zoomOnDoubleClick={false}
                 selectionMode={SelectionMode.Partial}
                 // Drag on empty canvas pans (left or middle button); Shift+drag draws a
                 // selection box; ⌘/Ctrl+click adds nodes. Dragging a node moves it.
@@ -2457,14 +2495,9 @@ export default function App() {
                     next.set(n.id, pos);
                     return next;
                   });
-                  draggedRef.current.set(n.id, pos);
-                  if (overview) {
-                    saveOverviewPin(n.id, pos);
-                    return;
-                  }
-                  void api
-                    .saveLayout(graphMode, { [n.id]: [pos.x, pos.y] })
-                    .catch(() => {});
+                  // The card snaps to the nearest free slot of its group; edges re-route.
+                  saveOverviewPin(n.id, pos);
+                  void runElkLayout();
                 }}
                 onPaneClick={() => {
                   setSelectedId(null);
@@ -2481,14 +2514,12 @@ export default function App() {
 
             <div className="canvas-foot">
               <span>
-                {overview
-                  ? `${visibleNodes.length} components · ${depEdges.length} links`
-                  : `${visibleNodes.length} nodes · ${dense ? `${depEdges.length} links` : `${visibleEdges.length} edges`} · ${level.kind === 'root' ? 'component overview' : `${level.kind}: ${level.path}`}`}
+                {footText}
                 {hideOutside && outsideCount > 0 && ` · ${outsideCount} outside hidden`}
-                {dense && !overview && ' · dense: point at a node to see its edges'}
+                {dense && overview && ' · point at a card to see its links'}
               </span>
-              {!overlayActive && !flowView && !diffView && !runtimeView && (
-                <span className="chart-legend" aria-label="Edge colors for the selected node">
+              {overview && depEdges.length > 0 && !overlayActive && !flowView && !diffView && !runtimeView && (
+                <span className="chart-legend" aria-label="Edge colors for the selected card">
                   <span><i style={{ background: 'var(--accent)' }} />Depends on</span>
                   <span><i style={{ background: 'var(--edge-in)' }} />Used by</span>
                   <span><i style={{ background: 'var(--edge-idle)' }} />Other</span>
@@ -2565,8 +2596,10 @@ export default function App() {
                 <div className="card approval-banner">
                   <h3>Out-of-scope write blocked</h3>
                   <p>
-                    <code>{activeThread.pendingWriteApproval.targetPath}</code> is outside{' '}
-                    <code>{activeThread.pendingWriteApproval.activeScope}</code>.
+                    <code>{activeThread.pendingWriteApproval.targetPath}</code>
+                  </p>
+                  <p>
+                    {activeThread.pendingWriteApproval.reason} Scope: {displayScope(activeThread.pendingWriteApproval.activeScope)}.
                   </p>
                   <div className="row">
                     <button className="primary" onClick={() => handleWriteApproval('allow_once')}>
@@ -2664,16 +2697,14 @@ export default function App() {
 
                         <label className="field">
                           <span>Staged answer</span>
-                          <input
+                          <StagedAnswerInput
+                            itemId={currentReviewItem.item.id}
                             value={currentReviewItem.item.draftAnswer}
-                            placeholder="Edit freely before submitting the batch…"
-                            onChange={(e) =>
-                              api
-                                .stageBisect(activeThread.id, {
-                                  itemId: currentReviewItem.item.id,
-                                  draftAnswer: e.target.value,
-                                })
+                            onSave={(draftAnswer) =>
+                              void api
+                                .stageBisect(activeThread.id, { itemId: currentReviewItem.item.id, draftAnswer })
                                 .then(syncThread)
+                                .catch((e) => notifyError(e))
                             }
                           />
                         </label>
@@ -2753,7 +2784,18 @@ export default function App() {
                         </button>
                         <button
                           className="primary grow"
-                          onClick={() => api.submitBisect(activeThread.id).then(syncThread)}
+                          disabled={activeThread.reviewQueue.every((item) => !item.draftAnswer)}
+                          title="Saves the answered items to this scope's .connor.jsonc"
+                          onClick={() =>
+                            void api
+                              .submitBisect(activeThread.id)
+                              .then((updated) => {
+                                syncThread(updated);
+                                const saved = updated.reviewQueue.filter((item) => item.draftAnswer).length;
+                                notify(`Saved ${saved} answer${saved === 1 ? '' : 's'} to ${displayScope(updated.scopeFolder)}`);
+                              })
+                              .catch((e) => notifyError(e))
+                          }
                         >
                           Submit batch
                         </button>
@@ -2814,6 +2856,7 @@ export default function App() {
                   onOpenFile={openFileAt}
                   onOpenOnChart={openOnChart}
                   onOpenQueue={(q) => void openQueueForScope(q)}
+                  onModelCall={() => void refreshHealth()}
                 />
               )}
 
@@ -2961,9 +3004,11 @@ export default function App() {
                           <button onClick={() => void openScopedThreadForNode(selected)}>
                             Pin thread to {selected.kind === 'file' ? 'file' : 'folder'}
                           </button>
-                          <button onClick={() => drillIntoNode(selected)}>
-                            {selected.kind === 'file' ? 'Open symbols' : 'Drill in'}
-                          </button>
+                          {!openFileSelected(selected) && (
+                            <button onClick={() => drillIntoNode(selected)}>
+                              {selected.kind === 'file' ? 'Open symbols' : 'Drill in'}
+                            </button>
+                          )}
                         </div>
                       )}
 
@@ -3102,6 +3147,7 @@ export default function App() {
             <div className="card">
               {browserOAuth && (
                 <div className="callout">
+                  <button className="icon ghost callout-close" aria-label="Dismiss sign-in" onClick={() => setBrowserOAuth(null)}>×</button>
                   <p className="note">Open the authorization URL:</p>
                   <a href={browserOAuth.authorizeUrl} target="_blank" rel="noreferrer">
                     {browserOAuth.authorizeUrl.slice(0, 64)}…
@@ -3133,6 +3179,7 @@ export default function App() {
 
               {deviceOAuth && (
                 <div className="callout">
+                  <button className="icon ghost callout-close" aria-label="Dismiss sign-in" onClick={() => setDeviceOAuth(null)}>×</button>
                   <p className="note">
                     Visit{' '}
                     <a href={deviceOAuth.verificationUri} target="_blank" rel="noreferrer">

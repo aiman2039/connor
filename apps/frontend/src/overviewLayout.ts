@@ -1,4 +1,4 @@
-import { DENSE_CARD, bundleEdges } from './density.js';
+import { DENSE_CARD, bundleEdges, readableZoom } from './density.js';
 import { edgeKey } from './chartView.js';
 import type { Spacing } from './layout.js';
 import type { FlowEdge, FlowNode } from './types.js';
@@ -23,17 +23,52 @@ export interface OverviewLayout {
   routes: Map<string, Point[]>;
 }
 
-/** Most cards in one row of a group. */
-const MAX_COLUMNS = 4;
+/** Card size on the chart grid. `columns` is the most cards in one row. */
+export interface GridCard {
+  width: number;
+  height: number;
+  columns: number;
+  titlePx: number;
+}
+
+export type Direction = 'DOWN' | 'RIGHT';
+
+export interface GridOptions {
+  spacing?: Spacing;
+  direction?: Direction;
+  card?: GridCard;
+  /** The drilled folder; empty at the top level. */
+  base?: string;
+  /** Cards the user moved: each goes to the nearest free slot of its own group. */
+  pins?: ReadonlyMap<string, Point>;
+}
+
+const NAME_CARD: GridCard = { ...DENSE_CARD, columns: 4, titlePx: 15 };
+const FULL_CARD: GridCard = { width: 228, height: 124, columns: 3, titlePx: 13 };
 const FRAME = { top: 44, side: 20, bottom: 20 };
-const GAP = { column: 56, row: 64, group: 44 };
+const GAP = { column: 56, row: 64, group: 76 };
 /** Gap between two tracks in one gutter, when the gutter has room. */
 const TRACK = 8;
-const { width: W, height: H } = DENSE_CARD;
+const OUTSIDE = 'outside';
 
-/** The frame a component belongs to: its top-level folder. */
-export function groupOf(folder: string): string {
-  return folder === '.' ? '.' : folder.split('/')[0]!;
+export function gridCard(detail: 'auto' | 'full' | 'names'): GridCard {
+  return detail === 'full' ? FULL_CARD : NAME_CARD;
+}
+
+/** Most cards side by side that stay readable in `span` px of chart. */
+export function columnsFor(card: GridCard, span: number, direction: Direction = 'DOWN'): number {
+  const main = direction === 'DOWN' ? card.width : card.height;
+  const room = (span * 0.94) / readableZoom(card.titlePx) - FRAME.side * 2;
+  return Math.max(1, Math.min(card.columns, Math.floor((room + GAP.column) / (main + GAP.column))));
+}
+
+/** The frame a card belongs to: its folder below `base`. Direct children share one. */
+export function groupOf(folder: string, base = ''): string {
+  if (base && folder !== base && !folder.startsWith(`${base}/`)) return OUTSIDE;
+  const rel = base ? folder.slice(base.length).replace(/^\//, '') : folder;
+  if (rel === '' || rel === '.') return '.';
+  const parts = rel.split('/');
+  return parts.length > 1 ? parts[0]! : '.';
 }
 
 interface Cell {
@@ -84,6 +119,23 @@ function orderMembers(
       remember();
     }
   }
+  // Linked cards of one group sit side by side, so their arrow is short and straight.
+  for (const g of order) {
+    const list = members.get(g)!;
+    const moved = new Set<string>();
+    for (const e of edges) {
+      if (groupById.get(e.from) !== g || groupById.get(e.to) !== g || moved.has(e.from) || moved.has(e.to)) continue;
+      const to = list.indexOf(e.to);
+      const from = list.indexOf(e.from);
+      if (Math.abs(to - from) === 1) continue;
+      // A card already beside one of its links stays there.
+      const linked = (x: string, y: string | undefined) => edges.some((l) => (l.from === x && l.to === y) || (l.from === y && l.to === x));
+      if (linked(e.to, list[to - 1]) || linked(e.to, list[to + 1])) continue;
+      list.splice(to, 1);
+      list.splice(list.indexOf(e.from) + 1, 0, e.to);
+      moved.add(e.from).add(e.to);
+    }
+  }
 }
 
 type Side = 'top' | 'bottom' | 'left' | 'right';
@@ -117,14 +169,18 @@ function planRoute(key: string, from: Cell, to: Cell): Plan {
 }
 
 /**
- * Grid layout for the component overview: one block per top-level folder, every edge drawn
- * in the gaps between cards, so no edge crosses a card. Deterministic for the same input.
+ * Grid layout for every chart level: one block per folder, every edge drawn in the gaps
+ * between cards, so no edge crosses a card. Deterministic for the same input.
  */
-export function layoutOverview(nodes: readonly FlowNode[], edges: readonly FlowEdge[], spacing: Spacing = 'normal'): OverviewLayout {
+export function layoutOverview(nodes: readonly FlowNode[], edges: readonly FlowEdge[], options: GridOptions = {}): OverviewLayout {
+  const { spacing = 'normal', direction = 'DOWN', card = NAME_CARD, base = '', pins = new Map<string, Point>() } = options;
+  const across = direction === 'RIGHT';
+  const W = across ? card.height : card.width;
+  const H = across ? card.width : card.height;
   const k = spacing === 'compact' ? 0.75 : spacing === 'wide' ? 1.4 : 1;
   const colGap = Math.round(GAP.column * k);
   const rowGap = Math.round(GAP.row * k);
-  const groupById = new Map(nodes.map((n) => [n.id, groupOf(n.folder)]));
+  const groupById = new Map(nodes.map((n) => [n.id, groupOf(n.folder, base)]));
   const links = bundleEdges(edges.filter((e) => e.kind !== 'contains' && e.from !== e.to && groupById.has(e.from) && groupById.has(e.to)));
 
   const members = new Map<string, string[]>();
@@ -138,21 +194,30 @@ export function layoutOverview(nodes: readonly FlowNode[], edges: readonly FlowE
   const cells = new Map<string, Cell>();
   const rowBottom: number[] = [];
   const rowTop: number[] = [];
-  /** Free zone of the horizontal gutter below each row (index + 1). */
   const columnX = (c: number) => FRAME.side + c * (W + colGap);
   let y = 0;
   let row = 0;
   order.forEach((g) => {
     const ids = members.get(g)!;
     y += FRAME.top;
-    for (let i = 0; i < ids.length; i += MAX_COLUMNS) {
-      ids.slice(i, i + MAX_COLUMNS).forEach((id, col) => cells.set(id, { id, group: g, col, row, x: columnX(col), y }));
+    const slots: Omit<Cell, 'id'>[] = [];
+    for (let i = 0; i < ids.length; i += card.columns) {
+      for (let col = 0; col < Math.min(card.columns, ids.length - i); col++) slots.push({ group: g, col, row, x: columnX(col), y });
       rowTop[row] = y;
       rowBottom[row] = y + H;
       y += H;
       row += 1;
-      if (i + MAX_COLUMNS < ids.length) y += rowGap;
+      if (i + card.columns < ids.length) y += rowGap;
     }
+    const free = [...slots];
+    const take = (at: number, id: string) => cells.set(id, { ...free.splice(at, 1)[0]!, id });
+    for (const id of ids.filter((m) => pins.has(m)).sort()) {
+      const pin = pins.get(id)!;
+      const target = across ? { x: pin.y, y: pin.x } : pin;
+      const dist = (s: Omit<Cell, 'id'>) => Math.hypot(s.x - target.x, s.y - target.y);
+      take(free.reduce((best, s, i) => (dist(s) < dist(free[best]!) ? i : best), 0), id);
+    }
+    for (const id of ids.filter((m) => !pins.has(m))) take(0, id);
     y += FRAME.bottom + Math.round(GAP.group * k);
   });
 
@@ -174,6 +239,8 @@ export function layoutOverview(nodes: readonly FlowNode[], edges: readonly FlowE
     const list = [...ports.get(`${cell.id}:${side}`)!].sort((a, b) => a.other - b.other || a.ref.localeCompare(b.ref));
     return cell.x + (W * (list.findIndex((p) => p.ref === ref) + 1)) / (list.length + 1);
   };
+  const trunkUse = new Map<string, number>();
+  for (const p of plans) trunkUse.set(`${p.from.id}:${p.exit}`, (trunkUse.get(`${p.from.id}:${p.exit}`) ?? 0) + 1);
 
   // Tracks: edges from one source share a track, so they read as one trunk.
   const rowTracks = new Map<number, string[]>();
@@ -190,20 +257,20 @@ export function layoutOverview(nodes: readonly FlowNode[], edges: readonly FlowE
   }
   for (const list of [...rowTracks.values(), ...columnTracks.values()]) list.sort();
 
+  const groupChangesBelow = (gutter: number) => {
+    const here = [...cells.values()].find((c) => c.row === gutter)?.group;
+    const next = [...cells.values()].find((c) => c.row === gutter + 1)?.group;
+    return here !== next;
+  };
   const trackAt = (center: number, room: number, index: number, count: number) =>
     center + (index - (count - 1) / 2) * Math.min(TRACK, room / Math.max(count, 1));
   const rowTrackY = (gutter: number, owner: string) => {
     const list = rowTracks.get(gutter)!;
     const top = gutter < 0 ? rowTop[0]! - FRAME.top + 22 : rowBottom[gutter]! + 8;
-    const belowFrameLabel = gutter + 1 < rowTop.length && cellsGroupChanges(gutter) ? 30 : 8;
-    const bottom = gutter + 1 < rowTop.length ? rowTop[gutter + 1]! - belowFrameLabel : top + 28;
+    const belowLabel = gutter + 1 < rowTop.length && groupChangesBelow(gutter) ? 30 : 8;
+    const bottom = gutter + 1 < rowTop.length ? rowTop[gutter + 1]! - belowLabel : top + 28;
     return trackAt((top + bottom) / 2, Math.max(bottom - top, 8), list.indexOf(owner), list.length);
   };
-  function cellsGroupChanges(gutter: number): boolean {
-    const here = [...cells.values()].find((c) => c.row === gutter)?.group;
-    const next = [...cells.values()].find((c) => c.row === gutter + 1)?.group;
-    return here !== next;
-  }
   const columnTrackX = (column: number, key: string) => {
     const list = columnTracks.get(column)!;
     const center = columnX(column) - colGap / 2;
@@ -220,10 +287,19 @@ export function layoutOverview(nodes: readonly FlowNode[], edges: readonly FlowE
       ]);
       continue;
     }
-    const sx = portX(p.from, p.exit as 'top' | 'bottom', 'trunk');
-    const tx = portX(p.to, p.enter as 'top' | 'bottom', p.key);
+    let sx = portX(p.from, p.exit as 'top' | 'bottom', 'trunk');
+    let tx = portX(p.to, p.enter as 'top' | 'bottom', p.key);
     const sy = p.exit === 'bottom' ? p.from.y + H : p.from.y;
     const ty = p.enter === 'bottom' ? p.to.y + H : p.to.y;
+    // One card straight above another: a single straight line when a side is free to move.
+    if (p.column === null && p.from.col === p.to.col && p.from.row !== p.to.row) {
+      if (ports.get(`${p.to.id}:${p.enter}`)!.length === 1) tx = sx;
+      else if (ports.get(`${p.from.id}:${p.exit}`)!.length === 1 && trunkUse.get(`${p.from.id}:${p.exit}`) === 1) sx = tx;
+    }
+    if (p.column === null && sx === tx) {
+      routes.set(p.key, [{ x: sx, y: sy }, { x: tx, y: ty }]);
+      continue;
+    }
     const y1 = rowTrackY(p.firstGutter, p.from.id);
     if (p.column === null) {
       routes.set(p.key, [{ x: sx, y: sy }, { x: sx, y: y1 }, { x: tx, y: y1 }, { x: tx, y: ty }]);
@@ -233,31 +309,48 @@ export function layoutOverview(nodes: readonly FlowNode[], edges: readonly FlowE
     const vx = columnTrackX(p.column, p.key);
     routes.set(p.key, [{ x: sx, y: sy }, { x: sx, y: y1 }, { x: vx, y: y1 }, { x: vx, y: y2 }, { x: tx, y: y2 }, { x: tx, y: ty }]);
   }
-  return { positions: new Map([...cells].map(([id, c]) => [id, { x: c.x, y: c.y }])), routes };
+  const flip = (p: Point): Point => (across ? { x: p.y, y: p.x } : p);
+  return {
+    positions: new Map([...cells].map(([id, c]) => [id, flip({ x: c.x, y: c.y })])),
+    routes: new Map([...routes].map(([key, points]) => [key, points.map(flip)])),
+  };
 }
 
-/** One frame per top-level folder around its cards; none when everything is in one folder. */
-export function frameBoxes(items: readonly { folder: string; x: number; y: number }[]): FrameBox[] {
+/** One frame per folder group, all the same size across the groups; none for a single group. */
+export function frameBoxes(
+  items: readonly { folder: string; x: number; y: number }[],
+  { card = NAME_CARD, base = '', direction = 'DOWN' }: Pick<GridOptions, 'card' | 'base' | 'direction'> = {},
+): FrameBox[] {
   const boxes = new Map<string, { minX: number; minY: number; maxX: number; maxY: number }>();
   for (const { folder, x, y } of items) {
-    const g = groupOf(folder);
+    const g = groupOf(folder, base);
     const b = boxes.get(g);
     boxes.set(g, {
       minX: Math.min(b?.minX ?? x, x),
       minY: Math.min(b?.minY ?? y, y),
-      maxX: Math.max(b?.maxX ?? x, x + W),
-      maxY: Math.max(b?.maxY ?? y, y + H),
+      maxX: Math.max(b?.maxX ?? x, x + card.width),
+      maxY: Math.max(b?.maxY ?? y, y + card.height),
     });
   }
   if (boxes.size < 2) return [];
-  return [...boxes].map(([g, b]) => ({
-    id: `frame:${g}`,
-    label: g === '.' ? 'repo root' : `${g}/`,
-    x: b.minX - FRAME.side,
-    y: b.minY - FRAME.top,
-    width: b.maxX - b.minX + FRAME.side * 2,
-    height: b.maxY - b.minY + FRAME.top + FRAME.bottom,
-  }));
+  const all = [...boxes.values()];
+  const left = Math.min(...all.map((b) => b.minX));
+  const right = Math.max(...all.map((b) => b.maxX));
+  const top = Math.min(...all.map((b) => b.minY));
+  const bottom = Math.max(...all.map((b) => b.maxY));
+  const leaf = base.split('/').pop();
+  return [...boxes].map(([g, b]) => {
+    const [minX, maxX] = direction === 'DOWN' ? [left, right] : [b.minX, b.maxX];
+    const [minY, maxY] = direction === 'DOWN' ? [b.minY, b.maxY] : [top, bottom];
+    return {
+      id: `frame:${g}`,
+      label: g === OUTSIDE ? 'outside' : g === '.' ? (leaf ? `${leaf}/` : 'repo root') : `${g}/`,
+      x: minX - FRAME.side,
+      y: minY - FRAME.top,
+      width: maxX - minX + FRAME.side * 2,
+      height: maxY - minY + FRAME.top + FRAME.bottom,
+    };
+  });
 }
 
 /** SVG path through `points` with rounded corners. */
@@ -296,7 +389,7 @@ export function routeMidpoint(points: readonly Point[]): Point {
 
 const PINS_KEY = 'connor.overviewPositions';
 
-/** Cards the user moved on the overview. Kept apart from older saved positions, which
+/** Cards the user moved on the chart. Kept apart from older saved positions, which
  *  belong to the previous layout. */
 export function loadOverviewPins(): Map<string, Point> {
   try {

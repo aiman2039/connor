@@ -68,7 +68,7 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     `draft`).
   - Trace: walk calls and data flow from the selected node.
 - **Layout**: Direction, Spacing, Arrows (Auto: right angles, curves on dense levels;
-  Right-angled; Curved; remembered in this browser), Node detail. "Arrange" lays out again and keeps nodes you
+  Right-angled; Curved; remembered in this browser), Node detail. Every level is a grid: edges run between cards and never cross one. A moved card snaps to the nearest free slot of its group. Clicking into a component with no child components shows its parts (folders and files) with their import links. "Arrange" lays out again and keeps nodes you
   moved; "Reset positions" forgets them. Node detail "Full" also shows whole cards on
   dense levels.
 

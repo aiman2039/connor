@@ -5249,6 +5249,12 @@
       {
         "path": "connor_backend::config",
         "kind": "Struct",
+        "name": "ModelOverride",
+        "signature": "pub struct ModelOverride"
+      },
+      {
+        "path": "connor_backend::config",
+        "kind": "Struct",
         "name": "ToggleDef",
         "signature": "pub struct ToggleDef"
       },
@@ -5339,6 +5345,12 @@
       {
         "path": "connor_backend::config::HarnessConfig",
         "kind": "Field",
+        "name": "model",
+        "signature": "pub model: Option<ModelOverride>"
+      },
+      {
+        "path": "connor_backend::config::HarnessConfig",
+        "kind": "Field",
         "name": "rules",
         "signature": "pub rules: Vec<String, Global>"
       },
@@ -5353,6 +5365,18 @@
         "kind": "Field",
         "name": "source",
         "signature": "pub source: String"
+      },
+      {
+        "path": "connor_backend::config::ModelOverride",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
+      },
+      {
+        "path": "connor_backend::config::ModelOverride",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: String"
       },
       {
         "path": "connor_backend::config::ToggleDef",
@@ -8041,6 +8065,12 @@
       {
         "path": "connor_backend::llm::structured::StructuredHelpers",
         "kind": "StaticMethod",
+        "name": "ask_json_counted",
+        "signature": "pub async fn ask_json_counted(input: &JsonAskInput<'_>) -> Result<(Value, Usage), LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::structured::StructuredHelpers",
+        "kind": "StaticMethod",
         "name": "extract_object",
         "signature": "pub fn extract_object(raw: &str) -> Result<Value, String>"
       }
@@ -8099,6 +8129,12 @@
         "kind": "Struct",
         "name": "RelayCallInput",
         "signature": "pub struct RelayCallInput<'a>"
+      },
+      {
+        "path": "connor_backend::providers",
+        "kind": "Struct",
+        "name": "ReportedUsage",
+        "signature": "pub struct ReportedUsage"
       },
       {
         "path": "connor_backend::providers",
@@ -8331,6 +8367,12 @@
       {
         "path": "connor_backend::providers::RecordUsageInput",
         "kind": "Field",
+        "name": "actual",
+        "signature": "pub actual: Option<ReportedUsage>"
+      },
+      {
+        "path": "connor_backend::providers::RecordUsageInput",
+        "kind": "Field",
         "name": "agents_chain",
         "signature": "pub agents_chain: &'a [(String, String, String)]"
       },
@@ -8383,6 +8425,24 @@
         "signature": "pub url: &'a str"
       },
       {
+        "path": "connor_backend::providers::ReportedUsage",
+        "kind": "Field",
+        "name": "cached",
+        "signature": "pub cached: u64"
+      },
+      {
+        "path": "connor_backend::providers::ReportedUsage",
+        "kind": "Field",
+        "name": "input",
+        "signature": "pub input: u64"
+      },
+      {
+        "path": "connor_backend::providers::ReportedUsage",
+        "kind": "Field",
+        "name": "output",
+        "signature": "pub output: u64"
+      },
+      {
         "path": "connor_backend::providers::UsageLogEntry",
         "kind": "Field",
         "name": "cached_tokens",
@@ -8393,6 +8453,12 @@
         "kind": "Field",
         "name": "compiled_system_prompt",
         "signature": "pub compiled_system_prompt: String"
+      },
+      {
+        "path": "connor_backend::providers::UsageLogEntry",
+        "kind": "Field",
+        "name": "estimated",
+        "signature": "pub estimated: bool"
       },
       {
         "path": "connor_backend::providers::UsageLogEntry",

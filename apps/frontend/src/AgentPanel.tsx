@@ -153,10 +153,12 @@ interface Props {
   onOpenOnChart?: (folder: string) => void;
   /** `/bisect`: opens the Queue tab for a scope (and asks the model for items). */
   onOpenQueue?: (request: QueueRequest) => void;
+  /** A model call ended, so the status in the top bar may have changed. */
+  onModelCall?: () => void;
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onOpenQueue }: Props) {
+export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onOpenQueue }: Props) {
   const [threads, setThreads] = useState<AgentThreadHeader[]>([]);
   const [thread, setThread] = useState<AgentThreadView | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
@@ -535,8 +537,8 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     }
   }
 
-  async function open(id: string) {
-    setError('');
+  async function open(id: string, keepError = false) {
+    if (!keepError) setError('');
     setClearedAt(null);
     try {
       setThread(await api.agentThread(id));
@@ -554,13 +556,15 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
     let response: AgentRunResponse | null = null;
     try {
       response = await call();
+      onModelCall?.();
       setThread(response.thread);
       setNotes([...runPrefixNotes.current.splice(0), ...runNotes(response)]);
     } catch (e) {
       setError(describeError(e));
+      onModelCall?.();
       if (thread) {
         // The server saves the thread even when the model call fails; show what it kept.
-        void open(thread.id);
+        void open(thread.id, true);
       }
     } finally {
       setBusy('');

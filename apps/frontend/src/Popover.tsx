@@ -32,10 +32,10 @@ export function Popover({ label, title, on, className, alignRight, children }: P
       setOpen(false);
       buttonRef.current?.focus();
     };
-    window.addEventListener('mousedown', outside);
+    window.addEventListener('mousedown', outside, true);
     window.addEventListener('keydown', key);
     return () => {
-      window.removeEventListener('mousedown', outside);
+      window.removeEventListener('mousedown', outside, true);
       window.removeEventListener('keydown', key);
     };
   }, [open]);

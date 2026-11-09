@@ -39,6 +39,8 @@ export interface BriefNodeData {
   onDrillIn?: () => void;
   /** Dense level: a small fixed-size card (title and fan-in / fan-out), see `density.ts`. */
   dense?: boolean;
+  /** Grid level with full cards: every card has this height. */
+  cardHeight?: number;
   /** Nodes with an edge to this one, and nodes this one has an edge to. */
   fanIn?: number;
   fanOut?: number;
@@ -98,7 +100,10 @@ export function BriefNode({ id, data, selected }: NodeProps) {
 
   return (
     <div
-      style={d.heat > 0 ? { boxShadow: `inset 0 0 0 999px rgba(240, 120, 60, ${(0.08 + d.heat * 0.32).toFixed(2)})` } : undefined}
+      style={{
+        ...(d.heat > 0 ? { boxShadow: `inset 0 0 0 999px rgba(240, 120, 60, ${(0.08 + d.heat * 0.32).toFixed(2)})` } : {}),
+        ...(d.cardHeight ? { height: d.cardHeight, overflow: 'hidden' } : {}),
+      }}
       className={`brief-node${d.dense ? ' dense' : compact ? ' compact' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}${d.dimmed ? ' dimmed' : ''}`}
     >
       <Handle type="target" position={targetPos} />
@@ -123,8 +128,7 @@ export function BriefNode({ id, data, selected }: NodeProps) {
 
       {d.dense && (
         <div className="dense-degree" title={`${d.fanIn ?? 0} in, ${d.fanOut ?? 0} out`}>
-          <span>in {d.fanIn ?? 0}</span>
-          <span>out {d.fanOut ?? 0}</span>
+          <span>{d.fanOut ?? 0} out · {d.fanIn ?? 0} in</span>
           {d.kind === EXTERNAL_KIND && <span>outside</span>}
           {d.kind === OWN_FILES_KIND && <span>{d.childCount} files</span>}
         </div>
