@@ -25,6 +25,27 @@ impl MermaidHelpers {
                 out.push_str(&Self::sequence(flow));
                 out.push_str("```\n");
             }
+            for machine in &spec.machines {
+                let _ = write!(
+                    out,
+                    "\n## Machine `{}` ({})\n\n```mermaid\n",
+                    machine.name, spec.component
+                );
+                out.push_str(&Self::state_diagram(machine));
+                out.push_str("```\n");
+            }
+        }
+        out
+    }
+
+    fn state_diagram(machine: &super::Machine) -> String {
+        let mut out = String::from("stateDiagram-v2\n");
+        let _ = writeln!(out, "  [*] --> {}", machine.initial);
+        for t in &machine.transitions {
+            let _ = writeln!(out, "  {} --> {}: {}", t.from, t.to, t.event);
+        }
+        for state in &machine.terminal {
+            let _ = writeln!(out, "  {state} --> [*]");
         }
         out
     }

@@ -9,6 +9,7 @@ mod grants;
 mod hooks;
 mod mentions;
 mod requests;
+mod run_phase;
 mod runner;
 mod status;
 mod thread;
@@ -36,6 +37,9 @@ pub use mentions::{MentionHelpers, MentionInput, MentionReport, MentionSkip, Men
 pub use requests::{
     AcceptRequest, AcceptedRequest, ChangeRequest, NewRequest, RequestError, RequestState,
     RequestStatus, RequestStore,
+};
+pub use run_phase::{
+    IllegalTransition, RUN_TRANSITIONS, ReplayError, RunEvent, RunMachine, RunPhase, RunTransition,
 };
 pub use runner::{AgentError, AgentRunner, PromptPreview, WrapSource};
 pub use sandbox::Sandbox;

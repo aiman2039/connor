@@ -10,7 +10,7 @@ pub enum Stage {
     Intent,
     /// Stage 3: real dependencies match the declared intent (needs the SCIP index).
     Dependencies,
-    /// Stage 4: flow steps have code behind them.
+    /// Stage 4: flow steps have code behind them; machines match the code and pass the search.
     Flows,
 }
 
@@ -79,11 +79,15 @@ pub enum Code {
     C0014,
     /// Components depend on each other in a cycle.
     C0015,
+    /// A `machine` block does not match its enum and transition table in the code.
+    C0016,
+    /// The search of a `machine` found a dead end, an unreachable state or a broken invariant.
+    C0017,
 }
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -99,6 +103,8 @@ impl Code {
         Self::C0013,
         Self::C0014,
         Self::C0015,
+        Self::C0016,
+        Self::C0017,
     ];
 
     /// The stage that reports this code. C0007 is reported in the later of
@@ -110,7 +116,7 @@ impl Code {
             Self::C0004 | Self::C0005 | Self::C0010 | Self::C0013 | Self::C0015 => {
                 Stage::Dependencies
             }
-            Self::C0011 | Self::C0012 => Stage::Flows,
+            Self::C0011 | Self::C0012 | Self::C0016 | Self::C0017 => Stage::Flows,
         }
     }
 
@@ -135,6 +141,8 @@ impl Code {
                 | Self::C0013
                 | Self::C0014
                 | Self::C0015
+                | Self::C0016
+                | Self::C0017
         )
     }
 

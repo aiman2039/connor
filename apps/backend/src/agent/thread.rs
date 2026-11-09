@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::run_phase::RunMachine;
 use super::todo::TodoItem;
 use super::tools::Approval;
 use crate::llm::{ContentBlock, Message, Role, StopReason, Usage};
@@ -77,6 +78,11 @@ pub struct AgentThread {
     /// answered "cancelled" and no further model call is made. Not saved.
     #[serde(skip)]
     pub cancel: Option<Arc<AtomicBool>>,
+    /// Where the current run is (see [`RunMachine`]). Not saved as a phase: a saved
+    /// thread is `Paused` when `pending` is set, else `Idle`. The transitions go into
+    /// the thread log for replay.
+    #[serde(skip)]
+    pub run: RunMachine,
 }
 
 impl AgentThread {
@@ -103,6 +109,7 @@ impl AgentThread {
             notices: Vec::new(),
             notices_saved: 0,
             cancel: None,
+            run: RunMachine::default(),
         }
     }
 

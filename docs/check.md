@@ -26,7 +26,7 @@ The check runs four stages in order and stops after the first stage with finding
 | 1 | metadata | C0001, C0002, C0008, C0009 |
 | 2 | intent | C0003, C0006, C0007 |
 | 3 | dependencies | C0004, C0005, C0010, C0013, C0015 |
-| 4 | flows | C0011, C0012 |
+| 4 | flows | C0011, C0012, C0016, C0017 |
 
 `connor check --all` runs every stage and reports every finding.
 
@@ -54,10 +54,12 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0013 | A component's public Rust API changed since `connor-api.json`. | Review with `connor api diff`, then `connor api snapshot`. | Yes (target = the component itself) | No |
 | C0014 | Warning: a component owns more than 40 source files or 10,000 lines directly, without tests. It does not fail the check. | Move the code into sub-folders with their own `.connor.jsonc`. `connor init` proposes a split from the imports and moves nothing. | Yes | No |
 | C0015 | Components depend on each other in a cycle (one finding per cycle, listing its edges). | Remove one dependency: move the shared code to a third component. | Yes (target = the cycle id, in the first member's `.connor.md`) | No |
+| C0016 | A `machine` block and its enum or transition table differ. | Change the block or the code so they match. | Yes (target = machine name) | No |
+| C0017 | The search of a `machine` found a dead end, an unreachable state, a terminal state with a way out, or a broken invariant. | Fix the transitions or the invariant. | Yes (target = machine name) | No |
 
 The `allow` target is the dependency folder for C0003, C0004, C0005 and C0010, the folder
-without `.connor.jsonc` for C0001, the flow name for C0011, the component folder for
-C0013, and the cycle id from the finding for C0015:
+without `.connor.jsonc` for C0001, the flow name for C0011, the machine name for C0016 and
+C0017, the component folder for C0013, and the cycle id from the finding for C0015:
 
     allow C0004 crates/legacy reason "migration until v2"
 

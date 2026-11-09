@@ -1319,6 +1319,270 @@
         "signature": "pub fn new(root: &Path) -> Self"
       },
       {
+        "path": "connor_backend::agent::run_phase",
+        "kind": "Constant",
+        "name": "RUN_TRANSITIONS",
+        "signature": "pub const RUN_TRANSITIONS: &[(RunPhase, RunEvent, RunPhase)]"
+      },
+      {
+        "path": "connor_backend::agent::run_phase",
+        "kind": "Enum",
+        "name": "ReplayError",
+        "signature": "pub enum ReplayError"
+      },
+      {
+        "path": "connor_backend::agent::run_phase",
+        "kind": "Enum",
+        "name": "RunEvent",
+        "signature": "pub enum RunEvent"
+      },
+      {
+        "path": "connor_backend::agent::run_phase",
+        "kind": "Enum",
+        "name": "RunPhase",
+        "signature": "pub enum RunPhase"
+      },
+      {
+        "path": "connor_backend::agent::run_phase",
+        "kind": "Struct",
+        "name": "IllegalTransition",
+        "signature": "pub struct IllegalTransition"
+      },
+      {
+        "path": "connor_backend::agent::run_phase",
+        "kind": "Struct",
+        "name": "RunMachine",
+        "signature": "pub struct RunMachine"
+      },
+      {
+        "path": "connor_backend::agent::run_phase",
+        "kind": "Struct",
+        "name": "RunTransition",
+        "signature": "pub struct RunTransition"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::IllegalTransition",
+        "kind": "Field",
+        "name": "event",
+        "signature": "pub event: RunEvent"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::IllegalTransition",
+        "kind": "Field",
+        "name": "from",
+        "signature": "pub from: RunPhase"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::ReplayError",
+        "kind": "EnumMember",
+        "name": "Broken",
+        "signature": "Broken"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::ReplayError",
+        "kind": "EnumMember",
+        "name": "Illegal",
+        "signature": "Illegal"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::ReplayError::Broken",
+        "kind": "Field",
+        "name": "at",
+        "signature": "pub at: usize"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::ReplayError::Broken",
+        "kind": "Field",
+        "name": "expected",
+        "signature": "pub expected: RunPhase"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::ReplayError::Broken",
+        "kind": "Field",
+        "name": "got",
+        "signature": "pub got: RunPhase"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::ReplayError::Illegal",
+        "kind": "Field",
+        "name": "at",
+        "signature": "pub at: usize"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::ReplayError::Illegal",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: IllegalTransition"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
+        "name": "Cancel",
+        "signature": "Cancel"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
+        "name": "Command",
+        "signature": "Command"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
+        "name": "CommandDone",
+        "signature": "CommandDone"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
+        "name": "Decision",
+        "signature": "Decision"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
+        "name": "EndTurn",
+        "signature": "EndTurn"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
+        "name": "HookBlock",
+        "signature": "HookBlock"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
+        "name": "ModelError",
+        "signature": "ModelError"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
+        "name": "NeedsApproval",
+        "signature": "NeedsApproval"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
+        "name": "Results",
+        "signature": "Results"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
+        "name": "Send",
+        "signature": "Send"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
+        "name": "StepLimit",
+        "signature": "StepLimit"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
+        "name": "ToolUse",
+        "signature": "ToolUse"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
+        "name": "TurnEndBlock",
+        "signature": "TurnEndBlock"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunMachine",
+        "kind": "Method",
+        "name": "apply",
+        "signature": "pub fn apply(&mut self, event: RunEvent) -> Result<(), IllegalTransition>"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunMachine",
+        "kind": "Method",
+        "name": "check",
+        "signature": "pub fn check(&self, event: RunEvent) -> Result<RunPhase, IllegalTransition>"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunMachine",
+        "kind": "Method",
+        "name": "mark_saved",
+        "signature": "pub fn mark_saved(&mut self)"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunMachine",
+        "kind": "Method",
+        "name": "phase",
+        "signature": "pub fn phase(&self) -> RunPhase"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunMachine",
+        "kind": "Method",
+        "name": "start",
+        "signature": "pub fn start(&mut self, paused: bool)"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunMachine",
+        "kind": "Method",
+        "name": "unsaved",
+        "signature": "pub fn unsaved(&self) -> &[RunTransition]"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunMachine",
+        "kind": "StaticMethod",
+        "name": "replay",
+        "signature": "pub fn replay(log: &[RunTransition]) -> Result<usize, ReplayError>"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunPhase",
+        "kind": "EnumMember",
+        "name": "CallingModel",
+        "signature": "CallingModel"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunPhase",
+        "kind": "EnumMember",
+        "name": "Ended",
+        "signature": "Ended"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunPhase",
+        "kind": "EnumMember",
+        "name": "Idle",
+        "signature": "Idle"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunPhase",
+        "kind": "EnumMember",
+        "name": "Paused",
+        "signature": "Paused"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunPhase",
+        "kind": "EnumMember",
+        "name": "RunningTools",
+        "signature": "RunningTools"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunTransition",
+        "kind": "Field",
+        "name": "event",
+        "signature": "pub event: RunEvent"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunTransition",
+        "kind": "Field",
+        "name": "from",
+        "signature": "pub from: RunPhase"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunTransition",
+        "kind": "Field",
+        "name": "to",
+        "signature": "pub to: RunPhase"
+      },
+      {
         "path": "connor_backend::agent::runner",
         "kind": "Enum",
         "name": "AgentError",
@@ -1347,6 +1611,12 @@
         "kind": "EnumMember",
         "name": "AwaitingApproval",
         "signature": "AwaitingApproval"
+      },
+      {
+        "path": "connor_backend::agent::runner::AgentError",
+        "kind": "EnumMember",
+        "name": "Illegal",
+        "signature": "Illegal(IllegalTransition)"
       },
       {
         "path": "connor_backend::agent::runner::AgentError",
@@ -2097,6 +2367,12 @@
         "kind": "Field",
         "name": "rules_digest",
         "signature": "pub rules_digest: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
+        "name": "run",
+        "signature": "pub run: RunMachine"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -3065,6 +3341,12 @@
         "kind": "Method",
         "name": "summaries",
         "signature": "pub fn summaries(&self) -> Result<Vec<ThreadSummary>, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadStore",
+        "kind": "Method",
+        "name": "transitions",
+        "signature": "pub fn transitions(&self, id: &str) -> Result<Vec<RunTransition>, StoreError>"
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadStore",
@@ -4585,6 +4867,18 @@
         "kind": "EnumMember",
         "name": "C0015",
         "signature": "C0015"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0016",
+        "signature": "C0016"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0017",
+        "signature": "C0017"
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
@@ -12715,6 +13009,18 @@
       {
         "path": "connor_backend::spec",
         "kind": "Struct",
+        "name": "Invariant",
+        "signature": "pub struct Invariant"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
+        "name": "Machine",
+        "signature": "pub struct Machine"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
         "name": "Spec",
         "signature": "pub struct Spec"
       },
@@ -12729,6 +13035,12 @@
         "kind": "Struct",
         "name": "SpecError",
         "signature": "pub struct SpecError"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
+        "name": "Transition",
+        "signature": "pub struct Transition"
       },
       {
         "path": "connor_backend::spec::Endpoint",
@@ -12803,6 +13115,78 @@
         "signature": "pub line: usize"
       },
       {
+        "path": "connor_backend::spec::Invariant",
+        "kind": "Field",
+        "name": "from",
+        "signature": "pub from: String"
+      },
+      {
+        "path": "connor_backend::spec::Invariant",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::Invariant",
+        "kind": "Field",
+        "name": "to",
+        "signature": "pub to: String"
+      },
+      {
+        "path": "connor_backend::spec::Invariant",
+        "kind": "Field",
+        "name": "via",
+        "signature": "pub via: Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::Machine",
+        "kind": "Field",
+        "name": "initial",
+        "signature": "pub initial: String"
+      },
+      {
+        "path": "connor_backend::spec::Machine",
+        "kind": "Field",
+        "name": "invariants",
+        "signature": "pub invariants: Vec<Invariant, Global>"
+      },
+      {
+        "path": "connor_backend::spec::Machine",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::Machine",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::spec::Machine",
+        "kind": "Field",
+        "name": "states_enum",
+        "signature": "pub states_enum: Endpoint"
+      },
+      {
+        "path": "connor_backend::spec::Machine",
+        "kind": "Field",
+        "name": "table",
+        "signature": "pub table: Endpoint"
+      },
+      {
+        "path": "connor_backend::spec::Machine",
+        "kind": "Field",
+        "name": "terminal",
+        "signature": "pub terminal: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::spec::Machine",
+        "kind": "Field",
+        "name": "transitions",
+        "signature": "pub transitions: Vec<Transition, Global>"
+      },
+      {
         "path": "connor_backend::spec::Spec",
         "kind": "Field",
         "name": "acyclic",
@@ -12825,6 +13209,12 @@
         "kind": "Field",
         "name": "flows",
         "signature": "pub flows: Vec<Flow, Global>"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
+        "name": "machines",
+        "signature": "pub machines: Vec<Machine, Global>"
       },
       {
         "path": "connor_backend::spec::Spec",
@@ -12887,6 +13277,30 @@
         "signature": "pub message: String"
       },
       {
+        "path": "connor_backend::spec::Transition",
+        "kind": "Field",
+        "name": "event",
+        "signature": "pub event: String"
+      },
+      {
+        "path": "connor_backend::spec::Transition",
+        "kind": "Field",
+        "name": "from",
+        "signature": "pub from: String"
+      },
+      {
+        "path": "connor_backend::spec::Transition",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::Transition",
+        "kind": "Field",
+        "name": "to",
+        "signature": "pub to: String"
+      },
+      {
         "path": "connor_backend::spec::editor",
         "kind": "Struct",
         "name": "SpecEditor",
@@ -12915,6 +13329,12 @@
         "kind": "StaticMethod",
         "name": "remove_uses",
         "signature": "pub fn remove_uses(text: &str, folder: &str, target: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::machine::Machine",
+        "kind": "Method",
+        "name": "states",
+        "signature": "pub fn states(&self) -> BTreeSet<&str>"
       },
       {
         "path": "connor_backend::spec::markdown",

@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
+use super::machine::MachineDraft;
 use super::markdown::SpecMarkdown;
-use super::{Endpoint, Flow, FlowStep, FolderRef, Spec, SpecAllow, SpecError};
+use super::{Endpoint, Flow, FlowStep, FolderRef, Machine, Spec, SpecAllow, SpecError};
 use crate::scope::ScopeHelpers;
 
 /// Parses spec DSL text. Collects every error instead of stopping at the first.
@@ -17,6 +18,9 @@ pub struct SpecParser {
     never: Vec<FolderRef>,
     allows: Vec<SpecAllow>,
     flows: Vec<Flow>,
+    machines: Vec<MachineDraft>,
+    /// Whether indented lines belong to the last `machine` (else the last `flow`).
+    in_machine: bool,
     /// `acyclic on|off`: the value and its line.
     acyclic: Option<(bool, usize)>,
 }
@@ -54,6 +58,8 @@ impl SpecParser {
             never: Vec::new(),
             allows: Vec::new(),
             flows: Vec::new(),
+            machines: Vec::new(),
+            in_machine: false,
             acyclic: None,
         };
         for (index, raw) in lines.enumerate() {
@@ -70,7 +76,11 @@ impl SpecParser {
         let indent = content.len() - content.trim_start().len();
         let text = content.trim();
         if indent > 0 {
-            self.flow_line(line, indent + 1, text);
+            if self.in_machine {
+                self.machine_line(line, indent + 1, text);
+            } else {
+                self.flow_line(line, indent + 1, text);
+            }
             return;
         }
         let (keyword, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
@@ -113,18 +123,28 @@ impl SpecParser {
                 _ => self.error(line, rest_col, "expected `acyclic on` or `acyclic off`"),
             },
             "flow" => match rest.split_whitespace().collect::<Vec<_>>().as_slice() {
-                [name] if Self::is_name(name) => self.flows.push(Flow {
-                    name: (*name).to_string(),
-                    line,
-                    steps: Vec::new(),
-                    emits: Vec::new(),
-                }),
+                [name] if Self::is_name(name) => {
+                    self.in_machine = false;
+                    self.flows.push(Flow {
+                        name: (*name).to_string(),
+                        line,
+                        steps: Vec::new(),
+                        emits: Vec::new(),
+                    });
+                }
                 _ => self.error(line, rest_col, "expected `flow <name>` (letters, digits, `_`, `-`)"),
+            },
+            "machine" => match rest.split_whitespace().collect::<Vec<_>>().as_slice() {
+                [name] if Self::is_name(name) => {
+                    self.in_machine = true;
+                    self.machines.push(MachineDraft::new(name, line));
+                }
+                _ => self.error(line, rest_col, "expected `machine <name>` (letters, digits, `_`, `-`)"),
             },
             other => self.error(
                 line,
                 1,
-                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, allow, acyclic, or flow"),
+                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, allow, acyclic, flow, or machine"),
             ),
         }
     }
@@ -158,6 +178,17 @@ impl SpecParser {
                 column,
                 "expected a step `<from> -> <to>` or `emits <event>`",
             ),
+        }
+    }
+
+    /// An indented line of a `machine` block.
+    fn machine_line(&mut self, line: usize, column: usize, text: &str) {
+        let Some(draft) = self.machines.last_mut() else {
+            self.error(line, column, "indented line outside a `flow` or `machine`");
+            return;
+        };
+        if let Err(message) = draft.line(line, text) {
+            self.error(line, column, &message);
         }
     }
 
@@ -253,6 +284,7 @@ impl SpecParser {
             })
             .collect();
         self.errors.extend(duplicates);
+        let machines = self.finish_machines();
         if self.errors.is_empty() {
             Ok(Spec {
                 component,
@@ -261,12 +293,34 @@ impl SpecParser {
                 never: self.never,
                 allows: self.allows,
                 flows: self.flows,
+                machines,
                 acyclic: self.acyclic.is_none_or(|(on, _)| on),
             })
         } else {
             self.errors.sort_by_key(|e| (e.line, e.column));
             Err(self.errors)
         }
+    }
+
+    /// Validates each machine; a name used twice is an error.
+    fn finish_machines(&mut self) -> Vec<Machine> {
+        let mut names = BTreeSet::new();
+        let mut machines = Vec::new();
+        for draft in std::mem::take(&mut self.machines) {
+            if !names.insert(draft.name.clone()) {
+                self.error(
+                    draft.line,
+                    1,
+                    &format!("machine `{}` is defined twice", draft.name),
+                );
+                continue;
+            }
+            match draft.finish() {
+                Ok(machine) => machines.push(machine),
+                Err(errors) => self.errors.extend(errors),
+            }
+        }
+        machines
     }
 
     fn error(&mut self, line: usize, column: usize, message: &str) {
@@ -335,7 +389,7 @@ impl SpecParser {
     }
 
     /// `folder` or `folder.symbol`; the symbol is after the last `.` of the last segment.
-    fn endpoint(text: &str) -> Option<Endpoint> {
+    pub(super) fn endpoint(text: &str) -> Option<Endpoint> {
         let text = text.trim();
         let last_slash = text.rfind('/').map_or(0, |i| i + 1);
         let (folder, symbol) = match text[last_slash..].rfind('.') {
@@ -357,7 +411,7 @@ impl SpecParser {
         })
     }
 
-    fn is_name(text: &str) -> bool {
+    pub(super) fn is_name(text: &str) -> bool {
         !text.is_empty()
             && text
                 .chars()
@@ -511,5 +565,48 @@ flow chat
                 .contains("comma-separated list of folders")
         );
         assert!(SpecParser::parse_dsl("component .\nuses a/b-c_d.e\n", ".").is_ok());
+    }
+
+    const MACHINE: &str = "component a\nmachine run\n  enum a.Phase\n  table a.TABLE\n  initial idle\n  terminal done\n  idle -> busy on send\n  busy -> done on finish\n  invariant idle -> done via busy\n  invariant never done -> idle\nflow f\n  a -> a\n";
+
+    #[test]
+    fn parses_a_machine_and_flows_after_it() {
+        let spec = SpecParser::parse_dsl(MACHINE, "a").unwrap();
+        let machine = &spec.machines[0];
+        assert_eq!(machine.name, "run");
+        assert_eq!(machine.states_enum.symbol.as_deref(), Some("Phase"));
+        assert_eq!(machine.initial, "idle");
+        assert_eq!(machine.terminal, ["done"]);
+        assert_eq!(machine.transitions.len(), 2);
+        assert_eq!(machine.transitions[1].event, "finish");
+        assert_eq!(machine.invariants[0].via.as_deref(), Some("busy"));
+        assert_eq!(machine.invariants[1].via, None);
+        assert_eq!(
+            spec.flows[0].steps.len(),
+            1,
+            "indented lines return to the flow"
+        );
+    }
+
+    #[test]
+    fn machine_errors_name_the_line() {
+        let cases = [
+            (
+                "component a\nmachine m\n  enum a.E\n  table a.T\n  terminal t\n  x -> t on e\n",
+                "machine `m` needs `initial`",
+            ),
+            (
+                "component a\nmachine m\n  enum a.E\n  table a.T\n  initial x\n  terminal t\n  x -> t on e\n  x -> y on e\n",
+                "`x` already has event `e`",
+            ),
+            ("component a\nmachine m\n  bogus line\n", "expected `enum`"),
+        ];
+        for (text, needle) in cases {
+            let errors = SpecParser::parse_dsl(text, "a").unwrap_err();
+            assert!(
+                errors.iter().any(|e| e.message.contains(needle)),
+                "{needle}: {errors:?}"
+            );
+        }
     }
 }
