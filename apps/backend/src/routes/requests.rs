@@ -46,14 +46,16 @@ impl RouteHelpers {
         let store = RequestStore::new(&root);
         store.acceptable(&id).map_err(Self::request_error)?;
         let choice = Self::choose_model(&state, RequestedModel::default(), None)?;
-        let accepted = store
-            .accept(AcceptRequest {
+        let accepted = Self::off_loop(move || {
+            store.accept(AcceptRequest {
                 id: &id,
                 provider: choice.provider.as_str().to_string(),
                 model: choice.model,
                 worktree: true,
             })
-            .map_err(Self::request_error)?;
+        })
+        .await?
+        .map_err(Self::request_error)?;
         Ok(Json(AcceptedRequest {
             thread: Self::view(&root, &accepted.header, &accepted.thread),
             request: accepted.request,

@@ -204,11 +204,15 @@ impl RouteHelpers {
         let _writer = ThreadStore::new(&root)
             .lock(&id)
             .map_err(Self::store_error)?;
-        let deleted = ThreadLifecycle::delete(DeleteInput {
-            root: &root,
-            id: &id,
-            force,
+        let (dir, thread) = (root.clone(), id.clone());
+        let deleted = Self::off_loop(move || {
+            ThreadLifecycle::delete(DeleteInput {
+                root: &dir,
+                id: &thread,
+                force,
+            })
         })
+        .await?
         .map_err(Self::delete_error)?;
         let notice = deleted.notice();
         Ok(Json(DeleteResponse { deleted, notice }))

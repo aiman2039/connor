@@ -353,12 +353,13 @@ impl RouteHelpers {
                 worktree,
                 model: RequestedModel { provider, model },
             },
-        )?;
+        )
+        .await?;
         Ok(Json(Self::view(&root, &header, &thread)))
     }
 
     /// Creates and saves a thread. (Change-request accept: `RequestStore::accept`.)
-    pub(super) fn new_agent_thread(
+    pub(super) async fn new_agent_thread(
         state: &SharedState,
         input: NewAgentThread<'_>,
     ) -> Result<(PathBuf, ThreadHeader, AgentThread), BackendError> {
@@ -380,7 +381,7 @@ impl RouteHelpers {
         let worktree = if worktree == Some(false) {
             None
         } else {
-            Self::new_worktree(&root, &id, None)?
+            Self::new_worktree(&root, &id, None).await?
         };
         let header = ThreadHeader {
             title: None,
@@ -533,7 +534,7 @@ impl RouteHelpers {
         let store = ThreadStore::new(&root);
         let (old_header, old, _) = store.load(&id).map_err(Self::store_error)?;
         let new_id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
-        let (worktree, notices) = Self::follow_worktree(&root, &new_id, &old_header)?;
+        let (worktree, notices) = Self::follow_worktree(&root, &new_id, &old_header).await?;
         let header = ThreadHeader {
             id: new_id.clone(),
             created_ms: std::time::SystemTime::now()
@@ -595,7 +596,7 @@ impl RouteHelpers {
             goal: body.goal.filter(|g| !g.trim().is_empty()),
         })
         .map_err(|reason| BackendError::BadRequest { reason })?;
-        let (worktree, notices) = Self::follow_worktree(&root, &new_id, &source_header)?;
+        let (worktree, notices) = Self::follow_worktree(&root, &new_id, &source_header).await?;
         let header = ThreadHeader {
             title: None,
             id: new_id.clone(),
@@ -820,7 +821,10 @@ impl RouteHelpers {
             .load(&id)
             .map_err(Self::store_error)?;
         let worktree = Self::require_worktree(&header)?;
-        let diff = WorktreeHelpers::diff(&root, worktree).map_err(Self::worktree_error)?;
+        let (dir, target) = (root.clone(), worktree.clone());
+        let diff = Self::off_loop(move || WorktreeHelpers::diff(&dir, &target))
+            .await?
+            .map_err(Self::worktree_error)?;
         Ok(Json(diff))
     }
 
@@ -853,7 +857,10 @@ impl RouteHelpers {
                 ),
             });
         }
-        WorktreeHelpers::remove(&root, worktree, force).map_err(Self::worktree_error)?;
+        let (dir, target) = (root.clone(), worktree.clone());
+        Self::off_loop(move || WorktreeHelpers::remove(&dir, &target, force))
+            .await?
+            .map_err(Self::worktree_error)?;
         let mut view = Self::view(&root, &header, &thread);
         view.notices.push(format!(
             "Worktree removed. Branch `{0}` is kept: merge it with `git merge {0}`, open a pull request, or delete it with `git branch -D {0}`.",
@@ -945,23 +952,42 @@ impl RouteHelpers {
         }))
     }
 
+    /// Runs slow synchronous work (git, a file lock) off the async workers.
+    pub(super) async fn off_loop<T, E>(
+        work: impl FnOnce() -> Result<T, E> + Send + 'static,
+    ) -> Result<Result<T, E>, BackendError>
+    where
+        T: Send + 'static,
+        E: Send + 'static,
+    {
+        tokio::task::spawn_blocking(work)
+            .await
+            .map_err(|err| BackendError::Provider {
+                reason: format!("background task failed: {err}"),
+            })
+    }
+
     /// A worktree for a new thread, or `None` when the repo cannot have one.
-    fn new_worktree(
+    async fn new_worktree(
         root: &std::path::Path,
         id: &str,
         from: Option<&str>,
     ) -> Result<Option<ThreadWorktree>, BackendError> {
-        WorktreeHelpers::create(NewWorktree {
-            root,
-            thread_id: id,
-            from,
+        let (root, id, from) = (root.to_path_buf(), id.to_string(), from.map(str::to_string));
+        Self::off_loop(move || {
+            WorktreeHelpers::create(NewWorktree {
+                root: &root,
+                thread_id: &id,
+                from: from.as_deref(),
+            })
         })
+        .await?
         .map_err(Self::worktree_error)
     }
 
     /// A fork or handoff gets its own worktree when the source has one, branched from the
     /// source branch tip. Uncommitted changes in the source worktree are not carried over.
-    fn follow_worktree(
+    async fn follow_worktree(
         root: &std::path::Path,
         new_id: &str,
         source: &ThreadHeader,
@@ -969,14 +995,18 @@ impl RouteHelpers {
         let Some(source_wt) = &source.worktree else {
             return Ok((None, Vec::new()));
         };
-        let worktree = Self::new_worktree(root, new_id, Some(&source_wt.branch))?;
+        let worktree = Self::new_worktree(root, new_id, Some(&source_wt.branch)).await?;
         let mut notices = Vec::new();
         if let Some(new_wt) = &worktree {
             notices.push(format!(
                 "New branch `{}` starts from the last commit of `{}`.",
                 new_wt.branch, source_wt.branch
             ));
-            if WorktreeHelpers::is_dirty(root, source_wt).unwrap_or(false) {
+            let (dir, source_dir) = (root.to_path_buf(), source_wt.clone());
+            let dirty = Self::off_loop(move || WorktreeHelpers::is_dirty(&dir, &source_dir))
+                .await?
+                .unwrap_or(false);
+            if dirty {
                 notices.push(format!(
                     "The worktree of thread `{}` has uncommitted changes; they are not carried over. Commit them there and fork again to keep them.",
                     source.id

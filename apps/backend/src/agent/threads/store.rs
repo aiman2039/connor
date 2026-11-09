@@ -241,12 +241,14 @@ impl ThreadLock {
 }
 
 pub struct ThreadStore {
+    root: PathBuf,
     dir: PathBuf,
 }
 
 impl ThreadStore {
     pub fn new(workspace_root: &Path) -> Self {
         Self {
+            root: workspace_root.to_path_buf(),
             dir: workspace_root.join(".connor-state/threads"),
         }
     }
@@ -291,7 +293,8 @@ impl ThreadStore {
 
     /// Writes the header, the messages the thread starts with (a fork's copied history)
     /// and the initial state. Fails if the thread exists. The next [`Self::save`] passes
-    /// `saved` = the number of final messages (0 for a new, empty thread).
+    /// `saved` = the number of final messages (0 for a new, empty thread). If the write
+    /// fails, the thread's new worktree and branch are removed: no thread owns them.
     pub fn create(&self, header: &ThreadHeader, thread: &AgentThread) -> Result<(), StoreError> {
         let path = self.path(&header.id);
         if path.exists() {
@@ -299,6 +302,22 @@ impl ThreadStore {
                 id: header.id.clone(),
             });
         }
+        let written = self.write_new_log(&path, header, thread);
+        if written.is_err()
+            && let Some(worktree) = &header.worktree
+            && let Err(err) = WorktreeHelpers::discard(&self.root, worktree)
+        {
+            tracing::warn!("cannot remove worktree {}: {err}", worktree.path);
+        }
+        written
+    }
+
+    fn write_new_log(
+        &self,
+        path: &Path,
+        header: &ThreadHeader,
+        thread: &AgentThread,
+    ) -> Result<(), StoreError> {
         std::fs::create_dir_all(&self.dir).map_err(|source| Self::io(&self.dir, source))?;
         self.ignore_state_dir()?;
         let mut lines = Self::line(&Record::Header(Box::new(header.clone())))?;
@@ -309,7 +328,7 @@ impl ThreadStore {
             })?);
         }
         lines.push_str(&Self::state_line(thread, final_len)?);
-        Self::append_raw(&path, &lines)
+        Self::append_raw(path, &lines)
     }
 
     /// Appends the messages that became final since `saved`, the notices not written yet
@@ -1186,6 +1205,31 @@ mod tests {
         assert!(store.lock_path("l2").is_file());
         store.remove("l2").unwrap();
         assert!(!store.lock_path("l2").exists());
+    }
+
+    #[test]
+    fn a_failed_create_removes_the_new_worktree_and_branch() {
+        use crate::agent::worktree::NewWorktree;
+        use crate::agent::worktree::tests::{git, git_repo};
+        let root = git_repo("create-fails");
+        let worktree = WorktreeHelpers::create(NewWorktree {
+            root: &root,
+            thread_id: "w1",
+            from: None,
+        })
+        .unwrap()
+        .unwrap();
+        // A file where the threads folder should be: writing the log fails.
+        std::fs::write(root.join(".connor-state/threads"), "").unwrap();
+        let store = ThreadStore::new(&root);
+        let header = ThreadHeader {
+            worktree: Some(worktree.clone()),
+            ..header("w1")
+        };
+        let thread = AgentThread::new("w1".to_string(), ".".to_string(), "g".to_string());
+        assert!(store.create(&header, &thread).is_err());
+        assert!(!WorktreeHelpers::exists(&root, &worktree));
+        assert_eq!(git(&root, &["branch", "--list", "connor/w1"]), "");
     }
 
     #[test]

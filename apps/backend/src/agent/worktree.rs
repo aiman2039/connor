@@ -6,8 +6,10 @@
 //! Worktrees are used only when the workspace root is the git top-level and HEAD has a
 //! commit. `CONNOR_WORKTREES=off` turns them off for new threads.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +17,8 @@ use serde::{Deserialize, Serialize};
 pub const WORKTREES_DIR: &str = ".connor-state/worktrees";
 /// The diff text is cut after this many bytes.
 const MAX_DIFF_BYTES: usize = 2_000_000;
+/// A git command still running after this is killed.
+const GIT_TIMEOUT: Duration = Duration::from_mins(2);
 
 /// Where a thread works. Stored in the thread header.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +64,12 @@ pub enum WorktreeError {
         args: String,
         dir: String,
         reason: String,
+    },
+    #[error("git {args} in '{dir}' did not finish within {secs}s")]
+    Timeout {
+        args: String,
+        dir: String,
+        secs: u64,
     },
     #[error("worktree error on '{path}': {source}")]
     Io {
@@ -272,6 +282,13 @@ impl WorktreeHelpers {
         Ok(())
     }
 
+    /// Removes a new worktree and its branch that no thread owns (saving the thread failed).
+    pub fn discard(root: &Path, worktree: &ThreadWorktree) -> Result<(), WorktreeError> {
+        Self::remove(root, worktree, true)?;
+        Self::git(root, &["branch", "-D", &worktree.branch])?;
+        Ok(())
+    }
+
     fn restore(root: &Path, worktree: &ThreadWorktree) -> Result<(), WorktreeError> {
         Self::prune(root)?;
         let reference = format!("refs/heads/{}", worktree.branch);
@@ -347,16 +364,63 @@ impl WorktreeHelpers {
     }
 
     fn output(dir: &Path, args: &[&str]) -> Result<std::process::Output, WorktreeError> {
-        Command::new("git")
+        Self::output_within(dir, args, GIT_TIMEOUT)
+    }
+
+    /// Runs git and kills it after `timeout`. The pipes are read on their own threads: a
+    /// killed git can leave a child (a hook) that keeps them open.
+    fn output_within(
+        dir: &Path,
+        args: &[&str],
+        timeout: Duration,
+    ) -> Result<std::process::Output, WorktreeError> {
+        let failed = |reason: String| WorktreeError::Git {
+            args: args.join(" "),
+            dir: dir.display().to_string(),
+            reason,
+        };
+        let mut child = Command::new("git")
             .args(["-c", "core.quotepath=false"])
             .args(args)
             .current_dir(dir)
-            .output()
-            .map_err(|err| WorktreeError::Git {
-                args: args.join(" "),
-                dir: dir.display().to_string(),
-                reason: err.to_string(),
-            })
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|err| failed(err.to_string()))?;
+        let stdout = Self::read_pipe(child.stdout.take());
+        let stderr = Self::read_pipe(child.stderr.take());
+        let deadline = Instant::now() + timeout;
+        let status = loop {
+            if let Some(status) = child.try_wait().map_err(|err| failed(err.to_string()))? {
+                break status;
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(WorktreeError::Timeout {
+                    args: args.join(" "),
+                    dir: dir.display().to_string(),
+                    secs: timeout.as_secs(),
+                });
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        };
+        Ok(std::process::Output {
+            status,
+            stdout: stdout.join().unwrap_or_default(),
+            stderr: stderr.join().unwrap_or_default(),
+        })
+    }
+
+    fn read_pipe<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            bytes
+        })
     }
 
     fn failed(dir: &Path, args: &[&str], out: &std::process::Output) -> WorktreeError {
@@ -406,6 +470,29 @@ pub(crate) mod tests {
 
     pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
         WorktreeHelpers::git(dir, args).unwrap()
+    }
+
+    #[test]
+    fn a_git_command_past_its_timeout_is_killed() {
+        let root = git_repo("timeout");
+        let started = Instant::now();
+        let err = WorktreeHelpers::output_within(
+            &root,
+            &["-c", "alias.slow=!sleep 30", "slow"],
+            Duration::from_millis(200),
+        )
+        .unwrap_err();
+        assert!(matches!(err, WorktreeError::Timeout { .. }), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn discard_removes_the_worktree_and_its_branch() {
+        let root = git_repo("discard");
+        let worktree = create(&root, "t1", None);
+        WorktreeHelpers::discard(&root, &worktree).unwrap();
+        assert!(!WorktreeHelpers::exists(&root, &worktree));
+        assert_eq!(git(&root, &["branch", "--list", "connor/t1"]), "");
     }
 
     fn create(root: &Path, id: &str, from: Option<&str>) -> ThreadWorktree {
