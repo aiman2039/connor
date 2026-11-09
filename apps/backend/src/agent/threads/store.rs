@@ -3,15 +3,15 @@
 //! Line 1 is a header. Each save appends the messages that became final plus one state
 //! record. A trailing user message is not final (the loop may still add blocks to it
 //! before sending), so it lives in the state record instead. A torn last line from a
-//! crash is ignored on load; corruption anywhere else is an error. Messages are never
-//! rewritten in place: edits to saved messages (pruned tool results, the note an
+//! crash is ignored on load and cut off before the next append; corruption anywhere else
+//! is an error. Messages are never rewritten in place: edits to saved messages (pruned tool results, the note an
 //! intra-turn compaction puts first) are kept in the state record and applied on load.
 //! Run events the frontends show as notice lines (compaction, checks, hooks, …) are
 //! `notice` records with the number of message records before them; logs written before
 //! these records load without notices.
 
 use std::collections::BTreeSet;
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -206,6 +206,11 @@ pub enum StoreError {
         line: usize,
         reason: String,
     },
+    #[error("thread record could not be serialized: {source}")]
+    Serialize {
+        #[source]
+        source: serde_json::Error,
+    },
     #[error("thread `{id}` already exists")]
     Exists { id: String },
     #[error("thread `{id}` not found")]
@@ -240,14 +245,14 @@ impl ThreadStore {
         }
         std::fs::create_dir_all(&self.dir).map_err(|source| Self::io(&self.dir, source))?;
         self.ignore_state_dir()?;
-        let mut lines = Self::line(&Record::Header(Box::new(header.clone())));
+        let mut lines = Self::line(&Record::Header(Box::new(header.clone())))?;
         let final_len = Self::final_len(thread);
         for message in thread.messages.iter().take(final_len) {
             lines.push_str(&Self::line(&Record::Message {
                 message: message.clone(),
-            }));
+            })?);
         }
-        lines.push_str(&Self::state_line(thread, final_len));
+        lines.push_str(&Self::state_line(thread, final_len)?);
         Self::append_raw(&path, &lines)
     }
 
@@ -268,17 +273,17 @@ impl ThreadStore {
                     content: Vec::new(),
                     raw: None,
                 },
-            }));
+            })?);
         }
         for message in thread.messages.iter().take(final_len).skip(first_new) {
             lines.push_str(&Self::line(&Record::Message {
                 message: message.clone(),
-            }));
+            })?);
         }
         for notice in thread.notices.iter().skip(thread.notices_saved) {
-            lines.push_str(&Self::line(&Record::Notice(Box::new(notice.clone()))));
+            lines.push_str(&Self::line(&Record::Notice(Box::new(notice.clone())))?);
         }
-        lines.push_str(&Self::state_line(thread, final_len));
+        lines.push_str(&Self::state_line(thread, final_len)?);
         Self::append_raw(&self.path(&thread.id), &lines)?;
         thread.notices_saved = thread.notices.len();
         Ok(thread.compacted_messages + final_len)
@@ -295,7 +300,7 @@ impl ThreadStore {
         }
         Self::append_raw(
             &path,
-            &Self::line(&Record::Header(Box::new(header.clone()))),
+            &Self::line(&Record::Header(Box::new(header.clone())))?,
         )
     }
 
@@ -330,7 +335,7 @@ impl ThreadStore {
     /// Rebuilds the thread. Also returns the `saved` count for the next [`Self::save`].
     pub fn load(&self, id: &str) -> Result<(ThreadHeader, AgentThread, usize), StoreError> {
         let path = self.path(id);
-        let text = std::fs::read_to_string(&path).map_err(|source| match source.kind() {
+        let text = Self::read_log(&path).map_err(|source| match source.kind() {
             std::io::ErrorKind::NotFound => StoreError::NotFound { id: id.to_string() },
             _ => Self::io(&path, source),
         })?;
@@ -411,7 +416,7 @@ impl ThreadStore {
     /// The thread's newest header, without loading its messages.
     pub fn header(&self, id: &str) -> Result<ThreadHeader, StoreError> {
         let path = self.path(id);
-        let text = std::fs::read_to_string(&path).map_err(|source| match source.kind() {
+        let text = Self::read_log(&path).map_err(|source| match source.kind() {
             std::io::ErrorKind::NotFound => StoreError::NotFound { id: id.to_string() },
             _ => Self::io(&path, source),
         })?;
@@ -431,7 +436,7 @@ impl ThreadStore {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.extension().is_some_and(|e| e == "jsonl")
-                && let Ok(text) = std::fs::read_to_string(&path)
+                && let Ok(text) = Self::read_log(&path)
                 && let Some(header) = Self::last_header(&text)
             {
                 headers.push(header);
@@ -452,7 +457,7 @@ impl ThreadStore {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.extension().is_some_and(|e| e == "jsonl")
-                && let Ok(text) = std::fs::read_to_string(&path)
+                && let Ok(text) = Self::read_log(&path)
                 && let Some(header) = Self::last_header(&text)
             {
                 let modified_ms = entry
@@ -544,7 +549,7 @@ impl ThreadStore {
         }
     }
 
-    fn state_line(thread: &AgentThread, final_len: usize) -> String {
+    fn state_line(thread: &AgentThread, final_len: usize) -> Result<String, StoreError> {
         Self::line(&Record::State(Box::new(ThreadState {
             scope: thread.scope.clone(),
             pending: thread.pending.clone(),
@@ -570,22 +575,74 @@ impl ThreadStore {
         })))
     }
 
-    fn line(record: &Record) -> String {
-        // Serializing these plain data types cannot fail.
-        let mut line = serde_json::to_string(record).unwrap_or_default();
+    fn line(record: &Record) -> Result<String, StoreError> {
+        let mut line =
+            serde_json::to_string(record).map_err(|source| StoreError::Serialize { source })?;
         line.push('\n');
-        line
+        Ok(line)
+    }
+
+    /// The log's text. Bytes that are not UTF-8 are a torn last write when no full line
+    /// follows them, and are dropped; anywhere else they are an error.
+    fn read_log(path: &Path) -> std::io::Result<String> {
+        let bytes = std::fs::read(path)?;
+        let err = match String::from_utf8(bytes) {
+            Ok(text) => return Ok(text),
+            Err(err) => err,
+        };
+        let valid = err.utf8_error().valid_up_to();
+        let bytes = err.into_bytes();
+        if bytes[valid..].contains(&b'\n') {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "a line that is not the last one is not UTF-8",
+            ));
+        }
+        Ok(String::from_utf8_lossy(&bytes[..valid]).into_owned())
     }
 
     fn append_raw(path: &Path, lines: &str) -> Result<(), StoreError> {
         let mut file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
+            .read(true)
             .open(path)
             .map_err(|source| Self::io(path, source))?;
+        Self::end_last_line(&mut file, path)?;
         file.write_all(lines.as_bytes())
             .and_then(|()| file.sync_data())
             .map_err(|source| Self::io(path, source))
+    }
+
+    /// Makes the log end at a line end before an append. Without this, a torn last line
+    /// and the next record join into one corrupt middle line. A complete last record
+    /// (very old logs have no final newline) gets its newline; a torn one is cut off.
+    fn end_last_line(file: &mut std::fs::File, path: &Path) -> Result<(), StoreError> {
+        let io = |source| Self::io(path, source);
+        if file.metadata().map_err(io)?.len() == 0 {
+            return Ok(());
+        }
+        let mut last = [0_u8; 1];
+        file.seek(SeekFrom::End(-1)).map_err(io)?;
+        file.read_exact(&mut last).map_err(io)?;
+        if last == *b"\n" {
+            return Ok(());
+        }
+        let mut bytes = Vec::new();
+        file.seek(SeekFrom::Start(0)).map_err(io)?;
+        file.read_to_end(&mut bytes).map_err(io)?;
+        let start = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        if serde_json::from_slice::<Record>(&bytes[start..]).is_ok() {
+            return file.write_all(b"\n").map_err(io);
+        }
+        if start == 0 {
+            return Err(StoreError::Corrupt {
+                path: path.display().to_string(),
+                line: 1,
+                reason: "the first record is torn".to_string(),
+            });
+        }
+        file.set_len(start as u64).map_err(io)
     }
 
     fn path(&self, id: &str) -> PathBuf {
@@ -950,6 +1007,73 @@ mod tests {
             store.load("t2"),
             Err(StoreError::Corrupt { line: 3, .. })
         ));
+    }
+
+    /// A saved thread with two final messages and `torn` appended to its log.
+    fn torn_log(store: &ThreadStore, id: &str, torn: &[u8]) -> (AgentThread, usize) {
+        let mut thread = AgentThread::new(id.to_string(), ".".to_string(), "g".to_string());
+        store.create(&header(id), &thread).unwrap();
+        thread.messages = vec![user("one"), assistant()];
+        let saved = store.save(&mut thread, 0).unwrap();
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(store.path(id))
+            .unwrap();
+        file.write_all(torn).unwrap();
+        (thread, saved)
+    }
+
+    #[test]
+    fn a_save_after_a_torn_last_line_keeps_the_thread_loadable() {
+        let store = store();
+        let (mut thread, saved) = torn_log(&store, "t7", b"{\"type\":\"message\",\"mess");
+        thread.messages.extend([user("two"), assistant()]);
+        let saved = store.save(&mut thread, saved).unwrap();
+        let (_, loaded, loaded_saved) = store.load("t7").unwrap();
+        assert_eq!(loaded.messages, thread.messages);
+        assert_eq!(loaded_saved, saved);
+        let text = std::fs::read_to_string(store.path("t7")).unwrap();
+        assert!(!text.contains("\"mess{"), "the fragment is gone: {text}");
+    }
+
+    #[test]
+    fn a_header_change_after_a_torn_last_line_keeps_the_thread_loadable() {
+        let store = store();
+        let (thread, _) = torn_log(&store, "t10", b"{\"type\":\"mess");
+        let changed = ThreadHeader {
+            title: Some("named".to_string()),
+            ..header("t10")
+        };
+        store.set_header(&changed).unwrap();
+        let (loaded_header, loaded, _) = store.load("t10").unwrap();
+        assert_eq!(loaded_header, changed);
+        assert_eq!(loaded.messages, thread.messages);
+    }
+
+    #[test]
+    fn a_tear_inside_a_character_opens_and_saves() {
+        let store = store();
+        let record = "{\"type\":\"message\",\"text\":\"é";
+        let torn = &record.as_bytes()[..record.len() - 1];
+        let (mut thread, saved) = torn_log(&store, "t8", torn);
+        assert_eq!(store.load("t8").unwrap().1.messages.len(), 2);
+        assert_eq!(store.header("t8").unwrap(), header("t8"));
+        assert_eq!(store.list().unwrap(), [header("t8")]);
+        thread.messages.extend([user("two"), assistant()]);
+        store.save(&mut thread, saved).unwrap();
+        assert_eq!(store.load("t8").unwrap().1.messages, thread.messages);
+    }
+
+    #[test]
+    fn a_complete_last_record_without_a_newline_is_kept() {
+        let store = store();
+        let (mut thread, saved) = torn_log(&store, "t9", b"");
+        let path = store.path("t9");
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.trim_end()).unwrap();
+        thread.messages.extend([user("two"), assistant()]);
+        store.save(&mut thread, saved).unwrap();
+        assert_eq!(store.load("t9").unwrap().1.messages, thread.messages);
     }
 
     #[test]
