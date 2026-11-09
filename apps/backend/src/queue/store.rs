@@ -108,6 +108,18 @@ impl QueueStore {
         AtomicFile::write(&path, text.as_bytes()).map_err(|source| Self::io(&path, source))
     }
 
+    /// Deletes the thread's queue file and its lock file. A file that is gone is fine.
+    pub fn remove(&self, id: &str) -> Result<(), QueueStoreError> {
+        for path in [self.path(id), self.dir.join(format!("{id}.lock"))] {
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(source) => return Err(Self::io(&path, source)),
+            }
+        }
+        Ok(())
+    }
+
     /// Item counts of the threads with a queue.
     pub fn counts(&self) -> Vec<QueueCount> {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {

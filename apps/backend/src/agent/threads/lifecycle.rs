@@ -10,6 +10,7 @@ use std::path::Path;
 use crate::agent::mcp::McpTools;
 use crate::agent::store::{StoreError, ThreadHeader, ThreadOrigin, ThreadStore};
 use crate::agent::worktree::{WorktreeError, WorktreeHelpers};
+use crate::queue::QueueStore;
 
 /// Input for [`ThreadLifecycle::delete`].
 pub struct DeleteInput<'a> {
@@ -107,14 +108,23 @@ impl ThreadLifecycle {
         let worktree = Self::remove_worktree(root, &header, force)?;
         for child in &children {
             store.remove(child)?;
+            Self::remove_queue(root, child);
         }
         store.remove(id)?;
+        Self::remove_queue(root, id);
         Ok(DeletedThread {
             id: id.to_string(),
             children,
             worktree,
             branch: header.worktree.map(|w| w.branch),
         })
+    }
+
+    /// Deletes the review queue file of a deleted thread; a failure only warns.
+    fn remove_queue(root: &Path, id: &str) {
+        if let Err(err) = QueueStore::new(root).remove(id) {
+            tracing::warn!("cannot delete the review queue of thread {id}: {err}");
+        }
     }
 
     fn not_delegated(header: &ThreadHeader) -> Result<(), DeleteError> {
@@ -312,12 +322,17 @@ mod tests {
         let saved = thread(&root, header("t1"), true);
         let wt = saved.worktree.clone().unwrap();
         assert!(root.join(&wt.path).exists());
+        let queues = QueueStore::new(&root);
+        queues
+            .insert_new("t1", &crate::queue::ReviewQueue::default())
+            .unwrap();
         let deleted = ThreadLifecycle::delete(DeleteInput {
             root: &root,
             id: "t1",
             force: false,
         })
         .unwrap();
+        assert!(!queues.exists("t1"), "the queue file goes with the thread");
         assert_eq!(deleted.worktree.as_deref(), Some(wt.path.as_str()));
         assert_eq!(deleted.branch.as_deref(), Some(wt.branch.as_str()));
         assert!(deleted.notice().contains("is kept"));
