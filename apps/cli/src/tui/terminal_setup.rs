@@ -374,16 +374,8 @@ mod tests {
         }
     }
 
-    fn home() -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-terminal-setup-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn home() -> connor_backend::scope::TestRepo {
+        connor_backend::scope::TestRepo::new("terminal-setup")
     }
 
     #[test]

@@ -1,19 +1,12 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::*;
 use crate::check::{CheckHelpers, CheckMode, Stage};
 
 const META: &str = "{ \"title\": \"T\", \"oneLiner\": \"O\" }";
 
-fn fixture(files: &[(&str, &str)]) -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "connor-fix-test-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+fn fixture(files: &[(&str, &str)]) -> crate::scope::TestRepo {
+    let dir = crate::scope::TestRepo::new("fix-test");
     for (path, content) in files {
         let path = dir.join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -46,7 +39,7 @@ fn md(dsl: &str) -> String {
 }
 
 /// `a` declares `b` and allows a C0004 on `b`, but has no code: C0005 and C0007.
-fn stale() -> PathBuf {
+fn stale() -> crate::scope::TestRepo {
     fixture(&[
         (".connor.jsonc", META),
         ("a/.connor.jsonc", META),

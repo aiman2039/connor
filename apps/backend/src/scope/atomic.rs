@@ -143,16 +143,8 @@ mod tests {
     use super::*;
     use std::io::Read;
 
-    fn temp_root(name: &str) -> PathBuf {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-atomic-{name}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn temp_root(name: &str) -> crate::scope::TestRepo {
+        crate::scope::TestRepo::new(&format!("atomic-{name}"))
     }
 
     fn names(dir: &Path) -> Vec<String> {
@@ -227,7 +219,7 @@ mod tests {
     fn the_lock_makes_a_second_writer_wait() {
         let root = temp_root("lock");
         let lock = ConnorMetaLock::acquire(&root, "a").unwrap();
-        let second_root = root.clone();
+        let second_root = root.to_path_buf();
         let second = std::thread::spawn(move || {
             let lock = ConnorMetaLock::acquire(&second_root, "a").unwrap();
             let mut meta = lock.read().unwrap().unwrap_or_default();
@@ -253,7 +245,7 @@ mod tests {
         let root = temp_root("parallel");
         let writers: Vec<_> = (0..8)
             .map(|n| {
-                let root = root.clone();
+                let root = root.to_path_buf();
                 std::thread::spawn(move || {
                     let lock = ConnorMetaLock::acquire(&root, "a").unwrap();
                     let mut meta = lock.read().unwrap().unwrap_or_default();

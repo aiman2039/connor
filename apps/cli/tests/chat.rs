@@ -5,14 +5,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 
-fn repo() -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "connor-chat-test-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+fn repo() -> connor_backend::scope::TestRepo {
+    let dir = connor_backend::scope::TestRepo::new("chat-test");
     std::fs::create_dir_all(dir.join("a")).unwrap();
     std::fs::create_dir_all(dir.join("b")).unwrap();
     dir
@@ -450,7 +444,7 @@ fn provider_and_model_flags_override_env() {
     );
 }
 
-fn git_repo() -> PathBuf {
+fn git_repo() -> connor_backend::scope::TestRepo {
     let dir = repo();
     std::fs::write(dir.join("b/keep.txt"), "").unwrap();
     for args in [
@@ -468,7 +462,7 @@ fn git_repo() -> PathBuf {
             .unwrap();
         assert!(out.status.success(), "{args:?}");
     }
-    dir.canonicalize().unwrap()
+    dir.canonical()
 }
 
 #[test]

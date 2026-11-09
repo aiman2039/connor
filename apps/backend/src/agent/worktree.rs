@@ -452,14 +452,8 @@ pub(crate) mod tests {
     use crate::scope::ScopeHelpers;
 
     /// A git repo with one commit: `a/f.txt`, `b/`. Local identity, no signing.
-    pub(crate) fn git_repo(name: &str) -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-worktree-{name}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+    pub(crate) fn git_repo(name: &str) -> crate::scope::TestRepo {
+        let dir = crate::scope::TestRepo::new(&format!("worktree-{name}"));
         std::fs::create_dir_all(dir.join("a")).unwrap();
         std::fs::create_dir_all(dir.join("b")).unwrap();
         std::fs::write(dir.join("a/f.txt"), "hello\n").unwrap();
@@ -479,7 +473,7 @@ pub(crate) mod tests {
         ] {
             git(&dir, args);
         }
-        dir.canonicalize().unwrap()
+        dir.canonical()
     }
 
     pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
@@ -628,7 +622,7 @@ pub(crate) mod tests {
         assert_eq!(none(&empty), None, "no commit yet");
         assert_eq!(
             WorktreeHelpers::thread_root(&repo, None).unwrap(),
-            repo,
+            repo.to_path_buf(),
             "threads without a worktree run in the main tree"
         );
     }

@@ -1,6 +1,6 @@
 //! `/review` and `/bisect` through the controller, with a scripted model.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,14 +27,8 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 /// A git repo with components `.` and `a`; `.connor-state` is ignored.
-fn repo() -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "connor-tui-review-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+fn repo() -> connor_backend::scope::TestRepo {
+    let dir = connor_backend::scope::TestRepo::new("tui-review");
     std::fs::create_dir_all(dir.join("a")).unwrap();
     std::fs::write(dir.join(".gitignore"), ".connor-state/\n").unwrap();
     std::fs::write(dir.join(".connor.jsonc"), "{}").unwrap();
@@ -50,7 +44,7 @@ fn repo() -> PathBuf {
     ] {
         git(&dir, args);
     }
-    dir.canonicalize().unwrap()
+    dir.canonical()
 }
 
 fn reply(value: &serde_json::Value) -> serde_json::Value {
@@ -175,7 +169,6 @@ async fn review_shows_findings_snippets_and_sends_them_as_context() {
     );
     assert!(pending.contains("Suggestion: use 1"), "{pending}");
     assert!(notices(&c).iter().any(|n| n.contains("fix these")));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -245,5 +238,4 @@ async fn bisect_fills_answers_splits_and_submits_the_scope_queue() {
     press(&mut c, KeyCode::Esc);
     type_line(&mut c, "/bisect");
     assert!(overlay_text(&c).contains("[locked] 1. Name"));
-    let _ = std::fs::remove_dir_all(&root);
 }

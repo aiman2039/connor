@@ -408,20 +408,13 @@ struct CodeFacts {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
 
     use super::*;
 
     const VALID: &str = "// meta\n{ \"title\": \"T\", \"oneLiner\": \"O\" }\n";
 
-    fn fixture(files: &[(&str, &str)]) -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-check-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn fixture(files: &[(&str, &str)]) -> crate::scope::TestRepo {
+        let dir = crate::scope::TestRepo::new("check-test");
         for (path, content) in files {
             let path = dir.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -609,7 +602,7 @@ mod tests {
         assert_eq!(first, sorted);
     }
 
-    fn workspace(a_deps: &str) -> PathBuf {
+    fn workspace(a_deps: &str) -> crate::scope::TestRepo {
         let a_connor =
             format!("{{ \"title\": \"A\", \"oneLiner\": \"O\", \"declaredDeps\": [{a_deps}] }}");
         fixture(&[
@@ -869,7 +862,7 @@ mod tests {
     }
 
     /// `a` depends on `b` in Cargo. `a/src/lib.rs` holds the code the fixtures check.
-    fn flow_workspace(a_lib: &str, flow: &str) -> PathBuf {
+    fn flow_workspace(a_lib: &str, flow: &str) -> crate::scope::TestRepo {
         let dir = workspace("");
         std::fs::write(dir.join("a/.connor.jsonc"), SPEC_ROOT).unwrap();
         std::fs::write(dir.join("a/src/lib.rs"), a_lib).unwrap();
@@ -1075,7 +1068,7 @@ mod tests {
 
     /// A stage 1 finding (C0001), a stage 2 finding (C0003), and an `allow` for a stage 3
     /// code that matches nothing (C0007 in stage 3).
-    fn staged() -> PathBuf {
+    fn staged() -> crate::scope::TestRepo {
         fixture(&[
             (".connor.jsonc", SPEC_ROOT),
             ("a/.connor.jsonc", SPEC_ROOT),
@@ -1148,7 +1141,7 @@ mod tests {
 
     /// One crate with two module components; `a` reads a constant from `b`, so only
     /// SCIP (not `cargo metadata`) can see the dependency.
-    fn const_workspace(a_spec: &str) -> PathBuf {
+    fn const_workspace(a_spec: &str) -> crate::scope::TestRepo {
         fixture(&[
             (".connor.jsonc", SPEC_ROOT),
             (
@@ -1168,7 +1161,7 @@ mod tests {
     }
 
     /// `src/a` and `src/b` read a constant from each other.
-    fn cyclic_workspace(root_spec: &str) -> PathBuf {
+    fn cyclic_workspace(root_spec: &str) -> crate::scope::TestRepo {
         fixture(&[
             (".connor.jsonc", SPEC_ROOT),
             (".connor.md", &md(root_spec)),

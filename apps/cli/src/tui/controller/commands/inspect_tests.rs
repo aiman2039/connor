@@ -1,7 +1,7 @@
 //! `/mcp`, `/hooks`, `/spec`, `/components`, `/feedback`, `/goal` and `/rename` through
 //! the controller. No model, no terminal.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use connor_backend::agent::ThreadStore;
@@ -15,14 +15,8 @@ use crate::tui::keys::KeyMap;
 use crate::tui::state::PickKind;
 use crate::tui::transcript::Entry;
 
-fn repo() -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "connor-tui-inspect-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+fn repo() -> connor_backend::scope::TestRepo {
+    let dir = connor_backend::scope::TestRepo::new("tui-inspect");
     std::fs::create_dir_all(dir.join("a/x")).unwrap();
     std::fs::create_dir_all(dir.join("b")).unwrap();
     let root_meta = serde_json::json!({ "title": "Root", "oneLiner": "the root",
@@ -40,7 +34,7 @@ fn repo() -> PathBuf {
     )
     .unwrap();
     std::fs::write(dir.join("b/.connor.jsonc"), r#"{ "title": "B" }"#).unwrap();
-    dir.canonicalize().unwrap()
+    dir.canonical()
 }
 
 fn controller(root: &Path) -> Controller {

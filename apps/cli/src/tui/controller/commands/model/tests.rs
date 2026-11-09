@@ -1,6 +1,6 @@
 //! `/model`, `/effort` and `/status` through the controller, with a scripted client.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use connor_backend::agent::ThreadStore;
@@ -13,16 +13,10 @@ use crate::tui::controller::{ClientSource, Controller, ControllerInput, NewThrea
 use crate::tui::keys::Action;
 use crate::tui::transcript::Entry;
 
-fn repo() -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "connor-tui-model-test-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+fn repo() -> connor_backend::scope::TestRepo {
+    let dir = connor_backend::scope::TestRepo::new("tui-model-test");
     std::fs::create_dir_all(dir.join("a")).unwrap();
-    dir.canonicalize().unwrap()
+    dir.canonical()
 }
 
 /// Two replies, each reporting token use.

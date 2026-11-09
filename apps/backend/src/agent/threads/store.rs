@@ -971,13 +971,7 @@ mod tests {
     use crate::llm::{ContentBlock, Provider, RawTurn};
 
     fn store() -> ThreadStore {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-store-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scope::TestRepo::new("store-test");
         ThreadStore::new(&dir)
     }
 
@@ -999,7 +993,6 @@ mod tests {
     #[test]
     fn creating_a_thread_keeps_the_state_folder_out_of_git_status() {
         let root = std::env::temp_dir().join(format!("connor-store-ignore-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let git = |args: &[&str]| {
             std::process::Command::new("git")
@@ -1027,7 +1020,6 @@ mod tests {
             std::fs::read_to_string(root.join(".connor-state/.gitignore")).unwrap(),
             "threads/\n"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1075,7 +1067,6 @@ mod tests {
         assert_eq!(loaded.messages, expected);
         attachments.hydrate(&mut loaded.messages);
         assert_eq!(loaded.messages, thread.messages);
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

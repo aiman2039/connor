@@ -1,6 +1,6 @@
 //! Custom commands and `/init` through the controller. Scripted model, no terminal.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use connor_backend::agent::ThreadStore;
@@ -17,14 +17,8 @@ use crate::tui::{ScriptedTurn, TuiCommand};
 
 const A_SPEC: &str = "# A\n\nOld words.\n\n```connor\ncomponent a\npurpose \"the a\"\n```\n";
 
-fn repo() -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "connor-tui-setup-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+fn repo() -> connor_backend::scope::TestRepo {
+    let dir = connor_backend::scope::TestRepo::new("tui-setup");
     let files: &[(&str, &str)] = &[
         (
             ".connor.jsonc",
@@ -59,7 +53,7 @@ fn repo() -> PathBuf {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
-    dir.canonicalize().unwrap()
+    dir.canonical()
 }
 
 fn controller(root: &Path, turns: serde_json::Value) -> Controller {
@@ -203,7 +197,6 @@ async fn custom_commands_show_in_the_popup_and_help_and_send_the_prompt() {
             .any(|n| n == "/audit (custom command from a/.connor/commands/audit.md)")
     );
     settle(&mut c).await;
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -226,7 +219,6 @@ async fn custom_scope_starts_a_thread_there_and_model_switches_it() {
     }
     assert_eq!(users(&c), ["Do fix the build in b."]);
     settle(&mut c).await;
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -251,7 +243,6 @@ async fn init_writes_a_missing_spec_without_asking_the_model() {
             .iter()
             .any(|n| n.contains("/init wrote `b/.connor.md`"))
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -305,5 +296,4 @@ async fn init_refresh_shows_a_diff_and_writes_only_on_y() {
             .iter()
             .any(|n| n == "/init wrote `a/.connor.md`")
     );
-    let _ = std::fs::remove_dir_all(&root);
 }

@@ -1,7 +1,6 @@
 //! One scripted turn through the controller and the bridge: send, permission prompt,
 //! allow once, finish. No model, no terminal.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use connor_backend::agent::{Approval, ThreadStore};
@@ -14,17 +13,11 @@ use super::transcript::{Entry, ToolStatus};
 use super::{ScriptedTurn, TuiCommand};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-fn repo() -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "connor-tui-test-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+fn repo() -> connor_backend::scope::TestRepo {
+    let dir = connor_backend::scope::TestRepo::new("tui-test");
     std::fs::create_dir_all(dir.join("a")).unwrap();
     std::fs::create_dir_all(dir.join("b")).unwrap();
-    dir.canonicalize().unwrap()
+    dir.canonical()
 }
 
 fn controller(root: &std::path::Path) -> Controller {
@@ -121,7 +114,6 @@ async fn one_turn_with_a_permission_prompt() {
     c.dispatch(Action::Fork);
     assert_eq!(c.app.threads.len(), 2);
     assert_eq!(c.app.threads[1].depth, 1);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn type_text(c: &mut Controller, text: &str) {
@@ -239,7 +231,6 @@ async fn slash_popup_completes_and_commands_run_instead_of_sending() {
     type_text(&mut c, "/exit");
     press(&mut c, KeyCode::Enter);
     assert!(c.done());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn scripted_controller(root: &std::path::Path, turns: serde_json::Value) -> Controller {
@@ -314,7 +305,6 @@ async fn queued_message_waits_for_the_permission_and_is_sent_when_the_run_ends()
     let entries = &c.app.transcript.entries;
     assert!(entries.contains(&Entry::User("then test\n\nand lint".into())));
     assert_eq!(entries.last(), Some(&Entry::Assistant("tests pass".into())));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -337,7 +327,6 @@ async fn cancel_puts_the_queued_message_back_and_queue_clear_drops_it() {
     settle(&mut c).await;
     assert_eq!(c.app.input.text(), "again");
     assert!(c.app.queue.text().is_none());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -415,7 +404,6 @@ async fn arrows_cycle_this_threads_history_and_ctrl_r_searches_it() {
     press(&mut again, KeyCode::Up);
     assert_eq!(again.app.input.text(), "/help");
     assert!(root.join(".connor-state/tui-history.jsonl").is_file());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -452,5 +440,4 @@ async fn ctrl_g_edits_the_input_in_the_editor() {
     press(&mut c, KeyCode::Esc);
     press(&mut c, KeyCode::Enter);
     assert_eq!(c.take_editor_request().as_deref(), Some(""));
-    let _ = std::fs::remove_dir_all(&root);
 }

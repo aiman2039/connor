@@ -13,14 +13,8 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 /// A git repo with a root component and component `a` (with a `.connor.md` block).
-fn repo() -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "connor-review-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+fn repo() -> crate::scope::TestRepo {
+    let dir = crate::scope::TestRepo::new("review");
     std::fs::create_dir_all(dir.join("a")).unwrap();
     std::fs::write(dir.join(".connor.jsonc"), r#"{ "title": "root" }"#).unwrap();
     std::fs::write(dir.join("a/.connor.jsonc"), r#"{ "title": "a" }"#).unwrap();
@@ -41,7 +35,7 @@ fn repo() -> PathBuf {
     ] {
         git(&dir, args);
     }
-    dir.canonicalize().unwrap()
+    dir.canonical()
 }
 
 fn patch(path: &str, body_bytes: usize) -> String {
@@ -169,7 +163,6 @@ fn gather_collects_the_diff_check_and_intent_of_touched_components() {
     .unwrap();
     let err = ReviewHelpers::gather(&clean, &ScipIndex::new()).unwrap_err();
     assert!(matches!(err, ReviewError::NoChanges { .. }));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]

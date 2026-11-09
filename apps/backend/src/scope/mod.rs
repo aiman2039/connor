@@ -13,8 +13,10 @@ pub mod git;
 pub(crate) mod test_skip;
 pub mod trust;
 
+mod test_repo;
 pub use atomic::{AtomicFile, ConnorMetaLock};
 pub use git::GitHelpers;
+pub use test_repo::TestRepo;
 pub use trust::{RepoTrust, TRUST_ENV};
 
 /// File name of a component's JSONC metadata. A folder with this file is a component.
@@ -1247,13 +1249,7 @@ mod tests {
 
     #[test]
     fn rule_sources_fall_back_and_append_overrides_and_connor_rules() {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-rules-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scope::TestRepo::new("rules");
         let write = |p: &str, t: &str| {
             let path = dir.join(p);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1300,16 +1296,8 @@ mod tests {
         assert_eq!(rules, "- Never touch b/\n- Run tests\n");
     }
 
-    fn temp_root(tag: &str) -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-scope-{tag}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn temp_root(tag: &str) -> crate::scope::TestRepo {
+        crate::scope::TestRepo::new(&format!("scope-{tag}"))
     }
 
     fn write(root: &Path, rel: &str, text: &str) {

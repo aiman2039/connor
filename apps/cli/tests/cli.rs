@@ -1,20 +1,12 @@
 #![allow(clippy::unwrap_used, reason = "test assertions may panic")]
 //! End-to-end runs of the `connor` binary on fixture repos.
 
-use std::path::PathBuf;
 use std::process::{Command, Output};
 
 const VALID: &str = "{ \"title\": \"T\", \"oneLiner\": \"O\" }";
 
-fn fixture(files: &[(&str, &str)]) -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "connor-cli-test-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+fn fixture(files: &[(&str, &str)]) -> connor_backend::scope::TestRepo {
+    let dir = connor_backend::scope::TestRepo::new("cli-test");
     for (path, content) in files {
         let path = dir.join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -88,7 +80,7 @@ fn untrusted_check_runs_no_program_from_the_git_config() {
 }
 
 /// A Rust repo whose build script would leave a marker file.
-fn repo_with_build_script() -> PathBuf {
+fn repo_with_build_script() -> connor_backend::scope::TestRepo {
     let dir = fixture(&[
         (".connor.jsonc", VALID),
         (
@@ -207,7 +199,7 @@ fn findings_exit_1_with_json() {
 }
 
 /// A stage 1 finding (C0001 for `b`) and a stage 2 finding (C0003 in `a`).
-fn two_stages() -> PathBuf {
+fn two_stages() -> connor_backend::scope::TestRepo {
     fixture(&[
         (".connor.jsonc", VALID),
         ("a/.connor.jsonc", VALID),
@@ -411,7 +403,7 @@ const BAD_SPEC: &str = "```connor\ncomponent bad\nuses b\nflwo f\n```\n";
 
 /// `a` declares `b` and allows a C0004 on `b` with no code: C0005 and C0007.
 /// `web` has a manifest and no metadata: C0001. `bad` has a broken spec: C0008.
-fn fixable() -> PathBuf {
+fn fixable() -> connor_backend::scope::TestRepo {
     fixture(&[
         (".connor.jsonc", VALID),
         ("a/.connor.jsonc", VALID),

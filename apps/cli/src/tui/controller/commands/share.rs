@@ -109,7 +109,7 @@ impl Controller {
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::sync::Arc;
 
     use connor_backend::llm::{ModelSettings, Provider};
@@ -121,16 +121,10 @@ mod tests {
     use crate::tui::transcript::Entry;
     use crate::tui::{ScriptedTurn, TuiCommand};
 
-    fn repo() -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-tui-share-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn repo() -> connor_backend::scope::TestRepo {
+        let dir = connor_backend::scope::TestRepo::new("tui-share");
         std::fs::create_dir_all(dir.join("a")).unwrap();
-        dir.canonicalize().unwrap()
+        dir.canonical()
     }
 
     fn controller(root: &Path, texts: &[&str]) -> Controller {
@@ -216,7 +210,6 @@ mod tests {
                 .unwrap()
                 .contains("N is a number from 1")
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -245,6 +238,5 @@ mod tests {
             Controller::export_path(&root, Some("a"), &id),
             root.join("a").join(format!("connor-thread-{id}.md"))
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

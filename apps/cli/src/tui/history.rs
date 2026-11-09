@@ -182,16 +182,8 @@ impl InputHistory {
 mod tests {
     use super::*;
 
-    fn root() -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-history-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn root() -> connor_backend::scope::TestRepo {
+        connor_backend::scope::TestRepo::new("history-test")
     }
 
     #[test]
@@ -243,6 +235,5 @@ mod tests {
         assert_eq!(again.entries().len(), HISTORY_CAP);
         let last = format!("m{}", REWRITE_AT + 2);
         assert_eq!(again.for_thread(Some("t"))[0], last);
-        let _ = std::fs::remove_dir_all(&root);
     }
 }
