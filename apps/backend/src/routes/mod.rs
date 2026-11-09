@@ -3118,7 +3118,7 @@ mod tests {
         )
         .await
         .0;
-        let json = PersistHelpers::snapshot(&state).await;
+        let json = PersistHelpers::snapshot(&state).await.unwrap();
         std::fs::create_dir_all(root.join(".connor-state")).unwrap();
         std::fs::write(PersistHelpers::path(&root), json).unwrap();
         let restarted = SharedState::new(root, Err("no model".to_string()));

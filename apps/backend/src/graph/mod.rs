@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use crate::error::BackendError;
 use crate::scip::{ScipGraph, ScipHelpers, ScipIndex, TYPE_KINDS};
-use crate::scope::{FlowEdge, FlowNode, GraphScanHelpers, ScopeHelpers};
+use crate::scope::{AtomicFile, FlowEdge, FlowNode, GraphScanHelpers, ScopeHelpers};
 use crate::spec::{SPEC_FILE, SpecParser};
 
 pub const GRAPH_VERSION: u32 = 1;
@@ -1077,15 +1077,11 @@ impl GraphHelpers {
                 path: path.display().to_string(),
                 reason: err.to_string(),
             })?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|source| BackendError::Io {
-                path: dir.display().to_string(),
+        AtomicFile::write(&path, format!("{text}\n").as_bytes()).map_err(|source| {
+            BackendError::Io {
+                path: path.display().to_string(),
                 source,
-            })?;
-        }
-        std::fs::write(&path, format!("{text}\n")).map_err(|source| BackendError::Io {
-            path: path.display().to_string(),
-            source,
+            }
         })
     }
 
@@ -1771,6 +1767,39 @@ mod tests {
         assert!(
             GraphHelpers::load_layout(&dir, GraphMode::Components).is_empty(),
             "reset"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn layout_save_replaces_the_file_and_keeps_other_modes() {
+        use std::io::Read;
+        let dir = std::env::temp_dir().join(format!("connor-layout-atomic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = GraphHelpers::layout_path(&dir);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let old = r#"{"files":{"f":{"x":1.0,"y":2.0}}}"#;
+        std::fs::write(&path, old).unwrap();
+        let mut old_reader = std::fs::File::open(&path).unwrap();
+
+        let positions = BTreeMap::from([("root".to_string(), (10.0, 20.0))]);
+        let valid_ids = BTreeSet::from(["root".to_string()]);
+        GraphHelpers::save_layout(&LayoutSaveRequest {
+            workspace_root: &dir,
+            mode: GraphMode::Components,
+            positions: &positions,
+            valid_ids: &valid_ids,
+            replace: false,
+        })
+        .unwrap();
+
+        let mut seen = String::new();
+        old_reader.read_to_string(&mut seen).unwrap();
+        assert_eq!(seen, old, "the old file is replaced, not truncated");
+        assert_eq!(
+            GraphHelpers::load_layout(&dir, GraphMode::Files).get("f"),
+            Some(&(1.0, 2.0)),
+            "other modes stay"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
