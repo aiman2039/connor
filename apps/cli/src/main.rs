@@ -16,6 +16,7 @@ mod api;
 mod chat;
 mod model;
 mod render;
+mod sarif;
 mod trace;
 mod tui;
 
@@ -35,6 +36,7 @@ use connor_backend::routes::{AccessGate, RouteHelpers};
 use connor_backend::scip::ScipIndex;
 use connor_backend::spec::MermaidHelpers;
 use render::{FixView, RenderHelpers};
+use sarif::SarifHelpers;
 use trace::{TraceCommand, TraceCommands};
 use tui::{TuiArgs, TuiCommand};
 
@@ -95,9 +97,10 @@ struct CheckArgs {
     /// Repo root. Default: git top-level of the current directory, else the current directory.
     #[arg(long)]
     root: Option<PathBuf>,
-    /// Output format.
-    #[arg(long, value_enum, default_value_t = Format::Text)]
-    format: Format,
+    /// Output format. `sarif` runs every stage (like `--all`), because a partial report
+    /// would mark findings of later stages as fixed.
+    #[arg(long, value_enum, default_value_t = CheckFormat::Text)]
+    format: CheckFormat,
     /// Print the explanation page for a code (e.g. C0004) and exit. Does not run the check.
     #[arg(long, value_name = "CODE")]
     explain: Option<String>,
@@ -156,6 +159,14 @@ struct InitArgs {
 enum Format {
     Text,
     Json,
+}
+
+/// `connor check --format`: [`Format`] plus SARIF.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum CheckFormat {
+    Text,
+    Json,
+    Sarif,
 }
 
 const EXIT_FINDINGS: u8 = 1;
@@ -229,12 +240,12 @@ impl CheckCommand {
         if *fix {
             return Self::fix(&FixRun {
                 root: &root,
-                format: *format,
+                format: Self::fix_format(*format)?,
                 add_uses: *fix_uses,
                 dry_run: *dry_run,
             });
         }
-        let mode = if *all {
+        let mode = if *all || *format == CheckFormat::Sarif {
             CheckMode::AllStages
         } else {
             CheckMode::FirstFailingStage
@@ -242,13 +253,23 @@ impl CheckCommand {
         let report =
             CheckHelpers::run(&root, &ScipIndex::new(), mode).map_err(|err| err.to_string())?;
         let output = match format {
-            Format::Text if *verbose => {
+            CheckFormat::Text if *verbose => {
                 RenderHelpers::text(&report) + &RenderHelpers::index_line(&report)
             }
-            Format::Text => RenderHelpers::text(&report),
-            Format::Json => RenderHelpers::json(&report).map_err(|err| err.to_string())?,
+            CheckFormat::Text => RenderHelpers::text(&report),
+            CheckFormat::Json => RenderHelpers::json(&report).map_err(|err| err.to_string())?,
+            CheckFormat::Sarif => SarifHelpers::render(&report).map_err(|err| err.to_string())?,
         };
         Self::finish(&output, &report)
+    }
+
+    /// `--fix` prints what it changed, which SARIF cannot say.
+    fn fix_format(format: CheckFormat) -> Result<Format, String> {
+        match format {
+            CheckFormat::Text => Ok(Format::Text),
+            CheckFormat::Json => Ok(Format::Json),
+            CheckFormat::Sarif => Err("`--fix` does not support `--format sarif`".to_string()),
+        }
     }
 
     /// Checks every stage, applies the mechanical fixes (or, in a dry run, only plans

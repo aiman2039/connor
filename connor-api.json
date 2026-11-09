@@ -4501,6 +4501,12 @@
         "signature": "pub target: Option<String>"
       },
       {
+        "path": "connor_backend::check::diagnostic::Diagnostic",
+        "kind": "Method",
+        "name": "key",
+        "signature": "pub fn key(&self) -> String"
+      },
+      {
         "path": "connor_backend::check::diagnostic::Stage",
         "kind": "Constant",
         "name": "ALL",
@@ -13137,6 +13143,18 @@
         "kind": "StaticMethod",
         "name": "text",
         "signature": "pub fn text(report: &CheckReport) -> String"
+      },
+      {
+        "path": "connor_cli::sarif",
+        "kind": "Struct",
+        "name": "SarifHelpers",
+        "signature": "pub struct SarifHelpers"
+      },
+      {
+        "path": "connor_cli::sarif::SarifHelpers",
+        "kind": "StaticMethod",
+        "name": "render",
+        "signature": "pub fn render(report: &CheckReport) -> Result<String, serde_json::Error>"
       },
       {
         "path": "connor_cli::trace",
