@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use super::thread::AgentThread;
 use super::worktree::WorktreeHelpers;
 use crate::llm::{ContentBlock, ImageRef, Message, Role};
+use crate::scope::AtomicFile;
 
 /// Repo-relative folder of the attachment files.
 pub const ATTACHMENTS_DIR: &str = ".connor-state/attachments";
@@ -141,7 +142,7 @@ impl AttachmentStore {
         let rel = format!("{ATTACHMENTS_DIR}/{thread_id}/{sha256}.{ext}");
         let path = self.root.join(&rel);
         if !path.is_file() {
-            Self::write(&path, &bytes).map_err(|source| AttachmentError::Io {
+            AtomicFile::write(&path, &bytes).map_err(|source| AttachmentError::Io {
                 path: rel.clone(),
                 source,
             })?;
@@ -156,15 +157,6 @@ impl AttachmentStore {
             bytes: bytes.len() as u64,
             data: Some(Arc::from(AttachmentHelpers::encode(&bytes))),
         })
-    }
-
-    fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, bytes)?;
-        std::fs::rename(&tmp, path)
     }
 
     /// Images already in the unsent user turn.

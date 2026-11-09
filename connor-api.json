@@ -12989,6 +12989,12 @@
       {
         "path": "connor_backend::scope::atomic::AtomicFile",
         "kind": "StaticMethod",
+        "name": "persist",
+        "signature": "pub fn persist(tmp: &Path, path: &Path) -> std::io::Result<()>"
+      },
+      {
+        "path": "connor_backend::scope::atomic::AtomicFile",
+        "kind": "StaticMethod",
         "name": "write",
         "signature": "pub fn write(path: &Path, contents: &[u8]) -> std::io::Result<()>"
       },
