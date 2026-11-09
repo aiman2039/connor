@@ -8,7 +8,8 @@
 //! A write policy also protects files that decide what Connor runs or allows: component
 //! specs, `.git`, `.connor-state` and the API baseline stay read-only inside a writable
 //! scope. Seatbelt denies them by path. Bubblewrap can only re-bind paths that exist, so
-//! a new spec file is found by comparing [`WritePolicy::spec_files`] after the command.
+//! a new spec file or baseline is found by comparing [`WritePolicy::spec_files`] after
+//! the command.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -188,9 +189,10 @@ pub struct WritePolicy {
 }
 
 impl WritePolicy {
-    /// Spec files (`.connor.jsonc`, `.connor.md`) in the scope today.
+    /// Spec files (`.connor.jsonc`, `.connor.md`) in the scope today, and the API baseline
+    /// when it exists.
     pub fn spec_files(&self) -> BTreeSet<PathBuf> {
-        ignore::WalkBuilder::new(&self.scope)
+        let mut files: BTreeSet<PathBuf> = ignore::WalkBuilder::new(&self.scope)
             .standard_filters(false)
             .filter_entry(|entry| {
                 let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
@@ -200,7 +202,12 @@ impl WritePolicy {
             .flatten()
             .filter(|entry| entry.file_name() == META_FILE || entry.file_name() == SPEC_FILE)
             .map(ignore::DirEntry::into_path)
-            .collect()
+            .collect();
+        let baseline = self.root.join(BASELINE_FILE);
+        if baseline.exists() {
+            files.insert(baseline);
+        }
+        files
     }
 
     /// Removes spec files that are not in `before` and returns them, repo-relative. Such
@@ -218,7 +225,7 @@ impl WritePolicy {
 
     /// The protected paths that exist today, for read-only binds.
     fn read_only_paths(&self) -> Vec<String> {
-        [".git", ".connor-state", BASELINE_FILE]
+        [".git", ".connor-state"]
             .into_iter()
             .map(|name| self.root.join(name))
             .chain(self.spec_files())
@@ -363,6 +370,11 @@ mod tests {
         assert!(!root.join("a/new/.connor.jsonc").exists());
         assert!(root.join("a/.connor.jsonc").exists());
         assert!(root.join("a/new/x.rs").exists());
+        std::fs::remove_file(root.join("connor-api.json")).unwrap();
+        let before = policy.spec_files();
+        std::fs::write(root.join("connor-api.json"), "{}").unwrap();
+        assert_eq!(policy.remove_new_spec_files(&before), ["connor-api.json"]);
+        assert!(!root.join("connor-api.json").exists());
     }
 
     /// A repo outside the temp folder with one of each protected path and a spec file in
@@ -388,8 +400,11 @@ mod tests {
 
     #[test]
     fn seatbelt_denies_protected_paths_in_a_writable_scope() {
+        if !cfg!(target_os = "macos") {
+            return;
+        }
         if Sandbox::detect() != Sandbox::Seatbelt {
-            eprintln!("skipped: no seatbelt");
+            crate::scope::test_skip::skipped("no seatbelt");
             return;
         }
         let root = protected_repo("seatbelt");
@@ -424,8 +439,11 @@ mod tests {
 
     #[test]
     fn seatbelt_allows_only_listed_dirs() {
+        if !cfg!(target_os = "macos") {
+            return;
+        }
         if Sandbox::detect() != Sandbox::Seatbelt {
-            eprintln!("skipped: no seatbelt");
+            crate::scope::test_skip::skipped("no seatbelt");
             return;
         }
         let base = std::env::temp_dir().join(format!("connor-sandbox-{}", std::process::id()));

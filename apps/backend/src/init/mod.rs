@@ -459,7 +459,7 @@ mod tests {
     #[test]
     fn real_index_fills_uses_from_dependencies() {
         if !rust_analyzer_available() {
-            eprintln!("skipped: rust-analyzer not installed");
+            crate::scope::test_skip::skipped("rust-analyzer not installed");
             return;
         }
         let dir = fixture(&[

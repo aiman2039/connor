@@ -1100,7 +1100,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn sandbox_blocks_writes_outside_scope_until_unsandboxed() {
         if Sandbox::detect() == Sandbox::None {
-            eprintln!("skipped: no OS sandbox");
+            crate::scope::test_skip::skipped("no OS sandbox");
             return;
         }
         let root = repo_outside_temp("tools");
@@ -1150,7 +1150,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn sandboxed_commands_cannot_add_a_component_spec() {
         if Sandbox::detect() == Sandbox::None {
-            eprintln!("skipped: no OS sandbox");
+            crate::scope::test_skip::skipped("no OS sandbox");
             return;
         }
         let root = repo_outside_temp("tools-spec");
