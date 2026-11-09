@@ -17,11 +17,8 @@ use connor_backend::agent::{
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
 use connor_backend::config::HarnessConfig;
-use connor_backend::feedback::FeedbackLog;
 use connor_backend::llm::{ModelClient, ModelPool, ModelSettings, Provider};
-use connor_backend::routes::{
-    ImportedThreadModel, LegacyThreadImport, PermissionFeedback, PermissionFeedbackInput,
-};
+use connor_backend::routes::{ImportedThreadModel, LegacyThreadImport};
 use connor_backend::scip::ScipIndex;
 use tokio::runtime::Handle;
 
@@ -477,18 +474,8 @@ impl Controller {
     }
 
     fn decide(&mut self, decision: Decision) -> Result<(), String> {
-        let Some(open) = &self.open else {
+        if self.open.is_none() {
             return Ok(());
-        };
-        if let Some(thread) = &open.thread {
-            let input = PermissionFeedbackInput {
-                header: &open.header,
-                thread,
-                decision,
-            };
-            if let Some(entry) = PermissionFeedback::entry(input) {
-                FeedbackLog::record(&self.root, &entry);
-            }
         }
         self.app.modal = None;
         self.start(Job::Resume(decision))
@@ -512,6 +499,7 @@ impl Controller {
             saved: open.saved,
             thread_root: open.thread_root.clone(),
             model: open.header.model.clone(),
+            header: open.header.clone(),
             job,
         });
         Ok(())

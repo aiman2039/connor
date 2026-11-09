@@ -13,9 +13,9 @@ use super::events::{ChunkJoiner, EventMapper};
 use super::prompt::{PermissionView, PromptText};
 use super::server::Shared;
 use crate::agent::{
-    AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentStore, Decision,
-    DisplayHelpers, DisplayItem, NewImage, NewWorktree, RunCancel, RunEnd, RunLimits, StoreError,
-    ThreadHeader, ThreadLock, ThreadStore, WorktreeHelpers,
+    AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentStore, DecideInput,
+    Decision, DisplayHelpers, DisplayItem, NewImage, NewWorktree, RunCancel, RunEnd, RunLimits,
+    StoreError, ThreadHeader, ThreadLock, ThreadStore, WorktreeHelpers,
 };
 use crate::llm::{ContentBlock as LlmBlock, ModelClient, Role, StopReason};
 use crate::scope::{RepoTrust, ScopeHelpers};
@@ -438,9 +438,12 @@ impl PromptRun<'_> {
                 ..
             } = &mut *state;
             let runner = self.runner(thread_root, &header.model);
-            end = runner
-                .resume(thread, decision, &mut |e| stream.event(e))
-                .await;
+            let input = DecideInput {
+                header,
+                thread,
+                decision,
+            };
+            end = runner.decide(input, &mut |e| stream.event(e)).await;
         }
     }
 

@@ -469,15 +469,10 @@ impl RouteHelpers {
     }
 
     /// `POST …/start`: what the body asks for, as a run input.
-    pub(super) fn start_input(
-        state: &SharedState,
-        id: &str,
-        body: AgentStartBody,
-    ) -> Result<AgentInput, BackendError> {
+    pub(super) fn start_input(body: AgentStartBody) -> Result<AgentInput, BackendError> {
         match body {
             AgentStartBody::Message(body) => Self::message_input(body),
             AgentStartBody::Decision(AgentDecisionBody { decision }) => {
-                Self::record_permission_decision(state, id, decision);
                 Ok(AgentInput::Decision(decision))
             }
             AgentStartBody::Command(body) => Self::command_input(body),
@@ -785,7 +780,6 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
         Json(body): Json<AgentDecisionBody>,
     ) -> Result<Json<AgentRunResponse>, BackendError> {
-        Self::record_permission_decision(&state, &id, body.decision);
         Self::run_agent(&state, &id, AgentInput::Decision(body.decision)).await
     }
 

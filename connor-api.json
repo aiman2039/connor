@@ -359,6 +359,36 @@
         "signature": "pub fn touched(thread: &AgentThread) -> Vec<String>"
       },
       {
+        "path": "connor_backend::agent::decisions",
+        "kind": "Struct",
+        "name": "DecideInput",
+        "signature": "pub struct DecideInput<'a>"
+      },
+      {
+        "path": "connor_backend::agent::decisions::AgentRunner<'_>",
+        "kind": "Method",
+        "name": "decide",
+        "signature": "pub async fn decide(&self, input: DecideInput<'_>, on_event: &mut dyn FnMut(AgentEvent) + Send) -> Result<RunEnd, AgentError>"
+      },
+      {
+        "path": "connor_backend::agent::decisions::DecideInput",
+        "kind": "Field",
+        "name": "decision",
+        "signature": "pub decision: Decision"
+      },
+      {
+        "path": "connor_backend::agent::decisions::DecideInput",
+        "kind": "Field",
+        "name": "header",
+        "signature": "pub header: &'a ThreadHeader"
+      },
+      {
+        "path": "connor_backend::agent::decisions::DecideInput",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: &'a mut AgentThread"
+      },
+      {
         "path": "connor_backend::agent::display",
         "kind": "Enum",
         "name": "DisplayItem",
@@ -10755,46 +10785,10 @@
         "signature": "pub struct FeedbackQuery"
       },
       {
-        "path": "connor_backend::routes::feedback",
-        "kind": "Struct",
-        "name": "PermissionFeedback",
-        "signature": "pub struct PermissionFeedback"
-      },
-      {
-        "path": "connor_backend::routes::feedback",
-        "kind": "Struct",
-        "name": "PermissionFeedbackInput",
-        "signature": "pub struct PermissionFeedbackInput<'a>"
-      },
-      {
         "path": "connor_backend::routes::feedback::FeedbackQuery",
         "kind": "Field",
         "name": "limit",
         "signature": "pub limit: Option<usize>"
-      },
-      {
-        "path": "connor_backend::routes::feedback::PermissionFeedback",
-        "kind": "StaticMethod",
-        "name": "entry",
-        "signature": "pub fn entry(input: PermissionFeedbackInput<'_>) -> Option<FeedbackEntry>"
-      },
-      {
-        "path": "connor_backend::routes::feedback::PermissionFeedbackInput",
-        "kind": "Field",
-        "name": "decision",
-        "signature": "pub decision: Decision"
-      },
-      {
-        "path": "connor_backend::routes::feedback::PermissionFeedbackInput",
-        "kind": "Field",
-        "name": "header",
-        "signature": "pub header: &'a ThreadHeader"
-      },
-      {
-        "path": "connor_backend::routes::feedback::PermissionFeedbackInput",
-        "kind": "Field",
-        "name": "thread",
-        "signature": "pub thread: &'a AgentThread"
       },
       {
         "path": "connor_backend::routes::gate",
@@ -14779,6 +14773,12 @@
         "kind": "Field",
         "name": "client",
         "signature": "pub client: Arc<ModelClient, Global>"
+      },
+      {
+        "path": "connor_cli::tui::bridge::RunInput",
+        "kind": "Field",
+        "name": "header",
+        "signature": "pub header: ThreadHeader"
       },
       {
         "path": "connor_cli::tui::bridge::RunInput",

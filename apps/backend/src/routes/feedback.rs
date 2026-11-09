@@ -9,11 +9,10 @@ use axum::extract::{Query, State};
 use serde::Deserialize;
 
 use super::{RouteHelpers, SharedState};
-use crate::agent::{AgentThread, Approval, Decision, ThreadHeader, ThreadStore};
 use crate::error::BackendError;
 use crate::feedback::{
     EdgeSubject, FeedbackDecision, FeedbackEntry, FeedbackLog, FeedbackSubject, FeedbackSummary,
-    PermissionSubject, ReviewSubject,
+    ReviewSubject,
 };
 use crate::queue::ReviewItem;
 use crate::scope::InferredEdgeMeta;
@@ -33,66 +32,6 @@ pub(super) struct ReviewBatch<'a> {
 pub struct FeedbackQuery {
     #[serde(default)]
     pub limit: Option<usize>,
-}
-
-/// Input for [`PermissionFeedback::entry`].
-pub struct PermissionFeedbackInput<'a> {
-    pub header: &'a ThreadHeader,
-    /// The thread before the decision is applied (its `pending` holds the request).
-    pub thread: &'a AgentThread,
-    pub decision: Decision,
-}
-
-/// Builds the log entry for an agent permission answer. Shared by the HTTP route and
-/// `connor chat`.
-pub struct PermissionFeedback;
-
-impl PermissionFeedback {
-    /// `None` when the thread has no pending request.
-    pub fn entry(input: PermissionFeedbackInput<'_>) -> Option<FeedbackEntry> {
-        let PermissionFeedbackInput {
-            header,
-            thread,
-            decision,
-        } = input;
-        let pending = thread.pending.as_ref()?;
-        Some(FeedbackEntry {
-            decision: match decision {
-                Decision::AllowOnce => FeedbackDecision::AllowOnce,
-                Decision::AllowAlways => FeedbackDecision::AllowAlways,
-                Decision::Deny => FeedbackDecision::Deny,
-            },
-            subject: FeedbackSubject::AgentPermission(Self::subject(pending.approval())),
-            scope: thread.scope.clone(),
-            thread_id: Some(thread.id.clone()),
-            model: Some(header.model.clone()),
-        })
-    }
-
-    /// The request without tool output: a write's path and reason, a command's argv, an
-    /// MCP tool's name (never its input).
-    fn subject(approval: &Approval) -> PermissionSubject {
-        let (kind, path, reason, argv) = match approval {
-            Approval::Write { path, reason } => {
-                ("write", Some(path.clone()), Some(reason.clone()), None)
-            }
-            Approval::Command { argv } => ("command", None, None, Some(argv.clone())),
-            Approval::Unsandboxed { argv, .. } => ("unsandboxed", None, None, Some(argv.clone())),
-            // Server and tool only: the call input can hold anything the model sent.
-            Approval::Mcp { server, tool, .. } => (
-                "mcp",
-                None,
-                None,
-                Some(vec![format!("mcp__{server}__{tool}")]),
-            ),
-        };
-        PermissionSubject {
-            kind: kind.to_string(),
-            path,
-            reason,
-            argv,
-        }
-    }
 }
 
 impl RouteHelpers {
@@ -167,21 +106,6 @@ impl RouteHelpers {
                     model: None,
                 },
             );
-        }
-    }
-
-    /// Logs the answer to the agent thread's pending request, read before the run applies it.
-    pub(super) fn record_permission_decision(state: &SharedState, id: &str, decision: Decision) {
-        let root = Self::canonical_root(state).unwrap_or_else(|_| state.workspace_root.clone());
-        let Ok((header, thread, _)) = ThreadStore::new(&root).load(id) else {
-            return;
-        };
-        if let Some(entry) = PermissionFeedback::entry(PermissionFeedbackInput {
-            header: &header,
-            thread: &thread,
-            decision,
-        }) {
-            FeedbackLog::record(&root, &entry);
         }
     }
 }
