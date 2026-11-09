@@ -185,14 +185,8 @@ mod tests {
     }
 
     /// A git repo with one commit: `a/f.txt`, `b/keep.txt`.
-    fn git_repo() -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-tui-worktree-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn git_repo() -> connor_backend::scope::TestRepo {
+        let dir = connor_backend::scope::TestRepo::new("tui-worktree");
         std::fs::create_dir_all(dir.join("a")).unwrap();
         std::fs::create_dir_all(dir.join("b")).unwrap();
         std::fs::write(dir.join("a/f.txt"), "hello\n").unwrap();
@@ -207,7 +201,7 @@ mod tests {
         ] {
             git(&dir, args);
         }
-        dir.canonicalize().unwrap()
+        dir.canonical()
     }
 
     fn controller(root: &Path, worktree: bool) -> Controller {
@@ -326,7 +320,6 @@ mod tests {
         press(&mut c, KeyCode::Char('d'));
         assert_eq!(c.app.overlay.take().unwrap().diff.unwrap().files.len(), 2);
         c.app.status.running = false;
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -345,7 +338,6 @@ mod tests {
             );
             assert!(c.app.overlay.is_none());
         }
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -425,6 +417,5 @@ mod tests {
         assert!(text.contains("Folder       removed"), "{text}");
         run(&mut c, "/diff");
         assert!(c.app.flash.as_deref().unwrap().contains("was removed"));
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -290,16 +290,8 @@ pub(crate) mod tests {
         bytes
     }
 
-    pub(crate) fn repo() -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-attach-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    pub(crate) fn repo() -> crate::scope::TestRepo {
+        crate::scope::TestRepo::new("attach")
     }
 
     #[test]
@@ -339,7 +331,6 @@ pub(crate) mod tests {
         let (served, media_type) = store.file(&thread, &first.sha256).unwrap();
         assert_eq!((served, media_type.as_str()), (bytes, "image/png"));
         assert!(store.file(&thread, "nope").is_none());
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -382,7 +373,6 @@ pub(crate) mod tests {
         store.attach(&mut thread, &nine[..8]).unwrap();
         let err = store.attach(&mut thread, &nine[..1]).unwrap_err();
         assert!(matches!(err, AttachmentError::TooMany { count: 9 }));
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -420,7 +410,6 @@ pub(crate) mod tests {
             Some(AttachmentHelpers::encode(&bytes).as_str())
         );
         assert_eq!(data(&messages[1]), None);
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

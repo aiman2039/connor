@@ -1501,14 +1501,8 @@ impl RouteScan<'_> {
 mod tests {
     use super::*;
 
-    fn fixture() -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-graph-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn fixture() -> crate::scope::TestRepo {
+        let dir = crate::scope::TestRepo::new("graph-test");
         std::fs::create_dir_all(dir.join("crates/a/src")).unwrap();
         std::fs::create_dir_all(dir.join("crates/b/src")).unwrap();
         std::fs::create_dir_all(dir.join("web/src")).unwrap();
@@ -1710,7 +1704,6 @@ mod tests {
                 "nodes must be sorted"
             );
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1732,13 +1725,11 @@ mod tests {
             );
         }
         assert_eq!(routes.len(), 3);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn routes_get_nest_prefix() {
         let dir = std::env::temp_dir().join(format!("connor-nest-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(
             dir.join("src/routes.rs"),
@@ -1757,7 +1748,6 @@ mod tests {
             routes.contains(&("GET".to_string(), "/root".to_string())),
             "unnested route must keep its path: {routes:?}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1858,7 +1848,6 @@ mod tests {
                 assert!(nodes.iter().all(|n| n["row"].as_u64().unwrap() <= 4));
             }
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1891,14 +1880,12 @@ mod tests {
             GraphHelpers::load_layout(&dir, GraphMode::Components).is_empty(),
             "reset"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn layout_save_replaces_the_file_and_keeps_other_modes() {
         use std::io::Read;
         let dir = std::env::temp_dir().join(format!("connor-layout-atomic-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
         let path = GraphHelpers::layout_path(&dir);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let old = r#"{"files":{"f":{"x":1.0,"y":2.0}}}"#;
@@ -1924,6 +1911,5 @@ mod tests {
             Some(&(1.0, 2.0)),
             "other modes stay"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

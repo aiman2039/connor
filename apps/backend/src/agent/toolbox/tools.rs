@@ -822,14 +822,8 @@ impl ToolHelpers {
 pub(crate) mod tests {
     use super::*;
 
-    fn repo() -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-tools-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn repo() -> crate::scope::TestRepo {
+        let dir = crate::scope::TestRepo::new("tools-test");
         std::fs::create_dir_all(dir.join("a/src")).unwrap();
         std::fs::create_dir_all(dir.join("b")).unwrap();
         std::fs::write(
@@ -838,7 +832,7 @@ pub(crate) mod tests {
         )
         .unwrap();
         std::fs::write(dir.join("b/x.txt"), "x\n").unwrap();
-        dir.canonicalize().unwrap()
+        dir.canonical()
     }
 
     async fn run(root: &Path, scope: &str, name: &str, input: Value) -> ToolOutcome {
@@ -1144,7 +1138,6 @@ pub(crate) mod tests {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/sandbox-tests")
             .join(format!("{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("a")).unwrap();
         std::fs::create_dir_all(dir.join("b")).unwrap();
         dir.canonicalize().unwrap()

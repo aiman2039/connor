@@ -206,15 +206,8 @@ mod tests {
         assert!(status.success(), "git {args:?}");
     }
 
-    fn repo() -> std::path::PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-lifecycle-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+    fn repo() -> crate::scope::TestRepo {
+        let dir = crate::scope::TestRepo::new("lifecycle-test");
         std::fs::write(dir.join("f.txt"), "hello\n").unwrap();
         git(&dir, &["init", "-q"]);
         git(&dir, &["config", "user.email", "t@t"]);
@@ -222,7 +215,7 @@ mod tests {
         git(&dir, &["config", "commit.gpgsign", "false"]);
         git(&dir, &["add", "-A"]);
         git(&dir, &["commit", "-qm", "base"]);
-        dir.canonicalize().unwrap()
+        dir.canonical()
     }
 
     fn header(id: &str) -> ThreadHeader {

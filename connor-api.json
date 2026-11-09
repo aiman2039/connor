@@ -14197,6 +14197,30 @@
         "signature": "pub fn command(dir: &Path) -> Command"
       },
       {
+        "path": "connor_backend::scope::test_repo",
+        "kind": "Struct",
+        "name": "TestRepo",
+        "signature": "pub struct TestRepo"
+      },
+      {
+        "path": "connor_backend::scope::test_repo::TestRepo",
+        "kind": "Method",
+        "name": "canonical",
+        "signature": "pub fn canonical(self) -> Self"
+      },
+      {
+        "path": "connor_backend::scope::test_repo::TestRepo",
+        "kind": "Method",
+        "name": "to_path_buf",
+        "signature": "pub fn to_path_buf(&self) -> PathBuf"
+      },
+      {
+        "path": "connor_backend::scope::test_repo::TestRepo",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(tag: &str) -> Self"
+      },
+      {
         "path": "connor_backend::scope::trust",
         "kind": "Constant",
         "name": "TRUST_ENV",

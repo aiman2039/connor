@@ -286,7 +286,7 @@ impl Controller {
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::sync::Arc;
 
     use connor_backend::agent::ThreadStore;
@@ -299,16 +299,10 @@ mod tests {
     use crate::tui::transcript::Entry;
     use crate::tui::{ScriptedTurn, TuiCommand};
 
-    fn repo() -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-tui-history-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn repo() -> connor_backend::scope::TestRepo {
+        let dir = connor_backend::scope::TestRepo::new("tui-history");
         std::fs::create_dir_all(dir.join("a")).unwrap();
-        dir.canonicalize().unwrap()
+        dir.canonical()
     }
 
     /// A controller whose model replies with `texts`, one per call.
@@ -442,7 +436,6 @@ mod tests {
         assert!(fresh.messages.is_empty());
         assert_eq!(c.app.selected_thread(), Some(new.as_str()));
         assert!(notices(&c).contains("summary carried over"));
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -461,7 +454,6 @@ mod tests {
         assert_ne!(new, old);
         let (_, fresh, _) = ThreadStore::new(&root).load(&new).unwrap();
         assert_eq!(fresh.summary.as_deref(), Some("SUMMARY"));
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -503,7 +495,6 @@ mod tests {
                 .is_some_and(|f| f.contains("/context clear"))
         );
         assert_eq!(c.app.input.text(), "/context drop");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -536,6 +527,5 @@ mod tests {
         enter(&mut c, "/summary edit");
         assert!(c.take_edit().is_none());
         settle(&mut c).await;
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

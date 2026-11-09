@@ -47,7 +47,6 @@ impl DriftHelpers {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
 
     use super::*;
     use crate::check::{CheckHelpers, CheckMode, CheckReport};
@@ -64,14 +63,8 @@ mod tests {
     }
 
     /// One crate, two module components: `a` has public and private items, `b` one const.
-    fn workspace(a_lib: &str) -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-drift-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn workspace(a_lib: &str) -> crate::scope::TestRepo {
+        let dir = crate::scope::TestRepo::new("drift-test");
         for (path, content) in [
             (".connor.jsonc", META),
             (

@@ -280,14 +280,8 @@ impl MentionHelpers {
 mod tests {
     use super::*;
 
-    fn repo() -> std::path::PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-mentions-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn repo() -> crate::scope::TestRepo {
+        let dir = crate::scope::TestRepo::new("mentions");
         std::fs::create_dir_all(dir.join("src")).unwrap();
         dir
     }
@@ -353,7 +347,6 @@ mod tests {
             report.summary().unwrap(),
             "attached: 2 files (src/a.rs, long.txt) · not attached: logo.bin (binary), huge.txt (too large), src (a folder), ../x (outside the repo)"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -387,7 +380,6 @@ mod tests {
                 .unwrap()
                 .starts_with("attached: 1 image (shot.png)")
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -401,6 +393,5 @@ mod tests {
         });
         assert_eq!(report.summary(), None);
         assert_eq!(thread.pending_context(), None);
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

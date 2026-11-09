@@ -1,7 +1,7 @@
 //! A reopened thread shows what the live run showed: the same lines (`!cmd`, `@path`,
 //! notices) and the same token counts as `/status`. Scripted model, no terminal.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use connor_backend::llm::{ModelSettings, Provider};
@@ -13,17 +13,11 @@ use crate::tui::TuiCommand;
 use crate::tui::keys::KeyMap;
 use crate::tui::transcript::{Entry, ToolStatus};
 
-fn repo() -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "connor-tui-reopen-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+fn repo() -> connor_backend::scope::TestRepo {
+    let dir = connor_backend::scope::TestRepo::new("tui-reopen");
     std::fs::create_dir_all(dir.join("a")).unwrap();
     std::fs::write(dir.join("a/f.txt"), "hello\n").unwrap();
-    dir.canonicalize().unwrap()
+    dir.canonical()
 }
 
 fn controller(root: &Path, turns: Value) -> Controller {
@@ -134,7 +128,6 @@ async fn reopened_thread_keeps_its_tokens_and_status_agrees() {
         status_context(&mut c),
         "Context    257 on the last call; never compacts automatically"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -186,5 +179,4 @@ async fn reopened_thread_shows_commands_mentions_and_notices_as_live() {
     reopen(&mut c);
     let reopened = shown(&c.app.transcript.entries);
     assert_eq!(reopened, live);
-    let _ = std::fs::remove_dir_all(&root);
 }

@@ -150,7 +150,7 @@ impl Controller {
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::sync::Arc;
 
     use connor_backend::agent::ThreadStore;
@@ -164,18 +164,12 @@ mod tests {
     use crate::tui::transcript::Entry;
     use crate::tui::{ScriptedTurn, TuiCommand};
 
-    fn repo() -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-tui-mention-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn repo() -> connor_backend::scope::TestRepo {
+        let dir = connor_backend::scope::TestRepo::new("tui-mention");
         std::fs::create_dir_all(dir.join("a")).unwrap();
         std::fs::write(dir.join("a/main.rs"), "fn main() {}\n").unwrap();
         std::fs::write(dir.join("notes.md"), "notes\n").unwrap();
-        dir.canonicalize().unwrap()
+        dir.canonical()
     }
 
     fn controller(root: &Path, texts: &[&str]) -> Controller {
@@ -288,7 +282,6 @@ mod tests {
             "{first}"
         );
         assert!(first.contains("read @a/main.rs and @me"), "{first}");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -334,7 +327,6 @@ mod tests {
         // Reopened: the saved history shows the same line.
         let reopened = crate::tui::transcript::Transcript::from_thread(&thread);
         assert_eq!(reopened.entries[0], Entry::User(line));
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -391,7 +383,6 @@ mod tests {
                 .unwrap()
                 .contains("no finished reply")
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -420,6 +411,5 @@ mod tests {
         assert!(!c.take_redraw());
         key(&mut c, KeyCode::Char('z'), KeyModifiers::CONTROL);
         assert_eq!(c.take_suspend(), cfg!(unix));
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

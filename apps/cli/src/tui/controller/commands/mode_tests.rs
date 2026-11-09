@@ -1,7 +1,7 @@
 //! Plan mode (Shift+Tab, `/plan`), `!cmd` and the todo list through the controller.
 //! Scripted model, no terminal.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use connor_backend::agent::{Approval, ThreadStore, TodoStatus};
@@ -14,17 +14,11 @@ use crate::tui::keys::KeyMap;
 use crate::tui::transcript::{Entry, ToolStatus};
 use crate::tui::{ScriptedTurn, TuiCommand};
 
-fn repo() -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "connor-tui-mode-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+fn repo() -> connor_backend::scope::TestRepo {
+    let dir = connor_backend::scope::TestRepo::new("tui-mode");
     std::fs::create_dir_all(dir.join("a")).unwrap();
     std::fs::write(dir.join("a/f.txt"), "hello\n").unwrap();
-    dir.canonicalize().unwrap()
+    dir.canonical()
 }
 
 fn controller(root: &Path, turns: Value) -> Controller {

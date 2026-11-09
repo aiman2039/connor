@@ -1,6 +1,6 @@
 //! `/requests`, `/check` and `/scope` through the controller. No model, no terminal.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use connor_backend::agent::{
@@ -15,20 +15,14 @@ use crate::tui::keys::KeyMap;
 use crate::tui::state::PickKind;
 use crate::tui::transcript::Entry;
 
-fn repo() -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "connor-tui-connor-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+fn repo() -> connor_backend::scope::TestRepo {
+    let dir = connor_backend::scope::TestRepo::new("tui-connor");
     std::fs::create_dir_all(dir.join("a/x")).unwrap();
     std::fs::write(dir.join(".connor.jsonc"), r#"{ "oneLiner": "the root" }"#).unwrap();
     std::fs::write(dir.join("a/.connor.jsonc"), r#"{ "oneLiner": "the a" }"#).unwrap();
     std::fs::create_dir_all(dir.join("b")).unwrap();
     std::fs::write(dir.join("b/.connor.jsonc"), "{}").unwrap();
-    dir.canonicalize().unwrap()
+    dir.canonical()
 }
 
 fn controller(root: &Path) -> Controller {
