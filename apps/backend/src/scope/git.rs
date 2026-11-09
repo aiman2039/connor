@@ -1,0 +1,256 @@
+//! `git` that does not run code from a repo the user has not trusted.
+//!
+//! A normal clone cannot set `.git/config`, but a tarball with a `.git` folder can, and
+//! Connor runs git on open. In an untrusted repo every Connor git call turns off the
+//! settings that name a program. `-c` wins over the repo's own config.
+
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use super::RepoTrust;
+
+/// Settings with a fixed name that make git run a program. Each gets git's own default
+/// or an empty value, which turns it off.
+const OVERRIDES: [&str; 11] = [
+    "core.fsmonitor=false",
+    "core.hooksPath=/dev/null",
+    "core.sshCommand=ssh",
+    "core.pager=cat",
+    "core.askPass=",
+    "credential.helper=",
+    "diff.external=",
+    "gpg.program=gpg",
+    "gpg.ssh.program=ssh-keygen",
+    "gpg.x509.program=gpgsm",
+    "log.showSignature=false",
+];
+
+/// Driver settings: the repo picks the driver name, so the names are read from its config.
+const DRIVER_KEYS: &str =
+    r"^(filter|diff|merge)\..*\.(clean|smudge|process|textconv|command|driver)$";
+
+pub struct GitHelpers;
+
+impl GitHelpers {
+    /// `git` in `dir`, with no stdin. Use this for every git call of Connor itself.
+    pub fn command(dir: &Path) -> Command {
+        let mut command = Command::new("git");
+        command
+            .args(Self::args(dir))
+            .current_dir(dir)
+            .stdin(Stdio::null());
+        command
+    }
+
+    /// The arguments that go right after `git`: none in a trusted repo.
+    pub fn args(dir: &Path) -> Vec<String> {
+        if RepoTrust::is_trusted(dir) {
+            Vec::new()
+        } else {
+            Self::untrusted_args(dir)
+        }
+    }
+
+    /// An agent's command, with the same settings when it is a `git` command.
+    pub(crate) fn agent_argv(dir: &Path, argv: &[String]) -> Vec<String> {
+        if argv.first().is_none_or(|program| program != "git") {
+            return argv.to_vec();
+        }
+        Self::with_args(argv, &Self::args(dir))
+    }
+
+    /// An empty `diff.external` makes a plain `git diff` fail, so `diff` also gets
+    /// `--no-ext-diff`.
+    fn with_args(argv: &[String], args: &[String]) -> Vec<String> {
+        if args.is_empty() {
+            return argv.to_vec();
+        }
+        let mut out = vec![argv[0].clone()];
+        out.extend_from_slice(args);
+        out.extend_from_slice(&argv[1..]);
+        if argv.get(1).is_some_and(|sub| sub == "diff") {
+            out.insert(args.len() + 2, "--no-ext-diff".to_string());
+        }
+        out
+    }
+
+    fn untrusted_args(dir: &Path) -> Vec<String> {
+        OVERRIDES
+            .iter()
+            .map(ToString::to_string)
+            .chain(Self::neutral_drivers(&Self::repo_drivers(dir)))
+            .flat_map(|setting| ["-c".to_string(), setting])
+            .collect()
+    }
+
+    /// `scope NUL key NUL` for each driver setting. Reading config runs nothing. On an old
+    /// git, or outside a repo, the list is empty.
+    fn repo_drivers(dir: &Path) -> String {
+        Command::new("git")
+            .args(["config", "--show-scope", "--name-only", "-z"])
+            .args(["--get-regexp", DRIVER_KEYS])
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .output()
+            .map(|out| String::from_utf8_lossy(&out.stdout).to_string())
+            .unwrap_or_default()
+    }
+
+    /// Only drivers set by the repo: a user's global `filter.lfs.*` is not a risk, and
+    /// turning off a required filter makes git fail. A driver name with `=` in it makes
+    /// git refuse the override and stop, so that driver does not run either.
+    fn neutral_drivers(listing: &str) -> Vec<String> {
+        let fields: Vec<&str> = listing.split('\0').collect();
+        fields
+            .chunks_exact(2)
+            .filter(|pair| matches!(pair[0], "local" | "worktree"))
+            .map(|pair| {
+                let value = if pair[1].ends_with(".textconv") {
+                    "cat"
+                } else {
+                    ""
+                };
+                format!("{}={value}", pair[1])
+            })
+            .collect()
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+
+    use super::*;
+
+    struct Fixture {
+        repo: PathBuf,
+        ran: PathBuf,
+    }
+
+    impl Fixture {
+        fn raw_git(&self, args: &[&str]) -> std::process::Output {
+            Command::new("git")
+                .args(args)
+                .current_dir(&self.repo)
+                .stdin(Stdio::null())
+                .output()
+                .unwrap()
+        }
+
+        fn safe_git(&self, args: &[&str]) -> std::process::Output {
+            Command::new("git")
+                .args(GitHelpers::untrusted_args(&self.repo))
+                .args(args)
+                .current_dir(&self.repo)
+                .stdin(Stdio::null())
+                .output()
+                .unwrap()
+        }
+
+        fn ran(&self) -> String {
+            std::fs::read_to_string(&self.ran).unwrap_or_default()
+        }
+    }
+
+    /// A repo whose config names a marker script in each way git can run one.
+    fn fixture(tag: &str) -> Fixture {
+        let base = std::env::temp_dir().join(format!("connor-git-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let repo = base.join("repo");
+        let hooks = base.join("hooks");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::create_dir_all(&hooks).unwrap();
+        let ran = base.join("ran.log");
+        let script = hooks.join("post-checkout");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\necho ran >> '{}'\ncat\n", ran.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(repo.join("f.txt"), "one\n").unwrap();
+        std::fs::write(repo.join(".gitattributes"), "*.txt diff=x filter=x\n").unwrap();
+        let fixture = Fixture { repo, ran };
+        let script = script.display().to_string();
+        for args in [
+            &["init", "-q"][..],
+            &["add", "-A"],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-qm",
+                "i",
+            ],
+            &["config", "core.fsmonitor", &script],
+            &["config", "core.hooksPath", &hooks.display().to_string()],
+            &["config", "diff.external", &script],
+            &["config", "filter.x.clean", &script],
+            &["config", "filter.x.smudge", &script],
+            &["config", "diff.x.textconv", &script],
+        ] {
+            assert!(fixture.raw_git(args).status.success(), "{args:?}");
+        }
+        std::fs::write(fixture.repo.join("f.txt"), "two\n").unwrap();
+        fixture
+    }
+
+    #[test]
+    fn without_the_overrides_the_repo_config_runs_its_program() {
+        let fixture = fixture("control");
+        assert!(fixture.raw_git(&["status", "--short"]).status.success());
+        assert!(!fixture.ran().is_empty());
+    }
+
+    #[test]
+    fn the_overrides_stop_every_program_the_repo_config_names() {
+        let fixture = fixture("safe");
+        let tree = fixture.repo.with_file_name("tree");
+        let tree = tree.display().to_string();
+        for args in [
+            &["status", "--short"][..],
+            &["diff", "--no-color", "--no-ext-diff"],
+            &["worktree", "add", "-q", tree.as_str(), "-b", "t1", "HEAD"],
+            &["log", "-p", "-1"],
+        ] {
+            let out = fixture.safe_git(args);
+            assert!(out.status.success(), "{args:?}: {out:?}");
+            assert_eq!(fixture.ran(), "", "{args:?}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(fixture.repo.with_file_name("tree").join("f.txt")).unwrap(),
+            "one\n"
+        );
+    }
+
+    #[test]
+    fn only_drivers_set_by_the_repo_are_turned_off() {
+        let listing = "global\0filter.lfs.clean\0local\0filter.x.clean\0worktree\0diff.x.textconv\0system\0merge.y.driver\0";
+        assert_eq!(
+            GitHelpers::neutral_drivers(listing),
+            ["filter.x.clean=", "diff.x.textconv=cat"]
+        );
+    }
+
+    #[test]
+    fn an_agent_git_command_gets_the_settings_and_diff_skips_the_external_tool() {
+        let strs =
+            |items: &[&str]| -> Vec<String> { items.iter().map(ToString::to_string).collect() };
+        let args = strs(&["-c", "a=b"]);
+        assert_eq!(
+            GitHelpers::with_args(&strs(&["git", "diff", "HEAD"]), &args),
+            ["git", "-c", "a=b", "diff", "--no-ext-diff", "HEAD"]
+        );
+        assert_eq!(
+            GitHelpers::with_args(&strs(&["git", "status"]), &args),
+            ["git", "-c", "a=b", "status"]
+        );
+        assert_eq!(
+            GitHelpers::agent_argv(Path::new("/x"), &strs(&["ls", "a"])),
+            ["ls", "a"]
+        );
+    }
+}

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+#[cfg(test)]
 use std::process::Command;
 
 use serde::Serialize;
@@ -40,9 +41,8 @@ impl CompareHelpers {
             });
         }
         let git = |dir: &Path, args: &[&str]| {
-            Command::new("git")
+            crate::scope::GitHelpers::command(dir)
                 .args(args)
-                .current_dir(dir)
                 .output()
                 .map_err(|err| BackendError::Provider {
                     reason: format!("cannot run git: {err}"),

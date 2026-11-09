@@ -211,9 +211,8 @@ impl GraphHelpers {
     }
 
     pub fn commit(workspace_root: &Path) -> String {
-        Command::new("git")
+        crate::scope::GitHelpers::command(workspace_root)
             .args(["rev-parse", "HEAD"])
-            .current_dir(workspace_root)
             .output()
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .ok()

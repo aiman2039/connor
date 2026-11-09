@@ -101,10 +101,17 @@ line); the web shows it above the composer of the Agent panel (click to fold);
 Hooks, checks and MCP servers from `.connor.jsonc` run outside the sandbox. Connor runs
 them only in a repo you trust. `connor chat`, `tui`, `serve`, `check`, `init` and `api`
 ask once per repo in the terminal and save the answer in `~/.connor/trusted-repos.json`.
-`connor acp` has no prompt (stdin carries the protocol). Without trust, these do not run
+`connor acp` has no prompt (stdin carries the protocol), so it refuses to open a session
+in an untrusted repo and says how to trust it. Without trust, these do not run
 and the thread says so; `cargo` commands and `connor check` ask for approval instead of
 running from the allowlist; the code index is not built. In CI, pass `--trust` or set
 `CONNOR_TRUST_REPO=1`. See `docs/check.md`.
+
+Connor still runs git in an untrusted repo, with the settings that name a program turned
+off by `-c`, because a `.git/config` from a tarball can set them: `core.fsmonitor`,
+`core.hooksPath`, `core.sshCommand`, `core.pager`, `core.askPass`, `credential.helper`,
+`diff.external`, the `gpg` programs, and each `filter`, `diff` and `merge` driver the repo
+sets. This covers Connor's own git calls and agent commands that start with `git`.
 
 ## Command limits
 

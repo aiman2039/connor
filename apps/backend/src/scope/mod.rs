@@ -8,11 +8,13 @@ use sha2::{Digest, Sha256};
 use crate::error::BackendError;
 
 pub mod atomic;
+pub mod git;
 #[cfg(test)]
 pub(crate) mod test_skip;
 pub mod trust;
 
 pub use atomic::{AtomicFile, ConnorMetaLock};
+pub use git::GitHelpers;
 pub use trust::{RepoTrust, TRUST_ENV};
 
 /// File name of a component's JSONC metadata. A folder with this file is a component.

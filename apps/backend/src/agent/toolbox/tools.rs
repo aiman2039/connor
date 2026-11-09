@@ -541,7 +541,10 @@ impl ToolHelpers {
         };
         let policy = Self::write_policy(ctx);
         let specs_before = (sandbox != Sandbox::None).then(|| policy.spec_files());
-        let wrapped = sandbox.wrap(&argv, &policy);
+        let wrapped = sandbox.wrap(
+            &crate::scope::GitHelpers::agent_argv(ctx.workspace_root, &argv),
+            &policy,
+        );
         let output = ProcessHelpers::run(ProcessRequest {
             argv: &wrapped,
             cwd: ctx.workspace_root,
