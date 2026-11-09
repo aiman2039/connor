@@ -117,6 +117,8 @@ export interface GraphResponse {
   warning?: string;
   /** Components mode: each spec's declared `uses` (kind `uses`), kept apart from code edges. */
   declared?: FlowEdge[];
+  /** Components mode: HEAD, uncommitted changes, specs and index keys of this graph. */
+  snapshot?: CheckSnapshot;
 }
 
 /** A review item: `locked` = submitted; a locked item always has an answer. */
@@ -379,6 +381,54 @@ export interface ComponentIntent {
   never: string[];
 }
 
+/** What a claim states. */
+export type ClaimKind = 'uses' | 'never' | 'flow_step' | 'transition';
+
+/** One verdict per claim. */
+export type ClaimVerdict =
+  | { state: 'proven' }
+  | { state: 'violated' }
+  | { state: 'open' }
+  | { state: 'excepted'; reason: string }
+  | { state: 'unchecked'; why: string };
+
+/** One claim of a spec, with its verdict (see `docs/check.md`). */
+export interface CheckClaim {
+  id: string;
+  component: string;
+  kind: ClaimKind;
+  file: string;
+  line: number | null;
+  /** Source folder: the component, or a step's `from`. */
+  from: string;
+  to: string;
+  label: string;
+  /** The flow or machine name. */
+  group?: string;
+  verdict: ClaimVerdict;
+  detail?: string;
+}
+
+/** A finding covered by an `allow`. */
+export interface CheckException {
+  code: string;
+  component: string;
+  target: string;
+  reason: string;
+  file: string;
+  line: number | null;
+}
+
+/** What a check or graph was computed from. */
+export interface CheckSnapshot {
+  head: string;
+  dirty: boolean;
+  changes: string;
+  specs: string;
+  index: string;
+  id: string;
+}
+
 export interface SpecEndpoint {
   folder: string;
   symbol: string | null;
@@ -405,6 +455,9 @@ export interface CheckCycle {
 
 export interface CheckResponse {
   diagnostics: CheckDiagnostic[];
+  claims: CheckClaim[];
+  exceptions: CheckException[];
+  snapshot: CheckSnapshot;
   intents: ComponentIntent[];
   specs: SpecView[];
   cycles: CheckCycle[];

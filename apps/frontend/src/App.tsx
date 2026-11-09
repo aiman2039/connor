@@ -33,10 +33,10 @@ import {
   staleBadge,
   staleFolders,
   staleHint,
-  type OverlayStatus,
   type Proposal,
-  violationOverlay,
+  type StepVerdict,
 } from './chart/chartView.js';
+import { claimsOverlay, placeClaims, placementSummary, uncoveredEdges, verdictSummary, type OverlayStatus } from './chart/claims.js';
 import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, runtimeOverlay, runtimeSummary } from './chart/runtimeView.js';
 import {
   ReactFlow,
@@ -52,6 +52,7 @@ import '@xyflow/react/dist/style.css';
 import {
   defaultConfig,
   type CheckResponse,
+  type CheckSnapshot,
   type CommandCatalog,
   type CommandSpec,
   type FilePreview,
@@ -141,11 +142,22 @@ const nodeTypes = { brief: BriefNode, frame: FrameNode };
 const COMPILE_DEBOUNCE_MS = 300;
 const edgeTypes = { routed: RoutedEdge };
 
+const FLOW_STEP_STYLE: Record<StepVerdict, { color: string; dash?: string; note?: string }> = {
+  proven: { color: 'var(--accent)' },
+  open: { color: 'var(--danger)', dash: '6 4', note: 'no code' },
+  violated: { color: 'var(--danger)', dash: '2 3', note: 'not as written' },
+  excepted: { color: 'var(--edge-proposal)', dash: '2 2', note: 'excepted' },
+  unchecked: { color: 'var(--edge-idle)', dash: '2 4', note: 'unchecked' },
+};
+
 
 const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string; width: number }> = {
   ok: { color: 'var(--ok)', width: 1.6 },
+  unchecked: { color: 'var(--edge-idle)', dash: '2 4', width: 1.4 },
+  excepted: { color: 'var(--edge-proposal)', dash: '2 2', width: 1.6 },
   unused: { color: 'var(--edge-proposal)', dash: '6 4', width: 1.6 },
   undeclared: { color: 'var(--danger)', width: 2.2 },
+  invalid: { color: 'var(--danger)', width: 2.2, dash: '1 3' },
   cycle: { color: 'var(--danger)', dash: '9 3', width: 2.4 },
   forbidden: { color: 'var(--danger)', dash: '2 3', width: 2.6 },
 };
@@ -243,7 +255,9 @@ export default function App() {
   /** Latest `connor check` result (findings, intents, specs), loaded on demand. */
   const [checkData, setCheckData] = useState<CheckResponse | null>(null);
   const [checking, setChecking] = useState(false);
-  const [showViolations, setShowViolations] = useState(false);
+  const [showViolations, setShowViolations] = useState(true);
+  /** The snapshot of the graph on screen, to compare with the check's. */
+  const [graphSnapshot, setGraphSnapshot] = useState<CheckSnapshot | null>(null);
   /** Stale overlay: fade the components whose code facts did not change. */
   const [showStale, setShowStale] = useState(false);
   /** `component:flow` of the declared flow drawn on the chart; '' for none. */
@@ -542,6 +556,7 @@ export default function App() {
       draggedRef.current = new Map();
       setSavedPositions(new Map(Object.entries(saved.positions)));
       rootGraph.current = { nodes: g.nodes, edges: g.edges };
+      setGraphSnapshot(g.snapshot ?? null);
       setRootNodes(g.nodes);
       setRootEdges(g.edges);
       rootDeclared.current = g.declared ?? [];
@@ -633,6 +648,11 @@ export default function App() {
       .catch((e) => notifyError(e))
       .finally(() => setBusy(''));
   }
+
+  // The check overlay is on by default in the components view, so load its data once.
+  useEffect(() => {
+    if (graphMode === 'components' && showViolations && !checkData && !checking) void refreshCheck();
+  }, [graphMode, showViolations, checkData, checking]);
 
   async function toggleViolations() {
     if (showViolations) {
@@ -905,7 +925,7 @@ export default function App() {
   const overlayActive = showViolations && checkData !== null && graphMode === 'components';
   const visibleFolders = useMemo(() => visibleNodes.map((n) => n.folder), [visibleNodes]);
   const overlayEdges = useMemo(
-    () => (overlayActive ? violationOverlay(checkData.intents, checkData.diagnostics, visibleFolders, checkData.cycles) : []),
+    () => (overlayActive ? claimsOverlay(checkData.claims, checkData.exceptions, checkData.diagnostics, visibleFolders, checkData.cycles) : []),
     [overlayActive, checkData, visibleFolders],
   );
   const flowView = useMemo(() => {
@@ -913,7 +933,7 @@ export default function App() {
     for (const spec of checkData.specs) {
       for (const flow of spec.flows) {
         if (flowKey(spec, flow) === selectedFlow) {
-          return flowOverlay(spec, flow, checkData.diagnostics, visibleFolders);
+          return flowOverlay(spec, flow, checkData.claims, visibleFolders);
         }
       }
     }
@@ -946,6 +966,14 @@ export default function App() {
     () => (overlayActive ? findingsByFolder(checkData.diagnostics, visibleFolders) : new Map<string, number>()),
     [overlayActive, checkData, visibleFolders],
   );
+  // Where each claim of the check is on this view: drawn, rolled in, or hidden by a filter.
+  const claimCount = checkData?.claims.length ?? 0;
+  const claimPlaces = useMemo(() => {
+    if (!checkData || graphMode !== 'components') return '';
+    const hiddenFilter = roleFilter.size > 0 ? 'role filter' : hiddenIds.size > 0 ? 'hidden cards' : 'drill level';
+    return placementSummary(placeClaims(checkData.claims, { visible: visibleFolders, selectedFlow, hiddenFilter }));
+  }, [checkData, graphMode, visibleFolders, selectedFlow, roleFilter, hiddenIds]);
+  const checkStale = overlayActive && graphSnapshot !== null && graphSnapshot.id !== checkData.snapshot.id;
 
   /** Loads one drill-down level, or the component root when `index` is 0. */
   const goToTrailIndex = useCallback(
@@ -1467,8 +1495,13 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [flowInstance, drawerOpen, dockOpen, panelCommit]);
 
+  // The check overlay colors the code edges; it does not replace them.
   const baseEdges = (
-    overlayActive || flowView || diffView || runtimeView ? visibleEdges.filter((e) => e.kind === 'contains') : visibleEdges
+    flowView || diffView || runtimeView
+      ? visibleEdges.filter((e) => e.kind === 'contains')
+      : overlayActive
+        ? uncoveredEdges(visibleEdges, overlayEdges, (id) => folderById.get(id))
+        : visibleEdges
   ).filter((e) => e.kind !== 'proposed');
   // Dense levels: one edge per connected pair, and only the hovered (else selected) node's
   // own edges drawn strong, with labels; everything else faint.
@@ -1639,17 +1672,18 @@ export default function App() {
     const source = nodeIdByFolder.get(f.from);
     const target = nodeIdByFolder.get(f.to);
     if (!source || !target) return [];
-    const color = f.open ? 'var(--danger)' : 'var(--accent)';
+    const style = FLOW_STEP_STYLE[f.verdict];
+    const color = style.color;
     return [
       {
         id: `flow-${i}-${f.from}-${f.to}`,
         source,
         target,
-        label: f.open ? `${f.label} (no code)` : f.label,
+        label: style.note ? `${f.label} (${style.note})` : f.label,
         type: edgeType,
-        animated: !f.open,
+        animated: f.verdict === 'proven',
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color },
-        style: { stroke: color, strokeWidth: 2.2, strokeDasharray: f.open ? '6 4' : undefined },
+        style: { stroke: color, strokeWidth: 2.2, strokeDasharray: style.dash },
         className: 'flow-edge',
       },
     ];
@@ -2109,7 +2143,7 @@ export default function App() {
                         className={showViolations ? 'on' : ''}
                         disabled={checking || graphMode !== 'components'}
                         onClick={() => void toggleViolations()}
-                        title="Overlay `connor check`: green = declared and used, amber = declared but unused, red = undeclared, red dotted = forbidden by `never`, red dashed = cycle (C0015)"
+                        title="Overlay `connor check`: green = declared and used, amber dashed = declared but unused, amber dotted = excepted, grey dotted = unchecked, red = undeclared, red dotted = forbidden by `never`, red dashed = cycle (C0015). Other code edges stay drawn in their usual colors."
                       >
                         {checking ? 'Checking…' : 'Violations'}
                       </button>
@@ -2473,6 +2507,13 @@ export default function App() {
                 )}
                 {hideOutside && outsideCount > 0 && ` · ${outsideCount} outside hidden`}
                 {dense && overview && ' · point at a card to see its links'}
+                {graphSnapshot?.dirty && ' · uncommitted changes'}
+                {checkStale && (
+                  <span className="danger-text" title="The graph and the check were read at different states. Rerun the check.">
+                    {' · check out of date'}
+                  </span>
+                )}
+                {overlayActive && claimCount > 0 && ` · claims: ${verdictSummary(checkData.claims)} · ${claimPlaces}`}
               </span>
               {overview && depEdges.length > 0 && !overlayActive && !flowView && !diffView && !runtimeView && (
                 <span className="chart-legend" aria-label="Edge colors for the selected card">

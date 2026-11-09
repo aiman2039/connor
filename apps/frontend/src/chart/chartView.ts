@@ -1,5 +1,4 @@
-import { SPEC_FILE, componentFile } from '../files/componentFiles.js';
-import type { CheckCycle, CheckDiagnostic, ComponentIntent, FlowEdge, FlowNode, GraphDiff, NodeStatus, RefreshResult, SpecFlow, SpecView } from '../api/types.js';
+import type { CheckClaim, CheckCycle, CheckDiagnostic, FlowEdge, FlowNode, GraphDiff, NodeStatus, RefreshResult, SpecFlow, SpecView } from '../api/types.js';
 
 /** Stable identity of a directed edge between two nodes. */
 export function edgeKey(edge: Pick<FlowEdge, 'from' | 'to'>): string {
@@ -13,19 +12,6 @@ export function keepTraceEdges<T extends Pick<FlowEdge, 'from' | 'to'>>(
   traceEdges: ReadonlySet<string> | null,
 ): T[] {
   return traceEdges ? edges.filter((e) => traceEdges.has(edgeKey(e))) : edges;
-}
-
-/** How a dependency between two components relates to the spec. Worse statuses win. */
-export type OverlayStatus = 'ok' | 'unused' | 'undeclared' | 'cycle' | 'forbidden';
-const RANK: Record<OverlayStatus, number> = { ok: 0, unused: 1, undeclared: 2, cycle: 3, forbidden: 4 };
-
-export interface OverlayEdge {
-  /** Visible folders (nested components roll up to their nearest visible ancestor). */
-  from: string;
-  to: string;
-  status: OverlayStatus;
-  /** Underlying component pairs, e.g. `apps/cli → apps/backend/src/spec`. */
-  pairs: string[];
 }
 
 /** True when `path` is `folder` or inside it (`.` contains everything). */
@@ -52,43 +38,6 @@ export function findingFolder(d: Pick<CheckDiagnostic, 'component' | 'file'>): s
   if (d.component) return d.component;
   const cut = d.file.lastIndexOf('/');
   return cut > 0 ? d.file.slice(0, cut) : '.';
-}
-
-/** Declared and real dependencies, colored by their check status and rolled up to the
- *  visible nodes. Edges that stay inside one visible node are dropped. */
-export function violationOverlay(
-  intents: readonly ComponentIntent[],
-  diagnostics: readonly CheckDiagnostic[],
-  visible: readonly string[],
-  cycles: readonly Pick<CheckCycle, 'edges'>[] = [],
-): OverlayEdge[] {
-  const pairs = new Map<string, OverlayStatus>();
-  const set = (from: string, to: string, status: OverlayStatus) => {
-    const key = `${from}→${to}`;
-    const prev = pairs.get(key);
-    if (!prev || RANK[status] > RANK[prev]) pairs.set(key, status);
-  };
-  for (const intent of intents) for (const to of intent.uses) set(intent.component, to, 'ok');
-  for (const d of diagnostics) {
-    if (!d.component || !d.target) continue;
-    if (d.code === 'C0005') set(d.component, d.target, 'unused');
-    if (d.code === 'C0004') set(d.component, d.target, 'undeclared');
-    if (d.code === 'C0010') set(d.component, d.target, 'forbidden');
-  }
-  for (const cycle of cycles) for (const e of cycle.edges) set(e.from, e.to, 'cycle');
-  const rolled = new Map<string, OverlayEdge>();
-  for (const [key, status] of pairs) {
-    const [from, to] = key.split('→') as [string, string];
-    const vFrom = visibleOwner(from, visible);
-    const vTo = visibleOwner(to, visible);
-    if (!vFrom || !vTo || vFrom === vTo) continue;
-    const rkey = `${vFrom}→${vTo}`;
-    const edge = rolled.get(rkey) ?? { from: vFrom, to: vTo, status, pairs: [] };
-    if (RANK[status] > RANK[edge.status]) edge.status = status;
-    edge.pairs.push(`${from} → ${to}`);
-    rolled.set(rkey, edge);
-  }
-  return [...rolled.values()].sort((a, b) => (a.from + a.to).localeCompare(b.from + b.to));
 }
 
 /** A box behind the visible cards of one dependency cycle. */
@@ -143,15 +92,16 @@ export function findingsByFolder(
   return counts;
 }
 
-/** One flow step drawn on the chart. */
+/** One flow step drawn on the chart, with the verdict of its claim. */
 export interface FlowStepEdge {
   from: string;
   to: string;
   /** `1. execute → run` */
   label: string;
-  /** No code behind the step (C0011). */
-  open: boolean;
+  verdict: StepVerdict;
 }
+
+export type StepVerdict = 'proven' | 'violated' | 'open' | 'excepted' | 'unchecked';
 
 /** Identifies a flow across specs: `component:flow`. */
 export function flowKey(spec: Pick<SpecView, 'component'>, flow: Pick<SpecFlow, 'name'>): string {
@@ -159,19 +109,15 @@ export function flowKey(spec: Pick<SpecView, 'component'>, flow: Pick<SpecFlow, 
 }
 
 /** Numbered step edges between visible nodes, plus the visible folders the flow touches.
- *  Steps inside one visible node keep their number but draw no edge. */
+ *  Steps inside one visible node keep their number but draw no edge. A step's verdict
+ *  comes from its claim; no claim (no check ran) reads as unchecked. */
 export function flowOverlay(
   spec: Pick<SpecView, 'component'>,
   flow: SpecFlow,
-  diagnostics: readonly CheckDiagnostic[],
+  claims: readonly Pick<CheckClaim, 'id' | 'verdict'>[],
   visible: readonly string[],
 ): { edges: FlowStepEdge[]; nodes: Set<string> } {
-  const specFile = componentFile(spec.component, SPEC_FILE);
-  const openLines = new Set(
-    diagnostics
-      .filter((d) => d.code === 'C0011' && d.target === flow.name && d.file === specFile)
-      .map((d) => d.line),
-  );
+  const verdicts = new Map(claims.map((c) => [c.id, c.verdict.state]));
   const edges: FlowStepEdge[] = [];
   const nodes = new Set<string>();
   flow.steps.forEach((step, index) => {
@@ -183,7 +129,8 @@ export function flowOverlay(
     const fromSym = step.from.symbol ?? '';
     const toSym = step.to.symbol ?? '';
     const text = fromSym || toSym ? `${fromSym}${fromSym && toSym ? ' → ' : ''}${toSym}` : 'uses';
-    edges.push({ from, to, label: `${index + 1}. ${text}`, open: openLines.has(step.line) });
+    const verdict = verdicts.get(`${spec.component}|flow|${flow.name}|${index}`) ?? 'unchecked';
+    edges.push({ from, to, label: `${index + 1}. ${text}`, verdict });
   });
   return { edges, nodes };
 }
