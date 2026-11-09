@@ -3,17 +3,22 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use super::{Endpoint, Spec, StepKind};
+use super::{ClaimIds, Endpoint, Spec, StepKind};
+
+/// Claim id -> verdict label for a claim that is not proven (`open`, `violated`, …).
+/// A proven claim has no entry and is drawn plain.
+pub type MermaidVerdicts = BTreeMap<String, String>;
 
 pub struct MermaidHelpers;
 
 impl MermaidHelpers {
-    /// Markdown with fenced Mermaid blocks, deterministic for the same specs.
-    pub fn render(specs: &[Spec]) -> String {
+    /// Markdown with fenced Mermaid blocks, deterministic for the same specs. With
+    /// `verdicts`, each claim that is not proven carries its verdict.
+    pub fn render(specs: &[Spec], verdicts: Option<&MermaidVerdicts>) -> String {
         let mut specs: Vec<&Spec> = specs.iter().collect();
         specs.sort_by(|a, b| a.component.cmp(&b.component));
         let mut out = String::from("## Components\n\n```mermaid\n");
-        out.push_str(&Self::flowchart(&specs));
+        out.push_str(&Self::flowchart(&specs, verdicts));
         out.push_str("```\n");
         for spec in &specs {
             for flow in &spec.flows {
@@ -22,7 +27,7 @@ impl MermaidHelpers {
                     "\n## Flow `{}` ({})\n\n```mermaid\n",
                     flow.name, spec.component
                 );
-                out.push_str(&Self::sequence(flow));
+                out.push_str(&Self::sequence(&spec.component, flow, verdicts));
                 out.push_str("```\n");
             }
             for machine in &spec.machines {
@@ -31,18 +36,47 @@ impl MermaidHelpers {
                     "\n## Machine `{}` ({})\n\n```mermaid\n",
                     machine.name, spec.component
                 );
-                out.push_str(&Self::state_diagram(machine));
+                out.push_str(&Self::state_diagram(&spec.component, machine, verdicts));
                 out.push_str("```\n");
             }
         }
         out
     }
 
-    fn state_diagram(machine: &super::Machine) -> String {
+    /// ` (open)` for a claim with a verdict, empty for a proven one.
+    fn mark(verdicts: Option<&MermaidVerdicts>, id: &str) -> String {
+        verdicts
+            .and_then(|v| v.get(id))
+            .map_or(String::new(), |verdict| format!(" ({verdict})"))
+    }
+
+    fn edge_label(verdicts: Option<&MermaidVerdicts>, id: &str, name: Option<&str>) -> String {
+        let verdict = verdicts.and_then(|v| v.get(id));
+        match (name, verdict) {
+            (Some(name), Some(verdict)) => format!("|{name}, {verdict}|"),
+            (Some(name), None) => format!("|{name}|"),
+            (None, Some(verdict)) => format!("|{verdict}|"),
+            (None, None) => String::new(),
+        }
+    }
+
+    fn state_diagram(
+        component: &str,
+        machine: &super::Machine,
+        verdicts: Option<&MermaidVerdicts>,
+    ) -> String {
         let mut out = String::from("stateDiagram-v2\n");
         let _ = writeln!(out, "  [*] --> {}", machine.initial);
         for t in &machine.transitions {
-            let _ = writeln!(out, "  {} --> {}: {}", t.from, t.to, t.event);
+            let id = ClaimIds::transition(component, &machine.name, t);
+            let _ = writeln!(
+                out,
+                "  {} --> {}: {}{}",
+                t.from,
+                t.to,
+                t.event,
+                Self::mark(verdicts, &id)
+            );
         }
         for state in &machine.terminal {
             let _ = writeln!(out, "  {state} --> [*]");
@@ -50,7 +84,7 @@ impl MermaidHelpers {
         out
     }
 
-    fn flowchart(specs: &[&Spec]) -> String {
+    fn flowchart(specs: &[&Spec], verdicts: Option<&MermaidVerdicts>) -> String {
         let mut ids: BTreeMap<String, String> = BTreeMap::new();
         let node = |folder: &str, ids: &mut BTreeMap<String, String>| -> String {
             let next = format!("n{}", ids.len());
@@ -60,11 +94,18 @@ impl MermaidHelpers {
         for spec in specs {
             let from = node(&spec.component, &mut ids);
             for used in &spec.uses {
-                edges.push(format!("  {from} --> {}", node(&used.folder, &mut ids)));
+                let id = ClaimIds::uses(&spec.component, &used.folder);
+                edges.push(format!(
+                    "  {from} -->{} {}",
+                    Self::edge_label(verdicts, &id, None),
+                    node(&used.folder, &mut ids)
+                ));
             }
             for never in &spec.never {
+                let id = ClaimIds::never(&spec.component, &never.folder);
                 edges.push(format!(
-                    "  {from} -.->|never| {}",
+                    "  {from} -.->{} {}",
+                    Self::edge_label(verdicts, &id, Some("never")),
                     node(&never.folder, &mut ids)
                 ));
             }
@@ -82,7 +123,7 @@ impl MermaidHelpers {
         out
     }
 
-    fn sequence(flow: &super::Flow) -> String {
+    fn sequence(component: &str, flow: &super::Flow, verdicts: Option<&MermaidVerdicts>) -> String {
         let mut participants: Vec<&str> = Vec::new();
         for step in &flow.steps {
             for ep in [&step.from, &step.to] {
@@ -101,17 +142,19 @@ impl MermaidHelpers {
         for (index, folder) in participants.iter().enumerate() {
             let _ = writeln!(out, "  participant p{index} as {}", Self::escape(folder));
         }
-        for step in &flow.steps {
+        for (index, step) in flow.steps.iter().enumerate() {
             let arrow = match step.kind {
                 StepKind::Call => "->>",
                 StepKind::TypeUse => "-->>",
             };
+            let claim = ClaimIds::flow_step(component, &flow.name, index);
             let _ = writeln!(
                 out,
-                "  {}{arrow}{}: {}",
+                "  {}{arrow}{}: {}{}",
                 id(&step.from.folder),
                 id(&step.to.folder),
-                Self::message(&step.from, &step.to)
+                Self::message(&step.from, &step.to),
+                Self::mark(verdicts, &claim)
             );
         }
         if let Some(last) = flow.steps.last() {
@@ -143,7 +186,7 @@ impl MermaidHelpers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::SpecParser;
+    use crate::spec::{ClaimIds, SpecParser};
 
     #[test]
     fn renders_flowchart_and_sequences() {
@@ -184,6 +227,28 @@ sequenceDiagram
   Note over p2: emits CheckReport
 ```
 ";
-        assert_eq!(MermaidHelpers::render(&[cli, backend]), expected);
+        assert_eq!(MermaidHelpers::render(&[cli, backend], None), expected);
+    }
+
+    #[test]
+    fn verdicts_label_claims_that_are_not_proven() {
+        let spec = SpecParser::parse_dsl(
+            "component a\nuses b\nnever c\nflow f\n  a.x -> b.y\nmachine m\n  enum a.P\n  table a.T\n  initial i\n  terminal d\n  i -> d on go\n",
+            "a",
+        )
+        .unwrap();
+        let mut verdicts = MermaidVerdicts::new();
+        verdicts.insert(ClaimIds::uses("a", "b"), "open".to_string());
+        verdicts.insert(ClaimIds::never("a", "c"), "violated".to_string());
+        verdicts.insert(ClaimIds::flow_step("a", "f", 0), "excepted".to_string());
+        verdicts.insert(
+            ClaimIds::transition("a", "m", &spec.machines[0].transitions[0]),
+            "unchecked".to_string(),
+        );
+        let text = MermaidHelpers::render(&[spec], Some(&verdicts));
+        assert!(text.contains("n0 -->|open| n1"), "{text}");
+        assert!(text.contains("n0 -.->|never, violated| n2"), "{text}");
+        assert!(text.contains("x → y (excepted)"), "{text}");
+        assert!(text.contains("i --> d: go (unchecked)"), "{text}");
     }
 }

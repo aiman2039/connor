@@ -5,6 +5,7 @@
 
 mod allow;
 mod baseline;
+mod claims;
 mod components;
 mod cycles;
 mod deps;
@@ -21,6 +22,8 @@ use std::path::Path;
 
 use allow::AllowHelpers;
 pub use baseline::{Baseline, BaselineDiff, BaselineHelpers};
+pub use claims::{Claim, ClaimKind, Exception, Snapshot, Verdict};
+use claims::{ClaimHelpers, ClaimsInput};
 pub use components::Component;
 use components::ComponentHelpers;
 use cycles::CycleHelpers;
@@ -50,6 +53,12 @@ pub struct CheckReport {
     pub index: Vec<crate::scip::IndexStatus>,
     /// Cycles that C0015 reports here (not the allowed ones); the chart draws them.
     pub cycles: Vec<Cycle>,
+    /// One verdict per spec claim, sorted by component and line.
+    pub claims: Vec<Claim>,
+    /// Findings that an `allow` covers.
+    pub exceptions: Vec<Exception>,
+    /// What this report was computed from.
+    pub snapshot: Snapshot,
 }
 
 /// How many stages one check run reports.
@@ -242,15 +251,50 @@ impl CheckHelpers {
         }
         reported.sort();
         let cycles = Self::reported_cycles(cache.as_ref(), &reported);
+        let claims = ClaimHelpers::build(&ClaimsInput {
+            components: &components,
+            raw: &raw,
+            edges: cache.as_ref().map(|facts| facts.edges.as_slice()),
+            stopped_at,
+        });
+        let exceptions = ClaimHelpers::exceptions(&components, &raw);
+        let fingerprint = cache
+            .as_ref()
+            .map_or(String::new(), |facts| facts.graph.fingerprint.clone());
+        let snapshot = ClaimHelpers::snapshot(workspace_root, &components, &fingerprint);
         Ok(CheckReport {
             components,
             diagnostics: reported,
             stopped_at,
             cycles,
+            claims,
+            exceptions,
+            snapshot,
             index: cache
                 .map(|facts| facts.graph.index.clone())
                 .unwrap_or_default(),
         })
+    }
+
+    /// One line with the verdict counts of a claims list.
+    pub fn claims_summary(claims: &[Claim]) -> String {
+        ClaimHelpers::summary(claims)
+    }
+
+    /// True when a reference from component `from` to component `to` is a dependency:
+    /// not inside one component and not from a parent into its own descendant.
+    pub fn counts_as_dependency(from: &str, to: &str) -> bool {
+        DependencyHelpers::counts(from, to)
+    }
+
+    /// What a report over the current state would be computed from (HEAD, uncommitted
+    /// changes, specs and index keys). Does not run the indexers.
+    pub fn snapshot(workspace_root: &Path, index_fingerprint: &str) -> Snapshot {
+        let components = ComponentHelpers::scan(workspace_root)
+            .and_then(|folders| ComponentHelpers::load(workspace_root, &folders))
+            .map(|loaded| loaded.components)
+            .unwrap_or_default();
+        ClaimHelpers::snapshot(workspace_root, &components, index_fingerprint)
     }
 
     /// Raw findings (before `allow`) that `stage` adds. Stage 1 findings come from loading
@@ -856,6 +900,35 @@ mod tests {
             .into_iter()
             .map(|d| (d.code, d.line, d.message))
             .collect()
+    }
+
+    #[test]
+    fn real_index_report_has_one_verdict_per_claim() {
+        if !rust_analyzer_available() {
+            crate::scope::test_skip::skipped("rust-analyzer not installed");
+            return;
+        }
+        let report = run(&flow_workspace(
+            FLOW_BASE,
+            "flow f\n  a.run -> b.hello\n  b.hello -> a.run\n",
+        ));
+        let verdict = |label: &str| {
+            report
+                .claims
+                .iter()
+                .find(|c| c.label == label)
+                .map(|c| c.verdict.clone())
+        };
+        assert_eq!(
+            verdict("uses b"),
+            Some(Verdict::Proven),
+            "{:?}",
+            report.claims
+        );
+        assert_eq!(verdict("f: a.run -> b.hello"), Some(Verdict::Proven));
+        assert_eq!(verdict("f: b.hello -> a.run"), Some(Verdict::Open));
+        assert!(!report.snapshot.index.is_empty());
+        assert!(!report.snapshot.id.is_empty());
     }
 
     #[test]

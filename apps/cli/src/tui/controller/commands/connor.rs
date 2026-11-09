@@ -259,6 +259,7 @@ impl Controller {
                 format!(" · index: {}", index.join(", "))
             }
         )];
+        lines.push(CheckHelpers::claims_summary(&found.claims));
         if found.diagnostics.is_empty() {
             lines.push(String::new());
             lines.push("No findings.".to_string());

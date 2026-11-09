@@ -33,14 +33,14 @@ use chat::{ChatArgs, ChatCommand};
 use clap::{Parser, Subcommand, ValueEnum};
 use connor_backend::acp::{AcpServer, AcpServerInput};
 use connor_backend::agent::{RunMachine, ThreadStore};
-use connor_backend::check::{CheckHelpers, CheckMode, CheckReport, Code};
+use connor_backend::check::{CheckHelpers, CheckMode, CheckReport, Code, Verdict};
 use connor_backend::fix::{FixHelpers, FixOptions};
 use connor_backend::init::InitHelpers;
 use connor_backend::llm::ModelSettings;
 use connor_backend::routes::{AccessGate, RouteHelpers};
 use connor_backend::scip::ScipIndex;
 use connor_backend::scope::RepoTrust;
-use connor_backend::spec::MermaidHelpers;
+use connor_backend::spec::{MermaidHelpers, MermaidVerdicts};
 use render::{FixView, RenderHelpers};
 use sarif::SarifHelpers;
 use trace::{TraceCommand, TraceCommands};
@@ -304,7 +304,9 @@ impl CheckCommand {
             CheckHelpers::run(&root, &ScipIndex::new(), mode).map_err(|err| err.to_string())?;
         let output = match format {
             CheckFormat::Text if *verbose => {
-                RenderHelpers::text(&report) + &RenderHelpers::index_line(&report)
+                RenderHelpers::text(&report)
+                    + &RenderHelpers::index_line(&report)
+                    + &RenderHelpers::claims(&report)
             }
             CheckFormat::Text => RenderHelpers::text(&report),
             CheckFormat::Json => RenderHelpers::json(&report).map_err(|err| err.to_string())?,
@@ -557,10 +559,38 @@ impl SpecCommand {
                 set.invalid
             );
         }
+        let verdicts = Self::verdicts(&root);
         std::io::stdout()
-            .write_all(MermaidHelpers::render(&set.specs).as_bytes())
+            .write_all(MermaidHelpers::render(&set.specs, verdicts.as_ref()).as_bytes())
             .map_err(|err| format!("cannot write output: {err}"))?;
         Ok(ExitCode::SUCCESS)
+    }
+
+    /// The verdict of each claim that is not proven, for the diagrams. `None` (no
+    /// verdicts drawn) when the repo is not trusted or the check cannot run.
+    fn verdicts(root: &Path) -> Option<MermaidVerdicts> {
+        let reason = if RepoTrust::is_trusted(root) {
+            match CheckHelpers::run(root, &ScipIndex::new(), CheckMode::AllStages) {
+                Ok(report) => {
+                    return Some(
+                        report
+                            .claims
+                            .into_iter()
+                            .filter(|c| c.verdict != Verdict::Proven)
+                            .map(|c| (c.id, c.verdict.name().to_string()))
+                            .collect(),
+                    );
+                }
+                Err(err) => err.to_string(),
+            }
+        } else {
+            "the repo is not trusted (`--trust` on `connor check` trusts it)".to_string()
+        };
+        let _ = writeln!(
+            std::io::stderr(),
+            "warning: no verdicts on the diagrams: {reason}"
+        );
+        None
     }
 }
 

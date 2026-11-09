@@ -16,8 +16,9 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::check::CheckHelpers;
 use crate::error::BackendError;
-use crate::scip::{ScipGraph, ScipHelpers, ScipIndex, TYPE_KINDS};
+use crate::scip::{ScipGraph, ScipHelpers, ScipIndex, TYPE_KINDS, VALUE_KINDS};
 use crate::scope::{AtomicFile, FlowEdge, FlowNode, GraphScanHelpers, ScopeHelpers};
 use crate::spec::{SPEC_FILE, SpecParser};
 
@@ -86,6 +87,9 @@ pub struct VersionedGraph {
     /// Components mode: node id -> current facts fingerprint (see `FactsHelpers`).
     #[serde(skip)]
     pub facts: BTreeMap<String, String>,
+    /// Components mode: HEAD, uncommitted changes, specs and index keys of this graph.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<crate::check::Snapshot>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -153,6 +157,13 @@ impl GraphHelpers {
         if nodes.iter().all(|n| n.x == 0.0 && n.y == 0.0) {
             GraphScanHelpers::assign_layout(&mut nodes);
         }
+        let snapshot = (mode == GraphMode::Components).then(|| {
+            let fingerprint = scip
+                .load(workspace_root)
+                .map(|graph| graph.fingerprint.clone())
+                .unwrap_or_default();
+            CheckHelpers::snapshot(workspace_root, &fingerprint)
+        });
         Ok(VersionedGraph {
             version: GRAPH_VERSION,
             mode: mode.as_str().to_string(),
@@ -164,6 +175,7 @@ impl GraphHelpers {
             warning,
             declared,
             facts,
+            snapshot,
         })
     }
 
@@ -478,6 +490,7 @@ impl GraphHelpers {
             ),
         };
         edges.extend(Self::http_edges(workspace_root, &nodes));
+        Self::keep_dependency_edges(&nodes, &mut edges);
         for node in &mut nodes {
             node.loc = Self::count_loc(&workspace_root.join(&node.folder), 0);
         }
@@ -490,6 +503,22 @@ impl GraphHelpers {
             scip: loaded.as_deref().ok(),
         });
         Ok(((nodes, edges, source, warning), facts))
+    }
+
+    /// A parent's references into its own children are not dependencies for `connor
+    /// check`, so the chart does not draw them either. Containment edges stay.
+    fn keep_dependency_edges(nodes: &[FlowNode], edges: &mut Vec<FlowEdge>) {
+        let folder: BTreeMap<&str, &str> = nodes
+            .iter()
+            .map(|n| (n.id.as_str(), n.folder.as_str()))
+            .collect();
+        edges.retain(|e| {
+            e.kind == "contains"
+                || match (folder.get(e.from.as_str()), folder.get(e.to.as_str())) {
+                    (Some(from), Some(to)) => CheckHelpers::counts_as_dependency(from, to),
+                    _ => true,
+                }
+        });
     }
 
     fn count_loc(dir: &Path, depth: usize) -> usize {
@@ -628,8 +657,10 @@ impl GraphHelpers {
         }
         let mut grouped: BTreeMap<(String, String), Crossing> = BTreeMap::new();
         for r in &scip.refs {
-            let is_type = TYPE_KINDS.contains(&r.callee_kind.as_str());
-            if !(r.callee_callable || is_type) {
+            // The same references `connor check` counts as dependencies.
+            let kind = r.callee_kind.as_str();
+            let is_value = VALUE_KINDS.iter().any(|(k, _)| *k == kind);
+            if !(r.callee_callable || TYPE_KINDS.contains(&kind) || is_value) {
                 continue;
             }
             let (Some(from), Some(to)) = (
@@ -1572,6 +1603,96 @@ mod tests {
         assert!(build(&dir, GraphMode::Files).declared.is_empty());
     }
 
+    fn component(folder: &str) -> FlowNode {
+        FlowNode {
+            id: format!("id:{folder}"),
+            slug: folder.replace('/', "-"),
+            folder: folder.to_string(),
+            parent: None,
+            title: folder.to_string(),
+            one_liner: String::new(),
+            paragraph: String::new(),
+            spec: Vec::new(),
+            has_agents_md: false,
+            has_connor_file: true,
+            status: Default::default(),
+            freshness: Default::default(),
+            x: 0.0,
+            y: 0.0,
+            kind: "folder".to_string(),
+            line: None,
+            language: None,
+            child_count: 0,
+            loc: 0,
+            signature: None,
+            entry: false,
+            role: None,
+        }
+    }
+
+    fn reference(from_file: &str, to_file: &str, kind: &str) -> crate::scip::ScipRef {
+        crate::scip::ScipRef {
+            from_id: None,
+            to_id: "s".to_string(),
+            from_file: from_file.to_string(),
+            to_file: to_file.to_string(),
+            line: 1,
+            callee_name: "LIMIT".to_string(),
+            callee_signature: String::new(),
+            callee_kind: kind.to_string(),
+            callee_callable: false,
+            from_test: false,
+        }
+    }
+
+    #[test]
+    fn a_constant_only_reference_draws_a_component_edge() {
+        let nodes = [component("a"), component("b")];
+        let graph = ScipGraph {
+            refs: vec![reference("a/x.rs", "b/y.rs", "Constant")],
+            ..ScipGraph::default()
+        };
+        let edges = GraphHelpers::component_type_edges(&nodes, &graph);
+        assert_eq!(edges.len(), 1, "{edges:?}");
+        assert_eq!(
+            (edges[0].from.as_str(), edges[0].to.as_str()),
+            ("id:a", "id:b")
+        );
+    }
+
+    #[test]
+    fn a_parent_into_its_child_is_not_a_dependency_edge() {
+        let nodes = [component("a"), component("a/inner"), component("c")];
+        let edge = |from: &str, to: &str, kind: &str| FlowEdge {
+            from: format!("id:{from}"),
+            to: format!("id:{to}"),
+            kind: kind.to_string(),
+            label: None,
+            evidence: None,
+            inferred: false,
+            data_type: None,
+        };
+        let mut edges = vec![
+            edge("a", "a/inner", "data-flow"),
+            edge("a/inner", "a", "data-flow"),
+            edge("a", "a/inner", "contains"),
+            edge("a", "c", "dependency"),
+        ];
+        GraphHelpers::keep_dependency_edges(&nodes, &mut edges);
+        let kept: Vec<(&str, &str, &str)> = edges
+            .iter()
+            .map(|e| (e.from.as_str(), e.to.as_str(), e.kind.as_str()))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                ("id:a/inner", "id:a", "data-flow"),
+                ("id:a", "id:a/inner", "contains"),
+                ("id:a", "id:c", "dependency"),
+            ]
+        );
+    }
+
     #[test]
     fn graph_is_deterministic() {
         let dir = fixture();
@@ -1695,6 +1816,7 @@ mod tests {
         };
         let graph = VersionedGraph {
             version: 1,
+            snapshot: None,
             mode: "functions".to_string(),
             commit: "test".to_string(),
             workspace_root: ".".to_string(),

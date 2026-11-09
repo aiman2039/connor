@@ -132,6 +132,10 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 
 A component never needs to list its own child folders in `uses`.
 
+HTTP edges in the chart are textual matches between frontend literals and route paths.
+They are not dependencies: `connor check` and `never` read only code references and Cargo
+dependencies, so an HTTP edge into a folder under `never` is not a finding.
+
 ### Dependencies
 
 Connor finds real dependencies from the code index (calls, type, constant, static and
@@ -234,7 +238,11 @@ base, content, diff, addedUses}`; `POST /api/init/apply {component, base, conten
 
     connor spec mermaid
 
-prints Markdown with one Mermaid component diagram and one sequence diagram per flow:
+prints Markdown with one Mermaid component diagram and one sequence diagram per flow. Each
+claim that is not proven shows its verdict: `(open)`, `(violated)`, `(excepted)` or
+`(unchecked)` (see [check.md](check.md#claims-and-verdicts)). The command runs the same
+check as `connor check` for this; without repo trust or a usable index it draws the
+specs without verdicts and warns on stderr:
 
 ````text
 ## Flow `greet` (crates/app)

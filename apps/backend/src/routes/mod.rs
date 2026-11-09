@@ -408,6 +408,8 @@ impl RouteHelpers {
         let components = report.components.clone();
         let index = report.index.clone();
         let cycles = report.cycles.clone();
+        let exceptions = report.exceptions.clone();
+        let snapshot = report.snapshot.clone();
         let found = crate::check::CheckHelpers::component_findings(report, &target)?;
         let mut reply = Self::check_reply(
             &state,
@@ -417,6 +419,9 @@ impl RouteHelpers {
                 stopped_at: None,
                 index,
                 cycles,
+                claims: found.claims,
+                exceptions,
+                snapshot,
             },
         );
         reply["component"] = json!(found.component);
@@ -447,6 +452,9 @@ impl RouteHelpers {
             "intents": intents,
             "specs": specs,
             "cycles": report.cycles,
+            "claims": report.claims,
+            "exceptions": report.exceptions,
+            "snapshot": report.snapshot,
             "index": state.scip.annotate(report.index),
         })
     }
@@ -757,7 +765,19 @@ mod tests {
         assert_eq!(status, axum::http::StatusCode::OK);
         let mut keys: Vec<&String> = body.as_object().unwrap().keys().collect();
         keys.sort();
-        assert_eq!(keys, ["cycles", "diagnostics", "index", "intents", "specs"]);
+        assert_eq!(
+            keys,
+            [
+                "claims",
+                "cycles",
+                "diagnostics",
+                "exceptions",
+                "index",
+                "intents",
+                "snapshot",
+                "specs"
+            ]
+        );
         let missing = body["diagnostics"]
             .as_array()
             .unwrap()

@@ -88,6 +88,9 @@ mod tests {
             diagnostics,
             stopped_at: None,
             index: Vec::new(),
+            claims: Vec::new(),
+            exceptions: Vec::new(),
+            snapshot: Default::default(),
             cycles: Vec::new(),
         }
     }

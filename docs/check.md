@@ -117,10 +117,42 @@ A finding in `diagnostics`:
 ```
 
 `stoppedAtStage` is the stage where the check stopped, or `null`. `-v` adds how each
-index was obtained to the text output:
+index was obtained and the verdict counts of the claims (see below) to the text output:
 
     ok: 26 components, no findings
     index: rust (cached), ts apps/frontend (rebuilt 2.7s)
+    claims: 40 proven, 0 violated, 0 open, 0 excepted, 0 unchecked
+
+The JSON output also has `claims`, `exceptions` and `snapshot`.
+
+## Claims and verdicts
+
+Every statement in a spec that the code can back is one claim, and it has one verdict
+per check:
+
+| Kind | Source | Proven | Open | Violated |
+| --- | --- | --- | --- | --- |
+| `uses` | `uses <folder>` | code depends on the folder | no code depends on it (C0005) | not a component (C0003) |
+| `never` | `never <folder>` | no dependency reaches it | - | a real dependency reaches it (C0010) |
+| `flow_step` | one flow step | a non-test reference exists | no reference (C0011) | unknown name, ambiguous name, or wrong shape (C0012, C0018) |
+| `transition` | one `machine` transition | it is in the code table | - | it differs from the code (C0016, C0017) |
+
+An `allow` that covers the finding makes the verdict `excepted` with its reason. `unchecked`
+means the stage that decides the claim did not run (the check stopped at an earlier stage)
+or the code could not be read, with the reason in `why`. A claim is one of `proven`,
+`violated`, `open`, `excepted` or `unchecked`, never two.
+
+`snapshot` ties a list of claims to the state it was computed from: `head`, `dirty`,
+`changes` (hash of uncommitted changes), `specs` (hash of every `.connor.md` and
+`.connor.jsonc`), `index` (the index fingerprint) and one `id` over all of them. The chart
+compares its snapshot `id` with the check's and warns when they differ.
+
+`exceptions` lists every finding that an `allow` covers (each one with `code`, `component`,
+`target`, `reason`, `file` and `line`), including the ones with no claim of their own, such as
+an allowed C0004.
+
+`GET /api/check` returns the same `claims`, `exceptions` and `snapshot`; `connor spec mermaid`
+and `/check` in the TUI read the same list.
 
 ## Output as SARIF
 
