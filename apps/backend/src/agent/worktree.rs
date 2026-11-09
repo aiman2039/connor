@@ -8,7 +8,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -379,11 +379,9 @@ impl WorktreeHelpers {
             dir: dir.display().to_string(),
             reason,
         };
-        let mut child = Command::new("git")
+        let mut child = crate::scope::GitHelpers::command(dir)
             .args(["-c", "core.quotepath=false"])
             .args(args)
-            .current_dir(dir)
-            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()

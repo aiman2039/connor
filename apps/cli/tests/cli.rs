@@ -40,6 +40,53 @@ fn untrusted(home: &std::path::Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
+/// A tarball with a `.git` folder can name programs in its config. An untrusted run of
+/// Connor's own git commands must not start them.
+#[cfg(unix)]
+#[test]
+fn untrusted_check_runs_no_program_from_the_git_config() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = fixture(&[("f.txt", "one\n"), (".gitattributes", "*.txt filter=x\n")]);
+    let home = fixture(&[]);
+    let marker = home.join("ran");
+    let script = home.join("program.sh");
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\necho ran >> '{}'\ncat\n", marker.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let script = script.display().to_string();
+    for args in [
+        &["init", "-q"][..],
+        &["add", "-A"],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "i",
+        ],
+        &["config", "core.fsmonitor", script.as_str()],
+        &["config", "filter.x.clean", script.as_str()],
+    ] {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(&dir)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+    std::fs::write(dir.join("f.txt"), "two\n").unwrap();
+    let root = dir.display().to_string();
+    let out = untrusted(&home, &["check", "--root", root.as_str()]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(!marker.exists(), "a program from .git/config ran");
+}
+
 /// A Rust repo whose build script would leave a marker file.
 fn repo_with_build_script() -> PathBuf {
     let dir = fixture(&[

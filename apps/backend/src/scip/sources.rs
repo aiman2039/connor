@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use sha2::{Digest, Sha256};
 
@@ -182,10 +182,9 @@ impl SourceHelpers {
     }
 
     fn git(workspace_root: &Path, args: &[&str]) -> Option<String> {
-        let output = Command::new("git")
+        let output = crate::scope::GitHelpers::command(workspace_root)
             .args(args)
             .args(INPUT_PATHSPECS)
-            .current_dir(workspace_root)
             .output()
             .ok()
             .filter(|o| o.status.success())?;
@@ -197,9 +196,8 @@ impl SourceHelpers {
         if paths.is_empty() {
             return Some(Vec::new());
         }
-        let mut child = Command::new("git")
+        let mut child = crate::scope::GitHelpers::command(workspace_root)
             .args(["hash-object", "--stdin-paths"])
-            .current_dir(workspace_root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

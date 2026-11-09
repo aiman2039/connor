@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+#[cfg(test)]
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -193,9 +194,8 @@ impl BaselineHelpers {
     }
 
     fn git(root: &Path, args: &[&str]) -> Result<std::process::Output, BackendError> {
-        Command::new("git")
+        crate::scope::GitHelpers::command(root)
             .args(args)
-            .current_dir(root)
             .output()
             .map_err(|err| BackendError::Provider {
                 reason: format!("cannot run git: {err}"),

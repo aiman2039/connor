@@ -25,7 +25,7 @@ mod tui;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 
 use api::{ApiCommand, ApiCommands};
 use baseline::{BaselineRun, BaselineSource};
@@ -620,9 +620,8 @@ impl RootHelpers {
     fn default_root() -> Result<PathBuf, String> {
         let cwd = std::env::current_dir()
             .map_err(|err| format!("cannot read current directory: {err}"))?;
-        let toplevel = Command::new("git")
+        let toplevel = connor_backend::scope::GitHelpers::command(&cwd)
             .args(["rev-parse", "--show-toplevel"])
-            .current_dir(&cwd)
             .output()
             .ok()
             .filter(|out| out.status.success())

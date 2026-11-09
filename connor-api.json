@@ -12323,6 +12323,12 @@
       {
         "path": "connor_backend::scope",
         "kind": "Module",
+        "name": "git",
+        "signature": "pub mod git"
+      },
+      {
+        "path": "connor_backend::scope",
+        "kind": "Module",
         "name": "trust",
         "signature": "pub mod trust"
       },
@@ -13099,6 +13105,24 @@
         "kind": "StaticMethod",
         "name": "acquire",
         "signature": "pub fn acquire(workspace_root: &Path, folder: &str) -> Result<Self, BackendError>"
+      },
+      {
+        "path": "connor_backend::scope::git",
+        "kind": "Struct",
+        "name": "GitHelpers",
+        "signature": "pub struct GitHelpers"
+      },
+      {
+        "path": "connor_backend::scope::git::GitHelpers",
+        "kind": "StaticMethod",
+        "name": "args",
+        "signature": "pub fn args(dir: &Path) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::scope::git::GitHelpers",
+        "kind": "StaticMethod",
+        "name": "command",
+        "signature": "pub fn command(dir: &Path) -> Command"
       },
       {
         "path": "connor_backend::scope::trust",

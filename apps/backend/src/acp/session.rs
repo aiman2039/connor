@@ -258,10 +258,8 @@ impl SessionHelpers {
     }
 
     fn git_toplevel(cwd: &Path) -> Option<PathBuf> {
-        std::process::Command::new("git")
+        crate::scope::GitHelpers::command(cwd)
             .args(["rev-parse", "--show-toplevel"])
-            .current_dir(cwd)
-            .stdin(std::process::Stdio::null())
             .output()
             .ok()
             .filter(|out| out.status.success())

@@ -2,6 +2,7 @@
 //! untracked), ranked with the scope's files first, then by a fuzzy score.
 
 use std::path::Path;
+#[cfg(test)]
 use std::process::Command;
 
 /// Results a search returns at most.
@@ -107,7 +108,7 @@ impl FileSearch {
     }
 
     fn git_files(root: &Path) -> Option<Vec<String>> {
-        let output = Command::new("git")
+        let output = crate::scope::GitHelpers::command(root)
             .args([
                 "ls-files",
                 "-z",
@@ -115,7 +116,6 @@ impl FileSearch {
                 "--others",
                 "--exclude-standard",
             ])
-            .current_dir(root)
             .output()
             .ok()
             .filter(|o| o.status.success())?;

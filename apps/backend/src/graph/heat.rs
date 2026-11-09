@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+#[cfg(test)]
 use std::process::Command;
 
 use serde::Serialize;
@@ -24,9 +25,8 @@ impl HeatHelpers {
     /// attributed to the deepest `.connor.jsonc` component. Empty when git is unavailable.
     pub fn heat(workspace_root: &Path, commits: usize) -> Result<HeatReport, BackendError> {
         let git = |args: &[&str]| -> Option<String> {
-            Command::new("git")
+            crate::scope::GitHelpers::command(workspace_root)
                 .args(args)
-                .current_dir(workspace_root)
                 .output()
                 .ok()
                 .filter(|o| o.status.success())
