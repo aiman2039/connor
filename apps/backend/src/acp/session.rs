@@ -14,14 +14,11 @@ use super::prompt::{PermissionView, PromptText};
 use super::server::Shared;
 use crate::agent::{
     AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentStore, Decision,
-    DisplayHelpers, DisplayItem, NewImage, NewWorktree, RunCancel, RunEnd, StoreError,
+    DisplayHelpers, DisplayItem, NewImage, NewWorktree, RunCancel, RunEnd, RunLimits, StoreError,
     ThreadHeader, ThreadLock, ThreadStore, WorktreeHelpers,
 };
 use crate::llm::{ContentBlock as LlmBlock, ModelClient, Role, StopReason};
 use crate::scope::{RepoTrust, ScopeHelpers};
-
-/// Output tokens per model call (as `connor chat`).
-const MAX_TOKENS: u32 = 16_000;
 
 /// A session's thread, behind a lock that one prompt holds at a time. The cancel flag
 /// sits outside the lock so `session/cancel` reaches a running prompt.
@@ -340,9 +337,11 @@ impl PromptRun<'_> {
             workspace_root: thread_root,
             config: &self.shared.config,
             model,
-            max_tokens: MAX_TOKENS,
-            max_steps: self.shared.max_steps,
-            compact_at_tokens: self.shared.compact_at_tokens,
+            limits: RunLimits {
+                max_steps: self.shared.max_steps,
+                compact_at_tokens: self.shared.compact_at_tokens,
+                ..RunLimits::default()
+            },
             saver: None,
         }
     }

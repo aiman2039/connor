@@ -8,7 +8,8 @@ use std::process::ExitCode;
 
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest, Decision, NewWorktree,
-    RequestStore, RunEnd, ThreadHeader, ThreadLock, ThreadStore, ThreadWorktree, WorktreeHelpers,
+    RequestStore, RunEnd, RunLimits, ThreadHeader, ThreadLock, ThreadStore, ThreadWorktree,
+    WorktreeHelpers,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::feedback::FeedbackLog;
@@ -21,7 +22,6 @@ use connor_backend::routes::{PermissionFeedback, PermissionFeedbackInput};
 use crate::RootHelpers;
 use crate::model::{ModelArgs, ModelHelpers, ProviderArg};
 
-const MAX_TOKENS: u32 = 16_000;
 const SHOWN_RESULT_CHARS: usize = 400;
 
 #[derive(clap::Args)]
@@ -40,11 +40,11 @@ pub struct ChatArgs {
     #[command(flatten)]
     llm: ModelArgs,
     /// Model calls per message before Connor stops and asks you to continue.
-    #[arg(long, default_value_t = 50)]
+    #[arg(long, default_value_t = RunLimits::DEFAULT_MAX_STEPS)]
     max_steps: usize,
     /// Compact older turns into a summary once a model call used more tokens than this
     /// (0 = never).
-    #[arg(long, default_value_t = 150_000)]
+    #[arg(long, default_value_t = RunLimits::DEFAULT_COMPACT_AT_TOKENS)]
     compact_at: u64,
     /// Continue a saved thread.
     #[arg(long)]
@@ -326,9 +326,11 @@ impl RunnerParts<'_> {
             workspace_root,
             config: self.config,
             model: &self.model,
-            max_tokens: MAX_TOKENS,
-            max_steps: self.max_steps,
-            compact_at_tokens: self.compact_at_tokens,
+            limits: RunLimits {
+                max_steps: self.max_steps,
+                compact_at_tokens: self.compact_at_tokens,
+                ..RunLimits::default()
+            },
             saver: None,
         }
     }

@@ -16,13 +16,12 @@ use serde::Serialize;
 use tokio::sync::{OwnedMutexGuard, oneshot, watch};
 
 use super::agent::{
-    AGENT_COMPACT_AT_TOKENS, AGENT_MAX_STEPS, AGENT_MAX_TOKENS, AgentInput, AgentRunResponse,
-    AgentStartBody, AgentThreadView,
+    AGENT_MAX_STEPS, AgentInput, AgentRunResponse, AgentStartBody, AgentThreadView,
 };
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
     AgentError, AgentEvent, AgentRunner, AgentThread, AttachmentStore, NewImage, RunCancel, RunEnd,
-    ThreadHeader, ThreadLock, ThreadSaver, ThreadStore, WorktreeHelpers,
+    RunLimits, ThreadHeader, ThreadLock, ThreadSaver, ThreadStore, WorktreeHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::ModelClient;
@@ -363,9 +362,10 @@ impl RouteHelpers {
             workspace_root: &thread_root,
             config: &crate::config::HarnessConfig::default(),
             model: &header.model,
-            max_tokens: AGENT_MAX_TOKENS,
-            max_steps: AGENT_MAX_STEPS,
-            compact_at_tokens: AGENT_COMPACT_AT_TOKENS,
+            limits: RunLimits {
+                max_steps: AGENT_MAX_STEPS,
+                ..RunLimits::default()
+            },
             saver: Some(&saver),
         };
         let calls_model = !matches!(input, AgentInput::Command(_));

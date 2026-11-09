@@ -43,9 +43,6 @@ pub(super) struct Shared {
 }
 
 impl AcpServer {
-    pub const DEFAULT_MAX_STEPS: usize = 50;
-    pub const DEFAULT_COMPACT_AT_TOKENS: u64 = 150_000;
-
     pub fn new(input: AcpServerInput) -> Self {
         let AcpServerInput {
             client,

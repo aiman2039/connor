@@ -14,18 +14,16 @@ use super::{RouteHelpers, SharedState};
 use crate::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore, Decision,
     DisplayHelpers, DisplayItem, ForkHelpers, ForkInput, NewWorktree, PromptPreview, RunEnd,
-    StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus, ThreadStore,
+    RunLimits, StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus, ThreadStore,
     ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::{ContentBlock, LlmError, ModelChoice, ModelClient, ModelSettings, Provider, Role};
 use crate::scope::ScopeHelpers;
 
-/// Model calls per request before the run stops and asks the user to continue.
+/// Model calls per web run before it stops and asks the user to continue (other frontends:
+/// [`RunLimits::DEFAULT_MAX_STEPS`]).
 pub(super) const AGENT_MAX_STEPS: usize = 30;
-pub(super) const AGENT_MAX_TOKENS: u32 = 16_000;
-/// Compact a thread once a model call used more tokens than this.
-pub(super) const AGENT_COMPACT_AT_TOKENS: u64 = 150_000;
 /// Body limit of `POST …/messages`: 8 images of 5 MB as base64, plus the text.
 pub const SEND_BODY_LIMIT: usize =
     crate::agent::MAX_IMAGES_PER_MESSAGE * crate::agent::MAX_IMAGE_BYTES * 4 / 3 + 1024 * 1024;
@@ -777,7 +775,7 @@ impl RouteHelpers {
             header: &header,
             thread: &thread,
             default_effort: state.models.default_effort(),
-            compact_at_tokens: AGENT_COMPACT_AT_TOKENS,
+            compact_at_tokens: RunLimits::DEFAULT_COMPACT_AT_TOKENS,
             has_key,
         })))
     }

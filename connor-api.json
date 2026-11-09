@@ -22,18 +22,6 @@
       },
       {
         "path": "connor_backend::acp::server::AcpServer",
-        "kind": "Constant",
-        "name": "DEFAULT_COMPACT_AT_TOKENS",
-        "signature": "pub const DEFAULT_COMPACT_AT_TOKENS: u64"
-      },
-      {
-        "path": "connor_backend::acp::server::AcpServer",
-        "kind": "Constant",
-        "name": "DEFAULT_MAX_STEPS",
-        "signature": "pub const DEFAULT_MAX_STEPS: usize"
-      },
-      {
-        "path": "connor_backend::acp::server::AcpServer",
         "kind": "Method",
         "name": "agent",
         "signature": "pub fn agent(self) -> impl ConnectTo<Client>"
@@ -875,6 +863,48 @@
         "signature": "pub tools: Vec<String, Global>"
       },
       {
+        "path": "connor_backend::agent::limits",
+        "kind": "Struct",
+        "name": "RunLimits",
+        "signature": "pub struct RunLimits"
+      },
+      {
+        "path": "connor_backend::agent::limits::RunLimits",
+        "kind": "Constant",
+        "name": "DEFAULT_COMPACT_AT_TOKENS",
+        "signature": "pub const DEFAULT_COMPACT_AT_TOKENS: u64"
+      },
+      {
+        "path": "connor_backend::agent::limits::RunLimits",
+        "kind": "Constant",
+        "name": "DEFAULT_MAX_STEPS",
+        "signature": "pub const DEFAULT_MAX_STEPS: usize"
+      },
+      {
+        "path": "connor_backend::agent::limits::RunLimits",
+        "kind": "Constant",
+        "name": "DEFAULT_MAX_TOKENS",
+        "signature": "pub const DEFAULT_MAX_TOKENS: u32"
+      },
+      {
+        "path": "connor_backend::agent::limits::RunLimits",
+        "kind": "Field",
+        "name": "compact_at_tokens",
+        "signature": "pub compact_at_tokens: u64"
+      },
+      {
+        "path": "connor_backend::agent::limits::RunLimits",
+        "kind": "Field",
+        "name": "max_steps",
+        "signature": "pub max_steps: usize"
+      },
+      {
+        "path": "connor_backend::agent::limits::RunLimits",
+        "kind": "Field",
+        "name": "max_tokens",
+        "signature": "pub max_tokens: u32"
+      },
+      {
         "path": "connor_backend::agent::mentions",
         "kind": "Struct",
         "name": "MentionHelpers",
@@ -1693,26 +1723,14 @@
       {
         "path": "connor_backend::agent::runner::AgentRunner",
         "kind": "Field",
-        "name": "compact_at_tokens",
-        "signature": "pub compact_at_tokens: u64"
-      },
-      {
-        "path": "connor_backend::agent::runner::AgentRunner",
-        "kind": "Field",
         "name": "config",
         "signature": "pub config: &'a HarnessConfig"
       },
       {
         "path": "connor_backend::agent::runner::AgentRunner",
         "kind": "Field",
-        "name": "max_steps",
-        "signature": "pub max_steps: usize"
-      },
-      {
-        "path": "connor_backend::agent::runner::AgentRunner",
-        "kind": "Field",
-        "name": "max_tokens",
-        "signature": "pub max_tokens: u32"
+        "name": "limits",
+        "signature": "pub limits: RunLimits"
       },
       {
         "path": "connor_backend::agent::runner::AgentRunner",

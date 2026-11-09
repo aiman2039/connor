@@ -4,14 +4,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, AgentThread, Decision, RunEnd, ThreadSaver, ThreadStore,
+    AgentEvent, AgentRunner, AgentThread, Decision, RunEnd, RunLimits, ThreadSaver, ThreadStore,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{ModelClient, StopReason};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-
-const MAX_TOKENS: u32 = 16_000;
 
 /// What the background task sends to the UI.
 #[derive(Debug)]
@@ -100,9 +98,11 @@ impl Bridge {
                 workspace_root: &thread_root,
                 config: &config,
                 model: &model,
-                max_tokens: MAX_TOKENS,
-                max_steps,
-                compact_at_tokens,
+                limits: RunLimits {
+                    max_steps,
+                    compact_at_tokens,
+                    ..RunLimits::default()
+                },
                 saver: Some(&saver),
             };
             let events = tx.clone();

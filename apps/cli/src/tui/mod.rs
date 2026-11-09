@@ -69,11 +69,11 @@ pub struct TuiArgs {
     #[command(flatten)]
     llm: ModelArgs,
     /// Model calls per message before Connor stops and asks you to continue.
-    #[arg(long, default_value_t = 50)]
+    #[arg(long, default_value_t = connor_backend::agent::RunLimits::DEFAULT_MAX_STEPS)]
     max_steps: usize,
     /// Compact older turns into a summary once a model call used more tokens than this
     /// (0 = never).
-    #[arg(long, default_value_t = 150_000)]
+    #[arg(long, default_value_t = connor_backend::agent::RunLimits::DEFAULT_COMPACT_AT_TOKENS)]
     compact_at: u64,
     /// Run new threads in the main tree instead of their own git worktree and branch.
     #[arg(long)]
