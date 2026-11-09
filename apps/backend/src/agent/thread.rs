@@ -1,10 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::cancel::RunCancel;
 use super::run_phase::RunMachine;
 use super::todo::TodoItem;
 use super::tools::Approval;
@@ -74,10 +73,11 @@ pub struct AgentThread {
     /// the rest.
     #[serde(skip)]
     pub notices_saved: usize,
-    /// Set by a frontend (ACP `session/cancel`) to stop the run: tool calls not yet run are
-    /// answered "cancelled" and no further model call is made. Not saved.
+    /// Set by a frontend (Esc, ACP `session/cancel`, the web cancel route) to stop the run:
+    /// a model call or tool in progress stops, tool calls not yet run are answered
+    /// "cancelled", and no further model call is made. Not saved.
     #[serde(skip)]
-    pub cancel: Option<Arc<AtomicBool>>,
+    pub cancel: Option<RunCancel>,
     /// Where the current run is (see [`RunMachine`]). Not saved as a phase: a saved
     /// thread is `Paused` when `pending` is set, else `Idle`. The transitions go into
     /// the thread log for replay.
@@ -126,9 +126,7 @@ impl AgentThread {
 
     /// True when the frontend asked to stop the current run.
     pub fn cancel_requested(&self) -> bool {
-        self.cancel
-            .as_ref()
-            .is_some_and(|flag| flag.load(Ordering::SeqCst))
+        self.cancel.as_ref().is_some_and(RunCancel::is_cancelled)
     }
 
     /// Context for the next model call (e.g. what the user marked on the chart), sent as

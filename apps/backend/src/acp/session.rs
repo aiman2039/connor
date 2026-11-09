@@ -1,8 +1,6 @@
 //! One ACP session = one Connor thread, and one prompt turn on it.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use agent_client_protocol::schema::v1::{
     McpServer, PromptResponse, RequestPermissionRequest, SessionId, SessionNotification,
@@ -16,8 +14,8 @@ use super::prompt::{PermissionView, PromptText};
 use super::server::Shared;
 use crate::agent::{
     AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentStore, Decision,
-    DisplayHelpers, DisplayItem, NewImage, NewWorktree, RunEnd, StoreError, ThreadHeader,
-    ThreadLock, ThreadStore, WorktreeHelpers,
+    DisplayHelpers, DisplayItem, NewImage, NewWorktree, RunCancel, RunEnd, StoreError,
+    ThreadHeader, ThreadLock, ThreadStore, WorktreeHelpers,
 };
 use crate::llm::{ContentBlock as LlmBlock, ModelClient, Role, StopReason};
 use crate::scope::{RepoTrust, ScopeHelpers};
@@ -28,7 +26,7 @@ const MAX_TOKENS: u32 = 16_000;
 /// A session's thread, behind a lock that one prompt holds at a time. The cancel flag
 /// sits outside the lock so `session/cancel` reaches a running prompt.
 pub(super) struct SessionSlot {
-    pub cancel: Arc<AtomicBool>,
+    pub cancel: RunCancel,
     pub state: tokio::sync::Mutex<SessionState>,
 }
 
@@ -48,7 +46,7 @@ pub(super) struct SessionState {
 
 impl SessionSlot {
     pub(super) fn new(mut state: SessionState) -> Self {
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = RunCancel::new();
         state.thread.cancel = Some(cancel.clone());
         Self {
             cancel,
@@ -57,7 +55,7 @@ impl SessionSlot {
     }
 
     pub(super) fn cancelled(&self) -> bool {
-        self.cancel.load(Ordering::SeqCst)
+        self.cancel.is_cancelled()
     }
 }
 
@@ -318,7 +316,7 @@ impl PromptRun<'_> {
         let mut state = self.slot.state.try_lock().map_err(|_| {
             Error::invalid_request().data(json!("a prompt is already running in this session"))
         })?;
-        self.slot.cancel.store(false, Ordering::SeqCst);
+        self.slot.cancel.reset();
         let mut stream = UpdateStream {
             cx: self.cx.clone(),
             session_id: self.session_id.clone(),

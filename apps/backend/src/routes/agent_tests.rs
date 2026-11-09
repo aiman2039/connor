@@ -28,6 +28,70 @@ fn scripted_turns(turns: Vec<(Vec<ContentBlock>, StopReason)>) -> Result<ModelHa
 }
 
 #[tokio::test]
+async fn the_cancel_route_stops_a_running_command() {
+    let root = repo();
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    let state = SharedState::new(root.clone(), scripted_turns(Vec::new()));
+    let created = RouteHelpers::create_agent_thread(
+        State(Arc::clone(&state)),
+        Json(agent::CreateAgentThreadBody {
+            scope: "a".to_string(),
+            goal: "g".to_string(),
+            worktree: Some(false),
+            provider: None,
+            model: None,
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    let id = created.id;
+    let cancelled = RouteHelpers::cancel_agent_run(State(Arc::clone(&state)), AxumPath(id.clone()))
+        .await
+        .0;
+    assert!(!cancelled.cancelled, "nothing runs yet");
+    let paused = RouteHelpers::run_agent_command(
+        State(Arc::clone(&state)),
+        AxumPath(id.clone()),
+        Json(agent::AgentCommandBody {
+            argv: ["sh", "-c", "sleep 60"].map(str::to_string).to_vec(),
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(paused.end.tag(), "paused");
+    let run = tokio::spawn(RouteHelpers::decide_agent_permission(
+        State(Arc::clone(&state)),
+        AxumPath(id.clone()),
+        Json(agent::AgentDecisionBody {
+            decision: crate::agent::Decision::AllowOnce,
+        }),
+    ));
+    let started = std::time::Instant::now();
+    loop {
+        let stop = RouteHelpers::cancel_agent_run(State(Arc::clone(&state)), AxumPath(id.clone()))
+            .await
+            .0;
+        if stop.cancelled {
+            break;
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let ended = run.await.unwrap().unwrap().0;
+    assert_eq!(ended.end.tag(), "cancelled");
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
+    assert!(
+        !RouteHelpers::cancel_agent_run(State(Arc::clone(&state)), AxumPath(id.clone()))
+            .await
+            .0
+            .cancelled,
+        "the run is gone"
+    );
+}
+
+#[tokio::test]
 async fn agent_thread_pauses_on_out_of_scope_write_and_resumes() {
     let root = repo();
     std::fs::create_dir_all(root.join("a")).unwrap();

@@ -269,6 +269,48 @@
         "signature": "pub name: Option<&'a str>"
       },
       {
+        "path": "connor_backend::agent::cancel",
+        "kind": "Struct",
+        "name": "RunCancel",
+        "signature": "pub struct RunCancel"
+      },
+      {
+        "path": "connor_backend::agent::cancel::RunCancel",
+        "kind": "Method",
+        "name": "cancel",
+        "signature": "pub fn cancel(&self)"
+      },
+      {
+        "path": "connor_backend::agent::cancel::RunCancel",
+        "kind": "Method",
+        "name": "cancelled",
+        "signature": "pub async fn cancelled(&self)"
+      },
+      {
+        "path": "connor_backend::agent::cancel::RunCancel",
+        "kind": "Method",
+        "name": "is_cancelled",
+        "signature": "pub fn is_cancelled(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::cancel::RunCancel",
+        "kind": "Method",
+        "name": "reset",
+        "signature": "pub fn reset(&self)"
+      },
+      {
+        "path": "connor_backend::agent::cancel::RunCancel",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new() -> Self"
+      },
+      {
+        "path": "connor_backend::agent::cancel::RunCancel",
+        "kind": "StaticMethod",
+        "name": "race",
+        "signature": "pub async fn race<T>(cancel: Option<&Self>, work: impl Future<Output = T>) -> Option<T>"
+      },
+      {
         "path": "connor_backend::agent::checks",
         "kind": "Struct",
         "name": "CheckRun",
@@ -2312,7 +2354,7 @@
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
         "name": "cancel",
-        "signature": "pub cancel: Option<Arc<Atomic<bool>, Global>>"
+        "signature": "pub cancel: Option<RunCancel>"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -10123,6 +10165,12 @@
       {
         "path": "connor_backend::routes::agent",
         "kind": "Struct",
+        "name": "AgentCancelResponse",
+        "signature": "pub struct AgentCancelResponse"
+      },
+      {
+        "path": "connor_backend::routes::agent",
+        "kind": "Struct",
         "name": "AgentCommandBody",
         "signature": "pub struct AgentCommandBody"
       },
@@ -10233,6 +10281,12 @@
         "kind": "Struct",
         "name": "WorktreeView",
         "signature": "pub struct WorktreeView"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentCancelResponse",
+        "kind": "Field",
+        "name": "cancelled",
+        "signature": "pub cancelled: bool"
       },
       {
         "path": "connor_backend::routes::agent::AgentCommandBody",

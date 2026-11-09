@@ -93,6 +93,7 @@ pub const RUN_TRANSITIONS: &[(RunPhase, RunEvent, RunPhase)] = &[
         RunEvent::CommandDone,
         RunPhase::Ended,
     ),
+    (RunPhase::RunningTools, RunEvent::Cancel, RunPhase::Ended),
     (RunPhase::Paused, RunEvent::Decision, RunPhase::RunningTools),
 ];
 
