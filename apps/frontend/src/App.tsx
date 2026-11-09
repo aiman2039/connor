@@ -86,6 +86,14 @@ import { describeError, nextExpiry, pushToast, isExpired, type Toast, type Toast
 import { BriefNode } from './BriefNode.js';
 import { FileTree } from './FileTree.js';
 import { layoutWithElk } from './layout.js';
+import { clearOverviewPins, frameBoxes, layoutOverview, loadOverviewPins, saveOverviewPin, type OverviewLayout } from './overviewLayout.js';
+import { RoutedEdge } from './RoutedEdge.js';
+import { FrameNode } from './FrameNode.js';
+import { EvidenceGroups } from './EvidenceGroups.js';
+import { UsagePage } from './UsagePage.js';
+import { ProviderSetupCard } from './ProviderSetupCard.js';
+import { displayScope } from './chartView.js';
+import { serverModelLabel } from './agentModels.js';
 import {
   DENSE_CARD,
   READABLE_ZOOM,
@@ -102,7 +110,7 @@ import {
   type OutsidePref,
 } from './density.js';
 import { META_FILE, SPEC_FILE, componentFile } from './componentFiles.js';
-import { EXTERNAL_KIND, OWN_FILES_KIND, canDrill, childComponents, componentLevel, edgesWithin, splitOwnEntries } from './componentLevel.js';
+import { EXTERNAL_KIND, OWN_FILES_KIND, canDrill, childComponents, componentLevel, edgesWithin, splitOwnEntries, withoutIdleRoot } from './componentLevel.js';
 
 interface NodeUi {
   status: NodeStatus;
@@ -110,7 +118,7 @@ interface NodeUi {
 }
 
 type RightTab = 'queue' | 'agent' | 'inspector';
-type DrawerTab = 'files' | 'threads' | 'rules';
+type DrawerTab = 'files' | 'threads';
 type LevelKind = 'root' | 'folder' | 'file';
 
 interface LevelState {
@@ -131,10 +139,13 @@ interface TrailEntry {
 const ROOT_TRAIL: TrailEntry = { path: '', label: 'Components', kind: 'root' };
 
 const freshUi = (): NodeUi => ({ status: 'draft', comments: [] });
-const nodeTypes = { brief: BriefNode };
+const nodeTypes = { brief: BriefNode, frame: FrameNode };
+const edgeTypes = { routed: RoutedEdge };
 
-function displayScope(folder: string): string {
-  return folder === '.' ? 'repo root' : folder;
+/** Evidence not already in the grouped list: incoming only for components. */
+function isExtraEvidence(e: FlowEdge, node: FlowNode): boolean {
+  if (!e.evidence) return false;
+  return node.kind === 'folder' ? e.to === node.id : e.from === node.id || e.to === node.id;
 }
 
 export default function App() {
@@ -191,6 +202,9 @@ export default function App() {
   const [showHierarchyEdges, setShowHierarchyEdges] = useState(false);
   const [showDependencyEdges, setShowDependencyEdges] = useState(true);
   const [showDataFlowEdges, setShowDataFlowEdges] = useState(true);
+  const [overviewLayoutData, setOverviewLayoutData] = useState<OverviewLayout | null>(null);
+  const [descOpenFor, setDescOpenFor] = useState<string | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
   const [elkPositions, setElkPositions] = useState<Map<string, { x: number; y: number }>>(
     () => new Map(),
   );
@@ -286,8 +300,6 @@ export default function App() {
   const [models, setModels] = useState<ModelDescriptor[]>([]);
   const [usageTotals, setUsageTotals] = useState<Record<string, number>>({});
   const [usageLogs, setUsageLogs] = useState<UsageLogEntry[]>([]);
-  const [apiKeyProvider, setApiKeyProvider] = useState('openai');
-  const [apiKeyValue, setApiKeyValue] = useState('');
   const [browserOAuth, setBrowserOAuth] = useState<PendingBrowserOAuth | null>(null);
   const [browserPasteCode, setBrowserPasteCode] = useState('');
   const [deviceOAuth, setDeviceOAuth] = useState<PendingDeviceOAuth | null>(null);
@@ -742,13 +754,13 @@ export default function App() {
     }
   }
 
-  async function sendScopedChat() {
-    if (!activeThread || !chatInput.trim()) return;
+  async function sendScopedChat(text = chatInput) {
+    if (!activeThread || !text.trim()) return;
     setBusy('Running scoped turn…');
     try {
       const updated = await api.chatTurn(
         activeThread.id,
-        chatInput.trim(),
+        text.trim(),
         config,
         writePathInput.trim() || undefined,
       );
@@ -804,19 +816,23 @@ export default function App() {
       const shown = nodes.filter((n) => keep.has(n.id));
       return shown.length > 0 ? shown : nodes.slice(0, 300);
     }
-    return filterByRole(
+    const top = filterByRole(
       nodes.filter((n) => !n.parent || n.parent === 'root'),
       roleFilter,
     );
-  }, [level.kind, nodes, edges, graphMode, traceOrder, roleFilter]);
+    return graphMode === 'components' && !showHierarchyEdges ? withoutIdleRoot(top, edges) : top;
+  }, [level.kind, nodes, edges, graphMode, traceOrder, roleFilter, showHierarchyEdges]);
+  // The top-level component chart: a grid with routed edges. Left-right and full cards
+  // use the general layout.
+  const overview = graphMode === 'components' && level.kind === 'root' && traceOrder.length === 0 && nodeDetail !== 'full' && layoutDir === 'DOWN';
   // Dense level: many nodes or edges. Counted before outside stubs are hidden, so hiding
   // them does not switch the dense drawing off.
   const dense = useMemo(() => {
     const ids = new Set(shownNodes.map((n) => n.id));
     const count = edges.filter((e) => e.kind !== 'contains' && ids.has(e.from) && ids.has(e.to)).length;
-    return isDense(shownNodes.length, count);
-  }, [shownNodes, edges]);
-  const edgeType = edgeTypeFor(edgeShape, dense);
+    return overview || isDense(shownNodes.length, count);
+  }, [shownNodes, edges, overview]);
+  const edgeType = edgeTypeFor(edgeShape, dense && !overview);
   const hideOutside = graphMode === 'components' && !showOutside(outsidePref, dense);
   const outsideCount = useMemo(() => shownNodes.filter((n) => n.kind === EXTERNAL_KIND).length, [shownNodes]);
   const visibleNodes = useMemo(
@@ -1311,6 +1327,8 @@ export default function App() {
   async function resetPositions() {
     draggedRef.current = new Map();
     setSavedPositions(new Map());
+    clearOverviewPins();
+    if (overview) void runElkLayout();
     try {
       await api.saveLayout(graphMode, {}, true);
       notify('Positions reset; laid out fresh.');
@@ -1325,6 +1343,15 @@ export default function App() {
       visibleEdges.length > 0
         ? visibleEdges
         : edges.filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to));
+    if (overview) {
+      const laidOut = layoutOverview(visibleNodes, layoutEdges, spacing);
+      const moved = new Map([...loadOverviewPins(), ...draggedRef.current]);
+      setOverviewLayoutData(laidOut);
+      setElkPositions(new Map([...laidOut.positions].map(([id, p]) => [id, moved.get(id) ?? p])));
+      setLayoutVersion((v) => v + 1);
+      return;
+    }
+    setOverviewLayoutData(null);
     const pinned = new Map([...savedPositions, ...draggedRef.current]);
     const pos = await layoutWithElk(visibleNodes, layoutEdges, layoutDir, pinned, {
       spacing,
@@ -1333,7 +1360,7 @@ export default function App() {
     });
     setElkPositions(pos);
     setLayoutVersion((v) => v + 1);
-  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, savedPositions, spacing, dense, nodeDetail]);
+  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, savedPositions, spacing, dense, nodeDetail, overview]);
 
   useEffect(() => {
     void runElkLayout();
@@ -1389,7 +1416,34 @@ export default function App() {
     });
   };
 
-  const rfNodes: Node[] = visibleNodes.map((n) => {
+  const frameNodes: Node[] = overview
+    ? frameBoxes(visibleNodes.flatMap((n) => {
+        const p = elkPositions.get(n.id);
+        return p ? [{ folder: n.folder, ...p }] : [];
+      })).map((f) => ({
+        id: f.id,
+        type: 'frame',
+        position: { x: f.x, y: f.y },
+        style: { width: f.width, height: f.height },
+        width: f.width,
+        height: f.height,
+        data: { label: f.label },
+        selectable: false,
+        draggable: false,
+        focusable: false,
+        zIndex: -1,
+      }))
+    : [];
+  const routedPoints = (e: BundledEdge) => {
+    if (!overviewLayoutData || edgeType !== 'smoothstep') return undefined;
+    const atLayout = (id: string) => {
+      const a = elkPositions.get(id);
+      const b = overviewLayoutData.positions.get(id);
+      return a && b && a.x === b.x && a.y === b.y;
+    };
+    return atLayout(e.from) && atLayout(e.to) ? overviewLayoutData.routes.get(edgeKey(e)) : undefined;
+  };
+  const cardNodes: Node[] = visibleNodes.map((n) => {
     const u = ui[n.id] ?? freshUi();
     const elkPos = elkPositions.get(n.id);
     return {
@@ -1431,12 +1485,14 @@ export default function App() {
     };
   });
 
+  const rfNodes: Node[] = [...frameNodes, ...cardNodes];
+
   const nodeIdByFolder = new Map(visibleNodes.map((n) => [n.folder, n.id]));
   const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string; width: number }> = {
-    ok: { color: '#5fd0a0', width: 1.6 },
-    unused: { color: '#e0b050', dash: '6 4', width: 1.6 },
-    undeclared: { color: '#ff7a7a', width: 2.2 },
-    forbidden: { color: '#ff7a7a', dash: '2 3', width: 2.6 },
+    ok: { color: 'var(--ok)', width: 1.6 },
+    unused: { color: 'var(--edge-proposal)', dash: '6 4', width: 1.6 },
+    undeclared: { color: 'var(--danger)', width: 2.2 },
+    forbidden: { color: 'var(--danger)', dash: '2 3', width: 2.6 },
   };
   const overlayRfEdges: Edge[] = overlayEdges.flatMap((o) => {
     const source = nodeIdByFolder.get(o.from);
@@ -1466,7 +1522,7 @@ export default function App() {
       selectedId !== null &&
       (e.to === selectedId || (upstream.has(e.to) && upstream.has(e.from)));
     const onRoute = routeEdges.has(edgeKey(e));
-    const color = onRoute ? '#f0a35e' : isImpacted ? '#6ea8fe' : isUpstream ? '#b58cff' : '#3f4a5c';
+    const color = onRoute ? 'var(--edge-route)' : isImpacted ? 'var(--accent)' : isUpstream ? 'var(--edge-in)' : 'var(--edge-idle)';
     return {
       id: `${e.from}-${e.to}-${i}`,
       source: e.from,
@@ -1494,30 +1550,33 @@ export default function App() {
     const out = focusId !== null && e.from === focusId;
     const inc = focusId !== null && e.to === focusId;
     const strong = onRoute || out || inc;
-    const color = onRoute ? '#f0a35e' : out ? '#6ea8fe' : inc ? '#b58cff' : '#4a5568';
+    const points = routedPoints(e);
+    const color = onRoute ? 'var(--edge-route)' : out ? 'var(--accent)' : inc ? 'var(--edge-in)' : 'var(--edge-idle)';
     return {
       id: `${e.from}-${e.to}-${i}`,
       source: e.from,
       target: e.to,
       label: strong ? bundleLabel(e) : undefined,
-      type: edgeType,
+      type: points ? 'routed' : edgeType,
+      data: points ? { points } : undefined,
       animated: onRoute,
       zIndex: strong ? 5 : 0,
       markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12, color },
       style: {
         stroke: color,
         strokeWidth: strong ? 2 : 1,
-        opacity: strong ? 1 : focusId !== null ? 0.1 : 0.45,
+        opacity: strong ? 1 : focusId !== null ? (overview ? 0.6 : 0.1) : overview ? 0.8 : 0.45,
         strokeDasharray: e.inferred ? '5 4' : e.kind === 'uses' ? '2 4' : undefined,
       },
-      className: strong ? 'edge-focus' : 'edge-faint',
+      // Overview: labels on hover only, the gaps between cards are too narrow for them.
+      className: strong && !overview ? 'edge-focus' : 'edge-faint',
     };
   }
   const flowRfEdges: Edge[] = (flowView?.edges ?? []).flatMap((f, i) => {
     const source = nodeIdByFolder.get(f.from);
     const target = nodeIdByFolder.get(f.to);
     if (!source || !target) return [];
-    const color = f.open ? '#ff7a7a' : '#6ea8fe';
+    const color = f.open ? 'var(--danger)' : 'var(--accent)';
     return [
       {
         id: `flow-${i}-${f.from}-${f.to}`,
@@ -1536,7 +1595,7 @@ export default function App() {
     const source = nodeIdByFolder.get(d.from);
     const target = nodeIdByFolder.get(d.to);
     if (!source || !target) return [];
-    const color = d.change === 'added' ? '#5fd0a0' : '#ff7a7a';
+    const color = d.change === 'added' ? 'var(--ok)' : 'var(--danger)';
     return [
       {
         id: `diff-${d.from}-${d.to}`,
@@ -1580,8 +1639,8 @@ export default function App() {
         target,
         label: g.items.length > 1 ? `proposed ×${g.items.length}` : 'proposed',
         type: edgeType,
-        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: '#e0b050' },
-        style: { stroke: '#e0b050', strokeWidth: 1.8, strokeDasharray: '3 4' },
+        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: 'var(--edge-proposal)' },
+        style: { stroke: 'var(--edge-proposal)', strokeWidth: 1.8, strokeDasharray: '3 4' },
         className: 'proposal-edge',
       },
     ];
@@ -1594,7 +1653,7 @@ export default function App() {
             zIndex: 1000,
             className: `${e.className ?? ''} edge-selected`.trim(),
             style: { ...e.style, stroke: 'var(--select)', strokeWidth: 3 },
-            markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: '#ffd166' },
+            markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: 'var(--select)' },
           }
         : e,
   );
@@ -1643,19 +1702,68 @@ export default function App() {
 
 
 
+  const reviewAsk = activeThread && (
+    <div className="review-ask">
+      <label className="field">
+        <span>Goal</span>
+        <textarea
+          rows={3}
+          value={goal}
+          placeholder="Check how connor-backend handles out-of-scope writes"
+          onChange={(e) => setGoal(e.target.value)}
+        />
+      </label>
+      <div className="field-row review-ask-row">
+        <label className="field">
+          <span>Source</span>
+          <Select<HarnessConfig['source']>
+            value={config.source}
+            aria-label="Source"
+            options={[
+              { value: 'model', label: 'Live model' },
+              { value: 'mock', label: 'Deterministic' },
+            ]}
+            onChange={(source) => setConfig((c) => ({ ...c, source }))}
+          />
+        </label>
+        <label className="field">
+          <span>Model</span>
+          <input
+            className="mono"
+            value={serverModelLabel(modelLabel) || 'checking…'}
+            readOnly
+            title="Set with CONNOR_PROVIDER / CONNOR_MODEL when starting the server"
+          />
+        </label>
+      </div>
+      <button className="primary review-generate" disabled={!goal.trim() || Boolean(busy)} onClick={() => void sendScopedChat(goal)}>
+        Generate review items
+      </button>
+    </div>
+  );
+
   return (
     <div className="app">
       <header className="topbar">
         <div className="brand">
           <span className="logo">◈</span>
           <span>Connor</span>
-          <span className="brand-sub">scoped agent harness</span>
+          <span className="brand-sep" aria-hidden="true">/</span>
+          <button
+            className="scope-switch"
+            title="Change scope: open the Threads panel"
+            onClick={() => {
+              setActiveTab('workspace');
+              setDrawerOpen(true);
+              setDrawerTab('threads');
+            }}
+          >
+            {displayScope(activeScopeFolder)}
+            <Icon name="chevronDown" size={11} />
+          </button>
         </div>
         <nav className="nav-tabs">
-          <button
-            className={activeTab === 'workspace' ? 'active' : ''}
-            onClick={() => setActiveTab('workspace')}
-          >
+          <button className={activeTab === 'workspace' ? 'active' : ''} onClick={() => setActiveTab('workspace')}>
             Workspace
           </button>
           <button
@@ -1676,27 +1784,19 @@ export default function App() {
           >
             Usage
           </button>
-          <button
-            className={activeTab === 'settings' ? 'active' : ''}
-            onClick={() => setActiveTab('settings')}
-          >
+          <button className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}>
             Rules
           </button>
         </nav>
         <div className="actions">
-          <span className="badge live">scope {displayScope(activeScopeFolder)}</span>
-          <span className="badge" title="Graph data: source (repo-static = folder scan, +scip = code index) · view · git commit">
-            {source}
+          <span className={`status-item${healthState === 'down' ? ' bad' : healthState === 'no-model' ? ' warn' : ''}`} title={health || 'Checking health…'}>
+            <span className={`health${healthState === 'down' ? ' bad' : healthState === 'no-model' ? ' warn' : ''}`} />
+            {healthState === 'down' ? 'Server down' : healthState === 'no-model' ? 'No model' : healthState === 'ok' ? 'Model ready' : 'Checking…'}
           </span>
-          <span
-            className={`health${healthState === 'down' ? ' bad' : healthState === 'no-model' ? ' warn' : ''}`}
-            title={health || 'Checking health…'}
-          />
-          {healthState === 'no-model' && (
-            <span className="health-label" title={health}>
-              no model
-            </span>
-          )}
+          <span className="badge" title={`Graph data: ${source} (repo-static = folder scan, +scip = code index)`}>
+            {source.includes('scip') ? 'Code index ready' : 'Folder scan only'}
+          </span>
+          {graphCommit && <span className="badge mono">{graphCommit.slice(0, 8)}</span>}
         </div>
       </header>
 
@@ -1747,12 +1847,6 @@ export default function App() {
                 >
                   Threads
                   <span className="tab-count">{threads.length}</span>
-                </button>
-                <button
-                  className={drawerTab === 'rules' ? 'active' : ''}
-                  onClick={() => setDrawerTab('rules')}
-                >
-                  Rules
                 </button>
               </div>
               <button className="icon ghost" onClick={() => setDrawerOpen(false)} aria-label="Close">
@@ -1811,11 +1905,6 @@ export default function App() {
                 </>
               )}
 
-              {drawerTab === 'rules' && (
-                <section className="drawer-section first">
-                  {toggleGroup('Quick rules', 'Always injected in the system slot', RULES, 'rules')}
-                </section>
-              )}
             </div>
           </aside>
 
@@ -2231,8 +2320,9 @@ export default function App() {
                     </div>
                   </div>
                 </Popover>
-                <button className="primary" onClick={generateGraph} disabled={Boolean(busy)}>
-                  Scan
+                <button className="ghost rescan" title="Scan the repository again" onClick={generateGraph} disabled={Boolean(busy)}>
+                  <Icon name="scan" />
+                  <span className="wide-only">Rescan</span>
                 </button>
                 <button
                   className={`icon ghost${dockOpen ? ' on' : ''}`}
@@ -2262,6 +2352,7 @@ export default function App() {
                 nodes={rfNodes}
                 edges={canvasEdges}
                 nodeTypes={nodeTypes}
+                edgeTypes={edgeTypes}
                 fitView
                 fitViewOptions={{ padding: 0.18, maxZoom: 1.15 }}
                 minZoom={0.15}
@@ -2341,7 +2432,7 @@ export default function App() {
                 onNodeMouseEnter={(_, n) => setHoverId(n.id)}
                 onNodeMouseLeave={() => setHoverId(null)}
                 onMove={(_, viewport) => setLabelsOn(viewport.zoom >= 1)}
-                className={labelsOn ? 'labels-on' : 'labels-hover'}
+                className={labelsOn && !overview ? 'labels-on' : 'labels-hover'}
                 defaultEdgeOptions={{ interactionWidth: 40 }}
                 selectionMode={SelectionMode.Partial}
                 // Drag on empty canvas pans (left or middle button); Shift+drag draws a
@@ -2367,6 +2458,10 @@ export default function App() {
                     return next;
                   });
                   draggedRef.current.set(n.id, pos);
+                  if (overview) {
+                    saveOverviewPin(n.id, pos);
+                    return;
+                  }
                   void api
                     .saveLayout(graphMode, { [n.id]: [pos.x, pos.y] })
                     .catch(() => {});
@@ -2377,7 +2472,7 @@ export default function App() {
                   setSelectedEdge(null);
                 }}
               >
-                <Background gap={24} size={1} color="#1c2230" />
+                <Background gap={24} size={1} color="var(--line-2)" />
                 <Controls showInteractive={false} />
               </ReactFlow>
             )}
@@ -2386,11 +2481,19 @@ export default function App() {
 
             <div className="canvas-foot">
               <span>
-                {visibleNodes.length} nodes · {dense ? `${depEdges.length} links` : `${visibleEdges.length} edges`} ·{' '}
-                {level.kind === 'root' ? 'component overview' : `${level.kind}: ${level.path}`}
+                {overview
+                  ? `${visibleNodes.length} components · ${depEdges.length} links`
+                  : `${visibleNodes.length} nodes · ${dense ? `${depEdges.length} links` : `${visibleEdges.length} edges`} · ${level.kind === 'root' ? 'component overview' : `${level.kind}: ${level.path}`}`}
                 {hideOutside && outsideCount > 0 && ` · ${outsideCount} outside hidden`}
-                {dense && ' · dense: point at a node to see its edges'}
+                {dense && !overview && ' · dense: point at a node to see its edges'}
               </span>
+              {!overlayActive && !flowView && !diffView && !runtimeView && (
+                <span className="chart-legend" aria-label="Edge colors for the selected node">
+                  <span><i style={{ background: 'var(--accent)' }} />Depends on</span>
+                  <span><i style={{ background: 'var(--edge-in)' }} />Used by</span>
+                  <span><i style={{ background: 'var(--edge-idle)' }} />Other</span>
+                </span>
+              )}
               <span className="canvas-foot-right">
                 {selectedIds.size > 1 && `${selectedIds.size} selected`}
                 <button
@@ -2488,9 +2591,10 @@ export default function App() {
                   )}
 
                   {activeThread && !currentReviewItem && (
-                    <div className="empty-state">
-                      <h3>Queue is empty</h3>
-                      <p>Ask below to generate review items for this scope.</p>
+                    <div className="review-compose">
+                      <h3>What should Connor review?</h3>
+                      <p>Describe a goal and Connor builds a review queue for {displayScope(activeThread.scopeFolder)}. You answer one item at a time.</p>
+                      {reviewAsk}
                     </div>
                   )}
 
@@ -2656,74 +2760,45 @@ export default function App() {
                       </div>
                     </>
                   )}
+                  {activeThread && currentReviewItem && (
+                    <details className="disclosure queue-ask">
+                      <summary>Ask for more review items</summary>
+                      {reviewAsk}
+                    </details>
+                  )}
                   {activeThread && (
-                    <details className="disclosure queue-ask" open={activeThread.reviewQueue.length === 0}>
-                      <summary>Ask for review items</summary>
-
-                      <div className="turn-settings">
-                        <label className="field">
-                          <span>Goal</span>
-                          <input value={goal} onChange={(e) => setGoal(e.target.value)} />
-                        </label>
-                        <div className="field-row">
-                          <label className="field">
-                            <span>Source</span>
-                            <Select<HarnessConfig['source']>
-                              value={config.source}
-                              aria-label="Source"
-                              options={[
-                                { value: 'model', label: 'Live model' },
-                                { value: 'mock', label: 'Deterministic' },
-                              ]}
-                              onChange={(source) => setConfig((c) => ({ ...c, source }))}
-                            />
-                          </label>
-                          <label className="field">
-                            <span>Model (server)</span>
-                            <input
-                              value={modelLabel || 'checking…'}
-                              readOnly
-                              title="Set with CONNOR_PROVIDER / CONNOR_MODEL when starting the server"
-                            />
-                          </label>
+                    <div className="queue-chat">
+                      <button className="queue-chat-head" aria-expanded={chatOpen} onClick={() => setChatOpen((open) => !open)}>
+                        <span>Chat in {displayScope(activeThread.scopeFolder)}</span>
+                        <span>
+                          {activeThread.messages.length} message{activeThread.messages.length === 1 ? '' : 's'}
+                          <Icon name={chatOpen ? 'chevronDown' : 'chevronRight'} size={11} />
+                        </span>
+                      </button>
+                      {chatOpen ? (
+                        <div className="chat-log">
+                          {activeThread.messages.map((m) => (
+                            <div key={m.id} className={`chat-msg ${m.role}`}>
+                              <span className="chat-role">{m.role}</span>
+                              <span>{m.text}</span>
+                            </div>
+                          ))}
                         </div>
-                      </div>
-
-                      <div className="chat-head">
-                        <h3>{activeThread.title}</h3>
-                        <span className="mono">{displayScope(activeThread.scopeFolder)}</span>
-                      </div>
-
-                      <div className="chat-log">
-                        {activeThread.messages.map((m) => (
-                          <div key={m.id} className={`chat-msg ${m.role}`}>
-                            <span className="chat-role">{m.role}</span>
-                            <span>{m.text}</span>
-                          </div>
-                        ))}
-                      </div>
-
+                      ) : (
+                        activeThread.messages.length > 0 && (
+                          <p className="queue-chat-last">{activeThread.messages[activeThread.messages.length - 1]!.text}</p>
+                        )
+                      )}
                       <div className="composer">
                         <input
                           value={chatInput}
-                          placeholder={`Ask in scope ${displayScope(activeThread.scopeFolder)}…`}
+                          placeholder={`Ask in ${displayScope(activeThread.scopeFolder)}…`}
                           onChange={(e) => setChatInput(e.target.value)}
                           onKeyDown={(e) => e.key === 'Enter' && void sendScopedChat()}
                         />
-                        <button className="primary" onClick={sendScopedChat}>
-                          Send
-                        </button>
+                        <button onClick={() => void sendScopedChat()}>Send</button>
                       </div>
-
-                      <details className="disclosure">
-                        <summary>Write gate test path</summary>
-                        <input
-                          value={writePathInput}
-                          placeholder="Optional target path outside scope…"
-                          onChange={(e) => setWritePathInput(e.target.value)}
-                        />
-                      </details>
-                    </details>
+                    </div>
                   )}
                 </>
               )}
@@ -2864,7 +2939,12 @@ export default function App() {
 
                       <div className="inspector-summary">
                         <p className="lead">{selected.oneLiner}</p>
-                        <p>{selected.paragraph}</p>
+                        <p className={descOpenFor === selected.id ? '' : 'clamp'}>{selected.paragraph}</p>
+                        {selected.paragraph.length > 180 && (
+                          <button className="linkish" onClick={() => setDescOpenFor((id) => (id === selected.id ? null : selected.id))}>
+                            {descOpenFor === selected.id ? 'Show less' : 'Show more'}
+                          </button>
+                        )}
                       </div>
 
                       {canDrill(selected) && (
@@ -2898,20 +2978,13 @@ export default function App() {
                           <h4>
                             Evidence{graphCommit ? ` @ ${graphCommit.slice(0, 8)}` : ''}
                           </h4>
-                          <ul className="evidence-list">
-                            {evidenceFor(edges, selected.id).map((ev, i) => (
-                              <li key={i}>
-                                <button
-                                  className="linkish mono"
-                                  onClick={() => openFileAt(ev.file, ev.line ?? 1)}
-                                >
-                                  {ev.file}
-                                  {ev.line !== null ? `:${ev.line}` : ''}
-                                </button>{' '}
-                                → {nodes.find((n) => n.id === ev.to)?.title ?? ev.to} <span className="muted">{ev.label}</span>
-                              </li>
-                            ))}
-                          </ul>
+                          <EvidenceGroups
+                            evidence={evidenceFor(edges, selected.id)}
+                            folder={selected.folder}
+                            folderOf={(id) => nodes.find((n) => n.id === id)?.folder}
+                            titleOf={(id) => nodes.find((n) => n.id === id)?.title ?? id}
+                            onOpen={openFileAt}
+                          />
                         </div>
                       )}
 
@@ -2926,17 +2999,12 @@ export default function App() {
                         </div>
                       )}
 
-                      {edges.some(
-                        (e) => (e.from === selected.id || e.to === selected.id) && e.evidence,
-                      ) && (
+                      {edges.some((e) => isExtraEvidence(e, selected)) && (
                         <div className="inspector-section">
-                          <h4>Code evidence</h4>
+                          <h4>{selected.kind === 'folder' ? 'Incoming evidence' : 'Code evidence'}</h4>
                           <ul className="evidence-list">
                             {edges
-                              .filter(
-                                (e) =>
-                                  (e.from === selected.id || e.to === selected.id) && e.evidence,
-                              )
+                              .filter((e) => isExtraEvidence(e, selected))
                               .map((e, idx) => (
                                 <li key={idx}>
                                   <span>{e.label ?? e.kind}</span>
@@ -2947,7 +3015,8 @@ export default function App() {
                         </div>
                       )}
 
-                      <div className="row">
+                      <h4 className="inspector-subhead">Review</h4>
+                      <div className="row inspector-review">
                         {level.kind === 'root' && (
                           <>
                             <button onClick={() => expandNode(selected)}>Expand sub-steps</button>
@@ -3006,38 +3075,31 @@ export default function App() {
         <div className="page">
           <div className="page-head">
             <h1>Providers</h1>
-            <p>OAuth and API keys, normalized through the shared relay crates.</p>
+            <p>Connect a provider with a browser sign-in or an API key.</p>
           </div>
 
           <div className="grid-2">
-            <div className="card">
-              <h3>OAuth connection</h3>
-              <p className="note">Stateless credentials crate · PKCE and device flow</p>
-              <div className="row">
-                <button
-                  className="primary"
-                  onClick={() => api.startBrowserOAuth('openai').then(setBrowserOAuth)}
-                >
-                  OpenAI Codex PKCE
-                </button>
-                <button
-                  className="primary"
-                  onClick={() => api.startBrowserOAuth('anthropic').then(setBrowserOAuth)}
-                >
-                  Claude PKCE
-                </button>
-                <button
-                  onClick={() =>
-                    api
-                      .startDeviceOAuth('openai')
-                      .then(setDeviceOAuth)
-                      .catch((e) => notifyError(e))
-                  }
-                >
-                  OpenAI device flow
-                </button>
-              </div>
+            <ProviderSetupCard
+              name="OpenAI"
+              placeholder="OpenAI API key"
+              actions={[
+                { label: 'Sign in with browser', onClick: () => void api.startBrowserOAuth('openai').then(setBrowserOAuth).catch((e) => notifyError(e)) },
+                { label: 'Use a device code', onClick: () => void api.startDeviceOAuth('openai').then(setDeviceOAuth).catch((e) => notifyError(e)) },
+              ]}
+              onSaveKey={(key) => void api.connectApiKey('openai', key).then(() => refreshUsageAndProviders()).catch((e) => notifyError(e))}
+            />
+            <ProviderSetupCard
+              name="Anthropic"
+              placeholder="Anthropic API key"
+              actions={[
+                { label: 'Sign in with browser', onClick: () => void api.startBrowserOAuth('anthropic').then(setBrowserOAuth).catch((e) => notifyError(e)) },
+              ]}
+              onSaveKey={(key) => void api.connectApiKey('anthropic', key).then(() => refreshUsageAndProviders()).catch((e) => notifyError(e))}
+            />
+          </div>
 
+          {(browserOAuth || deviceOAuth) && (
+            <div className="card">
               {browserOAuth && (
                 <div className="callout">
                   <p className="note">Open the authorization URL:</p>
@@ -3096,80 +3158,44 @@ export default function App() {
                 </div>
               )}
             </div>
-
-            <div className="card">
-              <h3>API key</h3>
-              <p className="note">Direct OpenAI Responses or Anthropic Messages API</p>
-              <label className="field">
-                <span>Provider</span>
-                <Select
-                  value={apiKeyProvider}
-                  aria-label="Provider"
-                  options={[
-                    { value: 'openai', label: 'OpenAI · openai-compat' },
-                    { value: 'anthropic', label: 'Anthropic · anthropic-compat' },
-                  ]}
-                  onChange={setApiKeyProvider}
-                />
-              </label>
-              <div className="inline-form">
-                <input
-                  type="password"
-                  value={apiKeyValue}
-                  placeholder="sk-…"
-                  onChange={(e) => setApiKeyValue(e.target.value)}
-                />
-                <button
-                  className="primary"
-                  onClick={() => {
-                    if (!apiKeyValue.trim()) return;
-                    void api.connectApiKey(apiKeyProvider, apiKeyValue.trim()).then(() => {
-                      setApiKeyValue('');
-                      void refreshUsageAndProviders();
-                    });
-                  }}
-                >
-                  Save
-                </button>
-              </div>
-            </div>
-          </div>
+          )}
 
           <div className="card">
             <h3>Connected providers</h3>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Provider</th>
-                  <th>Endpoint</th>
-                  <th>Auth</th>
-                  <th>Account</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {providers.map((p) => (
-                  <tr key={p.id}>
-                    <td>{p.provider}</td>
-                    <td>{p.endpoint}</td>
-                    <td>{p.authKind}</td>
-                    <td>{p.accountId ?? '—'}</td>
-                    <td>{p.status}</td>
-                  </tr>
-                ))}
-                {providers.length === 0 && (
+            <p className="note">
+              Server model: <code>{serverModelLabel(modelLabel) || 'checking…'}</code>, set with CONNOR_PROVIDER and CONNOR_MODEL at startup
+              {modelLabel && !models.some((m) => m.id === serverModelLabel(modelLabel)) ? '. It is not in the catalog below.' : '.'}
+            </p>
+            {providers.length === 0 ? (
+              <p className="note">No custom credentials connected yet.</p>
+            ) : (
+              <table className="data-table">
+                <thead>
                   <tr>
-                    <td colSpan={5} className="note">
-                      No custom credentials connected yet.
-                    </td>
+                    <th>Provider</th>
+                    <th>Endpoint</th>
+                    <th>Auth</th>
+                    <th>Account</th>
+                    <th>Status</th>
                   </tr>
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {providers.map((p) => (
+                    <tr key={p.id}>
+                      <td>{p.provider}</td>
+                      <td>{p.endpoint}</td>
+                      <td>{p.authKind}</td>
+                      <td>{p.accountId ?? '—'}</td>
+                      <td>{p.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
 
           <div className="card">
-            <h3>Available models</h3>
+            <h3>Catalog models</h3>
             <table className="data-table">
               <thead>
                 <tr>
@@ -3197,72 +3223,7 @@ export default function App() {
       )}
 
       {activeTab === 'usage' && (
-        <div className="page">
-          <div className="page-head">
-            <h1>Usage</h1>
-            <p>Per-turn token totals and the exact rules injected into each context.</p>
-          </div>
-
-          <div className="stats">
-            <div className="stat">
-              <span>Requests</span>
-              <b>{usageTotals.requests ?? 0}</b>
-            </div>
-            <div className="stat">
-              <span>Input tokens</span>
-              <b>{(usageTotals.inputTokens ?? 0).toLocaleString()}</b>
-            </div>
-            <div className="stat">
-              <span>Cached prefix</span>
-              <b>{(usageTotals.cachedTokens ?? 0).toLocaleString()}</b>
-            </div>
-            <div className="stat">
-              <span>Output tokens</span>
-              <b>{(usageTotals.outputTokens ?? 0).toLocaleString()}</b>
-            </div>
-          </div>
-
-          <div className="card">
-            <h3>Context and rule injection audit</h3>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Scope</th>
-                  <th>Model / source</th>
-                  <th>Injected chain</th>
-                  <th>Tokens in / cached / out</th>
-                </tr>
-              </thead>
-              <tbody>
-                {usageLogs.map((log) => (
-                  <tr key={log.id}>
-                    <td>
-                      <code>{log.scopeFolder}</code>
-                    </td>
-                    <td>
-                      {log.model} · {log.source}
-                    </td>
-                    <td>
-                      {log.injectedAgentsFiles.length > 0
-                        ? log.injectedAgentsFiles.join(' → ')
-                        : 'root rules only'}
-                    </td>
-                    <td>
-                      {log.inputTokens} / {log.cachedTokens} / {log.outputTokens}
-                    </td>
-                  </tr>
-                ))}
-                {usageLogs.length === 0 && (
-                  <tr>
-                    <td colSpan={4} className="note">
-                      No turns recorded yet. Run a scoped chat turn to populate the audit log.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <UsagePage totals={usageTotals} logs={usageLogs} />
       )}
 
       {activeTab === 'settings' && (
@@ -3278,6 +3239,15 @@ export default function App() {
             <div className="card">
               {toggleGroup('Skills', 'Loaded into the system slot', SKILLS, 'skills')}
               {toggleGroup('Hooks', 'Enforced around turns and writes', HOOKS, 'hooks')}
+              <label className="field">
+                <span>Test the write gate</span>
+                <input
+                  value={writePathInput}
+                  placeholder="Path outside the scope"
+                  onChange={(e) => setWritePathInput(e.target.value)}
+                />
+                <small className="note">Your next message in the Queue chat tries this write. A path outside the scope pauses for approval.</small>
+              </label>
             </div>
           </div>
         </div>

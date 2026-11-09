@@ -145,7 +145,7 @@ The **Agent** tab:
 - Permission prompts: allow once, allow always ("Widen scope" for writes), deny.
 - The model chip (switch the thread's model), the scope, and the token count.
 - The worktree bar: the branch name, **Diff** (what the thread changed), **Copy merge**
-  (copies `git merge connor/<id>`; Connor never merges), **Remove** (deletes the worktree
+  (copies `git merge connor/<id>`; Connor never merges), **Remove worktree…** in the thread's **⋯** menu (deletes the worktree
   folder; the branch stays; asks "Discard and remove" when there are uncommitted changes).
 - A requests button when agents filed change requests: Accept or Dismiss.
 - "Compact history" and handoff.

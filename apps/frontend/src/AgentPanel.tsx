@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { alwaysLabel, clip, contextTabs, describeApproval, delegationLine, delegationOf, describeToolCall, diffLineClass, eventNote, mergeCommand, unloggedSkips, requestOrigin, requestsLabel, ruleTokens, runNotes, threadLabel, threadTitle, threadTree, wrapChip } from './agentView.js';
+import { STARTER_PROMPTS, alwaysLabel, clip, contextTabs, describeApproval, delegationLine, delegationOf, describeToolCall, diffLineClass, eventNote, mergeCommand, unloggedSkips, requestOrigin, requestsLabel, ruleTokens, runNotes, threadLabel, threadTitle, threadTree, wrapChip } from './agentView.js';
 import { AgentCenterView, type AgentCenterTab } from './AgentCenterView.js';
 import { ConnorCenterView } from './ConnorCenterView.js';
 import { connorApi, pickGrant, splitAction, type ConnorView } from './connorCommands.js';
@@ -179,6 +179,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
   /** `/diff`: the diff shown in the center pane, for thread `id`. */
   const [diffView, setDiffView] = useState<{ id: string; diff: WorktreeDiff; path: string | null } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [hintsOpen, setHintsOpen] = useState(false);
   /** `confirm`: asked once; `dirty`: the server refused because of uncommitted changes. */
   const [removing, setRemoving] = useState<'idle' | 'confirm' | 'dirty'>('idle');
   /** Open change requests agents filed for other components. */
@@ -1450,6 +1451,19 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
               >
                 {showArchived ? 'Hide archived threads' : `Show archived threads (${threads.filter((t) => t.archived).length})`}
               </button>
+              {thread.worktree?.exists && removing === 'idle' && !threads.find((t) => t.id === thread.id)?.delegated_by_call && (
+                <button
+                  role="menuitem"
+                  disabled={!!busy}
+                  title="Delete the worktree folder; the branch is kept"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setRemoving('confirm');
+                  }}
+                >
+                  Remove worktree…
+                </button>
+              )}
               <button
                 role="menuitem"
                 disabled={!!busy || !!thread.pending}
@@ -1492,6 +1506,7 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
             >
               {modelLabel(threadModel!)} ▾
             </button>
+            <span className="agent-meta-sep" />
             <span className="mono">{thread.scope === '.' ? 'repo root' : thread.scope}</span>
             <span>·</span>
             <span>{Math.round(thread.contextTokens / 1000)}k tokens</span>
@@ -1509,16 +1524,16 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
 
           {thread.worktree && (
             <div className="agent-worktree">
-              <span className="chip mono" title={`Worktree ${thread.worktree.path}, from ${thread.worktree.base.slice(0, 10)}`}>
+              <span className="agent-branch mono" title={`Worktree ${thread.worktree.path}, from ${thread.worktree.base.slice(0, 10)}`}>
                 {thread.worktree.branch}
               </span>
               {thread.worktree.exists ? (
                 <>
-                  <button className={`sm${diff ? ' on' : ''}`} onClick={() => void toggleDiff()}>
+                  <button className={`sm ghost${diff ? ' on' : ''}`} onClick={() => void toggleDiff()}>
                     Diff
                   </button>
                   <button
-                    className="sm"
+                    className="sm ghost"
                     title="Copy `git merge <branch>`. Connor never merges; run it in your main checkout"
                     onClick={() => {
                       const cmd = mergeCommand(thread.worktree!.branch);
@@ -1528,11 +1543,6 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                   >
                     Copy merge
                   </button>
-                  {removing === 'idle' && !threads.find((t) => t.id === thread.id)?.delegated_by_call && (
-                    <button className="sm" disabled={!!busy} title="Delete the worktree folder; the branch is kept" onClick={() => setRemoving('confirm')}>
-                      Remove
-                    </button>
-                  )}
                   {removing === 'confirm' && (
                     <>
                       <span className="muted">Delete the folder? The branch is kept.</span>
@@ -1644,6 +1654,24 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
           )}
 
           <div className="chat-log agent-log">
+            {thread.transcript.length === 0 && !running && (
+              <div className="agent-empty">
+                <h3>Working in {thread.scope === '.' ? 'repo root' : thread.scope}</h3>
+                <p>The agent can read anywhere. Writes outside this folder pause for your approval.</p>
+                {STARTER_PROMPTS.map((prompt) => (
+                  <button
+                    key={prompt}
+                    className="agent-starter"
+                    onClick={() => {
+                      setInput(prompt);
+                      composerRef.current?.focus();
+                    }}
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            )}
             {thread.transcript.slice(shownFrom).map((entry, j) => {
               const i = j + shownFrom;
               switch (entry.kind) {
@@ -2007,13 +2035,19 @@ export function AgentPanel({ request, modelLabel: serverLabel, centerSlot, onCen
                 </button>
               </div>
             )}
+            {hintsOpen && !running && <div className="agent-hints">Paste or drop images · ↑ history · Ctrl+R search · ⌘K palette · ! run a command</div>}
             <div className="agent-input-bar">
               {thread.plan && (
                 <span className="plan-badge" title="Plan mode: the agent reads and proposes; writes and other commands are refused">
                   PLAN
                 </span>
               )}
-              <span className="muted">{running ? `${busy} · ⌘↵ queues` : '⌘↵ send · / commands · @ files · paste or drop images · ↑ history · Ctrl+R search · ⌘K palette'}</span>
+              <span className="muted">{running ? `${busy} · ⌘↵ queues` : '⌘↵ send · / commands · @ files'}</span>
+              {!running && (
+                <button className={`sm ghost agent-hints-toggle${hintsOpen ? ' on' : ''}`} aria-expanded={hintsOpen} aria-label="More shortcuts" title="More shortcuts" onClick={() => setHintsOpen((o) => !o)}>
+                  ?
+                </button>
+              )}
               <button
                 className={`sm plan-toggle${thread.plan ? ' on' : ''}`}
                 aria-pressed={!!thread.plan}

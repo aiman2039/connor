@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { contextChip, customModel, groupModels, initialModel, modelKey, modelLabel, modelOptions, parseModelKey, sameModel } from './agentModels.js';
+import { contextChip, customModel, groupModels, initialModel, modelKey, modelLabel, modelOptions, parseModelKey, sameModel, serverModelLabel } from './agentModels.js';
 import type { AgentModels } from './types.js';
 
 const models: AgentModels = {
@@ -77,5 +77,13 @@ describe('contextChip', () => {
     expect(contextChip('  ')).toBeNull();
     expect(contextChip('node a')).toBe('Context attached · 1 line');
     expect(contextChip('a\n\nb\n')).toBe('Context attached · 2 lines');
+  });
+});
+
+describe('serverModelLabel', () => {
+  it('drops a repeated provider only', () => {
+    expect(serverModelLabel('openai openai/gpt-5-nano')).toBe('openai/gpt-5-nano');
+    expect(serverModelLabel('openai gpt-5')).toBe('openai gpt-5');
+    expect(serverModelLabel('')).toBe('');
   });
 });

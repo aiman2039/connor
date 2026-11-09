@@ -11,6 +11,8 @@ import {
   selectionContext,
   edgeKey,
   evidenceFor,
+  evidencePath,
+  groupEvidence,
   findingFolder,
   filterByRole,
   findingsByFolder,
@@ -167,7 +169,7 @@ describe('source evidence', () => {
       { from: 'a', to: 'd', kind: 'contains', label: null, evidence: 'x:1' },
       { from: 'b', to: 'a', kind: 'dependency', label: null, evidence: 'y:1' },
     ];
-    expect(evidenceFor(edges, 'a')).toEqual([
+    expect(evidenceFor(edges, 'a')).toMatchObject([
       { to: 'c', label: 'dependency', file: 'Cargo.toml', line: 3 },
       { to: 'b', label: 'run()', file: 'src/z.rs', line: 9 },
     ]);
@@ -341,7 +343,7 @@ describe('evidence edge cases', () => {
       { from: 'a', to: 'c', kind: 'dependency', label: null, evidence: null },
       { from: 'a', to: 'd', label: null, evidence: 'x.rs:12' },
     ];
-    expect(evidenceFor(edges, 'a')).toEqual([
+    expect(evidenceFor(edges, 'a')).toMatchObject([
       { to: 'b', label: 'dependency', file: 'Cargo.toml', line: null },
       { to: 'd', label: '', file: 'x.rs', line: 12 },
     ]);
@@ -454,5 +456,35 @@ describe('stale components', () => {
       text: 'Refreshed 1 description(s) as draft: a; 1 failed (c: timeout)',
       level: 'warn',
     });
+  });
+});
+
+describe('groupEvidence', () => {
+  const ev = (to: string, file: string, kind: string) => ({ to, label: '', file, line: 1, kind });
+  const folders: Record<string, string> = { child: 'apps/b/src/x', other: 'crates/o' };
+
+  it('sorts evidence by what each link is and closes tests', () => {
+    const groups = groupEvidence(
+      [
+        ev('other', 'apps/b/Cargo.toml', 'dependency'),
+        ev('other', 'apps/b/src/r.rs', 'data-flow'),
+        ev('child', 'apps/b/src/main.rs', 'data-flow'),
+        ev('child', 'apps/b/tests/a.rs', 'data-flow'),
+      ],
+      'apps/b',
+      (id) => folders[id],
+    );
+    expect(groups.map((g) => [g.title, g.items.length, g.collapsed])).toEqual([
+      ['Depends on', 1, false],
+      ['Sends data to', 1, false],
+      ['Internal modules', 1, false],
+      ['Exercised by tests', 1, true],
+    ]);
+  });
+
+  it('shortens paths inside the component', () => {
+    expect(evidencePath('apps/b/src/routes/mod.rs', 'apps/b')).toBe('routes/mod.rs');
+    expect(evidencePath('apps/b/Cargo.toml', 'apps/b')).toBe('Cargo.toml');
+    expect(evidencePath('crates/o/lib.rs', 'apps/b')).toBe('crates/o/lib.rs');
   });
 });

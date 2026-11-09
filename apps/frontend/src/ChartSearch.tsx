@@ -152,7 +152,8 @@ export function ChartSearch({ levelNodes, components, enabled, onQuery, onPick }
         }}
       >
         <Icon name="search" />
-        <span className="wide-only">Search</span>
+        <span className="wide-only chart-search-label-text">Search</span>
+        <kbd className="wide-only">⌘F</kbd>
       </button>
       {open && (
         <div className="popover-panel chart-search-panel" role="dialog" aria-label="Search the chart">
