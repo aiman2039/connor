@@ -247,6 +247,10 @@ impl RouteHelpers {
                 get(Self::list_agent_threads).post(Self::create_agent_thread),
             )
             .route("/agent/threads/{id}", get(Self::get_agent_thread))
+            .route(
+                "/agent/threads/{id}/seen",
+                post(Self::mark_agent_thread_seen),
+            )
             .route("/check", get(Self::run_check))
             .route("/commands", get(Self::list_commands))
             .route("/commands/expand", post(Self::expand_command))

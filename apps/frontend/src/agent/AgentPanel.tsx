@@ -450,6 +450,17 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     void refreshList();
   }, [refreshList]);
 
+  // Thread status (working, blocked, done) changes while other runs go on.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      api
+        .agentThreads()
+        .then(setThreads)
+        .catch(() => undefined);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   // This browser's main thread: open it, or create it at the repo root the first time.
   useEffect(() => {
     if (!listed || thread || request) return;
@@ -541,6 +552,8 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
       const opened = await api.agentThread(id);
       setThread(opened);
       setNotes([]);
+      await api.markAgentThreadSeen(id);
+      setThreads(await api.agentThreads());
       if (opened.running && !runningRef.current) followOpenRun(id);
     });
   }
@@ -559,8 +572,10 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
       onModelCall?.();
       const stillOpen = threadRef.current?.id === response.thread.id;
       applyThread(response.thread);
-      if (stillOpen) setNotes([...runPrefixNotes.current.splice(0), ...runNotes(response)]);
-      else runPrefixNotes.current.splice(0);
+      if (stillOpen) {
+        setNotes([...runPrefixNotes.current.splice(0), ...runNotes(response)]);
+        await api.markAgentThreadSeen(response.thread.id);
+      } else runPrefixNotes.current.splice(0);
     } catch (e) {
       setError(describeError(e));
       onModelCall?.();

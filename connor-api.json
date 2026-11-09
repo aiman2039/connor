@@ -3470,6 +3470,12 @@
       },
       {
         "path": "connor_backend::agent::threads::store",
+        "kind": "Enum",
+        "name": "ThreadRunStatus",
+        "signature": "pub enum ThreadRunStatus"
+      },
+      {
+        "path": "connor_backend::agent::threads::store",
         "kind": "Struct",
         "name": "ThreadHeader",
         "signature": "pub struct ThreadHeader"
@@ -3721,6 +3727,30 @@
         "signature": "pub parent: String"
       },
       {
+        "path": "connor_backend::agent::threads::store::ThreadRunStatus",
+        "kind": "EnumMember",
+        "name": "Blocked",
+        "signature": "Blocked"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadRunStatus",
+        "kind": "EnumMember",
+        "name": "Done",
+        "signature": "Done"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadRunStatus",
+        "kind": "EnumMember",
+        "name": "Idle",
+        "signature": "Idle"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadRunStatus",
+        "kind": "EnumMember",
+        "name": "Working",
+        "signature": "Working"
+      },
+      {
         "path": "connor_backend::agent::threads::store::ThreadSaver",
         "kind": "Method",
         "name": "save",
@@ -3767,6 +3797,12 @@
         "kind": "Method",
         "name": "lock",
         "signature": "pub fn lock(&self, id: &str) -> Result<ThreadLock, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadStore",
+        "kind": "Method",
+        "name": "mark_seen",
+        "signature": "pub fn mark_seen(&self, id: &str)"
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadStore",
@@ -3839,6 +3875,12 @@
         "kind": "Field",
         "name": "scope",
         "signature": "pub scope: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadSummary",
+        "kind": "Field",
+        "name": "status",
+        "signature": "pub status: ThreadRunStatus"
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadSummary",

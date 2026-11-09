@@ -153,6 +153,12 @@ describe('threadLabel', () => {
   const t = (over: Partial<AgentThreadHeader>): AgentThreadHeader => ({ id: '82107ed8d58c', goal: '', provider: 'p', model: 'm', created_ms: 1, ...over });
   const ctx = { nowMs: now, scope: 'apps/cli', mainId: 'main' };
 
+  it('names a thread status that is not idle', () => {
+    expect(threadLabel(t({ last_ms: now - hour, status: 'done', scope: 'apps/cli' }), ctx).detail).toBe('done · 1h ago');
+    expect(threadLabel(t({ last_ms: now - hour, status: 'blocked', scope: 'apps/cli' }), ctx).detail).toBe('blocked · 1h ago');
+    expect(threadLabel(t({ last_ms: now - hour, status: 'idle', scope: 'apps/cli' }), ctx).detail).toBe('1h ago');
+  });
+
   it('labels with the preview and a muted age and scope, never the raw id', () => {
     expect(threadLabel(t({ preview: 'Fix the parser', last_ms: now - 3 * hour, scope: 'apps/cli' }), ctx)).toEqual({ label: 'Fix the parser', detail: '3h ago' });
     expect(threadLabel(t({ last_ms: now - 2 * 24 * hour, scope: 'apps/web' }), ctx)).toEqual({ label: 'Empty thread', detail: '2d ago · apps/web' });
