@@ -12,6 +12,7 @@ use super::hooks::{HookHelpers, HookOutcome};
 use super::mcp::{McpStart, McpTools};
 use super::prune::{KEEP_STEPS, PruneHelpers};
 use super::run_phase::{IllegalTransition, RunEvent, RunPhase};
+use super::store::ThreadSaver;
 use super::thread::{
     AgentEvent, AgentThread, ChildRef, ContextItem, Decision, Pending, RunEnd, ToolCall, ToolStep,
 };
@@ -58,6 +59,9 @@ pub struct AgentRunner<'a> {
     /// Compact the history before a model call once the previous call used more tokens
     /// than this. `0` = never compact automatically.
     pub compact_at_tokens: u64,
+    /// Saves the thread during the run, after each step; `None` = the caller saves when
+    /// the run ends.
+    pub saver: Option<&'a ThreadSaver>,
 }
 
 /// Instructions for the summary that replaces compacted turns.
@@ -394,6 +398,16 @@ impl AgentRunner<'_> {
         }
     }
 
+    /// Saves the thread between steps; a failed save only warns (the end of the run reports
+    /// it).
+    fn checkpoint(&self, thread: &mut AgentThread) {
+        if let Some(saver) = self.saver
+            && let Err(err) = saver.save(thread)
+        {
+            tracing::warn!("cannot save thread {}: {err}", thread.id);
+        }
+    }
+
     /// Stores what the run waits for, tells the frontend, and returns the request.
     fn pause(
         thread: &mut AgentThread,
@@ -462,8 +476,23 @@ impl AgentRunner<'_> {
         Self::end_command(thread, on_event)
     }
 
+    /// A saved thread whose run stopped mid-step: answers the calls left without a result,
+    /// so the next model request is valid, and closes that run in the transition log.
+    fn recover(thread: &mut AgentThread) -> Result<(), AgentError> {
+        if !matches!(
+            thread.run.phase(),
+            RunPhase::CallingModel | RunPhase::RunningTools
+        ) {
+            return Ok(());
+        }
+        thread.close_interrupted();
+        thread.run.apply(RunEvent::Interrupted)?;
+        Ok(())
+    }
+
     /// Starts the run machine from the thread's state and checks `event` is legal.
     fn begin(thread: &mut AgentThread, event: RunEvent) -> Result<(), AgentError> {
+        Self::recover(thread)?;
         thread.run.start(thread.pending.is_some());
         thread
             .run
@@ -495,6 +524,7 @@ impl AgentRunner<'_> {
             if thread.cancel_requested() {
                 return Self::end_cancelled(thread, on_event);
             }
+            self.checkpoint(thread);
             if self.compact_at_tokens > 0
                 && thread.context_tokens > self.compact_at_tokens
                 && let Err(err) = self.relieve_context(thread, on_event).await
@@ -572,6 +602,7 @@ impl AgentRunner<'_> {
                 return Ok(RunEnd::Done(response.stop));
             }
             thread.run.apply(RunEvent::ToolUse)?;
+            self.checkpoint(thread);
             match self
                 .run_calls(thread, &hooks, mcp, &calls, Vec::new(), on_event)
                 .await?
@@ -982,6 +1013,7 @@ impl AgentRunner<'_> {
         if thread.pending.is_some() {
             return Err(AgentError::AwaitingApproval);
         }
+        Self::recover(thread)?;
         let Some(cut) = Self::compact_cut(thread) else {
             Self::emit(
                 thread,
@@ -1551,6 +1583,7 @@ mod tests {
             max_tokens: 1000,
             max_steps: 4,
             compact_at_tokens: 0,
+            saver: None,
         }
     }
 
@@ -1862,6 +1895,124 @@ mod tests {
         assert!(process_ends(&f.root.join("pid")).await);
         let log = f.thread.run.unsaved();
         assert_eq!(log[log.len() - 1].event, crate::agent::RunEvent::Cancel);
+    }
+
+    /// The thread of a fixture under a new store, saved mid-step: its last message is a tool
+    /// call and no result was saved.
+    fn interrupted_thread(f: &mut Fixture) -> crate::agent::ThreadStore {
+        let store = crate::agent::ThreadStore::new(&f.root);
+        let header = crate::agent::ThreadHeader {
+            id: f.thread.id.clone(),
+            goal: String::new(),
+            title: None,
+            provider: "anthropic".to_string(),
+            model: "m".to_string(),
+            effort: None,
+            created_ms: 1,
+            parent: None,
+            worktree: None,
+            delegated_by_call: None,
+            archived: false,
+        };
+        store.create(&header, &f.thread).unwrap();
+        f.thread.run.start(false);
+        f.thread.run.apply(RunEvent::Send).unwrap();
+        f.thread.push_user_blocks(vec![ContentBlock::Text {
+            text: "go".to_string(),
+        }]);
+        f.thread.messages.push(Message {
+            role: Role::Assistant,
+            content: vec![ContentBlock::ToolUse {
+                id: "c1".to_string(),
+                name: "read_file".to_string(),
+                input: json!({ "path": "a/f.txt" }),
+            }],
+            raw: None,
+        });
+        f.thread.run.apply(RunEvent::ToolUse).unwrap();
+        store.save(&mut f.thread, 0).unwrap();
+        store
+    }
+
+    #[tokio::test]
+    async fn a_run_that_stopped_mid_step_resumes_with_every_call_answered() {
+        let mut f = Fixture::new(vec![text("resumed")]);
+        let store = interrupted_thread(&mut f);
+        let (_, loaded, saved) = store.load(&f.thread.id).unwrap();
+        assert_eq!(loaded.run.phase(), RunPhase::RunningTools);
+        f.thread = loaded;
+        assert_eq!(f.send("carry on").await, RunEnd::Done(StopReason::EndTurn));
+        let ModelClient::Scripted(scripted) = &f.client else {
+            panic!("scripted client");
+        };
+        let request = scripted.requests().remove(0);
+        // The request history has a result for the interrupted call, then the new text.
+        let last = request.messages.last().unwrap();
+        assert!(matches!(
+            &last.content[0],
+            ContentBlock::ToolResult { tool_use_id, is_error: true, content, .. }
+                if tool_use_id == "c1" && content.starts_with("interrupted")
+        ));
+        assert!(matches!(&last.content[1], ContentBlock::Text { text } if text == "carry on"));
+        store.save(&mut f.thread, saved).unwrap();
+        let log = store.transitions(&f.thread.id).unwrap();
+        assert_eq!(
+            log.iter()
+                .map(|t| t.event)
+                .filter(|e| *e == RunEvent::Interrupted)
+                .count(),
+            1
+        );
+        assert_eq!(crate::agent::RunMachine::replay(&log), Ok(log.len()));
+    }
+
+    #[tokio::test]
+    async fn a_paused_thread_keeps_its_call_open() {
+        let mut f = Fixture::new(vec![call(
+            "c1",
+            "write_file",
+            json!({ "path": "b/new.txt", "content": "x" }),
+        )]);
+        assert!(matches!(f.send("write b").await, RunEnd::Paused(_)));
+        let mut copy = f.thread.clone();
+        copy.close_interrupted();
+        assert_eq!(copy.messages, f.thread.messages, "pending: no repair");
+    }
+
+    #[tokio::test]
+    async fn a_failed_step_is_saved_by_the_step_before_it() {
+        // The second model call fails; the caller saves nothing.
+        let mut f = Fixture::new(vec![call("c1", "read_file", json!({ "path": "a/f.txt" }))]);
+        let store = crate::agent::ThreadStore::new(&f.root);
+        let header = crate::agent::ThreadHeader {
+            id: f.thread.id.clone(),
+            goal: String::new(),
+            title: None,
+            provider: "anthropic".to_string(),
+            model: "m".to_string(),
+            effort: None,
+            created_ms: 1,
+            parent: None,
+            worktree: None,
+            delegated_by_call: None,
+            archived: false,
+        };
+        store.create(&header, &f.thread).unwrap();
+        let saver = crate::agent::ThreadSaver::new(crate::agent::ThreadStore::new(&f.root), 0);
+        let events = &mut f.events;
+        let run = AgentRunner {
+            saver: Some(&saver),
+            ..runner(&f.client, &f.root, &f.config)
+        }
+        .send(&mut f.thread, "go", &mut |e| events.push(e))
+        .await;
+        assert!(run.is_err());
+        let (_, loaded, _) = store.load(&f.thread.id).unwrap();
+        assert_eq!(loaded.messages.len(), 3, "{:?}", loaded.messages);
+        assert!(matches!(
+            &loaded.messages[2].content[0],
+            ContentBlock::ToolResult { .. }
+        ));
     }
 
     #[tokio::test]
@@ -2258,6 +2409,7 @@ mod tests {
             max_tokens: 1000,
             max_steps: 4,
             compact_at_tokens: 500,
+            saver: None,
         };
         let events = &mut f.events;
         runner

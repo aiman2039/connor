@@ -1,5 +1,6 @@
 //! HTTP API for agent threads. The thread log (`.connor-state/threads/`) is the source of
-//! truth: each request loads the thread, runs it, and saves it. One run per thread at a time.
+//! truth. One run per thread at a time; a run is a background task that saves after each
+//! step (see [`super::agent_runs`]).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -9,23 +10,22 @@ use axum::extract::{Path as AxumPath, State};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::agent_runs::RunSlot;
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
-    AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore,
-    Decision, DisplayHelpers, DisplayItem, ForkHelpers, ForkInput, NewImage, NewWorktree,
-    PromptPreview, RunCancel, RunEnd, StatusHelpers, StatusInput, ThreadHeader, ThreadStatus,
-    ThreadStore, ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers,
+    AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore, Decision,
+    DisplayHelpers, DisplayItem, ForkHelpers, ForkInput, NewWorktree, PromptPreview, RunEnd,
+    StatusHelpers, StatusInput, ThreadHeader, ThreadStatus, ThreadStore, ThreadSummary,
+    ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::{ContentBlock, LlmError, ModelChoice, ModelClient, ModelSettings, Provider, Role};
 use crate::scope::ScopeHelpers;
 
 /// Model calls per request before the run stops and asks the user to continue.
-const AGENT_MAX_STEPS: usize = 30;
-const AGENT_MAX_TOKENS: u32 = 16_000;
+pub(super) const AGENT_MAX_STEPS: usize = 30;
+pub(super) const AGENT_MAX_TOKENS: u32 = 16_000;
 /// Compact a thread once a model call used more tokens than this.
-const AGENT_COMPACT_AT_TOKENS: u64 = 150_000;
+pub(super) const AGENT_COMPACT_AT_TOKENS: u64 = 150_000;
 /// Body limit of `POST …/messages`: 8 images of 5 MB as base64, plus the text.
 pub const SEND_BODY_LIMIT: usize =
     crate::agent::MAX_IMAGES_PER_MESSAGE * crate::agent::MAX_IMAGE_BYTES * 4 / 3 + 1024 * 1024;
@@ -221,6 +221,16 @@ pub struct AgentDecisionBody {
     pub decision: Decision,
 }
 
+/// `POST /api/agent/threads/{id}/start`: starts a run without waiting for it.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentStartBody {
+    Message(AgentSendBody),
+    Decision(AgentDecisionBody),
+    Command(AgentCommandBody),
+    Compact(AgentCompactBody),
+}
+
 /// `POST /api/agent/threads/{id}/plan`.
 #[derive(Deserialize)]
 pub struct AgentPlanBody {
@@ -308,6 +318,8 @@ pub struct AgentThreadView {
     /// Things the user should know about this response (e.g. what a fork did not carry over).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notices: Vec<String>,
+    /// A run is in progress on this server: follow it on `GET …/events`.
+    pub running: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -422,8 +434,14 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
     ) -> Result<Json<AgentThreadView>, BackendError> {
-        let (root, header, thread) = Self::read_thread(&state, &id)?;
-        Ok(Json(Self::view(&root, &header, &thread)))
+        let (root, header, mut thread) = Self::read_thread(&state, &id)?;
+        let running = state.agent_runs.is_running(&id);
+        if !running {
+            thread.close_interrupted();
+        }
+        let mut view = Self::view(&root, &header, &thread);
+        view.running = running;
+        Ok(Json(view))
     }
 
     pub(super) async fn send_agent_message(
@@ -431,6 +449,12 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
         Json(body): Json<AgentSendBody>,
     ) -> Result<Json<AgentRunResponse>, BackendError> {
+        let input = Self::message_input(body)?;
+        Self::run_agent(&state, &id, input).await
+    }
+
+    /// Decodes the images of a message.
+    fn message_input(body: AgentSendBody) -> Result<AgentInput, BackendError> {
         let AgentSendBody { text, images } = body;
         let images = images
             .iter()
@@ -444,7 +468,33 @@ impl RouteHelpers {
                 AttachmentHelpers::decode(label, data).map(|bytes| (name.clone(), bytes))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Self::run_agent(&state, &id, AgentInput::Message { text, images }).await
+        Ok(AgentInput::Message { text, images })
+    }
+
+    /// `POST …/start`: what the body asks for, as a run input.
+    pub(super) fn start_input(
+        state: &SharedState,
+        id: &str,
+        body: AgentStartBody,
+    ) -> Result<AgentInput, BackendError> {
+        match body {
+            AgentStartBody::Message(body) => Self::message_input(body),
+            AgentStartBody::Decision(AgentDecisionBody { decision }) => {
+                Self::record_permission_decision(state, id, decision);
+                Ok(AgentInput::Decision(decision))
+            }
+            AgentStartBody::Command(body) => Self::command_input(body),
+            AgentStartBody::Compact(AgentCompactBody { focus }) => Ok(AgentInput::Compact(focus)),
+        }
+    }
+
+    fn command_input(body: AgentCommandBody) -> Result<AgentInput, BackendError> {
+        if body.argv.first().is_none_or(|p| p.trim().is_empty()) {
+            return Err(BackendError::BadRequest {
+                reason: "`argv` must name a program".to_string(),
+            });
+        }
+        Ok(AgentInput::Command(body.argv))
     }
 
     /// `GET /api/agent/threads/{id}/attachments/{sha}`: an image attached in the thread.
@@ -740,7 +790,7 @@ impl RouteHelpers {
     }
 
     /// Stops the run in progress on the thread: the model call or tool in progress stops,
-    /// and the run's own request answers `cancelled`.
+    /// and the run ends `cancelled`.
     pub(super) async fn cancel_agent_run(
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
@@ -769,12 +819,8 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
         Json(body): Json<AgentCommandBody>,
     ) -> Result<Json<AgentRunResponse>, BackendError> {
-        if body.argv.first().is_none_or(|p| p.trim().is_empty()) {
-            return Err(BackendError::BadRequest {
-                reason: "`argv` must name a program".to_string(),
-            });
-        }
-        Self::run_agent(&state, &id, AgentInput::Command(body.argv)).await
+        let input = Self::command_input(body)?;
+        Self::run_agent(&state, &id, input).await
     }
 
     /// What the thread changed in its worktree against the commit it started from.
@@ -782,8 +828,6 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
     ) -> Result<Json<WorktreeDiff>, BackendError> {
-        let lock = state.agent_lock(&id).await;
-        let _guard = lock.lock().await;
         let (root, header, _) = Self::read_thread(&state, &id)?;
         let worktree = Self::require_worktree(&header)?;
         let (dir, target) = (root.clone(), worktree.clone());
@@ -823,78 +867,6 @@ impl RouteHelpers {
             worktree.branch
         ));
         Ok(Json(view))
-    }
-
-    async fn run_agent(
-        state: &SharedState,
-        id: &str,
-        input: AgentInput,
-    ) -> Result<Json<AgentRunResponse>, BackendError> {
-        let lock = state.agent_lock(id).await;
-        let _guard = lock.lock().await;
-        let root = Self::canonical_root(state)?;
-        let store = ThreadStore::new(&root);
-        let _writer = store.lock(id)?;
-        let (header, mut thread, saved) = store.load(id)?;
-        let client = Self::thread_client(state, &header)?;
-        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?;
-        let cancel = RunCancel::new();
-        thread.cancel = Some(cancel.clone());
-        let _slot = RunSlot::new(Arc::clone(&state.agent_runs), id, cancel);
-        let runner = AgentRunner {
-            client: &client,
-            workspace_root: &thread_root,
-            config: &crate::config::HarnessConfig::default(),
-            model: &header.model,
-            max_tokens: AGENT_MAX_TOKENS,
-            max_steps: AGENT_MAX_STEPS,
-            compact_at_tokens: AGENT_COMPACT_AT_TOKENS,
-        };
-        let mut events = Vec::new();
-        if let AgentInput::Message { images, .. } = &input
-            && !images.is_empty()
-            && thread.pending.is_none()
-        {
-            let new: Vec<NewImage<'_>> = images
-                .iter()
-                .map(|(name, bytes)| NewImage {
-                    name: name.as_deref(),
-                    bytes,
-                })
-                .collect();
-            AttachmentStore::new(&root).attach(&mut thread, &new)?;
-        }
-        let calls_model = !matches!(input, AgentInput::Command(_));
-        let result = match input {
-            AgentInput::Message { text, .. } => {
-                Box::pin(runner.send(&mut thread, &text, &mut |e| events.push(e))).await
-            }
-            AgentInput::Decision(decision) => {
-                Box::pin(runner.resume(&mut thread, decision, &mut |e| events.push(e))).await
-            }
-            AgentInput::Command(argv) => {
-                Box::pin(runner.command(&mut thread, argv, &mut |e| events.push(e))).await
-            }
-            AgentInput::Compact(focus) => {
-                Box::pin(runner.compact(&mut thread, focus.as_deref(), &mut |e| events.push(e)))
-                    .await
-                    .map(|_| RunEnd::Done(crate::llm::StopReason::EndTurn))
-            }
-        };
-        if calls_model {
-            match &result {
-                Ok(_) => state.note_model_call(None),
-                Err(AgentError::Llm(err)) => state.note_model_call(Some(err.to_string())),
-                Err(_) => {}
-            }
-        }
-        // Save even when the model call failed: the user's message is kept as the unsent tail.
-        store.save(&mut thread, saved)?;
-        Ok(Json(AgentRunResponse {
-            end: result?,
-            events,
-            thread: Self::view(&root, &header, &thread),
-        }))
     }
 
     /// Runs slow synchronous work (git, a file lock) off the async workers.
@@ -1229,11 +1201,12 @@ impl RouteHelpers {
                 exists: WorktreeHelpers::exists(root, w),
             }),
             notices: Vec::new(),
+            running: false,
         }
     }
 }
 
-enum AgentInput {
+pub(super) enum AgentInput {
     /// The text and the decoded images `(name, bytes)` attached to it.
     Message {
         text: String,

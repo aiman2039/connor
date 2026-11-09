@@ -1,0 +1,461 @@
+//! Agent runs on this server: each one is a background task that owns its thread until
+//! the run ends, so a run outlives the request that started it. Clients follow it on
+//! `GET …/events` (or wait on the `POST` that started it) and stop it on `POST …/cancel`.
+
+use std::collections::BTreeMap;
+use std::convert::Infallible;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use axum::Json;
+use axum::extract::{Path as AxumPath, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use futures_util::Stream;
+use serde::Serialize;
+use tokio::sync::{OwnedMutexGuard, oneshot, watch};
+
+use super::agent::{
+    AGENT_COMPACT_AT_TOKENS, AGENT_MAX_STEPS, AGENT_MAX_TOKENS, AgentInput, AgentRunResponse,
+    AgentStartBody, AgentThreadView,
+};
+use super::{RouteHelpers, SharedState};
+use crate::agent::{
+    AgentError, AgentEvent, AgentRunner, AgentThread, AttachmentStore, NewImage, RunCancel, RunEnd,
+    ThreadHeader, ThreadLock, ThreadSaver, ThreadStore, WorktreeHelpers,
+};
+use crate::error::BackendError;
+use crate::llm::ModelClient;
+
+/// `GET …/events` tag of a progress event; the data is one `AgentEvent`.
+const EVENT_AGENT: &str = "agent";
+/// `GET …/events` tag of the last event; see [`LiveRun::finish`].
+const EVENT_END: &str = "end";
+/// The answer to a client that follows a thread with no run.
+const NO_RUN: &str = r#"{"idle":true}"#;
+
+/// The runs in progress on this server.
+#[derive(Default)]
+pub(crate) struct AgentRuns {
+    runs: Mutex<BTreeMap<String, Arc<LiveRun>>>,
+}
+
+impl AgentRuns {
+    /// Stops the thread's run. `false` when it has none.
+    pub(crate) fn cancel(&self, id: &str) -> bool {
+        let runs = self.lock();
+        runs.get(id).map(|run| run.cancel.cancel()).is_some()
+    }
+
+    /// True while the thread has a run on this server.
+    pub(crate) fn is_running(&self, id: &str) -> bool {
+        self.lock().contains_key(id)
+    }
+
+    fn get(&self, id: &str) -> Option<Arc<LiveRun>> {
+        self.lock().get(id).cloned()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<String, Arc<LiveRun>>> {
+        self.runs.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A run in progress: its cancel handle, its events so far and how it ended.
+struct LiveRun {
+    cancel: RunCancel,
+    log: Mutex<RunLog>,
+    changed: watch::Sender<u64>,
+}
+
+#[derive(Default)]
+struct RunLog {
+    events: Vec<AgentEvent>,
+    /// The last event's data, set once: `AgentRunResponse` without `events`, or
+    /// `{"error": …, "thread": …}`.
+    end: Option<String>,
+}
+
+/// What [`LiveRun::next`] found at a position of the run.
+enum RunItem {
+    Event(AgentEvent),
+    End(String),
+}
+
+impl LiveRun {
+    fn new() -> Self {
+        Self {
+            cancel: RunCancel::new(),
+            log: Mutex::new(RunLog::default()),
+            changed: watch::Sender::new(0),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, RunLog> {
+        self.log.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn push(&self, event: AgentEvent) {
+        self.lock().events.push(event);
+        self.changed.send_modify(|version| *version += 1);
+    }
+
+    fn finish(&self, end: String) {
+        self.lock().end.get_or_insert(end);
+        self.changed.send_modify(|version| *version += 1);
+    }
+
+    fn events(&self) -> Vec<AgentEvent> {
+        self.lock().events.clone()
+    }
+
+    /// The event at position `at`, or the end once every event is read.
+    fn next(&self, at: usize) -> Option<RunItem> {
+        let log = self.lock();
+        match log.events.get(at) {
+            Some(event) => Some(RunItem::Event(event.clone())),
+            None => log.end.clone().map(RunItem::End),
+        }
+    }
+
+    /// Waits for the event at position `at`, or the end.
+    async fn wait(&self, at: usize) -> RunItem {
+        let mut changed = self.changed.subscribe();
+        loop {
+            if let Some(item) = self.next(at) {
+                return item;
+            }
+            // Fails only when the sender is gone, and `self` holds it.
+            let _ = changed.changed().await;
+        }
+    }
+}
+
+/// Lists a run in [`AgentRuns`] until dropped; a run that stops without an end event
+/// (the task panicked) still ends for the clients that follow it.
+struct RunSlot {
+    runs: Arc<AgentRuns>,
+    id: String,
+    live: Arc<LiveRun>,
+}
+
+impl RunSlot {
+    fn new(runs: Arc<AgentRuns>, id: &str, live: Arc<LiveRun>) -> Self {
+        runs.lock().insert(id.to_string(), Arc::clone(&live));
+        Self {
+            runs,
+            id: id.to_string(),
+            live,
+        }
+    }
+}
+
+impl Drop for RunSlot {
+    fn drop(&mut self) {
+        self.live
+            .finish(r#"{"error":"the run stopped unexpectedly"}"#.to_string());
+        self.runs.lock().remove(&self.id);
+    }
+}
+
+/// `POST /api/agent/threads/{id}/start`: the run goes on in the background.
+#[derive(Debug, Serialize)]
+pub struct AgentRunStarted {
+    pub running: bool,
+    pub thread: AgentThreadView,
+}
+
+/// What [`RouteHelpers::run_task`] needs: everything it owns until the run ends.
+struct RunTask {
+    state: Arc<SharedState>,
+    input: AgentInput,
+    root: PathBuf,
+    store: ThreadStore,
+    header: ThreadHeader,
+    thread: AgentThread,
+    saved: usize,
+    client: Arc<ModelClient>,
+    thread_root: PathBuf,
+    live: Arc<LiveRun>,
+    slot: RunSlot,
+    guard: OwnedMutexGuard<()>,
+    writer: ThreadLock,
+    done: oneshot::Sender<Result<AgentRunResponse, BackendError>>,
+}
+
+/// A run started by [`RouteHelpers::launch_run`].
+struct LaunchedRun {
+    /// The thread as the run found it.
+    thread: AgentThreadView,
+    /// The run's result; the sender is dropped if the task panics.
+    done: oneshot::Receiver<Result<AgentRunResponse, BackendError>>,
+}
+
+impl RouteHelpers {
+    /// `POST …/start`: starts the run and answers at once (202). A client that is gone
+    /// does not stop the run; `GET …/events` follows it. Refused (409) during a run.
+    pub(super) async fn start_agent_run(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+        Json(body): Json<AgentStartBody>,
+    ) -> Result<(StatusCode, Json<AgentRunStarted>), BackendError> {
+        let input = Self::start_input(&state, &id, body)?;
+        let lock = state.agent_lock(&id).await;
+        let Ok(guard) = lock.try_lock_owned() else {
+            return Err(Self::run_in_progress(&id));
+        };
+        let LaunchedRun { thread, done: _ } = Self::launch_run(&state, &id, input, guard)?;
+        Ok((
+            StatusCode::ACCEPTED,
+            Json(AgentRunStarted {
+                running: true,
+                thread,
+            }),
+        ))
+    }
+
+    /// Starts the run in the background and waits for it to end. The run goes on when
+    /// this request is dropped.
+    pub(super) async fn run_agent(
+        state: &Arc<SharedState>,
+        id: &str,
+        input: AgentInput,
+    ) -> Result<Json<AgentRunResponse>, BackendError> {
+        let guard = state.agent_lock(id).await.lock_owned().await;
+        let run = Self::launch_run(state, id, input, guard)?;
+        match run.done.await {
+            Ok(result) => result.map(Json),
+            Err(_) => Err(BackendError::Provider {
+                reason: "the run stopped unexpectedly".to_string(),
+            }),
+        }
+    }
+
+    /// `GET …/events`: the run's events as Server-Sent Events, then one `end` event. A
+    /// client that sends `Last-Event-ID` continues after that event. Without a run the
+    /// stream is one `end` event.
+    pub(super) async fn agent_run_events(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+        headers: HeaderMap,
+    ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+        let after = headers
+            .get("last-event-id")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(0);
+        let start = match state.agent_runs.get(&id) {
+            Some(live) => Follow::Live(live, after),
+            None => Follow::Idle,
+        };
+        let stream = futures_util::stream::unfold(start, Self::next_stream_item);
+        Sse::new(stream).keep_alive(KeepAlive::default())
+    }
+
+    async fn next_stream_item(follow: Follow) -> Option<(Result<Event, Infallible>, Follow)> {
+        match follow {
+            Follow::Closed => None,
+            Follow::Idle => {
+                let end = Event::default().event(EVENT_END).data(NO_RUN);
+                Some((Ok(end), Follow::Closed))
+            }
+            Follow::Live(live, at) => match live.wait(at).await {
+                RunItem::Event(event) => {
+                    let data = serde_json::to_string(&event).unwrap_or_default();
+                    let id = (at + 1).to_string();
+                    let event = Event::default().event(EVENT_AGENT).id(id).data(data);
+                    Some((Ok(event), Follow::Live(live, at + 1)))
+                }
+                RunItem::End(data) => {
+                    let end = Event::default().event(EVENT_END).data(data);
+                    Some((Ok(end), Follow::Closed))
+                }
+            },
+        }
+    }
+
+    /// Takes the locks, loads the thread and spawns the run. The guard moves into the
+    /// run, which releases it at the end.
+    fn launch_run(
+        state: &Arc<SharedState>,
+        id: &str,
+        input: AgentInput,
+        guard: OwnedMutexGuard<()>,
+    ) -> Result<LaunchedRun, BackendError> {
+        let root = Self::canonical_root(state)?;
+        let store = ThreadStore::new(&root);
+        let writer = store.lock(id)?;
+        let (header, mut thread, saved) = store.load(id)?;
+        let client = Self::thread_client(state, &header)?;
+        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?;
+        Self::attach_images(&root, &mut thread, &input)?;
+        let live = Arc::new(LiveRun::new());
+        thread.cancel = Some(live.cancel.clone());
+        let slot = RunSlot::new(Arc::clone(&state.agent_runs), id, Arc::clone(&live));
+        let view = Self::view(&root, &header, &thread);
+        let (done, finished) = oneshot::channel();
+        tokio::spawn(Self::run_task(RunTask {
+            state: Arc::clone(state),
+            input,
+            root,
+            store,
+            header,
+            thread,
+            saved,
+            client,
+            thread_root,
+            live,
+            slot,
+            guard,
+            writer,
+            done,
+        }));
+        Ok(LaunchedRun {
+            thread: view,
+            done: finished,
+        })
+    }
+
+    fn attach_images(
+        root: &Path,
+        thread: &mut AgentThread,
+        input: &AgentInput,
+    ) -> Result<(), BackendError> {
+        let AgentInput::Message { images, .. } = input else {
+            return Ok(());
+        };
+        if images.is_empty() || thread.pending.is_some() {
+            return Ok(());
+        }
+        let new: Vec<NewImage<'_>> = images
+            .iter()
+            .map(|(name, bytes)| NewImage {
+                name: name.as_deref(),
+                bytes,
+            })
+            .collect();
+        AttachmentStore::new(root).attach(thread, &new)?;
+        Ok(())
+    }
+
+    /// The run itself: runs the input, saves, tells the clients, and only then releases
+    /// the thread.
+    async fn run_task(task: RunTask) {
+        let RunTask {
+            state,
+            input,
+            root,
+            store,
+            header,
+            mut thread,
+            saved,
+            client,
+            thread_root,
+            live,
+            slot,
+            guard,
+            writer,
+            done,
+        } = task;
+        let saver = ThreadSaver::new(store, saved);
+        let runner = AgentRunner {
+            client: &client,
+            workspace_root: &thread_root,
+            config: &crate::config::HarnessConfig::default(),
+            model: &header.model,
+            max_tokens: AGENT_MAX_TOKENS,
+            max_steps: AGENT_MAX_STEPS,
+            compact_at_tokens: AGENT_COMPACT_AT_TOKENS,
+            saver: Some(&saver),
+        };
+        let calls_model = !matches!(input, AgentInput::Command(_));
+        let result = Self::run_input(&runner, &mut thread, input, &live).await;
+        if calls_model {
+            match &result {
+                Ok(_) => state.note_model_call(None),
+                Err(AgentError::Llm(err)) => state.note_model_call(Some(err.to_string())),
+                Err(_) => {}
+            }
+        }
+        // Save even when the model call failed: the user's message is kept as the unsent tail.
+        let saved = saver.save(&mut thread).map_err(BackendError::from);
+        let response = Self::run_response(&root, &header, &thread, result, saved, &live);
+        // The order matters: the run is off the list before a new run can take the lock.
+        drop(slot);
+        drop(writer);
+        drop(guard);
+        let _ = done.send(response);
+    }
+
+    async fn run_input(
+        runner: &AgentRunner<'_>,
+        thread: &mut AgentThread,
+        input: AgentInput,
+        live: &LiveRun,
+    ) -> Result<RunEnd, AgentError> {
+        match input {
+            AgentInput::Message { text, .. } => {
+                Box::pin(runner.send(thread, &text, &mut |e| live.push(e))).await
+            }
+            AgentInput::Decision(decision) => {
+                Box::pin(runner.resume(thread, decision, &mut |e| live.push(e))).await
+            }
+            AgentInput::Command(argv) => {
+                Box::pin(runner.command(thread, argv, &mut |e| live.push(e))).await
+            }
+            AgentInput::Compact(focus) => {
+                Box::pin(runner.compact(thread, focus.as_deref(), &mut |e| live.push(e)))
+                    .await
+                    .map(|_| RunEnd::Done(crate::llm::StopReason::EndTurn))
+            }
+        }
+    }
+
+    /// Builds the run's result and its `end` event data, and ends the event stream.
+    fn run_response(
+        root: &Path,
+        header: &ThreadHeader,
+        thread: &AgentThread,
+        result: Result<RunEnd, AgentError>,
+        saved: Result<(), BackendError>,
+        live: &LiveRun,
+    ) -> Result<AgentRunResponse, BackendError> {
+        let view = Self::view(root, header, thread);
+        let run = result.map_err(BackendError::from).and_then(|end| {
+            saved?;
+            Ok(end)
+        });
+        match run {
+            Ok(end) => {
+                let mut response = AgentRunResponse {
+                    end,
+                    events: Vec::new(),
+                    thread: view,
+                };
+                live.finish(serde_json::to_string(&response).unwrap_or_default());
+                response.events = live.events();
+                Ok(response)
+            }
+            Err(err) => {
+                let data = serde_json::json!({ "error": err.to_string(), "thread": view });
+                live.finish(data.to_string());
+                Err(err)
+            }
+        }
+    }
+
+    pub(super) fn run_in_progress(id: &str) -> BackendError {
+        BackendError::Conflict {
+            reason: format!("a run is in progress on thread `{id}`; wait for it, or cancel it"),
+        }
+    }
+}
+
+/// What the event stream does next.
+enum Follow {
+    /// No run: one `end` event, then the stream closes.
+    Idle,
+    /// Reading the run from this event position.
+    Live(Arc<LiveRun>, usize),
+    Closed,
+}

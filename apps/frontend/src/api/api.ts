@@ -1,6 +1,5 @@
 import { get, getText, post, put, request } from './http.js';
 import type {
-  ImageBody,
   RefreshResult,
   AgentDecision,
   CheckResponse,
@@ -9,6 +8,8 @@ import type {
   HeatReport,
   RuntimeReport,
   AgentRunResponse,
+  AgentRunStarted,
+  AgentStartBody,
   AgentThreadHeader,
   AgentThreadView,
   AgentForkBody,
@@ -96,14 +97,11 @@ export const api = {
   setAgentPlan: (id: string, on: boolean) => post<AgentThreadView>(`/api/agent/threads/${id}/plan`, { on }),
   /** Stops the run in progress; `cancelled` is false when the thread has none. */
   cancelAgent: (id: string) => post<{ cancelled: boolean }>(`/api/agent/threads/${id}/cancel`),
-  /** `!cmd`: run argv through the agent's command gate; `end` is `paused` when it needs approval. */
-  runAgentCommand: (id: string, argv: string[]) => post<AgentRunResponse>(`/api/agent/threads/${id}/command`, { argv }),
   replaceAgentContext: (id: string, text: string) =>
     put<AgentThreadView>(`/api/agent/threads/${id}/context`, { text }),
   agentThread: (id: string) => get<AgentThreadView>(`/api/agent/threads/${id}`),
-  /** `images`: pasted or dropped images sent with the text (base64, see `imageBodies`). */
-  sendAgentMessage: (id: string, text: string, images: ImageBody[] = []) =>
-    post<AgentRunResponse>(`/api/agent/threads/${id}/messages`, images.length ? { text, images } : { text }),
+  /** Starts a run in the background (`message`, `decision`, `command` or `compact`). */
+  startAgent: (id: string, body: AgentStartBody) => post<AgentRunStarted>(`/api/agent/threads/${id}/start`, body),
   previewAgent: (id: string, text: string) =>
     post<PromptPreview>(`/api/agent/threads/${id}/preview`, { text }),
   forkAgent: (id: string, body: AgentForkBody) =>
@@ -128,8 +126,6 @@ export const api = {
   setAgentSummary: (id: string, summary: string) =>
     put<AgentThreadView>(`/api/agent/threads/${id}/summary`, { summary }),
   handoffAgent: (id: string) => post<AgentThreadView>(`/api/agent/threads/${id}/handoff`),
-  decideAgent: (id: string, decision: AgentDecision) =>
-    post<AgentRunResponse>(`/api/agent/threads/${id}/decision`, { decision }),
   requests: (status: ChangeRequest['status'] = 'open') =>
     get<ChangeRequest[]>(`/api/requests?status=${status}`),
   acceptRequest: (id: string) =>

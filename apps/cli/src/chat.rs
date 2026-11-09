@@ -330,6 +330,7 @@ impl RunnerParts<'_> {
             max_tokens: MAX_TOKENS,
             max_steps: self.max_steps,
             compact_at_tokens: self.compact_at_tokens,
+            saver: None,
         }
     }
 }

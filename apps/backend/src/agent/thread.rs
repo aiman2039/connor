@@ -124,6 +124,33 @@ impl AgentThread {
         }
     }
 
+    /// Answers the tool calls of the last message when no result was saved for them: a
+    /// run that was interrupted mid-step (a server restart, a crash). Without this the
+    /// next model request is invalid. A paused call keeps waiting for its decision.
+    pub fn close_interrupted(&mut self) {
+        if self.pending.is_some() {
+            return;
+        }
+        let Some(last) = self.messages.last().filter(|m| m.role == Role::Assistant) else {
+            return;
+        };
+        let results: Vec<ContentBlock> = last
+            .content
+            .iter()
+            .filter_map(|block| match block {
+                ContentBlock::ToolUse { id, .. } => Some(ContentBlock::ToolResult {
+                    tool_use_id: id.clone(),
+                    content: INTERRUPTED.to_string(),
+                    is_error: true,
+                }),
+                _ => None,
+            })
+            .collect();
+        if !results.is_empty() {
+            self.push_user_blocks(results);
+        }
+    }
+
     /// True when the frontend asked to stop the current run.
     pub fn cancel_requested(&self) -> bool {
         self.cancel.as_ref().is_some_and(RunCancel::is_cancelled)
@@ -207,6 +234,10 @@ impl AgentThread {
         }
     }
 }
+
+/// The result of a tool call whose run was interrupted (see
+/// [`AgentThread::close_interrupted`]).
+const INTERRUPTED: &str = "interrupted: the run stopped before this call finished; it may have partly run. Check its effects before repeating it.";
 
 /// A run event kept in the thread log.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

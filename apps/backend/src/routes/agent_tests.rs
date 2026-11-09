@@ -91,6 +91,136 @@ async fn the_cancel_route_stops_a_running_command() {
     );
 }
 
+/// `id` of a new thread in the main tree.
+async fn new_thread(state: &Arc<SharedState>) -> String {
+    RouteHelpers::create_agent_thread(
+        State(Arc::clone(state)),
+        Json(agent::CreateAgentThreadBody {
+            scope: "a".to_string(),
+            goal: "g".to_string(),
+            worktree: Some(false),
+            provider: None,
+            model: None,
+        }),
+    )
+    .await
+    .unwrap()
+    .0
+    .id
+}
+
+async fn view_of(state: &Arc<SharedState>, id: &str) -> agent::AgentThreadView {
+    RouteHelpers::get_agent_thread(State(Arc::clone(state)), AxumPath(id.to_string()))
+        .await
+        .unwrap()
+        .0
+}
+
+async fn wait_for_end(state: &Arc<SharedState>, id: &str) -> agent::AgentThreadView {
+    let started = std::time::Instant::now();
+    loop {
+        let view = view_of(state, id).await;
+        if !view.running {
+            return view;
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_run_started_with_start_goes_on_after_the_request_and_saves() {
+    let root = repo();
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    let state = SharedState::new(root.clone(), scripted(&["all done"]));
+    let id = new_thread(&state).await;
+    let (status, started) = RouteHelpers::start_agent_run(
+        State(Arc::clone(&state)),
+        AxumPath(id.clone()),
+        Json(agent::AgentStartBody::Message(agent::AgentSendBody {
+            text: "hi".to_string(),
+            images: Vec::new(),
+        })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(status, axum::http::StatusCode::ACCEPTED);
+    assert!(started.0.running);
+    let view = wait_for_end(&state, &id).await;
+    assert!(view.transcript.iter().any(|e| matches!(
+        e,
+        agent::TranscriptEntry::Assistant { text, .. } if text == "all done"
+    )));
+    let transitions = crate::agent::ThreadStore::new(&root)
+        .transitions(&id)
+        .unwrap();
+    assert_eq!(
+        crate::agent::RunMachine::replay(&transitions),
+        Ok(transitions.len())
+    );
+}
+
+#[tokio::test]
+async fn a_second_run_and_a_thread_change_are_refused_during_a_run() {
+    let root = repo();
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    let state = SharedState::new(root.clone(), scripted(&["never"]));
+    let id = new_thread(&state).await;
+    let start = |body| {
+        RouteHelpers::start_agent_run(State(Arc::clone(&state)), AxumPath(id.clone()), Json(body))
+    };
+    let paused = RouteHelpers::run_agent_command(
+        State(Arc::clone(&state)),
+        AxumPath(id.clone()),
+        Json(agent::AgentCommandBody {
+            argv: ["sh", "-c", "sleep 60"].map(str::to_string).to_vec(),
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(paused.end.tag(), "paused");
+    let _ = start(agent::AgentStartBody::Decision(agent::AgentDecisionBody {
+        decision: crate::agent::Decision::AllowOnce,
+    }))
+    .await
+    .unwrap();
+    assert!(view_of(&state, &id).await.running);
+    let again = start(agent::AgentStartBody::Message(agent::AgentSendBody {
+        text: "again".to_string(),
+        images: Vec::new(),
+    }))
+    .await;
+    assert!(
+        matches!(again, Err(BackendError::Conflict { .. })),
+        "{again:?}"
+    );
+    let plan = RouteHelpers::set_agent_plan(
+        State(Arc::clone(&state)),
+        AxumPath(id.clone()),
+        Json(agent::AgentPlanBody { on: true }),
+    )
+    .await;
+    assert!(
+        matches!(plan, Err(BackendError::Conflict { .. })),
+        "{plan:?}"
+    );
+    let stop = RouteHelpers::cancel_agent_run(State(Arc::clone(&state)), AxumPath(id.clone()))
+        .await
+        .0;
+    assert!(stop.cancelled);
+    let view = wait_for_end(&state, &id).await;
+    assert!(
+        view.transcript.iter().any(|e| matches!(
+            e,
+            agent::TranscriptEntry::Event { event: crate::agent::AgentEvent::Notice { text } }
+                if text == "cancelled by the user"
+        )),
+        "{:?}",
+        view.transcript
+    );
+}
+
 #[tokio::test]
 async fn agent_thread_pauses_on_out_of_scope_write_and_resumes() {
     let root = repo();

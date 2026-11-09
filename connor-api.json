@@ -1495,6 +1495,12 @@
       {
         "path": "connor_backend::agent::run_phase::RunEvent",
         "kind": "EnumMember",
+        "name": "Interrupted",
+        "signature": "Interrupted"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
         "name": "ModelError",
         "signature": "ModelError"
       },
@@ -1557,6 +1563,12 @@
         "kind": "Method",
         "name": "phase",
         "signature": "pub fn phase(&self) -> RunPhase"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunMachine",
+        "kind": "Method",
+        "name": "restore",
+        "signature": "pub fn restore(&mut self, phase: RunPhase)"
       },
       {
         "path": "connor_backend::agent::run_phase::RunMachine",
@@ -1707,6 +1719,12 @@
         "kind": "Field",
         "name": "model",
         "signature": "pub model: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::runner::AgentRunner",
+        "kind": "Field",
+        "name": "saver",
+        "signature": "pub saver: Option<&'a ThreadSaver>"
       },
       {
         "path": "connor_backend::agent::runner::AgentRunner",
@@ -2485,6 +2503,12 @@
       {
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Method",
+        "name": "close_interrupted",
+        "signature": "pub fn close_interrupted(&mut self)"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Method",
         "name": "note",
         "signature": "pub fn note(&mut self, event: &AgentEvent)"
       },
@@ -3243,6 +3267,12 @@
       {
         "path": "connor_backend::agent::threads::store",
         "kind": "Struct",
+        "name": "ThreadSaver",
+        "signature": "pub struct ThreadSaver"
+      },
+      {
+        "path": "connor_backend::agent::threads::store",
+        "kind": "Struct",
         "name": "ThreadStore",
         "signature": "pub struct ThreadStore"
       },
@@ -3425,6 +3455,24 @@
         "kind": "Method",
         "name": "share",
         "signature": "pub fn share(&self) -> std::io::Result<Self>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadSaver",
+        "kind": "Method",
+        "name": "save",
+        "signature": "pub fn save(&self, thread: &mut AgentThread) -> Result<(), StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadSaver",
+        "kind": "Method",
+        "name": "saved",
+        "signature": "pub fn saved(&self) -> usize"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadSaver",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(store: ThreadStore, saved: usize) -> Self"
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadStore",
@@ -9833,6 +9881,12 @@
       {
         "path": "connor_backend::routes::agent",
         "kind": "Enum",
+        "name": "AgentStartBody",
+        "signature": "pub enum AgentStartBody"
+      },
+      {
+        "path": "connor_backend::routes::agent",
+        "kind": "Enum",
         "name": "TranscriptEntry",
         "signature": "pub enum TranscriptEntry"
       },
@@ -10149,6 +10203,30 @@
         "signature": "pub text: String"
       },
       {
+        "path": "connor_backend::routes::agent::AgentStartBody",
+        "kind": "EnumMember",
+        "name": "Command",
+        "signature": "Command(AgentCommandBody)"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentStartBody",
+        "kind": "EnumMember",
+        "name": "Compact",
+        "signature": "Compact(AgentCompactBody)"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentStartBody",
+        "kind": "EnumMember",
+        "name": "Decision",
+        "signature": "Decision(AgentDecisionBody)"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentStartBody",
+        "kind": "EnumMember",
+        "name": "Message",
+        "signature": "Message(AgentSendBody)"
+      },
+      {
         "path": "connor_backend::routes::agent::AgentSummaryBody",
         "kind": "Field",
         "name": "summary",
@@ -10225,6 +10303,12 @@
         "kind": "Field",
         "name": "provider",
         "signature": "pub provider: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentThreadView",
+        "kind": "Field",
+        "name": "running",
+        "signature": "pub running: bool"
       },
       {
         "path": "connor_backend::routes::agent::AgentThreadView",
@@ -11593,6 +11677,26 @@
         "kind": "Field",
         "name": "timestamp_ms",
         "signature": "pub timestamp_ms: u64"
+      }
+    ],
+    "apps/backend/src/routes/agent_runs": [
+      {
+        "path": "connor_backend::routes::agent_runs",
+        "kind": "Struct",
+        "name": "AgentRunStarted",
+        "signature": "pub struct AgentRunStarted"
+      },
+      {
+        "path": "connor_backend::routes::agent_runs::AgentRunStarted",
+        "kind": "Field",
+        "name": "running",
+        "signature": "pub running: bool"
+      },
+      {
+        "path": "connor_backend::routes::agent_runs::AgentRunStarted",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: AgentThreadView"
       }
     ],
     "apps/backend/src/routes/queue_api": [

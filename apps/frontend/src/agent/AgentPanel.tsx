@@ -28,7 +28,8 @@ import { InitProposalView } from './InitProposalView.js';
 import { customRunPlan, initNote, parseInitArg, setupApi, type SpecProposal } from '../commands/setupCommands.js';
 import { Icon } from '../ui/Icon.js';
 import { Select } from '../ui/Select.js';
-import type { AgentDecision, AgentModelChoice, AgentModels, AgentRunResponse, AgentThreadHeader, AgentThreadView, ChangeRequest, CommandCatalog, CommandSpec, PromptPreview, WorktreeDiff } from '../api/types.js';
+import { waitForRun } from './agentRun.js';
+import type { AgentDecision, AgentEvent, AgentModelChoice, AgentModels, AgentRunResponse, AgentRunStarted, AgentThreadHeader, AgentThreadView, ChangeRequest, ImageBody, CommandCatalog, CommandSpec, PromptPreview, WorktreeDiff } from '../api/types.js';
 
 export interface AgentScopeRequest {
   scope: string;
@@ -140,6 +141,11 @@ interface Props {
   onModelCall?: () => void;
 }
 
+/** The `message` body of `POST …/start` (no empty image list). */
+function messageBody(text: string, images: ImageBody[]) {
+  return images.length ? { text, images } : { text };
+}
+
 /** Native agent threads: scoped tool use with permission prompts. */
 export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onOpenQueue }: Props) {
   const [threads, setThreads] = useState<AgentThreadHeader[]>([]);
@@ -241,6 +247,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
   const [historySearch, setHistorySearch] = useState(false);
   /** A run is in progress: the composer queues instead of sending. The ref is for callbacks. */
   const runningRef = useRef(false);
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The message sent during a run; sent when the run ends. */
   const [queued, setQueued] = useState<QueuedMessage | null>(null);
   const queuedRef = useRef<QueuedMessage | null>(null);
@@ -531,19 +538,24 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     if (!keepError) setError('');
     setClearedAt(null);
     await guarded(async () => {
-      setThread(await api.agentThread(id));
+      const opened = await api.agentThread(id);
+      setThread(opened);
       setNotes([]);
+      if (opened.running && !runningRef.current) followOpenRun(id);
     });
   }
 
-  async function run(label: string, call: () => Promise<AgentRunResponse>) {
+  /** Starts a run on the server and follows it until it ends. */
+  async function run(label: string, start: () => Promise<AgentRunStarted>) {
     dispatchRun({ type: 'run', label });
     setError('');
     runningRef.current = true;
     const startedOn = thread?.id;
     let response: AgentRunResponse | null = null;
     try {
-      response = await call();
+      const started = await start();
+      applyThread(started.thread);
+      response = await waitForRun(started.thread.id, (event) => progressEvent(started.thread.id, event));
       onModelCall?.();
       const stillOpen = threadRef.current?.id === response.thread.id;
       applyThread(response.thread);
@@ -574,6 +586,23 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     await guarded(async () => {
       await api.cancelAgent(id);
     });
+  }
+
+  /** A progress event of a running run: refresh what the server saved so far. */
+  function progressEvent(id: string, _event: AgentEvent) {
+    if (refreshTimer.current) return;
+    refreshTimer.current = setTimeout(() => {
+      refreshTimer.current = null;
+      void api
+        .agentThread(id)
+        .then(applyThread)
+        .catch(() => undefined);
+    }, 400);
+  }
+
+  /** Opened a thread with a run this page did not start (a reload): follow it. */
+  function followOpenRun(id: string) {
+    void run('Agent working…', async () => ({ running: true, thread: await api.agentThread(id) }));
   }
 
   function setQueue(next: QueuedMessage | null) {
@@ -624,15 +653,15 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
   }
 
   /** Attaches the files the message mentions (`@path`), then sends it (`@@` → `@`). */
-  async function sendWithMentions(id: string, text: string, attached: ReturnType<typeof imageBodies> = []): Promise<AgentRunResponse> {
+  async function sendWithMentions(id: string, text: string, attached: ReturnType<typeof imageBodies> = []): Promise<AgentRunStarted> {
     const parsed = parseMentions(text);
-    if (!parsed.paths.length) return api.sendAgentMessage(id, parsed.message, attached);
+    if (!parsed.paths.length) return api.startAgent(id, { message: messageBody(parsed.message, attached) });
     const mentioned = await api.attachMentions(id, text);
     // The transcript shows the attached files (a `notice` entry); only a skip the thread
     // keeps no note of (a folder, a path outside the repo) is said here.
     const unlogged = unloggedSkips(mentioned.skipped);
     if (unlogged) runPrefixNotes.current.push(unlogged);
-    return api.sendAgentMessage(id, mentioned.message, attached);
+    return api.startAgent(id, { message: messageBody(mentioned.message, attached) });
   }
 
   /** Reads pasted or dropped image files into thumbnails; says why a file was left out. */
@@ -756,7 +785,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     // History group (#267)
     compact: (args) => {
       if (!thread) return;
-      void run(args[0] ? `Compacting (focus: ${clip(args[0], 40)})…` : 'Compacting…', () => api.compactAgent(thread.id, args[0])).then(() => setCenter('history'));
+      void run(args[0] ? `Compacting (focus: ${clip(args[0], 40)})…` : 'Compacting…', () => api.startAgent(thread.id, { compact: args[0] ? { focus: args[0] } : {} })).then(() => setCenter('history'));
     },
     summary: (args) => {
       const action = parseSummaryArg(args[0]);
@@ -1220,7 +1249,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     setInput('');
     setError('');
     remember(text.trim());
-    void run(`Running ${clip(line.argv.join(' '), 40)}…`, () => api.runAgentCommand(thread.id, line.argv));
+    void run(`Running ${clip(line.argv.join(' '), 40)}…`, () => api.startAgent(thread.id, { command: { argv: line.argv } }));
   }
 
   /** Runs a `/command` line, or sends the text (`//x` sends `/x`). Errors keep the input. */
@@ -1321,7 +1350,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
 
   function decide(decision: AgentDecision) {
     if (!thread) return;
-    void run('Continuing…', () => api.decideAgent(thread.id, decision));
+    void run('Continuing…', () => api.startAgent(thread.id, { decision: { decision } }));
   }
 
   const tabs = thread
@@ -1393,7 +1422,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
                 title="Summarize older turns now (also happens automatically above 150k tokens)"
                 onClick={() => {
                   setMenuOpen(false);
-                  void run('Compacting…', () => api.compactAgent(thread.id));
+                  void run('Compacting…', () => api.startAgent(thread.id, { compact: {} }));
                 }}
               >
                 Compact history
@@ -2287,7 +2316,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
             onTab={setCenter}
             onClose={closeCenter}
             onPickModel={pickModel}
-            onCompact={() => void run('Compacting…', () => api.compactAgent(thread.id))}
+            onCompact={() => void run('Compacting…', () => api.startAgent(thread.id, { compact: {} }))}
             onSaveSummary={(summary) =>
               api
                 .setAgentSummary(thread.id, summary)

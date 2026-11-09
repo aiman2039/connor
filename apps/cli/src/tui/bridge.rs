@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use connor_backend::agent::{AgentEvent, AgentRunner, AgentThread, Decision, RunEnd, ThreadStore};
+use connor_backend::agent::{
+    AgentEvent, AgentRunner, AgentThread, Decision, RunEnd, ThreadSaver, ThreadStore,
+};
 use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{ModelClient, StopReason};
 use tokio::runtime::Handle;
@@ -92,6 +94,7 @@ impl Bridge {
                 model,
                 job,
             } = run;
+            let saver = ThreadSaver::new(ThreadStore::new(&root), saved);
             let runner = AgentRunner {
                 client: &client,
                 workspace_root: &thread_root,
@@ -100,6 +103,7 @@ impl Bridge {
                 max_tokens: MAX_TOKENS,
                 max_steps,
                 compact_at_tokens,
+                saver: Some(&saver),
             };
             let events = tx.clone();
             let mut on_event = move |event: AgentEvent| {
@@ -114,9 +118,9 @@ impl Bridge {
                     .await
                     .map(|_| RunEnd::Done(StopReason::EndTurn)),
             };
-            let (saved, result) = match ThreadStore::new(&root).save(&mut thread, saved) {
-                Ok(saved) => (saved, result.map_err(|err| err.to_string())),
-                Err(err) => (saved, Err(format!("cannot save the thread: {err}"))),
+            let (saved, result) = match saver.save(&mut thread) {
+                Ok(()) => (saver.saved(), result.map_err(|err| err.to_string())),
+                Err(err) => (saver.saved(), Err(format!("cannot save the thread: {err}"))),
             };
             let _ = tx.send(BridgeMsg::Finished(Box::new(Finished {
                 thread,

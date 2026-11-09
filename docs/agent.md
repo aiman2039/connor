@@ -113,6 +113,21 @@ off by `-c`, because a `.git/config` from a tarball can set them: `core.fsmonito
 `diff.external`, the `gpg` programs, and each `filter`, `diff` and `merge` driver the repo
 sets. This covers Connor's own git calls and agent commands that start with `git`.
 
+## Web runs
+
+A web run is a background task on the server: `POST /api/agent/threads/{id}/start` with
+`{"message": {...}}`, `{"decision": {"decision": ...}}`, `{"command": {"argv": [...]}}` or
+`{"compact": {...}}` answers at once (202). `GET /api/agent/threads/{id}/events` streams
+the run as Server-Sent Events (`agent` events, then one `end` event; a reconnect continues
+after `Last-Event-ID`). The run goes on when the client leaves; opening the thread again
+shows `running` and follows it. `POST .../cancel` stops it. The other thread requests that
+change the thread answer 409 during a run.
+
+The thread is saved after each step. A server restart leaves the last saved step: tool
+calls with no result are answered "interrupted" the next time the thread runs (the
+transcript shows them), and the thread goes on. `connor spec replay` shows the run as
+ended by `interrupted`.
+
 ## Command limits
 
 `run_command`, hooks and checks run in their own process group. The group is killed when
