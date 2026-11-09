@@ -77,6 +77,10 @@ impl IndexRunner for ScipRunner {
         IndexCacheHelpers::load(&self.root, plan).map(|(_, status)| status)
     }
 
+    fn has_index(&self, plan: &IndexPlan) -> bool {
+        IndexCacheHelpers::file(&self.root, plan).is_file()
+    }
+
     fn graph(&self, plans: &[IndexPlan]) -> Result<ScipGraph, String> {
         let fingerprint = IndexCacheHelpers::fingerprint(plans);
         ScipHelpers::build_graph(&self.root, plans, &fingerprint).map_err(|err| err.to_string())
@@ -386,6 +390,10 @@ mod tests {
 
         fn build(&self, plan: &IndexPlan) -> Result<IndexStatus, String> {
             self.fake.build(plan)
+        }
+
+        fn has_index(&self, plan: &IndexPlan) -> bool {
+            self.fake.has_index(plan)
         }
 
         fn graph(&self, plans: &[IndexPlan]) -> Result<ScipGraph, String> {
