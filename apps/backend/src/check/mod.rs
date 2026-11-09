@@ -4,6 +4,7 @@
 //! an `allow` entry with a reason covers it or its code is a warning.
 
 mod allow;
+mod baseline;
 mod components;
 mod cycles;
 mod deps;
@@ -18,6 +19,7 @@ mod transitive;
 use std::path::Path;
 
 use allow::AllowHelpers;
+pub use baseline::{Baseline, BaselineDiff, BaselineHelpers};
 pub use components::Component;
 use components::ComponentHelpers;
 use cycles::CycleHelpers;

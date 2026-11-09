@@ -5,6 +5,7 @@
 //! `check --fix`: 0 = no findings left, 1 = findings left, 2 = could not run.
 //! `check --fix --dry-run`: 0 = nothing to fix and no findings, 1 = otherwise.
 //! `check --explain <CODE>`: 0 = page printed, 2 = unknown code.
+//! `check --baseline` / `--new-since`: 0 = no new findings, 1 = new findings, 2 = could not run.
 //! `chat`: 0 = ok, 2 = could not run.
 //! `tui`: 0 = ok, 2 = could not run.
 //! `acp`: 0 = the editor closed the connection, 2 = could not run.
@@ -13,6 +14,7 @@
 //! `trace import`: 0 = ok, 2 = could not run.
 
 mod api;
+mod baseline;
 mod chat;
 mod model;
 mod render;
@@ -26,6 +28,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use api::{ApiCommand, ApiCommands};
+use baseline::{BaselineRun, BaselineSource};
 use chat::{ChatArgs, ChatCommand};
 use clap::{Parser, Subcommand, ValueEnum};
 use connor_backend::acp::{AcpServer, AcpServerInput};
@@ -131,6 +134,17 @@ struct CheckArgs {
     /// there is something to fix.
     #[arg(long, requires = "fix")]
     dry_run: bool,
+    /// Fail only on findings not in this file (relative to the repo root). Without the
+    /// file, write the current findings to it. Runs every stage.
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["fix", "new_since"])]
+    baseline: Option<PathBuf>,
+    /// With `--baseline`: write the current findings to the file, then exit 0.
+    #[arg(long, requires = "baseline")]
+    update_baseline: bool,
+    /// Fail only on findings not at the merge-base of HEAD and this revision. Runs the
+    /// check in a temporary worktree of that commit. Runs every stage.
+    #[arg(long, value_name = "REV", conflicts_with = "fix")]
+    new_since: Option<String>,
 }
 
 /// One `connor check --fix` run.
@@ -242,6 +256,9 @@ impl CheckCommand {
             fix,
             fix_uses,
             dry_run,
+            baseline,
+            update_baseline,
+            new_since,
         } = args;
         if let Some(code) = explain {
             return Self::explain(code);
@@ -255,6 +272,16 @@ impl CheckCommand {
                 add_uses: *fix_uses,
                 dry_run: *dry_run,
             });
+        }
+        if let Some(source) =
+            Self::baseline_source(baseline.as_deref(), *update_baseline, new_since.as_deref())
+        {
+            return BaselineRun {
+                root: &root,
+                format: *format,
+                source,
+            }
+            .execute();
         }
         let mode = if *all || *format == CheckFormat::Sarif {
             CheckMode::AllStages
@@ -272,6 +299,18 @@ impl CheckCommand {
             CheckFormat::Sarif => SarifHelpers::render(&report).map_err(|err| err.to_string())?,
         };
         Self::finish(&output, &report)
+    }
+
+    fn baseline_source<'a>(
+        baseline: Option<&'a Path>,
+        update: bool,
+        new_since: Option<&'a str>,
+    ) -> Option<BaselineSource<'a>> {
+        match (baseline, new_since) {
+            (Some(path), _) => Some(BaselineSource::File { path, update }),
+            (None, Some(rev)) => Some(BaselineSource::NewSince { rev }),
+            (None, None) => None,
+        }
     }
 
     /// `--fix` prints what it changed, which SARIF cannot say.
