@@ -8547,6 +8547,12 @@
         "signature": "pub async fn run(request: ProcessRequest<'_>) -> Result<ProcessOutput, ProcessError>"
       },
       {
+        "path": "connor_backend::process::ProcessHelpers",
+        "kind": "StaticMethod",
+        "name": "run_blocking",
+        "signature": "pub fn run_blocking(request: ProcessRequest<'_>) -> Result<ProcessOutput, ProcessError>"
+      },
+      {
         "path": "connor_backend::process::ProcessOutput",
         "kind": "Field",
         "name": "dropped",

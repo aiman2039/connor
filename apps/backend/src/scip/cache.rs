@@ -6,7 +6,6 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 
 use protobuf::Message;
@@ -14,10 +13,15 @@ use serde::Serialize;
 
 use super::sources::{SourceHelpers, SourceMap};
 use super::{SCIP_TYPESCRIPT_VERSION, ScipHelpers};
+use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
 use crate::scope::{RepoTrust, ScopeHelpers};
 
 /// A temp index older than this belongs to a crashed run and is removed.
 const STALE_TMP: Duration = Duration::from_hours(1);
+/// Longest indexer run. The build lock is held for the whole run, so a hung indexer must end.
+const INDEXER_TIMEOUT: Duration = Duration::from_mins(30);
+/// `rust-analyzer --version` can wait for rustup; the key falls back to `unknown`.
+const VERSION_TIMEOUT: Duration = Duration::from_mins(1);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IndexerKind {
@@ -53,6 +57,15 @@ pub struct IndexStatus {
     pub built_ms: u64,
     /// True when the index came from the cache without running the indexer.
     pub from_cache: bool,
+}
+
+/// One indexer run into the cache file `target`.
+struct IndexerRun<'a> {
+    /// Program and arguments, without `--output`.
+    argv: Vec<String>,
+    cwd: &'a Path,
+    target: &'a Path,
+    timeout: Duration,
 }
 
 pub struct IndexCacheHelpers;
@@ -107,16 +120,20 @@ impl IndexCacheHelpers {
         if !RepoTrust::is_trusted(workspace_root) {
             return "unknown".to_string();
         }
-        Command::new("rust-analyzer")
-            .arg("--version")
-            .current_dir(workspace_root)
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .map_or_else(
-                || "unknown".to_string(),
-                |o| String::from_utf8_lossy(&o.stdout).trim().to_string(),
-            )
+        let argv = ["rust-analyzer".to_string(), "--version".to_string()];
+        ProcessHelpers::run_blocking(ProcessRequest {
+            argv: &argv,
+            cwd: workspace_root,
+            stdin: None,
+            timeout: VERSION_TIMEOUT,
+            max_stream_bytes: MAX_STREAM_BYTES,
+        })
+        .ok()
+        .filter(|o| o.status.success())
+        .map_or_else(
+            || "unknown".to_string(),
+            |o| String::from_utf8_lossy(&o.stdout).trim().to_string(),
+        )
     }
 
     /// One fingerprint for the whole set of indexes, for the in-memory cache.
@@ -209,12 +226,13 @@ impl IndexCacheHelpers {
                 .map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
         }
         match &plan.kind {
-            IndexerKind::Rust => {
-                let mut command = Command::new("rust-analyzer");
-                command.args(["scip", "."]).current_dir(workspace_root);
-                Self::run_indexer(command, target)
-                    .map_err(|err| format!("rust-analyzer scip: {err}"))
-            }
+            IndexerKind::Rust => Self::run_indexer(IndexerRun {
+                argv: ["rust-analyzer", "scip", "."].map(String::from).to_vec(),
+                cwd: workspace_root,
+                target,
+                timeout: INDEXER_TIMEOUT,
+            })
+            .map_err(|err| format!("rust-analyzer scip: {err}")),
             IndexerKind::Ts { project } => {
                 let project_dir = workspace_root.join(project);
                 let Some(bin) = ScipHelpers::ts_indexer(workspace_root, &project_dir) else {
@@ -223,17 +241,35 @@ impl IndexCacheHelpers {
                          `@sourcegraph/scip-typescript` as a dev dependency) or install it globally"
                     ));
                 };
-                let mut command = Command::new(&bin);
-                command.arg("index").current_dir(&project_dir);
-                Self::run_indexer(command, target)
-                    .map_err(|err| format!("scip-typescript in `{project}`: {err}"))
+                let run = Self::utf8(&bin).and_then(|bin| {
+                    Self::run_indexer(IndexerRun {
+                        argv: vec![bin, "index".to_string()],
+                        cwd: &project_dir,
+                        target,
+                        timeout: INDEXER_TIMEOUT,
+                    })
+                });
+                run.map_err(|err| format!("scip-typescript in `{project}`: {err}"))
             }
         }
     }
 
-    /// Runs an indexer into a temp file and renames it on success, so a crash never
-    /// leaves a partial index in the cache.
-    fn run_indexer(mut command: Command, target: &Path) -> Result<(), String> {
+    fn utf8(path: &Path) -> Result<String, String> {
+        path.to_str()
+            .map(str::to_string)
+            .ok_or_else(|| format!("path is not UTF-8: {}", path.display()))
+    }
+
+    /// Runs an indexer into a temp file and renames it on success, so a crash or a timeout
+    /// never leaves a partial index in the cache. At the time limit the indexer and its
+    /// children are killed.
+    fn run_indexer(run: IndexerRun<'_>) -> Result<(), String> {
+        let IndexerRun {
+            mut argv,
+            cwd,
+            target,
+            timeout,
+        } = run;
         if target.exists() {
             return Ok(());
         }
@@ -243,11 +279,24 @@ impl IndexCacheHelpers {
             .map_err(|err| format!("cannot resolve {}: {err}", target.display()))?;
         // Unique per process: the server and the CLI may index the same sources at once.
         let tmp = target.with_extension(format!("scip.{}.tmp", std::process::id()));
-        let output = command
-            .arg("--output")
-            .arg(&tmp)
-            .output()
-            .map_err(|err| err.to_string())?;
+        argv.extend(["--output".to_string(), Self::utf8(&tmp)?]);
+        let result = ProcessHelpers::run_blocking(ProcessRequest {
+            argv: &argv,
+            cwd,
+            stdin: None,
+            timeout,
+            max_stream_bytes: MAX_STREAM_BYTES,
+        });
+        let output = match result {
+            Ok(output) => output,
+            Err(err) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(match err {
+                    ProcessError::TimedOut => format!("timed out after {} s", timeout.as_secs()),
+                    other => other.to_string(),
+                });
+            }
+        };
         if output.status.success() && !tmp.exists() && target.exists() {
             return Ok(());
         }
@@ -314,6 +363,8 @@ impl IndexCacheHelpers {
 
 #[cfg(test)]
 mod tests {
+    use std::process::Command;
+
     use super::*;
 
     fn fixture(name: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -458,6 +509,50 @@ mod tests {
         };
         std::fs::create_dir_all(IndexCacheHelpers::cache_root(dir).join(&plan.dir_name)).unwrap();
         plan
+    }
+
+    /// The hang must end at the time limit, with the whole process group gone and no
+    /// partial index left. Without the limit this waits for the 60 s sleep.
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_indexer_is_killed_at_the_time_limit() {
+        let dir = fixture("hung", &[]);
+        let plan = plan_in(&dir, "k");
+        let target = IndexCacheHelpers::file(&dir, &plan);
+        // `--output <tmp>` follows, so the temp file is `$1`.
+        let script = "echo partial > \"$1\"; sleep 60 & echo $! > pid; wait";
+        let started = Instant::now();
+        let err = IndexCacheHelpers::run_indexer(IndexerRun {
+            argv: ["sh", "-c", script].map(String::from).to_vec(),
+            cwd: &dir,
+            target: &target,
+            timeout: Duration::from_secs(1),
+        })
+        .unwrap_err();
+        assert!(started.elapsed() < Duration::from_secs(20), "{err}");
+        assert!(err.contains("timed out after 1 s"), "{err}");
+
+        let cache: Vec<_> = std::fs::read_dir(target.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert!(cache.is_empty(), "no partial index: {cache:?}");
+
+        let pid = std::fs::read_to_string(dir.join("pid")).unwrap();
+        let alive = || {
+            Command::new("kill")
+                .args(["-0", pid.trim()])
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while alive() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!alive(), "the indexer's children are killed");
     }
 
     #[test]

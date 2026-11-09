@@ -108,6 +108,27 @@ impl ProcessHelpers {
         })
     }
 
+    /// [`Self::run`] for synchronous code. Uses a thread with its own runtime, so it works
+    /// from any thread, also one inside a Tokio runtime.
+    pub fn run_blocking(request: ProcessRequest<'_>) -> Result<ProcessOutput, ProcessError> {
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .map_err(|source| ProcessError::Spawn { source })?
+                        .block_on(Self::run(request))
+                })
+                .join()
+                .unwrap_or_else(|_| {
+                    Err(ProcessError::Wait {
+                        source: std::io::Error::other("process thread panicked"),
+                    })
+                })
+        })
+    }
+
     fn spawn(argv: &[String], cwd: &Path, piped_stdin: bool) -> Result<Child, ProcessError> {
         let (program, args) = argv.split_first().ok_or_else(|| ProcessError::Spawn {
             source: std::io::Error::other("empty command"),
@@ -315,6 +336,19 @@ mod tests {
         let result = ProcessHelpers::run(request(&argv, &dir, 1)).await;
         assert!(matches!(result, Err(ProcessError::TimedOut)));
         assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(process_ends(&dir.join("pid")).await);
+    }
+
+    #[tokio::test]
+    async fn run_blocking_works_inside_a_runtime_and_keeps_the_time_limit() {
+        let dir = temp("blocking");
+        let argv = sh("echo done");
+        let output = ProcessHelpers::run_blocking(request(&argv, &dir, 30)).unwrap();
+        assert_eq!(output.stdout, b"done\n");
+
+        let argv = sh("sleep 60 & echo $! > pid; wait");
+        let result = ProcessHelpers::run_blocking(request(&argv, &dir, 1));
+        assert!(matches!(result, Err(ProcessError::TimedOut)));
         assert!(process_ends(&dir.join("pid")).await);
     }
 
