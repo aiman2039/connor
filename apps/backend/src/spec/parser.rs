@@ -2,7 +2,9 @@ use std::collections::BTreeSet;
 
 use super::machine::MachineDraft;
 use super::markdown::SpecMarkdown;
-use super::{Endpoint, Flow, FlowStep, FolderRef, Machine, Spec, SpecAllow, SpecError};
+use super::{
+    Endpoint, Flow, FlowEmit, FlowStep, FolderRef, Machine, Spec, SpecAllow, SpecError, StepKind,
+};
 use crate::scope::ScopeHelpers;
 
 /// Parses spec DSL text. Collects every error instead of stopping at the first.
@@ -149,36 +151,66 @@ impl SpecParser {
         }
     }
 
-    /// An indented line: a step `<endpoint> -> <endpoint>` or `emits <event>`.
+    /// An indented line: `[branch] <endpoint> -> <endpoint>`, `=>` for a type or value
+    /// use, or `emits <endpoint>`.
     fn flow_line(&mut self, line: usize, column: usize, text: &str) {
         let Some(flow) = self.flows.last_mut() else {
             self.error(line, column, "indented line outside a `flow`");
             return;
         };
         if let Some(event) = text.strip_prefix("emits ") {
-            let event = event.trim();
-            if Self::is_name(event) {
-                flow.emits.push(event.to_string());
-            } else {
-                self.error(line, column + 6, "expected `emits <event>`");
+            match Self::endpoint(event) {
+                Some(event) => flow.emits.push(FlowEmit { event, line }),
+                None => self.error(line, column + 6, "expected `emits <folder>.<symbol>`"),
             }
             return;
         }
-        match text.split_once("->") {
-            Some((from, to)) => match (Self::endpoint(from), Self::endpoint(to)) {
-                (Some(from), Some(to)) => flow.steps.push(FlowStep { from, to, line }),
-                _ => self.error(
-                    line,
-                    column,
-                    "expected `<folder>[.<symbol>] -> <folder>[.<symbol>]`",
-                ),
-            },
-            None => self.error(
+        let (branch, body) = match text.strip_prefix("branch ") {
+            Some(rest) => (true, rest.trim()),
+            None => (false, text),
+        };
+        let Some((arrow, at)) = Self::arrow(body) else {
+            self.error(
                 line,
                 column,
-                "expected a step `<from> -> <to>` or `emits <event>`",
+                "expected a step `<from> -> <to>`, `<from> => <to>`, `branch <from> -> <to>` or `emits <folder>.<symbol>`",
+            );
+            return;
+        };
+        let kind = match arrow {
+            "->" => StepKind::Call,
+            "=>" => StepKind::TypeUse,
+            _ => {
+                self.error(
+                    line,
+                    column,
+                    "`~>` (reachable) is not supported yet; use `->`",
+                );
+                return;
+            }
+        };
+        match (Self::endpoint(&body[..at]), Self::endpoint(&body[at + 2..])) {
+            (Some(from), Some(to)) => flow.steps.push(FlowStep {
+                from,
+                to,
+                kind,
+                branch,
+                line,
+            }),
+            _ => self.error(
+                line,
+                column,
+                "expected `<folder>[.<symbol>] -> <folder>[.<symbol>]`",
             ),
         }
+    }
+
+    /// The first step arrow in `text` and its byte offset.
+    fn arrow(text: &str) -> Option<(&'static str, usize)> {
+        ["->", "=>", "~>"]
+            .into_iter()
+            .filter_map(|arrow| text.find(arrow).map(|at| (arrow, at)))
+            .min_by_key(|(_, at)| *at)
     }
 
     /// An indented line of a `machine` block.
@@ -388,7 +420,8 @@ impl SpecParser {
         Self::folder(text).is_some()
     }
 
-    /// `folder` or `folder.symbol`; the symbol is after the last `.` of the last segment.
+    /// `folder` or `folder.symbol`; the symbol is after the last `.` of the last segment
+    /// and may be qualified (`Type::method`).
     pub(super) fn endpoint(text: &str) -> Option<Endpoint> {
         let text = text.trim();
         let last_slash = text.rfind('/').map_or(0, |i| i + 1);
@@ -401,7 +434,7 @@ impl SpecParser {
             _ => (text, None),
         };
         let symbol = match symbol {
-            Some(s) if Self::is_name(s) => Some(s.to_string()),
+            Some(s) if s.split("::").all(Self::is_name) => Some(s.to_string()),
             Some(_) => return None,
             None => None,
         };
@@ -431,8 +464,9 @@ never apps/frontend
 allow C0004 apps/backend/src/llm reason "migration until v2"
 flow check
   apps/cli.execute -> apps/backend/src/check.run
+  branch apps/cli.execute => apps/backend/src/scip.ScipGraph
   apps/backend/src/check -> apps/backend/src/scip
-  emits report
+  emits apps/backend/src/check.CheckReport
 flow chat
   .main -> apps/cli
 "#;
@@ -456,14 +490,18 @@ flow chat
                 symbol: Some("execute".to_string())
             }
         );
+        assert_eq!(check.steps[0].kind, StepKind::Call);
+        assert!(!check.steps[0].branch);
+        assert_eq!(check.steps[1].kind, StepKind::TypeUse);
+        assert!(check.steps[1].branch);
         assert_eq!(
-            check.steps[1].to,
+            check.steps[2].to,
             Endpoint {
                 folder: "apps/backend/src/scip".to_string(),
                 symbol: None
             }
         );
-        assert_eq!(check.emits, ["report"]);
+        assert_eq!(check.emits[0].event.symbol.as_deref(), Some("CheckReport"));
         assert_eq!(
             spec.flows[1].steps[0].from,
             Endpoint {
@@ -471,6 +509,25 @@ flow chat
                 symbol: Some("main".to_string())
             }
         );
+    }
+
+    #[test]
+    fn step_arrows_and_qualified_symbols() {
+        let spec = SpecParser::parse_dsl(
+            "component a\nflow f\n  a.Type::method -> a/b-c.run\n  a/b-c.run => a.Type\n",
+            "a",
+        )
+        .unwrap();
+        assert_eq!(
+            spec.flows[0].steps[0].from.symbol.as_deref(),
+            Some("Type::method")
+        );
+        assert_eq!(spec.flows[0].steps[0].to.folder, "a/b-c");
+        assert_eq!(spec.flows[0].steps[1].kind, StepKind::TypeUse);
+        let errors = SpecParser::parse_dsl("component a\nflow f\n  a.x ~> a.y\n", "a").unwrap_err();
+        assert!(errors[0].message.contains("`~>`"), "{errors:?}");
+        let errors = SpecParser::parse_dsl("component a\nflow f\n  a.x::9 -> a.y::\n", "a");
+        assert!(errors.is_err(), "empty segment is rejected");
     }
 
     #[test]

@@ -17,6 +17,7 @@ fn symbol(file: &str, symbol: &str, kind: &str, signature: &str) -> ScipSymbol {
         signature: signature.to_string(),
         kind: kind.to_string(),
         callable: false,
+        test: false,
     }
 }
 

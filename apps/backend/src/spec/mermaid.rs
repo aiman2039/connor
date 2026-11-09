@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use super::{Endpoint, Spec};
+use super::{Endpoint, Spec, StepKind};
 
 pub struct MermaidHelpers;
 
@@ -102,16 +102,21 @@ impl MermaidHelpers {
             let _ = writeln!(out, "  participant p{index} as {}", Self::escape(folder));
         }
         for step in &flow.steps {
+            let arrow = match step.kind {
+                StepKind::Call => "->>",
+                StepKind::TypeUse => "-->>",
+            };
             let _ = writeln!(
                 out,
-                "  {}->>{}: {}",
+                "  {}{arrow}{}: {}",
                 id(&step.from.folder),
                 id(&step.to.folder),
                 Self::message(&step.from, &step.to)
             );
         }
         if let Some(last) = flow.steps.last() {
-            for event in &flow.emits {
+            for emit in &flow.emits {
+                let event = emit.event.symbol.as_deref().unwrap_or(&emit.event.folder);
                 let _ = writeln!(out, "  Note over {}: emits {event}", id(&last.to.folder));
             }
         }
@@ -143,7 +148,7 @@ mod tests {
     #[test]
     fn renders_flowchart_and_sequences() {
         let cli = SpecParser::parse_dsl(
-            "component apps/cli\nuses apps/backend\nnever apps/frontend\nflow check\n  apps/cli.execute -> apps/backend.run\n  apps/backend -> apps/backend/src/scip\n  emits report\n",
+            "component apps/cli\nuses apps/backend\nnever apps/frontend\nflow check\n  apps/cli.execute -> apps/backend.run\n  branch apps/backend -> apps/backend/src/scip\n  branch apps/backend.run => apps/backend/src/scip.ScipGraph\n  emits apps/backend.CheckReport\n",
             "apps/cli",
         )
         .unwrap();
@@ -175,7 +180,8 @@ sequenceDiagram
   participant p2 as apps/backend/src/scip
   p0->>p1: execute → run
   p1->>p2: uses
-  Note over p2: emits report
+  p1-->>p2: run → ScipGraph
+  Note over p2: emits CheckReport
 ```
 ";
         assert_eq!(MermaidHelpers::render(&[cli, backend]), expected);

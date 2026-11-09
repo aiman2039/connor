@@ -386,6 +386,7 @@ mod tests {
             callee_signature: String::new(),
             callee_kind: if callable { "Function" } else { "Struct" }.to_string(),
             callee_callable: callable,
+            from_test: false,
         }
     }
 

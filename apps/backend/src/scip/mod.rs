@@ -1,5 +1,6 @@
 mod background;
 mod cache;
+mod descriptor;
 mod sources;
 mod watch;
 
@@ -11,6 +12,7 @@ use background::IndexShared;
 pub use background::LiveIndexStatus;
 pub use cache::IndexStatus;
 use cache::{IndexCacheHelpers, IndexPlan};
+pub use descriptor::SymbolPath;
 
 use crate::error::BackendError;
 use crate::scope::{GraphScanHelpers, ScopeHelpers};
@@ -66,6 +68,8 @@ pub struct ScipSymbol {
     pub signature: String,
     pub kind: String,
     pub callable: bool,
+    /// Defined in test code (`#[cfg(test)]`, `#[test]`, a test file).
+    pub test: bool,
 }
 
 /// One cross-symbol reference from SCIP.
@@ -82,6 +86,8 @@ pub struct ScipRef {
     pub callee_signature: String,
     pub callee_kind: String,
     pub callee_callable: bool,
+    /// The reference is in test code.
+    pub from_test: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -109,6 +115,22 @@ struct FnSpan {
     name: String,
     start: u32,
     end: u32,
+}
+
+/// Function bodies and test code of one source file, from tree-sitter.
+#[derive(Default)]
+struct FileSpans {
+    fns: Vec<FnSpan>,
+    /// Line ranges of `#[cfg(test)]` and `#[test]` items.
+    tests: Vec<(u32, u32)>,
+    /// The whole file is test code (by its path).
+    all_test: bool,
+}
+
+impl FileSpans {
+    fn is_test(&self, line: u32) -> bool {
+        self.all_test || self.tests.iter().any(|(s, e)| *s <= line && line <= *e)
+    }
 }
 
 #[derive(Clone, Default)]
@@ -331,6 +353,8 @@ impl ScipHelpers {
         let mut callable_of: BTreeMap<String, bool> = BTreeMap::new();
         // (file, line) -> symbols defined there, for caller lookup.
         let mut def_at: BTreeMap<(String, u32), Vec<String>> = BTreeMap::new();
+        // Function body and test spans per file, from tree-sitter.
+        let mut spans_cache: BTreeMap<String, FileSpans> = BTreeMap::new();
         for (symbol, (file, line)) in &defs {
             let SymbolInfo {
                 display,
@@ -359,6 +383,10 @@ impl ScipHelpers {
                 .entry((file.clone(), *line))
                 .or_default()
                 .push(symbol.clone());
+            let test = spans_cache
+                .entry(file.clone())
+                .or_insert_with(|| Self::file_spans(workspace_root, file))
+                .is_test(*line);
             graph.symbols.push(ScipSymbol {
                 symbol: symbol.clone(),
                 id,
@@ -368,11 +396,10 @@ impl ScipHelpers {
                 signature,
                 kind,
                 callable,
+                test,
             });
         }
 
-        // Function body spans per file, from tree-sitter, for caller attribution.
-        let mut spans_cache: BTreeMap<String, Vec<FnSpan>> = BTreeMap::new();
         for doc in &index.documents {
             let file = Self::join_prefix(prefix, &doc.relative_path);
             for occ in &doc.occurrences {
@@ -390,10 +417,12 @@ impl ScipHelpers {
                 let callee = info.get(&occ.symbol).cloned().unwrap_or_default();
                 let spans = spans_cache
                     .entry(file.clone())
-                    .or_insert_with(|| Self::fn_spans(workspace_root, &file));
+                    .or_insert_with(|| Self::file_spans(workspace_root, &file));
+                let from_test = spans.is_test(line);
                 // Caller = smallest function span that contains the reference,
                 // matched to the callable symbol defined on the span's first line by name.
                 let from_id = spans
+                    .fns
                     .iter()
                     .filter(|s| s.start <= line && line <= s.end)
                     .min_by_key(|s| s.end - s.start)
@@ -427,6 +456,7 @@ impl ScipHelpers {
                     callee_signature: callee.signature,
                     callee_kind: callee.kind,
                     callee_callable: callable_of.get(&occ.symbol) == Some(&true),
+                    from_test,
                 });
             }
         }
@@ -471,10 +501,14 @@ impl ScipHelpers {
             .unwrap_or_default()
     }
 
-    fn fn_spans(workspace_root: &Path, file: &str) -> Vec<FnSpan> {
+    fn file_spans(workspace_root: &Path, file: &str) -> FileSpans {
+        let mut out = FileSpans {
+            all_test: Self::is_test_path(file),
+            ..FileSpans::default()
+        };
         let path = workspace_root.join(file);
         let Ok(source) = std::fs::read_to_string(&path) else {
-            return Vec::new();
+            return out;
         };
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         let mut parser = tree_sitter::Parser::new();
@@ -483,21 +517,41 @@ impl ScipHelpers {
             "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" => {
                 tree_sitter_typescript::LANGUAGE_TSX.into()
             }
-            _ => return Vec::new(),
+            _ => return out,
         };
         if parser.set_language(&language).is_err() {
-            return Vec::new();
+            return out;
         }
         let Some(tree) = parser.parse(&source, None) else {
-            return Vec::new();
+            return out;
         };
-        let mut out = Vec::new();
         Self::walk_spans(tree.root_node(), &source, &mut out);
-        out.sort_by_key(|s| s.start);
+        out.fns.sort_by_key(|s| s.start);
         out
     }
 
-    fn walk_spans(node: tree_sitter::Node<'_>, source: &str, out: &mut Vec<FnSpan>) {
+    /// A file that holds only test code, by its path.
+    fn is_test_path(file: &str) -> bool {
+        let name = file.rsplit('/').next().unwrap_or(file);
+        let in_test_dir = file
+            .split('/')
+            .rev()
+            .skip(1)
+            .any(|seg| matches!(seg, "tests" | "test" | "__tests__"));
+        in_test_dir
+            || matches!(name, "tests.rs" | "test.rs")
+            || name.ends_with("_test.rs")
+            || name.ends_with("_tests.rs")
+            || [".test.", ".spec."].iter().any(|m| name.contains(m))
+    }
+
+    /// True for `#[test]`, `#[tokio::test]` and `#[cfg(test)]`.
+    fn is_test_attribute(text: &str) -> bool {
+        let inner = text.trim_start_matches("#[").trim_start();
+        inner.starts_with("cfg(test)") || inner.starts_with("test") || inner.contains("::test")
+    }
+
+    fn walk_spans(node: tree_sitter::Node<'_>, source: &str, out: &mut FileSpans) {
         let text = |n: tree_sitter::Node<'_>| n.utf8_text(source.as_bytes()).ok();
         let is_fn_value = |n: tree_sitter::Node<'_>| {
             matches!(
@@ -523,14 +577,27 @@ impl ScipHelpers {
             _ => None,
         };
         if let Some(name) = name {
-            out.push(FnSpan {
+            out.fns.push(FnSpan {
                 name: name.to_string(),
                 start: node.start_position().row as u32 + 1,
                 end: node.end_position().row as u32 + 1,
             });
         }
         let mut cursor = node.walk();
+        // Test attributes are siblings of the item they mark.
+        let mut marked = false;
         for child in node.children(&mut cursor) {
+            if child.kind() == "attribute_item" {
+                marked |= text(child).is_some_and(Self::is_test_attribute);
+            } else if child.is_named() {
+                if marked {
+                    out.tests.push((
+                        child.start_position().row as u32 + 1,
+                        child.end_position().row as u32 + 1,
+                    ));
+                }
+                marked = false;
+            }
             Self::walk_spans(child, source, out);
         }
     }
@@ -539,6 +606,39 @@ impl ScipHelpers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_code_is_found_by_path_and_by_attribute() {
+        for file in [
+            "a/src/tests.rs",
+            "a/tests/it.rs",
+            "web/src/x.test.ts",
+            "web/__tests__/y.tsx",
+            "a/src/foo_test.rs",
+            "web/src/x.spec.tsx",
+        ] {
+            assert!(ScipHelpers::is_test_path(file), "{file}");
+        }
+        for file in ["a/src/lib.rs", "a/src/contest.rs", "web/src/latest.ts"] {
+            assert!(!ScipHelpers::is_test_path(file), "{file}");
+        }
+        for attr in ["#[test]", "#[tokio::test]", "#[cfg(test)]"] {
+            assert!(ScipHelpers::is_test_attribute(attr), "{attr}");
+        }
+        assert!(!ScipHelpers::is_test_attribute("#[derive(Clone)]"));
+        let dir = std::env::temp_dir().join(format!("connor-scip-spans-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("lib.rs"),
+            "fn real() {}\n#[test]\nfn one() {}\n#[cfg(test)]\nmod tests {\n    fn two() {}\n}\nfn other() {}\n",
+        )
+        .unwrap();
+        let spans = ScipHelpers::file_spans(&dir, "lib.rs");
+        assert!(!spans.is_test(1), "real");
+        assert!(spans.is_test(3), "one");
+        assert!(spans.is_test(6), "two");
+        assert!(!spans.is_test(8), "other");
+    }
 
     #[test]
     fn finds_outermost_ts_projects_and_hoisted_indexers() {

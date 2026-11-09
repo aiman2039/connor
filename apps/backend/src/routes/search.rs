@@ -199,6 +199,7 @@ mod tests {
             signature: String::new(),
             kind: kind.to_string(),
             callable,
+            test: false,
         }
     }
 

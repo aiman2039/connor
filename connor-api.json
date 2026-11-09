@@ -4712,6 +4712,12 @@
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0018",
+        "signature": "C0018"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
         "kind": "Method",
         "name": "allowable",
         "signature": "pub fn allowable(self) -> bool"
@@ -12335,6 +12341,12 @@
       {
         "path": "connor_backend::scip::ScipRef",
         "kind": "Field",
+        "name": "from_test",
+        "signature": "pub from_test: bool"
+      },
+      {
+        "path": "connor_backend::scip::ScipRef",
+        "kind": "Field",
         "name": "line",
         "signature": "pub line: u32"
       },
@@ -12397,6 +12409,12 @@
         "kind": "Field",
         "name": "symbol",
         "signature": "pub symbol: String"
+      },
+      {
+        "path": "connor_backend::scip::ScipSymbol",
+        "kind": "Field",
+        "name": "test",
+        "signature": "pub test: bool"
       },
       {
         "path": "connor_backend::scip::background",
@@ -12559,6 +12577,48 @@
         "kind": "Field",
         "name": "project",
         "signature": "pub project: String"
+      },
+      {
+        "path": "connor_backend::scip::descriptor",
+        "kind": "Struct",
+        "name": "SymbolPath",
+        "signature": "pub struct SymbolPath"
+      },
+      {
+        "path": "connor_backend::scip::descriptor::SymbolPath",
+        "kind": "Field",
+        "name": "on_type",
+        "signature": "pub on_type: bool"
+      },
+      {
+        "path": "connor_backend::scip::descriptor::SymbolPath",
+        "kind": "Field",
+        "name": "segments",
+        "signature": "pub segments: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::scip::descriptor::SymbolPath",
+        "kind": "Method",
+        "name": "ends_with",
+        "signature": "pub fn ends_with(&self, name: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::scip::descriptor::SymbolPath",
+        "kind": "Method",
+        "name": "is_named_by",
+        "signature": "pub fn is_named_by(&self, name: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::scip::descriptor::SymbolPath",
+        "kind": "Method",
+        "name": "short",
+        "signature": "pub fn short(&self) -> String"
+      },
+      {
+        "path": "connor_backend::scip::descriptor::SymbolPath",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(symbol: &str) -> Option<Self>"
       },
       {
         "path": "connor_backend::scip::sources",
@@ -13496,6 +13556,12 @@
       },
       {
         "path": "connor_backend::spec",
+        "kind": "Enum",
+        "name": "StepKind",
+        "signature": "pub enum StepKind"
+      },
+      {
+        "path": "connor_backend::spec",
         "kind": "Struct",
         "name": "Endpoint",
         "signature": "pub struct Endpoint"
@@ -13505,6 +13571,12 @@
         "kind": "Struct",
         "name": "Flow",
         "signature": "pub struct Flow"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
+        "name": "FlowEmit",
+        "signature": "pub struct FlowEmit"
       },
       {
         "path": "connor_backend::spec",
@@ -13570,7 +13642,7 @@
         "path": "connor_backend::spec::Flow",
         "kind": "Field",
         "name": "emits",
-        "signature": "pub emits: Vec<String, Global>"
+        "signature": "pub emits: Vec<FlowEmit, Global>"
       },
       {
         "path": "connor_backend::spec::Flow",
@@ -13591,10 +13663,34 @@
         "signature": "pub steps: Vec<FlowStep, Global>"
       },
       {
+        "path": "connor_backend::spec::FlowEmit",
+        "kind": "Field",
+        "name": "event",
+        "signature": "pub event: Endpoint"
+      },
+      {
+        "path": "connor_backend::spec::FlowEmit",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::FlowStep",
+        "kind": "Field",
+        "name": "branch",
+        "signature": "pub branch: bool"
+      },
+      {
         "path": "connor_backend::spec::FlowStep",
         "kind": "Field",
         "name": "from",
         "signature": "pub from: Endpoint"
+      },
+      {
+        "path": "connor_backend::spec::FlowStep",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: StepKind"
       },
       {
         "path": "connor_backend::spec::FlowStep",
@@ -13787,6 +13883,18 @@
         "kind": "Field",
         "name": "message",
         "signature": "pub message: String"
+      },
+      {
+        "path": "connor_backend::spec::StepKind",
+        "kind": "EnumMember",
+        "name": "Call",
+        "signature": "Call"
+      },
+      {
+        "path": "connor_backend::spec::StepKind",
+        "kind": "EnumMember",
+        "name": "TypeUse",
+        "signature": "TypeUse"
       },
       {
         "path": "connor_backend::spec::Transition",
