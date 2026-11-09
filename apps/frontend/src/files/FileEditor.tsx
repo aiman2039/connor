@@ -17,6 +17,7 @@ import { isMarkdown, markdownToHtml } from './markdown.js';
 import { oneDark } from '@codemirror/theme-one-dark';
 
 import { api } from '../api/api.js';
+import { readStored, writeStored } from '../ui/safeStorage.js';
 import type { FilePreview, FlowNode } from '../api/types.js';
 import { isJsonFile } from './componentFiles.js';
 import { connorSpec, isConnorFence } from './connorSpec.js';
@@ -55,12 +56,8 @@ export type MarkdownMode = 'preview' | 'split' | 'edit';
 
 /** The Markdown view this browser used last; `preview` by default. */
 export function storedMarkdownMode(): MarkdownMode {
-  try {
-    const v = window.localStorage.getItem('connor.mdMode');
-    return v === 'split' || v === 'edit' ? v : 'preview';
-  } catch {
-    return 'preview';
-  }
+  const v = readStored('connor.mdMode');
+  return v === 'split' || v === 'edit' ? v : 'preview';
 }
 
 /** File editor for the center pane: syntax highlighting, save with Ctrl/⌘+S, conflict-safe. */
@@ -75,11 +72,7 @@ export default function FileEditor({ path, symbols, revealLine, onClose }: FileE
   const [mdMode, setMdModeRaw] = useState<MarkdownMode>(() => storedMarkdownMode());
   const setMdMode = (mode: MarkdownMode) => {
     setMdModeRaw(mode);
-    try {
-      window.localStorage.setItem('connor.mdMode', mode);
-    } catch {
-      // Not remembered in private mode.
-    }
+    writeStored('connor.mdMode', mode);
   };
   const markdownFile = isMarkdown(path);
   const showPreview = markdownFile && mdMode !== 'edit';

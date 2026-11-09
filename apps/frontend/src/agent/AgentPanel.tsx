@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { readStored, removeStored, writeStored } from '../ui/safeStorage.js';
 import { createPortal } from 'react-dom';
 
 import { STARTER_PROMPTS, alwaysLabel, clip, contextTabs, describeApproval, delegationLine, delegationOf, describeToolCall, diffLineClass, eventNote, mergeCommand, unloggedSkips, requestOrigin, requestsLabel, ruleTokens, runNotes, threadLabel, threadTitle, threadTree, wrapChip } from './agentView.js';
@@ -51,30 +52,10 @@ export interface AgentCommandRequest {
 /** localStorage key: this browser's main thread (one per person/browser). */
 const MAIN_KEY = 'connor.mainThread';
 
-function readMain(): string | null {
-  try {
-    return window.localStorage.getItem(MAIN_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function writeMain(id: string) {
-  try {
-    window.localStorage.setItem(MAIN_KEY, id);
-  } catch {
-    // Private mode or blocked storage: the main thread is just not remembered.
-  }
-}
-
+const readMain = () => readStored(MAIN_KEY);
+const writeMain = (id: string) => writeStored(MAIN_KEY, id);
 /** `/delete` of the main thread: forget it; the next visit creates a new one. */
-function clearMain() {
-  try {
-    window.localStorage.removeItem(MAIN_KEY);
-  } catch {
-    // Blocked storage: nothing was remembered.
-  }
-}
+const clearMain = () => removeStored(MAIN_KEY);
 
 /** `/copy` fallback: selects `text` in a hidden textarea and runs the copy command. */
 function selectCopy(text: string): boolean {
@@ -165,6 +146,21 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const showError = useCallback((e: unknown) => setError(describeError(e)), []);
+  /** Runs `fn` and shows a thrown error; with `label`, the busy line shows it during the call. */
+  const guarded = useCallback(
+    async (fn: () => Promise<void>, label?: string) => {
+      if (label !== undefined) setBusy(label);
+      try {
+        await fn();
+      } catch (e) {
+        showError(e);
+      } finally {
+        if (label !== undefined) setBusy('');
+      }
+    },
+    [showError],
+  );
   const [preview, setPreview] = useState<PromptPreview | null>(null);
   /** The view shown in the center pane, or null for the chart. */
   const [center, setCenter] = useState<AgentCenterTab | null>(null);
@@ -322,24 +318,20 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
   async function pickModel(choice: AgentModelChoice) {
     if (!thread) return;
     setError('');
-    try {
+    await guarded(async () => {
       setThread(await api.setAgentModel(thread.id, choice));
       setNotes([`Now on ${modelLabel(choice)}. The history goes to it as it is.`]);
       await refreshList();
-    } catch (e) {
-      setError(describeError(e));
-    }
+    });
   }
 
   async function saveContext(text: string) {
     if (!thread) return;
     setError('');
-    try {
+    await guarded(async () => {
       setThread(await api.replaceAgentContext(thread.id, text));
       setContextBox(text.trim() ? { draft: null } : null);
-    } catch (e) {
-      setError(describeError(e));
-    }
+    });
   }
 
   const refreshRequests = useCallback(async () => {
@@ -360,29 +352,22 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
   }, [thread?.id, refreshRequests]);
 
   async function acceptRequest(r: ChangeRequest) {
-    setBusy('Opening request…');
     setError('');
-    try {
+    await guarded(async () => {
       const { thread: opened } = await api.acceptRequest(r.id);
       setThread(opened);
       setNotes([`Opened change request “${clip(r.title, 80)}” as a thread scoped to ${r.component}. Its details go with your first message.`]);
       setRequestsOpen(false);
       await Promise.all([refreshList(), refreshRequests()]);
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setBusy('');
-    }
+    }, 'Opening request…');
   }
 
   async function dismissRequest(r: ChangeRequest) {
     setError('');
-    try {
+    await guarded(async () => {
       await api.dismissRequest(r.id);
       await refreshRequests();
-    } catch (e) {
-      setError(describeError(e));
-    }
+    });
   }
 
   async function toggleDiff() {
@@ -392,11 +377,9 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
       return;
     }
     setError('');
-    try {
+    await guarded(async () => {
       setDiff(await api.agentDiff(thread.id));
-    } catch (e) {
-      setError(describeError(e));
-    }
+    });
   }
 
   async function removeWorktree(force: boolean) {
@@ -433,13 +416,11 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
   }, [threadId, previewOpen, previewOpen ? input : '']);
 
   const refreshList = useCallback(async () => {
-    try {
+    await guarded(async () => {
       setThreads(await api.agentThreads());
       setListed(true);
-    } catch (e) {
-      setError(describeError(e));
-    }
-  }, []);
+    });
+  }, [guarded]);
 
   useEffect(() => {
     void refreshList();
@@ -489,36 +470,28 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
   }, [request]);
 
   async function startThread(scope: string, goal: string, context?: string, model?: string) {
-    setBusy('Creating thread…');
     setError('');
-    try {
+    await guarded(async () => {
       let created = await api.createAgentThread(scope, goal, parseModelKey(model ?? '') ?? undefined);
       if (context?.trim()) created = await api.addAgentContext(created.id, context);
       setThread(created);
       setNotes(context?.trim() ? ['The selection is attached to your next message. Open “Context attached” to read or edit it.'] : []);
       await refreshList();
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setBusy('');
-    }
+    }, 'Creating thread…');
   }
 
   async function continueWith(id: string, context: string) {
     setError('');
-    try {
+    await guarded(async () => {
       setThread(await api.addAgentContext(id, context));
       setNotes(['The selection is attached to your next message. Open “Context attached” to read or edit it.']);
-    } catch (e) {
-      setError(describeError(e));
-    }
+    });
   }
 
   async function fork(draft: ForkDraft) {
     if (!thread) return;
-    setBusy(draft.mode === 'summary' ? 'Forking and summarizing…' : 'Forking…');
     setError('');
-    try {
+    await guarded(async () => {
       const forked = await api.forkAgent(thread.id, {
         keep: draft.keep,
         goal: draft.goal.trim() || undefined,
@@ -530,22 +503,16 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
       setNotes([`Forked from ${threadTitle(thread)}`]);
       setForkDraft(null);
       await refreshList();
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setBusy('');
-    }
+    }, draft.mode === 'summary' ? 'Forking and summarizing…' : 'Forking…');
   }
 
   async function open(id: string, keepError = false) {
     if (!keepError) setError('');
     setClearedAt(null);
-    try {
+    await guarded(async () => {
       setThread(await api.agentThread(id));
       setNotes([]);
-    } catch (e) {
-      setError(describeError(e));
-    }
+    });
   }
 
   async function run(label: string, call: () => Promise<AgentRunResponse>) {
@@ -668,7 +635,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
           return next.images;
         });
       })
-      .catch((err: unknown) => setError(describeError(err)));
+      .catch(showError);
   }
 
   /** `/queue`: show the queued message; `/queue clear`: drop it. */
@@ -741,7 +708,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
         void api
           .agentStatus(thread.id)
           .then((s) => setNotes([effortLine(s)]))
-          .catch((e) => setError(describeError(e)));
+          .catch(showError);
         return;
       }
       if (busy) return setError('A run is in progress; `/effort <level>` waits for it.');
@@ -751,7 +718,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
           setThread(t);
           setNotes([`Effort ${t.effort} for this thread.`]);
         })
-        .catch((e) => setError(describeError(e)));
+        .catch(showError);
     },
     status: () => setCenter('status'),
     // History group (#267)
@@ -812,7 +779,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
           setThread(updated);
           setContextBox({ draft: null });
         })
-        .catch((e) => setError(describeError(e)));
+        .catch(showError);
     },
     // Worktree group (#268)
     diff: (args) => {
@@ -827,7 +794,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
           setCenter(null);
           setDiffView({ id, diff: d, path: args[0] ?? null });
         })
-        .catch((e) => setError(describeError(e)));
+        .catch(showError);
     },
     worktree: (args) => {
       if (!thread) return;
@@ -852,7 +819,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
       api
         .agentDiff(thread.id)
         .then((d) => setNotes(worktreeLines(wt, d.uncommitted)))
-        .catch((e) => setError(describeError(e)));
+        .catch(showError);
     },
     // Connor group (#269)
     requests: (args) => {
@@ -956,7 +923,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
       const which = pick.n === 1 ? 'the last reply' : `reply ${pick.n} from the end`;
       void copyText(pick.text, { clipboard: navigator.clipboard ?? null, selectCopy })
         .then((how) => setNotes([`Copied ${which} (${pick.text.length} chars)${how === 'selection' ? ' with the selection fallback' : ''}.`]))
-        .catch((e) => setError(describeError(e)));
+        .catch(showError);
     },
     export: (args) => {
       if (!thread) return;
@@ -968,7 +935,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
           downloadText(name, markdown);
           setNotes([`Downloaded ${name}.`]);
         })
-        .catch((e) => setError(describeError(e)));
+        .catch(showError);
     },
     // Inspect group (#263 P1)
     mcp: (args) => {
@@ -984,7 +951,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
           setNotes([s.state === 'running' ? `MCP server ${s.name} is running (${s.tools.length} tool(s)).` : `MCP server ${s.name} did not start: ${s.error ?? s.state}`]);
           showInspect('mcp');
         })
-        .catch((e) => setError(describeError(e)))
+        .catch(showError)
         .finally(() => setBusy(''));
     },
     hooks: () => showInspect('hooks'),
@@ -1003,7 +970,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
           setInspectView(null);
           onOpenFile?.(target.file, 1);
         })
-        .catch((e) => setError(describeError(e)));
+        .catch(showError);
     },
     components: () => showInspect('components'),
     feedback: () => showInspect('feedback'),
@@ -1017,7 +984,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
           setNotes([`Goal changed to “${clip(t.goal, 80)}”; the model sees it from the next call.`]);
           return refreshList();
         })
-        .catch((e) => setError(describeError(e)));
+        .catch(showError);
     },
     rename: (args) => {
       if (!thread) return;
@@ -1028,7 +995,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
           setNotes([t.title ? `Thread title: “${t.title}”.` : 'Title removed; lists show the goal.']);
           return refreshList();
         })
-        .catch((e) => setError(describeError(e)));
+        .catch(showError);
     },
     // Account group (#263 P2): provider keys for this server process, archive, delete.
     providers: () => showProviders(null),
@@ -1042,16 +1009,14 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
       const parsed = parseProviderArg(args[0]);
       if ('error' in parsed) return setError(parsed.error);
       void (async () => {
-        try {
+        await guarded(async () => {
           const before = await accountApi.providers();
           const had = before.providers.find((p) => p.provider === parsed.provider)?.sessionKey ?? false;
           const after = await accountApi.clearKey(parsed.provider);
           setNotes([logoutNote(parsed.provider, had, after)]);
           setProvidersFocus((f) => ({ provider: null, n: (f?.n ?? 0) + 1 }));
           await refreshModels();
-        } catch (e) {
-          setError(describeError(e));
-        }
+        });
       })();
     },
     archive: (args) => {
@@ -1120,9 +1085,8 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
 
   /** `/init [component]`: writes a missing `.connor.md`, or shows the model's proposal. */
   async function runInit(component: string | undefined) {
-    setBusy('Reading the code for /init…');
     setError('');
-    try {
+    await guarded(async () => {
       const result = await setupApi.init(thread?.id, component);
       const note = initNote(result);
       if (note) setNotes([note]);
@@ -1133,24 +1097,15 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
         setInspectView(null);
         setInitView(result);
       }
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setBusy('');
-    }
+    }, 'Reading the code for /init…');
   }
 
   async function applyInit(proposal: SpecProposal) {
-    setBusy('Writing…');
-    try {
+    await guarded(async () => {
       const { file } = await setupApi.applyInit(proposal);
       setInitView(null);
       setNotes([`/init wrote ${file}.`]);
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setBusy('');
-    }
+    }, 'Writing…');
   }
 
   /** `/review` "Send to agent": the findings go with the next message as a `[context]` note. */
@@ -1159,13 +1114,11 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     const done = review?.id === thread.id && review.state.status === 'done' ? review.state.report : null;
     if (!done) return setError('No review for this thread yet; run /review first.');
     if (runningRef.current) return setError('A run is in progress; the review is sent when it ends.');
-    try {
+    await guarded(async () => {
       setThread(await api.addAgentContext(thread.id, done.contextNote));
       setConnorView(null);
       setNotes([`Review findings added as context to your next message (${done.findings.length} finding(s)); say “fix these”.`]);
-    } catch (e) {
-      setError(describeError(e));
-    }
+    });
   }
 
   /** `/providers`, `/login`: the Settings view, scrolled to the providers. */
@@ -1177,13 +1130,11 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
 
   async function archiveThread(id: string, archived: boolean) {
     setError('');
-    try {
+    await guarded(async () => {
       await accountApi.archive(id, archived);
       setNotes([archived ? 'Archived: thread lists hide this thread once another one is open (/archive show lists archived threads). /archive off shows it again.' : 'The thread is in thread lists again.']);
       await refreshList();
-    } catch (e) {
-      setError(describeError(e));
-    }
+    });
   }
 
   /** Deletes the open thread after the confirm row; the branch stays. */
@@ -1222,12 +1173,10 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
   async function setPlan(on: boolean) {
     if (!thread) return;
     if (runningRef.current) return setError('A run is in progress; plan mode changes when it ends.');
-    try {
+    await guarded(async () => {
       setThread(await api.setAgentPlan(thread.id, on));
       setNotes([on ? 'Plan mode on: the agent reads and proposes; writes and other commands are refused.' : 'Plan mode off: the agent may change files again.']);
-    } catch (e) {
-      setError(describeError(e));
-    }
+    });
   }
 
   /** A `!` line: run the command through the agent's gate, or send `!!text` as `!text`. */
@@ -1430,7 +1379,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
                       setNotes([`Handed off from ${thread.id}`]);
                       await refreshList();
                     })
-                    .catch((e) => setError(describeError(e)));
+                    .catch(showError);
                 }}
               >
                 Hand off to a fresh thread
@@ -2306,7 +2255,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
               api
                 .setAgentSummary(thread.id, summary)
                 .then(setThread)
-                .catch((e) => setError(describeError(e)))
+                .catch(showError)
             }
             commands={commands}
             helpFocus={helpFocus}

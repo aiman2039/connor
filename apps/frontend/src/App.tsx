@@ -16,7 +16,6 @@ import {
   edgeDetails,
   selectionContext,
   edgeKey,
-  evidenceFor,
   filterByRole,
   findingsByFolder,
   flowKey,
@@ -48,9 +47,6 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
-  HOOKS,
-  RULES,
-  SKILLS,
   defaultConfig,
   type CheckResponse,
   type CommandCatalog,
@@ -66,17 +62,16 @@ import {
   type GraphMode,
   type HarnessConfig,
   type ModelDescriptor,
-  type NodeStatus,
   type PendingBrowserOAuth,
   type PendingDeviceOAuth,
   type ScopedThread,
-  type ToggleDef,
   type UsageLogEntry,
 } from './api/types.js';
 import { api } from './api/api.js';
 import { Icon } from './ui/Icon.js';
 import { Popover } from './ui/Popover.js';
 import { Resizer, clampWidth } from './ui/Resizer.js';
+import { readStored, writeStored } from './ui/safeStorage.js';
 import type { Spacing } from './chart/layout.js';
 import { queueAsk, type QueueRequest } from './commands/reviewCommands.js';
 import type { NodeDetail } from './chart/BriefNode.js';
@@ -87,15 +82,15 @@ import { BriefNode } from './chart/BriefNode.js';
 import { FileTree } from './files/FileTree.js';
 import { clearOverviewPins, columnsFor, frameBoxes, gridCard, loadOverviewPins, saveOverviewPin, type OverviewLayout } from './chart/overviewLayout.js';
 import { layoutChart } from './chart/layout.js';
-import { StagedAnswerInput } from './ui/StagedAnswerInput.js';
 import type { AgentModels } from './api/types.js';
 import { RoutedEdge } from './chart/RoutedEdge.js';
 import { FrameNode, cycleHullNodes } from './chart/FrameNode.js';
-import { EvidenceGroups } from './chart/EvidenceGroups.js';
 import { UsagePage } from './providers/UsagePage.js';
-import { ProviderSetupCard } from './providers/ProviderSetupCard.js';
+import { ProvidersTab } from './providers/ProvidersTab.js';
+import { InspectorTab, openLabel, type NodeUi } from './InspectorTab.js';
+import { ScopedQueue } from './ScopedQueue.js';
+import { SettingsTab } from './SettingsTab.js';
 import { displayScope } from './chart/chartView.js';
-import { modelKey, parseModelKey, sameModel, serverModelLabel } from './agent/agentModels.js';
 import {
   DENSE_CARD,
   CHART_MAX,
@@ -117,10 +112,6 @@ import {
 import { META_FILE, SPEC_FILE, componentFile } from './files/componentFiles.js';
 import { EXTERNAL_KIND, OWN_FILES_KIND, canDrill, childComponents, hasSymbols, componentLevel, edgesWithin, expandParts, ownerComponent, splitOwnEntries, withoutIdleRoot } from './chart/componentLevel.js';
 
-interface NodeUi {
-  status: NodeStatus;
-  comments: string[];
-}
 
 type RightTab = 'queue' | 'agent' | 'inspector';
 type DrawerTab = 'files' | 'threads';
@@ -147,11 +138,6 @@ const freshUi = (): NodeUi => ({ status: 'draft', comments: [] });
 const nodeTypes = { brief: BriefNode, frame: FrameNode };
 const edgeTypes = { routed: RoutedEdge };
 
-/** Evidence not already in the grouped list: incoming only for components. */
-function isExtraEvidence(e: FlowEdge, node: FlowNode): boolean {
-  if (!e.evidence) return false;
-  return node.kind === 'folder' ? e.to === node.id : e.from === node.id || e.to === node.id;
-}
 
 const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string; width: number }> = {
   ok: { color: 'var(--ok)', width: 1.6 },
@@ -161,8 +147,6 @@ const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string; width
   forbidden: { color: 'var(--danger)', dash: '2 3', width: 2.6 },
 };
 
-/** What opening a card does, for its button label. */
-const openLabel = (node: FlowNode) => (node.kind !== 'file' ? 'Drill in' : hasSymbols(node.folder) ? 'Open symbols' : 'Open file');
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'workspace' | 'providers' | 'usage' | 'settings'>(
@@ -191,29 +175,17 @@ export default function App() {
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('files');
   const [layoutDir, setLayoutDir] = useState<'DOWN' | 'RIGHT'>('DOWN');
   const [nodeDetail, setNodeDetail] = useState<NodeDetail>(() => {
-    try {
-      const v = window.localStorage.getItem('connor.nodeDetail');
-      return v === 'full' || v === 'names' ? v : 'auto';
-    } catch {
-      return 'auto';
-    }
+    const v = readStored('connor.nodeDetail');
+    return v === 'full' || v === 'names' ? v : 'auto';
   });
   /** Arrow shape: auto = curves on dense levels (right angles share segments there), right angles elsewhere. */
   const [edgeShape, setEdgeShape] = useState<EdgeShape>(() => {
-    try {
-      const v = window.localStorage.getItem('connor.edgeShape');
-      return v === 'right' || v === 'curved' ? v : 'auto';
-    } catch {
-      return 'auto';
-    }
+    const v = readStored('connor.edgeShape');
+    return v === 'right' || v === 'curved' ? v : 'auto';
   });
   const [spacing, setSpacing] = useState<Spacing>(() => {
-    try {
-      const v = window.localStorage.getItem('connor.spacing');
-      return v === 'compact' || v === 'wide' ? v : 'normal';
-    } catch {
-      return 'normal';
-    }
+    const v = readStored('connor.spacing');
+    return v === 'compact' || v === 'wide' ? v : 'normal';
   });
   const [showHierarchyEdges, setShowHierarchyEdges] = useState(false);
   const [showDependencyEdges, setShowDependencyEdges] = useState(true);
@@ -226,19 +198,8 @@ export default function App() {
   );
   // Side panels: open state and widths are remembered per browser.
   const stored = (key: string, fallback: number) => {
-    try {
-      const v = Number(window.localStorage.getItem(key));
-      return Number.isFinite(v) && v > 0 ? v : fallback;
-    } catch {
-      return fallback;
-    }
-  };
-  const remember = (key: string, value: string) => {
-    try {
-      window.localStorage.setItem(key, value);
-    } catch {
-      // Not remembered in private mode.
-    }
+    const v = Number(readStored(key));
+    return Number.isFinite(v) && v > 0 ? v : fallback;
   };
   const narrow = typeof window !== 'undefined' && window.innerWidth < 1400;
   const DRAWER_DEFAULT = narrow ? 240 : 288;
@@ -254,13 +215,13 @@ export default function App() {
   const setDrawerOpen = (next: boolean | ((open: boolean) => boolean)) =>
     setDrawerOpenRaw((open) => {
       const value = typeof next === 'function' ? next(open) : next;
-      remember('connor.drawerOpen', value ? '1' : '2');
+      writeStored('connor.drawerOpen', value ? '1' : '2');
       return value;
     });
   const setDockOpen = (next: boolean | ((open: boolean) => boolean)) =>
     setDockOpenRaw((open) => {
       const value = typeof next === 'function' ? next(open) : next;
-      remember('connor.dockOpen', value ? '1' : '2');
+      writeStored('connor.dockOpen', value ? '1' : '2');
       return value;
     });
   const [rightTab, setRightTab] = useState<RightTab>('queue');
@@ -1730,96 +1691,7 @@ export default function App() {
         : e,
   );
 
-  const currentReviewItem = useMemo(() => {
-    if (!activeThread || activeThread.reviewQueue.length === 0) return null;
-    const idx = Math.min(activeThread.activeItemIndex, activeThread.reviewQueue.length - 1);
-    return {
-      item: activeThread.reviewQueue[idx]!,
-      index: idx,
-      total: activeThread.reviewQueue.length,
-    };
-  }, [activeThread]);
 
-  const toggle = (kind: 'rules' | 'skills' | 'hooks', id: string, on: boolean) =>
-    setConfig((c) => ({ ...c, [kind]: on ? [...c[kind], id] : c[kind].filter((x) => x !== id) }));
-
-  const toggleGroup = (
-    title: string,
-    sub: string,
-    defs: ToggleDef[],
-    kind: 'rules' | 'skills' | 'hooks',
-  ) => (
-    <section className="toggle-group">
-      <h3>
-        {title} <span>{sub}</span>
-      </h3>
-      {defs.map((d) => {
-        const on = config[kind].includes(d.id);
-        return (
-          <label key={d.id} className="toggle">
-            <input
-              type="checkbox"
-              checked={on}
-              onChange={(e) => toggle(kind, d.id, e.target.checked)}
-            />
-            <span>
-              <b>{d.label}</b>
-              <small>{d.desc}</small>
-            </span>
-          </label>
-        );
-      })}
-    </section>
-  );
-
-
-
-  const reviewAsk = activeThread && (
-    <div className="review-ask">
-      <label className="field">
-        <span>Goal</span>
-        <textarea
-          rows={3}
-          value={goal}
-          placeholder="Check how connor-backend handles out-of-scope writes"
-          onChange={(e) => setGoal(e.target.value)}
-        />
-      </label>
-      <div className="field-row review-ask-row">
-        <label className="field">
-          <span>Source</span>
-          <Select<HarnessConfig['source']>
-            value={config.source}
-            aria-label="Source"
-            options={[
-              { value: 'model', label: 'Live model' },
-              { value: 'mock', label: 'Deterministic' },
-            ]}
-            onChange={(source) => setConfig((c) => ({ ...c, source }))}
-          />
-        </label>
-        <label className="field">
-          <span>Model</span>
-          <Select
-            value={config.model ? modelKey(config.model) : ''}
-            aria-label="Model"
-            disabled={config.source !== 'model'}
-            title="The server default is set with CONNOR_PROVIDER / CONNOR_MODEL"
-            options={[
-              { value: '', label: serverModelLabel(modelLabel) || 'Server default' },
-              ...(queueModels?.available ?? [])
-                .filter((m) => !queueModels?.default || !sameModel(m, queueModels.default))
-                .map((m) => ({ value: modelKey(m), label: m.label || m.model })),
-            ]}
-            onChange={(key) => setConfig((c) => ({ ...c, model: parseModelKey(key) ?? undefined }))}
-          />
-        </label>
-      </div>
-      <button className="primary review-generate" disabled={!goal.trim() || Boolean(busy)} onClick={() => void sendScopedChat(goal)}>
-        Generate review items
-      </button>
-    </div>
-  );
 
   return (
     <div className="app">
@@ -1904,12 +1776,12 @@ export default function App() {
                 label="Resize the left panel"
                 onResize={(w) => setDrawerW(clampWidth(w, DRAWER_LIMITS, window.innerWidth, dockOpen ? dockW : 0))}
                 onCommit={() => {
-                  remember('connor.drawerW', String(drawerW));
+                  writeStored('connor.drawerW', String(drawerW));
                   setPanelCommit((n) => n + 1);
                 }}
                 onReset={() => {
                   setDrawerW(DRAWER_DEFAULT);
-                  remember('connor.drawerW', String(DRAWER_DEFAULT));
+                  writeStored('connor.drawerW', String(DRAWER_DEFAULT));
                   setPanelCommit((n) => n + 1);
                 }}
               />
@@ -2309,7 +2181,7 @@ export default function App() {
                             onClick={() => {
                               setSpacing(v);
                               try {
-                                window.localStorage.setItem('connor.spacing', v);
+                                writeStored('connor.spacing', v);
                               } catch {
                                 // Not remembered in private mode.
                               }
@@ -2337,7 +2209,7 @@ export default function App() {
                             onClick={() => {
                               setEdgeShape(v);
                               try {
-                                window.localStorage.setItem('connor.edgeShape', v);
+                                writeStored('connor.edgeShape', v);
                               } catch {
                                 // Not remembered in private mode.
                               }
@@ -2365,7 +2237,7 @@ export default function App() {
                             onClick={() => {
                               setNodeDetail(v);
                               try {
-                                window.localStorage.setItem('connor.nodeDetail', v);
+                                writeStored('connor.nodeDetail', v);
                               } catch {
                                 // Not remembered in private mode.
                               }
@@ -2609,12 +2481,12 @@ export default function App() {
               label="Resize the right panel"
               onResize={(w) => setDockW(clampWidth(w, DOCK_LIMITS, window.innerWidth, drawerOpen ? drawerW : 0))}
               onCommit={() => {
-                remember('connor.dockW', String(dockW));
+                writeStored('connor.dockW', String(dockW));
                 setPanelCommit((n) => n + 1);
               }}
               onReset={() => {
                 setDockW(DOCK_DEFAULT);
-                remember('connor.dockW', String(DOCK_DEFAULT));
+                writeStored('connor.dockW', String(DOCK_DEFAULT));
                 setPanelCommit((n) => n + 1);
               }}
             />
@@ -2663,235 +2535,29 @@ export default function App() {
               )}
 
               {rightTab === 'queue' && (
-                <>
-                  {!activeThread && (
-                    <div className="empty-state">
-                      <h3>No active thread</h3>
-                      <p>Open the threads drawer and pick a scope, or double-click a node.</p>
-                      <button onClick={() => setDrawerOpen(true)}>Open threads</button>
-                    </div>
-                  )}
-
-                  {activeThread && !currentReviewItem && (
-                    <div className="review-compose">
-                      <h3>What should Connor review?</h3>
-                      <p>Describe a goal and Connor builds a review queue for {displayScope(activeThread.scopeFolder)}. You answer one item at a time.</p>
-                      {reviewAsk}
-                    </div>
-                  )}
-
-                  {activeThread && currentReviewItem && (
-                    <>
-                      <div className="queue-head">
-                        <div>
-                          <h3>One-by-One review</h3>
-                          <p className="note">Staged in memory until Submit Batch</p>
-                        </div>
-                        <span className="mono">
-                          {currentReviewItem.index + 1} / {currentReviewItem.total}
-                        </span>
-                      </div>
-
-                      <div className="progress">
-                        <span
-                          style={{
-                            width: `${((currentReviewItem.index + 1) / currentReviewItem.total) * 100}%`,
-                          }}
-                        />
-                      </div>
-
-                      <div className="queue-item">
-                        <div className="queue-item-head">
-                          <span className={`status status-${currentReviewItem.item.status}`}>
-                            {currentReviewItem.item.status}
-                          </span>
-                          <h3>{currentReviewItem.item.title}</h3>
-                        </div>
-                        <p className="queue-prompt">{currentReviewItem.item.prompt}</p>
-
-                        {currentReviewItem.item.expandedDetail && (
-                          <div className="callout">{currentReviewItem.item.expandedDetail}</div>
-                        )}
-
-                        {currentReviewItem.item.comments.length > 0 && (
-                          <div className="comments">
-                            {currentReviewItem.item.comments.map((c, idx) => (
-                              <span key={idx} className="pill">
-                                {c}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-
-                        <div className="options">
-                          {currentReviewItem.item.options.map((opt) => (
-                            <button
-                              key={opt}
-                              className={
-                                currentReviewItem.item.draftAnswer === opt ? 'active' : ''
-                              }
-                              onClick={() =>
-                                api
-                                  .stageBisect(activeThread.id, {
-                                    itemId: currentReviewItem.item.id,
-                                    draftAnswer: opt,
-                                  })
-                                  .then(syncThread)
-                              }
-                            >
-                              {opt}
-                            </button>
-                          ))}
-                        </div>
-
-                        <label className="field">
-                          <span>Staged answer</span>
-                          <StagedAnswerInput
-                            itemId={currentReviewItem.item.id}
-                            value={currentReviewItem.item.draftAnswer}
-                            onSave={(draftAnswer) =>
-                              void api
-                                .stageBisect(activeThread.id, { itemId: currentReviewItem.item.id, draftAnswer })
-                                .then(syncThread)
-                                .catch((e) => notifyError(e))
-                            }
-                          />
-                        </label>
-
-                        <div className="inline-form">
-                          <input
-                            value={bisectCommentInput}
-                            placeholder="Add a note to this item…"
-                            onChange={(e) => setBisectCommentInput(e.target.value)}
-                          />
-                          <button
-                            onClick={() => {
-                              if (!bisectCommentInput.trim()) return;
-                              void api
-                                .stageBisect(activeThread.id, {
-                                  itemId: currentReviewItem.item.id,
-                                  comment: bisectCommentInput.trim(),
-                                })
-                                .then(syncThread);
-                              setBisectCommentInput('');
-                            }}
-                          >
-                            Note
-                          </button>
-                        </div>
-
-                        <div className="inline-form">
-                          <input
-                            value={bisectExpandQuestion}
-                            placeholder="Unclear? Ask and bisect just this item…"
-                            onChange={(e) => setBisectExpandQuestion(e.target.value)}
-                          />
-                          <button
-                            onClick={() => {
-                              void api
-                                .expandBisect(
-                                  activeThread.id,
-                                  currentReviewItem.item.id,
-                                  config,
-                                  bisectExpandQuestion.trim() || undefined,
-                                )
-                                .then(syncThread);
-                              setBisectExpandQuestion('');
-                            }}
-                          >
-                            Bisect
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="queue-actions">
-                        <button
-                          disabled={currentReviewItem.index === 0}
-                          onClick={() =>
-                            api
-                              .stageBisect(activeThread.id, {
-                                itemId: currentReviewItem.item.id,
-                                activeItemIndex: currentReviewItem.index - 1,
-                              })
-                              .then(syncThread)
-                          }
-                        >
-                          ← Prev
-                        </button>
-                        <button
-                          disabled={currentReviewItem.index + 1 >= currentReviewItem.total}
-                          onClick={() =>
-                            api
-                              .stageBisect(activeThread.id, {
-                                itemId: currentReviewItem.item.id,
-                                activeItemIndex: currentReviewItem.index + 1,
-                              })
-                              .then(syncThread)
-                          }
-                        >
-                          Next →
-                        </button>
-                        <button
-                          className="primary grow"
-                          disabled={activeThread.reviewQueue.every((item) => !item.draftAnswer)}
-                          title="Saves the answered items to this scope's .connor.jsonc"
-                          onClick={() =>
-                            void api
-                              .submitBisect(activeThread.id)
-                              .then((updated) => {
-                                syncThread(updated);
-                                const saved = updated.reviewQueue.filter((item) => item.draftAnswer).length;
-                                notify(`Saved ${saved} answer${saved === 1 ? '' : 's'} to ${displayScope(updated.scopeFolder)}`);
-                              })
-                              .catch((e) => notifyError(e))
-                          }
-                        >
-                          Submit batch
-                        </button>
-                      </div>
-                    </>
-                  )}
-                  {activeThread && currentReviewItem && (
-                    <details className="disclosure queue-ask">
-                      <summary>Ask for more review items</summary>
-                      {reviewAsk}
-                    </details>
-                  )}
-                  {activeThread && (
-                    <div className="queue-chat">
-                      <button className="queue-chat-head" aria-expanded={chatOpen} onClick={() => setChatOpen((open) => !open)}>
-                        <span>Chat in {displayScope(activeThread.scopeFolder)}</span>
-                        <span>
-                          {activeThread.messages.length} message{activeThread.messages.length === 1 ? '' : 's'}
-                          <Icon name={chatOpen ? 'chevronDown' : 'chevronRight'} size={11} />
-                        </span>
-                      </button>
-                      {chatOpen ? (
-                        <div className="chat-log">
-                          {activeThread.messages.map((m) => (
-                            <div key={m.id} className={`chat-msg ${m.role}`}>
-                              <span className="chat-role">{m.role}</span>
-                              <span>{m.text}</span>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        activeThread.messages.length > 0 && (
-                          <p className="queue-chat-last">{activeThread.messages[activeThread.messages.length - 1]!.text}</p>
-                        )
-                      )}
-                      <div className="composer">
-                        <input
-                          value={chatInput}
-                          placeholder={`Ask in ${displayScope(activeThread.scopeFolder)}…`}
-                          onChange={(e) => setChatInput(e.target.value)}
-                          onKeyDown={(e) => e.key === 'Enter' && void sendScopedChat()}
-                        />
-                        <button onClick={() => void sendScopedChat()}>Send</button>
-                      </div>
-                    </div>
-                  )}
-                </>
+                <ScopedQueue
+                  activeThread={activeThread}
+                  goal={goal}
+                  setGoal={setGoal}
+                  config={config}
+                  setConfig={setConfig}
+                  busy={busy}
+                  modelLabel={modelLabel}
+                  queueModels={queueModels}
+                  chatOpen={chatOpen}
+                  setChatOpen={setChatOpen}
+                  chatInput={chatInput}
+                  setChatInput={setChatInput}
+                  bisectCommentInput={bisectCommentInput}
+                  setBisectCommentInput={setBisectCommentInput}
+                  bisectExpandQuestion={bisectExpandQuestion}
+                  setBisectExpandQuestion={setBisectExpandQuestion}
+                  setDrawerOpen={setDrawerOpen}
+                  syncThread={syncThread}
+                  notify={notify}
+                  notifyError={notifyError}
+                  sendScopedChat={sendScopedChat}
+                />
               )}
 
               {rightTab === 'agent' && (
@@ -2910,274 +2576,36 @@ export default function App() {
               )}
 
               {rightTab === 'inspector' && (
-                <>
-                  {!selected && selectedEdge && (() => {
-                    const from = nodes.find((n) => n.id === selectedEdge.from);
-                    const to = nodes.find((n) => n.id === selectedEdge.to);
-                    const d = edgeDetails(edges, selectedEdge.from, selectedEdge.to);
-                    const spec = overlayEdges.find((o) => o.from === from?.folder && o.to === to?.folder);
-                    return (
-                      <div className="edge-inspector">
-                        <div className="inspector-head">
-                          <div>
-                            <h3>
-                              {from?.title ?? selectedEdge.from} → {to?.title ?? selectedEdge.to}
-                            </h3>
-                            <span className="mono">
-                              {from?.folder} → {to?.folder}
-                            </span>
-                          </div>
-                          {spec && <span className={`status overlay-${spec.status}`}>{spec.status}</span>}
-                        </div>
-                        {d.kinds.length === 0 && <p className="muted">No dependency facts on this edge (overlay or containment).</p>}
-                        {d.kinds.length > 0 && (
-                          <div className="inspector-section">
-                            <h4>Kind</h4>
-                            <p>
-                              {d.kinds.join(', ')}
-                              {d.inferred ? ' · inferred (not resolved from code)' : ''}
-                            </p>
-                          </div>
-                        )}
-                        {d.labels.length > 0 && (
-                          <div className="inspector-section">
-                            <h4>Calls / labels</h4>
-                            <ul className="evidence-list">{d.labels.map((l) => <li key={l} className="mono">{l}</li>)}</ul>
-                          </div>
-                        )}
-                        {d.types.length > 0 && (
-                          <div className="inspector-section">
-                            <h4>Types crossing</h4>
-                            <ul className="evidence-list">{d.types.map((t) => <li key={t} className="mono">{t}</li>)}</ul>
-                          </div>
-                        )}
-                        {d.evidence.length > 0 && (
-                          <div className="inspector-section">
-                            <h4>Evidence{graphCommit ? ` @ ${graphCommit.slice(0, 8)}` : ''}</h4>
-                            <ul className="evidence-list">
-                              {d.evidence.map((ev, i) => (
-                                <li key={i}>
-                                  <button className="linkish mono" onClick={() => openFileAt(ev.file, ev.line ?? 1)}>
-                                    {ev.file}
-                                    {ev.line !== null ? `:${ev.line}` : ''}
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
-                        {(() => {
-                          const group = proposals.get(`${from?.folder}\u2192${to?.folder}`);
-                          if (!group) return null;
-                          return (
-                            <div className="inspector-section">
-                              <h4>Proposed by the model · review</h4>
-                              <ul className="evidence-list">
-                                {group.items.map((p) => (
-                                  <li key={p.evidence + p.toFolder} className="proposal-item">
-                                    <div>
-                                      {p.fromFolder} → {p.toFolder}: {p.label}
-                                      {p.dataType ? <span className="muted"> ({p.dataType})</span> : null}
-                                    </div>
-                                    <button className="linkish mono" onClick={() => openFileAt(p.evidence.replace(/:\d+$/, ''), Number(/:(\d+)$/.exec(p.evidence)?.[1] ?? 1))}>
-                                      {p.evidence}
-                                    </button>
-                                    <div className="row">
-                                      <button className="primary" onClick={() => void decideProposal(p, true)}>Approve</button>
-                                      <button className="danger" onClick={() => void decideProposal(p, false)}>Reject</button>
-                                    </div>
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                          );
-                        })()}
-                        {spec && spec.pairs.length > 1 && (
-                          <div className="inspector-section">
-                            <h4>Spec pairs</h4>
-                            <ul className="evidence-list">{spec.pairs.map((p) => <li key={p} className="mono">{p}</li>)}</ul>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-
-                  {!selected && !selectedEdge && (
-                    <div className="empty-state">
-                      {levelOwner ? (
-                        <>
-                          <h3>Inside {levelOwner.title}</h3>
-                          <p>{levelOwner.oneLiner}</p>
-                          {noSubComponents && <p className="muted">This component has no sub-components, so the chart shows its files.</p>}
-                          <p className="note">Click a card or an edge to inspect it.</p>
-                        </>
-                      ) : (
-                        <>
-                          <h3>Nothing selected</h3>
-                          <p>Click a node or an edge on the canvas to inspect it.</p>
-                        </>
-                      )}
-                    </div>
-                  )}
-
-                  {selected && (
-                    <>
-                      <div className="inspector-head">
-                        <div>
-                          <h3>{selected.title}</h3>
-                          <span className="mono">
-                            {selected.kind === 'folder'
-                              ? componentFile(selected.folder, META_FILE)
-                              : selected.kind === 'file'
-                                ? selected.folder
-                                : `${selected.folder}:${selected.line ?? '?'}`}
-                          </span>
-                        </div>
-                        <span className={`status status-${selectedUi.status}`}>
-                          {selected.kind === 'folder' || selected.kind === 'file'
-                            ? selectedUi.status
-                            : (selected.kind ?? 'symbol')}
-                        </span>
-                      </div>
-
-                      <div className="inspector-summary">
-                        <p className="lead">{selected.oneLiner}</p>
-                        <p className={descOpenFor === selected.id ? '' : 'clamp'}>{selected.paragraph}</p>
-                        {selected.paragraph.length > 180 && (
-                          <button className="linkish" onClick={() => setDescOpenFor((id) => (id === selected.id ? null : selected.id))}>
-                            {descOpenFor === selected.id ? 'Show less' : 'Show more'}
-                          </button>
-                        )}
-                      </div>
-
-                      {canDrill(selected) && (
-                        <div className="row">
-                          <button
-                            className="primary"
-                            onClick={() => {
-                              setAgentRequest({ scope: scopeForNode(selected), goal, nonce: Date.now() });
-                              setRightTab('agent');
-                            }}
-                          >
-                            Agent here
-                          </button>
-                          <button onClick={() => void openScopedThreadForNode(selected)}>
-                            Pin thread to {selected.kind === 'file' ? 'file' : 'folder'}
-                          </button>
-                          {!openFileSelected(selected) && (
-                            <button onClick={() => openCard(selected)}>
-                              {openLabel(selected)}
-                            </button>
-                          )}
-                        </div>
-                      )}
-
-                      {!canDrill(selected) && (
-                        <div className="row">
-                          <button className="primary" onClick={() => openFileAt(selected.folder, selected.line ?? 1)}>
-                            Open code
-                          </button>
-                        </div>
-                      )}
-
-                      {preview && selected.kind === 'file' && (
-                        <p className="muted">
-                          {preview.size} bytes{level.kind === 'file' && level.nodes.length === 0 ? ' · no symbols' : ''} · open in the center editor
-                        </p>
-                      )}
-
-                      {selected.kind === 'folder' && evidenceFor(edges, selected.id).length > 0 && (
-                        <div className="inspector-section">
-                          <h4>
-                            Evidence{graphCommit ? ` @ ${graphCommit.slice(0, 8)}` : ''}
-                          </h4>
-                          <EvidenceGroups
-                            evidence={evidenceFor(edges, selected.id)}
-                            folder={selected.folder}
-                            folderOf={(id) => nodes.find((n) => n.id === id)?.folder}
-                            titleOf={(id) => nodes.find((n) => n.id === id)?.title ?? id}
-                            onOpen={openFileAt}
-                          />
-                        </div>
-                      )}
-
-                      {selected.spec.length > 0 && (
-                        <div className="inspector-section">
-                          <h4>Spec</h4>
-                          <ul className="spec-list">
-                            {selected.spec.map((s, i) => (
-                              <li key={i}>{s}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-
-                      {edges.some((e) => isExtraEvidence(e, selected)) && (
-                        <div className="inspector-section">
-                          <h4>{selected.kind === 'folder' ? 'Incoming evidence' : 'Code evidence'}</h4>
-                          <ul className="evidence-list">
-                            {edges
-                              .filter((e) => isExtraEvidence(e, selected))
-                              .map((e, idx) => (
-                                <li key={idx}>
-                                  <span>{e.label ?? e.kind}</span>
-                                  <code>{e.evidence}</code>
-                                </li>
-                              ))}
-                          </ul>
-                        </div>
-                      )}
-
-                      <h4 className="inspector-subhead">Review</h4>
-                      <div className="row inspector-review">
-                        {level.kind === 'root' && (
-                          <>
-                            <button onClick={() => expandNode(selected)}>Expand sub-steps</button>
-                            <button onClick={reviseNode}>Revise & save</button>
-                          </>
-                        )}
-                        <button
-                          onClick={() =>
-                            patchUi(selected.id, {
-                              status: selectedUi.status === 'locked' ? 'draft' : 'locked',
-                            })
-                          }
-                        >
-                          {selectedUi.status === 'locked' ? 'Unlock' : 'Lock'}
-                        </button>
-                      </div>
-
-                      <div className="inline-form">
-                        <input
-                          value={nodeCommentDraft}
-                          placeholder="Comment on this node…"
-                          onChange={(e) => setNodeCommentDraft(e.target.value)}
-                        />
-                        <button
-                          onClick={() => {
-                            if (!nodeCommentDraft.trim()) return;
-                            patchUi(selected.id, {
-                              comments: [...selectedUi.comments, nodeCommentDraft.trim()],
-                            });
-                            setNodeCommentDraft('');
-                          }}
-                        >
-                          Add
-                        </button>
-                      </div>
-
-                      {selectedUi.comments.length > 0 && (
-                        <div className="comments">
-                          {selectedUi.comments.map((c, idx) => (
-                            <span key={idx} className="pill">
-                              {c}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </>
+                <InspectorTab
+                  selected={selected}
+                  selectedEdge={selectedEdge}
+                  selectedUi={selectedUi}
+                  nodes={nodes}
+                  edges={edges}
+                  overlayEdges={overlayEdges}
+                  proposals={proposals}
+                  graphCommit={graphCommit}
+                  level={level}
+                  levelOwner={levelOwner}
+                  noSubComponents={noSubComponents}
+                  preview={preview}
+                  descOpenFor={descOpenFor}
+                  setDescOpenFor={setDescOpenFor}
+                  nodeCommentDraft={nodeCommentDraft}
+                  setNodeCommentDraft={setNodeCommentDraft}
+                  openFileAt={openFileAt}
+                  openFileSelected={openFileSelected}
+                  openCard={openCard}
+                  decideProposal={decideProposal}
+                  openScopedThreadForNode={openScopedThreadForNode}
+                  onAgentHere={(node) => {
+                    setAgentRequest({ scope: scopeForNode(node), goal, nonce: Date.now() });
+                    setRightTab('agent');
+                  }}
+                  expandNode={expandNode}
+                  reviseNode={reviseNode}
+                  patchUi={patchUi}
+                />
               )}
             </div>
           </aside>
@@ -3185,156 +2613,19 @@ export default function App() {
       )}
 
       {activeTab === 'providers' && (
-        <div className="page">
-          <div className="page-head">
-            <h1>Providers</h1>
-            <p>Connect a provider with a browser sign-in or an API key.</p>
-          </div>
-
-          <div className="grid-2">
-            <ProviderSetupCard
-              name="OpenAI"
-              placeholder="OpenAI API key"
-              actions={[
-                { label: 'Sign in with browser', onClick: () => void api.startBrowserOAuth('openai').then(setBrowserOAuth).catch((e) => notifyError(e)) },
-                { label: 'Use a device code', onClick: () => void api.startDeviceOAuth('openai').then(setDeviceOAuth).catch((e) => notifyError(e)) },
-              ]}
-              onSaveKey={(key) => void api.connectApiKey('openai', key).then(() => refreshUsageAndProviders()).catch((e) => notifyError(e))}
-            />
-            <ProviderSetupCard
-              name="Anthropic"
-              placeholder="Anthropic API key"
-              actions={[
-                { label: 'Sign in with browser', onClick: () => void api.startBrowserOAuth('anthropic').then(setBrowserOAuth).catch((e) => notifyError(e)) },
-              ]}
-              onSaveKey={(key) => void api.connectApiKey('anthropic', key).then(() => refreshUsageAndProviders()).catch((e) => notifyError(e))}
-            />
-          </div>
-
-          {(browserOAuth || deviceOAuth) && (
-            <div className="card">
-              {browserOAuth && (
-                <div className="callout">
-                  <button className="icon ghost callout-close" aria-label="Dismiss sign-in" onClick={() => setBrowserOAuth(null)}>×</button>
-                  <p className="note">Open the authorization URL:</p>
-                  <a href={browserOAuth.authorizeUrl} target="_blank" rel="noreferrer">
-                    {browserOAuth.authorizeUrl.slice(0, 64)}…
-                  </a>
-                  <div className="inline-form">
-                    <input
-                      value={browserPasteCode}
-                      placeholder="Paste code (or code#state for Claude)…"
-                      onChange={(e) => setBrowserPasteCode(e.target.value)}
-                    />
-                    <button
-                      className="primary"
-                      onClick={() => {
-                        void api
-                          .completeBrowserOAuth(browserOAuth.sessionId, browserPasteCode)
-                          .then(() => {
-                            setBrowserOAuth(null);
-                            setBrowserPasteCode('');
-                            void refreshUsageAndProviders();
-                          })
-                          .catch((e) => notifyError(e));
-                      }}
-                    >
-                      Exchange
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {deviceOAuth && (
-                <div className="callout">
-                  <button className="icon ghost callout-close" aria-label="Dismiss sign-in" onClick={() => setDeviceOAuth(null)}>×</button>
-                  <p className="note">
-                    Visit{' '}
-                    <a href={deviceOAuth.verificationUri} target="_blank" rel="noreferrer">
-                      {deviceOAuth.verificationUri}
-                    </a>{' '}
-                    and enter code <b>{deviceOAuth.userCode}</b>
-                  </p>
-                  <button
-                    onClick={() =>
-                      api
-                        .pollDeviceOAuth(deviceOAuth.sessionId)
-                        .then((r) => {
-                          if (r.status === 'authorized') {
-                            setDeviceOAuth(null);
-                            void refreshUsageAndProviders();
-                          }
-                        })
-                        .catch((e) => notifyError(e))
-                    }
-                  >
-                    Poll approval
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="card">
-            <h3>Connected providers</h3>
-            <p className="note">
-              Server model: <code>{serverModelLabel(modelLabel) || 'checking…'}</code>, set with CONNOR_PROVIDER and CONNOR_MODEL at startup
-              {modelLabel && !models.some((m) => m.id === serverModelLabel(modelLabel)) ? '. It is not in the catalog below.' : '.'}
-            </p>
-            {providers.length === 0 ? (
-              <p className="note">No custom credentials connected yet.</p>
-            ) : (
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Provider</th>
-                    <th>Endpoint</th>
-                    <th>Auth</th>
-                    <th>Account</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {providers.map((p) => (
-                    <tr key={p.id}>
-                      <td>{p.provider}</td>
-                      <td>{p.endpoint}</td>
-                      <td>{p.authKind}</td>
-                      <td>{p.accountId ?? '—'}</td>
-                      <td>{p.status}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-
-          <div className="card">
-            <h3>Catalog models</h3>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Model</th>
-                  <th>Provider</th>
-                  <th>Name</th>
-                  <th>Context</th>
-                </tr>
-              </thead>
-              <tbody>
-                {models.map((m) => (
-                  <tr key={m.id}>
-                    <td>
-                      <code>{m.id}</code>
-                    </td>
-                    <td>{m.provider}</td>
-                    <td>{m.name}</td>
-                    <td>{m.contextWindow.toLocaleString()} tokens</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <ProvidersTab
+          modelLabel={modelLabel}
+          models={models}
+          providers={providers}
+          browserOAuth={browserOAuth}
+          setBrowserOAuth={setBrowserOAuth}
+          browserPasteCode={browserPasteCode}
+          setBrowserPasteCode={setBrowserPasteCode}
+          deviceOAuth={deviceOAuth}
+          setDeviceOAuth={setDeviceOAuth}
+          refreshUsageAndProviders={refreshUsageAndProviders}
+          notifyError={notifyError}
+        />
       )}
 
       {activeTab === 'usage' && (
@@ -3342,30 +2633,7 @@ export default function App() {
       )}
 
       {activeTab === 'settings' && (
-        <div className="page">
-          <div className="page-head">
-            <h1>Rules and hooks</h1>
-            <p>Toggles apply to the compiled system prompt for the next turn.</p>
-          </div>
-          <div className="grid-2">
-            <div className="card">
-              {toggleGroup('Rules', 'Always-on instructions', RULES, 'rules')}
-            </div>
-            <div className="card">
-              {toggleGroup('Skills', 'Loaded into the system slot', SKILLS, 'skills')}
-              {toggleGroup('Hooks', 'Enforced around turns and writes', HOOKS, 'hooks')}
-              <label className="field">
-                <span>Test the write gate</span>
-                <input
-                  value={writePathInput}
-                  placeholder="Path outside the scope"
-                  onChange={(e) => setWritePathInput(e.target.value)}
-                />
-                <small className="note">Your next message in the Queue chat tries this write. A path outside the scope pauses for approval.</small>
-              </label>
-            </div>
-          </div>
-        </div>
+        <SettingsTab config={config} setConfig={setConfig} writePathInput={writePathInput} setWritePathInput={setWritePathInput} />
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} title={menu.title} items={menu.items} onClose={() => setMenu(null)} />}
     </div>

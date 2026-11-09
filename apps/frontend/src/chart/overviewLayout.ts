@@ -1,4 +1,5 @@
 import { readableZoom } from './density.js';
+import { readStored, removeStored, writeStored } from '../ui/safeStorage.js';
 
 export interface Point {
   x: number;
@@ -130,7 +131,7 @@ type PinsByLevel = Record<string, Record<string, Point>>;
 
 function readPins(): PinsByLevel {
   try {
-    return JSON.parse(window.localStorage.getItem(PINS_KEY) ?? '{}') as PinsByLevel;
+    return JSON.parse(readStored(PINS_KEY) ?? '{}') as PinsByLevel;
   } catch {
     return {};
   }
@@ -143,18 +144,10 @@ export function loadOverviewPins(level: string): Map<string, Point> {
 }
 
 export function saveOverviewPin(level: string, id: string, point: Point): void {
-  try {
-    const pins = readPins();
-    window.localStorage.setItem(PINS_KEY, JSON.stringify({ ...pins, [level]: { ...pins[level], [id]: point } }));
-  } catch {
-    // Not remembered in private mode.
-  }
+  const pins = readPins();
+  writeStored(PINS_KEY, JSON.stringify({ ...pins, [level]: { ...pins[level], [id]: point } }));
 }
 
 export function clearOverviewPins(): void {
-  try {
-    window.localStorage.removeItem(PINS_KEY);
-  } catch {
-    // Not remembered in private mode.
-  }
+  removeStored(PINS_KEY);
 }
