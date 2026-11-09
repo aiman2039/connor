@@ -86,6 +86,8 @@ pub struct SharedState {
     model_last_call: std::sync::Mutex<Option<Result<(), String>>>,
     /// Parsed SCIP graph for the current sources; rebuilt when they change.
     pub scip: ScipIndex,
+    /// The last built graph of each mode; see [`GraphCache`].
+    pub graph_cache: crate::graph::GraphCache,
     /// One lock per agent thread, so a thread runs one request at a time.
     agent_locks: tokio::sync::Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Serializes read-modify-write of `.connor-state/layout.json`.
@@ -150,6 +152,7 @@ impl SharedState {
             usage_logs: RwLock::new(saved.usage_logs),
             model_last_call: std::sync::Mutex::new(None),
             scip: ScipIndex::new(),
+            graph_cache: crate::graph::GraphCache::default(),
             layout_lock: std::sync::Mutex::new(()),
             agent_locks: tokio::sync::Mutex::new(BTreeMap::new()),
         })

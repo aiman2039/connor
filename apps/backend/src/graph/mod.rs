@@ -1,8 +1,10 @@
+mod cache;
 mod compare;
 mod facts;
 mod heat;
 mod inferred;
 
+pub use cache::GraphCache;
 pub use compare::{CompareHelpers, GraphDiff};
 pub use facts::{FactsHelpers, FactsInput};
 pub use heat::{HeatHelpers, HeatReport};

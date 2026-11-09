@@ -6,6 +6,7 @@
 //! its key changes again.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -144,6 +145,9 @@ type IndexerStates = BTreeMap<String, IndexerState>;
 pub(crate) struct IndexShared {
     /// Last good graph. Locked only to read or swap it.
     cached: Mutex<Option<Arc<ScipGraph>>>,
+    /// Counts the swaps of `cached`. Raised after the swap, so a reader never pairs a new
+    /// generation with the old graph.
+    generation: AtomicU64,
     /// Held for a whole build, so one build runs at a time.
     build: Mutex<()>,
     /// One state per indexer label.
@@ -163,6 +167,16 @@ impl IndexShared {
 
     pub(crate) fn cached(&self) -> Option<Arc<ScipGraph>> {
         lock(&self.cached).clone()
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
+    }
+
+    /// Swaps in a new last good graph.
+    pub(crate) fn install(&self, graph: Arc<ScipGraph>) {
+        *lock(&self.cached) = Some(graph);
+        self.generation.fetch_add(1, Ordering::SeqCst);
     }
 
     pub(crate) fn watching(&self) -> bool {
@@ -240,7 +254,7 @@ impl IndexShared {
                 (plan.label.clone(), state)
             })
             .collect();
-        *lock(&self.cached) = Some(graph);
+        self.install(graph);
     }
 
     /// One background pass: rebuilds only the indexers whose key changed since the last try.
@@ -332,7 +346,7 @@ impl IndexShared {
                     }
                 }
                 self.adopt(&graph);
-                *lock(&self.cached) = Some(Arc::new(graph));
+                self.install(Arc::new(graph));
                 true
             }
             Err(err) => {
@@ -506,6 +520,20 @@ pub(crate) mod tests {
                 ..ScipGraph::default()
             })
         }
+    }
+
+    #[test]
+    fn each_published_graph_raises_the_generation() {
+        let shared = IndexShared::default();
+        let runner = FakeRunner::with(&[("rust", "r1")]);
+        assert_eq!(shared.generation(), 0);
+        assert!(shared.pass(&runner).published);
+        assert_eq!(shared.generation(), 1);
+        assert_eq!(shared.pass(&runner), PassOutcome::default(), "no change");
+        assert_eq!(shared.generation(), 1);
+        runner.set_keys(&[("rust", "r2")]);
+        assert!(shared.pass(&runner).published);
+        assert_eq!(shared.generation(), 2);
     }
 
     #[test]
