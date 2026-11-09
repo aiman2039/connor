@@ -9256,6 +9256,12 @@
       },
       {
         "path": "connor_backend::routes::agent",
+        "kind": "Enum",
+        "name": "WorktreeAction",
+        "signature": "pub enum WorktreeAction"
+      },
+      {
+        "path": "connor_backend::routes::agent",
         "kind": "Struct",
         "name": "AgentCommandBody",
         "signature": "pub struct AgentCommandBody"
@@ -9666,7 +9672,7 @@
         "path": "connor_backend::routes::agent::AgentWorktreeBody",
         "kind": "Field",
         "name": "action",
-        "signature": "pub action: String"
+        "signature": "pub action: WorktreeAction"
       },
       {
         "path": "connor_backend::routes::agent::AgentWorktreeBody",
@@ -9847,6 +9853,12 @@
         "kind": "Field",
         "name": "text",
         "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::routes::agent::WorktreeAction",
+        "kind": "EnumMember",
+        "name": "Remove",
+        "signature": "Remove"
       },
       {
         "path": "connor_backend::routes::agent::WorktreeView",

@@ -186,8 +186,8 @@ export function threadTree(
 export interface Delegation {
   component: string;
   child: AgentThreadHeader | null;
-  /** null while the call has no result (running or waiting for approval). */
-  ok: boolean | null;
+  /** `running` while the call has no result (also when it waits for approval). */
+  outcome: 'running' | 'ok' | 'failed';
 }
 
 export function delegationOf(
@@ -202,13 +202,13 @@ export function delegationOf(
   return {
     component: typeof input.component === 'string' ? input.component : '?',
     child: threads.find((t) => t.parent === parentId && t.delegated_by_call === entry.id) ?? null,
-    ok: result && result.kind === 'tool_result' ? !result.is_error : null,
+    outcome: result && result.kind === 'tool_result' ? (result.is_error ? 'failed' : 'ok') : 'running',
   };
 }
 
 /** One line for a delegation: `→ delegated to a/c (thread abc) ✓`. */
 export function delegationLine(d: Delegation): string {
-  const mark = d.ok === null ? '…' : d.ok ? '✓' : '✗';
+  const mark = { running: '…', ok: '✓', failed: '✗' }[d.outcome];
   return `→ delegated to ${d.component}${d.child ? ` (thread ${d.child.id})` : ''} ${mark}`;
 }
 

@@ -1053,7 +1053,7 @@ async fn agent_threads_work_in_their_own_worktree() {
     let (status, refused) = remove(json!({ "action": "remove" })).await;
     assert_eq!(status, 409, "{refused}");
     assert!(dir.is_dir());
-    assert_eq!(remove(json!({ "action": "drop" })).await.0, 400);
+    assert_eq!(remove(json!({ "action": "drop" })).await.0, 422);
     let (status, removed) = remove(json!({ "action": "remove", "force": true })).await;
     assert_eq!(status, 200, "{removed}");
     assert_eq!(removed["worktree"]["exists"], json!(false));
