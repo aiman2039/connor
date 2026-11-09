@@ -155,11 +155,9 @@ impl Controller {
     /// Opens the request as a new thread scoped to its component and switches to it.
     fn accept_request(&mut self, id: &str) -> Result<(), String> {
         self.not_running("accept a change request")?;
-        let store = RequestStore::new(&self.root);
-        let request = store.acceptable(id).map_err(|err| err.to_string())?;
-        let accepted = store
+        let accepted = RequestStore::new(&self.root)
             .accept(AcceptRequest {
-                request,
+                id,
                 provider: self.defaults.settings.provider.as_str().to_string(),
                 model: self.defaults.settings.model.clone(),
                 worktree: self.defaults.worktree,

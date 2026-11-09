@@ -1099,6 +1099,12 @@
       {
         "path": "connor_backend::agent::requests",
         "kind": "Enum",
+        "name": "RequestState",
+        "signature": "pub enum RequestState"
+      },
+      {
+        "path": "connor_backend::agent::requests",
+        "kind": "Enum",
         "name": "RequestStatus",
         "signature": "pub enum RequestStatus"
       },
@@ -1106,7 +1112,7 @@
         "path": "connor_backend::agent::requests",
         "kind": "Struct",
         "name": "AcceptRequest",
-        "signature": "pub struct AcceptRequest"
+        "signature": "pub struct AcceptRequest<'a>"
       },
       {
         "path": "connor_backend::agent::requests",
@@ -1135,6 +1141,12 @@
       {
         "path": "connor_backend::agent::requests::AcceptRequest",
         "kind": "Field",
+        "name": "id",
+        "signature": "pub id: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::requests::AcceptRequest",
+        "kind": "Field",
         "name": "model",
         "signature": "pub model: String"
       },
@@ -1143,12 +1155,6 @@
         "kind": "Field",
         "name": "provider",
         "signature": "pub provider: String"
-      },
-      {
-        "path": "connor_backend::agent::requests::AcceptRequest",
-        "kind": "Field",
-        "name": "request",
-        "signature": "pub request: ChangeRequest"
       },
       {
         "path": "connor_backend::agent::requests::AcceptRequest",
@@ -1213,20 +1219,20 @@
       {
         "path": "connor_backend::agent::requests::ChangeRequest",
         "kind": "Field",
-        "name": "status",
-        "signature": "pub status: RequestStatus"
-      },
-      {
-        "path": "connor_backend::agent::requests::ChangeRequest",
-        "kind": "Field",
-        "name": "thread_id",
-        "signature": "pub thread_id: Option<String>"
+        "name": "state",
+        "signature": "pub state: RequestState"
       },
       {
         "path": "connor_backend::agent::requests::ChangeRequest",
         "kind": "Field",
         "name": "title",
         "signature": "pub title: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::ChangeRequest",
+        "kind": "Method",
+        "name": "status",
+        "signature": "pub fn status(&self) -> RequestStatus"
       },
       {
         "path": "connor_backend::agent::requests::ChangeRequest",
@@ -1355,6 +1361,42 @@
         "signature": "pub reason: String"
       },
       {
+        "path": "connor_backend::agent::requests::RequestState",
+        "kind": "EnumMember",
+        "name": "Accepted",
+        "signature": "Accepted"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestState",
+        "kind": "EnumMember",
+        "name": "Dismissed",
+        "signature": "Dismissed"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestState",
+        "kind": "EnumMember",
+        "name": "Open",
+        "signature": "Open"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestState::Accepted",
+        "kind": "Field",
+        "name": "at_ms",
+        "signature": "pub at_ms: u64"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestState::Accepted",
+        "kind": "Field",
+        "name": "thread_id",
+        "signature": "pub thread_id: String"
+      },
+      {
+        "path": "connor_backend::agent::requests::RequestState::Dismissed",
+        "kind": "Field",
+        "name": "at_ms",
+        "signature": "pub at_ms: u64"
+      },
+      {
         "path": "connor_backend::agent::requests::RequestStatus",
         "kind": "EnumMember",
         "name": "Accepted",
@@ -1376,7 +1418,7 @@
         "path": "connor_backend::agent::requests::RequestStore",
         "kind": "Method",
         "name": "accept",
-        "signature": "pub fn accept(&self, input: AcceptRequest) -> Result<AcceptedRequest, RequestError>"
+        "signature": "pub fn accept(&self, input: AcceptRequest<'_>) -> Result<AcceptedRequest, RequestError>"
       },
       {
         "path": "connor_backend::agent::requests::RequestStore",

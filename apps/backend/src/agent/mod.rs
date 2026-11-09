@@ -36,8 +36,8 @@ pub use lifecycle::{DeleteError, DeleteInput, DeletedThread, ThreadLifecycle};
 pub use mcp::{McpServerState, McpStart, McpState, McpTools};
 pub use mentions::{MentionHelpers, MentionInput, MentionReport, MentionSkip, MentionText};
 pub use requests::{
-    AcceptRequest, AcceptedRequest, ChangeRequest, NewRequest, RequestError, RequestStatus,
-    RequestStore,
+    AcceptRequest, AcceptedRequest, ChangeRequest, NewRequest, RequestError, RequestState,
+    RequestStatus, RequestStore,
 };
 pub use runner::{AgentError, AgentRunner, PromptPreview, WrapSource};
 pub use sandbox::Sandbox;

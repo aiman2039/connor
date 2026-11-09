@@ -663,11 +663,9 @@ impl Requests {
             model,
             worktree,
         } = input;
-        let store = RequestStore::new(root);
-        let request = store.acceptable(id).map_err(|err| err.to_string())?;
-        let accepted = store
+        let accepted = RequestStore::new(root)
             .accept(AcceptRequest {
-                request,
+                id,
                 provider,
                 model,
                 worktree,
