@@ -1589,6 +1589,12 @@
         "signature": "pub enum Sandbox"
       },
       {
+        "path": "connor_backend::agent::sandbox",
+        "kind": "Struct",
+        "name": "WritePolicy",
+        "signature": "pub struct WritePolicy"
+      },
+      {
         "path": "connor_backend::agent::sandbox::Sandbox",
         "kind": "EnumMember",
         "name": "Bubblewrap",
@@ -1616,7 +1622,7 @@
         "path": "connor_backend::agent::sandbox::Sandbox",
         "kind": "Method",
         "name": "wrap",
-        "signature": "pub fn wrap(self, argv: &[String], writable: &[PathBuf]) -> Vec<String>"
+        "signature": "pub fn wrap(self, argv: &[String], policy: &WritePolicy) -> Vec<String>"
       },
       {
         "path": "connor_backend::agent::sandbox::Sandbox",
@@ -1629,6 +1635,36 @@
         "kind": "StaticMethod",
         "name": "detect",
         "signature": "pub fn detect() -> Self"
+      },
+      {
+        "path": "connor_backend::agent::sandbox::WritePolicy",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: PathBuf"
+      },
+      {
+        "path": "connor_backend::agent::sandbox::WritePolicy",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: PathBuf"
+      },
+      {
+        "path": "connor_backend::agent::sandbox::WritePolicy",
+        "kind": "Field",
+        "name": "writable",
+        "signature": "pub writable: Vec<PathBuf, Global>"
+      },
+      {
+        "path": "connor_backend::agent::sandbox::WritePolicy",
+        "kind": "Method",
+        "name": "remove_new_spec_files",
+        "signature": "pub fn remove_new_spec_files(&self, before: &BTreeSet<PathBuf>) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::agent::sandbox::WritePolicy",
+        "kind": "Method",
+        "name": "spec_files",
+        "signature": "pub fn spec_files(&self) -> BTreeSet<PathBuf>"
       },
       {
         "path": "connor_backend::agent::status",

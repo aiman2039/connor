@@ -1,9 +1,9 @@
 //! Scoped tools for the agent loop.
 //!
 //! - Reads: anywhere inside the repo.
-//! - Writes: inside the active scope; elsewhere, or to any `.connor.jsonc` file, they need
-//!   approval. `.git/` is never writable. Paths cannot escape the repo (`..`, absolute
-//!   paths, symlinks).
+//! - Writes: inside the active scope; elsewhere, or to a spec file or the API baseline,
+//!   they need approval. `.git/` and `.connor-state/` are never writable. Paths cannot
+//!   escape the repo (`..`, absolute paths, symlinks).
 //! - Commands: an argv array, never a shell string. Allowlisted verify commands run
 //!   directly; anything else needs approval.
 //! - Change requests: `request_change` files a request for another component in Connor
@@ -16,8 +16,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::requests::{ChangeRequest, NewRequest, RequestStore};
-use super::sandbox::Sandbox;
+use super::sandbox::{Sandbox, WritePolicy};
 use super::todo::TodoHelpers;
+use crate::api::BASELINE_FILE;
 use crate::llm::ToolSpec;
 use crate::scope::{META_FILE, ScopeHelpers};
 
@@ -481,7 +482,9 @@ impl ToolHelpers {
         } else {
             Sandbox::detect()
         };
-        let wrapped = sandbox.wrap(&argv, &Self::writable_dirs(ctx));
+        let policy = Self::write_policy(ctx);
+        let specs_before = (sandbox != Sandbox::None).then(|| policy.spec_files());
+        let wrapped = sandbox.wrap(&argv, &policy);
         let (program_run, args_run) = wrapped.split_first().unwrap_or((program, args));
         let child = tokio::process::Command::new(program_run)
             .args(args_run)
@@ -500,6 +503,19 @@ impl ToolHelpers {
             .status
             .code()
             .map_or("signal".to_string(), |c| c.to_string());
+        let new_specs = specs_before
+            .map(|before| policy.remove_new_spec_files(&before))
+            .unwrap_or_default();
+        if !new_specs.is_empty() {
+            return Ok(ToolOutcome::NeedsApproval(Approval::Unsandboxed {
+                argv,
+                output: format!(
+                    "the sandbox removed new component files: {}\n{}",
+                    new_specs.join(", "),
+                    Self::cap_tail(&text)
+                ),
+            }));
+        }
         if !output.status.success() && sandbox != Sandbox::None && Sandbox::blocked_write(&text) {
             return Ok(ToolOutcome::NeedsApproval(Approval::Unsandboxed {
                 argv,
@@ -519,12 +535,13 @@ impl ToolHelpers {
         })
     }
 
-    /// Folders a sandboxed command may write: the scope, build output and caches in the
-    /// repo, temp dirs, and the toolchain caches in the home folder.
-    fn writable_dirs(ctx: &ToolContext<'_>) -> Vec<PathBuf> {
+    /// What a sandboxed command may write: the scope, build output and caches in the repo,
+    /// temp dirs, and the toolchain caches in the home folder.
+    fn write_policy(ctx: &ToolContext<'_>) -> WritePolicy {
         let root = ctx.workspace_root;
-        let mut dirs = vec![
-            root.join(ctx.scope),
+        let scope = root.join(ctx.scope);
+        let mut writable = vec![
+            scope.clone(),
             root.join("target"),
             root.join(".connor-cache"),
             std::env::temp_dir(),
@@ -532,10 +549,14 @@ impl ToolHelpers {
         ];
         if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
             for cache in [".cargo", ".rustup", ".npm", ".cache", "Library/Caches"] {
-                dirs.push(home.join(cache));
+                writable.push(home.join(cache));
             }
         }
-        dirs
+        WritePolicy {
+            root: root.to_path_buf(),
+            scope,
+            writable,
+        }
     }
 
     fn allowed(argv: &[String]) -> bool {
@@ -565,8 +586,10 @@ impl ToolHelpers {
         rel: &str,
         gate: Gate,
     ) -> Result<Option<Approval>, String> {
-        if rel == ".git" || rel.starts_with(".git/") {
-            return Err("writes to `.git/` are not allowed".to_string());
+        for folder in [".git", ".connor-state"] {
+            if rel == folder || rel.starts_with(&format!("{folder}/")) {
+                return Err(format!("writes to `{folder}/` are not allowed"));
+            }
         }
         if gate == Gate::Approved {
             return Ok(None);
@@ -577,6 +600,8 @@ impl ToolHelpers {
             .unwrap_or_default();
         let reason = if name == META_FILE || name == crate::spec::SPEC_FILE {
             format!("`{name}` defines the component; changes need approval")
+        } else if rel == BASELINE_FILE {
+            format!("`{rel}` is the approved public API; changes need approval")
         } else if !Self::in_scope(ctx.scope, rel) {
             format!("`{rel}` is outside the active scope `{}`", ctx.scope)
         } else {
@@ -851,6 +876,30 @@ pub(crate) mod tests {
         )
         .await;
         assert_eq!(content(&out), ("writes to `.git/` are not allowed", true));
+        let out = ToolHelpers::execute(
+            &ctx,
+            "write_file",
+            &json!({ "path": ".connor-state/threads/t1.jsonl", "content": "x" }),
+            Gate::Approved,
+        )
+        .await;
+        assert_eq!(
+            content(&out),
+            ("writes to `.connor-state/` are not allowed", true)
+        );
+        assert!(!root.join(".connor-state").exists());
+        let out = run(
+            &root,
+            ".",
+            "write_file",
+            json!({ "path": "connor-api.json", "content": "{}" }),
+        )
+        .await;
+        assert!(matches!(
+            out,
+            ToolOutcome::NeedsApproval(Approval::Write { reason, .. }) if reason.contains("approved public API")
+        ));
+        assert!(!root.join("connor-api.json").exists());
     }
 
     #[tokio::test]
@@ -957,6 +1006,40 @@ pub(crate) mod tests {
             ToolHelpers::execute(&ctx, "run_command", &run("b/no"), Gate::Unsandboxed).await;
         assert!(!content(&unsandboxed).1);
         assert!(root.join("b/no").exists());
+    }
+
+    #[tokio::test]
+    async fn sandboxed_commands_cannot_add_a_component_spec() {
+        if Sandbox::detect() == Sandbox::None {
+            eprintln!("skipped: no OS sandbox");
+            return;
+        }
+        let root = repo_outside_temp("tools-spec");
+        std::fs::write(root.join("a/.connor.jsonc"), "{}").unwrap();
+        let ctx = ToolContext {
+            workspace_root: &root,
+            scope: ".",
+            thread_id: "t1",
+        };
+        let touch = |target: &str| json!({ "argv": ["touch", target] });
+        for target in ["a/.connor.jsonc", "b/.connor.jsonc", "connor-api.json"] {
+            let modified = || {
+                std::fs::metadata(root.join(target))
+                    .ok()
+                    .map(|m| m.modified().unwrap())
+            };
+            let before = modified();
+            let out =
+                ToolHelpers::execute(&ctx, "run_command", &touch(target), Gate::Approved).await;
+            assert!(
+                matches!(
+                    out,
+                    ToolOutcome::NeedsApproval(Approval::Unsandboxed { .. })
+                ),
+                "{target}: {out:?}"
+            );
+            assert_eq!(before, modified(), "{target} changed");
+        }
     }
 
     #[tokio::test]
