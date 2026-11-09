@@ -1,5 +1,6 @@
 //! Agent events → ACP `session/update` notifications.
 
+use crate::text::{Clip, Limit, TextHelpers};
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
@@ -219,11 +220,11 @@ impl EventMapper {
     }
 
     fn clip(text: &str) -> String {
-        if text.chars().count() <= SHOWN_RESULT_CHARS {
-            return text.to_string();
-        }
-        let head: String = text.chars().take(SHOWN_RESULT_CHARS).collect();
-        format!("{head}\n… (cut)")
+        TextHelpers::clip(Clip {
+            text,
+            limit: Limit::Chars(SHOWN_RESULT_CHARS),
+            mark: "\n… (cut)",
+        })
     }
 }
 

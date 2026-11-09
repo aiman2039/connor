@@ -32,3 +32,4 @@ pub mod runtime;
 pub mod scip;
 pub mod scope;
 pub mod spec;
+pub mod text;

@@ -2,6 +2,7 @@
 //! (goal, scope, model), the summary, then the messages. Tool calls are collapsed
 //! `<details>` blocks with their (cut) results.
 
+use crate::text::{Clip, Limit, TextHelpers};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
@@ -141,11 +142,11 @@ impl ThreadExport {
     /// The first `max` chars, with a note when cut.
     fn clip(text: &str, max: usize) -> String {
         let total = text.chars().count();
-        if total <= max {
-            return text.to_string();
-        }
-        let head: String = text.chars().take(max).collect();
-        format!("{head}… [{total} chars, cut]")
+        TextHelpers::clip(Clip {
+            text,
+            limit: Limit::Chars(max),
+            mark: &format!("… [{total} chars, cut]"),
+        })
     }
 
     /// A code fence longer than any backtick run in `text`.

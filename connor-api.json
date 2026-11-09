@@ -13049,6 +13049,68 @@
         "signature": "pub fn parse_dsl(text: &str, folder: &str) -> Result<Spec, Vec<SpecError>>"
       }
     ],
+    "apps/backend/src/text": [
+      {
+        "path": "connor_backend",
+        "kind": "Module",
+        "name": "text",
+        "signature": "pub mod text"
+      },
+      {
+        "path": "connor_backend::text",
+        "kind": "Enum",
+        "name": "Limit",
+        "signature": "pub enum Limit"
+      },
+      {
+        "path": "connor_backend::text",
+        "kind": "Struct",
+        "name": "Clip",
+        "signature": "pub struct Clip<'a>"
+      },
+      {
+        "path": "connor_backend::text",
+        "kind": "Struct",
+        "name": "TextHelpers",
+        "signature": "pub struct TextHelpers"
+      },
+      {
+        "path": "connor_backend::text::Clip",
+        "kind": "Field",
+        "name": "limit",
+        "signature": "pub limit: Limit"
+      },
+      {
+        "path": "connor_backend::text::Clip",
+        "kind": "Field",
+        "name": "mark",
+        "signature": "pub mark: &'a str"
+      },
+      {
+        "path": "connor_backend::text::Clip",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: &'a str"
+      },
+      {
+        "path": "connor_backend::text::Limit",
+        "kind": "EnumMember",
+        "name": "Bytes",
+        "signature": "Bytes(usize)"
+      },
+      {
+        "path": "connor_backend::text::Limit",
+        "kind": "EnumMember",
+        "name": "Chars",
+        "signature": "Chars(usize)"
+      },
+      {
+        "path": "connor_backend::text::TextHelpers",
+        "kind": "StaticMethod",
+        "name": "clip",
+        "signature": "pub fn clip(input: Clip<'_>) -> String"
+      }
+    ],
     "apps/cli": [
       {
         "path": "connor_cli::api",
