@@ -3205,6 +3205,12 @@
         "signature": "NotFound"
       },
       {
+        "path": "connor_backend::agent::threads::store::StoreError",
+        "kind": "EnumMember",
+        "name": "Serialize",
+        "signature": "Serialize"
+      },
+      {
         "path": "connor_backend::agent::threads::store::StoreError::Corrupt",
         "kind": "Field",
         "name": "line",
@@ -3245,6 +3251,12 @@
         "kind": "Field",
         "name": "id",
         "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError::Serialize",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: Error"
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadHeader",
