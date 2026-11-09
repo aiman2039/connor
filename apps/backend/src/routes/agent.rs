@@ -412,8 +412,7 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
     ) -> Result<Json<AgentThreadView>, BackendError> {
-        let root = Self::canonical_root(&state)?;
-        let (header, thread, _) = ThreadStore::new(&root).load(&id)?;
+        let (root, header, thread) = Self::read_thread(&state, &id)?;
         Ok(Json(Self::view(&root, &header, &thread)))
     }
 
@@ -444,8 +443,7 @@ impl RouteHelpers {
         AxumPath((id, sha)): AxumPath<(String, String)>,
     ) -> Result<axum::response::Response, BackendError> {
         use axum::response::IntoResponse;
-        let root = Self::canonical_root(&state)?;
-        let (_, thread, _) = ThreadStore::new(&root).load(&id)?;
+        let (root, _, thread) = Self::read_thread(&state, &id)?;
         let (bytes, media_type) =
             AttachmentStore::new(&root)
                 .file(&thread, &sha)
@@ -471,8 +469,7 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
         Json(body): Json<AgentMessageBody>,
     ) -> Result<Json<PromptPreview>, BackendError> {
-        let root = Self::canonical_root(&state)?;
-        let (header, thread, _) = ThreadStore::new(&root).load(&id)?;
+        let (root, header, thread) = Self::read_thread(&state, &id)?;
         let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?;
         Ok(Json(AgentRunner::preview(
             &thread_root,
@@ -498,15 +495,10 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
         Json(body): Json<AgentSummaryBody>,
     ) -> Result<Json<AgentThreadView>, BackendError> {
-        let lock = state.agent_lock(&id).await;
-        let _guard = lock.lock().await;
-        let root = Self::canonical_root(&state)?;
-        let store = ThreadStore::new(&root);
-        let _writer = store.lock(&id)?;
-        let (header, mut thread, saved) = store.load(&id)?;
-        thread.summary = Some(body.summary.trim().to_string()).filter(|s| !s.is_empty());
-        store.save(&mut thread, saved)?;
-        Ok(Json(Self::view(&root, &header, &thread)))
+        let mut open = Self::open_thread(&state, &id).await?;
+        open.thread.summary = Some(body.summary.trim().to_string()).filter(|s| !s.is_empty());
+        open.store.save(&mut open.thread, open.saved)?;
+        Ok(Json(Self::view(&open.root, &open.header, &open.thread)))
     }
 
     /// A fresh thread with the same scope, goal and summary; the old one is kept.
@@ -621,20 +613,15 @@ impl RouteHelpers {
                 reason: "context text is empty".to_string(),
             });
         }
-        let lock = state.agent_lock(&id).await;
-        let _guard = lock.lock().await;
-        let root = Self::canonical_root(&state)?;
-        let store = ThreadStore::new(&root);
-        let _writer = store.lock(&id)?;
-        let (header, mut thread, saved) = store.load(&id)?;
-        if thread.pending.is_some() {
+        let mut open = Self::open_thread(&state, &id).await?;
+        if open.thread.pending.is_some() {
             return Err(BackendError::BadRequest {
                 reason: "answer the pending permission request first".to_string(),
             });
         }
-        thread.add_context(text);
-        store.save(&mut thread, saved)?;
-        Ok(Json(Self::view(&root, &header, &thread)))
+        open.thread.add_context(text);
+        open.store.save(&mut open.thread, open.saved)?;
+        Ok(Json(Self::view(&open.root, &open.header, &open.thread)))
     }
 
     /// Replaces the pending `[context]` notes (not sent yet); empty text removes them.
@@ -643,20 +630,15 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
         Json(body): Json<AgentContextBody>,
     ) -> Result<Json<AgentThreadView>, BackendError> {
-        let lock = state.agent_lock(&id).await;
-        let _guard = lock.lock().await;
-        let root = Self::canonical_root(&state)?;
-        let store = ThreadStore::new(&root);
-        let _writer = store.lock(&id)?;
-        let (header, mut thread, saved) = store.load(&id)?;
-        if thread.pending.is_some() {
+        let mut open = Self::open_thread(&state, &id).await?;
+        if open.thread.pending.is_some() {
             return Err(BackendError::BadRequest {
                 reason: "answer the pending permission request first".to_string(),
             });
         }
-        thread.replace_context(&body.text);
-        store.save(&mut thread, saved)?;
-        Ok(Json(Self::view(&root, &header, &thread)))
+        open.thread.replace_context(&body.text);
+        open.store.save(&mut open.thread, open.saved)?;
+        Ok(Json(Self::view(&open.root, &open.header, &open.thread)))
     }
 
     /// The models a thread can use: curated ids of each provider with a key, and the default.
@@ -683,13 +665,8 @@ impl RouteHelpers {
             },
             None,
         )?;
-        let lock = state.agent_lock(&id).await;
-        let _guard = lock.lock().await;
-        let root = Self::canonical_root(&state)?;
-        let store = ThreadStore::new(&root);
-        let _writer = store.lock(&id)?;
-        let (old, thread, _) = store.load(&id)?;
-        if thread.pending.is_some() {
+        let open = Self::open_thread(&state, &id).await?;
+        if open.thread.pending.is_some() {
             return Err(BackendError::BadRequest {
                 reason: "answer the pending permission request first".to_string(),
             });
@@ -697,10 +674,10 @@ impl RouteHelpers {
         let header = ThreadHeader {
             provider: choice.provider.as_str().to_string(),
             model: choice.model,
-            ..old
+            ..open.header
         };
-        store.set_header(&header)?;
-        Ok(Json(Self::view(&root, &header, &thread)))
+        open.store.set_header(&header)?;
+        Ok(Json(Self::view(&open.root, &header, &open.thread)))
     }
 
     /// Sets the thread's reasoning effort for its next model calls. Only providers with an
@@ -710,13 +687,8 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
         Json(body): Json<AgentEffortBody>,
     ) -> Result<Json<AgentThreadView>, BackendError> {
-        let lock = state.agent_lock(&id).await;
-        let _guard = lock.lock().await;
-        let root = Self::canonical_root(&state)?;
-        let store = ThreadStore::new(&root);
-        let _writer = store.lock(&id)?;
-        let (old, thread, _) = store.load(&id)?;
-        let provider = Self::parse_provider(&old.provider)?;
+        let open = Self::open_thread(&state, &id).await?;
+        let provider = Self::parse_provider(&open.header.provider)?;
         let effort = ModelSettings::check_effort(provider, &body.effort).map_err(|err| {
             BackendError::BadRequest {
                 reason: err.to_string(),
@@ -724,10 +696,10 @@ impl RouteHelpers {
         })?;
         let header = ThreadHeader {
             effort: Some(effort),
-            ..old
+            ..open.header
         };
-        store.set_header(&header)?;
-        Ok(Json(Self::view(&root, &header, &thread)))
+        open.store.set_header(&header)?;
+        Ok(Json(Self::view(&open.root, &header, &open.thread)))
     }
 
     /// `/status`: model, effort, scope, worktree, tokens, sandbox and MCP servers.
@@ -735,8 +707,7 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
     ) -> Result<Json<ThreadStatus>, BackendError> {
-        let root = Self::canonical_root(&state)?;
-        let (header, thread, _) = ThreadStore::new(&root).load(&id)?;
+        let (root, header, thread) = Self::read_thread(&state, &id)?;
         let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?;
         let has_key = Provider::parse(&header.provider).is_some_and(|p| state.models.has_key(p));
         Ok(Json(StatusHelpers::thread(StatusInput {
@@ -764,15 +735,10 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
         Json(body): Json<AgentPlanBody>,
     ) -> Result<Json<AgentThreadView>, BackendError> {
-        let lock = state.agent_lock(&id).await;
-        let _guard = lock.lock().await;
-        let root = Self::canonical_root(&state)?;
-        let store = ThreadStore::new(&root);
-        let _writer = store.lock(&id)?;
-        let (header, mut thread, saved) = store.load(&id)?;
-        thread.plan = body.on;
-        store.save(&mut thread, saved)?;
-        Ok(Json(Self::view(&root, &header, &thread)))
+        let mut open = Self::open_thread(&state, &id).await?;
+        open.thread.plan = body.on;
+        open.store.save(&mut open.thread, open.saved)?;
+        Ok(Json(Self::view(&open.root, &open.header, &open.thread)))
     }
 
     /// `!cmd`: runs `argv` through the agent's command gate; the output becomes a
@@ -797,8 +763,7 @@ impl RouteHelpers {
     ) -> Result<Json<WorktreeDiff>, BackendError> {
         let lock = state.agent_lock(&id).await;
         let _guard = lock.lock().await;
-        let root = Self::canonical_root(&state)?;
-        let (header, _, _) = ThreadStore::new(&root).load(&id)?;
+        let (root, header, _) = Self::read_thread(&state, &id)?;
         let worktree = Self::require_worktree(&header)?;
         let (dir, target) = (root.clone(), worktree.clone());
         let diff = Self::off_loop(move || WorktreeHelpers::diff(&dir, &target)).await??;
@@ -818,8 +783,7 @@ impl RouteHelpers {
         } = body;
         let lock = state.agent_lock(&id).await;
         let _guard = lock.lock().await;
-        let root = Self::canonical_root(&state)?;
-        let (header, thread, _) = ThreadStore::new(&root).load(&id)?;
+        let (root, header, thread) = Self::read_thread(&state, &id)?;
         let worktree = Self::require_worktree(&header)?;
         // A delegated child works in its parent's checkout; removing it would delete the
         // parent's worktree too.
@@ -1126,11 +1090,11 @@ impl RouteHelpers {
 
     pub(super) fn canonical_root(state: &SharedState) -> Result<PathBuf, BackendError> {
         state
-            .workspace_root
-            .canonicalize()
-            .map_err(|source| BackendError::Io {
+            .canonical_root
+            .clone()
+            .map_err(|reason| BackendError::Io {
                 path: state.workspace_root.display().to_string(),
-                source,
+                source: std::io::Error::other(reason),
             })
     }
 

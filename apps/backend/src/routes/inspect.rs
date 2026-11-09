@@ -12,7 +12,7 @@ use super::agent::AgentThreadView;
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
     AgentThread, HookHelpers, HookView, McpServerState, McpStart, McpTools, ThreadHeader,
-    ThreadStore, WorktreeHelpers,
+    WorktreeHelpers,
 };
 use crate::check::{CheckHelpers, ComponentSummary};
 use crate::error::BackendError;
@@ -149,21 +149,15 @@ impl RouteHelpers {
         id: &str,
         change: impl FnOnce(ThreadHeader) -> ThreadHeader,
     ) -> Result<Json<AgentThreadView>, BackendError> {
-        let lock = state.agent_lock(id).await;
-        let _guard = lock.lock().await;
-        let root = Self::canonical_root(state)?;
-        let store = ThreadStore::new(&root);
-        let _writer = store.lock(id)?;
-        let (old, mut thread, _) = store.load(id)?;
-        let header = change(old);
-        store.set_header(&header)?;
-        thread.goal.clone_from(&header.goal);
-        Ok(Json(Self::view(&root, &header, &thread)))
+        let mut open = Self::open_thread(state, id).await?;
+        let header = change(open.header);
+        open.store.set_header(&header)?;
+        open.thread.goal.clone_from(&header.goal);
+        Ok(Json(Self::view(&open.root, &header, &open.thread)))
     }
 
     fn load_for_inspect(state: &SharedState, id: &str) -> Result<Loaded, BackendError> {
-        let root = Self::canonical_root(state)?;
-        let (header, thread, _) = ThreadStore::new(&root).load(id)?;
+        let (root, header, thread) = Self::read_thread(state, id)?;
         let thread_root =
             WorktreeHelpers::thread_root(&root, header.worktree.as_ref()).map_err(|err| {
                 BackendError::Provider {
@@ -184,6 +178,7 @@ mod tests {
 
     use super::super::tests::{call, repo, scripted, write};
     use super::*;
+    use crate::agent::ThreadStore;
 
     async fn new_thread(state: &Arc<SharedState>, scope: &str) -> String {
         let (status, created) = call(

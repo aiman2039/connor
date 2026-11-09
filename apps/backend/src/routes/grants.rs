@@ -8,7 +8,7 @@ use axum::extract::{Path as AxumPath, State};
 use serde::Deserialize;
 
 use super::{RouteHelpers, SharedState};
-use crate::agent::{GrantError, GrantHelpers, GrantKind, ScopeView, ThreadStore};
+use crate::agent::{GrantError, GrantHelpers, GrantKind, ScopeView};
 use crate::check::CheckTarget;
 use crate::error::BackendError;
 
@@ -48,8 +48,7 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
     ) -> Result<Json<ScopeView>, BackendError> {
-        let root = Self::canonical_root(&state)?;
-        let (_, thread, _) = ThreadStore::new(&root).load(&id)?;
+        let (root, _, thread) = Self::read_thread(&state, &id)?;
         Ok(Json(GrantHelpers::scope_view(&root, &thread)))
     }
 
@@ -59,19 +58,16 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
         Json(body): Json<RevokeGrantBody>,
     ) -> Result<Json<ScopeView>, BackendError> {
-        let lock = state.agent_lock(&id).await;
-        let _guard = lock.lock().await;
-        let root = Self::canonical_root(&state)?;
-        let store = ThreadStore::new(&root);
-        let _writer = store.lock(&id)?;
-        let (_, mut thread, saved) = store.load(&id)?;
-        GrantHelpers::revoke(&mut thread, body.kind, &body.value).map_err(|err| match err {
-            GrantError::NotFound { .. } => BackendError::NotFound {
-                item: err.to_string(),
+        let mut open = Self::open_thread(&state, &id).await?;
+        GrantHelpers::revoke(&mut open.thread, body.kind, &body.value).map_err(
+            |err| match err {
+                GrantError::NotFound { .. } => BackendError::NotFound {
+                    item: err.to_string(),
+                },
             },
-        })?;
-        store.save(&mut thread, saved)?;
-        Ok(Json(GrantHelpers::scope_view(&root, &thread)))
+        )?;
+        open.store.save(&mut open.thread, open.saved)?;
+        Ok(Json(GrantHelpers::scope_view(&open.root, &open.thread)))
     }
 }
 
@@ -81,7 +77,7 @@ mod tests {
 
     use super::super::tests::{call, repo, scripted, write};
     use super::*;
-    use crate::agent::AgentThread;
+    use crate::agent::{AgentThread, ThreadStore};
 
     #[test]
     fn check_query_prefers_the_named_component() {
