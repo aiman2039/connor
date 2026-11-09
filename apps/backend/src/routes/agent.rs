@@ -11,11 +11,10 @@ use serde_json::Value;
 
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
-    AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentError, AttachmentHelpers,
-    AttachmentStore, Decision, DisplayHelpers, DisplayItem, ForkHelpers, ForkInput, NewImage,
-    NewWorktree, PromptPreview, RunEnd, StatusHelpers, StatusInput, StoreError, ThreadHeader,
-    ThreadStatus, ThreadStore, ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff,
-    WorktreeError, WorktreeHelpers,
+    AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore,
+    Decision, DisplayHelpers, DisplayItem, ForkHelpers, ForkInput, NewImage, NewWorktree,
+    PromptPreview, RunEnd, StatusHelpers, StatusInput, ThreadHeader, ThreadStatus, ThreadStore,
+    ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::{ContentBlock, LlmError, ModelChoice, ModelClient, ModelSettings, Provider, Role};
@@ -331,7 +330,7 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
     ) -> Result<Json<Vec<ThreadSummary>>, BackendError> {
         let store = ThreadStore::new(&state.workspace_root);
-        Ok(Json(store.summaries().map_err(Self::store_error)?))
+        Ok(Json(store.summaries()?))
     }
 
     pub(super) async fn create_agent_thread(
@@ -399,9 +398,7 @@ impl RouteHelpers {
             archived: false,
         };
         let thread = AgentThread::new(id, scope, goal);
-        ThreadStore::new(&root)
-            .create(&header, &thread)
-            .map_err(Self::store_error)?;
+        ThreadStore::new(&root).create(&header, &thread)?;
         Ok((root, header, thread))
     }
 
@@ -410,9 +407,7 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
     ) -> Result<Json<AgentThreadView>, BackendError> {
         let root = Self::canonical_root(&state)?;
-        let (header, thread, _) = ThreadStore::new(&root)
-            .load(&id)
-            .map_err(Self::store_error)?;
+        let (header, thread, _) = ThreadStore::new(&root).load(&id)?;
         Ok(Json(Self::view(&root, &header, &thread)))
     }
 
@@ -433,8 +428,7 @@ impl RouteHelpers {
                 let label = name.as_deref().or(media_type.as_deref()).unwrap_or("image");
                 AttachmentHelpers::decode(label, data).map(|bytes| (name.clone(), bytes))
             })
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(Self::attachment_error)?;
+            .collect::<Result<Vec<_>, _>>()?;
         Self::run_agent(&state, &id, AgentInput::Message { text, images }).await
     }
 
@@ -445,9 +439,7 @@ impl RouteHelpers {
     ) -> Result<axum::response::Response, BackendError> {
         use axum::response::IntoResponse;
         let root = Self::canonical_root(&state)?;
-        let (_, thread, _) = ThreadStore::new(&root)
-            .load(&id)
-            .map_err(Self::store_error)?;
+        let (_, thread, _) = ThreadStore::new(&root).load(&id)?;
         let (bytes, media_type) =
             AttachmentStore::new(&root)
                 .file(&thread, &sha)
@@ -467,17 +459,6 @@ impl RouteHelpers {
             .into_response())
     }
 
-    fn attachment_error(err: AttachmentError) -> BackendError {
-        match err {
-            AttachmentError::Io { .. } => BackendError::Provider {
-                reason: err.to_string(),
-            },
-            other => BackendError::BadRequest {
-                reason: other.to_string(),
-            },
-        }
-    }
-
     /// What sending `text` would put in front of the model; no model call, no changes.
     pub(super) async fn preview_agent_message(
         State(state): State<Arc<SharedState>>,
@@ -485,11 +466,8 @@ impl RouteHelpers {
         Json(body): Json<AgentMessageBody>,
     ) -> Result<Json<PromptPreview>, BackendError> {
         let root = Self::canonical_root(&state)?;
-        let (header, thread, _) = ThreadStore::new(&root)
-            .load(&id)
-            .map_err(Self::store_error)?;
-        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
-            .map_err(Self::worktree_error)?;
+        let (header, thread, _) = ThreadStore::new(&root).load(&id)?;
+        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?;
         Ok(Json(AgentRunner::preview(
             &thread_root,
             &crate::config::HarnessConfig::default(),
@@ -518,10 +496,10 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
-        let _writer = store.lock(&id).map_err(Self::store_error)?;
-        let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
+        let _writer = store.lock(&id)?;
+        let (header, mut thread, saved) = store.load(&id)?;
         thread.summary = Some(body.summary.trim().to_string()).filter(|s| !s.is_empty());
-        store.save(&mut thread, saved).map_err(Self::store_error)?;
+        store.save(&mut thread, saved)?;
         Ok(Json(Self::view(&root, &header, &thread)))
     }
 
@@ -532,7 +510,7 @@ impl RouteHelpers {
     ) -> Result<Json<AgentThreadView>, BackendError> {
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
-        let (old_header, old, _) = store.load(&id).map_err(Self::store_error)?;
+        let (old_header, old, _) = store.load(&id)?;
         let new_id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
         let (worktree, notices) = Self::follow_worktree(&root, &new_id, &old_header).await?;
         let header = ThreadHeader {
@@ -547,7 +525,7 @@ impl RouteHelpers {
         };
         let mut thread = AgentThread::new(new_id, old.scope, old.goal);
         thread.summary = old.summary;
-        store.create(&header, &thread).map_err(Self::store_error)?;
+        store.create(&header, &thread)?;
         let mut view = Self::view(&root, &header, &thread);
         view.notices = notices;
         Ok(Json(view))
@@ -570,7 +548,7 @@ impl RouteHelpers {
         };
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
-        let (source_header, source, _) = store.load(&id).map_err(Self::store_error)?;
+        let (source_header, source, _) = store.load(&id)?;
         let choice = Self::choose_model(
             &state,
             RequestedModel {
@@ -612,7 +590,7 @@ impl RouteHelpers {
             effort: source_header.effort.clone(),
             archived: false,
         };
-        store.create(&header, &thread).map_err(Self::store_error)?;
+        store.create(&header, &thread)?;
         let mut view = if summary {
             Self::run_agent(&state, &new_id, AgentInput::Compact(None))
                 .await?
@@ -641,15 +619,15 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
-        let _writer = store.lock(&id).map_err(Self::store_error)?;
-        let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
+        let _writer = store.lock(&id)?;
+        let (header, mut thread, saved) = store.load(&id)?;
         if thread.pending.is_some() {
             return Err(BackendError::BadRequest {
                 reason: "answer the pending permission request first".to_string(),
             });
         }
         thread.add_context(text);
-        store.save(&mut thread, saved).map_err(Self::store_error)?;
+        store.save(&mut thread, saved)?;
         Ok(Json(Self::view(&root, &header, &thread)))
     }
 
@@ -663,15 +641,15 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
-        let _writer = store.lock(&id).map_err(Self::store_error)?;
-        let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
+        let _writer = store.lock(&id)?;
+        let (header, mut thread, saved) = store.load(&id)?;
         if thread.pending.is_some() {
             return Err(BackendError::BadRequest {
                 reason: "answer the pending permission request first".to_string(),
             });
         }
         thread.replace_context(&body.text);
-        store.save(&mut thread, saved).map_err(Self::store_error)?;
+        store.save(&mut thread, saved)?;
         Ok(Json(Self::view(&root, &header, &thread)))
     }
 
@@ -703,8 +681,8 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
-        let _writer = store.lock(&id).map_err(Self::store_error)?;
-        let (old, thread, _) = store.load(&id).map_err(Self::store_error)?;
+        let _writer = store.lock(&id)?;
+        let (old, thread, _) = store.load(&id)?;
         if thread.pending.is_some() {
             return Err(BackendError::BadRequest {
                 reason: "answer the pending permission request first".to_string(),
@@ -715,7 +693,7 @@ impl RouteHelpers {
             model: choice.model,
             ..old
         };
-        store.set_header(&header).map_err(Self::store_error)?;
+        store.set_header(&header)?;
         Ok(Json(Self::view(&root, &header, &thread)))
     }
 
@@ -730,8 +708,8 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
-        let _writer = store.lock(&id).map_err(Self::store_error)?;
-        let (old, thread, _) = store.load(&id).map_err(Self::store_error)?;
+        let _writer = store.lock(&id)?;
+        let (old, thread, _) = store.load(&id)?;
         let provider = Self::parse_provider(&old.provider)?;
         let effort = ModelSettings::check_effort(provider, &body.effort).map_err(|err| {
             BackendError::BadRequest {
@@ -742,7 +720,7 @@ impl RouteHelpers {
             effort: Some(effort),
             ..old
         };
-        store.set_header(&header).map_err(Self::store_error)?;
+        store.set_header(&header)?;
         Ok(Json(Self::view(&root, &header, &thread)))
     }
 
@@ -752,11 +730,8 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
     ) -> Result<Json<ThreadStatus>, BackendError> {
         let root = Self::canonical_root(&state)?;
-        let (header, thread, _) = ThreadStore::new(&root)
-            .load(&id)
-            .map_err(Self::store_error)?;
-        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
-            .map_err(Self::worktree_error)?;
+        let (header, thread, _) = ThreadStore::new(&root).load(&id)?;
+        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?;
         let has_key = Provider::parse(&header.provider).is_some_and(|p| state.models.has_key(p));
         Ok(Json(StatusHelpers::thread(StatusInput {
             thread_root: &thread_root,
@@ -787,10 +762,10 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
-        let _writer = store.lock(&id).map_err(Self::store_error)?;
-        let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
+        let _writer = store.lock(&id)?;
+        let (header, mut thread, saved) = store.load(&id)?;
         thread.plan = body.on;
-        store.save(&mut thread, saved).map_err(Self::store_error)?;
+        store.save(&mut thread, saved)?;
         Ok(Json(Self::view(&root, &header, &thread)))
     }
 
@@ -817,14 +792,10 @@ impl RouteHelpers {
         let lock = state.agent_lock(&id).await;
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
-        let (header, _, _) = ThreadStore::new(&root)
-            .load(&id)
-            .map_err(Self::store_error)?;
+        let (header, _, _) = ThreadStore::new(&root).load(&id)?;
         let worktree = Self::require_worktree(&header)?;
         let (dir, target) = (root.clone(), worktree.clone());
-        let diff = Self::off_loop(move || WorktreeHelpers::diff(&dir, &target))
-            .await?
-            .map_err(Self::worktree_error)?;
+        let diff = Self::off_loop(move || WorktreeHelpers::diff(&dir, &target)).await??;
         Ok(Json(diff))
     }
 
@@ -844,9 +815,7 @@ impl RouteHelpers {
         let lock = state.agent_lock(&id).await;
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
-        let (header, thread, _) = ThreadStore::new(&root)
-            .load(&id)
-            .map_err(Self::store_error)?;
+        let (header, thread, _) = ThreadStore::new(&root).load(&id)?;
         let worktree = Self::require_worktree(&header)?;
         // A delegated child works in its parent's checkout; removing it would delete the
         // parent's worktree too.
@@ -858,9 +827,7 @@ impl RouteHelpers {
             });
         }
         let (dir, target) = (root.clone(), worktree.clone());
-        Self::off_loop(move || WorktreeHelpers::remove(&dir, &target, force))
-            .await?
-            .map_err(Self::worktree_error)?;
+        Self::off_loop(move || WorktreeHelpers::remove(&dir, &target, force)).await??;
         let mut view = Self::view(&root, &header, &thread);
         view.notices.push(format!(
             "Worktree removed. Branch `{0}` is kept: merge it with `git merge {0}`, open a pull request, or delete it with `git branch -D {0}`.",
@@ -878,11 +845,10 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(state)?;
         let store = ThreadStore::new(&root);
-        let _writer = store.lock(id).map_err(Self::store_error)?;
-        let (header, mut thread, saved) = store.load(id).map_err(Self::store_error)?;
+        let _writer = store.lock(id)?;
+        let (header, mut thread, saved) = store.load(id)?;
         let client = Self::thread_client(state, &header)?;
-        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
-            .map_err(Self::worktree_error)?;
+        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?;
         let runner = AgentRunner {
             client: &client,
             workspace_root: &thread_root,
@@ -904,9 +870,7 @@ impl RouteHelpers {
                     bytes,
                 })
                 .collect();
-            AttachmentStore::new(&root)
-                .attach(&mut thread, &new)
-                .map_err(Self::attachment_error)?;
+            AttachmentStore::new(&root).attach(&mut thread, &new)?;
         }
         let calls_model = !matches!(input, AgentInput::Command(_));
         let result = match input {
@@ -938,8 +902,8 @@ impl RouteHelpers {
             }
         }
         // Save even when the model call failed: the user's message is kept as the unsent tail.
-        store.save(&mut thread, saved).map_err(Self::store_error)?;
-        let end = match result.map_err(Self::agent_error)? {
+        store.save(&mut thread, saved)?;
+        let end = match result? {
             RunEnd::Done(_) => "done",
             RunEnd::Paused(_) => "paused",
             RunEnd::StepLimit => "step_limit",
@@ -982,7 +946,7 @@ impl RouteHelpers {
             })
         })
         .await?
-        .map_err(Self::worktree_error)
+        .map_err(BackendError::from)
     }
 
     /// A fork or handoff gets its own worktree when the source has one, branched from the
@@ -1281,44 +1245,6 @@ impl RouteHelpers {
                 exists: WorktreeHelpers::exists(root, w),
             }),
             notices: Vec::new(),
-        }
-    }
-
-    pub(super) fn store_error(err: StoreError) -> BackendError {
-        match err {
-            StoreError::NotFound { id } => BackendError::NotFound {
-                item: format!("agent thread {id}"),
-            },
-            StoreError::Locked { .. } => BackendError::Conflict {
-                reason: err.to_string(),
-            },
-            other => BackendError::Provider {
-                reason: other.to_string(),
-            },
-        }
-    }
-
-    pub(super) fn worktree_error(err: WorktreeError) -> BackendError {
-        match err {
-            WorktreeError::Dirty { .. } | WorktreeError::BranchGone { .. } => {
-                BackendError::Conflict {
-                    reason: err.to_string(),
-                }
-            }
-            other => BackendError::Provider {
-                reason: other.to_string(),
-            },
-        }
-    }
-
-    fn agent_error(err: AgentError) -> BackendError {
-        match err {
-            AgentError::Llm(err) => BackendError::Provider {
-                reason: err.to_string(),
-            },
-            other => BackendError::Conflict {
-                reason: other.to_string(),
-            },
         }
     }
 }

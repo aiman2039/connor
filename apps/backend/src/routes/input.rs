@@ -62,11 +62,8 @@ impl RouteHelpers {
         let root = Self::canonical_root(&state)?;
         let search_root = match thread {
             Some(id) if !id.is_empty() => {
-                let (header, _, _) = ThreadStore::new(&root)
-                    .load(&id)
-                    .map_err(Self::store_error)?;
-                WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
-                    .map_err(Self::worktree_error)?
+                let (header, _, _) = ThreadStore::new(&root).load(&id)?;
+                WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?
             }
             _ => root,
         };
@@ -98,15 +95,14 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
-        let _writer = store.lock(&id).map_err(Self::store_error)?;
-        let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
+        let _writer = store.lock(&id)?;
+        let (header, mut thread, saved) = store.load(&id)?;
         if thread.pending.is_some() {
             return Err(BackendError::BadRequest {
                 reason: "answer the pending permission request first".to_string(),
             });
         }
-        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
-            .map_err(Self::worktree_error)?;
+        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?;
         let before = thread.messages.clone();
         let report = MentionHelpers::attach(MentionInput {
             thread: &mut thread,
@@ -114,7 +110,7 @@ impl RouteHelpers {
             text: &body.text,
         });
         if thread.messages != before {
-            store.save(&mut thread, saved).map_err(Self::store_error)?;
+            store.save(&mut thread, saved)?;
         }
         let summary = report.summary();
         Ok(Json(MentionsResponse {
@@ -132,9 +128,7 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
     ) -> Result<impl IntoResponse, BackendError> {
         let root = Self::canonical_root(&state)?;
-        let (header, thread, _) = ThreadStore::new(&root)
-            .load(&id)
-            .map_err(Self::store_error)?;
+        let (header, thread, _) = ThreadStore::new(&root).load(&id)?;
         let disposition = format!(
             "attachment; filename=\"{}\"",
             ThreadExport::file_name(&header.id)
