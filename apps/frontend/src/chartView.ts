@@ -222,6 +222,50 @@ export interface Evidence {
   label: string;
   file: string;
   line: number | null;
+  kind?: string;
+}
+
+export function displayScope(folder: string): string {
+  return folder === '.' ? 'repo root' : folder;
+}
+
+export interface EvidenceGroup {
+  title: string;
+  items: Evidence[];
+  /** Starts closed: long and rarely the first thing to read. */
+  collapsed: boolean;
+}
+
+const TEST_FILE = /(^|\/)tests?\/|[._]test\.|_tests?\.rs$/;
+
+/** Evidence by what each link is. Groups without items are left out. */
+export function groupEvidence(
+  evidence: readonly Evidence[],
+  folder: string,
+  folderOf: (id: string) => string | undefined,
+): EvidenceGroup[] {
+  const titles = ['Depends on', 'Sends data to', 'Internal modules', 'Exercised by tests'] as const;
+  const buckets = new Map<string, Evidence[]>(titles.map((t) => [t, []]));
+  for (const ev of evidence) {
+    const title = TEST_FILE.test(ev.file)
+      ? 'Exercised by tests'
+      : folderOf(ev.to)?.startsWith(`${folder}/`)
+        ? 'Internal modules'
+        : ev.kind === 'data-flow'
+          ? 'Sends data to'
+          : 'Depends on';
+    buckets.get(title)!.push(ev);
+  }
+  return titles.flatMap((title) => {
+    const items = buckets.get(title)!;
+    return items.length ? [{ title, items, collapsed: title === 'Exercised by tests' }] : [];
+  });
+}
+
+/** `file` without the component folder and its `src/`. */
+export function evidencePath(file: string, folder: string): string {
+  const own = file.startsWith(`${folder}/`) ? file.slice(folder.length + 1) : file;
+  return own.startsWith('src/') ? own.slice(4) : own;
 }
 
 /** Evidence of the edges leaving `nodeId`, sorted by file and line. `file:line` strings
@@ -234,7 +278,7 @@ export function evidenceFor(
     .filter((e) => e.from === nodeId && e.kind !== 'contains' && e.evidence)
     .map((e) => {
       const m = /^(.*):(\d+)$/.exec(e.evidence!);
-      return { to: e.to, label: e.label ?? e.kind ?? '', file: m ? m[1]! : e.evidence!, line: m ? Number(m[2]) : null };
+      return { to: e.to, label: e.label ?? e.kind ?? '', file: m ? m[1]! : e.evidence!, line: m ? Number(m[2]) : null, kind: e.kind };
     })
     .sort((a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0));
 }

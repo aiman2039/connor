@@ -9,6 +9,7 @@ import {
   edgesWithin,
   ownerComponent,
   splitOwnEntries,
+  withoutIdleRoot,
 } from './componentLevel.js';
 import type { FlowEdge, FlowNode } from './types.js';
 
@@ -173,5 +174,17 @@ describe('canDrill', () => {
       true,
       false,
     ]);
+  });
+});
+
+describe('withoutIdleRoot', () => {
+  const nodes = [{ id: 'root', folder: '.' }, { id: 'a', folder: 'a' }];
+
+  it('drops a root with only containment edges', () => {
+    expect(withoutIdleRoot(nodes, [{ from: 'root', to: 'a', kind: 'contains' }]).map((n) => n.id)).toEqual(['a']);
+  });
+
+  it('keeps a root with a dependency', () => {
+    expect(withoutIdleRoot(nodes, [{ from: 'a', to: 'root', kind: 'dependency' }])).toHaveLength(2);
   });
 });

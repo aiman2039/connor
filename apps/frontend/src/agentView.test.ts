@@ -231,9 +231,9 @@ describe('contextTabs', () => {
     expect(contextTabs(null, { messages: 0, contextTokens: 0, summary: null }).map((t) => t.label)).toEqual([
       'Message',
       'System',
-      'Prefix/suffix · none',
+      'Prefix/suffix',
       'Rules',
-      'History · 0',
+      'History',
     ]);
   });
 });

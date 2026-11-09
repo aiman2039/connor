@@ -5,6 +5,13 @@ export function modelLabel(choice: AgentModelChoice): string {
   return `${choice.provider} · ${choice.model}`;
 }
 
+/** The server's model label without a repeated provider: `openai openai/x` is `openai/x`. */
+export function serverModelLabel(label: string): string {
+  const [provider, ...rest] = label.split(' ');
+  const model = rest.join(' ');
+  return provider && model.startsWith(`${provider}/`) ? model : label;
+}
+
 /** One string per choice, for Select values: `provider|model`. */
 export function modelKey(choice: AgentModelChoice): string {
   return `${choice.provider}|${choice.model}`;

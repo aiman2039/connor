@@ -191,3 +191,13 @@ export function edgesWithin(levels: readonly Pick<ExploredLevel, 'edges'>[], ent
   const ids = new Set(entries.map((n) => n.id));
   return levels.flatMap((l) => l.edges).filter((e) => ids.has(e.from) && ids.has(e.to));
 }
+
+/** Drops the repo root card when it has no dependency edges: Home already stands for it. */
+export function withoutIdleRoot<T extends Pick<FlowNode, 'id' | 'folder'>>(
+  nodes: readonly T[],
+  edges: readonly Pick<FlowEdge, 'from' | 'to' | 'kind'>[],
+): T[] {
+  return nodes.filter(
+    (n) => n.folder !== '.' || edges.some((e) => e.kind !== 'contains' && (e.from === n.id || e.to === n.id)),
+  );
+}
