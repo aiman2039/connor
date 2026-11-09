@@ -10,6 +10,7 @@ use super::grants::GrantHelpers;
 use super::hooks::{HookHelpers, HookOutcome};
 use super::mcp::{McpStart, McpTools};
 use super::prune::{KEEP_STEPS, PruneHelpers};
+use super::run_phase::{IllegalTransition, RunEvent, RunPhase};
 use super::thread::{
     AgentEvent, AgentThread, ContextItem, Decision, PendingTools, RunEnd, ToolCall,
 };
@@ -27,6 +28,20 @@ pub enum AgentError {
     AwaitingApproval,
     #[error("the thread has no pending permission request")]
     NothingPending,
+    #[error(transparent)]
+    Illegal(#[from] IllegalTransition),
+}
+
+impl AgentError {
+    /// A refused transition at the start of a run call: asking at the wrong time keeps
+    /// its own error; anything else is a bug in the run loop.
+    fn refused(err: IllegalTransition) -> Self {
+        match (err.from, err.event) {
+            (RunPhase::Paused, RunEvent::Send | RunEvent::Command) => Self::AwaitingApproval,
+            (_, RunEvent::Decision) => Self::NothingPending,
+            _ => Self::Illegal(err),
+        }
+    }
 }
 
 /// Runs model turns and tools for one thread.
@@ -129,9 +144,7 @@ impl AgentRunner<'_> {
         text: &str,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
-        if thread.pending.is_some() {
-            return Err(AgentError::AwaitingApproval);
-        }
+        Self::begin(thread, RunEvent::Send)?;
         let first_notice = thread.notices.len();
         let hooks = self.hooks(thread, on_event);
         let verdict = self
@@ -145,8 +158,10 @@ impl AgentRunner<'_> {
             )
             .await;
         if let Some(reason) = verdict.block {
+            thread.run.apply(RunEvent::HookBlock)?;
             return Ok(RunEnd::Blocked(reason));
         }
+        thread.run.apply(RunEvent::Send)?;
         // A message of attached images only has no text block (providers reject empty
         // text).
         let images_only = text.trim().is_empty()
@@ -182,6 +197,8 @@ impl AgentRunner<'_> {
         decision: Decision,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
+        Self::begin(thread, RunEvent::Decision)?;
+        thread.run.apply(RunEvent::Decision)?;
         let pending = thread.pending.take().ok_or(AgentError::NothingPending)?;
         let PendingTools {
             calls,
@@ -256,6 +273,7 @@ impl AgentRunner<'_> {
                     approval: next.clone(),
                     child_thread: child_thread.clone(),
                 });
+                thread.run.apply(RunEvent::NeedsApproval)?;
                 thread.pending = Some(PendingTools {
                     calls,
                     results,
@@ -272,12 +290,13 @@ impl AgentRunner<'_> {
             if let (Some(ContentBlock::ToolResult { content, .. }), true) = (results.last(), ran) {
                 thread.add_command_note(&ToolHelpers::argv(&first.input), content);
             }
+            thread.run.apply(RunEvent::CommandDone)?;
             return Ok(RunEnd::Done(StopReason::EndTurn));
         }
         let hooks = self.hooks(thread, on_event);
         match self
             .run_calls(thread, &hooks, &mcp, rest, results, on_event)
-            .await
+            .await?
         {
             StepEnd::Paused(approval) => Ok(RunEnd::Paused(approval)),
             StepEnd::Finished(results) => {
@@ -298,9 +317,8 @@ impl AgentRunner<'_> {
         argv: Vec<String>,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
-        if thread.pending.is_some() {
-            return Err(AgentError::AwaitingApproval);
-        }
+        Self::begin(thread, RunEvent::Command)?;
+        thread.run.apply(RunEvent::Command)?;
         let call = ToolCall {
             id: format!("cmd_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]),
             name: "run_command".to_string(),
@@ -339,6 +357,7 @@ impl AgentRunner<'_> {
                     approval: approval.clone(),
                     child_thread: child_thread.clone(),
                 });
+                thread.run.apply(RunEvent::NeedsApproval)?;
                 thread.pending = Some(PendingTools {
                     calls: vec![call],
                     results: Vec::new(),
@@ -349,7 +368,18 @@ impl AgentRunner<'_> {
                 return Ok(RunEnd::Paused(approval));
             }
         }
+        thread.run.apply(RunEvent::CommandDone)?;
         Ok(RunEnd::Done(StopReason::EndTurn))
+    }
+
+    /// Starts the run machine from the thread's state and checks `event` is legal.
+    fn begin(thread: &mut AgentThread, event: RunEvent) -> Result<(), AgentError> {
+        thread.run.start(thread.pending.is_some());
+        thread
+            .run
+            .check(event)
+            .map(|_| ())
+            .map_err(AgentError::refused)
     }
 
     /// Why plan mode refuses `call` on this thread; `None` when plan mode is off or the
@@ -379,10 +409,15 @@ impl AgentRunner<'_> {
                         text: CANCELLED.to_string(),
                     },
                 );
+                thread.run.apply(RunEvent::Cancel)?;
                 return Ok(RunEnd::Blocked(CANCELLED.to_string()));
             }
-            if self.compact_at_tokens > 0 && thread.context_tokens > self.compact_at_tokens {
-                self.relieve_context(thread, on_event).await?;
+            if self.compact_at_tokens > 0
+                && thread.context_tokens > self.compact_at_tokens
+                && let Err(err) = self.relieve_context(thread, on_event).await
+            {
+                thread.run.apply(RunEvent::ModelError)?;
+                return Err(err);
             }
             let wrap = PromptWrap::collect(self.workspace_root, &thread.scope);
             let (system, items) = self.system_prompt(thread, &wrap);
@@ -391,7 +426,7 @@ impl AgentRunner<'_> {
             }
             AttachmentStore::new(self.workspace_root).hydrate(&mut thread.messages);
             let messages = Self::wrap_user_prompts(&thread.messages, &wrap);
-            let response = self
+            let response = match self
                 .client
                 .complete(&ModelRequest {
                     model: self.model,
@@ -400,7 +435,14 @@ impl AgentRunner<'_> {
                     tools: &tools,
                     max_tokens: self.max_tokens,
                 })
-                .await?;
+                .await
+            {
+                Ok(response) => response,
+                Err(err) => {
+                    thread.run.apply(RunEvent::ModelError)?;
+                    return Err(err.into());
+                }
+            };
             for text in &response.notices {
                 Self::emit(thread, on_event, AgentEvent::Notice { text: text.clone() });
             }
@@ -430,6 +472,7 @@ impl AgentRunner<'_> {
                         thread.push_user_blocks(vec![ContentBlock::Text {
                             text: format!("[hook] {reason}"),
                         }]);
+                        thread.run.apply(RunEvent::TurnEndBlock)?;
                         continue;
                     }
                     self.run_checks(thread, on_event).await;
@@ -441,11 +484,13 @@ impl AgentRunner<'_> {
                         stop: response.stop.clone(),
                     },
                 );
+                thread.run.apply(RunEvent::EndTurn)?;
                 return Ok(RunEnd::Done(response.stop));
             }
+            thread.run.apply(RunEvent::ToolUse)?;
             match self
                 .run_calls(thread, &hooks, mcp, &calls, Vec::new(), on_event)
-                .await
+                .await?
             {
                 StepEnd::Paused(approval) => return Ok(RunEnd::Paused(approval)),
                 StepEnd::Finished(results) => thread.push_user_blocks(results),
@@ -458,6 +503,7 @@ impl AgentRunner<'_> {
                 steps: self.max_steps,
             },
         );
+        thread.run.apply(RunEvent::StepLimit)?;
         Ok(RunEnd::StepLimit)
     }
 
@@ -471,7 +517,7 @@ impl AgentRunner<'_> {
         calls: &[ToolCall],
         mut results: Vec<ContentBlock>,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
-    ) -> StepEnd {
+    ) -> Result<StepEnd, AgentError> {
         for (index, call) in calls.iter().enumerate() {
             if thread.cancel_requested() {
                 let content = format!("not run: {CANCELLED}");
@@ -513,6 +559,7 @@ impl AgentRunner<'_> {
                         approval: approval.clone(),
                         child_thread: child_thread.clone(),
                     });
+                    thread.run.apply(RunEvent::NeedsApproval)?;
                     thread.pending = Some(PendingTools {
                         calls: calls[index..].to_vec(),
                         results,
@@ -520,11 +567,12 @@ impl AgentRunner<'_> {
                         child_thread,
                         user_command: false,
                     });
-                    return StepEnd::Paused(approval);
+                    return Ok(StepEnd::Paused(approval));
                 }
             }
         }
-        StepEnd::Finished(results)
+        thread.run.apply(RunEvent::Results)?;
+        Ok(StepEnd::Finished(results))
     }
 
     /// One tool call with its hooks: `pre_tool` may block it (the model sees why);
@@ -1514,6 +1562,47 @@ mod tests {
         );
         // The second request saw the first one's history unchanged (append-only).
         assert_eq!(requests[1].messages[..1], requests[0].messages[..]);
+    }
+
+    #[tokio::test]
+    async fn a_run_follows_the_table_across_a_pause_and_replays_from_its_log() {
+        use crate::agent::{RunEvent, RunMachine, RunPhase};
+        let mut f = Fixture::new(vec![
+            call(
+                "c1",
+                "write_file",
+                json!({ "path": "b/new.txt", "content": "x" }),
+            ),
+            text("written"),
+        ]);
+        f.send("write b").await;
+        assert_eq!(f.thread.run.phase(), RunPhase::Paused);
+        f.resume(Decision::AllowOnce).await;
+        assert_eq!(f.thread.run.phase(), RunPhase::Ended);
+        let events: Vec<RunEvent> = f.thread.run.unsaved().iter().map(|t| t.event).collect();
+        assert_eq!(
+            events,
+            [
+                RunEvent::Send,
+                RunEvent::ToolUse,
+                RunEvent::NeedsApproval,
+                RunEvent::Decision,
+                RunEvent::Results,
+                RunEvent::EndTurn,
+            ]
+        );
+        assert_eq!(RunMachine::replay(f.thread.run.unsaved()), Ok(6));
+    }
+
+    #[tokio::test]
+    async fn a_decision_without_a_pending_call_is_refused_by_the_table() {
+        let mut f = Fixture::new(vec![text("hi")]);
+        let err = runner(&f.client, &f.root, &f.config)
+            .resume(&mut f.thread, Decision::AllowOnce, &mut |_| {})
+            .await
+            .unwrap_err();
+        assert!(matches!(err, AgentError::NothingPending), "{err:?}");
+        assert!(f.thread.run.unsaved().is_empty());
     }
 
     #[tokio::test]

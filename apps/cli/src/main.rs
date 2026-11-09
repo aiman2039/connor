@@ -32,6 +32,7 @@ use baseline::{BaselineRun, BaselineSource};
 use chat::{ChatArgs, ChatCommand};
 use clap::{Parser, Subcommand, ValueEnum};
 use connor_backend::acp::{AcpServer, AcpServerInput};
+use connor_backend::agent::{RunMachine, ThreadStore};
 use connor_backend::check::{CheckHelpers, CheckMode, CheckReport, Code};
 use connor_backend::fix::{FixHelpers, FixOptions};
 use connor_backend::init::InitHelpers;
@@ -99,6 +100,14 @@ enum SpecCommands {
         /// Repo root. Default: git top-level of the current directory.
         #[arg(long)]
         root: Option<PathBuf>,
+    },
+    /// Check the run transitions in the thread logs against the agent's transition table.
+    Replay {
+        /// Repo root. Default: git top-level of the current directory.
+        #[arg(long)]
+        root: Option<PathBuf>,
+        /// One thread id. Default: every thread.
+        thread: Option<String>,
     },
 }
 
@@ -207,6 +216,9 @@ fn main() -> ExitCode {
         Commands::Serve(args) => ServeCommand::execute(&args),
         Commands::Spec(SpecCommands::Mermaid { root }) => SpecCommand::mermaid(root.as_deref()),
         Commands::Spec(SpecCommands::Migrate { root }) => SpecCommand::migrate(root.as_deref()),
+        Commands::Spec(SpecCommands::Replay { root, thread }) => {
+            SpecCommand::replay(root.as_deref(), thread.as_deref())
+        }
         Commands::Api(command) => ApiCommand::execute(&command),
         Commands::Trace(command) => TraceCommand::execute(&command),
     };
@@ -499,6 +511,40 @@ impl SpecCommand {
             migrated.len()
         );
         Ok(ExitCode::SUCCESS)
+    }
+
+    /// Prints one line per thread log; exit 1 when a logged transition is illegal.
+    fn replay(root: Option<&Path>, thread: Option<&str>) -> Result<ExitCode, String> {
+        let root = RootHelpers::resolve(root)?;
+        let store = ThreadStore::new(&root);
+        let ids = match thread {
+            Some(id) => vec![id.to_string()],
+            None => store
+                .list()
+                .map_err(|err| err.to_string())?
+                .into_iter()
+                .map(|header| header.id)
+                .collect(),
+        };
+        let mut out = std::io::stdout();
+        let mut failed = false;
+        for id in ids {
+            let log = store.transitions(&id).map_err(|err| err.to_string())?;
+            match RunMachine::replay(&log) {
+                Ok(count) => {
+                    let _ = writeln!(out, "{id}: {count} transition(s) ok");
+                }
+                Err(err) => {
+                    failed = true;
+                    let _ = writeln!(out, "{id}: {err}");
+                }
+            }
+        }
+        Ok(if failed {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        })
     }
 
     fn mermaid(root: Option<&Path>) -> Result<ExitCode, String> {

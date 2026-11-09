@@ -24,6 +24,8 @@ impl Code {
             Self::C0012 => C0012,
             Self::C0013 => C0013,
             Self::C0015 => C0015,
+            Self::C0016 => C0016,
+            Self::C0017 => C0017,
         }
     }
 }
@@ -91,6 +93,65 @@ member of the cycle, in sorted order. The target is the cycle id:
 
 Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.
+"#;
+
+const C0016: &str = r#"C0016: a `machine` block does not match its code.
+
+A `machine` block names an enum (`enum <folder>.<Symbol>`) and a table of
+`(From, Event, To)` entries (`table <folder>.<Symbol>`). Every state must be a variant of
+the enum (snake_case) and every variant a state; every transition must be a table entry and
+every entry a transition. A symbol that is unknown gives this code too.
+
+Example:
+
+    machine run
+      enum a.Phase
+      table a.TABLE
+      initial idle
+      terminal done
+      idle -> done on finish
+
+    error[C0016]: machine `run`: code table entry `idle -> done on other` is not in the spec
+
+Fix: change the `machine` block or the code so they say the same.
+
+Suppress: only for an intentional, temporary difference.
+
+    allow C0016 run reason "state lands in the next change"
+
+Stage: 4 of 4 (flows). By default, `connor check` stops after the first stage with
+findings; `connor check --all` runs every stage.
+"#;
+
+const C0017: &str = r#"C0017: the search of a `machine` found a problem.
+
+`connor check` searches every `machine` exhaustively from its `initial` state. It finds:
+
+  * a dead end: a state with no path to a `terminal` state, including a cycle without an exit;
+  * a state that the search cannot reach from `initial`;
+  * a `terminal` state that has a transition out;
+  * a broken `invariant`, with a shortest counterexample path.
+
+Example:
+
+    machine run
+      enum a.Phase
+      table a.TABLE
+      initial idle
+      terminal done
+      idle -> stuck on wait
+      idle -> done on finish
+
+    error[C0017]: machine `run`: dead end: state `stuck` cannot reach a terminal state
+
+Fix: add the missing transition, remove the state, or correct the invariant.
+
+Suppress: only for an intentional, temporary state.
+
+    allow C0017 run reason "exit added in the next change"
+
+Stage: 4 of 4 (flows). By default, `connor check` stops after the first stage with
+findings; `connor check --all` runs every stage.
 "#;
 
 const C0001: &str = r#"C0001: a folder has a package manifest or source files but no `.connor.jsonc` file.

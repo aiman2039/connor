@@ -21,10 +21,17 @@
 //! flow check
 //!   apps/cli.execute -> apps/backend/src/check.run
 //!   emits report
+//! machine run
+//!   enum apps/cli.Phase
+//!   table apps/cli.PHASE_TABLE
+//!   initial idle
+//!   terminal done
+//!   idle -> done on finish
 //! ```
 //! ````
 
 mod editor;
+mod machine;
 mod markdown;
 mod mermaid;
 mod migrate;
@@ -50,6 +57,7 @@ pub struct Spec {
     pub never: Vec<FolderRef>,
     pub allows: Vec<SpecAllow>,
     pub flows: Vec<Flow>,
+    pub machines: Vec<Machine>,
     /// False when the root spec says `acyclic off` (no C0015 findings).
     pub acyclic: bool,
 }
@@ -84,6 +92,41 @@ pub struct Flow {
 pub struct FlowStep {
     pub from: Endpoint,
     pub to: Endpoint,
+    pub line: usize,
+}
+
+/// A `machine` block: one state machine, compared with its enum and transition table in
+/// the code and searched exhaustively (dead ends, unreachable states, invariant breaks).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Machine {
+    pub name: String,
+    pub line: usize,
+    /// The code enum; states are its variants in snake_case.
+    pub states_enum: Endpoint,
+    /// The code table of `(From, Event, To)` entries.
+    pub table: Endpoint,
+    pub initial: String,
+    pub terminal: Vec<String>,
+    pub transitions: Vec<Transition>,
+    pub invariants: Vec<Invariant>,
+}
+
+/// `<from> -> <to> on <event>`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Transition {
+    pub from: String,
+    pub to: String,
+    pub event: String,
+    pub line: usize,
+}
+
+/// `invariant <from> -> <to> via <state>`: every path passes through `state`.
+/// `invariant never <from> -> <to>`: no path exists (`via` is `None`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Invariant {
+    pub from: String,
+    pub to: String,
+    pub via: Option<String>,
     pub line: usize,
 }
 

@@ -119,6 +119,14 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `flow <name>` | Start a flow. The indented lines below it are its steps. |
 | `  <from> -> <to>` | A flow step. Each end is `<folder>` or `<folder>.<symbol>`. Code must call from `from` to `to` (C0011). |
 | `  emits <event>` | A note on the flow. Shown in diagrams; not checked. |
+| `machine <name>` | Start a state machine. The indented lines below it declare it. |
+| `  enum <folder>.<symbol>` | The code enum of the states (its variants in snake_case). |
+| `  table <folder>.<symbol>` | The code table of `(From, Event, To)` entries. |
+| `  initial <state>` | The start state. |
+| `  terminal <state>, <state>` | States where a run ends. |
+| `  <from> -> <to> on <event>` | One transition. A state may have one transition per event. |
+| `  invariant <from> -> <to> via <state>` | Every path from `from` to `to` passes through `state`. |
+| `  invariant never <from> -> <to>` | No path from `from` reaches `to`. |
 
 A component never needs to list its own child folders in `uses`.
 
@@ -164,6 +172,27 @@ flow check
 ```
 
 A step to a symbol that does not exist is C0012. A step with no call behind it is C0011.
+
+### Machines
+
+A `machine` declares a state machine that the code implements as one enum and one table of
+`(From, Event, To)` entries. `connor check` compares them both ways (C0016) and searches
+the declared machine exhaustively for dead ends, unreachable states and broken invariants
+(C0017). From `apps/backend/src/agent/.connor.md`:
+
+```connor
+machine agent_run
+  enum apps/backend/src/agent.RunPhase
+  table apps/backend/src/agent.RUN_TRANSITIONS
+  initial idle
+  terminal ended
+  paused -> running_tools on decision
+  invariant paused -> calling_model via running_tools
+```
+
+`connor spec mermaid` draws each machine as a state diagram. The agent refuses a
+transition that the table does not allow, and writes each transition to the thread log.
+`connor spec replay [<thread>]` checks the logged transitions against the table.
 
 ## `/init`
 

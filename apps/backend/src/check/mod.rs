@@ -13,6 +13,7 @@ mod drift;
 mod explain;
 mod flows;
 mod list;
+mod machines;
 mod scoped;
 mod transitive;
 
@@ -29,6 +30,7 @@ pub use diagnostic::{Code, Diagnostic, Stage};
 use drift::DriftHelpers;
 use flows::FlowHelpers;
 pub use list::ComponentSummary;
+use machines::{MachineCheck, MachineHelpers};
 pub use scoped::{CheckTarget, ComponentFindings, TouchedFindings};
 use transitive::TransitiveHelpers;
 
@@ -275,7 +277,19 @@ impl CheckHelpers {
             }
             Stage::Flows => {
                 let facts = Self::code_facts(input, cache)?;
-                FlowHelpers::check(input.components, &input.folders, &facts.graph, &facts.edges)
+                let mut out = FlowHelpers::check(
+                    input.components,
+                    &input.folders,
+                    &facts.graph,
+                    &facts.edges,
+                );
+                out.extend(MachineHelpers::check(&MachineCheck {
+                    workspace_root: input.workspace_root,
+                    components: input.components,
+                    folders: &input.folders,
+                    graph: &facts.graph,
+                }));
+                out
             }
         })
     }

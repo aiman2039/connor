@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::agent::checks::NOTE_PREFIXES;
+use crate::agent::run_phase::RunTransition;
 use crate::agent::thread::{AgentThread, PendingTools, ThreadNotice};
 use crate::agent::todo::TodoItem;
 use crate::agent::worktree::{ThreadWorktree, WorktreeHelpers};
@@ -188,6 +189,9 @@ struct ThreadState {
     usage: Usage,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     plan: bool,
+    /// Run transitions taken since the previous state record. Older logs have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    transitions: Vec<RunTransition>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     todos: Vec<TodoItem>,
     /// The trailing user message that was not sent yet.
@@ -361,6 +365,7 @@ impl ThreadStore {
         lines.push_str(&Self::state_line(thread, final_len)?);
         Self::append_raw(&self.path(&thread.id), &lines)?;
         thread.notices_saved = thread.notices.len();
+        thread.run.mark_saved();
         Ok(thread.compacted_messages + final_len)
     }
 
@@ -456,6 +461,7 @@ impl ThreadStore {
             rewritten_messages,
             usage,
             plan,
+            transitions: _,
             todos,
             tail,
             saved_ms: _,
@@ -492,6 +498,20 @@ impl ThreadStore {
         thread.notices_saved = notices.len();
         thread.notices = notices;
         Ok((header, thread, saved))
+    }
+
+    /// The thread's logged run transitions, in order. Empty for logs older than them.
+    pub fn transitions(&self, id: &str) -> Result<Vec<RunTransition>, StoreError> {
+        let path = self.path(id);
+        let text = Self::read_log(&path).map_err(|source| Self::io(&path, source))?;
+        Ok(Self::parse(&path, &text)?
+            .into_iter()
+            .filter_map(|record| match record {
+                Record::State(state) => Some(state.transitions),
+                _ => None,
+            })
+            .flatten()
+            .collect())
     }
 
     /// The thread's newest header, without loading its messages.
@@ -650,6 +670,7 @@ impl ThreadStore {
                 .collect(),
             usage: thread.usage,
             plan: thread.plan,
+            transitions: thread.run.unsaved().to_vec(),
             todos: thread.todos.clone(),
             tail: thread.messages.get(final_len).cloned(),
             saved_ms: Self::now_ms(),
@@ -1052,6 +1073,29 @@ mod tests {
         assert_eq!(loaded.scope_grants, thread.scope_grants);
         assert!(loaded.plan);
         assert_eq!(loaded.todos, thread.todos);
+    }
+
+    #[test]
+    fn transitions_are_saved_once_and_replayed_in_order() {
+        use crate::agent::{RunEvent, RunMachine};
+        let store = store();
+        let mut thread = AgentThread::new("t1".to_string(), "a".to_string(), "g".to_string());
+        store.create(&header("t1"), &thread).unwrap();
+        thread.run.start(false);
+        thread.run.apply(RunEvent::Send).unwrap();
+        thread.run.apply(RunEvent::EndTurn).unwrap();
+        let saved = store.save(&mut thread, 0).unwrap();
+        assert!(thread.run.unsaved().is_empty());
+        thread.run.start(false);
+        thread.run.apply(RunEvent::Command).unwrap();
+        thread.run.apply(RunEvent::CommandDone).unwrap();
+        store.save(&mut thread, saved).unwrap();
+        let log = store.transitions("t1").unwrap();
+        assert_eq!(log.len(), 4);
+        assert_eq!(RunMachine::replay(&log), Ok(4));
+        // A log with no transition records replays to nothing and still opens.
+        let (_, loaded, _) = store.load("t1").unwrap();
+        assert!(loaded.run.unsaved().is_empty());
     }
 
     #[test]
