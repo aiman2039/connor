@@ -1131,6 +1131,28 @@ pub(crate) mod tests {
         assert!(root.join("b/no").exists());
     }
 
+    /// A refused secret is neither output nor a request to drop the sandbox.
+    #[tokio::test]
+    async fn run_command_does_not_return_a_secret_or_offer_to_unsandbox() {
+        if Sandbox::detect() == Sandbox::None {
+            crate::scope::test_skip::skipped("no OS sandbox");
+            return;
+        }
+        let root = repo_outside_temp("tools-secret");
+        std::fs::write(root.join(".env"), "MARKER_NOT_A_SECRET").unwrap();
+        std::fs::write(root.join("a/code.txt"), "MARKER_IN_CODE").unwrap();
+        let ctx = ToolContext {
+            workspace_root: &root,
+            scope: "a",
+            thread_id: "t1",
+        };
+        let input = json!({ "argv": ["grep", "-r", "MARKER", "."] });
+        let out = ToolHelpers::execute(&ctx, "run_command", &input, Gate::Approved).await;
+        let (text, _) = content(&out);
+        assert!(!text.contains("NOT_A_SECRET"), "{out:?}");
+        assert!(text.contains("MARKER_IN_CODE"), "{out:?}");
+    }
+
     #[test]
     fn sandbox_can_write_cargo_caches_but_not_cargo_bin_or_config() {
         let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {

@@ -1,4 +1,5 @@
-//! OS sandbox for agent commands: reads anywhere, writes only to listed folders.
+//! OS sandbox for agent commands: reads anywhere except secret files, writes only to
+//! listed folders.
 //!
 //! - macOS: Seatbelt (`sandbox-exec`) with a deny-by-default write policy.
 //! - Linux: bubblewrap (`bwrap`): the filesystem is mounted read-only and only the
@@ -10,6 +11,10 @@
 //! scope. Seatbelt denies them by path. Bubblewrap can only re-bind paths that exist, so
 //! a new spec file or baseline is found by comparing [`WritePolicy::spec_files`] after
 //! the command.
+//!
+//! Secret files ([`ScopeHelpers::secret_name`]) cannot be read. Seatbelt denies them by
+//! name at any path. Bubblewrap mounts an empty file or folder over each one found at the
+//! start, so a file made later is not covered.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -17,7 +22,7 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 use crate::api::BASELINE_FILE;
-use crate::scope::META_FILE;
+use crate::scope::{META_FILE, RepoTrust, SECRET_NAME_PREFIX, ScopeHelpers};
 use crate::spec::SPEC_FILE;
 
 /// Folders the protected-file scan does not enter: build output and dependencies.
@@ -128,6 +133,7 @@ impl Sandbox {
                 for path in policy.read_only_paths() {
                     out.extend(["--ro-bind".to_string(), path.clone(), path]);
                 }
+                out.extend(policy.secret_masks());
                 out.push("--".to_string());
                 out.extend_from_slice(argv);
                 out
@@ -168,13 +174,23 @@ impl Sandbox {
     }
 
     /// True when command output shows a write this sandbox refused. Each sandbox has one
-    /// error: other programs print "Operation not permitted" for their own reasons.
+    /// error: other programs print "Operation not permitted" for their own reasons. A line
+    /// about a secret file does not count: that refusal is the policy, so the user is not
+    /// asked to run the command without the sandbox.
     pub fn blocked_write(self, output: &str) -> bool {
-        match self {
-            Self::Seatbelt => output.contains("Operation not permitted"),
-            Self::Bubblewrap => output.contains("Read-only file system"),
-            Self::None => false,
-        }
+        let error = match self {
+            Self::Seatbelt => "Operation not permitted",
+            Self::Bubblewrap => "Read-only file system",
+            Self::None => return false,
+        };
+        output
+            .lines()
+            .any(|line| line.contains(error) && !Self::names_secret(line))
+    }
+
+    fn names_secret(line: &str) -> bool {
+        line.split(['/', ':', '\'', '"', ' '])
+            .any(ScopeHelpers::secret_name)
     }
 }
 
@@ -234,8 +250,90 @@ impl WritePolicy {
             .collect()
     }
 
+    /// The repo and, for a linked worktree, its main checkout: an ignored `.env` stays in
+    /// the main checkout, not in the thread's worktree.
+    fn secret_roots(&self) -> Vec<PathBuf> {
+        let mut roots = vec![self.root.clone()];
+        let main = RepoTrust::main_root(&self.root);
+        if main != self.root {
+            roots.push(main);
+        }
+        roots
+    }
+
+    fn has_secret_part(path: &Path) -> bool {
+        path.components()
+            .any(|part| ScopeHelpers::secret_name(&part.as_os_str().to_string_lossy()))
+    }
+
+    /// Secret names under `root`, without those inside a secret folder: the folder's mask
+    /// covers them.
+    fn secret_files(root: &Path) -> Vec<PathBuf> {
+        let in_secret_folder = |path: &Path| {
+            path.strip_prefix(root)
+                .ok()
+                .and_then(Path::parent)
+                .is_some_and(Self::has_secret_part)
+        };
+        ignore::WalkBuilder::new(root)
+            .standard_filters(false)
+            .filter_entry(|entry| {
+                let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
+                !(is_dir && UNSCANNED_DIRS.iter().any(|d| entry.file_name() == *d))
+            })
+            .build()
+            .flatten()
+            .filter(|entry| {
+                entry.depth() > 0 && ScopeHelpers::secret_name(&entry.file_name().to_string_lossy())
+            })
+            .map(ignore::DirEntry::into_path)
+            .filter(|path| !in_secret_folder(path))
+            .collect()
+    }
+
+    /// Bubblewrap arguments that hide each secret that exists today: an empty read-only
+    /// file, so a program that loads an optional `.env` goes on, or an empty folder.
+    /// They come after every other bind: a later mount wins.
+    fn secret_masks(&self) -> Vec<String> {
+        let found: BTreeSet<PathBuf> = self
+            .secret_roots()
+            .iter()
+            .flat_map(|root| Self::secret_files(root))
+            .filter_map(|path| path.canonicalize().ok())
+            .collect();
+        found
+            .iter()
+            .flat_map(|path| {
+                let shown = path.display().to_string();
+                if path.is_dir() {
+                    vec!["--tmpfs".to_string(), shown]
+                } else {
+                    vec!["--ro-bind".to_string(), "/dev/null".to_string(), shown]
+                }
+            })
+            .collect()
+    }
+
+    /// Paths with a secret-named part. Every folder on the disk counts, so moving a folder
+    /// does not free its `.env`. A repo inside a secret-named folder is matched below its
+    /// root only: otherwise each of its files would match.
+    fn secret_regex(&self) -> String {
+        let name = format!("{}[^/]*(/.*)?$", Self::regex_escape(SECRET_NAME_PREFIX));
+        let roots = self.secret_roots();
+        if !roots.iter().any(|root| Self::has_secret_part(root)) {
+            return format!("^/(.*/)?{name}");
+        }
+        let roots: Vec<String> = roots
+            .iter()
+            .map(|root| Self::regex_escape(&root.display().to_string()))
+            .collect();
+        format!("^({})/(.*/)?{name}", roots.join("|"))
+    }
+
     /// Seatbelt rules after the writable folders. The last matching rule wins, so the
-    /// scratch folders come last: Connor's own tests write spec files under `target`.
+    /// scratch folders come after the protected files: Connor's own tests write spec files
+    /// under `target`. The secrets come last. Reading a secret's metadata stays allowed
+    /// (`ls`, `test -f`); removing or renaming one is refused, or a rename would free it.
     fn seatbelt_rules(&self) -> String {
         let root = self.root.display().to_string();
         let specs = format!(
@@ -249,8 +347,9 @@ impl WritePolicy {
             .iter()
             .map(|dir| format!("(subpath {})", path(dir)))
             .collect();
+        let secrets = self.secret_regex();
         format!(
-            "(deny file-write* (regex #\"{specs}\") (subpath {}) (subpath {}) (literal {}))(allow file-write* {})",
+            "(deny file-write* (regex #\"{specs}\") (subpath {}) (subpath {}) (literal {}))(allow file-write* {})(deny file-read-data file-write-unlink (regex #\"{secrets}\"))",
             path(".git"),
             path(".connor-state"),
             path(BASELINE_FILE),
@@ -291,6 +390,142 @@ mod tests {
         assert!(Sandbox::Bubblewrap.blocked_write(erofs));
         assert!(!Sandbox::Bubblewrap.blocked_write(eperm));
         assert!(!Sandbox::None.blocked_write(eperm));
+    }
+
+    #[test]
+    fn a_refused_secret_is_not_a_blocked_write() {
+        for line in [
+            "cat: .env: Operation not permitted",
+            "rg: ./a/.env.local: Operation not permitted (os error 1)",
+        ] {
+            assert!(!Sandbox::Seatbelt.blocked_write(line), "{line}");
+        }
+        let both = "grep: .env: Operation not permitted\ntouch: b: Operation not permitted";
+        assert!(Sandbox::Seatbelt.blocked_write(both));
+        assert!(!Sandbox::Bubblewrap.blocked_write("mv: .env: Read-only file system"));
+    }
+
+    #[test]
+    fn seatbelt_secret_regex_follows_the_read_file_rule() {
+        let open = policy(Path::new("/w/repo"), &[]).secret_regex();
+        assert_eq!(open, "^/(.*/)?\\.env[^/]*(/.*)?$");
+        let inside = policy(Path::new("/w/.envs/repo"), &[]).secret_regex();
+        assert_eq!(inside, "^(/w/\\.envs/repo)/(.*/)?\\.env[^/]*(/.*)?$");
+        assert!(ScopeHelpers::secret_name(SECRET_NAME_PREFIX));
+    }
+
+    #[test]
+    fn bubblewrap_masks_secrets_after_every_bind() {
+        let root = protected_repo("bwrap-secret");
+        std::fs::create_dir_all(root.join("a/.env.d/deep")).unwrap();
+        for file in [".env", "a/.env.local", "a/.env.d/deep/.env", "target/.env"] {
+            std::fs::write(root.join(file), "s").unwrap();
+        }
+        let argv = Sandbox::Bubblewrap.wrap(
+            &["ls".to_string()],
+            &policy(&root, std::slice::from_ref(&root)),
+        );
+        let last_bind = argv
+            .windows(3)
+            .rposition(|w| w[0] == "--ro-bind" && w[1] == w[2])
+            .unwrap();
+        let full = |tail: &str| root.join(tail).display().to_string();
+        for file in [".env", "a/.env.local"] {
+            let full = full(file);
+            let at = argv
+                .windows(3)
+                .position(|w| w == ["--ro-bind", "/dev/null", full.as_str()]);
+            assert!(at.unwrap_or(0) > last_bind, "{file}: {argv:?}");
+        }
+        let folder = full("a/.env.d");
+        let at = argv
+            .windows(2)
+            .position(|w| w == ["--tmpfs", folder.as_str()]);
+        assert!(at.unwrap_or(0) > last_bind, "{argv:?}");
+        assert!(!argv.iter().any(|a| a.ends_with("deep/.env")), "{argv:?}");
+        assert!(!argv.iter().any(|a| a.ends_with("target/.env")), "{argv:?}");
+    }
+
+    #[test]
+    fn a_linked_worktree_also_hides_the_secrets_of_its_main_checkout() {
+        let main = protected_repo("bwrap-main");
+        let tree = main.join(".connor-state/worktrees/t1");
+        let admin = main.join(".git/worktrees/t1");
+        std::fs::create_dir_all(&tree).unwrap();
+        std::fs::create_dir_all(&admin).unwrap();
+        std::fs::write(tree.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+        std::fs::write(
+            admin.join("gitdir"),
+            format!("{}\n", tree.join(".git").display()),
+        )
+        .unwrap();
+        std::fs::write(main.join(".env"), "s").unwrap();
+        let argv = Sandbox::Bubblewrap.wrap(
+            &["ls".to_string()],
+            &policy(&tree, std::slice::from_ref(&tree)),
+        );
+        let shown = main.join(".env").display().to_string();
+        assert!(
+            argv.windows(3)
+                .any(|w| w == ["--ro-bind", "/dev/null", shown.as_str()]),
+            "{argv:?}"
+        );
+    }
+
+    /// The real sandbox of this machine. The fixture holds a marker, not a real value.
+    #[test]
+    fn a_sandboxed_command_cannot_read_a_secret_but_runs_next_to_it() {
+        let sandbox = Sandbox::detect();
+        if sandbox == Sandbox::None {
+            crate::scope::test_skip::skipped("no OS sandbox");
+            return;
+        }
+        let root = protected_repo("secret-real");
+        let marker = "MARKER_NOT_A_SECRET";
+        std::fs::create_dir_all(root.join("a/.env.d")).unwrap();
+        for file in [".env", "a/.env.local", "a/.env.d/key"] {
+            std::fs::write(root.join(file), marker).unwrap();
+        }
+        std::fs::write(root.join("a/plain.txt"), "plain").unwrap();
+        std::os::unix::fs::symlink(root.join(".env"), root.join("a/link")).unwrap();
+        let policy = policy(&root, std::slice::from_ref(&root));
+        let run = |script: &str| {
+            let argv = sandbox.wrap(&["sh".into(), "-c".into(), script.into()], &policy);
+            let out = std::process::Command::new(&argv[0])
+                .args(&argv[1..])
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            (out.status.success(), text)
+        };
+        for script in [
+            "cat .env",
+            "cat a/.env.local",
+            "cat a/.env.d/key",
+            "cat a/link",
+            "cat .ENV",
+            "cp .env a/copy; cat a/copy",
+            "mv .env a/moved; cat a/moved",
+            "ln .env a/hard; cat a/hard",
+            "mv a b; cat b/.env.local; mv b a",
+            "grep -r MARKER .",
+        ] {
+            let (_, output) = run(script);
+            assert!(!output.contains(marker), "{script}: {output}");
+        }
+        assert_eq!(std::fs::read_to_string(root.join(".env")).unwrap(), marker);
+        let (ok, output) = run("cat a/plain.txt && ls -a && test -e .env && echo x > a/new");
+        assert!(ok, "{output}");
+        assert!(
+            output.contains("plain") && output.contains(".env"),
+            "{output}"
+        );
+        assert!(root.join("a/new").exists());
     }
 
     #[test]

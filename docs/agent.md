@@ -115,7 +115,8 @@ command or check (1 MB for a hook) and says how many bytes it dropped.
 
 ## Sandbox
 
-Commands run in an OS sandbox: they can read anywhere and write only to allowed folders.
+Commands run in an OS sandbox: they can read anywhere except secret files and write only
+to allowed folders.
 
 - macOS: Seatbelt (`/usr/bin/sandbox-exec`).
 - Linux: bubblewrap (`bwrap`). Install it; without it, commands run without a sandbox and
@@ -131,6 +132,11 @@ Commands run in an OS sandbox: they can read anywhere and write only to allowed 
   command that makes a new spec file or baseline has it removed, and the user is asked to run the
   command without the sandbox. `target` and `.connor-cache` are exempt: they hold build
   output only.
+- Secret files (`.env*`, the same name rule as `read_file`) cannot be read. Seatbelt
+  refuses the read at any path, and refuses to delete or rename them. Bubblewrap mounts
+  an empty file or folder over those in the repo and its main checkout when the command
+  starts, except in `target`, `node_modules`, `.git` and `.connor-state`. Other commands
+  in the repo still work. A virtualenv named `.env` is also covered: use `.venv`.
 
 ## Worktrees
 

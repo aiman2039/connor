@@ -79,7 +79,7 @@ impl RepoTrust {
     /// The checkout that owns `root`: the main checkout for a linked git worktree, else
     /// `root`. A `.git` file only counts when the main repo points back at it, so a repo
     /// cannot borrow the trust of another repo with a forged `.git` file.
-    fn main_root(root: &Path) -> PathBuf {
+    pub(crate) fn main_root(root: &Path) -> PathBuf {
         let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
         Self::linked_worktree_main(&root).unwrap_or(root)
     }
