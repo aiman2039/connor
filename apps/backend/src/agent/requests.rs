@@ -1,7 +1,7 @@
 //! Change requests: an agent asks for a change in another component instead of editing
 //! across the boundary. One JSON file per request, `.connor-state/requests/<id>.json`
 //! (git-ignored), always in the main tree. The user opens a request as a new thread
-//! scoped to that component, or dismisses it. The web routes and `connor chat` both
+//! scoped to that component, or dismisses it. The web routes and `connor tui` both
 //! accept and dismiss through [`RequestStore`], so they behave the same.
 
 use std::path::{Path, PathBuf};

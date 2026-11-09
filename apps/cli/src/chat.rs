@@ -1,13 +1,13 @@
-//! `connor chat`: the terminal frontend for the agent loop.
+//! `connor chat`: one message to the agent loop, then exit. `connor tui` is the
+//! interactive session.
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use connor_backend::agent::{
-    AcceptRequest, AcceptedRequest, AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest,
-    Decision, NewWorktree, RequestStatus, RequestStore, RunEnd, ThreadHeader, ThreadLock,
-    ThreadStore, ThreadWorktree, WorktreeHelpers,
+    AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest, Decision, NewWorktree,
+    RequestStore, RunEnd, ThreadHeader, ThreadLock, ThreadStore, ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::feedback::FeedbackLog;
@@ -25,7 +25,7 @@ const SHOWN_RESULT_CHARS: usize = 400;
 
 #[derive(clap::Args)]
 pub struct ChatArgs {
-    /// Message to send. Without it, `chat` reads messages from stdin until `/exit`.
+    /// Message to send. Without it, only `--resume` is valid: it answers a pending approval.
     message: Option<String>,
     /// Repo root. Default: git top-level of the current directory.
     #[arg(long)]
@@ -42,7 +42,7 @@ pub struct ChatArgs {
     #[arg(long, default_value_t = 50)]
     max_steps: usize,
     /// Compact older turns into a summary once a model call used more tokens than this
-    /// (0 = never). Also: `/compact`, `/summary`, `/handoff` in interactive mode.
+    /// (0 = never).
     #[arg(long, default_value_t = 150_000)]
     compact_at: u64,
     /// Continue a saved thread.
@@ -51,17 +51,6 @@ pub struct ChatArgs {
     /// List saved threads and exit.
     #[arg(long)]
     list: bool,
-    /// List open change requests (filed by agents with `request_change`) and exit.
-    /// Also: `/requests`, `/accept <id>`, `/dismiss <id>` in interactive mode.
-    #[arg(long)]
-    requests: bool,
-    /// Open change request ID as a new thread scoped to its component (goal = its title,
-    /// details as a `[context]` note), mark it accepted, then chat in that thread.
-    #[arg(long, value_name = "ID", conflicts_with = "resume")]
-    accept_request: Option<String>,
-    /// Dismiss open change request ID and exit.
-    #[arg(long, value_name = "ID")]
-    dismiss_request: Option<String>,
     /// Run a new thread in the main tree instead of its own git worktree and branch.
     /// `CONNOR_WORKTREES=off` does the same for every new thread.
     #[arg(long)]
@@ -98,14 +87,6 @@ impl ChatCommand {
             Self::list(&store)?;
             return Ok(ExitCode::SUCCESS);
         }
-        if args.requests {
-            Requests::list(&root);
-            return Ok(ExitCode::SUCCESS);
-        }
-        if let Some(id) = &args.dismiss_request {
-            Requests::dismiss(&root, id)?;
-            return Ok(ExitCode::SUCCESS);
-        }
         if let Some(id) = &args.diff {
             Self::diff(&store, &root, id)?;
             return Ok(ExitCode::SUCCESS);
@@ -113,6 +94,11 @@ impl ChatCommand {
         if let Some(id) = &args.remove_worktree {
             Self::remove_worktree(&root, id, args.force)?;
             return Ok(ExitCode::SUCCESS);
+        }
+        if args.message.is_none() && args.resume.is_none() {
+            return Err(
+                "a message is required; `connor tui` is the interactive session".to_string(),
+            );
         }
         crate::trust::TrustGate::ensure(&root)?;
         let (lock, header, thread, saved) = Self::open_thread(args, &store, &root)?;
@@ -140,7 +126,6 @@ impl ChatCommand {
             thread,
             saved,
             usage: Usage::default(),
-            worktree: !args.no_worktree,
             shown: RequestStore::new(&root)
                 .list(None)
                 .into_iter()
@@ -209,24 +194,6 @@ impl ChatCommand {
             let (header, thread, saved) = store.load(id).map_err(|err| err.to_string())?;
             let header = Self::switch_model(args, store, header)?;
             return Ok((lock, header, thread, saved));
-        }
-        if let Some(id) = &args.accept_request {
-            let settings = Self::settings(args)?;
-            RequestStore::new(root)
-                .acceptable(id)
-                .map_err(|err| err.to_string())?;
-            Self::require_key(args, settings.provider)?;
-            let accepted = Requests::accept(AcceptInput {
-                root,
-                id,
-                provider: settings.provider.as_str().to_string(),
-                model: settings.model,
-                worktree: !args.no_worktree,
-            })?;
-            let lock = store
-                .lock(&accepted.header.id)
-                .map_err(|err| err.to_string())?;
-            return Ok((lock, accepted.header, accepted.thread, 0));
         }
         let scope = connor_backend::scope::ScopeHelpers::normalize_rel_folder(&args.scope);
         if !root.join(&scope).is_dir() {
@@ -343,7 +310,7 @@ impl ChatCommand {
     }
 }
 
-/// What every [`AgentRunner`] of the session shares; the root changes on handoff.
+/// What the session's [`AgentRunner`]s share.
 struct RunnerParts<'a> {
     client: &'a ModelClient,
     config: &'a HarnessConfig,
@@ -379,8 +346,6 @@ struct Session<'a> {
     thread: AgentThread,
     saved: usize,
     usage: Usage,
-    /// New threads (`/accept`) get their own worktree; `false` with `--no-worktree`.
-    worktree: bool,
     /// Change requests already shown (or filed before this session).
     shown: std::collections::HashSet<String>,
 }
@@ -390,36 +355,9 @@ impl Session<'_> {
         if self.thread.pending.is_some() {
             self.decide_and_resume().await?;
         }
-        if let Some(message) = message {
-            return self.turn(message).await;
-        }
-        loop {
-            let Some(line) = Input::read("you> ")? else {
-                return Ok(());
-            };
-            match line.trim() {
-                "" => {}
-                "/exit" | "/quit" => return Ok(()),
-                "/compact" => self.compact().await?,
-                "/summary" => Out::line(
-                    self.thread
-                        .summary
-                        .as_deref()
-                        .unwrap_or("(no summary yet; /compact makes one)"),
-                ),
-                "/handoff" => self.handoff().await?,
-                "/requests" => Requests::list(self.root),
-                "/accept" | "/dismiss" => Out::line("usage: /accept <id> or /dismiss <id>"),
-                text => match text.split_once(char::is_whitespace) {
-                    Some(("/accept", id)) => self.accept(id.trim()),
-                    Some(("/dismiss", id)) => {
-                        if let Err(err) = Requests::dismiss(self.root, id.trim()) {
-                            Out::line(&format!("! {err}"));
-                        }
-                    }
-                    _ => self.turn(text).await?,
-                },
-            }
+        match message {
+            Some(message) => self.turn(message).await,
+            None => Ok(()),
         }
     }
 
@@ -472,8 +410,8 @@ impl Session<'_> {
             .collect();
         for r in filed.iter().rev() {
             Out::line(&format!(
-                "⇢ change request {} for `{}`: {} (open it: `/accept {}`; list: `/requests`)",
-                r.id, r.component, r.title, r.id
+                "⇢ change request {} for `{}`: {} (open it with `/requests` in `connor tui`)",
+                r.id, r.component, r.title
             ));
         }
         self.shown.extend(filed.into_iter().map(|r| r.id));
@@ -494,110 +432,6 @@ impl Session<'_> {
         result.map(|_| ()).map_err(|err| err.to_string())
     }
 
-    async fn compact(&mut self) -> Result<(), String> {
-        let mut usage = Usage::default();
-        self.runner
-            .runner(&self.thread_root)
-            .compact(&mut self.thread, None, &mut |event| {
-                Render::event(&event, &mut usage);
-            })
-            .await
-            .map_err(|err| err.to_string())?;
-        self.save()
-    }
-
-    /// Starts a fresh thread with the same scope and goal, seeded with this thread's
-    /// summary (compacting first when there is none), and switches to it.
-    async fn handoff(&mut self) -> Result<(), String> {
-        if self.thread.summary.is_none() && !self.thread.messages.is_empty() {
-            self.compact().await?;
-        }
-        let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
-        let worktree = self.follow_worktree(&id)?;
-        let header = ThreadHeader {
-            id: id.clone(),
-            effort: None,
-            created_ms: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis() as u64),
-            parent: Some(self.header.id.clone()),
-            worktree,
-            delegated_by_call: None,
-            ..self.header.clone()
-        };
-        let thread_root = WorktreeHelpers::thread_root(self.root, header.worktree.as_ref())
-            .map_err(|err| err.to_string())?;
-        let mut fresh = AgentThread::new(id, self.thread.scope.clone(), self.thread.goal.clone());
-        fresh.summary.clone_from(&self.thread.summary);
-        self.store
-            .create(&header, &fresh)
-            .map_err(|err| err.to_string())?;
-        self._lock = self.store.lock(&header.id).map_err(|err| err.to_string())?;
-        Out::line(&format!(
-            "handed off {} → new thread {} (scope `{}`, summary carried over)",
-            self.header.id, header.id, fresh.scope
-        ));
-        Out::worktree(header.worktree.as_ref());
-        self.thread_root = thread_root;
-        self.header = header;
-        self.thread = fresh;
-        self.saved = 0;
-        Ok(())
-    }
-
-    /// Opens change request `id` as a new thread on this session's model and switches to
-    /// it. A refused request is shown; the session goes on.
-    fn accept(&mut self, id: &str) {
-        let accepted = Requests::accept(AcceptInput {
-            root: self.root,
-            id,
-            provider: self.header.provider.clone(),
-            model: self.header.model.clone(),
-            worktree: self.worktree,
-        });
-        let AcceptedRequest { header, thread, .. } = match accepted {
-            Ok(accepted) => accepted,
-            Err(err) => return Out::line(&format!("! {err}")),
-        };
-        let thread_root = match WorktreeHelpers::thread_root(self.root, header.worktree.as_ref()) {
-            Ok(path) => path,
-            Err(err) => return Out::line(&format!("! {err}")),
-        };
-        self._lock = match self.store.lock(&header.id) {
-            Ok(lock) => lock,
-            Err(err) => return Out::line(&format!("! {err}")),
-        };
-        Out::line(&format!(
-            "thread {} · scope `{}` · {} {}",
-            header.id, thread.scope, header.provider, header.model
-        ));
-        Out::worktree(header.worktree.as_ref());
-        self.thread_root = thread_root;
-        self.header = header;
-        self.thread = thread;
-        self.saved = 0;
-    }
-
-    /// The handoff's worktree: branched from this thread's branch tip when it has one.
-    /// Uncommitted changes stay in this thread's worktree.
-    fn follow_worktree(&self, id: &str) -> Result<Option<ThreadWorktree>, String> {
-        let Some(source) = &self.header.worktree else {
-            return Ok(None);
-        };
-        if WorktreeHelpers::is_dirty(self.root, source).unwrap_or(false) {
-            Out::line(&format!(
-                "! uncommitted changes in {} are not carried over; commit them first to keep them",
-                source.path
-            ));
-        }
-        WorktreeHelpers::create(NewWorktree {
-            root: self.root,
-            thread_id: id,
-            from: Some(&source.branch),
-        })
-        .map_err(|err| err.to_string())
-    }
-
     fn add_usage(&mut self, usage: Usage) {
         self.usage.input_tokens += usage.input_tokens;
         self.usage.output_tokens += usage.output_tokens;
@@ -616,86 +450,6 @@ impl Session<'_> {
             .store
             .save(&mut self.thread, self.saved)
             .map_err(|err| err.to_string())?;
-        Ok(())
-    }
-}
-
-/// Input for [`Requests::accept`].
-struct AcceptInput<'a> {
-    /// Canonical repo root.
-    root: &'a Path,
-    id: &'a str,
-    provider: String,
-    model: String,
-    worktree: bool,
-}
-
-/// Change requests from the terminal; accept and dismiss go through [`RequestStore`], the
-/// same code as the web routes.
-struct Requests;
-
-impl Requests {
-    fn list(root: &Path) {
-        let open = RequestStore::new(root).list(Some(RequestStatus::Open));
-        if open.is_empty() {
-            Out::line("no open change requests");
-        }
-        for r in &open {
-            Out::line(&format!(
-                "{}  `{}`  {}  (from thread {}, scope `{}`)",
-                r.id, r.component, r.title, r.from_thread, r.from_scope
-            ));
-            if !r.details.is_empty() {
-                Out::line(&format!(
-                    "    {}",
-                    Render::short(&r.details, SHOWN_RESULT_CHARS)
-                ));
-            }
-        }
-    }
-
-    /// Opens the request as a new thread scoped to its component and marks it accepted.
-    fn accept(input: AcceptInput<'_>) -> Result<AcceptedRequest, String> {
-        let AcceptInput {
-            root,
-            id,
-            provider,
-            model,
-            worktree,
-        } = input;
-        let accepted = RequestStore::new(root)
-            .accept(AcceptRequest {
-                id,
-                provider,
-                model,
-                worktree,
-            })
-            .map_err(|err| err.to_string())?;
-        let ChangeRequest {
-            id,
-            component,
-            title,
-            ..
-        } = &accepted.request;
-        Out::line(&format!(
-            "accepted change request {id} for `{component}`: {title} → thread {}",
-            accepted.header.id
-        ));
-        Ok(accepted)
-    }
-
-    fn dismiss(root: &Path, id: &str) -> Result<(), String> {
-        let ChangeRequest {
-            id,
-            component,
-            title,
-            ..
-        } = RequestStore::new(root)
-            .dismiss(id)
-            .map_err(|err| err.to_string())?;
-        Out::line(&format!(
-            "dismissed change request {id} for `{component}`: {title}"
-        ));
         Ok(())
     }
 }
@@ -753,7 +507,7 @@ impl Render {
                 tokens_before,
                 tokens_after,
             } => Out::line(&format!(
-                "⇣ compacted: ~{tokens_before} → ~{tokens_after} tokens ({removed_messages} older message(s) into a {}-char summary; /summary to read)",
+                "⇣ compacted: ~{tokens_before} → ~{tokens_after} tokens ({removed_messages} older message(s) into a {}-char summary)",
                 summary.len()
             )),
             AgentEvent::Pruned {
@@ -798,7 +552,7 @@ impl Render {
                 StopReason::Refusal(why) => Out::line(&format!("! declined: {why}")),
             },
             AgentEvent::StepLimit { steps } => Out::line(&format!(
-                "! stopped after {steps} model calls; send a message to continue"
+                "! stopped after {steps} model calls; continue with `--resume`"
             )),
             AgentEvent::Todo { items } => {
                 Out::line("☐ todo:");
