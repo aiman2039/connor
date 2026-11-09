@@ -35,7 +35,7 @@ pub enum Sandbox {
 impl Sandbox {
     /// The sandbox this machine supports. `CONNOR_SANDBOX=off` disables it.
     pub fn detect() -> Self {
-        if std::env::var("CONNOR_SANDBOX").is_ok_and(|v| v == "off") {
+        if crate::config::EnvFlag::off("CONNOR_SANDBOX") {
             return Self::None;
         }
         let exists = |p: &str| Path::new(p).is_file();

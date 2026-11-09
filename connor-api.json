@@ -6053,6 +6053,24 @@
         "kind": "Field",
         "name": "prompt",
         "signature": "pub prompt: String"
+      },
+      {
+        "path": "connor_backend::config::env",
+        "kind": "Struct",
+        "name": "EnvFlag",
+        "signature": "pub struct EnvFlag"
+      },
+      {
+        "path": "connor_backend::config::env::EnvFlag",
+        "kind": "StaticMethod",
+        "name": "is_off",
+        "signature": "pub fn is_off(value: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::config::env::EnvFlag",
+        "kind": "StaticMethod",
+        "name": "off",
+        "signature": "pub fn off(name: &str) -> bool"
       }
     ],
     "apps/backend/src/error": [
