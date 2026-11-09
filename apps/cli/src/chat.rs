@@ -614,6 +614,12 @@ impl Input {
                 ),
                 "always = allow this MCP tool for the thread",
             ),
+            Approval::TurnGate { reason } => (
+                format!(
+                    "the turn-end gate holds this turn: {reason}\n  once or always overrides it; deny sends the model back"
+                ),
+                "always = the same as once",
+            ),
         };
         Out::line(&format!("? permission: {what}"));
         loop {

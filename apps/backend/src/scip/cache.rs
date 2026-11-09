@@ -616,6 +616,24 @@ mod tests {
     }
 
     #[test]
+    fn is_current_refuses_an_index_of_older_sources() {
+        let dir = fixture("current", REPO);
+        let statuses: Vec<IndexStatus> = IndexCacheHelpers::plan(&dir)
+            .into_iter()
+            .map(|p| IndexStatus {
+                indexer: p.label,
+                key: p.key,
+                built_ms: 0,
+                from_cache: true,
+            })
+            .collect();
+        assert!(crate::scip::ScipIndex::is_current(&dir, &statuses));
+        std::fs::write(dir.join("src/lib.rs"), "pub fn a() -> u32 { 2 }\n").unwrap();
+        assert!(!crate::scip::ScipIndex::is_current(&dir, &statuses));
+        assert!(!crate::scip::ScipIndex::is_current(&dir, &[]));
+    }
+
+    #[test]
     fn corrupt_cached_index_is_replaced_by_a_real_build() {
         if Command::new("rust-analyzer")
             .arg("--version")

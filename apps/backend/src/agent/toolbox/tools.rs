@@ -23,6 +23,7 @@ use crate::api::BASELINE_FILE;
 use crate::llm::ToolSpec;
 use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
 use crate::scope::{META_FILE, RepoTrust, ScopeHelpers};
+use crate::spec::SpecDiff;
 
 pub(in crate::agent) const MAX_READ_LINES: usize = 2000;
 /// Bytes of a file that `read_file` and `edit_file` load into memory.
@@ -101,6 +102,14 @@ pub struct ToolContext<'a> {
     pub thread_id: &'a str,
 }
 
+/// One write the gate checks: its repo path, where it goes, and the text it would leave.
+#[derive(Clone, Copy)]
+struct WriteRequest<'a> {
+    rel: &'a str,
+    path: &'a Path,
+    proposed: &'a str,
+}
+
 /// Something only the user can allow.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -116,6 +125,11 @@ pub enum Approval {
         server: String,
         tool: String,
         input: Value,
+    },
+    /// The turn-end gate holds the turn; allowing overrides it.
+    TurnGate {
+        /// New findings in the touched components, or why the gate could not verify.
+        reason: String,
     },
 }
 
@@ -391,7 +405,12 @@ impl ToolHelpers {
     fn write_file(ctx: &ToolContext<'_>, input: &Value, gate: Gate) -> Result<ToolOutcome, String> {
         let (rel, path) = Self::resolve(ctx, &Self::str_arg(input, "path")?)?;
         let content = Self::str_arg(input, "content")?;
-        if let Some(approval) = Self::write_gate(ctx, &rel, gate)? {
+        let write = WriteRequest {
+            rel: &rel,
+            path: &path,
+            proposed: &content,
+        };
+        if let Some(approval) = Self::write_gate(ctx, &write, gate)? {
             return Ok(ToolOutcome::NeedsApproval(approval));
         }
         if let Some(parent) = path.parent() {
@@ -427,11 +446,16 @@ impl ToolHelpers {
                 ));
             }
         }
-        if let Some(approval) = Self::write_gate(ctx, &rel, gate)? {
+        let edited = text.replacen(old.as_str(), &new, 1);
+        let write = WriteRequest {
+            rel: &rel,
+            path: &path,
+            proposed: &edited,
+        };
+        if let Some(approval) = Self::write_gate(ctx, &write, gate)? {
             return Ok(ToolOutcome::NeedsApproval(approval));
         }
-        std::fs::write(&path, text.replacen(old.as_str(), &new, 1))
-            .map_err(|err| format!("cannot write: {err}"))?;
+        std::fs::write(&path, &edited).map_err(|err| format!("cannot write: {err}"))?;
         Ok(ToolOutcome::ok(format!("edited {rel}")))
     }
 
@@ -653,9 +677,14 @@ impl ToolHelpers {
     /// `None` when the write may go ahead; otherwise what to ask the user.
     fn write_gate(
         ctx: &ToolContext<'_>,
-        rel: &str,
+        write: &WriteRequest<'_>,
         gate: Gate,
     ) -> Result<Option<Approval>, String> {
+        let WriteRequest {
+            rel,
+            path,
+            proposed,
+        } = *write;
         for folder in [".git", ".connor-state"] {
             if rel == folder || rel.starts_with(&format!("{folder}/")) {
                 return Err(format!("writes to `{folder}/` are not allowed"));
@@ -668,7 +697,12 @@ impl ToolHelpers {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
-        let reason = if name == META_FILE || name == crate::spec::SPEC_FILE {
+        let reason = if name == crate::spec::SPEC_FILE {
+            format!(
+                "`{name}` defines the component; changes need approval{}",
+                Self::spec_edit(rel, path, proposed)
+            )
+        } else if name == META_FILE {
             format!("`{name}` defines the component; changes need approval")
         } else if rel == BASELINE_FILE {
             format!("`{rel}` is the approved public API; changes need approval")
@@ -681,6 +715,19 @@ impl ToolHelpers {
             path: rel.to_string(),
             reason,
         }))
+    }
+
+    /// What a `.connor.md` write does to the rules, for the approval text; empty when the
+    /// rules do not change. A text that does not parse cannot be judged, so it says that.
+    fn spec_edit(rel: &str, path: &Path, proposed: &str) -> String {
+        let folder = rel.rsplit_once('/').map_or(".", |(dir, _)| dir);
+        let Ok(new) = crate::spec::SpecParser::parse(proposed, folder) else {
+            return "\nThe new text is not a valid spec, so the edit cannot be judged as tightening or weakening.".to_string();
+        };
+        let old = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| crate::spec::SpecParser::parse(&text, folder).ok());
+        SpecDiff::between(old.as_ref(), &new).describe()
     }
 
     fn in_scope(scope: &str, rel: &str) -> bool {
@@ -1280,6 +1327,47 @@ pub(crate) mod tests {
             argv: vec!["rm".to_string()],
         };
         assert_eq!(ToolHelpers::denied(&command, "a"), "denied by the user");
+    }
+
+    #[tokio::test]
+    async fn spec_write_approval_says_what_tightens_and_what_weakens() {
+        let root = repo();
+        std::fs::write(
+            root.join("a/.connor.md"),
+            "```connor\ncomponent a\nuses b\nnever c\n```\n",
+        )
+        .unwrap();
+        let ctx = ToolContext {
+            workspace_root: &root,
+            scope: "a",
+            thread_id: "t1",
+        };
+        let outcome = ToolHelpers::execute(
+            &ctx,
+            "edit_file",
+            &json!({ "path": "a/.connor.md", "old_string": "never c", "new_string": "uses d\nnever e" }),
+            Gate::Check,
+        )
+        .await;
+        let ToolOutcome::NeedsApproval(Approval::Write { reason, .. }) = outcome else {
+            panic!("a spec edit needs approval: {outcome:?}");
+        };
+        assert!(reason.contains("Tightens: adds `never e`"), "{reason}");
+        assert!(
+            reason.contains("Weakens: adds `uses d`; removes `never c`"),
+            "{reason}"
+        );
+        let outcome = ToolHelpers::execute(
+            &ctx,
+            "write_file",
+            &json!({ "path": "a/.connor.md", "content": "not a spec" }),
+            Gate::Check,
+        )
+        .await;
+        assert!(matches!(
+            outcome,
+            ToolOutcome::NeedsApproval(Approval::Write { reason, .. }) if reason.contains("not a valid spec")
+        ));
     }
 
     #[tokio::test]

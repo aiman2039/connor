@@ -19,8 +19,10 @@ use super::thread::{
 };
 use super::todo::TodoHelpers;
 use super::tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
+use super::turn_gate::{GateInput, GateVerdict, TurnGateHelpers, TurnGateState};
 use crate::config::{ConfigHelpers, HarnessConfig};
 use crate::llm::{ContentBlock, LlmError, ModelClient, ModelRequest, StopReason};
+use crate::scip::ScipIndex;
 use crate::scope::{HookEntry, HookEvent, META_FILE, PromptWrap, ScopeHelpers};
 
 #[derive(Debug, thiserror::Error)]
@@ -104,6 +106,15 @@ struct Ask<'a> {
     decision: Decision,
 }
 
+/// What the turn-end gate decided for the run loop.
+enum GateStep {
+    Pass,
+    /// The model goes on with a `[gate]` note.
+    Back,
+    Paused(Approval),
+    Cancelled,
+}
+
 /// What the hooks for one event decided: the first block wins; contexts accumulate.
 /// See [`AgentRunner::preview`].
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -153,6 +164,7 @@ impl AgentRunner<'_> {
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
         Self::begin(thread, RunEvent::Send)?;
+        thread.turn_gate = None;
         let first_notice = thread.notices.len();
         let hooks = self.hooks(thread, on_event);
         let verdict = self
@@ -212,6 +224,10 @@ impl AgentRunner<'_> {
         match pending {
             Pending::UserCommand { call, approval } => {
                 self.finish_command(thread, call, approval, decision, on_event)
+                    .await
+            }
+            Pending::TurnGate { approval, .. } => {
+                self.decide_turn_gate(thread, approval, decision, on_event)
                     .await
             }
             Pending::Agent { step, approval } => {
@@ -586,6 +602,15 @@ impl AgentRunner<'_> {
                         thread.run.apply(RunEvent::TurnEndBlock)?;
                         continue;
                     }
+                    match self.turn_gate(thread, on_event).await? {
+                        GateStep::Pass => {}
+                        GateStep::Back => {
+                            thread.run.apply(RunEvent::TurnEndBlock)?;
+                            continue;
+                        }
+                        GateStep::Paused(approval) => return Ok(RunEnd::Paused(approval)),
+                        GateStep::Cancelled => return Self::end_cancelled(thread, on_event),
+                    }
                     self.run_checks(thread, on_event).await;
                 }
                 Self::emit(
@@ -645,6 +670,7 @@ impl AgentRunner<'_> {
                 });
                 continue;
             }
+            self.capture_gate_baseline(thread, call).await;
             let gate = Self::remembered_gate(thread, mcp, call);
             match self
                 .execute_call(
@@ -847,6 +873,149 @@ impl AgentRunner<'_> {
                 text: ChecksHelpers::note(&failed),
             }]);
         }
+    }
+
+    /// The gate's baseline for this turn, taken once, before the first call that can
+    /// change files. A cancelled run keeps no baseline; its turn never reaches the gate.
+    async fn capture_gate_baseline(&self, thread: &mut AgentThread, call: &ToolCall) {
+        if thread.turn_gate.is_some()
+            || thread.plan
+            || !TurnGateHelpers::may_change_files(call)
+            || !TurnGateHelpers::applies(self.workspace_root)
+        {
+            return;
+        }
+        let root = self.workspace_root.to_path_buf();
+        let scip = ScipIndex::new();
+        let work = tokio::task::spawn_blocking(move || TurnGateHelpers::baseline(&root, &scip));
+        let Some(joined) = RunCancel::race(thread.cancel.clone().as_ref(), work).await else {
+            return;
+        };
+        thread.turn_gate = Some(TurnGateState {
+            baseline: joined.ok().flatten(),
+            sent_back: 0,
+        });
+    }
+
+    /// The turn-end gate: passes, sends the model back, or pauses for the user. Runs only
+    /// when a call that can change files ran this turn.
+    async fn turn_gate(
+        &self,
+        thread: &mut AgentThread,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<GateStep, AgentError> {
+        let Some(state) = thread.turn_gate.clone() else {
+            return Ok(GateStep::Pass);
+        };
+        let touched = TurnGateHelpers::touched(self.workspace_root, thread);
+        if touched.is_empty() {
+            return Ok(GateStep::Pass);
+        }
+        let input = GateInput {
+            workspace_root: self.workspace_root.to_path_buf(),
+            scip: ScipIndex::new(),
+            touched,
+            baseline: state.baseline.clone(),
+        };
+        let work = tokio::task::spawn_blocking(move || TurnGateHelpers::evaluate(input));
+        let Some(joined) = RunCancel::race(thread.cancel.clone().as_ref(), work).await else {
+            return Ok(GateStep::Cancelled);
+        };
+        let verdict = joined.unwrap_or_else(|err| {
+            GateVerdict::Unverified(format!("the check stopped early: {err}"))
+        });
+        match verdict {
+            GateVerdict::Pass => Ok(GateStep::Pass),
+            GateVerdict::Findings(findings) if TurnGateHelpers::may_send_back(&state) => {
+                Self::send_back(thread, &findings, on_event);
+                Ok(GateStep::Back)
+            }
+            GateVerdict::Findings(findings) => {
+                let reason = TurnGateHelpers::list(&findings);
+                Self::pause_turn_gate(thread, reason, on_event).map(GateStep::Paused)
+            }
+            GateVerdict::Unverified(reason) => {
+                Self::pause_turn_gate(thread, reason, on_event).map(GateStep::Paused)
+            }
+        }
+    }
+
+    /// Sends the model back with the findings, counted against the send-back limit.
+    fn send_back(
+        thread: &mut AgentThread,
+        findings: &[String],
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) {
+        if let Some(state) = thread.turn_gate.as_mut() {
+            state.sent_back += 1;
+        }
+        Self::emit(
+            thread,
+            on_event,
+            AgentEvent::Notice {
+                text: format!(
+                    "turn-end gate: {} new finding(s) in the changed components; the model goes on",
+                    findings.len()
+                ),
+            },
+        );
+        thread.push_user_blocks(vec![ContentBlock::Text {
+            text: TurnGateHelpers::note(&TurnGateHelpers::list(findings)),
+        }]);
+    }
+
+    /// Holds the turn until the user overrides the gate or sends the model back.
+    fn pause_turn_gate(
+        thread: &mut AgentThread,
+        reason: String,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<Approval, AgentError> {
+        let call = ToolCall {
+            id: format!("gate_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]),
+            name: "turn_gate".to_string(),
+            input: json!({}),
+        };
+        let approval = Approval::TurnGate { reason };
+        Self::pause(thread, Pending::TurnGate { call, approval }, on_event)
+    }
+
+    /// The user's answer to a held turn: an allow overrides the gate and ends the turn; a
+    /// deny sends the model back with the findings.
+    async fn decide_turn_gate(
+        &self,
+        thread: &mut AgentThread,
+        approval: Approval,
+        decision: Decision,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<RunEnd, AgentError> {
+        if decision == Decision::Deny {
+            let Approval::TurnGate { reason } = approval else {
+                return Err(AgentError::NothingPending);
+            };
+            thread.push_user_blocks(vec![ContentBlock::Text {
+                text: TurnGateHelpers::note(&reason),
+            }]);
+            thread.run.apply(RunEvent::Results)?;
+            let mcp = self.mcp(thread, on_event).await;
+            return self.drive(thread, &mcp, on_event).await;
+        }
+        Self::emit(
+            thread,
+            on_event,
+            AgentEvent::Notice {
+                text: "turn-end gate overridden by the user".to_string(),
+            },
+        );
+        thread.run.apply(RunEvent::GateOverride)?;
+        self.run_checks(thread, on_event).await;
+        Self::emit(
+            thread,
+            on_event,
+            AgentEvent::Done {
+                stop: StopReason::EndTurn,
+            },
+        );
+        Ok(RunEnd::Done(StopReason::EndTurn))
     }
 
     /// The thread's MCP servers (started or reused); unavailable ones become notices.
@@ -1232,6 +1401,7 @@ impl AgentRunner<'_> {
                     .allowed_mcp_tools
                     .insert((server.clone(), tool.clone()));
             }
+            Approval::TurnGate { .. } => {}
         }
     }
 
@@ -2256,6 +2426,85 @@ mod tests {
             hook_outcomes(&f.events),
             [("turn_end".to_string(), "block".to_string())]
         );
+    }
+
+    const VALID_META: &str = "{ \"title\": \"T\", \"oneLiner\": \"O\" }\n";
+
+    /// A root and an `a` component; `a/sub/Cargo.toml` then is a C0001 finding in `a`.
+    fn gated_repo(f: &Fixture) {
+        std::fs::write(f.root.join(".connor.jsonc"), VALID_META).unwrap();
+        std::fs::write(f.root.join("a/.connor.jsonc"), VALID_META).unwrap();
+    }
+
+    fn write_manifest() -> ModelResponse {
+        call(
+            "w1",
+            "write_file",
+            json!({ "path": "a/sub/Cargo.toml", "content": "[package]\nname = \"x\"\n" }),
+        )
+    }
+
+    #[tokio::test]
+    async fn turn_gate_sends_the_model_back_then_lets_the_user_override() {
+        let mut f = Fixture::new(vec![write_manifest(), text("done"), text("still done")]);
+        gated_repo(&f);
+        let end = f.send("add a package").await;
+        let RunEnd::Paused(Approval::TurnGate { reason }) = end else {
+            panic!("the gate should hold the turn: {end:?}");
+        };
+        assert!(reason.contains("C0001"), "{reason}");
+        let requests = f.requests();
+        assert_eq!(requests.len(), 3, "the model went back once");
+        let note = requests[2].messages.last().unwrap();
+        assert!(
+            matches!(&note.content[0], ContentBlock::Text { text } if text.starts_with("[gate]") && text.contains("C0001"))
+        );
+        assert!(f.thread.pending.is_some());
+        assert_eq!(f.thread.run.phase(), RunPhase::Paused);
+        let end = f.resume(Decision::AllowOnce).await;
+        assert_eq!(end, RunEnd::Done(StopReason::EndTurn));
+        assert_eq!(f.thread.run.phase(), RunPhase::Ended);
+        assert!(f.thread.pending.is_none());
+    }
+
+    #[tokio::test]
+    async fn denying_the_gate_sends_the_model_back_and_asks_again() {
+        let mut f = Fixture::new(vec![
+            write_manifest(),
+            text("done"),
+            text("still done"),
+            text("and again"),
+        ]);
+        gated_repo(&f);
+        assert!(matches!(
+            f.send("add a package").await,
+            RunEnd::Paused(Approval::TurnGate { .. })
+        ));
+        assert!(matches!(
+            f.resume(Decision::Deny).await,
+            RunEnd::Paused(Approval::TurnGate { .. })
+        ));
+        assert_eq!(f.requests().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_finding_from_before_the_turn_is_not_new() {
+        let mut f = Fixture::new(vec![
+            call(
+                "w1",
+                "write_file",
+                json!({ "path": "a/note.txt", "content": "x" }),
+            ),
+            text("done"),
+        ]);
+        gated_repo(&f);
+        std::fs::create_dir_all(f.root.join("a/sub")).unwrap();
+        std::fs::write(f.root.join("a/sub/Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
+        assert_eq!(
+            f.send("write a note").await,
+            RunEnd::Done(StopReason::EndTurn)
+        );
+        assert_eq!(f.requests().len(), 2, "no gate note");
     }
 
     #[tokio::test]

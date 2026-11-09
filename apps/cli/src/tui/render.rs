@@ -492,6 +492,13 @@ impl Render {
                 ),
                 "this MCP tool, this thread",
             ),
+            Approval::TurnGate { reason } => (
+                format!(
+                    "The turn-end gate holds this turn: {}\nAllow overrides it; deny sends the model back.",
+                    LineHelpers::cut(reason, 1200)
+                ),
+                "the same as once",
+            ),
         }
     }
 

@@ -1549,6 +1549,12 @@
       {
         "path": "connor_backend::agent::run_phase::RunEvent",
         "kind": "EnumMember",
+        "name": "GateOverride",
+        "signature": "GateOverride"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
         "name": "HookBlock",
         "signature": "HookBlock"
       },
@@ -2521,6 +2527,12 @@
       {
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
+        "name": "turn_gate",
+        "signature": "pub turn_gate: Option<TurnGateState>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
         "name": "unsandboxed_commands",
         "signature": "pub unsandboxed_commands: BTreeSet<Vec<String, Global>, Global>"
       },
@@ -2671,6 +2683,12 @@
       {
         "path": "connor_backend::agent::thread::Pending",
         "kind": "EnumMember",
+        "name": "TurnGate",
+        "signature": "TurnGate"
+      },
+      {
+        "path": "connor_backend::agent::thread::Pending",
+        "kind": "EnumMember",
         "name": "UserCommand",
         "signature": "UserCommand"
       },
@@ -2721,6 +2739,18 @@
         "kind": "Field",
         "name": "step",
         "signature": "pub step: ToolStep"
+      },
+      {
+        "path": "connor_backend::agent::thread::Pending::TurnGate",
+        "kind": "Field",
+        "name": "approval",
+        "signature": "pub approval: Approval"
+      },
+      {
+        "path": "connor_backend::agent::thread::Pending::TurnGate",
+        "kind": "Field",
+        "name": "call",
+        "signature": "pub call: ToolCall"
       },
       {
         "path": "connor_backend::agent::thread::Pending::UserCommand",
@@ -2817,6 +2847,132 @@
         "kind": "Field",
         "name": "results",
         "signature": "pub results: Vec<ContentBlock, Global>"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate",
+        "kind": "Enum",
+        "name": "GateVerdict",
+        "signature": "pub enum GateVerdict"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate",
+        "kind": "Struct",
+        "name": "GateInput",
+        "signature": "pub struct GateInput"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate",
+        "kind": "Struct",
+        "name": "TurnGateHelpers",
+        "signature": "pub struct TurnGateHelpers"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate",
+        "kind": "Struct",
+        "name": "TurnGateState",
+        "signature": "pub struct TurnGateState"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::GateInput",
+        "kind": "Field",
+        "name": "baseline",
+        "signature": "pub baseline: Option<BTreeSet<String, Global>>"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::GateInput",
+        "kind": "Field",
+        "name": "scip",
+        "signature": "pub scip: ScipIndex"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::GateInput",
+        "kind": "Field",
+        "name": "touched",
+        "signature": "pub touched: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::GateInput",
+        "kind": "Field",
+        "name": "workspace_root",
+        "signature": "pub workspace_root: PathBuf"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::GateVerdict",
+        "kind": "EnumMember",
+        "name": "Findings",
+        "signature": "Findings(Vec<String>)"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::GateVerdict",
+        "kind": "EnumMember",
+        "name": "Pass",
+        "signature": "Pass"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::GateVerdict",
+        "kind": "EnumMember",
+        "name": "Unverified",
+        "signature": "Unverified(String)"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::TurnGateHelpers",
+        "kind": "StaticMethod",
+        "name": "applies",
+        "signature": "pub fn applies(workspace_root: &Path) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::TurnGateHelpers",
+        "kind": "StaticMethod",
+        "name": "baseline",
+        "signature": "pub fn baseline(workspace_root: &Path, scip: &ScipIndex) -> Option<BTreeSet<String>>"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::TurnGateHelpers",
+        "kind": "StaticMethod",
+        "name": "evaluate",
+        "signature": "pub fn evaluate(input: GateInput) -> GateVerdict"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::TurnGateHelpers",
+        "kind": "StaticMethod",
+        "name": "list",
+        "signature": "pub fn list(findings: &[String]) -> String"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::TurnGateHelpers",
+        "kind": "StaticMethod",
+        "name": "may_change_files",
+        "signature": "pub fn may_change_files(call: &ToolCall) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::TurnGateHelpers",
+        "kind": "StaticMethod",
+        "name": "may_send_back",
+        "signature": "pub fn may_send_back(state: &TurnGateState) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::TurnGateHelpers",
+        "kind": "StaticMethod",
+        "name": "note",
+        "signature": "pub fn note(reason: &str) -> String"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::TurnGateHelpers",
+        "kind": "StaticMethod",
+        "name": "touched",
+        "signature": "pub fn touched(workspace_root: &Path, thread: &AgentThread) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::TurnGateState",
+        "kind": "Field",
+        "name": "baseline",
+        "signature": "pub baseline: Option<BTreeSet<String, Global>>"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::TurnGateState",
+        "kind": "Field",
+        "name": "sent_back",
+        "signature": "pub sent_back: u32"
       },
       {
         "path": "connor_backend::agent::worktree",
@@ -3015,6 +3171,12 @@
         "kind": "Field",
         "name": "secs",
         "signature": "pub secs: u64"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "changed_paths",
+        "signature": "pub fn changed_paths(dir: &Path) -> Result<Vec<String>, WorktreeError>"
       },
       {
         "path": "connor_backend::agent::worktree::WorktreeHelpers",
@@ -4025,6 +4187,12 @@
       {
         "path": "connor_backend::agent::toolbox::tools::Approval",
         "kind": "EnumMember",
+        "name": "TurnGate",
+        "signature": "TurnGate"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval",
+        "kind": "EnumMember",
         "name": "Unsandboxed",
         "signature": "Unsandboxed"
       },
@@ -4057,6 +4225,12 @@
         "kind": "Field",
         "name": "tool",
         "signature": "pub tool: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval::TurnGate",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
       },
       {
         "path": "connor_backend::agent::toolbox::tools::Approval::Unsandboxed",
@@ -12757,6 +12931,12 @@
       {
         "path": "connor_backend::scip::ScipIndex",
         "kind": "StaticMethod",
+        "name": "is_current",
+        "signature": "pub fn is_current(workspace_root: &Path, statuses: &[IndexStatus]) -> bool"
+      },
+      {
+        "path": "connor_backend::scip::ScipIndex",
+        "kind": "StaticMethod",
         "name": "new",
         "signature": "pub fn new() -> Self"
       },
@@ -14413,6 +14593,36 @@
         "kind": "Field",
         "name": "to",
         "signature": "pub to: String"
+      },
+      {
+        "path": "connor_backend::spec::diff",
+        "kind": "Struct",
+        "name": "SpecDiff",
+        "signature": "pub struct SpecDiff"
+      },
+      {
+        "path": "connor_backend::spec::diff::SpecDiff",
+        "kind": "Field",
+        "name": "tightens",
+        "signature": "pub tightens: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::spec::diff::SpecDiff",
+        "kind": "Field",
+        "name": "weakens",
+        "signature": "pub weakens: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::spec::diff::SpecDiff",
+        "kind": "Method",
+        "name": "describe",
+        "signature": "pub fn describe(&self) -> String"
+      },
+      {
+        "path": "connor_backend::spec::diff::SpecDiff",
+        "kind": "StaticMethod",
+        "name": "between",
+        "signature": "pub fn between(old: Option<&Spec>, new: &Spec) -> Self"
       },
       {
         "path": "connor_backend::spec::editor",

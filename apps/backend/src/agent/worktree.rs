@@ -191,6 +191,22 @@ impl WorktreeHelpers {
         Ok(Self::status_entries(&status))
     }
 
+    /// Paths with uncommitted changes (untracked files count) in the checkout at `dir`,
+    /// repo-relative; a rename or copy gives its new path. An error when `dir` is not a
+    /// git checkout.
+    pub fn changed_paths(dir: &Path) -> Result<Vec<String>, WorktreeError> {
+        let status = Self::git(dir, &["status", "--porcelain", "-z"])?;
+        let mut fields = status.split('\0').filter(|f| !f.is_empty());
+        let mut paths = Vec::new();
+        while let Some(entry) = fields.next() {
+            if entry.starts_with('R') || entry.starts_with('C') {
+                fields.next();
+            }
+            paths.push(entry[3..].to_string());
+        }
+        Ok(paths)
+    }
+
     /// Entries of `git status --porcelain -z`; a rename or copy has one more path field.
     fn status_entries(status: &str) -> usize {
         let mut fields = status.split('\0').filter(|f| !f.is_empty());

@@ -1,0 +1,204 @@
+//! Which edits of a `.connor.md` make the rules stricter and which make them looser, for
+//! the approval of a spec write.
+
+use std::collections::BTreeSet;
+
+use super::{FlowStep, Spec, StepKind};
+
+/// The changes between two versions of a spec. Each entry is one claim in words.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SpecDiff {
+    /// The new spec forbids or claims more: `never` added, `uses` or `allow` removed, a
+    /// flow step or invariant added.
+    pub tightens: Vec<String>,
+    /// The new spec forbids or claims less.
+    pub weakens: Vec<String>,
+}
+
+impl SpecDiff {
+    /// `new` against `old`; `old` is `None` when the file is new.
+    pub fn between(old: Option<&Spec>, new: &Spec) -> Self {
+        let empty = Self::empty_spec();
+        let old = old.unwrap_or(&empty);
+        let mut diff = Self::default();
+        diff.claims(&Self::uses(old), &Self::uses(new), Direction::Loosen);
+        diff.claims(&Self::nevers(old), &Self::nevers(new), Direction::Tighten);
+        diff.claims(&Self::allows(old), &Self::allows(new), Direction::Loosen);
+        diff.claims(&Self::steps(old), &Self::steps(new), Direction::Tighten);
+        diff.claims(
+            &Self::transitions(old),
+            &Self::transitions(new),
+            Direction::Loosen,
+        );
+        diff.claims(
+            &Self::invariants(old),
+            &Self::invariants(new),
+            Direction::Tighten,
+        );
+        if old.acyclic && !new.acyclic {
+            diff.weakens.push("acyclic off".to_string());
+        } else if !old.acyclic && new.acyclic {
+            diff.tightens.push("acyclic on".to_string());
+        }
+        diff
+    }
+
+    /// One line per side for the approval text; empty when the rules did not change.
+    pub fn describe(&self) -> String {
+        let mut text = String::new();
+        if !self.tightens.is_empty() {
+            text.push_str(&format!("\nTightens: {}", self.tightens.join("; ")));
+        }
+        if !self.weakens.is_empty() {
+            text.push_str(&format!("\nWeakens: {}", self.weakens.join("; ")));
+        }
+        text
+    }
+
+    /// Sorts `old` and `new` claims into the two sides. `adding` says what one more claim
+    /// of this kind does; removing one does the opposite.
+    fn claims(&mut self, old: &BTreeSet<String>, new: &BTreeSet<String>, adding: Direction) {
+        let (more, less) = match adding {
+            Direction::Tighten => (&mut self.tightens, &mut self.weakens),
+            Direction::Loosen => (&mut self.weakens, &mut self.tightens),
+        };
+        more.extend(new.difference(old).map(|c| format!("adds `{c}`")));
+        less.extend(old.difference(new).map(|c| format!("removes `{c}`")));
+    }
+
+    fn uses(spec: &Spec) -> BTreeSet<String> {
+        spec.uses
+            .iter()
+            .map(|f| format!("uses {}", f.folder))
+            .collect()
+    }
+
+    fn nevers(spec: &Spec) -> BTreeSet<String> {
+        spec.never
+            .iter()
+            .map(|f| {
+                let direct = if f.direct { "direct " } else { "" };
+                format!("never {direct}{}", f.folder)
+            })
+            .collect()
+    }
+
+    fn allows(spec: &Spec) -> BTreeSet<String> {
+        spec.allows
+            .iter()
+            .map(|a| format!("allow {} {}", a.code, a.target))
+            .collect()
+    }
+
+    fn steps(spec: &Spec) -> BTreeSet<String> {
+        spec.flows
+            .iter()
+            .flat_map(|flow| {
+                flow.steps
+                    .iter()
+                    .map(|step| format!("flow {}: {}", flow.name, Self::step(step)))
+            })
+            .collect()
+    }
+
+    fn step(step: &FlowStep) -> String {
+        let arrow = match step.kind {
+            StepKind::Call => "->",
+            StepKind::TypeUse => "=>",
+        };
+        let endpoint = |e: &super::Endpoint| match &e.symbol {
+            Some(symbol) => format!("{}.{symbol}", e.folder),
+            None => e.folder.clone(),
+        };
+        format!("{} {arrow} {}", endpoint(&step.from), endpoint(&step.to))
+    }
+
+    fn transitions(spec: &Spec) -> BTreeSet<String> {
+        spec.machines
+            .iter()
+            .flat_map(|m| {
+                m.transitions
+                    .iter()
+                    .map(|t| format!("machine {}: {} -> {} on {}", m.name, t.from, t.to, t.event))
+            })
+            .collect()
+    }
+
+    fn invariants(spec: &Spec) -> BTreeSet<String> {
+        spec.machines
+            .iter()
+            .flat_map(|m| {
+                m.invariants.iter().map(|i| {
+                    let via = i.via.as_deref().unwrap_or("never");
+                    format!("invariant {}: {} -> {} via {via}", m.name, i.from, i.to)
+                })
+            })
+            .collect()
+    }
+
+    fn empty_spec() -> Spec {
+        Spec {
+            component: String::new(),
+            purpose: None,
+            uses: Vec::new(),
+            never: Vec::new(),
+            allows: Vec::new(),
+            flows: Vec::new(),
+            machines: Vec::new(),
+            acyclic: true,
+        }
+    }
+}
+
+/// What one more claim of a kind does.
+#[derive(Clone, Copy)]
+enum Direction {
+    Tighten,
+    Loosen,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spec::SpecParser;
+
+    fn spec(body: &str) -> Spec {
+        SpecParser::parse_dsl(&format!("component a\n{body}\n"), "a").unwrap()
+    }
+
+    #[test]
+    fn an_edit_is_split_into_tightening_and_weakening() {
+        let old = spec("uses b\nnever c\nallow C0004 d reason \"x\"\n");
+        let new = spec("uses e\nnever c, f\n");
+        let diff = SpecDiff::between(Some(&old), &new);
+        assert_eq!(
+            diff.tightens,
+            [
+                "removes `uses b`",
+                "adds `never f`",
+                "removes `allow C0004 d`"
+            ]
+        );
+        assert_eq!(diff.weakens, ["adds `uses e`"]);
+        assert!(diff.describe().contains("\nWeakens: adds `uses e`"));
+    }
+
+    #[test]
+    fn a_new_file_and_no_change() {
+        let new = spec("never z\n");
+        assert_eq!(SpecDiff::between(None, &new).tightens, ["adds `never z`"]);
+        let same = SpecDiff::between(Some(&new), &new);
+        assert_eq!(same, SpecDiff::default());
+        assert!(same.describe().is_empty());
+    }
+
+    #[test]
+    fn turning_cycles_off_weakens() {
+        let root =
+            |body: &str| SpecParser::parse_dsl(&format!("component .\n{body}\n"), ".").unwrap();
+        let on = root("acyclic on");
+        let off = root("acyclic off");
+        let diff = SpecDiff::between(Some(&on), &off);
+        assert_eq!(diff.weakens, ["acyclic off"]);
+    }
+}

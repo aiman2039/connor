@@ -11,6 +11,8 @@ export function scopeForNode(node: Pick<FlowNode, 'kind' | 'folder'>): string {
 /** One-line text for a permission request. */
 export function describeApproval(approval: Approval): string {
   if (approval.kind === 'write') return `Write ${approval.path}: ${approval.reason}`;
+  if (approval.kind === 'turn_gate')
+    return `The turn-end gate holds this turn. Allow overrides it; deny sends the model back.\n${approval.reason}`;
   if (approval.kind === 'unsandboxed')
     return `The sandbox blocked a write by \`${approval.argv.join(' ')}\`. Run it without the sandbox?\n${approval.output}`;
   if (approval.kind === 'mcp')
@@ -21,6 +23,7 @@ export function describeApproval(approval: Approval): string {
 /** What "Allow always" does for this request. */
 export function alwaysLabel(approval: Approval): string {
   if (approval.kind === 'write') return 'Widen scope';
+  if (approval.kind === 'turn_gate') return 'Override';
   if (approval.kind === 'unsandboxed') return 'Always run unsandboxed';
   if (approval.kind === 'mcp') return 'Always allow this MCP tool';
   return 'Always allow this command';
