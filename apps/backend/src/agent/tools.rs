@@ -10,6 +10,7 @@
 //!   state (no repo file changes, no approval); the user decides.
 
 use std::fmt::Write as _;
+use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -24,6 +25,8 @@ use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequ
 use crate::scope::{META_FILE, RepoTrust, ScopeHelpers};
 
 pub(super) const MAX_READ_LINES: usize = 2000;
+/// Bytes of a file that `read_file` and `edit_file` load into memory.
+const MAX_READ_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_OUTPUT_BYTES: usize = 30_000;
 const COMMAND_TIMEOUT: Duration = Duration::from_mins(5);
 
@@ -282,7 +285,7 @@ impl ToolHelpers {
                 "`{rel}` may hold secrets, so read_file does not return it. Ask the user for the values you need."
             ));
         }
-        let text = std::fs::read_to_string(&path).map_err(|err| format!("cannot read: {err}"))?;
+        let (text, cut) = Self::read_limited(&path)?;
         let offset = Self::usize_arg(input, "offset").unwrap_or(1).max(1);
         let limit = Self::usize_arg(input, "limit")
             .unwrap_or(MAX_READ_LINES)
@@ -297,6 +300,11 @@ impl ToolHelpers {
                 "[{total} lines total; use offset/limit to read more]\n"
             ));
         }
+        if cut {
+            out.push_str(&format!(
+                "[file is larger than {MAX_READ_BYTES} bytes: only the start was read; use `rg` for the rest]\n"
+            ));
+        }
         if !Self::in_scope(ctx.scope, &rel) {
             out.insert_str(
                 0,
@@ -307,6 +315,24 @@ impl ToolHelpers {
             );
         }
         Ok(ToolOutcome::ok(Self::cap(out)))
+    }
+
+    /// The text of a file, at most [`MAX_READ_BYTES`], and whether the file is longer. A
+    /// cut file ends at its last full line, so the cut never splits a character.
+    fn read_limited(path: &Path) -> Result<(String, bool), String> {
+        let cannot = |err: std::io::Error| format!("cannot read: {err}");
+        let file = std::fs::File::open(path).map_err(cannot)?;
+        let mut bytes = Vec::new();
+        file.take(MAX_READ_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(cannot)?;
+        let cut = bytes.len() as u64 > MAX_READ_BYTES;
+        if cut {
+            bytes.truncate(bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1));
+        }
+        let text = String::from_utf8(bytes)
+            .map_err(|_| "cannot read: stream did not contain valid UTF-8".to_string())?;
+        Ok((text, cut))
     }
 
     /// Rules of every folder from just below the scope down to `path` (folders at or
@@ -386,7 +412,12 @@ impl ToolHelpers {
         if old.is_empty() {
             return Err("`old_string` is empty; use write_file to create a file".to_string());
         }
-        let text = std::fs::read_to_string(&path).map_err(|err| format!("cannot read: {err}"))?;
+        let (text, cut) = Self::read_limited(&path)?;
+        if cut {
+            return Err(format!(
+                "`{rel}` is larger than {MAX_READ_BYTES} bytes, too large to edit"
+            ));
+        }
         match text.matches(old.as_str()).count() {
             0 => return Err(format!("`old_string` not found in {rel}")),
             1 => {}
@@ -795,6 +826,39 @@ pub(crate) mod tests {
             content(&out).0,
             "     2\tfn two() {}\n[3 lines total; use offset/limit to read more]\n"
         );
+    }
+
+    #[tokio::test]
+    async fn large_files_are_read_up_to_the_byte_limit() {
+        let root = repo();
+        let huge = std::fs::File::create(root.join("a/huge.log")).unwrap();
+        huge.set_len(1 << 33).unwrap();
+        drop(huge);
+        let lines = "line\n".repeat(3_000_000);
+        std::fs::write(root.join("a/long.log"), &lines).unwrap();
+        let out = run(
+            &root,
+            ".",
+            "read_file",
+            json!({ "path": "a/long.log", "limit": 2 }),
+        )
+        .await;
+        let (text, is_error) = content(&out);
+        assert!(!is_error && text.starts_with("     1\tline\n"), "{text}");
+        assert!(text.contains("only the start was read"), "{text}");
+        // Sparse, so it holds NUL lines; the point is that this returns without loading 8 GB.
+        let out = run(
+            &root,
+            ".",
+            "read_file",
+            json!({ "path": "a/huge.log", "limit": 1 }),
+        )
+        .await;
+        assert!(content(&out).0.contains("only the start was read"));
+        std::fs::remove_file(root.join("a/huge.log")).unwrap();
+        let edit = json!({ "path": "a/long.log", "old_string": "line", "new_string": "x" });
+        let out = run(&root, "a", "edit_file", edit).await;
+        assert!(content(&out).0.contains("too large to edit"));
     }
 
     #[tokio::test]

@@ -1,3 +1,4 @@
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -366,16 +367,24 @@ impl ExplorerHelpers {
         max: usize,
     ) -> Result<FilePreview, BackendError> {
         let (rel, full) = Self::resolve_file(workspace_root, path)?;
-        let bytes = std::fs::read(&full).map_err(|source| BackendError::Io {
+        let io_error = |source| BackendError::Io {
             path: full.display().to_string(),
             source,
-        })?;
+        };
+        let file = std::fs::File::open(&full).map_err(io_error)?;
+        let size = file.metadata().map_err(io_error)?.len();
+        // One byte past `max` shows whether the file is larger. For a truncated file the
+        // `sha` covers only these bytes; the editor is read-only then and never sends it.
+        let mut bytes = Vec::new();
+        file.take(max as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(io_error)?;
         let truncated = bytes.len() > max;
         let head = &bytes[..bytes.len().min(max)];
         let binary = head.contains(&0);
         Ok(FilePreview {
             path: rel,
-            size: bytes.len() as u64,
+            size,
             binary,
             truncated,
             sha: crate::scope::ScopeHelpers::sha256_hex(&String::from_utf8_lossy(&bytes)),
@@ -755,6 +764,12 @@ mod tests {
                 .unwrap()
                 .truncated
         );
+        // A sparse file far larger than memory: only the first bytes are read.
+        let huge = std::fs::File::create(dir.join("huge.log")).unwrap();
+        huge.set_len(1 << 33).unwrap();
+        let p = ExplorerHelpers::preview(&dir, "huge.log", 1000).unwrap();
+        assert_eq!((p.size, p.truncated), (1 << 33, true));
+        std::fs::remove_file(dir.join("huge.log")).unwrap();
         for bad in [
             ".env",
             "../x",
