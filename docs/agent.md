@@ -461,9 +461,7 @@ asks in a masked prompt; the web UI has a password field in Settings → Provide
   `/login` key of the default provider at once, and work when that provider had no key at
   startup.
 
-OAuth sign-in is not offered here. The OpenAI device flow of the older Providers page
-gives a ChatGPT/Codex token for a different endpoint, not an API key that the Responses
-API accepts, so it cannot feed the same clients.
+OAuth sign-in is not offered: a key comes from the environment or `/login`.
 
 ## Per-thread models
 

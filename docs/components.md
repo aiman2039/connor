@@ -99,7 +99,7 @@ component apps/backend/src/agent
 purpose "Connor's native agent loop and its scoped tools (read anywhere; gated writes and commands)."
 uses apps/backend/src/config, apps/backend/src/llm, apps/backend/src/scope, apps/backend/src/spec
 # The agent reaches models only through llm; it never sees stored credentials.
-never apps/backend/src/providers, apps/backend/src/routes, crates/credentials
+never apps/backend/src/routes
 ```
 ````
 
@@ -128,10 +128,10 @@ Connor finds real dependencies from the code index (calls, type, constant, stati
 enum-variant references) and from Cargo path dependencies.
 
 ```connor
-component apps/backend
-purpose "Axum server for folder-scoped context, static AST graph, and One-by-One review."
-uses crates/anthropic-compat, crates/credentials, crates/inference-relay, crates/openai-compat
-never apps/cli, apps/frontend
+component apps/cli
+purpose "The `connor` binary."
+uses apps/backend, apps/backend/src/routes
+never apps/frontend
 ```
 
 ### `allow`

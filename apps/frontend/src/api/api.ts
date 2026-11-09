@@ -19,15 +19,11 @@ import type {
   WorktreeDiff,
   PromptPreview,
   RepoSearch,
-  ConnectedProvider,
   ExploredLevel,
   FlowNode,
   GraphMode,
   GraphResponse,
   HarnessConfig,
-  ModelDescriptor,
-  PendingBrowserOAuth,
-  PendingDeviceOAuth,
   ScopedThread,
   ThreadStatus,
   TraceResult,
@@ -83,21 +79,6 @@ export const api = {
   expandBisect: (threadId: string, itemId: string, config: HarnessConfig, question?: string) =>
     post<ScopedThread>(`/api/threads/${threadId}/bisect/expand`, { itemId, config, question }),
   submitBisect: (threadId: string) => post<ScopedThread>(`/api/threads/${threadId}/bisect/submit`),
-  providers: () => get<ConnectedProvider[]>('/api/providers'),
-  connectApiKey: (provider: string, apiKey: string, endpoint?: string) =>
-    post<ConnectedProvider>('/api/providers/api-key', { provider, apiKey, endpoint }),
-  startBrowserOAuth: (provider: string) =>
-    post<PendingBrowserOAuth>('/api/providers/oauth/browser/start', { provider }),
-  completeBrowserOAuth: (sessionId: string, code: string, clientId?: string) =>
-    post<ConnectedProvider>('/api/providers/oauth/browser/complete', { sessionId, code, clientId }),
-  startDeviceOAuth: (provider: string) =>
-    post<PendingDeviceOAuth>('/api/providers/oauth/device/start', { provider }),
-  pollDeviceOAuth: (sessionId: string) =>
-    post<{ status: 'pending' | 'authorized'; connection?: ConnectedProvider }>(
-      '/api/providers/oauth/device/poll',
-      { sessionId },
-    ),
-  models: () => get<{ models: ModelDescriptor[] }>('/api/models'),
   usage: () =>
     get<{ totals: Record<string, number>; logs: UsageLogEntry[] }>('/api/usage'),
   agentThreads: () => get<AgentThreadHeader[]>('/api/agent/threads'),

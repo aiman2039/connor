@@ -4228,11 +4228,6 @@ button.evidence-row:hover {
   color: var(--warn);
 }
 
-/* ---------- Providers ---------- */
-.provider-card .row {
-  margin-top: 4px;
-}
-
 /* ---------- Chart states ---------- */
 .toolbar-tools.chart-off > :not(.keep) {
   display: none;
@@ -4258,14 +4253,6 @@ button.evidence-row:hover {
   inset: 41px 0 38px;
   z-index: 6;
   background: var(--bg);
-}
-.callout {
-  position: relative;
-}
-button.callout-close {
-  position: absolute;
-  top: 4px;
-  right: 4px;
 }
 .crash-screen {
   max-width: 560px;

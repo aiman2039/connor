@@ -158,39 +158,6 @@ export interface ScopedThread {
   pendingWriteApproval?: PendingWriteApproval | null;
 }
 
-export interface ConnectedProvider {
-  id: string;
-  provider: string;
-  endpoint: string;
-  authKind: string;
-  accountId?: string | null;
-  status: string;
-}
-
-export interface PendingBrowserOAuth {
-  sessionId: string;
-  provider: string;
-  state: string;
-  authorizeUrl: string;
-}
-
-export interface PendingDeviceOAuth {
-  sessionId: string;
-  provider: string;
-  deviceAuthId: string;
-  userCode: string;
-  verificationUri: string;
-  interval: number;
-}
-
-export interface ModelDescriptor {
-  id: string;
-  provider: string;
-  name: string;
-  supportsResponses: boolean;
-  contextWindow: number;
-}
-
 export interface UsageLogEntry {
   /** False when the provider reported these token counts. */
   estimated?: boolean;
