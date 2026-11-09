@@ -277,7 +277,7 @@ export function evidenceFor(
   return edges
     .filter((e) => e.from === nodeId && e.kind !== 'contains' && e.evidence)
     .map((e) => {
-      const m = /^(.*):(\d+)$/.exec(e.evidence!);
+      const m = /^(.*?):(\d+)(?:\s.*)?$/.exec(e.evidence!);
       return { to: e.to, label: e.label ?? e.kind ?? '', file: m ? m[1]! : e.evidence!, line: m ? Number(m[2]) : null, kind: e.kind };
     })
     .sort((a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0));

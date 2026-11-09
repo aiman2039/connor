@@ -459,6 +459,13 @@ describe('stale components', () => {
   });
 });
 
+describe('evidence with a code excerpt', () => {
+  it('keeps the file and line apart from the excerpt', () => {
+    const [ev] = evidenceFor([{ from: 'a', to: 'b', kind: 'call', label: 'x', evidence: 'src/a.rs:19 (use b::C;)' }], 'a');
+    expect([ev!.file, ev!.line]).toEqual(['src/a.rs', 19]);
+  });
+});
+
 describe('groupEvidence', () => {
   const ev = (to: string, file: string, kind: string) => ({ to, label: '', file, line: 1, kind });
   const folders: Record<string, string> = { child: 'apps/b/src/x', other: 'crates/o' };

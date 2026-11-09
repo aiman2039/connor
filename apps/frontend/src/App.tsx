@@ -85,7 +85,8 @@ import { ToastStack } from './ToastStack.js';
 import { describeError, nextExpiry, pushToast, isExpired, type Toast, type ToastLevel } from './toasts.js';
 import { BriefNode } from './BriefNode.js';
 import { FileTree } from './FileTree.js';
-import { clearOverviewPins, columnsFor, frameBoxes, gridCard, layoutOverview, loadOverviewPins, saveOverviewPin, type OverviewLayout } from './overviewLayout.js';
+import { clearOverviewPins, columnsFor, frameBoxes, gridCard, loadOverviewPins, saveOverviewPin, type OverviewLayout } from './overviewLayout.js';
+import { layoutChart } from './layout.js';
 import { StagedAnswerInput } from './StagedAnswerInput.js';
 import type { AgentModels } from './types.js';
 import { RoutedEdge } from './RoutedEdge.js';
@@ -97,6 +98,8 @@ import { displayScope } from './chartView.js';
 import { modelKey, parseModelKey, sameModel, serverModelLabel } from './agentModels.js';
 import {
   DENSE_CARD,
+  CHART_MAX,
+  CHART_PAGE,
   capFunctions,
   readableZoom,
   bundleEdges,
@@ -340,7 +343,13 @@ export default function App() {
   const [modelAnswered, setModelAnswered] = useState(false);
   const [queueModels, setQueueModels] = useState<AgentModels | null>(null);
   const [paneSize, setPaneSize] = useState({ width: 842, height: 770 });
-  const functionsTotal = useRef(0);
+  /** Open right-click menu. */
+  const [menu, setMenu] = useState<{ x: number; y: number; title: string; items: MenuItem[] } | null>(null);
+  /** Nodes hidden from the canvas with "Hide". */
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+  const [chartLimit, setChartLimit] = useState(CHART_PAGE);
+  const [revealedIds, setRevealedIds] = useState<Set<string>>(new Set());
+  const layoutRun = useRef(0);
   const [preview, setPreview] = useState<FilePreview | null>(null);
   /** Line the center editor should reveal (evidence links). */
   const [revealLine, setRevealLine] = useState<number | null>(null);
@@ -423,15 +432,6 @@ export default function App() {
   const [routeFrom, setRouteFrom] = useState<string | null>(null);
   /** Nodes in the box / Cmd-click selection (the primary one is `selectedId`). */
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  /** Node sizes React Flow measured; it keeps nodes hidden until they are passed back. */
-  /** Open right-click menu. */
-  const [menu, setMenu] = useState<{ x: number; y: number; title: string; items: MenuItem[] } | null>(null);
-  /** Nodes hidden from the canvas with "Hide". */
-  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
-  const [measured, setMeasured] = useState<Map<string, { width: number; height: number }>>(new Map());
-  // Read by the layout without re-running it on every measurement.
-  const measuredRef = useRef(measured);
-  measuredRef.current = measured;
   /** Edge shown in the Inspector: source and target node ids. */
   const [selectedEdge, setSelectedEdge] = useState<{ from: string; to: string } | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -532,17 +532,24 @@ export default function App() {
     setUi((prev) => ({ ...prev, [id]: { ...(prev[id] ?? freshUi()), ...patch } }));
 
   async function loadGraphMode(mode: GraphMode) {
+    // Already on this view: nothing to change (and no jump back to the top level).
+    if (mode === graphModeRef.current && rootGraph.current.nodes.length > 0) return;
+    const place = trail;
+    const stay = place.length > 1;
     graphModeRef.current = mode;
-    setGraphMode(mode);
-    clearTrace();
-    setTrail([ROOT_TRAIL]);
-    setLevel({ path: '', kind: 'root', nodes: [], edges: [] });
-    levelCache.current = {};
     try {
       const [g, saved] = await Promise.all([api.graph(mode), api.layout(mode)]);
       if (graphModeRef.current !== mode) return;
+      // Applied with the new graph, so the old nodes are never laid out under the new view.
+      setGraphMode(mode);
+      setChartLimit(CHART_PAGE);
+      setRevealedIds(new Set());
+      clearTrace();
+      if (!stay) setLevel({ path: '', kind: 'root', nodes: [], edges: [] });
+      levelCache.current = {};
       draggedRef.current = new Map();
       setSavedPositions(new Map(Object.entries(saved.positions)));
+      rootGraph.current = { nodes: g.nodes, edges: g.edges };
       setRootNodes(g.nodes);
       setRootEdges(g.edges);
       rootDeclared.current = g.declared ?? [];
@@ -550,7 +557,8 @@ export default function App() {
         ...prev,
         ...Object.fromEntries(g.nodes.map((n) => [n.id, prev[n.id] ?? freshUi()])),
       }));
-      setSelectedId(g.nodes.find((n) => n.entry)?.id ?? g.nodes[0]?.id ?? null);
+      if (stay) void goToTrailIndex(place, place.length - 1);
+      else setSelectedId(g.nodes.find((n) => n.entry)?.id ?? g.nodes[0]?.id ?? null);
       setSource(`${g.source} · ${g.mode} · ${g.commit.slice(0, 8)}`);
       setGraphCommit(g.commit);
       if (g.warning) notify(g.warning, 'warn');
@@ -680,8 +688,7 @@ export default function App() {
     try {
       const res = await api.generate(goal, activeScopeFolder, config);
       levelCache.current = {};
-      setTrail([ROOT_TRAIL]);
-      setLevel({ path: '', kind: 'root', nodes: [], edges: [] });
+      rootGraph.current = { nodes: res.nodes, edges: res.edges };
       setRootNodes(res.nodes);
       setRootEdges(res.edges);
       setUi((prev) => ({
@@ -690,6 +697,8 @@ export default function App() {
       }));
       setSource(res.source);
       if (res.warning) notify(res.warning, 'warn');
+      // Stay where the user is; the current level is read again from the new graph.
+      if (trail.length > 1) void goToTrailIndex(trail, trail.length - 1);
       await refreshUsageAndProviders();
     } catch (e) {
       notifyError(e);
@@ -811,12 +820,13 @@ export default function App() {
   }, [rootNodes]);
 
   // The component overview shows top-level components only; drilling shows one real folder level.
-  const shownNodes = useMemo(() => {
-    if (level.kind !== 'root') return nodes;
+  const allLevelNodes = useMemo(() => {
     if (traceOrder.length > 0) {
       const keep = new Set(traceOrder);
-      return nodes.filter((n) => keep.has(n.id));
+      const traced = nodes.filter((n) => keep.has(n.id));
+      if (traced.length > 0) return traced;
     }
+    if (level.kind !== 'root') return nodes;
     if (graphMode === 'functions') {
       // Entry points (routes, main), their handlers, and the handlers' direct callees.
       let frontier = new Set(nodes.filter((n) => n.entry).map((n) => n.id));
@@ -830,9 +840,7 @@ export default function App() {
         frontier = next;
       }
       const shown = nodes.filter((n) => keep.has(n.id));
-      const list = shown.length > 0 ? shown : nodes;
-      functionsTotal.current = list.length;
-      return capFunctions(list, edges);
+      return shown.length > 0 ? shown : nodes;
     }
     const top = filterByRole(
       nodes.filter((n) => !n.parent || n.parent === 'root'),
@@ -840,9 +848,16 @@ export default function App() {
     );
     return graphMode === 'components' && !showHierarchyEdges ? withoutIdleRoot(top, edges) : top;
   }, [level.kind, nodes, edges, graphMode, traceOrder, roleFilter, showHierarchyEdges]);
+  // Large levels open in sections, so ELK never gets more than it can lay out quickly.
+  const shownNodes = useMemo(() => {
+    if (traceOrder.length > 0 || allLevelNodes.length <= chartLimit) return allLevelNodes;
+    const first = capFunctions(allLevelNodes, edges, chartLimit);
+    const shownIds = new Set(first.map((n) => n.id));
+    return [...first, ...allLevelNodes.filter((n) => (revealedIds.has(n.id) || revealedIds.has(n.folder)) && !shownIds.has(n.id))];
+  }, [allLevelNodes, edges, chartLimit, revealedIds, traceOrder.length]);
   // Every chart level is a grid with routed edges; only an open file has no chart.
   const overview = level.kind !== 'file';
-  const card = gridCard(nodeDetail);
+  const card = gridCard(nodeDetail, shownNodes.length);
   const gridColumns = columnsFor(card, layoutDir === 'DOWN' ? paneSize.width : paneSize.height, layoutDir);
   // Dense level: many nodes or edges. Counted before outside stubs are hidden, so hiding
   // them does not switch the dense drawing off.
@@ -865,7 +880,7 @@ export default function App() {
 
   // Filter visible edges by active layer toggles
   const visibleEdges = useMemo(() => {
-    const onPath = level.kind === 'root' && traceOrder.length > 0 ? traceEdges : null;
+    const onPath = traceOrder.length > 0 ? traceEdges : null;
     return keepTraceEdges(edges, onPath).filter((e) => {
       if (!visibleIds.has(e.from) || !visibleIds.has(e.to)) return false;
       if (e.kind === 'contains') return showHierarchyEdges;
@@ -936,6 +951,10 @@ export default function App() {
       if (!entry) return;
       setTrail(nextTrail.slice(0, index + 1));
       setSelectedId(null);
+      setSelectedIds(new Set());
+      setSelectedEdge(null);
+      setChartLimit(CHART_PAGE);
+      setRevealedIds(new Set());
       if (entry.kind === 'root') {
         setLevel({ path: '', kind: 'root', nodes: [], edges: [] });
         return;
@@ -965,6 +984,12 @@ export default function App() {
    *  components and the edges between them (from the root graph); its other files are one
    *  own-files node. Everything else is the plain explorer level. */
   async function loadLevel(entry: TrailEntry): Promise<ExploredLevel> {
+    if (graphModeRef.current === 'functions' && entry.kind === 'folder') {
+      const inside = rootGraph.current.nodes.filter((n) => n.folder === entry.path || n.folder.startsWith(`${entry.path}/`));
+      const ids = new Set(inside.map((n) => n.id));
+      const links = rootGraph.current.edges.filter((e) => ids.has(e.from) && ids.has(e.to));
+      return { path: entry.path, kind: 'folder', nodes: inside, edges: links, truncated: false };
+    }
     const components = graphModeRef.current === 'components' ? rootGraph.current.nodes : [];
     const children = entry.kind === 'folder' ? childComponents(components, entry.path) : [];
     if (children.length === 0) {
@@ -1120,9 +1145,14 @@ export default function App() {
   const pickSearchResult = (result: SearchResult) => {
     const target = searchTarget(result, searchComponents, graphMode);
     if (target.kind === 'open') return openFileAt(target.path, target.line);
-    if (target.kind === 'select') return searchReveal.reveal({ id: target.id });
+    // A found card may be outside the section on screen: add it before revealing.
+    const reveal = (pick: { id?: string; folder?: string }) => {
+      setRevealedIds((prev) => new Set([...prev, ...(pick.id ? [pick.id] : []), ...(pick.folder ? [pick.folder] : [])]));
+      searchReveal.reveal(pick);
+    };
+    if (target.kind === 'select') return reveal({ id: target.id });
     const nextTrail = [ROOT_TRAIL, ...target.crumbs];
-    void goToTrailIndex(nextTrail, nextTrail.length - 1).then(() => target.select && searchReveal.reveal(target.select));
+    void goToTrailIndex(nextTrail, nextTrail.length - 1).then(() => target.select && reveal(target.select));
   };
 
   async function proposeLinks(node: FlowNode) {
@@ -1202,7 +1232,7 @@ export default function App() {
       { separator: true },
       {
         label: 'Trace from here',
-        disabled: graphMode === 'files',
+        disabled: graphMode === 'files' || !traceable(node),
         onSelect: () => {
           setSelectedId(node.id);
           void runTrace(node.id);
@@ -1369,20 +1399,26 @@ export default function App() {
         ? visibleEdges
         : edges.filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to));
     if (!overview) return;
-    const laidOut = layoutOverview(visibleNodes, layoutEdges, {
+    // A newer layout (level change, resize) wins over one still running.
+    const run = ++layoutRun.current;
+    const laidOut = await layoutChart(visibleNodes, layoutEdges, {
       spacing,
       direction: layoutDir,
-      card: { ...gridCard(nodeDetail), columns: gridColumns },
+      card,
+      columns: gridColumns,
       base: level.path,
-      pins: loadOverviewPins(),
+      pane: paneSize,
+      isStale: () => run !== layoutRun.current,
     });
+    if (run !== layoutRun.current) return;
+    const moved = loadOverviewPins();
     setOverviewLayoutData(laidOut);
-    setElkPositions(laidOut.positions);
+    setElkPositions(new Map([...laidOut.positions].map(([id, p]) => [id, moved.get(id) ?? p])));
     setLayoutVersion((v) => v + 1);
-  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, spacing, nodeDetail, overview, gridColumns, level.path]);
+  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, spacing, overview, gridColumns, level.path, card, paneSize]);
 
   useEffect(() => {
-    void runElkLayout();
+    runElkLayout().catch((e) => notifyError(e));
   }, [runElkLayout]);
 
   // The chart follows its pane: window resizes re-flow the grid and fit again.
@@ -1445,11 +1481,11 @@ export default function App() {
     });
     const weights = new Map([...nodeDegrees].map(([id, d]) => [id, d.in + d.out]));
     const minZoom = readableZoom(card.titlePx);
-    // 0.94: the fit padding (0.03 of the pane on each side).
-    const view = { width: (pane.width * 0.94) / minZoom, height: (pane.height * 0.94) / minZoom };
+    const view = { width: (pane.width - 72) / minZoom, height: (pane.height - 32) / minZoom };
     const part = readableWindow(boxes, weights, view);
     void flow.fitView({
-      padding: 0.03,
+      // The left inset keeps cards clear of the zoom buttons.
+      padding: { top: '16px', right: '16px', bottom: '16px', left: '56px' },
       minZoom,
       maxZoom: 1.15,
       duration,
@@ -1457,11 +1493,11 @@ export default function App() {
     });
   };
 
-  const frameNodes: Node[] = overview
+  const frameNodes: Node[] = overview && overviewLayoutData?.grouped
     ? frameBoxes(visibleNodes.flatMap((n) => {
         const p = elkPositions.get(n.id);
         return p ? [{ folder: n.folder, ...p }] : [];
-      }), { card, base: level.path, direction: layoutDir }).map((f) => ({
+      }), { card, base: level.path }).map((f) => ({
         id: f.id,
         type: 'frame',
         position: { x: f.x, y: f.y },
@@ -1493,7 +1529,7 @@ export default function App() {
       position: elkPos ?? { x: n.x, y: n.y },
       selected: n.id === selectedId || selectedIds.has(n.id),
       className: n.id === searchReveal.hit ? 'search-hit' : undefined,
-      measured: measured.get(n.id),
+      measured: { width: card.width, height: card.height },
       data: {
         title: n.title,
         folder: n.folder,
@@ -1513,7 +1549,7 @@ export default function App() {
         staleReason: n.staleReason ?? null,
         dimmed: (graphMode === 'components' && dimmedForStale(n, showStale)) || (dense && focus !== null && !focus.nodes.has(n.id)) || (searchDim !== null && !searchDim.has(n.id)),
         dense: nodeDetail !== 'full',
-        cardHeight: nodeDetail === 'full' ? card.height : undefined,
+        cardSize: { width: card.width, height: card.height },
         fanIn: nodeDegrees.get(n.id)?.in ?? 0,
         fanOut: nodeDegrees.get(n.id)?.out ?? 0,
         findings: findingCounts.get(n.folder) ?? 0,
@@ -1529,10 +1565,13 @@ export default function App() {
 
   const rfNodes: Node[] = [...frameNodes, ...cardNodes];
   const countWord = graphMode === 'functions' ? 'functions' : graphMode === 'files' ? 'items' : level.kind === 'root' ? 'components' : 'parts';
-  const capped = graphMode === 'functions' && level.kind === 'root' && functionsTotal.current > visibleNodes.length;
+  const capped = overview && traceOrder.length === 0 && allLevelNodes.length > shownNodes.length;
+  const canShowMore = capped && chartLimit < CHART_MAX;
   const footText = !overview
     ? level.path
-    : `${visibleNodes.length}${capped ? ` of ${functionsTotal.current}` : ''} ${countWord} · ${depEdges.length} links${level.kind === 'root' ? '' : ` · ${level.path}`}${capped ? ' · search finds the rest' : ''}`;
+    : `${visibleNodes.length}${capped ? ` of ${allLevelNodes.length}` : ''} ${countWord} · ${depEdges.length} links${level.kind === 'root' ? '' : ` · ${level.path}`}${capped && !canShowMore ? ' · search finds the rest' : ''}`;
+  const levelOwner = level.kind === 'root' || graphMode !== 'components' ? null : ownerComponent(rootNodes, level.path);
+  const traceable = (node: FlowNode | null | undefined) => Boolean(node && rootNodes.some((n) => n.id === node.id));
   const openFileSelected = (node: FlowNode) => node.kind === 'file' && level.kind === 'file' && level.path === node.folder;
 
   const nodeIdByFolder = new Map(visibleNodes.map((n) => [n.folder, n.id]));
@@ -2221,7 +2260,7 @@ export default function App() {
                     <div className="overlay-row">
                       <button
                         onClick={() => void runTrace()}
-                        disabled={!selected || graphMode === 'files'}
+                        disabled={!traceable(selected) || graphMode === 'files'}
                         title="Walk calls and data flow from the selected node"
                       >
                         Trace
@@ -2271,7 +2310,7 @@ export default function App() {
                       <div className="seg" role="group" aria-label="Arrows">
                         {(
                           [
-                            ['auto', 'Auto', 'Right angles; curves on dense levels, where right angles share segments'],
+                            ['auto', 'Auto', 'Right angles, routed around the cards'],
                             ['right', 'Right-angled', 'Always right angles'],
                             ['curved', 'Curved', 'Always curves'],
                           ] as const
@@ -2454,16 +2493,6 @@ export default function App() {
                       return next;
                     });
                   }
-                  const sizes = changes.flatMap((c) =>
-                    c.type === 'dimensions' && c.dimensions ? [[c.id, c.dimensions] as const] : [],
-                  );
-                  if (sizes.length > 0) {
-                    setMeasured((prev) => {
-                      const next = new Map(prev);
-                      for (const [id, d] of sizes) next.set(id, { width: d.width, height: d.height });
-                      return next;
-                    });
-                  }
                 }}
                 onEdgeClick={(_, e) => selectEdge(e.source, e.target)}
                 onNodeMouseEnter={(_, n) => setHoverId(n.id)}
@@ -2482,11 +2511,8 @@ export default function App() {
                 onNodeDoubleClick={(_, n) => {
                   const found = nodes.find((x) => x.id === n.id);
                   if (!found) return;
-                  if (canDrill(found)) {
-                    drillIntoNode(found);
-                  } else {
-                    void openScopedThreadForNode(found);
-                  }
+                  if (canDrill(found)) drillIntoNode(found);
+                  else openFileAt(found.folder, found.line ?? 1);
                 }}
                 onNodeDragStop={(_, n) => {
                   const pos = { x: Math.round(n.position.x), y: Math.round(n.position.y) };
@@ -2495,9 +2521,7 @@ export default function App() {
                     next.set(n.id, pos);
                     return next;
                   });
-                  // The card snaps to the nearest free slot of its group; edges re-route.
                   saveOverviewPin(n.id, pos);
-                  void runElkLayout();
                 }}
                 onPaneClick={() => {
                   setSelectedId(null);
@@ -2515,6 +2539,14 @@ export default function App() {
             <div className="canvas-foot">
               <span>
                 {footText}
+                {canShowMore && (
+                  <>
+                    {' · '}
+                    <button className="linkish show-more" onClick={() => setChartLimit((limit) => Math.min(CHART_MAX, limit + CHART_PAGE))}>
+                      Show {Math.min(CHART_PAGE, allLevelNodes.length - chartLimit)} more
+                    </button>
+                  </>
+                )}
                 {hideOutside && outsideCount > 0 && ` · ${outsideCount} outside hidden`}
                 {dense && overview && ' · point at a card to see its links'}
               </span>
@@ -2955,8 +2987,18 @@ export default function App() {
 
                   {!selected && !selectedEdge && (
                     <div className="empty-state">
-                      <h3>Nothing selected</h3>
-                      <p>Click a node or an edge on the canvas to inspect it.</p>
+                      {levelOwner ? (
+                        <>
+                          <h3>Inside {levelOwner.title}</h3>
+                          <p>{levelOwner.oneLiner}</p>
+                          <p className="note">Click a card or an edge to inspect it.</p>
+                        </>
+                      ) : (
+                        <>
+                          <h3>Nothing selected</h3>
+                          <p>Click a node or an edge on the canvas to inspect it.</p>
+                        </>
+                      )}
                     </div>
                   )}
 
@@ -3009,6 +3051,14 @@ export default function App() {
                               {selected.kind === 'file' ? 'Open symbols' : 'Drill in'}
                             </button>
                           )}
+                        </div>
+                      )}
+
+                      {!canDrill(selected) && (
+                        <div className="row">
+                          <button className="primary" onClick={() => openFileAt(selected.folder, selected.line ?? 1)}>
+                            Open code
+                          </button>
                         </div>
                       )}
 

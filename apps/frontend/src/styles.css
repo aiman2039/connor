@@ -4300,3 +4300,39 @@ button.callout-close {
   flex: none;
   max-width: 100%;
 }
+
+/* Compact card on dense levels: the layout reserves 44 px. */
+.brief-node.dense.tight {
+  padding: 4px 8px;
+}
+.brief-node.dense.tight h4 {
+  line-height: 1.15;
+}
+.brief-node.dense.tight .dense-degree {
+  margin-top: 1px;
+  line-height: 1.2;
+}
+
+/* The legend always fits; the status text gives way. */
+.canvas-foot > span:first-child {
+  flex: 0 1 auto;
+}
+.canvas-foot > .chart-legend {
+  flex: none;
+  overflow: visible;
+}
+
+/* Tighter toolbar: the breadcrumb keeps its room. */
+@container toolbar (max-width: 860px) {
+  .chart-search kbd {
+    display: none;
+  }
+  .chart-search > .popover-button {
+    min-width: 84px;
+  }
+}
+
+button.show-more {
+  display: inline;
+  font-size: var(--fs-sm);
+}
