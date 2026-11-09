@@ -53,6 +53,8 @@ pub enum RunEvent {
     Decision,
     /// A `!cmd` finished; its result is a note, no model call follows.
     CommandDone,
+    /// The next run found the previous one stopped mid-step (a server restart, a crash).
+    Interrupted,
 }
 
 /// The one table of legal transitions: `(from, event, to)`.
@@ -94,6 +96,16 @@ pub const RUN_TRANSITIONS: &[(RunPhase, RunEvent, RunPhase)] = &[
         RunPhase::Ended,
     ),
     (RunPhase::RunningTools, RunEvent::Cancel, RunPhase::Ended),
+    (
+        RunPhase::CallingModel,
+        RunEvent::Interrupted,
+        RunPhase::Ended,
+    ),
+    (
+        RunPhase::RunningTools,
+        RunEvent::Interrupted,
+        RunPhase::Ended,
+    ),
     (RunPhase::Paused, RunEvent::Decision, RunPhase::RunningTools),
 ];
 
@@ -166,6 +178,11 @@ impl RunMachine {
         self.phase = to;
         self.log.push(RunTransition { from, event, to });
         Ok(())
+    }
+
+    /// The phase of the saved run a loaded thread comes from (see `ThreadStore::load`).
+    pub fn restore(&mut self, phase: RunPhase) {
+        self.phase = phase;
     }
 
     /// The transitions not yet in the thread log.

@@ -344,6 +344,7 @@ impl PromptRun<'_> {
             max_tokens: MAX_TOKENS,
             max_steps: self.shared.max_steps,
             compact_at_tokens: self.shared.compact_at_tokens,
+            saver: None,
         }
     }
 

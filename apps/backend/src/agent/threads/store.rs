@@ -58,6 +58,35 @@ pub struct ThreadHeader {
     pub archived: bool,
 }
 
+/// Saves a thread during a run: after each step, so an interrupted run leaves a thread
+/// that can be resumed. Keeps the `saved` count of [`ThreadStore::save`] between saves.
+pub struct ThreadSaver {
+    store: ThreadStore,
+    saved: std::sync::atomic::AtomicUsize,
+}
+
+impl ThreadSaver {
+    pub fn new(store: ThreadStore, saved: usize) -> Self {
+        Self {
+            store,
+            saved: std::sync::atomic::AtomicUsize::new(saved),
+        }
+    }
+
+    /// Appends the changes since the last save.
+    pub fn save(&self, thread: &mut AgentThread) -> Result<(), StoreError> {
+        let saved = self.saved();
+        let next = self.store.save(thread, saved)?;
+        self.saved.store(next, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// The `saved` count for the next [`ThreadStore::save`].
+    pub fn saved(&self) -> usize {
+        self.saved.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
 /// Longest thread title kept, in characters.
 const MAX_TITLE_CHARS: usize = 120;
 
@@ -430,12 +459,16 @@ impl ThreadStore {
         let mut messages = Vec::new();
         let mut notices = Vec::new();
         let mut thread = None;
+        let mut last_transition = None;
         for record in records {
             match record {
                 Record::Header(h) => header = Some(*h),
                 Record::Message { message } => messages.push(message),
                 Record::Notice(notice) => notices.push(*notice),
-                Record::State(state) => thread = Some(state),
+                Record::State(state) => {
+                    last_transition = state.transitions.last().copied().or(last_transition);
+                    thread = Some(state);
+                }
             }
         }
         let (Some(header), Some(state)) = (header, thread) else {
@@ -498,6 +531,10 @@ impl ThreadStore {
         notices.retain(|n| n.at >= compacted_messages);
         thread.notices_saved = notices.len();
         thread.notices = notices;
+        // A saved phase mid-run (not `Ended` or `Paused`) means the run was interrupted.
+        if let Some(transition) = last_transition {
+            thread.run.restore(transition.to);
+        }
         Ok((header, thread, saved))
     }
 

@@ -31,11 +31,14 @@ impl RouteHelpers {
         Ok((root, header, thread))
     }
 
-    /// Takes the thread's run lock and file lock, then loads it.
+    /// Takes the thread's run lock and file lock, then loads it. Refused during a run.
     pub(super) async fn open_thread(
         state: &SharedState,
         id: &str,
     ) -> Result<OpenThread, BackendError> {
+        if state.agent_runs.is_running(id) {
+            return Err(Self::run_in_progress(id));
+        }
         let guard = state.agent_lock(id).await.lock_owned().await;
         let root = Self::canonical_root(state)?;
         let store = ThreadStore::new(&root);

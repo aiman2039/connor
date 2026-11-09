@@ -278,6 +278,12 @@ impl RouteHelpers {
             .route("/agent/threads/{id}/effort", post(Self::set_agent_effort))
             .route("/agent/threads/{id}/plan", post(Self::set_agent_plan))
             .route("/agent/threads/{id}/cancel", post(Self::cancel_agent_run))
+            .route(
+                "/agent/threads/{id}/start",
+                post(Self::start_agent_run)
+                    .layer(axum::extract::DefaultBodyLimit::max(agent::SEND_BODY_LIMIT)),
+            )
+            .route("/agent/threads/{id}/events", get(Self::agent_run_events))
             .route("/agent/threads/{id}/command", post(Self::run_agent_command))
             .route("/agent/threads/{id}/status", get(Self::agent_thread_status))
             .route(

@@ -241,6 +241,8 @@ export interface AgentThreadView {
   worktree?: AgentWorktree | null;
   /** Things to tell the user about this response (e.g. what a fork did not carry over). */
   notices?: string[];
+  /** A run is in progress on this server: follow it on `GET …/events`. */
+  running?: boolean;
   pending: Approval | null;
   /** The delegated child thread that asks for `pending`; the decision resumes it. */
   pendingChild?: string | null;
@@ -325,6 +327,27 @@ export type AgentEvent =
 export interface AgentRunResponse {
   end: 'done' | 'paused' | 'step_limit' | 'blocked' | 'cancelled';
   events: AgentEvent[];
+  thread: AgentThreadView;
+}
+
+/** POST /api/agent/threads/{id}/start: the run goes on in the background. */
+export interface AgentRunStarted {
+  running: boolean;
+  thread: AgentThreadView;
+}
+
+/** The body of the `start` route: what the run does. */
+export type AgentStartBody =
+  | { message: { text: string; images?: ImageBody[] } }
+  | { decision: { decision: AgentDecision } }
+  | { command: { argv: string[] } }
+  | { compact: { focus?: string } };
+
+/** The last `GET …/events` message: the run's result, or `idle` (no run), or a failure. */
+export interface AgentRunEnded {
+  idle?: boolean;
+  error?: string;
+  end: AgentRunResponse['end'];
   thread: AgentThreadView;
 }
 

@@ -186,14 +186,17 @@ impl RouteHelpers {
         Ok(Json(header))
     }
 
-    /// Deletes the thread log and its worktree folder (the branch stays). Waits for a run
-    /// of the thread to end.
+    /// Deletes the thread log and its worktree folder (the branch stays). Refused during a
+    /// run of the thread.
     async fn delete_agent_thread(
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
         Json(body): Json<DeleteBody>,
     ) -> Result<Json<DeleteResponse>, BackendError> {
         let DeleteBody { force } = body;
+        if state.agent_runs.is_running(&id) {
+            return Err(Self::run_in_progress(&id));
+        }
         let lock = state.agent_lock(&id).await;
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;

@@ -8,7 +8,7 @@
 //! answers in the child itself). The caller gets the child's final message and a one-line
 //! summary, never the child's transcript.
 //!
-//! Persistence: the child is saved after each of its runs, and the caller's pending state
+//! Persistence: the child is saved after each of its steps, and the caller's pending state
 //! names the child, so a paused delegation survives a restart. A child that cannot be
 //! loaded on resume gives the error result "delegation interrupted; open thread <id>".
 
@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use super::checks::ChecksHelpers;
 use super::runner::{AgentError, AgentRunner};
-use super::store::{StoreError, ThreadHeader, ThreadStore};
+use super::store::{StoreError, ThreadHeader, ThreadSaver, ThreadStore};
 use super::thread::{
     AgentEvent, AgentThread, ChildRef, Decision, DelegationStatus, RunEnd, ToolCall,
 };
@@ -124,11 +124,12 @@ impl AgentRunner<'_> {
         };
         Self::report(call, &thread, DelegationStatus::Started, on_event);
         thread.cancel.clone_from(&parent.cancel);
-        let child = self.child_runner();
+        let saver = Self::child_saver(self.workspace_root, 0);
+        let child = self.child_runner(&saver);
         let result = child
             .send(&mut thread, &task, &mut |_: AgentEvent| {})
             .await;
-        Self::finish(store, call, thread, 0, result, on_event)
+        Self::finish(store, call, thread, saver.saved(), result, on_event)
     }
 
     async fn resume_child(
@@ -192,11 +193,12 @@ impl AgentRunner<'_> {
             return paused;
         }
         thread.cancel.clone_from(&parent.cancel);
-        let child = self.child_runner();
+        let saver = Self::child_saver(self.workspace_root, saved);
+        let child = self.child_runner(&saver);
         let result = child
             .resume(&mut thread, decision, &mut |_: AgentEvent| {})
             .await;
-        Self::finish(store, call, thread, saved, result, on_event)
+        Self::finish(store, call, thread, saver.saved(), result, on_event)
     }
 
     /// Validates the call and builds the child header and thread (not saved yet).
@@ -299,12 +301,17 @@ impl AgentRunner<'_> {
         Ok(())
     }
 
-    /// Same client, model, and root; the child's own step limit.
-    fn child_runner(&self) -> AgentRunner<'_> {
+    /// Same client, model, and root; the child's own step limit and saver.
+    fn child_runner<'r>(&'r self, saver: &'r ThreadSaver) -> AgentRunner<'r> {
         AgentRunner {
             max_steps: DELEGATE_MAX_STEPS,
+            saver: Some(saver),
             ..*self
         }
+    }
+
+    fn child_saver(workspace_root: &std::path::Path, saved: usize) -> ThreadSaver {
+        ThreadSaver::new(ThreadStore::for_thread_root(workspace_root), saved)
     }
 
     /// Saves the child and turns its run into the caller's tool result.
