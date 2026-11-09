@@ -68,17 +68,38 @@ impl ModelSettings {
 
     /// [`Self::from_env`] with `var` reading one variable; empty counts as unset.
     pub fn from_vars(var: &dyn Fn(&str) -> Option<String>) -> Result<Self, LlmError> {
-        let read = |name: &str| var(name).filter(|v| !v.trim().is_empty());
-        let provider = match read("CONNOR_PROVIDER") {
-            None => Provider::Anthropic,
+        Self::new(
+            Self::env_provider(var)?,
+            Self::env_model(var),
+            &Self::env_effort(var),
+        )
+    }
+
+    /// `CONNOR_PROVIDER`, default Anthropic. Fails for an unknown provider.
+    pub fn env_provider(var: &dyn Fn(&str) -> Option<String>) -> Result<Provider, LlmError> {
+        match Self::read(var, "CONNOR_PROVIDER") {
+            None => Ok(Provider::Anthropic),
             Some(raw) => Provider::parse(&raw).ok_or_else(|| LlmError::Config {
                 reason: format!(
                     "CONNOR_PROVIDER `{raw}` is not `anthropic`, `openai` or `openrouter`"
                 ),
-            })?,
-        };
-        let effort = read("CONNOR_EFFORT").unwrap_or_else(|| Self::DEFAULT_EFFORT.to_string());
-        Self::new(provider, read("CONNOR_MODEL"), &effort)
+            }),
+        }
+    }
+
+    /// `CONNOR_MODEL`, when set.
+    pub fn env_model(var: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+        Self::read(var, "CONNOR_MODEL")
+    }
+
+    /// `CONNOR_EFFORT`, else [`Self::DEFAULT_EFFORT`].
+    pub fn env_effort(var: &dyn Fn(&str) -> Option<String>) -> String {
+        Self::read(var, "CONNOR_EFFORT").unwrap_or_else(|| Self::DEFAULT_EFFORT.to_string())
+    }
+
+    /// One variable; empty counts as unset.
+    fn read(var: &dyn Fn(&str) -> Option<String>, name: &str) -> Option<String> {
+        var(name).filter(|v| !v.trim().is_empty())
     }
 
     /// Builds the client. Fails when the provider's API key is not set.
