@@ -28,6 +28,15 @@ impl AtomicFile {
         Ok(())
     }
 
+    /// Moves `tmp`, a finished file that another program wrote beside `path`, over `path`:
+    /// fsync, rename, fsync of the folder.
+    pub fn persist(tmp: &Path, path: &Path) -> std::io::Result<()> {
+        File::options().write(true).open(tmp)?.sync_all()?;
+        std::fs::rename(tmp, path)?;
+        Self::sync_dir(Self::parent(path));
+        Ok(())
+    }
+
     fn parent(path: &Path) -> &Path {
         match path.parent() {
             Some(dir) if !dir.as_os_str().is_empty() => dir,
@@ -163,6 +172,19 @@ mod tests {
         AtomicFile::write(&path, b"two").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "two");
         assert_eq!(names(&root.join("deep")), ["f.json"]);
+    }
+
+    #[test]
+    fn persist_moves_the_finished_file_over_the_target() {
+        let root = temp_root("persist");
+        let tmp = root.join("f.tmp");
+        let path = root.join("f.json");
+        std::fs::write(&path, "old").unwrap();
+        std::fs::write(&tmp, "new").unwrap();
+        AtomicFile::persist(&tmp, &path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        assert_eq!(names(&root), ["f.json"]);
+        assert!(AtomicFile::persist(&tmp, &path).is_err(), "no temp file");
     }
 
     #[test]

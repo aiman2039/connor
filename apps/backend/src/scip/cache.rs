@@ -14,7 +14,7 @@ use serde::Serialize;
 use super::sources::{SourceHelpers, SourceMap};
 use super::{SCIP_TYPESCRIPT_VERSION, ScipHelpers};
 use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
-use crate::scope::{RepoTrust, ScopeHelpers};
+use crate::scope::{AtomicFile, RepoTrust, ScopeHelpers};
 
 /// A temp index older than this belongs to a crashed run and is removed.
 const STALE_TMP: Duration = Duration::from_hours(1);
@@ -310,7 +310,7 @@ impl IndexCacheHelpers {
                 tail.into_iter().rev().collect::<Vec<_>>().join(" | ")
             ));
         }
-        std::fs::rename(&tmp, target).map_err(|err| err.to_string())
+        AtomicFile::persist(&tmp, &target).map_err(|err| err.to_string())
     }
 
     /// Removes cache folders of indexers not in `plans` (and the old one-folder-per-commit

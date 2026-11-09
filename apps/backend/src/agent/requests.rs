@@ -12,7 +12,7 @@ use super::lifecycle::{DeleteInput, ThreadLifecycle};
 use super::store::{ThreadHeader, ThreadStore};
 use super::thread::AgentThread;
 use super::worktree::{NewWorktree, ThreadWorktree, WorktreeError, WorktreeHelpers};
-use crate::scope::META_FILE;
+use crate::scope::{AtomicFile, META_FILE};
 
 const REQUESTS_DIR: &str = ".connor-state/requests";
 
@@ -165,15 +165,12 @@ impl RequestStore {
 
     /// Writes the request (create or replace).
     pub fn save(&self, request: &ChangeRequest) -> Result<(), RequestError> {
-        std::fs::create_dir_all(&self.dir).map_err(|source| Self::io(&self.dir, source))?;
         let path = self.path(&request.id)?;
         let text = serde_json::to_string_pretty(request).map_err(|err| RequestError::Corrupt {
             path: path.display().to_string(),
             reason: err.to_string(),
         })?;
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, text).map_err(|source| Self::io(&tmp, source))?;
-        std::fs::rename(&tmp, &path).map_err(|source| Self::io(&path, source))
+        AtomicFile::write(&path, text.as_bytes()).map_err(|source| Self::io(&path, source))
     }
 
     pub fn load(&self, id: &str) -> Result<ChangeRequest, RequestError> {
@@ -500,18 +497,23 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_failed_save_leaves_the_request_open_and_no_thread() {
+        use std::os::unix::fs::PermissionsExt;
         let root = repo("save");
         let store = RequestStore::new(&root);
         let r = request("b", 1, RequestState::Open);
         store.save(&r).unwrap();
-        let tmp = store.dir.join(format!("{}.json.tmp", r.id));
-        std::fs::create_dir_all(&tmp).unwrap();
-        assert!(store.accept(accept_input(&r.id)).is_err());
+        let set_mode = |mode: u32| {
+            std::fs::set_permissions(&store.dir, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        set_mode(0o555);
+        let failed = store.accept(accept_input(&r.id));
+        set_mode(0o755);
+        assert!(failed.is_err());
         assert_eq!(store.load(&r.id).unwrap().state, RequestState::Open);
         assert!(ThreadStore::new(&root).list().unwrap().is_empty());
-        std::fs::remove_dir_all(&tmp).unwrap();
         let accepted = store.accept(accept_input(&r.id)).unwrap();
         assert_eq!(ThreadStore::new(&root).list().unwrap().len(), 1);
         assert_eq!(accepted.request.status(), RequestStatus::Accepted);
