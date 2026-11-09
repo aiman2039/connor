@@ -569,7 +569,7 @@ impl ToolHelpers {
                 ),
             }));
         }
-        if !output.status.success() && sandbox != Sandbox::None && Sandbox::blocked_write(&text) {
+        if !output.status.success() && sandbox.blocked_write(&text) {
             return Ok(ToolOutcome::NeedsApproval(Approval::Unsandboxed {
                 argv,
                 output: Self::cap_tail(&text),
