@@ -71,8 +71,26 @@ pub struct UsageLogEntry {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cached_tokens: u64,
+    /// True when the token counts are estimates: no model answered this request.
+    #[serde(default = "UsageLogEntry::estimated_by_default")]
+    pub estimated: bool,
     pub injected_agents_files: Vec<String>,
     pub compiled_system_prompt: String,
+}
+
+impl UsageLogEntry {
+    /// Entries written before this field existed hold estimates.
+    fn estimated_by_default() -> bool {
+        true
+    }
+}
+
+/// Tokens a provider reported for one request, with cached tokens counted inside `input`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReportedUsage {
+    pub input: u64,
+    pub output: u64,
+    pub cached: u64,
 }
 
 pub struct CompleteBrowserOAuthInput<'a> {
@@ -94,6 +112,8 @@ pub struct RecordUsageInput<'a> {
     pub scope_folder: &'a str,
     pub compiled_system_prompt: &'a str,
     pub agents_chain: &'a [(String, String, String)],
+    /// What the provider reported; `None` when no model answered.
+    pub actual: Option<ReportedUsage>,
 }
 
 const DEFAULT_OPENAI_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
@@ -434,12 +454,18 @@ impl ProviderHelpers {
             scope_folder,
             compiled_system_prompt,
             agents_chain,
+            actual,
         } = *input;
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64);
-        let input_tokens = (compiled_system_prompt.len() as u64 / 4).max(32);
-        let cached_tokens = (input_tokens * 3) / 4;
+        let (input_tokens, output_tokens, cached_tokens, estimated) = if let Some(reported) = actual
+        {
+            (reported.input, reported.output, reported.cached, false)
+        } else {
+            let input = (compiled_system_prompt.len() as u64 / 4).max(32);
+            (input, 185, (input * 3) / 4, true)
+        };
         UsageLogEntry {
             id: Uuid::new_v4().to_string(),
             timestamp_ms: now_ms,
@@ -447,8 +473,9 @@ impl ProviderHelpers {
             source: source.to_string(),
             scope_folder: scope_folder.to_string(),
             input_tokens,
-            output_tokens: 185,
+            output_tokens,
             cached_tokens,
+            estimated,
             injected_agents_files: agents_chain
                 .iter()
                 .map(|(path, _, _)| path.clone())
@@ -487,6 +514,7 @@ mod tests {
             input_tokens: input,
             output_tokens: output,
             cached_tokens: cached,
+            estimated: true,
             injected_agents_files: Vec::new(),
             compiled_system_prompt: String::new(),
         }
@@ -607,6 +635,7 @@ mod tests {
             scope_folder: "a",
             compiled_system_prompt: prompt,
             agents_chain: &chain,
+            actual: None,
         };
         let short = ProviderHelpers::record_usage_entry(&input("tiny"));
         assert_eq!((short.input_tokens, short.cached_tokens), (32, 24));
@@ -625,6 +654,20 @@ mod tests {
             (100, 75, 185)
         );
         assert_ne!(short.id, long.id);
+        assert!(short.estimated);
+        let real = ProviderHelpers::record_usage_entry(&RecordUsageInput {
+            actual: Some(ReportedUsage {
+                input: 900,
+                output: 42,
+                cached: 300,
+            }),
+            ..input("tiny")
+        });
+        assert_eq!(
+            (real.input_tokens, real.output_tokens, real.cached_tokens),
+            (900, 42, 300)
+        );
+        assert!(!real.estimated);
     }
 
     #[test]

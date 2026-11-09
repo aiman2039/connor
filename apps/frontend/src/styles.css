@@ -4020,17 +4020,20 @@ button.sm.ghost.on {
   background: var(--panel-3);
   color: var(--ink);
 }
-.agent-ctx-tabs {
+.agent-ctx-tabs,
+.agent-center-bar .agent-pills {
   display: flex;
   flex-wrap: nowrap;
   gap: 10px;
   overflow-x: auto;
   scrollbar-width: none;
 }
-.agent-ctx-tabs::-webkit-scrollbar {
+.agent-ctx-tabs::-webkit-scrollbar,
+.agent-center-bar .agent-pills::-webkit-scrollbar {
   display: none;
 }
-.agent-ctx-tabs .pill {
+.agent-ctx-tabs .pill,
+.agent-center-bar .pill {
   flex: none;
   min-height: 0;
   height: auto;
@@ -4044,7 +4047,9 @@ button.sm.ghost.on {
   cursor: pointer;
 }
 .agent-ctx-tabs .pill:hover,
-.agent-ctx-tabs .pill.on {
+.agent-ctx-tabs .pill.on,
+.agent-center-bar .pill:hover,
+.agent-center-bar .pill.on {
   background: transparent;
   color: var(--ink);
 }
@@ -4221,4 +4226,77 @@ button.evidence-row:hover {
 /* ---------- Providers ---------- */
 .provider-card .row {
   margin-top: 4px;
+}
+
+/* ---------- Chart states ---------- */
+.toolbar-tools.chart-off > :not(.keep) {
+  display: none;
+}
+.crumb-root {
+  color: var(--ink);
+  font-size: var(--fs);
+  font-weight: 500;
+}
+.canvas-chips {
+  position: relative;
+  height: 0;
+  z-index: 6;
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px 0;
+}
+.canvas-chips > * {
+  height: fit-content;
+}
+.chart-auth {
+  position: absolute;
+  inset: 41px 0 38px;
+  z-index: 6;
+  background: var(--bg);
+}
+.callout {
+  position: relative;
+}
+button.callout-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+.crash-screen {
+  max-width: 560px;
+  margin: 15vh auto 0;
+  padding: 0 16px;
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.crash-screen h1 {
+  margin: 0;
+  font-size: 20px;
+}
+.crash-screen p {
+  margin: 0;
+  color: var(--muted);
+}
+.crash-screen pre {
+  width: 100%;
+}
+
+/* The nav gives way before the toolbar wraps: selecting a card must not move the chart. */
+.canvas-toolbar > .toolbar-nav {
+  flex: 1 1 140px;
+  min-width: 140px;
+  overflow: hidden;
+}
+.toolbar-nav .crumbs {
+  min-width: 0;
+  overflow: hidden;
+}
+.toolbar-nav > button,
+.toolbar-nav > .crumb-root {
+  flex: none;
+}
+.canvas-toolbar > .toolbar-tools {
+  flex: none;
+  max-width: 100%;
 }

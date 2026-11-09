@@ -8,10 +8,13 @@ interface Props {
 }
 
 const fmt = (n: number | undefined) => (n ?? 0).toLocaleString();
+const isEstimated = (log: UsageLogEntry) => log.estimated !== false;
 
-/** Token audit per scoped turn. All token figures are server estimates. */
+/** Token audit per scoped turn. Rows without a model answer are estimates. */
 export function UsagePage({ totals, logs }: Props) {
   const widest = Math.max(1, ...logs.map((l) => l.inputTokens));
+  const estimates = logs.filter(isEstimated).length;
+  const mark = estimates > 0 ? '~' : '';
   return (
     <div className="page">
       <div className="page-head page-head-row">
@@ -19,9 +22,11 @@ export function UsagePage({ totals, logs }: Props) {
           <h1>Usage</h1>
           <p>Tokens per scoped turn and the rules injected into each context.</p>
         </div>
-        <span className="estimate-note" title="Input is the prompt length divided by 4. Cached is 75% of input. Output is a fixed value.">
-          Figures are estimates
-        </span>
+        {estimates > 0 && (
+          <span className="estimate-note" title="Rows marked ~ had no model answer: input is the prompt length divided by 4, cached is 75% of input, output is a fixed value.">
+            {estimates === logs.length ? 'Figures are estimates' : `${estimates} of ${logs.length} turns are estimates`}
+          </span>
+        )}
       </div>
 
       <div className="usage-stats">
@@ -31,15 +36,15 @@ export function UsagePage({ totals, logs }: Props) {
         </div>
         <div>
           <span>Input tokens</span>
-          <b>~{fmt(totals.inputTokens)}</b>
+          <b>{mark}{fmt(totals.inputTokens)}</b>
         </div>
         <div>
           <span>Cached tokens</span>
-          <b>~{fmt(totals.cachedTokens)}</b>
+          <b>{mark}{fmt(totals.cachedTokens)}</b>
         </div>
         <div>
           <span>Output tokens</span>
-          <b>~{fmt(totals.outputTokens)}</b>
+          <b>{mark}{fmt(totals.outputTokens)}</b>
         </div>
       </div>
 
@@ -62,6 +67,7 @@ export function UsagePage({ totals, logs }: Props) {
           </thead>
           <tbody>
             {logs.map((log) => {
+              const rowMark = isEstimated(log) ? '~' : '';
               const cachedShare = log.inputTokens ? (log.cachedTokens / log.inputTokens) * 100 : 0;
               return (
                 <tr key={log.id}>
@@ -76,9 +82,9 @@ export function UsagePage({ totals, logs }: Props) {
                       <i className="usage-new" style={{ width: `${100 - cachedShare}%` }} />
                     </div>
                   </td>
-                  <td className="num">{fmt(log.inputTokens)}</td>
-                  <td className="num">{fmt(log.cachedTokens)}</td>
-                  <td className="num">{fmt(log.outputTokens)}</td>
+                  <td className="num">{rowMark}{fmt(log.inputTokens)}</td>
+                  <td className="num">{rowMark}{fmt(log.cachedTokens)}</td>
+                  <td className="num">{rowMark}{fmt(log.outputTokens)}</td>
                 </tr>
               );
             })}

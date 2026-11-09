@@ -355,8 +355,13 @@ impl ScopeHelpers {
         let rel_target = Self::to_workspace_relative(workspace_root, candidate_path);
 
         if rel_target.starts_with("..") {
+            let shown = if Path::new(candidate_path).is_absolute() {
+                candidate_path.to_string()
+            } else {
+                rel_target
+            };
             return WriteGateDecision::RequiresApproval {
-                target_path: rel_target,
+                target_path: shown,
                 active_scope: normalized_scope,
                 reason: "Path is outside the workspace root.".to_string(),
             };

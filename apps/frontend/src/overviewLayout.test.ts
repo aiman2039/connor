@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DENSE_CARD } from './density.js';
-import { frameBoxes, groupOf, layoutOverview, roundedPath, routeMidpoint, type Point } from './overviewLayout.js';
+import { columnsFor, frameBoxes, gridCard, groupOf, layoutOverview, roundedPath, routeMidpoint, type Point } from './overviewLayout.js';
 import type { FlowEdge, FlowNode } from './types.js';
 
 const node = (id: string, folder: string) => ({ id, folder }) as FlowNode;
@@ -91,5 +91,58 @@ describe('route geometry', () => {
 
   it('groups by the first path segment', () => {
     expect([groupOf('crates/x/y'), groupOf('.')]).toEqual(['crates', '.']);
+  });
+});
+
+describe('grid options', () => {
+  it('keeps routes around cards when transposed', () => {
+    const { positions, routes } = layoutOverview(NODES, EDGES, { direction: 'RIGHT' });
+    const size = { width: DENSE_CARD.width, height: DENSE_CARD.height };
+    expect(routes.size).toBe(9);
+    for (const route of routes.values()) {
+      for (let i = 1; i < route.length; i++) {
+        for (const p of positions.values()) {
+          const [a, b] = [route[i - 1]!, route[i]!];
+          const inside = Math.min(a.x, b.x) < p.x + size.width && Math.max(a.x, b.x) > p.x && Math.min(a.y, b.y) < p.y + size.height && Math.max(a.y, b.y) > p.y;
+          expect(inside).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('places linked cards of one group side by side', () => {
+    const { positions } = layoutOverview(NODES, EDGES);
+    const [a, o] = [positions.get('anthropic')!, positions.get('openai')!];
+    expect(a.y).toBe(o.y);
+    expect(Math.abs(a.x - o.x)).toBe(DENSE_CARD.width + 56);
+  });
+
+  it('draws one straight line between stacked cards when a side is free', () => {
+    const { routes } = layoutOverview(NODES, EDGES);
+    const route = routes.get('credentials→cli')!;
+    expect(route).toHaveLength(2);
+    expect(route[0]!.x).toBe(route[1]!.x);
+  });
+
+  it('snaps a moved card to the nearest slot of its own group', () => {
+    const base = layoutOverview(NODES, EDGES);
+    const target = base.positions.get('relay')!;
+    const moved = layoutOverview(NODES, EDGES, { pins: new Map([['credentials', { x: target.x + 9, y: target.y + 5 }]]) });
+    expect(moved.positions.get('credentials')).toEqual(target);
+    expect(moved.routes.size).toBe(9);
+  });
+
+  it('groups by folder below the drilled path', () => {
+    expect(groupOf('apps/cli/src/main.rs', 'apps/cli')).toBe('src');
+    expect(groupOf('apps/cli/Cargo.toml', 'apps/cli')).toBe('.');
+    expect(groupOf('crates/x', 'apps/cli')).toBe('outside');
+    expect(frameBoxes([{ folder: 'a/b/x', x: 0, y: 0 }, { folder: 'a/f', x: 0, y: 200 }], { base: 'a' }).map((f) => f.label)).toEqual(['b/', 'a/']);
+  });
+
+  it('fits fewer columns in a narrow pane', () => {
+    const card = gridCard('auto');
+    expect(columnsFor(card, 842)).toBe(4);
+    expect(columnsFor(card, 428)).toBe(2);
+    expect(columnsFor(gridCard('full'), 842)).toBe(3);
   });
 });

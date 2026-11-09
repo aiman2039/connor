@@ -10,8 +10,9 @@ import {
   ownerComponent,
   splitOwnEntries,
   withoutIdleRoot,
+  expandParts,
 } from './componentLevel.js';
-import type { FlowEdge, FlowNode } from './types.js';
+import type { ExploredLevel, FlowEdge, FlowNode } from './types.js';
 
 const slug = (folder: string) => (folder === '.' ? 'root' : folder.replaceAll('/', '__'));
 
@@ -186,5 +187,25 @@ describe('withoutIdleRoot', () => {
 
   it('keeps a root with a dependency', () => {
     expect(withoutIdleRoot(nodes, [{ from: 'a', to: 'root', kind: 'dependency' }])).toHaveLength(2);
+  });
+});
+
+describe('expandParts', () => {
+  const entry = (id: string, kind: string) => ({ id, folder: id, kind }) as FlowNode;
+  const level = (nodes: FlowNode[], edges: FlowEdge[] = []) => ({ path: '', kind: 'folder', nodes, edges, truncated: false }) as ExploredLevel;
+
+  it('opens folders and keeps the links between parts', async () => {
+    const first = level([entry('c/src', 'folder'), entry('c/Cargo.toml', 'file')]);
+    const src = level([entry('c/src/a.rs', 'file'), entry('c/src/b.rs', 'file')], [{ from: 'c/src/a.rs', to: 'c/src/b.rs' } as FlowEdge]);
+    const out = await expandParts(first, async () => src);
+    expect(out.nodes.map((n) => n.id)).toEqual(['c/Cargo.toml', 'c/src/a.rs', 'c/src/b.rs']);
+    expect(out.edges).toHaveLength(1);
+  });
+
+  it('keeps a folder as one card when opening it passes the limit', async () => {
+    const first = level([entry('c/src', 'folder')]);
+    const big = level(Array.from({ length: 5 }, (_, i) => entry(`c/src/${i}`, 'file')));
+    const out = await expandParts(first, async () => big, 4);
+    expect(out.nodes.map((n) => n.id)).toEqual(['c/src']);
   });
 });

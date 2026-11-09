@@ -5,8 +5,30 @@ import type { FlowEdge } from './types.js';
 export const DENSE_NODES = 16;
 /** A level with at least this many edges is dense. */
 export const DENSE_EDGES = 40;
-/** Lowest zoom of an automatic fit on a dense level: 15 px card titles stay above 10 px. */
-export const READABLE_ZOOM = 0.7;
+/** Smallest card title an automatic fit may draw. */
+export const MIN_TITLE_PX = 12;
+/** Lowest zoom of an automatic fit for cards with `titlePx` titles. */
+export function readableZoom(titlePx: number): number {
+  return MIN_TITLE_PX / titlePx;
+}
+/** Most cards the Functions view opens with; search finds the rest. */
+export const FUNCTIONS_LIMIT = 32;
+
+/** The first functions to show: entry points, then the most connected. */
+export function capFunctions<T extends { id: string; entry?: boolean }>(
+  nodes: readonly T[],
+  edges: readonly { from: string; to: string }[],
+  limit = FUNCTIONS_LIMIT,
+): T[] {
+  const links = new Map<string, number>();
+  for (const e of edges) {
+    links.set(e.from, (links.get(e.from) ?? 0) + 1);
+    links.set(e.to, (links.get(e.to) ?? 0) + 1);
+  }
+  return [...nodes]
+    .sort((a, b) => Number(Boolean(b.entry)) - Number(Boolean(a.entry)) || (links.get(b.id) ?? 0) - (links.get(a.id) ?? 0) || a.id.localeCompare(b.id))
+    .slice(0, limit);
+}
 /** Longest edge label on a dense level; the edge inspector has the whole text. */
 export const DENSE_LABEL_MAX = 26;
 /** Dense card size (CSS `.brief-node.dense`); the layout uses it. */

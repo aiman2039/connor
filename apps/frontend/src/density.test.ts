@@ -7,7 +7,7 @@ import {
   isDense,
   neighborhood,
   readableWindow,
-  showOutside, edgeTypeFor } from './density.js';
+  showOutside, edgeTypeFor, capFunctions, readableZoom } from './density.js';
 import type { FlowEdge } from './types.js';
 
 const e = (from: string, to: string, extra: Partial<FlowEdge> = {}): FlowEdge => ({ from, to, kind: 'imports', ...extra });
@@ -120,5 +120,17 @@ describe('edgeTypeFor', () => {
   it('right and curved apply at every level', () => {
     expect(edgeTypeFor('right', true)).toBe('smoothstep');
     expect(edgeTypeFor('curved', false)).toBe('default');
+  });
+});
+
+describe('capFunctions', () => {
+  it('keeps entry points, then the most connected', () => {
+    const nodes = [{ id: 'a' }, { id: 'b', entry: true }, { id: 'c' }];
+    const edges = [{ from: 'c', to: 'a' }, { from: 'c', to: 'x' }];
+    expect(capFunctions(nodes, edges, 2).map((n) => n.id)).toEqual(['b', 'c']);
+  });
+
+  it('keeps titles at the readable size', () => {
+    expect(readableZoom(15) * 15).toBeCloseTo(12);
   });
 });

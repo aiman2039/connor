@@ -201,3 +201,28 @@ export function withoutIdleRoot<T extends Pick<FlowNode, 'id' | 'folder'>>(
     (n) => n.folder !== '.' || edges.some((e) => e.kind !== 'contains' && (e.from === n.id || e.to === n.id)),
   );
 }
+
+/** Most parts a leaf component opens with; larger folders stay one card. */
+export const PARTS_LIMIT = 32;
+
+/** The parts of a component with no child components: folders are opened while the
+ *  total stays within `limit`, and the import links between the parts are kept. */
+export async function expandParts(
+  first: ExploredLevel,
+  explore: (folder: string) => Promise<ExploredLevel>,
+  limit = PARTS_LIMIT,
+): Promise<ExploredLevel> {
+  const explored = [first];
+  let parts = [...first.nodes];
+  for (let depth = 0; depth < 4; depth++) {
+    const folders = parts.filter((n) => n.kind === 'folder');
+    if (folders.length === 0) break;
+    const levels = await Promise.all(folders.map((f) => explore(f.folder)));
+    const children = levels.flatMap((level) => level.nodes);
+    if (parts.length - folders.length + children.length > limit) break;
+    const opened = new Set(folders.map((f) => f.id));
+    parts = [...parts.filter((n) => !opened.has(n.id)), ...children];
+    explored.push(...levels);
+  }
+  return { ...first, nodes: parts, edges: edgesWithin(explored, parts), truncated: explored.some((level) => level.truncated) };
+}

@@ -21,6 +21,15 @@ pub struct HarnessConfig {
     pub hooks: Vec<String>,
     #[serde(default = "ConfigHelpers::default_source")]
     pub source: String,
+    /// The model for this request; absent means the server's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelOverride>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelOverride {
+    pub provider: String,
+    pub model: String,
 }
 
 impl Default for HarnessConfig {
@@ -30,6 +39,7 @@ impl Default for HarnessConfig {
             skills: ConfigHelpers::default_skill_ids(),
             hooks: ConfigHelpers::default_hook_ids(),
             source: ConfigHelpers::default_source(),
+            model: None,
         }
     }
 }

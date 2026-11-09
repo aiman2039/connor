@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use super::{ContentBlock, LlmError, Message, ModelClient, ModelRequest, Role};
+use super::{ContentBlock, LlmError, Message, ModelClient, ModelRequest, Role, Usage};
 
 pub struct JsonAskInput<'a> {
     pub client: &'a ModelClient,
@@ -19,6 +19,11 @@ pub struct StructuredHelpers;
 
 impl StructuredHelpers {
     pub async fn ask_json(input: &JsonAskInput<'_>) -> Result<Value, LlmError> {
+        Self::ask_json_counted(input).await.map(|(value, _)| value)
+    }
+
+    /// [`Self::ask_json`] with the tokens of every attempt, as the provider reported them.
+    pub async fn ask_json_counted(input: &JsonAskInput<'_>) -> Result<(Value, Usage), LlmError> {
         let JsonAskInput {
             client,
             model,
@@ -31,6 +36,7 @@ impl StructuredHelpers {
             "{user}\n\nReply with ONLY a JSON object that matches this JSON Schema. No prose, no code fences.\n{schema}"
         ))];
         let mut last_error = String::new();
+        let mut usage = Usage::default();
         for _ in 0..2 {
             let response = client
                 .complete(&ModelRequest {
@@ -41,10 +47,11 @@ impl StructuredHelpers {
                     max_tokens,
                 })
                 .await?;
+            usage.add(response.usage);
             let text = Self::text(&response.message);
             match Self::extract_object(&text).and_then(|value| Self::check_required(value, schema))
             {
-                Ok(value) => return Ok(value),
+                Ok(value) => return Ok((value, usage)),
                 Err(reason) => last_error = reason,
             }
             messages.push(response.message);

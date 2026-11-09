@@ -63,7 +63,7 @@ async function get<T>(url: string): Promise<T> {
 
 export const api = {
   health: () =>
-    get<{ ok: boolean; workspaceRoot: string; model: { ok: boolean; detail: string } }>('/api/health'),
+    get<{ ok: boolean; workspaceRoot: string; model: { ok: boolean; detail: string; lastCall?: 'ok' | 'failed'; lastError?: string } }>('/api/health'),
   graph: (mode: GraphMode = 'components') =>
     get<GraphResponse>(`/api/graph?mode=${mode}`),
   trace: (from: string, mode: GraphMode = 'functions') =>

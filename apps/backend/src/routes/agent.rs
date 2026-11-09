@@ -894,6 +894,7 @@ impl RouteHelpers {
                 .attach(&mut thread, &new)
                 .map_err(Self::attachment_error)?;
         }
+        let calls_model = !matches!(input, AgentInput::Command(_));
         let result = match input {
             AgentInput::Message { text, .. } => {
                 runner
@@ -915,6 +916,13 @@ impl RouteHelpers {
                 .await
                 .map(|_| RunEnd::Done(crate::llm::StopReason::EndTurn)),
         };
+        if calls_model {
+            match &result {
+                Ok(_) => state.note_model_call(None),
+                Err(AgentError::Llm(err)) => state.note_model_call(Some(err.to_string())),
+                Err(_) => {}
+            }
+        }
         // Save even when the model call failed: the user's message is kept as the unsent tail.
         store.save(&mut thread, saved).map_err(Self::store_error)?;
         let end = match result.map_err(Self::agent_error)? {
