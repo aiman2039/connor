@@ -5637,6 +5637,12 @@
         "signature": "pub struct FilePreview"
       },
       {
+        "path": "connor_backend::explore",
+        "kind": "TypeAlias",
+        "name": "SiblingImports",
+        "signature": "pub type SiblingImports = (Vec<String>, Vec<(String, String)>)"
+      },
+      {
         "path": "connor_backend::explore::ExploreInput",
         "kind": "Field",
         "name": "path",
@@ -5676,7 +5682,7 @@
         "path": "connor_backend::explore::ExplorerHelpers",
         "kind": "StaticMethod",
         "name": "sibling_imports",
-        "signature": "pub fn sibling_imports(dir: &Path) -> Option<(Vec<String>, Vec<(String, String)>)>"
+        "signature": "pub fn sibling_imports(dir: &Path) -> Option<SiblingImports>"
       },
       {
         "path": "connor_backend::explore::ExplorerLevel",
