@@ -137,7 +137,7 @@ impl SharedState {
             vec![BisectHelpers::new_thread(CreateThreadInput {
                 title: "Main Chat (Repo Root)".to_string(),
                 scope_folder: ".".to_string(),
-                goal: "Build and refine the Connor scoped agent harness".to_string(),
+                goal: String::new(),
             })]
         } else {
             saved.threads
@@ -2113,6 +2113,14 @@ mod tests {
             scope_folder: ".".to_string(),
             config: HarnessConfig::default(),
         })
+    }
+
+    #[tokio::test]
+    async fn a_new_workspace_has_no_goal() {
+        let state = SharedState::new(repo(), Err("no key".to_string()));
+        let threads = state.threads.read().await;
+        assert_eq!(threads.len(), 1);
+        assert_eq!(threads[0].goal, "");
     }
 
     #[tokio::test]
