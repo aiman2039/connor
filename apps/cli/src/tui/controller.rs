@@ -535,7 +535,7 @@ impl Controller {
         }
         // The thread's own counts (compaction and pruning change the context size).
         self.app.transcript.tokens = TokenUse::of(&thread);
-        self.app.modal = thread.pending.as_ref().map(|p| p.approval.clone());
+        self.app.modal = thread.pending.as_ref().map(|p| p.approval().clone());
         if let Some(open) = &mut self.open {
             open.thread = Some(thread);
             open.saved = saved;
@@ -697,7 +697,7 @@ impl Controller {
             transcript.notice(format!("cannot call the model: {reason}"));
         }
         self.app.transcript = transcript;
-        self.app.modal = thread.pending.as_ref().map(|p| p.approval.clone());
+        self.app.modal = thread.pending.as_ref().map(|p| p.approval().clone());
         self.app.todos.clone_from(&thread.todos);
         self.app.overlay = None;
         self.recall = None;

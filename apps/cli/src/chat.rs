@@ -377,7 +377,7 @@ impl Session<'_> {
 
     async fn decide_and_resume(&mut self) -> Result<(), String> {
         while let Some(pending) = &self.thread.pending {
-            let decision = Input::decision(&pending.approval)?;
+            let decision = Input::decision(pending.approval())?;
             let input = PermissionFeedbackInput {
                 header: &self.header,
                 thread: &self.thread,

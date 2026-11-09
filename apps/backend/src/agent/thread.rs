@@ -20,8 +20,8 @@ pub struct AgentThread {
     pub goal: String,
     /// Append-only history sent in full on every call.
     pub messages: Vec<Message>,
-    /// Tool calls waiting for the user. Set while the run is paused.
-    pub pending: Option<PendingTools>,
+    /// What a paused run waits for. Set exactly while the run is paused.
+    pub pending: Option<Pending>,
     /// Exact commands the user allowed for the rest of the thread.
     pub allowed_commands: BTreeSet<Vec<String>>,
     /// Exact commands the user allowed to run without the sandbox for the thread.
@@ -227,21 +227,164 @@ pub struct ToolCall {
     pub input: Value,
 }
 
-/// The rest of a tool step, stopped at `calls[0]` until the user decides.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct PendingTools {
-    pub calls: Vec<ToolCall>,
-    /// Results of the calls in this step that already ran.
+/// A tool step stopped at `head` until the user decides.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolStep {
+    pub head: ToolCall,
+    pub rest: Vec<ToolCall>,
+    /// Results of the calls of this step that already ran.
     pub results: Vec<ContentBlock>,
-    pub approval: Approval,
-    /// Set when `calls[0]` is a `delegate` call whose child thread asks for `approval`:
-    /// the decision resumes that thread.
+}
+
+/// What a paused run waits for. One kind of wait per variant, and a wait always has a
+/// call: the empty and mixed states of the flat record in the thread log cannot exist.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(into = "PendingRecord", try_from = "PendingRecord")]
+pub enum Pending {
+    /// A model tool call waits for the user.
+    Agent { step: ToolStep, approval: Approval },
+    /// A delegated child thread asks; the decision resumes that thread.
+    Child {
+        step: ToolStep,
+        approval: Approval,
+        child_thread: String,
+    },
+    /// A `!cmd` the user ran: after the decision its result becomes a `[command]` note
+    /// and no model call follows.
+    UserCommand { call: ToolCall, approval: Approval },
+}
+
+impl Pending {
+    /// A paused tool step: `Child` when a delegated thread asks, else `Agent`.
+    pub(super) fn step(step: ToolStep, approval: Approval, child_thread: Option<String>) -> Self {
+        match child_thread {
+            Some(child_thread) => Self::Child {
+                step,
+                approval,
+                child_thread,
+            },
+            None => Self::Agent { step, approval },
+        }
+    }
+
+    /// The request the user answers.
+    pub fn approval(&self) -> &Approval {
+        match self {
+            Self::Agent { approval, .. }
+            | Self::Child { approval, .. }
+            | Self::UserCommand { approval, .. } => approval,
+        }
+    }
+
+    /// The call that waits.
+    pub fn head(&self) -> &ToolCall {
+        match self {
+            Self::Agent { step, .. } | Self::Child { step, .. } => &step.head,
+            Self::UserCommand { call, .. } => call,
+        }
+    }
+
+    /// The delegated child thread that asks, if any.
+    pub fn child_thread(&self) -> Option<&str> {
+        match self {
+            Self::Child { child_thread, .. } => Some(child_thread),
+            Self::Agent { .. } | Self::UserCommand { .. } => None,
+        }
+    }
+}
+
+/// The stored shape of [`Pending`], unchanged so existing thread logs open.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct PendingRecord {
+    calls: Vec<ToolCall>,
+    results: Vec<ContentBlock>,
+    approval: Approval,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub child_thread: Option<String>,
-    /// The call is a `!cmd` the user ran: after the decision its result becomes a
-    /// `[command]` note and no model call follows.
+    child_thread: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub user_command: bool,
+    user_command: bool,
+}
+
+impl From<Pending> for PendingRecord {
+    fn from(pending: Pending) -> Self {
+        let step = |step: ToolStep| {
+            let ToolStep {
+                head,
+                rest,
+                results,
+            } = step;
+            (std::iter::once(head).chain(rest).collect(), results)
+        };
+        match pending {
+            Pending::Agent { step: s, approval } => {
+                let (calls, results) = step(s);
+                Self {
+                    calls,
+                    results,
+                    approval,
+                    child_thread: None,
+                    user_command: false,
+                }
+            }
+            Pending::Child {
+                step: s,
+                approval,
+                child_thread,
+            } => {
+                let (calls, results) = step(s);
+                Self {
+                    calls,
+                    results,
+                    approval,
+                    child_thread: Some(child_thread),
+                    user_command: false,
+                }
+            }
+            Pending::UserCommand { call, approval } => Self {
+                calls: vec![call],
+                results: Vec::new(),
+                approval,
+                child_thread: None,
+                user_command: true,
+            },
+        }
+    }
+}
+
+impl TryFrom<PendingRecord> for Pending {
+    type Error = String;
+
+    /// Refuses a record that has no call, or a `!cmd` with more than its one call.
+    fn try_from(record: PendingRecord) -> Result<Self, Self::Error> {
+        let PendingRecord {
+            calls,
+            results,
+            approval,
+            child_thread,
+            user_command,
+        } = record;
+        let mut calls = calls.into_iter();
+        let head = calls
+            .next()
+            .ok_or_else(|| "a pending record has no tool call".to_string())?;
+        let rest: Vec<ToolCall> = calls.collect();
+        if user_command {
+            return if rest.is_empty() && results.is_empty() && child_thread.is_none() {
+                Ok(Self::UserCommand {
+                    call: head,
+                    approval,
+                })
+            } else {
+                Err("a `!cmd` record has extra calls, results or a child".to_string())
+            };
+        }
+        let step = ToolStep {
+            head,
+            rest,
+            results,
+        };
+        Ok(Self::step(step, approval, child_thread))
+    }
 }
 
 /// The user's answer to a permission request (ACP: allow once / allow always / reject).

@@ -54,7 +54,7 @@ impl PermissionFeedback {
                 Decision::AllowAlways => FeedbackDecision::AllowAlways,
                 Decision::Deny => FeedbackDecision::Deny,
             },
-            subject: FeedbackSubject::AgentPermission(Self::subject(&pending.approval)),
+            subject: FeedbackSubject::AgentPermission(Self::subject(pending.approval())),
             scope: thread.scope.clone(),
             thread_id: Some(thread.id.clone()),
             model: Some(header.model.clone()),

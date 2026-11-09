@@ -399,7 +399,7 @@ impl PromptRun<'_> {
         let Some(pending) = &state.thread.pending else {
             return Ok(());
         };
-        let approval = pending.approval.clone();
+        let approval = pending.approval().clone();
         self.settle(state, stream, Ok(RunEnd::Paused(approval)))
             .await
             .map(|_| ())
@@ -444,8 +444,7 @@ impl PromptRun<'_> {
             .thread
             .pending
             .as_ref()
-            .and_then(|p| p.calls.first())
-            .map(|c| c.id.clone())
+            .map(|p| p.head().id.clone())
             .unwrap_or_default();
         let request = RequestPermissionRequest::new(
             self.session_id.clone(),
