@@ -9805,6 +9805,12 @@
       {
         "path": "connor_backend::queue::store::QueueStore",
         "kind": "Method",
+        "name": "remove",
+        "signature": "pub fn remove(&self, id: &str) -> Result<(), QueueStoreError>"
+      },
+      {
+        "path": "connor_backend::queue::store::QueueStore",
+        "kind": "Method",
         "name": "update",
         "signature": "pub fn update<T, E>(&self, id: &str, change: impl FnOnce(&mut ReviewQueue) -> Result<T, E>) -> Result<T, E> where E: From<QueueStoreError>,"
       },
