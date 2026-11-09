@@ -11,7 +11,7 @@ import { bisectRequest, parseReviewArg, reviewApi, type QueueRequest, type Revie
 import { inspectApi, parseMcpArg, parseSpecArg, specTarget, type InspectView } from '../commands/inspectCommands.js';
 import { AgentDiffView } from './AgentDiffView.js';
 import { accountApi, deleteConfirmText, logoutNote, parseArchiveArg, parseDeleteArg, parseProviderArg, visibleThreads } from '../commands/accountCommands.js';
-import { contextChip, initialModel, modelKey, modelLabel, modelOptions, parseModelKey } from './agentModels.js';
+import { contextChip, initialModel, modelKey, modelLabel, modelOptions, parseModelKey } from '../api/agentModels.js';
 import { api } from '../api/api.js';
 import { CommandList } from '../commands/CommandMenu.js';
 import { canRecall, loadHistory, pushHistory, queueAfterRun, queuePush, recallNewer, recallOlder, runOutcome, saveHistory, threadHistory, type HistoryEntry, type QueuedMessage, type Recall, type RunOutcome } from './composerInput.js';

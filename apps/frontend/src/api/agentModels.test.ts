@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { contextChip, customModel, groupModels, initialModel, modelKey, modelLabel, modelOptions, parseModelKey, sameModel, serverModelLabel } from './agentModels.js';
-import type { AgentModels } from '../api/types.js';
+import type { AgentModels } from './types.js';
 
 const models: AgentModels = {
   default: { provider: 'anthropic', model: 'claude-opus-5-5' },

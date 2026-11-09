@@ -2,7 +2,7 @@ import { useMemo, type Dispatch, type SetStateAction } from 'react';
 import { api } from './api/api.js';
 import type { AgentModels, HarnessConfig, ScopedThread } from './api/types.js';
 import { displayScope } from './chart/chartView.js';
-import { modelKey, parseModelKey, sameModel, serverModelLabel } from './agent/agentModels.js';
+import { modelKey, parseModelKey, sameModel, serverModelLabel } from './api/agentModels.js';
 import { Icon } from './ui/Icon.js';
 import { Select } from './ui/Select.js';
 import { StagedAnswerInput } from './ui/StagedAnswerInput.js';

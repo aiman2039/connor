@@ -4,6 +4,7 @@ import { CommandPalette } from './commands/CommandMenu.js';
 import { ChartSearch, useSearchReveal } from './chart/ChartSearch.js';
 import { levelMatches, searchTarget, type SearchResult } from './chart/searchRank.js';
 import { needsArgs } from './commands/commands.js';
+import { setupApi } from './commands/setupCommands.js';
 
 /** CodeMirror is large; load the editor only when a file opens. */
 const FileEditor = lazy(() => import('./files/FileEditor.js'));
@@ -333,8 +334,8 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [agentCommand, setAgentCommand] = useState<AgentCommandRequest | null>(null);
   useEffect(() => {
-    api
-      .commands()
+    setupApi
+      .catalog()
       .then(setCommandCatalog)
       .catch(() => setCommandCatalog(null));
   }, []);

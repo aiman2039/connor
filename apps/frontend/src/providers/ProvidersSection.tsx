@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { accountApi, keySource, logoutNote, type ProvidersView } from '../commands/accountCommands.js';
-import { modelLabel } from '../agent/agentModels.js';
+import { modelLabel } from '../api/agentModels.js';
 import { describeError } from '../ui/toasts.js';
 
 interface Props {

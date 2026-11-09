@@ -1,5 +1,5 @@
 import { SPEC_FILE, componentFile } from '../files/componentFiles.js';
-import type { CheckCycle, CheckDiagnostic, ComponentIntent, FlowEdge, FlowNode, GraphDiff, NodeStatus, SpecFlow, SpecView } from '../api/types.js';
+import type { CheckCycle, CheckDiagnostic, ComponentIntent, FlowEdge, FlowNode, GraphDiff, NodeStatus, RefreshResult, SpecFlow, SpecView } from '../api/types.js';
 
 /** Stable identity of a directed edge between two nodes. */
 export function edgeKey(edge: Pick<FlowEdge, 'from' | 'to'>): string {
@@ -485,12 +485,6 @@ export function selectionContext(
     for (const ev of d.evidence.slice(0, 5)) lines.push(`  - ${ev.file}${ev.line !== null ? `:${ev.line}` : ''} ${ev.label}`.trimEnd());
   }
   return lines.join('\n');
-}
-
-/** `POST /api/graph/refresh` result. */
-export interface RefreshResult {
-  refreshed: string[];
-  failed: { component: string; error: string }[];
 }
 
 type WithFreshness = Pick<FlowNode, 'freshness'>;

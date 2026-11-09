@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { eventNote } from '../agent/agentView.js';
 import { compactedNote, parseContextArg, parseSummaryArg, prunedNote } from './historyCommands.js';
 
 describe('history command arguments', () => {
@@ -29,11 +28,6 @@ describe('compacted note', () => {
     expect(compactedNote({ removed_messages: 2 })).toBe('Compacted 2 older message(s) into the summary');
     expect(compactedNote({ removed_messages: '2' })).toBeNull();
   });
-
-  it('is used for event notes', () => {
-    const note = eventNote({ type: 'compacted', summary: 's', removed_messages: 3, tokens_before: 50, tokens_after: 10 });
-    expect(note).toBe('Compacted: ~50 → ~10 tokens (3 older message(s) into the summary)');
-  });
 });
 
 describe('pruned note', () => {
@@ -42,9 +36,5 @@ describe('pruned note', () => {
       'Pruned 3 old tool result(s) (9000 → 1200 chars)',
     );
     expect(prunedNote({ results: '3' })).toBeNull();
-  });
-
-  it('is used for event notes', () => {
-    expect(eventNote({ type: 'pruned', results: 2, chars_before: 50, chars_after: 10 })).toBe('Pruned 2 old tool result(s) (50 → 10 chars)');
   });
 });

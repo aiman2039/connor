@@ -565,3 +565,16 @@ export interface RepoSearch {
   /** Why symbols are missing (no SCIP index); null otherwise. */
   symbolsNote?: string | null;
 }
+
+/** The result of `POST /api/graph/refresh`. */
+export interface RefreshResult {
+  refreshed: string[];
+  failed: { component: string; error: string }[];
+}
+
+/** The `images` item of `POST …/messages`. */
+export interface ImageBody {
+  media_type: string;
+  data: string;
+  name: string;
+}
