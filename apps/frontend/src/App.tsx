@@ -153,6 +153,16 @@ function isExtraEvidence(e: FlowEdge, node: FlowNode): boolean {
   return node.kind === 'folder' ? e.to === node.id : e.from === node.id || e.to === node.id;
 }
 
+const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string; width: number }> = {
+  ok: { color: 'var(--ok)', width: 1.6 },
+  unused: { color: 'var(--edge-proposal)', dash: '6 4', width: 1.6 },
+  undeclared: { color: 'var(--danger)', width: 2.2 },
+  forbidden: { color: 'var(--danger)', dash: '2 3', width: 2.6 },
+};
+
+/** What opening a card does, for its button label. */
+const openLabel = (node: FlowNode) => (node.kind !== 'file' ? 'Drill in' : hasSymbols(node.folder) ? 'Open symbols' : 'Open file');
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<'workspace' | 'providers' | 'usage' | 'settings'>(
     'workspace',
@@ -950,6 +960,7 @@ export default function App() {
       const entry = nextTrail[index];
       if (!entry) return;
       setTrail(nextTrail.slice(0, index + 1));
+      setTreeSelected((prev) => (prev?.folder === entry.path ? prev : null));
       setSelectedId(null);
       setSelectedIds(new Set());
       setSelectedEdge(null);
@@ -1398,6 +1409,7 @@ export default function App() {
     }
   }
 
+  const pinLevel = `${graphMode}:${level.path}`;
   const runElkLayout = useCallback(async () => {
     if (visibleNodes.length === 0) return;
     const layoutEdges =
@@ -1417,11 +1429,11 @@ export default function App() {
       isStale: () => run !== layoutRun.current,
     });
     if (run !== layoutRun.current) return;
-    const moved = loadOverviewPins();
+    const moved = loadOverviewPins(pinLevel);
     setOverviewLayoutData(laidOut);
     setElkPositions(new Map([...laidOut.positions].map(([id, p]) => [id, moved.get(id) ?? p])));
     setLayoutVersion((v) => v + 1);
-  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, spacing, overview, gridColumns, level.path, card, paneSize]);
+  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, spacing, overview, gridColumns, level.path, card, paneSize, pinLevel]);
 
   useEffect(() => {
     runElkLayout().catch((e) => notifyError(e));
@@ -1579,16 +1591,9 @@ export default function App() {
   const levelOwner = level.kind === 'root' || graphMode !== 'components' ? null : ownerComponent(rootNodes, level.path);
   const traceable = (node: FlowNode | null | undefined) => Boolean(node && rootNodes.some((n) => n.id === node.id));
   const noSubComponents = levelOwner !== null && level.kind === 'folder' && childComponents(rootNodes, level.path).length === 0;
-  const openLabel = (node: FlowNode) => (node.kind !== 'file' ? 'Drill in' : hasSymbols(node.folder) ? 'Open symbols' : 'Open file');
   const openFileSelected = (node: FlowNode) => node.kind === 'file' && level.kind === 'file' && level.path === node.folder;
 
   const nodeIdByFolder = new Map(visibleNodes.map((n) => [n.folder, n.id]));
-  const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string; width: number }> = {
-    ok: { color: 'var(--ok)', width: 1.6 },
-    unused: { color: 'var(--edge-proposal)', dash: '6 4', width: 1.6 },
-    undeclared: { color: 'var(--danger)', width: 2.2 },
-    forbidden: { color: 'var(--danger)', dash: '2 3', width: 2.6 },
-  };
   const overlayRfEdges: Edge[] = overlayEdges.flatMap((o) => {
     const source = nodeIdByFolder.get(o.from);
     const target = nodeIdByFolder.get(o.to);
@@ -2433,6 +2438,7 @@ export default function App() {
             ) : (
               <ReactFlow
                 ref={paneRef}
+                nodeDragThreshold={6}
                 nodes={rfNodes}
                 edges={canvasEdges}
                 nodeTypes={nodeTypes}
@@ -2529,7 +2535,7 @@ export default function App() {
                     next.set(n.id, pos);
                     return next;
                   });
-                  saveOverviewPin(n.id, pos);
+                  saveOverviewPin(pinLevel, n.id, pos);
                 }}
                 onPaneClick={() => {
                   setSelectedId(null);

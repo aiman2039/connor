@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { columnsFor, frameBoxes, gridCard, groupOf, roundedPath, routeMidpoint } from './overviewLayout.js';
+import { describe, expect, it, vi } from 'vitest';
+import { clearOverviewPins, columnsFor, frameBoxes, gridCard, groupOf, loadOverviewPins, roundedPath, routeMidpoint, saveOverviewPin } from './overviewLayout.js';
 
 describe('frameBoxes', () => {
   it('draws one frame per top-level folder around its cards', () => {
@@ -50,5 +50,26 @@ describe('grouping and cards', () => {
     expect(gridCard('auto', 7).height).toBe(52);
     expect(gridCard('auto', 16).height).toBe(44);
     expect(gridCard('full', 30).height).toBe(124);
+  });
+});
+
+describe('moved cards', () => {
+  it('stay on the level they were moved on', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+      },
+    });
+    saveOverviewPin('components:', 'a', { x: 1, y: 2 });
+    saveOverviewPin('components:apps', 'b', { x: 3, y: 4 });
+    expect([...loadOverviewPins('components:').keys()]).toEqual(['a']);
+    expect(loadOverviewPins('components:apps').get('b')).toEqual({ x: 3, y: 4 });
+    expect(loadOverviewPins('files:apps').size).toBe(0);
+    clearOverviewPins();
+    expect(loadOverviewPins('components:').size).toBe(0);
+    vi.unstubAllGlobals();
   });
 });
