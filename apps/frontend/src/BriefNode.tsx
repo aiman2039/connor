@@ -39,8 +39,8 @@ export interface BriefNodeData {
   onDrillIn?: () => void;
   /** Dense level: a small fixed-size card (title and fan-in / fan-out), see `density.ts`. */
   dense?: boolean;
-  /** Grid level with full cards: every card has this height. */
-  cardHeight?: number;
+  /** The size the layout reserved for this card. */
+  cardSize?: { width: number; height: number };
   /** Nodes with an edge to this one, and nodes this one has an edge to. */
   fanIn?: number;
   fanOut?: number;
@@ -102,9 +102,9 @@ export function BriefNode({ id, data, selected }: NodeProps) {
     <div
       style={{
         ...(d.heat > 0 ? { boxShadow: `inset 0 0 0 999px rgba(240, 120, 60, ${(0.08 + d.heat * 0.32).toFixed(2)})` } : {}),
-        ...(d.cardHeight ? { height: d.cardHeight, overflow: 'hidden' } : {}),
+        ...(d.cardSize ? { width: d.cardSize.width, height: d.cardSize.height, overflow: 'hidden' } : {}),
       }}
-      className={`brief-node${d.dense ? ' dense' : compact ? ' compact' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}${d.dimmed ? ' dimmed' : ''}`}
+      className={`brief-node${d.dense ? ' dense' : compact ? ' compact' : ''}${d.cardSize && d.cardSize.height < 50 ? ' tight' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}${d.dimmed ? ' dimmed' : ''}`}
     >
       <Handle type="target" position={targetPos} />
       <div className="brief-head">

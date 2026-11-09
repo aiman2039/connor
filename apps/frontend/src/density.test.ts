@@ -131,6 +131,6 @@ describe('capFunctions', () => {
   });
 
   it('keeps titles at the readable size', () => {
-    expect(readableZoom(15) * 15).toBeCloseTo(12);
+    expect(readableZoom(15) * 15).toBeCloseTo(11);
   });
 });

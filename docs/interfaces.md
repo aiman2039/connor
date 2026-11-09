@@ -67,8 +67,8 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     reviewed. "Refresh stale" asks the model to rewrite stale descriptions (saved as
     `draft`).
   - Trace: walk calls and data flow from the selected node.
-- **Layout**: Direction, Spacing, Arrows (Auto: right angles, curves on dense levels;
-  Right-angled; Curved; remembered in this browser), Node detail. Every level is a grid: edges run between cards and never cross one. A moved card snaps to the nearest free slot of its group. Clicking into a component with no child components shows its parts (folders and files) with their import links. "Arrange" lays out again and keeps nodes you
+- **Layout**: Direction, Spacing, Arrows (Auto and Right-angled: routed right angles;
+  Curved; remembered in this browser), Node detail. ELK places the cards and routes the edges around them, with a frame per folder on levels that are not dense. Switching between Files, Functions and Components keeps your place. Clicking into a component with no child components shows its parts (folders and files) with their import links. Edges of a moved card are drawn directly until "Reset positions". Large levels open with 32 cards; "Show 32 more" adds sections up to 128, and search finds the rest. "Arrange" lays out again and keeps nodes you
   moved; "Reset positions" forgets them. Node detail "Full" also shows whole cards on
   dense levels.
 

@@ -6,29 +6,34 @@ export const DENSE_NODES = 16;
 /** A level with at least this many edges is dense. */
 export const DENSE_EDGES = 40;
 /** Smallest card title an automatic fit may draw. */
-export const MIN_TITLE_PX = 12;
+export const MIN_TITLE_PX = 11;
 /** Lowest zoom of an automatic fit for cards with `titlePx` titles. */
 export function readableZoom(titlePx: number): number {
   return MIN_TITLE_PX / titlePx;
 }
-/** Most cards the Functions view opens with; search finds the rest. */
-export const FUNCTIONS_LIMIT = 32;
+/** Cards a chart level opens with, and how many "Show more" adds. */
+export const CHART_PAGE = 32;
+/** Most cards a level ever draws: layout time grows quickly beyond this. */
+export const CHART_MAX = 128;
 
-/** The first functions to show: entry points, then the most connected. */
+/** The first cards to show: entry points take half the room, the most connected cards
+ *  the rest, so the view has links to follow. */
 export function capFunctions<T extends { id: string; entry?: boolean }>(
   nodes: readonly T[],
   edges: readonly { from: string; to: string }[],
-  limit = FUNCTIONS_LIMIT,
+  limit = CHART_PAGE,
 ): T[] {
   const links = new Map<string, number>();
   for (const e of edges) {
     links.set(e.from, (links.get(e.from) ?? 0) + 1);
     links.set(e.to, (links.get(e.to) ?? 0) + 1);
   }
-  return [...nodes]
-    .sort((a, b) => Number(Boolean(b.entry)) - Number(Boolean(a.entry)) || (links.get(b.id) ?? 0) - (links.get(a.id) ?? 0) || a.id.localeCompare(b.id))
-    .slice(0, limit);
+  const byLinks = [...nodes].sort((a, b) => (links.get(b.id) ?? 0) - (links.get(a.id) ?? 0) || a.id.localeCompare(b.id));
+  const entries = byLinks.filter((n) => n.entry).slice(0, Math.ceil(limit / 2));
+  const taken = new Set(entries.map((n) => n.id));
+  return [...entries, ...byLinks.filter((n) => !taken.has(n.id)).slice(0, limit - entries.length)];
 }
+
 /** Longest edge label on a dense level; the edge inspector has the whole text. */
 export const DENSE_LABEL_MAX = 26;
 /** Dense card size (CSS `.brief-node.dense`); the layout uses it. */
