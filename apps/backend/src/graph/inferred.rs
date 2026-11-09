@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::error::BackendError;
-use crate::scope::{InferredEdgeMeta, META_FILE, SaveConnorMetaInput, ScopeHelpers};
+use crate::scope::{ConnorMetaLock, InferredEdgeMeta, META_FILE, ScopeHelpers};
 
 pub struct InferredHelpers;
 
@@ -73,7 +73,8 @@ impl InferredHelpers {
         from: &str,
         proposals: &[InferredEdgeMeta],
     ) -> Result<usize, BackendError> {
-        let mut meta = ScopeHelpers::read_connor_meta(workspace_root, from)?.unwrap_or_default();
+        let lock = ConnorMetaLock::acquire(workspace_root, from)?;
+        let mut meta = lock.read()?.unwrap_or_default();
         let mut added = 0;
         for p in proposals {
             let p = InferredEdgeMeta {
@@ -91,11 +92,7 @@ impl InferredHelpers {
             }
         }
         if added > 0 {
-            ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
-                workspace_root,
-                folder: from,
-                meta: &meta,
-            })?;
+            lock.save(&meta)?;
         }
         Ok(added)
     }
@@ -109,10 +106,9 @@ impl InferredHelpers {
         evidence: &str,
         approve: bool,
     ) -> Result<InferredEdgeMeta, BackendError> {
-        let mut meta = ScopeHelpers::read_connor_meta(workspace_root, from)?.ok_or_else(|| {
-            BackendError::NotFound {
-                item: format!("`{from}/{META_FILE}`"),
-            }
+        let lock = ConnorMetaLock::acquire(workspace_root, from)?;
+        let mut meta = lock.read()?.ok_or_else(|| BackendError::NotFound {
+            item: format!("`{from}/{META_FILE}`"),
         })?;
         let to = ScopeHelpers::normalize_rel_folder(to);
         let index = meta
@@ -128,11 +124,7 @@ impl InferredHelpers {
         } else {
             meta.inferred_edges.remove(index)
         };
-        ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
-            workspace_root,
-            folder: from,
-            meta: &meta,
-        })?;
+        lock.save(&meta)?;
         Ok(edge)
     }
 }

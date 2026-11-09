@@ -72,14 +72,7 @@ impl RepoTrust {
         let mut record = Self::read(store);
         record.repos.insert(Self::main_root(root));
         let text = serde_json::to_string_pretty(&record).map_err(|err| err.to_string())?;
-        if let Some(dir) = store.parent() {
-            std::fs::create_dir_all(dir)
-                .map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
-        }
-        let tmp = store.with_extension(format!("tmp{}", std::process::id()));
-        std::fs::write(&tmp, text)
-            .map_err(|err| format!("cannot write {}: {err}", tmp.display()))?;
-        std::fs::rename(&tmp, store)
+        super::AtomicFile::write(store, text.as_bytes())
             .map_err(|err| format!("cannot write {}: {err}", store.display()))
     }
 

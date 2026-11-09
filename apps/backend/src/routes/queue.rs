@@ -20,9 +20,7 @@ use crate::bisect::{
 use crate::config::{CompilePromptInput, ConfigHelpers, HarnessConfig};
 use crate::error::BackendError;
 use crate::llm::{JsonAskInput, ModelClient, StructuredHelpers};
-use crate::scope::{
-    META_FILE, SaveConnorMetaInput, ScopeHelpers, WriteCheckInput, WriteGateDecision,
-};
+use crate::scope::{ConnorMetaLock, META_FILE, ScopeHelpers, WriteCheckInput, WriteGateDecision};
 
 const QUEUE_MAX_TOKENS: u32 = 8_000;
 
@@ -291,30 +289,38 @@ impl QueueHelpers {
 
     /// Submit Batch: pauses (returns `false`, `pending_write_approval` set) when an
     /// answered item targets a file outside the scope; otherwise logs the answers,
-    /// commits the batch and saves the locked specs in the scope's `.connor.jsonc`.
+    /// commits the batch and saves the locked specs in the scope's `.connor.jsonc`. A failed
+    /// save leaves the thread as it was, so the user can submit again.
     pub fn submit(root: &Path, thread: &mut ScopedThread) -> Result<bool, BackendError> {
         if Self::gate_targets(root, thread) {
             return Ok(false);
         }
-        RouteHelpers::record_review_answers(root, thread);
         let chain = ScopeHelpers::collect_agents_chain(root, &thread.scope_folder);
-        let (_batch, locked_specs) = BisectHelpers::submit_staged_batch(thread, &chain);
-        if !locked_specs.is_empty() {
-            let mut existing =
-                ScopeHelpers::read_connor_meta(root, &thread.scope_folder)?.unwrap_or_default();
-            for spec_line in locked_specs {
-                if !existing.spec.contains(&spec_line) {
-                    existing.spec.push(spec_line);
-                }
-            }
-            existing.status = Some("approved".to_string());
-            let _ = ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
-                workspace_root: root,
-                folder: &thread.scope_folder,
-                meta: &existing,
-            });
-        }
+        let mut submitted = thread.clone();
+        let (_batch, locked_specs) = BisectHelpers::submit_staged_batch(&mut submitted, &chain);
+        Self::save_locked_specs(root, &thread.scope_folder, locked_specs)?;
+        RouteHelpers::record_review_answers(root, thread);
+        *thread = submitted;
         Ok(true)
+    }
+
+    fn save_locked_specs(
+        root: &Path,
+        scope_folder: &str,
+        locked_specs: Vec<String>,
+    ) -> Result<(), BackendError> {
+        if locked_specs.is_empty() {
+            return Ok(());
+        }
+        let lock = ConnorMetaLock::acquire(root, scope_folder)?;
+        let mut existing = lock.read()?.unwrap_or_default();
+        for spec_line in locked_specs {
+            if !existing.spec.contains(&spec_line) {
+                existing.spec.push(spec_line);
+            }
+        }
+        existing.status = Some("approved".to_string());
+        lock.save(&existing)
     }
 
     /// The scoped thread for `scope` from `.connor-state/web.json`; a new one (saved) when
@@ -441,6 +447,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("a")).unwrap();
         dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_spec_save_fails_the_submit_and_keeps_the_thread() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = root();
+        std::fs::write(root.join("a/.connor.jsonc"), r#"{ "title": "A" }"#).unwrap();
+        let mut thread = QueueHelpers::open_scope(&root, "a", "goal").unwrap();
+        let mut item = QueueHelpers::fallback_item("a", "x", 1);
+        item.draft_answer = "yes".to_string();
+        item.target_files = Vec::new();
+        thread.review_queue = vec![item];
+        let before = thread.messages.len();
+
+        let dir = root.join("a");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let failed = QueueHelpers::submit(&root, &mut thread);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert!(failed.is_err(), "the save error reaches the caller");
+        assert_eq!(thread.messages.len(), before, "the batch is not committed");
+        assert_eq!(thread.review_queue[0].draft_answer, "yes");
+        assert!(QueueHelpers::submit(&root, &mut thread).unwrap());
+        let meta = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
+        assert_eq!(meta.spec.len(), 1, "{:?}", meta.spec);
+        assert_eq!(meta.status.as_deref(), Some("approved"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

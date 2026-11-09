@@ -12,7 +12,7 @@ use super::{ExpandNodePayload, ReviseBody, RouteHelpers, SharedState};
 use crate::config::HarnessConfig;
 use crate::error::BackendError;
 use crate::graph::{FactsHelpers, GraphMode, VersionedGraph};
-use crate::scope::{ConnorFolderMeta, FlowNode, SaveConnorMetaInput, ScopeHelpers};
+use crate::scope::{ConnorFolderMeta, ConnorMetaLock, FlowNode, ScopeHelpers};
 
 /// Code edges listed in the refresh prompt at most.
 const MAX_PROMPT_EDGES: usize = 30;
@@ -50,15 +50,11 @@ impl RouteHelpers {
     ) -> Result<Json<Value>, BackendError> {
         let graph = Self::build_graph(&state, GraphMode::Components).await?;
         let (node, facts_hash) = Self::component_facts(&graph, &body.component)?;
-        let existing = ScopeHelpers::read_connor_meta(&state.workspace_root, &node.folder)?
-            .unwrap_or_default();
-        ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
-            workspace_root: &state.workspace_root,
-            folder: &node.folder,
-            meta: &ConnorFolderMeta {
-                facts_hash: Some(facts_hash.clone()),
-                ..existing
-            },
+        let lock = ConnorMetaLock::acquire(&state.workspace_root, &node.folder)?;
+        let existing = lock.read()?.unwrap_or_default();
+        lock.save(&ConnorFolderMeta {
+            facts_hash: Some(facts_hash.clone()),
+            ..existing
         })?;
         Ok(Json(json!({
             "ok": true,
@@ -198,21 +194,17 @@ impl RouteHelpers {
             spec,
             facts_hash,
         } = refreshed;
-        let existing =
-            ScopeHelpers::read_connor_meta(&state.workspace_root, folder)?.unwrap_or_default();
-        ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
-            workspace_root: &state.workspace_root,
-            folder,
-            meta: &ConnorFolderMeta {
-                title: Some(title.clone()),
-                one_liner: Some(one_liner.clone()),
-                paragraph: Some(paragraph.clone()),
-                spec: spec.clone(),
-                // The human approves the new text.
-                status: Some("draft".to_string()),
-                facts_hash: Some((*facts_hash).to_string()),
-                ..existing
-            },
+        let lock = ConnorMetaLock::acquire(&state.workspace_root, folder)?;
+        let existing = lock.read()?.unwrap_or_default();
+        lock.save(&ConnorFolderMeta {
+            title: Some(title.clone()),
+            one_liner: Some(one_liner.clone()),
+            paragraph: Some(paragraph.clone()),
+            spec: spec.clone(),
+            // The human approves the new text.
+            status: Some("draft".to_string()),
+            facts_hash: Some((*facts_hash).to_string()),
+            ..existing
         })
     }
 }

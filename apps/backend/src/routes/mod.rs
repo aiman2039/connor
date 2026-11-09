@@ -60,7 +60,7 @@ use crate::providers::{
 };
 use crate::scip::ScipIndex;
 use crate::scope::{
-    ConnorFolderMeta, FlowEdge, FlowNode, GraphScanHelpers, SaveConnorMetaInput, ScopeHelpers,
+    ConnorFolderMeta, ConnorMetaLock, FlowEdge, FlowNode, GraphScanHelpers, ScopeHelpers,
     WriteCheckInput, WriteGateDecision,
 };
 
@@ -1395,23 +1395,21 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
         Json(body): Json<ReviseBody>,
     ) -> Result<Json<Value>, BackendError> {
+        if let Some(folder) = &body.node.folder {
+            ScopeHelpers::check_folder_in_repo(&state.workspace_root, folder)?;
+        }
         let (revised, source, warning) = Self::revision(&state, &body).await;
         if let Some(folder) = &body.node.folder {
+            let lock = ConnorMetaLock::acquire(&state.workspace_root, folder)?;
             // Keep fields this flow does not edit (declaredDeps, inferredEdges, allow).
-            let existing =
-                ScopeHelpers::read_connor_meta(&state.workspace_root, folder)?.unwrap_or_default();
-            let meta = ConnorFolderMeta {
+            let existing = lock.read()?.unwrap_or_default();
+            lock.save(&ConnorFolderMeta {
                 title: Some(revised.title.clone()),
                 one_liner: Some(revised.one_liner.clone()),
                 paragraph: Some(revised.paragraph.clone()),
                 spec: revised.spec.clone(),
                 status: Some("draft".to_string()),
                 ..existing
-            };
-            ScopeHelpers::save_connor_meta(&SaveConnorMetaInput {
-                workspace_root: &state.workspace_root,
-                folder,
-                meta: &meta,
             })?;
         }
         Ok(Json(json!({
@@ -3035,6 +3033,34 @@ mod tests {
         assert_eq!(meta.one_liner.as_deref(), Some("Parses config files"));
         assert_eq!(meta.declared_deps, ["lib"]);
         assert_eq!(meta.status.as_deref(), Some("draft"));
+    }
+
+    #[tokio::test]
+    async fn revise_refuses_a_folder_outside_the_repo() {
+        let root = repo();
+        let outside = root.parent().unwrap().join(format!(
+            "{}-outside",
+            root.file_name().unwrap().to_string_lossy()
+        ));
+        let relative = format!("../{}", outside.file_name().unwrap().to_string_lossy());
+        for folder in [relative.as_str(), outside.to_str().unwrap(), "a/../../x"] {
+            let state = SharedState::new(root.clone(), scripted(&[]));
+            let result = RouteHelpers::revise_node(
+                State(state),
+                Json(ReviseBody {
+                    goal: String::new(),
+                    config: HarnessConfig::default(),
+                    node: node_payload(folder),
+                    comments: vec!["x".to_string()],
+                }),
+            )
+            .await;
+            assert!(
+                matches!(result, Err(BackendError::InvalidPath { .. })),
+                "{folder}"
+            );
+        }
+        assert!(!outside.exists(), "nothing is written outside the repo");
     }
 
     #[tokio::test]
