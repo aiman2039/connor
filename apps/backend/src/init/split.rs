@@ -173,7 +173,7 @@ impl SplitHelpers {
         let stem = file.split('.').next().unwrap_or(file);
         let mut word = String::new();
         for (i, c) in stem.chars().enumerate() {
-            if !c.is_alphanumeric() || (i > 0 && c.is_uppercase()) {
+            if !c.is_alphabetic() || (i > 0 && c.is_uppercase()) {
                 break;
             }
             word.extend(c.to_lowercase());
@@ -209,11 +209,12 @@ mod tests {
         (0..n).map(|i| format!("{prefix}{i}.ts")).collect()
     }
 
-    /// Each file imports the next, so `prefix` files form one connected group.
+    /// Each file imports the next two, so `prefix` files form one connected group.
     fn chain(files: &[String]) -> Vec<(String, String)> {
-        files
-            .windows(2)
-            .map(|w| (w[0].clone(), w[1].clone()))
+        (0..files.len())
+            .flat_map(|i| [i + 1, i + 2].map(|j| (i, j)))
+            .filter(|(_, j)| *j < files.len())
+            .map(|(i, j)| (files[i].clone(), files[j].clone()))
             .collect()
     }
 

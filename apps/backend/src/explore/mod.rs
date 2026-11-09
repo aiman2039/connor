@@ -56,6 +56,9 @@ struct SymbolEntry {
     signature: String,
 }
 
+/// Code files of a folder, and the `(importer, imported)` pairs between them.
+pub type SiblingImports = (Vec<String>, Vec<(String, String)>);
+
 pub struct ExplorerHelpers;
 
 impl ExplorerHelpers {
@@ -415,7 +418,7 @@ impl ExplorerHelpers {
 
     /// Rust, TypeScript and JavaScript files directly in `dir`, sorted, and the
     /// `(importer, imported)` pairs between them. `None` when `dir` cannot be read.
-    pub fn sibling_imports(dir: &Path) -> Option<(Vec<String>, Vec<(String, String)>)> {
+    pub fn sibling_imports(dir: &Path) -> Option<SiblingImports> {
         let mut files: Vec<String> = std::fs::read_dir(dir)
             .ok()?
             .flatten()
