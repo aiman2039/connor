@@ -93,13 +93,18 @@ impl SpecParser {
                 Some((text, tail)) if tail.trim().is_empty() => self.purpose = Some(text),
                 _ => self.error(line, rest_col, "expected `purpose \"<text>\"`"),
             },
-            "uses" | "never" => {
+            "uses" => {
                 let refs = self.folder_list(line, rest_col, rest);
-                if keyword == "uses" {
-                    self.uses.extend(refs);
-                } else {
-                    self.never.extend(refs);
-                }
+                self.uses.extend(refs);
+            }
+            "never" => {
+                let (direct, list) = match rest.strip_prefix("direct ") {
+                    Some(list) => (true, list.trim()),
+                    None => (false, rest),
+                };
+                let refs = self.folder_list(line, rest_col, list);
+                self.never
+                    .extend(refs.into_iter().map(|r| FolderRef { direct, ..r }));
             }
             "allow" => self.allow(line, rest_col, rest),
             "acyclic" => match rest {
@@ -189,7 +194,11 @@ impl SpecParser {
                 self.error(line, column, "expected a comma-separated list of folders");
                 return Vec::new();
             };
-            refs.push(FolderRef { folder, line });
+            refs.push(FolderRef {
+                folder,
+                line,
+                direct: false,
+            });
         }
         refs
     }
@@ -458,6 +467,22 @@ flow chat
         );
         let errors = SpecParser::parse_dsl("component .\nacyclic maybe\n", ".").unwrap_err();
         assert_eq!(errors[0].message, "expected `acyclic on` or `acyclic off`");
+    }
+
+    #[test]
+    fn never_direct_marks_each_folder_and_a_plain_list_is_unchanged() {
+        let spec = SpecParser::parse_dsl("component a\nnever direct b, c\nnever d\n", "a").unwrap();
+        let never: Vec<(&str, bool)> = spec
+            .never
+            .iter()
+            .map(|r| (r.folder.as_str(), r.direct))
+            .collect();
+        assert_eq!(never, [("b", true), ("c", true), ("d", false)]);
+        // A folder named `direct` stays a folder; only `direct <list>` is the opt-out.
+        let spec = SpecParser::parse_dsl("component a\nnever direct, b\n", "a").unwrap();
+        assert_eq!(spec.never[0].folder, "direct");
+        assert!(!spec.never[0].direct);
+        assert!(SpecParser::parse_dsl("component a\nnever direct\n", "a").is_ok());
     }
 
     #[test]

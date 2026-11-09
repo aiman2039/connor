@@ -42,6 +42,8 @@ pub struct Component {
 pub struct Declared {
     pub folder: String,
     pub line: Option<usize>,
+    /// `never direct`: forbids only a direct dependency, not a chain.
+    pub direct: bool,
 }
 
 /// A component's declared intent, from `.connor.md` when present, else from `.connor.jsonc`.
@@ -62,6 +64,7 @@ impl Component {
             let declared = |r: &crate::spec::FolderRef| Declared {
                 folder: r.folder.clone(),
                 line: Some(r.line),
+                direct: r.direct,
             };
             return Some(Intent {
                 file: ComponentHelpers::rel_file(&self.folder, SPEC_FILE),
@@ -92,6 +95,7 @@ impl Component {
                 .map(|d| Declared {
                     folder: ScopeHelpers::normalize_rel_folder(d),
                     line: None,
+                    direct: false,
                 })
                 .collect(),
             never: Vec::new(),

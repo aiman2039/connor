@@ -58,6 +58,9 @@ pub struct Spec {
 pub struct FolderRef {
     pub folder: String,
     pub line: usize,
+    /// `never direct <folder>`: forbids only a direct dependency, not a chain.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub direct: bool,
 }
 
 /// `allow <code> <target> reason "<text>"`.
