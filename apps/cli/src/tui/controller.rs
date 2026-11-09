@@ -521,6 +521,7 @@ impl Controller {
         let stop = match &result {
             Err(reason) => Some(format!("error: {reason}")),
             Ok(RunEnd::Blocked(reason)) => Some(format!("stopped: {reason}")),
+            // The run wrote its own "cancelled by the user" notice.
             Ok(_) => None,
         };
         if let Some(text) = stop {

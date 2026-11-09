@@ -2611,6 +2611,12 @@
       {
         "path": "connor_backend::agent::thread::RunEnd",
         "kind": "EnumMember",
+        "name": "Cancelled",
+        "signature": "Cancelled"
+      },
+      {
+        "path": "connor_backend::agent::thread::RunEnd",
+        "kind": "EnumMember",
         "name": "Done",
         "signature": "Done(StopReason)"
       },
@@ -2625,6 +2631,12 @@
         "kind": "EnumMember",
         "name": "StepLimit",
         "signature": "StepLimit"
+      },
+      {
+        "path": "connor_backend::agent::thread::RunEnd",
+        "kind": "Method",
+        "name": "tag",
+        "signature": "pub fn tag(&self) -> &'static str"
       },
       {
         "path": "connor_backend::agent::thread::ThreadNotice",
@@ -9954,7 +9966,7 @@
         "path": "connor_backend::routes::agent::AgentRunResponse",
         "kind": "Field",
         "name": "end",
-        "signature": "pub end: &'static str"
+        "signature": "pub end: RunEnd"
       },
       {
         "path": "connor_backend::routes::agent::AgentRunResponse",

@@ -314,7 +314,7 @@ export type AgentEvent =
   | { type: string; [key: string]: unknown };
 
 export interface AgentRunResponse {
-  end: 'done' | 'paused' | 'step_limit' | 'blocked';
+  end: 'done' | 'paused' | 'step_limit' | 'blocked' | 'cancelled';
   events: AgentEvent[];
   thread: AgentThreadView;
 }

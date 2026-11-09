@@ -99,10 +99,11 @@ describe('queue', () => {
   });
 
   it('maps run responses to outcomes', () => {
-    expect(runOutcome({ end: 'done', thread: {} })).toBe('ended');
-    expect(runOutcome({ end: 'step_limit', thread: {} })).toBe('ended');
-    expect(runOutcome({ end: 'paused', thread: { pending: { kind: 'write' } } })).toBe('paused');
-    expect(runOutcome({ end: 'blocked', thread: {} })).toBe('stopped');
+    expect(runOutcome({ end: 'done' })).toBe('ended');
+    expect(runOutcome({ end: 'step_limit' })).toBe('ended');
+    expect(runOutcome({ end: 'paused' })).toBe('paused');
+    expect(runOutcome({ end: 'blocked' })).toBe('stopped');
+    expect(runOutcome({ end: 'cancelled' })).toBe('stopped');
     expect(runOutcome(null)).toBe('stopped');
   });
 });

@@ -472,7 +472,7 @@ impl AgentRunner<'_> {
                     },
                 );
                 thread.run.apply(RunEvent::Cancel)?;
-                return Ok(RunEnd::Blocked(CANCELLED.to_string()));
+                return Ok(RunEnd::Cancelled);
             }
             if self.compact_at_tokens > 0
                 && thread.context_tokens > self.compact_at_tokens
@@ -1658,6 +1658,16 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, AgentError::NothingPending), "{err:?}");
         assert!(f.thread.run.unsaved().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_run_ends_cancelled_not_blocked() {
+        let mut f = Fixture::new(vec![text("never reached")]);
+        f.thread.cancel = Some(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
+            true,
+        )));
+        assert_eq!(f.send("go").await, RunEnd::Cancelled);
+        assert_eq!(f.thread.run.phase(), crate::agent::RunPhase::Ended);
     }
 
     #[tokio::test]
