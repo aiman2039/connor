@@ -1,4 +1,5 @@
-import { edgeDetails, evidenceFor, statusLabel, type OverlayEdge, type Proposal, type proposalsByVisiblePair } from './chart/chartView.js';
+import { edgeDetails, evidenceFor, statusLabel, type Proposal, type proposalsByVisiblePair } from './chart/chartView.js';
+import type { OverlayEdge } from './chart/claims.js';
 import { canDrill, hasSymbols } from './chart/componentLevel.js';
 import { EvidenceGroups } from './chart/EvidenceGroups.js';
 import { META_FILE, componentFile } from './files/componentFiles.js';

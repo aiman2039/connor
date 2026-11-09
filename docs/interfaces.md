@@ -61,9 +61,13 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   - Compare: diff the components graph at a base revision (default `HEAD~10`) with the
     working tree.
   - Shade: shade components by files changed in the last 10 commits plus uncommitted work.
-  - Violations: the `connor check` result on the edges. Green = declared and used, amber =
-    declared but unused, red = undeclared, red dotted = forbidden by `never`,
-    red dashed = part of a dependency cycle (C0015), with a dashed box around the cycle's cards.
+  - Violations (on by default in the components view): the claims from `connor check` on
+    the edges. Green = proven `uses`, amber dashed = declared but unused, amber dotted =
+    excepted by an `allow`, grey dotted = unchecked, red = undeclared, red dotted = forbidden
+    by `never`, red dashed = part of a dependency cycle (C0015), with a dashed box around the
+    cycle's cards. Other code edges stay drawn; flow steps show their verdict. The footer
+    gives the verdict counts and where each claim is (drawn, rolled into a node, or hidden by
+    a named filter), and marks uncommitted changes and a check that is out of date.
   - Stale: fade components whose code facts did not change since their description was
     reviewed. "Refresh stale" asks the model to rewrite stale descriptions (saved as
     `draft`).

@@ -30,7 +30,6 @@ import {
   rolesOf,
   shortestPath,
   snippet,
-  violationOverlay,
   visibleOwner,
   within,
 } from './chartView.js';
@@ -38,13 +37,6 @@ import type { CheckDiagnostic } from '../api/types.js';
 
 describe('cycles', () => {
   const edge = { from: 'a', to: 'b' };
-
-  it('marks the edges of a cycle, above undeclared and below forbidden', () => {
-    const intents = [{ component: 'a', file: 'a/.connor.md', uses: ['b'], never: [] }];
-    expect(violationOverlay(intents, [], ['a', 'b'], [{ edges: [edge] }])[0]!.status).toBe('cycle');
-    const forbidden = [{ file: 'a/x.rs', line: 1, code: 'C0010', message: 'm', help: null, component: 'a', target: 'b' }];
-    expect(violationOverlay(intents, forbidden, ['a', 'b'], [{ edges: [edge] }])[0]!.status).toBe('forbidden');
-  });
 
   it('draws a hull around the visible cards of a cycle', () => {
     const cards = [
@@ -99,23 +91,6 @@ describe('violations overlay', () => {
     expect(visibleOwner('apps/cli', ['apps/backend'])).toBeNull();
   });
 
-  it('colors declared, unused, undeclared and forbidden dependencies; worst wins', () => {
-    const intents = [
-      { component: 'apps/cli', file: 'apps/cli/.connor.md', uses: ['apps/backend/src/check', 'apps/backend/src/llm'], never: ['apps/frontend'] },
-      { component: 'apps/backend/src/check', file: '', uses: ['apps/backend/src/scope'], never: [] },
-    ];
-    const diagnostics = [
-      finding('C0005', 'apps/cli', 'apps/backend/src/llm'),
-      finding('C0010', 'apps/cli', 'apps/frontend'),
-      finding('C0004', 'apps/frontend', 'apps/cli'),
-    ];
-    expect(violationOverlay(intents, diagnostics, visible)).toEqual([
-      { from: 'apps/cli', to: 'apps/backend', status: 'unused', pairs: ['apps/cli → apps/backend/src/check', 'apps/cli → apps/backend/src/llm'] },
-      { from: 'apps/cli', to: 'apps/frontend', status: 'forbidden', pairs: ['apps/cli → apps/frontend'] },
-      { from: 'apps/frontend', to: 'apps/cli', status: 'undeclared', pairs: ['apps/frontend → apps/cli'] },
-    ]);
-  });
-
   it('counts findings per visible folder', () => {
     const diagnostics = [
       finding('C0004', 'apps/backend/src/llm', 'x'),
@@ -145,12 +120,14 @@ describe('declared flows', () => {
   };
 
   it('numbers steps, rolls them up, and marks open steps', () => {
-    const open = finding('C0011', 'apps/cli', 'check', 'apps/cli/.connor.md');
-    open.line = 10;
-    const { edges, nodes } = flowOverlay({ component: 'apps/cli' }, flow, [open], visible);
+    const claims = [
+      { id: 'apps/cli|flow|check|0', verdict: { state: 'proven' as const } },
+      { id: 'apps/cli|flow|check|2', verdict: { state: 'open' as const } },
+    ];
+    const { edges, nodes } = flowOverlay({ component: 'apps/cli' }, flow, claims, visible);
     expect(edges).toEqual([
-      { from: 'apps/cli', to: 'apps/backend', label: '1. execute → run', open: false },
-      { from: 'apps/backend', to: 'apps/cli', label: '3. uses', open: true },
+      { from: 'apps/cli', to: 'apps/backend', label: '1. execute → run', verdict: 'proven' },
+      { from: 'apps/backend', to: 'apps/cli', label: '3. uses', verdict: 'open' },
     ]);
     expect([...nodes].sort()).toEqual(['apps/backend', 'apps/cli']);
     expect(flowKey({ component: 'apps/cli' }, flow)).toBe('apps/cli:check');
@@ -315,15 +292,6 @@ describe('folder helpers', () => {
 });
 
 describe('overlay edge cases', () => {
-  it('drops dependencies inside one visible node or without a visible owner', () => {
-    const intents = [{ component: 'a/x', file: 'a/x/.connor.md', uses: ['a/y', 'b'], never: [] }];
-    const diagnostics = [finding('C0004', 'a/x', null), finding('C9999', 'a/x', 'b')];
-    expect(violationOverlay(intents, diagnostics, ['a'])).toEqual([]);
-    expect(violationOverlay(intents, diagnostics, ['a', 'b'])).toEqual([
-      { from: 'a', to: 'b', status: 'ok', pairs: ['a/x → b'] },
-    ]);
-  });
-
   it('ignores findings outside every visible folder', () => {
     expect([...findingsByFolder([finding('C0004', 'z', 'y')], ['a'])]).toEqual([]);
   });
@@ -339,12 +307,14 @@ describe('overlay edge cases', () => {
         { from: { folder: 'b', symbol: null }, to: { folder: 'zz', symbol: null }, kind: 'call' as const, line: 4 },
       ],
     };
-    const open = finding('C0011', '.', 'f', '.connor.md');
-    open.line = 3;
-    const otherFlow = finding('C0011', '.', 'g', '.connor.md');
-    otherFlow.line = 2;
-    const { edges, nodes } = flowOverlay({ component: '.' }, flow, [open, otherFlow], ['a', 'b']);
-    expect(edges).toEqual([{ from: 'a', to: 'b', label: '2. go', open: true }]);
+    const claims = [
+      { id: '.|flow|f|1', verdict: { state: 'violated' as const } },
+      { id: '.|flow|g|1', verdict: { state: 'open' as const } },
+    ];
+    const { edges, nodes } = flowOverlay({ component: '.' }, flow, claims, ['a', 'b']);
+    expect(edges).toEqual([{ from: 'a', to: 'b', label: '2. go', verdict: 'violated' }]);
+    // A step with no claim reads as unchecked, never as proven.
+    expect(flowOverlay({ component: '.' }, flow, [], ['a', 'b']).edges[0]!.verdict).toBe('unchecked');
     expect([...nodes].sort()).toEqual(['a', 'b']);
   });
 
