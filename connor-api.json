@@ -9023,98 +9023,8 @@
       {
         "path": "connor_backend::routes",
         "kind": "Struct",
-        "name": "ChatTurnBody",
-        "signature": "pub struct ChatTurnBody"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "CompareQuery",
-        "signature": "pub struct CompareQuery"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "CompileBody",
-        "signature": "pub struct CompileBody"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "CreateThreadBody",
-        "signature": "pub struct CreateThreadBody"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "DecideInferredBody",
-        "signature": "pub struct DecideInferredBody"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "ExpandBisectBody",
-        "signature": "pub struct ExpandBisectBody"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "ExpandBody",
-        "signature": "pub struct ExpandBody"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "ExpandNodePayload",
-        "signature": "pub struct ExpandNodePayload"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "ExploreQuery",
-        "signature": "pub struct ExploreQuery"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "FileSaveBody",
-        "signature": "pub struct FileSaveBody"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "GenerateBody",
-        "signature": "pub struct GenerateBody"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "GraphApiResponse",
-        "signature": "pub struct GraphApiResponse"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "GraphQuery",
-        "signature": "pub struct GraphQuery"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
         "name": "ModelHandle",
         "signature": "pub struct ModelHandle"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "ProposeEdgesBody",
-        "signature": "pub struct ProposeEdgesBody"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "ReviseBody",
-        "signature": "pub struct ReviseBody"
       },
       {
         "path": "connor_backend::routes",
@@ -9129,282 +9039,6 @@
         "signature": "pub struct SharedState"
       },
       {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "StageBisectBody",
-        "signature": "pub struct StageBisectBody"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "TraceQuery",
-        "signature": "pub struct TraceQuery"
-      },
-      {
-        "path": "connor_backend::routes",
-        "kind": "Struct",
-        "name": "WriteApprovalBody",
-        "signature": "pub struct WriteApprovalBody"
-      },
-      {
-        "path": "connor_backend::routes::ChatTurnBody",
-        "kind": "Field",
-        "name": "config",
-        "signature": "pub config: HarnessConfig"
-      },
-      {
-        "path": "connor_backend::routes::ChatTurnBody",
-        "kind": "Field",
-        "name": "message",
-        "signature": "pub message: String"
-      },
-      {
-        "path": "connor_backend::routes::ChatTurnBody",
-        "kind": "Field",
-        "name": "target_write_path",
-        "signature": "pub target_write_path: Option<String>"
-      },
-      {
-        "path": "connor_backend::routes::CompareQuery",
-        "kind": "Field",
-        "name": "base",
-        "signature": "pub base: String"
-      },
-      {
-        "path": "connor_backend::routes::CompileBody",
-        "kind": "Field",
-        "name": "config",
-        "signature": "pub config: HarnessConfig"
-      },
-      {
-        "path": "connor_backend::routes::CompileBody",
-        "kind": "Field",
-        "name": "goal",
-        "signature": "pub goal: String"
-      },
-      {
-        "path": "connor_backend::routes::CompileBody",
-        "kind": "Field",
-        "name": "scope_folder",
-        "signature": "pub scope_folder: String"
-      },
-      {
-        "path": "connor_backend::routes::CreateThreadBody",
-        "kind": "Field",
-        "name": "goal",
-        "signature": "pub goal: String"
-      },
-      {
-        "path": "connor_backend::routes::CreateThreadBody",
-        "kind": "Field",
-        "name": "scope_folder",
-        "signature": "pub scope_folder: String"
-      },
-      {
-        "path": "connor_backend::routes::CreateThreadBody",
-        "kind": "Field",
-        "name": "title",
-        "signature": "pub title: String"
-      },
-      {
-        "path": "connor_backend::routes::DecideInferredBody",
-        "kind": "Field",
-        "name": "approve",
-        "signature": "pub approve: bool"
-      },
-      {
-        "path": "connor_backend::routes::DecideInferredBody",
-        "kind": "Field",
-        "name": "evidence",
-        "signature": "pub evidence: String"
-      },
-      {
-        "path": "connor_backend::routes::DecideInferredBody",
-        "kind": "Field",
-        "name": "folder",
-        "signature": "pub folder: String"
-      },
-      {
-        "path": "connor_backend::routes::DecideInferredBody",
-        "kind": "Field",
-        "name": "to",
-        "signature": "pub to: String"
-      },
-      {
-        "path": "connor_backend::routes::ExpandBisectBody",
-        "kind": "Field",
-        "name": "config",
-        "signature": "pub config: HarnessConfig"
-      },
-      {
-        "path": "connor_backend::routes::ExpandBisectBody",
-        "kind": "Field",
-        "name": "item_id",
-        "signature": "pub item_id: String"
-      },
-      {
-        "path": "connor_backend::routes::ExpandBisectBody",
-        "kind": "Field",
-        "name": "question",
-        "signature": "pub question: Option<String>"
-      },
-      {
-        "path": "connor_backend::routes::ExpandBody",
-        "kind": "Field",
-        "name": "config",
-        "signature": "pub config: HarnessConfig"
-      },
-      {
-        "path": "connor_backend::routes::ExpandBody",
-        "kind": "Field",
-        "name": "goal",
-        "signature": "pub goal: String"
-      },
-      {
-        "path": "connor_backend::routes::ExpandBody",
-        "kind": "Field",
-        "name": "node",
-        "signature": "pub node: ExpandNodePayload"
-      },
-      {
-        "path": "connor_backend::routes::ExpandNodePayload",
-        "kind": "Field",
-        "name": "folder",
-        "signature": "pub folder: Option<String>"
-      },
-      {
-        "path": "connor_backend::routes::ExpandNodePayload",
-        "kind": "Field",
-        "name": "one_liner",
-        "signature": "pub one_liner: String"
-      },
-      {
-        "path": "connor_backend::routes::ExpandNodePayload",
-        "kind": "Field",
-        "name": "paragraph",
-        "signature": "pub paragraph: String"
-      },
-      {
-        "path": "connor_backend::routes::ExpandNodePayload",
-        "kind": "Field",
-        "name": "spec",
-        "signature": "pub spec: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::routes::ExpandNodePayload",
-        "kind": "Field",
-        "name": "title",
-        "signature": "pub title: String"
-      },
-      {
-        "path": "connor_backend::routes::ExploreQuery",
-        "kind": "Field",
-        "name": "path",
-        "signature": "pub path: String"
-      },
-      {
-        "path": "connor_backend::routes::FileSaveBody",
-        "kind": "Field",
-        "name": "path",
-        "signature": "pub path: String"
-      },
-      {
-        "path": "connor_backend::routes::FileSaveBody",
-        "kind": "Field",
-        "name": "sha",
-        "signature": "pub sha: String"
-      },
-      {
-        "path": "connor_backend::routes::FileSaveBody",
-        "kind": "Field",
-        "name": "text",
-        "signature": "pub text: String"
-      },
-      {
-        "path": "connor_backend::routes::GenerateBody",
-        "kind": "Field",
-        "name": "config",
-        "signature": "pub config: HarnessConfig"
-      },
-      {
-        "path": "connor_backend::routes::GenerateBody",
-        "kind": "Field",
-        "name": "goal",
-        "signature": "pub goal: String"
-      },
-      {
-        "path": "connor_backend::routes::GenerateBody",
-        "kind": "Field",
-        "name": "scope_folder",
-        "signature": "pub scope_folder: String"
-      },
-      {
-        "path": "connor_backend::routes::GraphApiResponse",
-        "kind": "Field",
-        "name": "commit",
-        "signature": "pub commit: String"
-      },
-      {
-        "path": "connor_backend::routes::GraphApiResponse",
-        "kind": "Field",
-        "name": "declared",
-        "signature": "pub declared: Vec<FlowEdge, Global>"
-      },
-      {
-        "path": "connor_backend::routes::GraphApiResponse",
-        "kind": "Field",
-        "name": "edges",
-        "signature": "pub edges: Vec<FlowEdge, Global>"
-      },
-      {
-        "path": "connor_backend::routes::GraphApiResponse",
-        "kind": "Field",
-        "name": "index",
-        "signature": "pub index: Vec<LiveIndexStatus, Global>"
-      },
-      {
-        "path": "connor_backend::routes::GraphApiResponse",
-        "kind": "Field",
-        "name": "mode",
-        "signature": "pub mode: String"
-      },
-      {
-        "path": "connor_backend::routes::GraphApiResponse",
-        "kind": "Field",
-        "name": "nodes",
-        "signature": "pub nodes: Vec<FlowNode, Global>"
-      },
-      {
-        "path": "connor_backend::routes::GraphApiResponse",
-        "kind": "Field",
-        "name": "source",
-        "signature": "pub source: String"
-      },
-      {
-        "path": "connor_backend::routes::GraphApiResponse",
-        "kind": "Field",
-        "name": "version",
-        "signature": "pub version: u32"
-      },
-      {
-        "path": "connor_backend::routes::GraphApiResponse",
-        "kind": "Field",
-        "name": "warning",
-        "signature": "pub warning: Option<String>"
-      },
-      {
-        "path": "connor_backend::routes::GraphApiResponse",
-        "kind": "Field",
-        "name": "workspace_root",
-        "signature": "pub workspace_root: String"
-      },
-      {
-        "path": "connor_backend::routes::GraphQuery",
-        "kind": "Field",
-        "name": "mode",
-        "signature": "pub mode: Option<String>"
-      },
-      {
         "path": "connor_backend::routes::ModelHandle",
         "kind": "Field",
         "name": "client",
@@ -9415,36 +9049,6 @@
         "kind": "Field",
         "name": "settings",
         "signature": "pub settings: ModelSettings"
-      },
-      {
-        "path": "connor_backend::routes::ProposeEdgesBody",
-        "kind": "Field",
-        "name": "folder",
-        "signature": "pub folder: String"
-      },
-      {
-        "path": "connor_backend::routes::ReviseBody",
-        "kind": "Field",
-        "name": "comments",
-        "signature": "pub comments: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::routes::ReviseBody",
-        "kind": "Field",
-        "name": "config",
-        "signature": "pub config: HarnessConfig"
-      },
-      {
-        "path": "connor_backend::routes::ReviseBody",
-        "kind": "Field",
-        "name": "goal",
-        "signature": "pub goal: String"
-      },
-      {
-        "path": "connor_backend::routes::ReviseBody",
-        "kind": "Field",
-        "name": "node",
-        "signature": "pub node: ExpandNodePayload"
       },
       {
         "path": "connor_backend::routes::RouteHelpers",
@@ -9517,54 +9121,6 @@
         "kind": "StaticMethod",
         "name": "with_models",
         "signature": "pub fn with_models(workspace_root: PathBuf, model: Result<ModelHandle, String>, models: ModelPool) -> Arc<Self>"
-      },
-      {
-        "path": "connor_backend::routes::StageBisectBody",
-        "kind": "Field",
-        "name": "active_item_index",
-        "signature": "pub active_item_index: Option<usize>"
-      },
-      {
-        "path": "connor_backend::routes::StageBisectBody",
-        "kind": "Field",
-        "name": "comment",
-        "signature": "pub comment: Option<String>"
-      },
-      {
-        "path": "connor_backend::routes::StageBisectBody",
-        "kind": "Field",
-        "name": "draft_answer",
-        "signature": "pub draft_answer: Option<String>"
-      },
-      {
-        "path": "connor_backend::routes::StageBisectBody",
-        "kind": "Field",
-        "name": "item_id",
-        "signature": "pub item_id: String"
-      },
-      {
-        "path": "connor_backend::routes::StageBisectBody",
-        "kind": "Field",
-        "name": "locked",
-        "signature": "pub locked: Option<bool>"
-      },
-      {
-        "path": "connor_backend::routes::TraceQuery",
-        "kind": "Field",
-        "name": "from",
-        "signature": "pub from: String"
-      },
-      {
-        "path": "connor_backend::routes::TraceQuery",
-        "kind": "Field",
-        "name": "mode",
-        "signature": "pub mode: Option<String>"
-      },
-      {
-        "path": "connor_backend::routes::WriteApprovalBody",
-        "kind": "Field",
-        "name": "decision",
-        "signature": "pub decision: String"
       },
       {
         "path": "connor_backend::routes::account",
@@ -10581,6 +10137,330 @@
         "signature": "pub value: String"
       },
       {
+        "path": "connor_backend::routes::graph",
+        "kind": "Struct",
+        "name": "CompareQuery",
+        "signature": "pub struct CompareQuery"
+      },
+      {
+        "path": "connor_backend::routes::graph",
+        "kind": "Struct",
+        "name": "CompileBody",
+        "signature": "pub struct CompileBody"
+      },
+      {
+        "path": "connor_backend::routes::graph",
+        "kind": "Struct",
+        "name": "DecideInferredBody",
+        "signature": "pub struct DecideInferredBody"
+      },
+      {
+        "path": "connor_backend::routes::graph",
+        "kind": "Struct",
+        "name": "ExpandBody",
+        "signature": "pub struct ExpandBody"
+      },
+      {
+        "path": "connor_backend::routes::graph",
+        "kind": "Struct",
+        "name": "ExpandNodePayload",
+        "signature": "pub struct ExpandNodePayload"
+      },
+      {
+        "path": "connor_backend::routes::graph",
+        "kind": "Struct",
+        "name": "ExploreQuery",
+        "signature": "pub struct ExploreQuery"
+      },
+      {
+        "path": "connor_backend::routes::graph",
+        "kind": "Struct",
+        "name": "FileSaveBody",
+        "signature": "pub struct FileSaveBody"
+      },
+      {
+        "path": "connor_backend::routes::graph",
+        "kind": "Struct",
+        "name": "GenerateBody",
+        "signature": "pub struct GenerateBody"
+      },
+      {
+        "path": "connor_backend::routes::graph",
+        "kind": "Struct",
+        "name": "GraphApiResponse",
+        "signature": "pub struct GraphApiResponse"
+      },
+      {
+        "path": "connor_backend::routes::graph",
+        "kind": "Struct",
+        "name": "GraphQuery",
+        "signature": "pub struct GraphQuery"
+      },
+      {
+        "path": "connor_backend::routes::graph",
+        "kind": "Struct",
+        "name": "ProposeEdgesBody",
+        "signature": "pub struct ProposeEdgesBody"
+      },
+      {
+        "path": "connor_backend::routes::graph",
+        "kind": "Struct",
+        "name": "ReviseBody",
+        "signature": "pub struct ReviseBody"
+      },
+      {
+        "path": "connor_backend::routes::graph",
+        "kind": "Struct",
+        "name": "TraceQuery",
+        "signature": "pub struct TraceQuery"
+      },
+      {
+        "path": "connor_backend::routes::graph::CompareQuery",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::CompileBody",
+        "kind": "Field",
+        "name": "config",
+        "signature": "pub config: HarnessConfig"
+      },
+      {
+        "path": "connor_backend::routes::graph::CompileBody",
+        "kind": "Field",
+        "name": "goal",
+        "signature": "pub goal: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::CompileBody",
+        "kind": "Field",
+        "name": "scope_folder",
+        "signature": "pub scope_folder: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::DecideInferredBody",
+        "kind": "Field",
+        "name": "approve",
+        "signature": "pub approve: bool"
+      },
+      {
+        "path": "connor_backend::routes::graph::DecideInferredBody",
+        "kind": "Field",
+        "name": "evidence",
+        "signature": "pub evidence: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::DecideInferredBody",
+        "kind": "Field",
+        "name": "folder",
+        "signature": "pub folder: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::DecideInferredBody",
+        "kind": "Field",
+        "name": "to",
+        "signature": "pub to: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::ExpandBody",
+        "kind": "Field",
+        "name": "config",
+        "signature": "pub config: HarnessConfig"
+      },
+      {
+        "path": "connor_backend::routes::graph::ExpandBody",
+        "kind": "Field",
+        "name": "goal",
+        "signature": "pub goal: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::ExpandBody",
+        "kind": "Field",
+        "name": "node",
+        "signature": "pub node: ExpandNodePayload"
+      },
+      {
+        "path": "connor_backend::routes::graph::ExpandNodePayload",
+        "kind": "Field",
+        "name": "folder",
+        "signature": "pub folder: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::graph::ExpandNodePayload",
+        "kind": "Field",
+        "name": "one_liner",
+        "signature": "pub one_liner: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::ExpandNodePayload",
+        "kind": "Field",
+        "name": "paragraph",
+        "signature": "pub paragraph: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::ExpandNodePayload",
+        "kind": "Field",
+        "name": "spec",
+        "signature": "pub spec: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::routes::graph::ExpandNodePayload",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::ExploreQuery",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::FileSaveBody",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::FileSaveBody",
+        "kind": "Field",
+        "name": "sha",
+        "signature": "pub sha: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::FileSaveBody",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::GenerateBody",
+        "kind": "Field",
+        "name": "config",
+        "signature": "pub config: HarnessConfig"
+      },
+      {
+        "path": "connor_backend::routes::graph::GenerateBody",
+        "kind": "Field",
+        "name": "goal",
+        "signature": "pub goal: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::GenerateBody",
+        "kind": "Field",
+        "name": "scope_folder",
+        "signature": "pub scope_folder: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::GraphApiResponse",
+        "kind": "Field",
+        "name": "commit",
+        "signature": "pub commit: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::GraphApiResponse",
+        "kind": "Field",
+        "name": "declared",
+        "signature": "pub declared: Vec<FlowEdge, Global>"
+      },
+      {
+        "path": "connor_backend::routes::graph::GraphApiResponse",
+        "kind": "Field",
+        "name": "edges",
+        "signature": "pub edges: Vec<FlowEdge, Global>"
+      },
+      {
+        "path": "connor_backend::routes::graph::GraphApiResponse",
+        "kind": "Field",
+        "name": "index",
+        "signature": "pub index: Vec<LiveIndexStatus, Global>"
+      },
+      {
+        "path": "connor_backend::routes::graph::GraphApiResponse",
+        "kind": "Field",
+        "name": "mode",
+        "signature": "pub mode: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::GraphApiResponse",
+        "kind": "Field",
+        "name": "nodes",
+        "signature": "pub nodes: Vec<FlowNode, Global>"
+      },
+      {
+        "path": "connor_backend::routes::graph::GraphApiResponse",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::GraphApiResponse",
+        "kind": "Field",
+        "name": "version",
+        "signature": "pub version: u32"
+      },
+      {
+        "path": "connor_backend::routes::graph::GraphApiResponse",
+        "kind": "Field",
+        "name": "warning",
+        "signature": "pub warning: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::graph::GraphApiResponse",
+        "kind": "Field",
+        "name": "workspace_root",
+        "signature": "pub workspace_root: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::GraphQuery",
+        "kind": "Field",
+        "name": "mode",
+        "signature": "pub mode: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::graph::ProposeEdgesBody",
+        "kind": "Field",
+        "name": "folder",
+        "signature": "pub folder: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::ReviseBody",
+        "kind": "Field",
+        "name": "comments",
+        "signature": "pub comments: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::routes::graph::ReviseBody",
+        "kind": "Field",
+        "name": "config",
+        "signature": "pub config: HarnessConfig"
+      },
+      {
+        "path": "connor_backend::routes::graph::ReviseBody",
+        "kind": "Field",
+        "name": "goal",
+        "signature": "pub goal: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::ReviseBody",
+        "kind": "Field",
+        "name": "node",
+        "signature": "pub node: ExpandNodePayload"
+      },
+      {
+        "path": "connor_backend::routes::graph::TraceQuery",
+        "kind": "Field",
+        "name": "from",
+        "signature": "pub from: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::TraceQuery",
+        "kind": "Field",
+        "name": "mode",
+        "signature": "pub mode: Option<String>"
+      },
+      {
         "path": "connor_backend::routes::input",
         "kind": "Struct",
         "name": "FilesQuery",
@@ -11095,6 +10975,126 @@
         "kind": "Field",
         "name": "file",
         "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::routes::threads",
+        "kind": "Struct",
+        "name": "ChatTurnBody",
+        "signature": "pub struct ChatTurnBody"
+      },
+      {
+        "path": "connor_backend::routes::threads",
+        "kind": "Struct",
+        "name": "CreateThreadBody",
+        "signature": "pub struct CreateThreadBody"
+      },
+      {
+        "path": "connor_backend::routes::threads",
+        "kind": "Struct",
+        "name": "ExpandBisectBody",
+        "signature": "pub struct ExpandBisectBody"
+      },
+      {
+        "path": "connor_backend::routes::threads",
+        "kind": "Struct",
+        "name": "StageBisectBody",
+        "signature": "pub struct StageBisectBody"
+      },
+      {
+        "path": "connor_backend::routes::threads",
+        "kind": "Struct",
+        "name": "WriteApprovalBody",
+        "signature": "pub struct WriteApprovalBody"
+      },
+      {
+        "path": "connor_backend::routes::threads::ChatTurnBody",
+        "kind": "Field",
+        "name": "config",
+        "signature": "pub config: HarnessConfig"
+      },
+      {
+        "path": "connor_backend::routes::threads::ChatTurnBody",
+        "kind": "Field",
+        "name": "message",
+        "signature": "pub message: String"
+      },
+      {
+        "path": "connor_backend::routes::threads::ChatTurnBody",
+        "kind": "Field",
+        "name": "target_write_path",
+        "signature": "pub target_write_path: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::threads::CreateThreadBody",
+        "kind": "Field",
+        "name": "goal",
+        "signature": "pub goal: String"
+      },
+      {
+        "path": "connor_backend::routes::threads::CreateThreadBody",
+        "kind": "Field",
+        "name": "scope_folder",
+        "signature": "pub scope_folder: String"
+      },
+      {
+        "path": "connor_backend::routes::threads::CreateThreadBody",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: String"
+      },
+      {
+        "path": "connor_backend::routes::threads::ExpandBisectBody",
+        "kind": "Field",
+        "name": "config",
+        "signature": "pub config: HarnessConfig"
+      },
+      {
+        "path": "connor_backend::routes::threads::ExpandBisectBody",
+        "kind": "Field",
+        "name": "item_id",
+        "signature": "pub item_id: String"
+      },
+      {
+        "path": "connor_backend::routes::threads::ExpandBisectBody",
+        "kind": "Field",
+        "name": "question",
+        "signature": "pub question: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::threads::StageBisectBody",
+        "kind": "Field",
+        "name": "active_item_index",
+        "signature": "pub active_item_index: Option<usize>"
+      },
+      {
+        "path": "connor_backend::routes::threads::StageBisectBody",
+        "kind": "Field",
+        "name": "comment",
+        "signature": "pub comment: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::threads::StageBisectBody",
+        "kind": "Field",
+        "name": "draft_answer",
+        "signature": "pub draft_answer: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::threads::StageBisectBody",
+        "kind": "Field",
+        "name": "item_id",
+        "signature": "pub item_id: String"
+      },
+      {
+        "path": "connor_backend::routes::threads::StageBisectBody",
+        "kind": "Field",
+        "name": "locked",
+        "signature": "pub locked: Option<bool>"
+      },
+      {
+        "path": "connor_backend::routes::threads::WriteApprovalBody",
+        "kind": "Field",
+        "name": "decision",
+        "signature": "pub decision: String"
       },
       {
         "path": "connor_backend::routes::usage",
