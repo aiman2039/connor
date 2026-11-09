@@ -63,7 +63,9 @@ import {
   type FlowNode,
   type GraphMode,
   type HarnessConfig,
-  type ScopedThread,
+  type AgentThreadHeader,
+  type BlockedTarget,
+  type ThreadQueue,
   type UsageLogEntry,
 } from './api/types.js';
 import { api } from './api/api.js';
@@ -193,7 +195,6 @@ export default function App() {
   const [showDataFlowEdges, setShowDataFlowEdges] = useState(true);
   const [overviewLayoutData, setOverviewLayoutData] = useState<OverviewLayout | null>(null);
   const [descOpenFor, setDescOpenFor] = useState<string | null>(null);
-  const [chatOpen, setChatOpen] = useState(false);
   const [elkPositions, setElkPositions] = useState<Map<string, { x: number; y: number }>>(
     () => new Map(),
   );
@@ -261,13 +262,13 @@ export default function App() {
   const [compareBase, setCompareBase] = useState('HEAD~10');
   const graphModeRef = useRef<GraphMode>('components');
 
-  // Scoped Threads & One-by-One Queue state
-  const [threads, setThreads] = useState<ScopedThread[]>([]);
-  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
-  const [chatInput, setChatInput] = useState('');
-  const [writePathInput, setWritePathInput] = useState('');
-  const [bisectCommentInput, setBisectCommentInput] = useState('');
-  const [bisectExpandQuestion, setBisectExpandQuestion] = useState('');
+  // Agent threads and the selected thread's One-by-One queue
+  const [agentThreads, setAgentThreads] = useState<AgentThreadHeader[]>([]);
+  const [queueCounts, setQueueCounts] = useState<Record<string, number>>({});
+  const [threadQueue, setThreadQueue] = useState<ThreadQueue | null>(null);
+  const [blockedTarget, setBlockedTarget] = useState<BlockedTarget | null>(null);
+  const [queueCommentInput, setQueueCommentInput] = useState('');
+  const [queueSplitQuestion, setQueueSplitQuestion] = useState('');
 
   // Compiled prompt & Injected AGENTS.md preview
   const [compiledPrompt, setCompiledPrompt] = useState('');
@@ -354,11 +355,8 @@ export default function App() {
   /** Commit the loaded graph was built from; evidence is pinned to it. */
   const [graphCommit, setGraphCommit] = useState('');
 
-  const activeThread = useMemo(
-    () => threads.find((t) => t.id === activeThreadId) ?? threads[0] ?? null,
-    [threads, activeThreadId],
-  );
-  const activeScopeFolder = activeThread?.scopeFolder ?? '.';
+  const activeScopeFolder = threadQueue?.scope ?? '.';
+  const visibleAgentThreads = agentThreads.filter((t) => !t.archived && !t.delegated_by_call);
 
   // Root shows the component skeleton; every drilled level replaces it with real folder contents.
   const nodes = level.kind === 'root' ? rootNodes : level.nodes;
@@ -424,13 +422,33 @@ export default function App() {
   const routeNodes = useMemo(() => new Set(routePath ?? []), [routePath]);
   const routeEdges = useMemo(() => pathEdgeKeys(routePath ?? []), [routePath]);
 
-  const syncThread = (updated: ScopedThread) => {
-    setThreads((prev) => {
-      const exists = prev.some((t) => t.id === updated.id);
-      return exists ? prev.map((t) => (t.id === updated.id ? updated : t)) : [...prev, updated];
-    });
-    setActiveThreadId(updated.id);
+  const showQueue = (updated: ThreadQueue) => {
+    setThreadQueue(updated);
+    setQueueCounts((prev) => ({ ...prev, [updated.threadId]: updated.items.length }));
   };
+
+  const refreshAgentThreads = useCallback(async () => {
+    try {
+      const [list, counts] = await Promise.all([api.agentThreads(), api.agentQueues()]);
+      setAgentThreads(list);
+      setQueueCounts(Object.fromEntries(counts.map((c) => [c.threadId, c.items])));
+      return list;
+    } catch {
+      return [];
+    }
+  }, []);
+
+  async function selectQueueThread(id: string): Promise<ThreadQueue | null> {
+    try {
+      const queue = await api.threadQueue(id);
+      showQueue(queue);
+      setBlockedTarget(null);
+      return queue;
+    } catch (e) {
+      notifyError(e);
+      return null;
+    }
+  }
 
   const refreshHealth = useCallback(async () => {
     try {
@@ -473,16 +491,15 @@ export default function App() {
   useEffect(() => {
     void loadGraphMode('components');
 
-    api
-      .threads()
-      .then((list) => {
-        setThreads(list);
-        if (list[0]) setActiveThreadId(list[0].id);
-      })
-      .catch(() => {});
+    void refreshAgentThreads().then((list) => {
+      const main = readStored('connor.mainThread');
+      const first = list.find((t) => t.id === main) ?? list.find((t) => !t.archived && !t.delegated_by_call);
+      if (first) void selectQueueThread(first.id);
+    });
 
     void refreshUsage();
-  }, [refreshUsage]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshUsage, refreshAgentThreads]);
 
   // Debounced: every keystroke in the goal field would otherwise reach the server.
   useEffect(() => {
@@ -727,46 +744,20 @@ export default function App() {
     }
   }
 
-  /** `/bisect` from the agent panel: the scope's queue in the Queue tab; the model adds items when asked or empty. */
-  async function openQueueForScope(queue: QueueRequest) {
-    try {
-      const scoped = await api.createThread(`Scope: ${displayScope(queue.scope)}`, queue.scope, queue.goal);
-      syncThread(scoped);
-      setRightTab('queue');
-      const ask = queueAsk(queue, scoped.reviewQueue.length, displayScope(queue.scope));
-      if (!ask) return;
-      setBusy('Asking for review items…');
-      syncThread(await api.chatTurn(scoped.id, ask, config));
-    } catch (e) {
-      notifyError(e);
-    } finally {
-      setBusy('');
-    }
+  /** `/bisect` from the agent panel: the thread's queue in the Queue tab; the model adds items when asked or empty. */
+  async function openQueueForThread(request: QueueRequest) {
+    const queue = await selectQueueThread(request.threadId);
+    if (!queue) return;
+    setRightTab('queue');
+    const ask = queueAsk(request, queue.items.length, displayScope(request.scope));
+    if (ask) await askQueueItems(ask, queue);
   }
 
-  async function openScopedThreadForNode(node: FlowNode) {
+  async function askQueueItems(request: string, target = threadQueue) {
+    if (!target || !request.trim()) return;
+    setBusy('Asking for review items…');
     try {
-      const thread = await api.createThread(`Scope: ${node.title}`, node.folder, goal);
-      syncThread(thread);
-      setRightTab('queue');
-    } catch (e) {
-      notifyError(e);
-    }
-  }
-
-  async function sendScopedChat(text = chatInput) {
-    if (!activeThread || !text.trim()) return;
-    setBusy('Running scoped turn…');
-    try {
-      const updated = await api.chatTurn(
-        activeThread.id,
-        text.trim(),
-        config,
-        writePathInput.trim() || undefined,
-      );
-      syncThread(updated);
-      setChatInput('');
-      setWritePathInput('');
+      showQueue(await api.queueAskItems(target.threadId, request.trim(), config));
       await refreshUsage();
     } catch (e) {
       notifyError(e);
@@ -775,14 +766,51 @@ export default function App() {
     }
   }
 
-  async function handleWriteApproval(decision: 'allow_once' | 'widen_scope' | 'deny') {
-    if (!activeThread) return;
+  async function openQueueAtScope(scope: string, title: string) {
     try {
-      const updated = await api.approveWrite(activeThread.id, decision);
-      syncThread(updated);
+      const queue = await api.openScopeQueue(scope, goal, title);
+      showQueue(queue);
+      setBlockedTarget(null);
+      setRightTab('queue');
+      await refreshAgentThreads();
     } catch (e) {
       notifyError(e);
     }
+  }
+
+  async function openScopedThreadForNode(node: FlowNode) {
+    await openQueueAtScope(scopeForNode(node), `Scope: ${node.title}`);
+  }
+
+  async function submitQueue(allowTargets?: string[]) {
+    if (!threadQueue) return;
+    setBusy('Submitting batch…');
+    try {
+      const result = await api.queueSubmit(threadQueue.threadId, allowTargets);
+      showQueue(result.queue);
+      setBlockedTarget(result.blocked ?? null);
+      if (!result.blocked) {
+        const n = result.saved;
+        notify(`Saved ${n} answer${n === 1 ? '' : 's'} to ${displayScope(result.queue.scope)}`);
+      }
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function widenAndSubmit(target: string) {
+    if (!threadQueue) return;
+    try {
+      showQueue(await api.queueWiden(threadQueue.threadId, target));
+      await submitQueue();
+    } catch (e) {
+      notifyError(e);
+    }
+  }
+
+  function openQueueChat(queue: ThreadQueue) {
+    setAgentRequest({ scope: queue.scope, goal: queue.goal, threadId: queue.threadId, nonce: Date.now() });
+    setRightTab('agent');
   }
 
   // Root nodes come from the component scan, which does not count children itself.
@@ -1709,6 +1737,7 @@ export default function App() {
               setActiveTab('workspace');
               setDrawerOpen(true);
               setDrawerTab('threads');
+              void refreshAgentThreads();
             }}
           >
             {displayScope(activeScopeFolder)}
@@ -1798,10 +1827,13 @@ export default function App() {
                 </button>
                 <button
                   className={drawerTab === 'threads' ? 'active' : ''}
-                  onClick={() => setDrawerTab('threads')}
+                  onClick={() => {
+                    setDrawerTab('threads');
+                    void refreshAgentThreads();
+                  }}
                 >
                   Threads
-                  <span className="tab-count">{threads.length}</span>
+                  <span className="tab-count">{visibleAgentThreads.length}</span>
                 </button>
               </div>
               <button className="icon ghost" onClick={() => setDrawerOpen(false)} aria-label="Close">
@@ -1817,24 +1849,24 @@ export default function App() {
               {drawerTab === 'threads' && (
                 <>
                   <div className="stack">
-                    {threads.map((t) => (
+                    {visibleAgentThreads.map((t) => (
                       <button
                         key={t.id}
-                        className={`thread-item${t.id === activeThread?.id ? ' active' : ''}`}
+                        className={`thread-item${t.id === threadQueue?.threadId ? ' active' : ''}`}
                         onClick={() => {
-                          setActiveThreadId(t.id);
+                          void selectQueueThread(t.id);
                           setDrawerOpen(false);
                         }}
                       >
-                        <span className="thread-title">{t.title}</span>
+                        <span className="thread-title">{t.title || t.goal || t.preview || t.id}</span>
                         <span className="thread-meta">
-                          {displayScope(t.scopeFolder)} · {t.reviewQueue.length} items
+                          {displayScope(t.scope ?? '.')} · {queueCounts[t.id] ?? 0} items
                         </span>
                       </button>
                     ))}
-                    {threads.length === 0 && (
+                    {visibleAgentThreads.length === 0 && (
                       <p className="empty">
-                        No threads yet. Select a folder or file and pin a scoped thread.
+                        No threads yet. Select a folder or file and open a review queue, or start one in the Agent tab.
                       </p>
                     )}
                   </div>
@@ -2499,7 +2531,7 @@ export default function App() {
                 onClick={() => setRightTab('queue')}
               >
                 Queue
-                <span className="tab-count">{activeThread?.reviewQueue.length ?? 0}</span>
+                <span className="tab-count">{threadQueue?.items.length ?? 0}</span>
               </button>
               <button
                 className={rightTab === 'agent' ? 'active' : ''}
@@ -2516,21 +2548,21 @@ export default function App() {
             </div>
 
             <div className={`dock-body${rightTab === 'agent' ? ' agent-body' : ''}`}>
-              {activeThread?.pendingWriteApproval && (
+              {blockedTarget && threadQueue && (
                 <div className="card approval-banner">
                   <h3>Out-of-scope write blocked</h3>
                   <p>
-                    <code>{activeThread.pendingWriteApproval.targetPath}</code>
+                    <code>{blockedTarget.targetPath}</code>
                   </p>
                   <p>
-                    {activeThread.pendingWriteApproval.reason} Scope: {displayScope(activeThread.pendingWriteApproval.activeScope)}.
+                    {blockedTarget.reason} Scope: {displayScope(blockedTarget.activeScope)}.
                   </p>
                   <div className="row">
-                    <button className="primary" onClick={() => handleWriteApproval('allow_once')}>
+                    <button className="primary" onClick={() => void submitQueue([blockedTarget.targetPath]).catch((e) => notifyError(e))}>
                       Allow once
                     </button>
-                    <button onClick={() => handleWriteApproval('widen_scope')}>Widen scope</button>
-                    <button className="danger" onClick={() => handleWriteApproval('deny')}>
+                    <button onClick={() => void widenAndSubmit(blockedTarget.targetPath)}>Widen scope</button>
+                    <button className="danger" onClick={() => setBlockedTarget(null)}>
                       Deny
                     </button>
                   </div>
@@ -2539,27 +2571,25 @@ export default function App() {
 
               {rightTab === 'queue' && (
                 <ScopedQueue
-                  activeThread={activeThread}
+                  queue={threadQueue}
                   goal={goal}
                   setGoal={setGoal}
                   config={config}
                   setConfig={setConfig}
                   busy={busy}
-                  modelLabel={modelLabel}
                   queueModels={queueModels}
-                  chatOpen={chatOpen}
-                  setChatOpen={setChatOpen}
-                  chatInput={chatInput}
-                  setChatInput={setChatInput}
-                  bisectCommentInput={bisectCommentInput}
-                  setBisectCommentInput={setBisectCommentInput}
-                  bisectExpandQuestion={bisectExpandQuestion}
-                  setBisectExpandQuestion={setBisectExpandQuestion}
+                  commentInput={queueCommentInput}
+                  setCommentInput={setQueueCommentInput}
+                  splitQuestion={queueSplitQuestion}
+                  setSplitQuestion={setQueueSplitQuestion}
                   setDrawerOpen={setDrawerOpen}
-                  syncThread={syncThread}
+                  openRootQueue={() => void openQueueAtScope('.', 'Scope: repo root')}
+                  setQueue={showQueue}
                   notify={notify}
                   notifyError={notifyError}
-                  sendScopedChat={sendScopedChat}
+                  askItems={askQueueItems}
+                  submit={submitQueue}
+                  openChat={openQueueChat}
                 />
               )}
 
@@ -2573,7 +2603,7 @@ export default function App() {
                   command={agentCommand}
                   onOpenFile={openFileAt}
                   onOpenOnChart={openOnChart}
-                  onOpenQueue={(q) => void openQueueForScope(q)}
+                  onOpenQueue={(q) => void openQueueForThread(q)}
                   onModelCall={() => void refreshHealth()}
                 />
               )}
@@ -2624,7 +2654,7 @@ export default function App() {
       )}
 
       {activeTab === 'settings' && (
-        <SettingsTab config={config} setConfig={setConfig} writePathInput={writePathInput} setWritePathInput={setWritePathInput} />
+        <SettingsTab config={config} setConfig={setConfig} />
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} title={menu.title} items={menu.items} onClose={() => setMenu(null)} />}
     </div>

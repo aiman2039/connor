@@ -1,7 +1,7 @@
 /** Review group (#263 P2): `/review` and `/bisect`. Types, API calls and pure helpers. */
 
 import { post } from '../api/http.js';
-import type { CheckDiagnostic } from '../api/types.js';
+import type { CheckDiagnostic, ReviewItem, ReviewItemStatus } from '../api/types.js';
 
 export type Severity = 'high' | 'medium' | 'low';
 
@@ -37,8 +37,9 @@ export interface ReviewReport {
 /** What the Review view shows. */
 export type ReviewState = { status: 'running'; label: string } | { status: 'done'; report: ReviewReport } | { status: 'error'; error: string };
 
-/** `/bisect` in the web: open the Queue tab for a scope; `request` asks the model for items. */
+/** `/bisect` in the web: open the Queue tab for a thread; `request` asks the model for items. */
 export interface QueueRequest {
+  threadId: string;
   scope: string;
   goal: string;
   request?: string;
@@ -87,13 +88,36 @@ export function parseReviewArg(arg: string | undefined): { kind: 'run'; base?: s
  * `/bisect [request]` → what to open. The terminal's `answer`/`split`/`submit` act in the
  * Queue tab here, so they only open it (with a note).
  */
-export function bisectRequest(arg: string | undefined, scope: string, goal: string): { queue: QueueRequest; note?: string } {
+export function bisectRequest(arg: string | undefined, threadId: string, scope: string, goal: string): { queue: QueueRequest; note?: string } {
   const text = (arg ?? '').trim();
   const word = text.split(/\s+/, 1)[0] ?? '';
-  if (['answer', 'split', 'submit'].includes(word)) {
-    return { queue: { scope, goal }, note: 'Answer, split and submit items in the Queue tab.' };
+  const queue = { threadId, scope, goal };
+  if (['answer', 'split', 'submit', 'reopen'].includes(word)) {
+    return { queue, note: 'Answer, split, submit and reopen items in the Queue tab.' };
   }
-  return { queue: text ? { scope, goal, request: text } : { scope, goal } };
+  return { queue: text ? { ...queue, request: text } : queue };
+}
+
+/** The status word and CSS class of an item. */
+export function itemStatus(item: ReviewItem): ReviewItemStatus {
+  switch (item.state.kind) {
+    case 'open':
+      return 'unanswered';
+    case 'drafted':
+      return item.state.revised ? 'edited' : 'answered';
+    case 'locked':
+      return 'locked';
+  }
+}
+
+/** The item's staged or submitted answer; empty when it has none. */
+export function itemAnswer(item: ReviewItem): string {
+  return item.state.kind === 'open' ? '' : item.state.answer;
+}
+
+/** True when the batch has a staged answer that is not submitted yet. */
+export function queueAskableItems(items: readonly ReviewItem[]): boolean {
+  return items.some((item) => item.state.kind === 'drafted');
 }
 
 /** What `/bisect` asks the model for: the request, else the goal when the queue is empty. */

@@ -19,7 +19,9 @@ use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surfac
 use connor_backend::config::HarnessConfig;
 use connor_backend::feedback::FeedbackLog;
 use connor_backend::llm::{ModelClient, ModelPool, ModelSettings, Provider};
-use connor_backend::routes::{PermissionFeedback, PermissionFeedbackInput};
+use connor_backend::routes::{
+    ImportedThreadModel, LegacyThreadImport, PermissionFeedback, PermissionFeedbackInput,
+};
 use connor_backend::scip::ScipIndex;
 use tokio::runtime::Handle;
 
@@ -154,6 +156,13 @@ impl Controller {
             max_steps,
             compact_at_tokens,
         } = input;
+        LegacyThreadImport::run(
+            &root,
+            &ImportedThreadModel {
+                provider: defaults.settings.provider,
+                model: defaults.settings.model.clone(),
+            },
+        );
         let config = Arc::new(HarnessConfig::default());
         let bridge = Bridge::new(BridgeInput {
             handle,

@@ -1,72 +1,72 @@
 import { useMemo, type Dispatch, type SetStateAction } from 'react';
 import { api } from './api/api.js';
-import type { AgentModels, HarnessConfig, ScopedThread } from './api/types.js';
+import type { AgentModels, HarnessConfig, ThreadQueue } from './api/types.js';
 import { displayScope } from './chart/chartView.js';
-import { modelKey, parseModelKey, sameModel, serverModelLabel } from './api/agentModels.js';
+import { itemAnswer, itemStatus, queueAskableItems } from './commands/reviewCommands.js';
+import { modelKey, parseModelKey, sameModel } from './api/agentModels.js';
 import { Icon } from './ui/Icon.js';
 import { Select } from './ui/Select.js';
 import { StagedAnswerInput } from './ui/StagedAnswerInput.js';
 import type { ToastLevel } from './ui/toasts.js';
 
 interface Props {
-  activeThread: ScopedThread | null;
+  queue: ThreadQueue | null;
   goal: string;
   setGoal: (value: string) => void;
   config: HarnessConfig;
   setConfig: Dispatch<SetStateAction<HarnessConfig>>;
   busy: string;
-  modelLabel: string;
   queueModels: AgentModels | null;
-  chatOpen: boolean;
-  setChatOpen: Dispatch<SetStateAction<boolean>>;
-  chatInput: string;
-  setChatInput: (value: string) => void;
-  bisectCommentInput: string;
-  setBisectCommentInput: (value: string) => void;
-  bisectExpandQuestion: string;
-  setBisectExpandQuestion: (value: string) => void;
+  commentInput: string;
+  setCommentInput: (value: string) => void;
+  splitQuestion: string;
+  setSplitQuestion: (value: string) => void;
   setDrawerOpen: (open: boolean) => void;
-  syncThread: (updated: ScopedThread) => void;
+  /** Starts a queue at the repo root. */
+  openRootQueue: () => void;
+  setQueue: (updated: ThreadQueue) => void;
   notify: (text: string, level?: ToastLevel) => void;
   notifyError: (e: unknown) => void;
-  sendScopedChat: (text?: string) => Promise<void>;
+  askItems: (request: string) => Promise<void>;
+  submit: () => Promise<void>;
+  openChat: (queue: ThreadQueue) => void;
 }
 
-/** The Queue dock tab: the one-by-one review card and the scoped chat. */
+/** The Queue dock tab: the one-by-one review card of an agent thread. */
 export function ScopedQueue({
-  activeThread,
+  queue,
   goal,
   setGoal,
   config,
   setConfig,
   busy,
-  modelLabel,
   queueModels,
-  chatOpen,
-  setChatOpen,
-  chatInput,
-  setChatInput,
-  bisectCommentInput,
-  setBisectCommentInput,
-  bisectExpandQuestion,
-  setBisectExpandQuestion,
+  commentInput,
+  setCommentInput,
+  splitQuestion,
+  setSplitQuestion,
   setDrawerOpen,
-  syncThread,
+  openRootQueue,
+  setQueue,
   notify,
   notifyError,
-  sendScopedChat,
+  askItems,
+  submit,
+  openChat,
 }: Props) {
-  const currentReviewItem = useMemo(() => {
-    if (!activeThread || activeThread.reviewQueue.length === 0) return null;
-    const idx = Math.min(activeThread.activeItemIndex, activeThread.reviewQueue.length - 1);
-    return {
-      item: activeThread.reviewQueue[idx]!,
-      index: idx,
-      total: activeThread.reviewQueue.length,
-    };
-  }, [activeThread]);
+  const current = useMemo(() => {
+    if (!queue || queue.items.length === 0) return null;
+    const idx = Math.min(queue.active, queue.items.length - 1);
+    return { item: queue.items[idx]!, index: idx, total: queue.items.length };
+  }, [queue]);
 
-  const reviewAsk = activeThread && (
+  const stage = (itemId: string, payload: { answer?: string; comment?: string; activeItemIndex?: number }) =>
+    api
+      .queueStage(queue!.threadId, { itemId, ...payload })
+      .then(setQueue)
+      .catch((e) => notifyError(e));
+
+  const reviewAsk = queue && (
     <div className="review-ask">
       <label className="field">
         <span>Goal</span>
@@ -96,9 +96,9 @@ export function ScopedQueue({
             value={config.model ? modelKey(config.model) : ''}
             aria-label="Model"
             disabled={config.source !== 'model'}
-            title="The server default is set with CONNOR_PROVIDER / CONNOR_MODEL"
+            title="The thread's model, unless you pick another for this queue"
             options={[
-              { value: '', label: serverModelLabel(modelLabel) || 'Server default' },
+              { value: '', label: "Thread's model" },
               ...(queueModels?.available ?? [])
                 .filter((m) => !queueModels?.default || !sameModel(m, queueModels.default))
                 .map((m) => ({ value: modelKey(m), label: m.label || m.model })),
@@ -107,7 +107,7 @@ export function ScopedQueue({
           />
         </label>
       </div>
-      <button className="primary review-generate" disabled={!goal.trim() || Boolean(busy)} onClick={() => void sendScopedChat(goal)}>
+      <button className="primary review-generate" disabled={!goal.trim() || Boolean(busy)} onClick={() => void askItems(goal)}>
         Generate review items
       </button>
     </div>
@@ -115,58 +115,53 @@ export function ScopedQueue({
 
   return (
     <>
-      {!activeThread && (
+      {!queue && (
         <div className="empty-state">
           <h3>No active thread</h3>
-          <p>Open the threads drawer and pick a scope, or double-click a node.</p>
-          <button onClick={() => setDrawerOpen(true)}>Open threads</button>
+          <p>Pick a thread in the Threads panel, or start a review queue at the repo root.</p>
+          <div className="row">
+            <button onClick={() => setDrawerOpen(true)}>Open threads</button>
+            <button onClick={openRootQueue}>Queue at repo root</button>
+          </div>
         </div>
       )}
 
-      {activeThread && !currentReviewItem && (
+      {queue && !current && (
         <div className="review-compose">
           <h3>What should Connor review?</h3>
-          <p>Describe a goal and Connor builds a review queue for {displayScope(activeThread.scopeFolder)}. You answer one item at a time.</p>
+          <p>Describe a goal and Connor builds a review queue for {displayScope(queue.scope)}. You answer one item at a time.</p>
           {reviewAsk}
         </div>
       )}
 
-      {activeThread && currentReviewItem && (
+      {queue && current && (
         <>
           <div className="queue-head">
             <div>
               <h3>One-by-One review</h3>
-              <p className="note">Staged in memory until Submit Batch</p>
+              <p className="note">Staged until Submit Batch</p>
             </div>
             <span className="mono">
-              {currentReviewItem.index + 1} / {currentReviewItem.total}
+              {current.index + 1} / {current.total}
             </span>
           </div>
 
           <div className="progress">
-            <span
-              style={{
-                width: `${((currentReviewItem.index + 1) / currentReviewItem.total) * 100}%`,
-              }}
-            />
+            <span style={{ width: `${((current.index + 1) / current.total) * 100}%` }} />
           </div>
 
           <div className="queue-item">
             <div className="queue-item-head">
-              <span className={`status status-${currentReviewItem.item.status}`}>
-                {currentReviewItem.item.status}
-              </span>
-              <h3>{currentReviewItem.item.title}</h3>
+              <span className={`status status-${itemStatus(current.item)}`}>{itemStatus(current.item)}</span>
+              <h3>{current.item.title}</h3>
             </div>
-            <p className="queue-prompt">{currentReviewItem.item.prompt}</p>
+            <p className="queue-prompt">{current.item.prompt}</p>
 
-            {currentReviewItem.item.expandedDetail && (
-              <div className="callout">{currentReviewItem.item.expandedDetail}</div>
-            )}
+            {current.item.expandedDetail && <div className="callout">{current.item.expandedDetail}</div>}
 
-            {currentReviewItem.item.comments.length > 0 && (
+            {current.item.comments.length > 0 && (
               <div className="comments">
-                {currentReviewItem.item.comments.map((c, idx) => (
+                {current.item.comments.map((c, idx) => (
                   <span key={idx} className="pill">
                     {c}
                   </span>
@@ -174,172 +169,112 @@ export function ScopedQueue({
               </div>
             )}
 
-            <div className="options">
-              {currentReviewItem.item.options.map((opt) => (
+            {current.item.state.kind === 'locked' ? (
+              <div className="queue-locked">
+                <p className="note">Submitted answer: {current.item.state.answer}</p>
                 <button
-                  key={opt}
-                  className={
-                    currentReviewItem.item.draftAnswer === opt ? 'active' : ''
-                  }
                   onClick={() =>
-                    api
-                      .stageBisect(activeThread.id, {
-                        itemId: currentReviewItem.item.id,
-                        draftAnswer: opt,
-                      })
-                      .then(syncThread)
+                    void api
+                      .queueReopen(queue.threadId, current.item.id)
+                      .then(setQueue)
+                      .catch((e) => notifyError(e))
                   }
                 >
-                  {opt}
+                  Reopen
                 </button>
-              ))}
-            </div>
+              </div>
+            ) : (
+              <>
+                <div className="options">
+                  {current.item.options.map((opt) => (
+                    <button
+                      key={opt}
+                      className={itemAnswer(current.item) === opt ? 'active' : ''}
+                      onClick={() => void stage(current.item.id, { answer: opt })}
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
 
-            <label className="field">
-              <span>Staged answer</span>
-              <StagedAnswerInput
-                itemId={currentReviewItem.item.id}
-                value={currentReviewItem.item.draftAnswer}
-                onSave={(draftAnswer) =>
-                  void api
-                    .stageBisect(activeThread.id, { itemId: currentReviewItem.item.id, draftAnswer })
-                    .then(syncThread)
-                    .catch((e) => notifyError(e))
-                }
-              />
-            </label>
+                <label className="field">
+                  <span>Staged answer</span>
+                  <StagedAnswerInput
+                    itemId={current.item.id}
+                    value={itemAnswer(current.item)}
+                    onSave={(answer) => void stage(current.item.id, { answer })}
+                  />
+                </label>
 
-            <div className="inline-form">
-              <input
-                value={bisectCommentInput}
-                placeholder="Add a note to this item…"
-                onChange={(e) => setBisectCommentInput(e.target.value)}
-              />
-              <button
-                onClick={() => {
-                  if (!bisectCommentInput.trim()) return;
-                  void api
-                    .stageBisect(activeThread.id, {
-                      itemId: currentReviewItem.item.id,
-                      comment: bisectCommentInput.trim(),
-                    })
-                    .then(syncThread);
-                  setBisectCommentInput('');
-                }}
-              >
-                Note
-              </button>
-            </div>
+                <div className="inline-form">
+                  <input value={commentInput} placeholder="Add a note to this item…" onChange={(e) => setCommentInput(e.target.value)} />
+                  <button
+                    onClick={() => {
+                      if (!commentInput.trim()) return;
+                      void stage(current.item.id, { comment: commentInput.trim() });
+                      setCommentInput('');
+                    }}
+                  >
+                    Note
+                  </button>
+                </div>
 
-            <div className="inline-form">
-              <input
-                value={bisectExpandQuestion}
-                placeholder="Unclear? Ask and bisect just this item…"
-                onChange={(e) => setBisectExpandQuestion(e.target.value)}
-              />
-              <button
-                onClick={() => {
-                  void api
-                    .expandBisect(
-                      activeThread.id,
-                      currentReviewItem.item.id,
-                      config,
-                      bisectExpandQuestion.trim() || undefined,
-                    )
-                    .then(syncThread);
-                  setBisectExpandQuestion('');
-                }}
-              >
-                Bisect
-              </button>
-            </div>
+                <div className="inline-form">
+                  <input
+                    value={splitQuestion}
+                    placeholder="Unclear? Ask and bisect just this item…"
+                    onChange={(e) => setSplitQuestion(e.target.value)}
+                  />
+                  <button
+                    onClick={() => {
+                      void api
+                        .queueSplit(queue.threadId, current.item.id, config, splitQuestion.trim() || undefined)
+                        .then(setQueue)
+                        .catch((e) => notifyError(e));
+                      setSplitQuestion('');
+                    }}
+                  >
+                    Bisect
+                  </button>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="queue-actions">
-            <button
-              disabled={currentReviewItem.index === 0}
-              onClick={() =>
-                api
-                  .stageBisect(activeThread.id, {
-                    itemId: currentReviewItem.item.id,
-                    activeItemIndex: currentReviewItem.index - 1,
-                  })
-                  .then(syncThread)
-              }
-            >
+            <button disabled={current.index === 0} onClick={() => void stage(current.item.id, { activeItemIndex: current.index - 1 })}>
               ← Prev
             </button>
-            <button
-              disabled={currentReviewItem.index + 1 >= currentReviewItem.total}
-              onClick={() =>
-                api
-                  .stageBisect(activeThread.id, {
-                    itemId: currentReviewItem.item.id,
-                    activeItemIndex: currentReviewItem.index + 1,
-                  })
-                  .then(syncThread)
-              }
-            >
+            <button disabled={current.index + 1 >= current.total} onClick={() => void stage(current.item.id, { activeItemIndex: current.index + 1 })}>
               Next →
             </button>
             <button
               className="primary grow"
-              disabled={activeThread.reviewQueue.every((item) => !item.draftAnswer)}
-              title="Saves the answered items to this scope's .connor.jsonc"
-              onClick={() =>
-                void api
-                  .submitBisect(activeThread.id)
-                  .then((updated) => {
-                    syncThread(updated);
-                    const saved = updated.reviewQueue.filter((item) => item.draftAnswer).length;
-                    notify(`Saved ${saved} answer${saved === 1 ? '' : 's'} to ${displayScope(updated.scopeFolder)}`);
-                  })
-                  .catch((e) => notifyError(e))
-              }
+              disabled={!queueAskableItems(queue.items) || Boolean(busy)}
+              title="Saves the answered items to this scope's .connor.jsonc and tells the agent"
+              onClick={() => void submit().catch((e) => notifyError(e))}
             >
               Submit batch
             </button>
           </div>
         </>
       )}
-      {activeThread && currentReviewItem && (
+      {queue && current && (
         <details className="disclosure queue-ask">
           <summary>Ask for more review items</summary>
           {reviewAsk}
         </details>
       )}
-      {activeThread && (
+      {queue && (
         <div className="queue-chat">
-          <button className="queue-chat-head" aria-expanded={chatOpen} onClick={() => setChatOpen((open) => !open)}>
-            <span>Chat in {displayScope(activeThread.scopeFolder)}</span>
+          <button className="queue-chat-head" onClick={() => openChat(queue)}>
+            <span>Chat in {displayScope(queue.scope)}</span>
             <span>
-              {activeThread.messages.length} message{activeThread.messages.length === 1 ? '' : 's'}
-              <Icon name={chatOpen ? 'chevronDown' : 'chevronRight'} size={11} />
+              Agent tab
+              <Icon name="chevronRight" size={11} />
             </span>
           </button>
-          {chatOpen ? (
-            <div className="chat-log">
-              {activeThread.messages.map((m) => (
-                <div key={m.id} className={`chat-msg ${m.role}`}>
-                  <span className="chat-role">{m.role}</span>
-                  <span>{m.text}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            activeThread.messages.length > 0 && (
-              <p className="queue-chat-last">{activeThread.messages[activeThread.messages.length - 1]!.text}</p>
-            )
-          )}
-          <div className="composer">
-            <input
-              value={chatInput}
-              placeholder={`Ask in ${displayScope(activeThread.scopeFolder)}…`}
-              onChange={(e) => setChatInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && void sendScopedChat()}
-            />
-            <button onClick={() => void sendScopedChat()}>Send</button>
-          </div>
+          {queue.lastReply && <p className="queue-chat-last">{queue.lastReply}</p>}
         </div>
       )}
     </>

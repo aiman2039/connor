@@ -119,6 +119,12 @@ export interface GraphResponse {
   declared?: FlowEdge[];
 }
 
+/** A review item: `locked` = submitted; a locked item always has an answer. */
+export type ItemState =
+  | { kind: 'open' }
+  | { kind: 'drafted'; answer: string; revised: boolean }
+  | { kind: 'locked'; answer: string };
+
 export type ReviewItemStatus = 'unanswered' | 'answered' | 'edited' | 'locked';
 
 export interface ReviewItem {
@@ -126,36 +132,39 @@ export interface ReviewItem {
   title: string;
   prompt: string;
   options: string[];
-  draftAnswer: string;
+  state: ItemState;
   comments: string[];
-  status: ReviewItemStatus;
   expandedDetail?: string | null;
   targetFiles?: string[];
 }
 
-export interface ThreadMessage {
-  id: string;
-  role: 'user' | 'assistant' | 'system_note';
-  text: string;
-  scopeFolder: string;
+/** An agent thread's review queue (`/api/agent/threads/{id}/queue`). */
+export interface ThreadQueue {
+  threadId: string;
+  title?: string | null;
+  scope: string;
+  goal: string;
+  items: ReviewItem[];
+  active: number;
+  lastReply?: string | null;
 }
 
-export interface PendingWriteApproval {
-  id: string;
+/** A staged answer targets a file outside the thread's scope; nothing was saved. */
+export interface BlockedTarget {
   targetPath: string;
   activeScope: string;
   reason: string;
 }
 
-export interface ScopedThread {
-  id: string;
-  title: string;
-  scopeFolder: string;
-  goal: string;
-  messages: ThreadMessage[];
-  reviewQueue: ReviewItem[];
-  activeItemIndex: number;
-  pendingWriteApproval?: PendingWriteApproval | null;
+export interface QueueSubmitResult {
+  queue: ThreadQueue;
+  saved: number;
+  blocked?: BlockedTarget | null;
+}
+
+export interface QueueCount {
+  threadId: string;
+  items: number;
 }
 
 export interface UsageLogEntry {

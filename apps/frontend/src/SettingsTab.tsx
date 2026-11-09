@@ -4,12 +4,10 @@ import { HOOKS, RULES, SKILLS, type HarnessConfig, type ToggleDef } from './api/
 interface Props {
   config: HarnessConfig;
   setConfig: Dispatch<SetStateAction<HarnessConfig>>;
-  writePathInput: string;
-  setWritePathInput: (value: string) => void;
 }
 
-/** The Settings page: rule, skill and hook toggles, and the write-gate test path. */
-export function SettingsTab({ config, setConfig, writePathInput, setWritePathInput }: Props) {
+/** The Settings page: rule, skill and hook toggles. */
+export function SettingsTab({ config, setConfig }: Props) {
   const toggle = (kind: 'rules' | 'skills' | 'hooks', id: string, on: boolean) =>
     setConfig((c) => ({ ...c, [kind]: on ? [...c[kind], id] : c[kind].filter((x) => x !== id) }));
 
@@ -55,15 +53,6 @@ export function SettingsTab({ config, setConfig, writePathInput, setWritePathInp
         <div className="card">
           {toggleGroup('Skills', 'Loaded into the system slot', SKILLS, 'skills')}
           {toggleGroup('Hooks', 'Enforced around turns and writes', HOOKS, 'hooks')}
-          <label className="field">
-            <span>Test the write gate</span>
-            <input
-              value={writePathInput}
-              placeholder="Path outside the scope"
-              onChange={(e) => setWritePathInput(e.target.value)}
-            />
-            <small className="note">Your next message in the Queue chat tries this write. A path outside the scope pauses for approval.</small>
-          </label>
         </div>
       </div>
     </div>

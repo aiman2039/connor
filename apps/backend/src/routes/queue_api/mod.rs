@@ -3,11 +3,14 @@
 //! the thread log; a submit adds the answers to the thread as a `[context]` note.
 
 mod flow;
+mod migrate;
 
 pub use flow::{
     AskQueueItemsInput, AskQueueSubitemsInput, BlockedTarget, QueueFlow, QueuePlace, SubmitOutcome,
     SubmitQueueInput,
 };
+
+pub use migrate::{ImportedThreadModel, LegacyThreadImport};
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -24,7 +27,6 @@ use super::{ModelAnswer, RouteHelpers, SharedState};
 use crate::agent::{AgentThread, GrantHelpers, ThreadHeader, ThreadStore};
 use crate::config::{ConfigHelpers, HarnessConfig, ModelOverride};
 use crate::error::BackendError;
-use crate::llm::Provider;
 use crate::queue::{ProposedItems, QueueCount, QueueStore, ReviewItem, ReviewQueue, StageInput};
 use crate::scope::{ScopeHelpers, WriteCheckInput, WriteGateDecision};
 
@@ -245,18 +247,14 @@ impl RouteHelpers {
         goal: &str,
     ) -> Result<(PathBuf, ThreadHeader), BackendError> {
         let root = Self::canonical_root(state)?;
-        let provider = Provider::Anthropic;
+        let ImportedThreadModel { provider, model } = ImportedThreadModel::first_curated();
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
         let header = ThreadHeader {
             title: None,
             id: id.clone(),
             goal: goal.to_string(),
             provider: provider.as_str().to_string(),
-            model: provider
-                .curated_models()
-                .first()
-                .map(|m| (*m).to_string())
-                .unwrap_or_default(),
+            model,
             effort: None,
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -597,7 +595,7 @@ impl QueueAsk<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{call, repo, scripted};
+    use super::super::tests::{call, feedback, repo, scripted};
     use super::*;
     use serde_json::{Value, json};
 
@@ -677,6 +675,10 @@ mod tests {
         assert_eq!(submitted["queue"]["items"][0]["state"]["kind"], "locked");
         let meta = std::fs::read_to_string(root.join("a/.connor.jsonc")).unwrap();
         assert!(meta.contains("1. Name: rename"), "{meta}");
+        let log = feedback(&state).await;
+        assert_eq!(log["total"], 1, "one record for the staged answer: {log}");
+        assert_eq!(log["records"][0]["thread_id"], json!(id));
+        assert_eq!(log["records"][0]["subject"]["answer"], json!("rename"));
 
         // The answers reach the thread as context for the next message.
         let (_, thread) = call(

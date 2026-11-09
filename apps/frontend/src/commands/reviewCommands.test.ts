@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { bisectRequest, groupFindings, parseReviewArg, queueAsk, severityCounts, severityRank, type ReviewFinding } from './reviewCommands.js';
+import { bisectRequest, groupFindings, itemAnswer, itemStatus, parseReviewArg, queueAsk, queueAskableItems, severityCounts, severityRank, type ReviewFinding } from './reviewCommands.js';
+import type { ItemState, ReviewItem } from '../api/types.js';
 
 const finding = (file: string, severity: ReviewFinding['severity'], line: number | null = null): ReviewFinding => ({
   file,
@@ -40,13 +41,22 @@ describe('review helpers', () => {
     expect(parseReviewArg('send')).toEqual({ kind: 'send' });
   });
 
-  it('maps /bisect to a queue request', () => {
-    expect(bisectRequest(undefined, 'a', 'g')).toEqual({ queue: { scope: 'a', goal: 'g' } });
-    expect(bisectRequest(' add tests ', 'a', 'g')).toEqual({ queue: { scope: 'a', goal: 'g', request: 'add tests' } });
-    expect(bisectRequest('submit', 'a', 'g').note).toContain('Queue tab');
-    expect(queueAsk({ scope: 'a', goal: 'g' }, 0, 'a')).toBe('g');
-    expect(queueAsk({ scope: 'a', goal: ' ' }, 0, 'a')).toBe('Review the next steps in a');
-    expect(queueAsk({ scope: 'a', goal: 'g' }, 2, 'a')).toBeNull();
-    expect(queueAsk({ scope: 'a', goal: 'g', request: 'r' }, 2, 'a')).toBe('r');
+  it('maps /bisect to a queue request for the open thread', () => {
+    expect(bisectRequest(undefined, 't1', 'a', 'g')).toEqual({ queue: { threadId: 't1', scope: 'a', goal: 'g' } });
+    expect(bisectRequest(' add tests ', 't1', 'a', 'g')).toEqual({ queue: { threadId: 't1', scope: 'a', goal: 'g', request: 'add tests' } });
+    expect(bisectRequest('submit', 't1', 'a', 'g').note).toContain('Queue tab');
+    expect(bisectRequest('reopen 2', 't1', 'a', 'g').note).toContain('Queue tab');
+  });
+
+  it('reads the status and answer from the item state', () => {
+    const item = (state: ItemState): ReviewItem => ({ id: 'i', title: 't', prompt: 'p', options: [], comments: [], state });
+    expect(itemStatus(item({ kind: 'open' }))).toBe('unanswered');
+    expect(itemStatus(item({ kind: 'drafted', answer: 'a', revised: false }))).toBe('answered');
+    expect(itemStatus(item({ kind: 'drafted', answer: 'a', revised: true }))).toBe('edited');
+    expect(itemStatus(item({ kind: 'locked', answer: 'a' }))).toBe('locked');
+    expect(itemAnswer(item({ kind: 'open' }))).toBe('');
+    expect(itemAnswer(item({ kind: 'locked', answer: 'a' }))).toBe('a');
+    expect(queueAskableItems([item({ kind: 'open' }), item({ kind: 'locked', answer: 'a' })])).toBe(false);
+    expect(queueAskableItems([item({ kind: 'drafted', answer: 'a', revised: false })])).toBe(true);
   });
 });

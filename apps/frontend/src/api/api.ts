@@ -24,7 +24,9 @@ import type {
   GraphMode,
   GraphResponse,
   HarnessConfig,
-  ScopedThread,
+  QueueCount,
+  QueueSubmitResult,
+  ThreadQueue,
   ThreadStatus,
   TraceResult,
   UsageLogEntry,
@@ -59,26 +61,26 @@ export const api = {
       '/api/revise',
       { goal, config, node, comments },
     ),
-  threads: () => get<ScopedThread[]>('/api/threads'),
-  createThread: (title: string, scopeFolder: string, goal: string) =>
-    post<ScopedThread>('/api/threads', { title, scopeFolder, goal }),
-  chatTurn: (threadId: string, message: string, config: HarnessConfig, targetWritePath?: string) =>
-    post<ScopedThread>(`/api/threads/${threadId}/chat`, { message, config, targetWritePath }),
-  approveWrite: (threadId: string, decision: 'allow_once' | 'widen_scope' | 'deny') =>
-    post<ScopedThread>(`/api/threads/${threadId}/approve-write`, { decision }),
-  stageBisect: (
+  /** Item counts of the threads that have a queue. */
+  agentQueues: () => get<QueueCount[]>('/api/agent/queues'),
+  /** The newest thread of `scope`, or a new one, as a queue. */
+  openScopeQueue: (scope: string, goal: string, title?: string) =>
+    post<ThreadQueue>('/api/agent/queues/open', { scope, goal, title }),
+  threadQueue: (threadId: string) => get<ThreadQueue>(`/api/agent/threads/${threadId}/queue`),
+  queueAskItems: (threadId: string, request: string, config: HarnessConfig) =>
+    post<ThreadQueue>(`/api/agent/threads/${threadId}/queue/items`, { request, config }),
+  queueStage: (
     threadId: string,
-    payload: {
-      itemId: string;
-      draftAnswer?: string;
-      comment?: string;
-      locked?: boolean;
-      activeItemIndex?: number;
-    },
-  ) => post<ScopedThread>(`/api/threads/${threadId}/bisect/stage`, payload),
-  expandBisect: (threadId: string, itemId: string, config: HarnessConfig, question?: string) =>
-    post<ScopedThread>(`/api/threads/${threadId}/bisect/expand`, { itemId, config, question }),
-  submitBisect: (threadId: string) => post<ScopedThread>(`/api/threads/${threadId}/bisect/submit`),
+    payload: { itemId: string; answer?: string; comment?: string; activeItemIndex?: number },
+  ) => post<ThreadQueue>(`/api/agent/threads/${threadId}/queue/stage`, payload),
+  queueReopen: (threadId: string, itemId: string) =>
+    post<ThreadQueue>(`/api/agent/threads/${threadId}/queue/reopen`, { itemId }),
+  queueSplit: (threadId: string, itemId: string, config: HarnessConfig, question?: string) =>
+    post<ThreadQueue>(`/api/agent/threads/${threadId}/queue/split`, { itemId, config, question }),
+  queueSubmit: (threadId: string, allowTargets?: string[]) =>
+    post<QueueSubmitResult>(`/api/agent/threads/${threadId}/queue/submit`, allowTargets ? { allowTargets } : {}),
+  queueWiden: (threadId: string, target: string) =>
+    post<ThreadQueue>(`/api/agent/threads/${threadId}/queue/widen`, { target }),
   usage: () =>
     get<{ totals: Record<string, number>; logs: UsageLogEntry[] }>('/api/usage'),
   agentThreads: () => get<AgentThreadHeader[]>('/api/agent/threads'),

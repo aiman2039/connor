@@ -4181,326 +4181,6 @@
         "signature": "pub fn surface(graph: &ScipGraph, folders: &[&str]) -> ApiBaseline"
       }
     ],
-    "apps/backend/src/bisect": [
-      {
-        "path": "connor_backend",
-        "kind": "Module",
-        "name": "bisect",
-        "signature": "pub mod bisect"
-      },
-      {
-        "path": "connor_backend::bisect",
-        "kind": "Enum",
-        "name": "ReviewItemStatus",
-        "signature": "pub enum ReviewItemStatus"
-      },
-      {
-        "path": "connor_backend::bisect",
-        "kind": "Struct",
-        "name": "BisectHelpers",
-        "signature": "pub struct BisectHelpers"
-      },
-      {
-        "path": "connor_backend::bisect",
-        "kind": "Struct",
-        "name": "CreateThreadInput",
-        "signature": "pub struct CreateThreadInput"
-      },
-      {
-        "path": "connor_backend::bisect",
-        "kind": "Struct",
-        "name": "PendingWriteApproval",
-        "signature": "pub struct PendingWriteApproval"
-      },
-      {
-        "path": "connor_backend::bisect",
-        "kind": "Struct",
-        "name": "ReviewItem",
-        "signature": "pub struct ReviewItem"
-      },
-      {
-        "path": "connor_backend::bisect",
-        "kind": "Struct",
-        "name": "ScopedThread",
-        "signature": "pub struct ScopedThread"
-      },
-      {
-        "path": "connor_backend::bisect",
-        "kind": "Struct",
-        "name": "StageItemUpdateInput",
-        "signature": "pub struct StageItemUpdateInput"
-      },
-      {
-        "path": "connor_backend::bisect",
-        "kind": "Struct",
-        "name": "ThreadMessage",
-        "signature": "pub struct ThreadMessage"
-      },
-      {
-        "path": "connor_backend::bisect::BisectHelpers",
-        "kind": "StaticMethod",
-        "name": "bisect_item_in_place",
-        "signature": "pub fn bisect_item_in_place(thread: &mut ScopedThread, item_id: &str, sub_question: Option<&str>) -> bool"
-      },
-      {
-        "path": "connor_backend::bisect::BisectHelpers",
-        "kind": "StaticMethod",
-        "name": "display_scope",
-        "signature": "pub fn display_scope(folder: &str) -> &str"
-      },
-      {
-        "path": "connor_backend::bisect::BisectHelpers",
-        "kind": "StaticMethod",
-        "name": "new_thread",
-        "signature": "pub fn new_thread(input: CreateThreadInput) -> ScopedThread"
-      },
-      {
-        "path": "connor_backend::bisect::BisectHelpers",
-        "kind": "StaticMethod",
-        "name": "replace_item_with_subitems",
-        "signature": "pub fn replace_item_with_subitems(thread: &mut ScopedThread, item_id: &str, subitems: Vec<ReviewItem>) -> bool"
-      },
-      {
-        "path": "connor_backend::bisect::BisectHelpers",
-        "kind": "StaticMethod",
-        "name": "stage_item_update",
-        "signature": "pub fn stage_item_update(thread: &mut ScopedThread, input: StageItemUpdateInput) -> bool"
-      },
-      {
-        "path": "connor_backend::bisect::BisectHelpers",
-        "kind": "StaticMethod",
-        "name": "submit_staged_batch",
-        "signature": "pub fn submit_staged_batch(thread: &mut ScopedThread, latest_agents_chain: &[(String, String, String)]) -> (String, Vec<String>)"
-      },
-      {
-        "path": "connor_backend::bisect::CreateThreadInput",
-        "kind": "Field",
-        "name": "goal",
-        "signature": "pub goal: String"
-      },
-      {
-        "path": "connor_backend::bisect::CreateThreadInput",
-        "kind": "Field",
-        "name": "scope_folder",
-        "signature": "pub scope_folder: String"
-      },
-      {
-        "path": "connor_backend::bisect::CreateThreadInput",
-        "kind": "Field",
-        "name": "title",
-        "signature": "pub title: String"
-      },
-      {
-        "path": "connor_backend::bisect::PendingWriteApproval",
-        "kind": "Field",
-        "name": "active_scope",
-        "signature": "pub active_scope: String"
-      },
-      {
-        "path": "connor_backend::bisect::PendingWriteApproval",
-        "kind": "Field",
-        "name": "id",
-        "signature": "pub id: String"
-      },
-      {
-        "path": "connor_backend::bisect::PendingWriteApproval",
-        "kind": "Field",
-        "name": "reason",
-        "signature": "pub reason: String"
-      },
-      {
-        "path": "connor_backend::bisect::PendingWriteApproval",
-        "kind": "Field",
-        "name": "target_path",
-        "signature": "pub target_path: String"
-      },
-      {
-        "path": "connor_backend::bisect::ReviewItem",
-        "kind": "Field",
-        "name": "comments",
-        "signature": "pub comments: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::bisect::ReviewItem",
-        "kind": "Field",
-        "name": "draft_answer",
-        "signature": "pub draft_answer: String"
-      },
-      {
-        "path": "connor_backend::bisect::ReviewItem",
-        "kind": "Field",
-        "name": "expanded_detail",
-        "signature": "pub expanded_detail: Option<String>"
-      },
-      {
-        "path": "connor_backend::bisect::ReviewItem",
-        "kind": "Field",
-        "name": "id",
-        "signature": "pub id: String"
-      },
-      {
-        "path": "connor_backend::bisect::ReviewItem",
-        "kind": "Field",
-        "name": "options",
-        "signature": "pub options: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::bisect::ReviewItem",
-        "kind": "Field",
-        "name": "prompt",
-        "signature": "pub prompt: String"
-      },
-      {
-        "path": "connor_backend::bisect::ReviewItem",
-        "kind": "Field",
-        "name": "status",
-        "signature": "pub status: ReviewItemStatus"
-      },
-      {
-        "path": "connor_backend::bisect::ReviewItem",
-        "kind": "Field",
-        "name": "target_files",
-        "signature": "pub target_files: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::bisect::ReviewItem",
-        "kind": "Field",
-        "name": "title",
-        "signature": "pub title: String"
-      },
-      {
-        "path": "connor_backend::bisect::ReviewItemStatus",
-        "kind": "EnumMember",
-        "name": "Answered",
-        "signature": "Answered"
-      },
-      {
-        "path": "connor_backend::bisect::ReviewItemStatus",
-        "kind": "EnumMember",
-        "name": "Edited",
-        "signature": "Edited"
-      },
-      {
-        "path": "connor_backend::bisect::ReviewItemStatus",
-        "kind": "EnumMember",
-        "name": "Locked",
-        "signature": "Locked"
-      },
-      {
-        "path": "connor_backend::bisect::ReviewItemStatus",
-        "kind": "EnumMember",
-        "name": "Unanswered",
-        "signature": "Unanswered"
-      },
-      {
-        "path": "connor_backend::bisect::ScopedThread",
-        "kind": "Field",
-        "name": "active_item_index",
-        "signature": "pub active_item_index: usize"
-      },
-      {
-        "path": "connor_backend::bisect::ScopedThread",
-        "kind": "Field",
-        "name": "approved_once_paths",
-        "signature": "pub approved_once_paths: BTreeSet<String, Global>"
-      },
-      {
-        "path": "connor_backend::bisect::ScopedThread",
-        "kind": "Field",
-        "name": "goal",
-        "signature": "pub goal: String"
-      },
-      {
-        "path": "connor_backend::bisect::ScopedThread",
-        "kind": "Field",
-        "name": "id",
-        "signature": "pub id: String"
-      },
-      {
-        "path": "connor_backend::bisect::ScopedThread",
-        "kind": "Field",
-        "name": "last_agents_hashes",
-        "signature": "pub last_agents_hashes: BTreeMap<String, String, Global>"
-      },
-      {
-        "path": "connor_backend::bisect::ScopedThread",
-        "kind": "Field",
-        "name": "messages",
-        "signature": "pub messages: Vec<ThreadMessage, Global>"
-      },
-      {
-        "path": "connor_backend::bisect::ScopedThread",
-        "kind": "Field",
-        "name": "pending_write_approval",
-        "signature": "pub pending_write_approval: Option<PendingWriteApproval>"
-      },
-      {
-        "path": "connor_backend::bisect::ScopedThread",
-        "kind": "Field",
-        "name": "review_queue",
-        "signature": "pub review_queue: Vec<ReviewItem, Global>"
-      },
-      {
-        "path": "connor_backend::bisect::ScopedThread",
-        "kind": "Field",
-        "name": "scope_folder",
-        "signature": "pub scope_folder: String"
-      },
-      {
-        "path": "connor_backend::bisect::ScopedThread",
-        "kind": "Field",
-        "name": "title",
-        "signature": "pub title: String"
-      },
-      {
-        "path": "connor_backend::bisect::StageItemUpdateInput",
-        "kind": "Field",
-        "name": "comment",
-        "signature": "pub comment: Option<String>"
-      },
-      {
-        "path": "connor_backend::bisect::StageItemUpdateInput",
-        "kind": "Field",
-        "name": "draft_answer",
-        "signature": "pub draft_answer: Option<String>"
-      },
-      {
-        "path": "connor_backend::bisect::StageItemUpdateInput",
-        "kind": "Field",
-        "name": "item_id",
-        "signature": "pub item_id: String"
-      },
-      {
-        "path": "connor_backend::bisect::StageItemUpdateInput",
-        "kind": "Field",
-        "name": "locked",
-        "signature": "pub locked: Option<bool>"
-      },
-      {
-        "path": "connor_backend::bisect::ThreadMessage",
-        "kind": "Field",
-        "name": "id",
-        "signature": "pub id: String"
-      },
-      {
-        "path": "connor_backend::bisect::ThreadMessage",
-        "kind": "Field",
-        "name": "role",
-        "signature": "pub role: String"
-      },
-      {
-        "path": "connor_backend::bisect::ThreadMessage",
-        "kind": "Field",
-        "name": "scope_folder",
-        "signature": "pub scope_folder: String"
-      },
-      {
-        "path": "connor_backend::bisect::ThreadMessage",
-        "kind": "Field",
-        "name": "text",
-        "signature": "pub text: String"
-      }
-    ],
     "apps/backend/src/check": [
       {
         "path": "connor_backend",
@@ -9997,12 +9677,6 @@
       {
         "path": "connor_backend::routes::SharedState",
         "kind": "Field",
-        "name": "threads",
-        "signature": "pub threads: RwLock<Vec<ScopedThread, Global>>"
-      },
-      {
-        "path": "connor_backend::routes::SharedState",
-        "kind": "Field",
         "name": "usage_logs",
         "signature": "pub usage_logs: RwLock<Vec<UsageLogEntry, Global>>"
       },
@@ -11557,152 +11231,8 @@
       {
         "path": "connor_backend::routes::persist::WebSnapshot",
         "kind": "Field",
-        "name": "threads",
-        "signature": "pub threads: Vec<ScopedThread, Global>"
-      },
-      {
-        "path": "connor_backend::routes::persist::WebSnapshot",
-        "kind": "Field",
         "name": "usage_logs",
         "signature": "pub usage_logs: Vec<UsageLogEntry, Global>"
-      },
-      {
-        "path": "connor_backend::routes::queue",
-        "kind": "Struct",
-        "name": "AskItemsInput",
-        "signature": "pub struct AskItemsInput<'a>"
-      },
-      {
-        "path": "connor_backend::routes::queue",
-        "kind": "Struct",
-        "name": "AskSubitemsInput",
-        "signature": "pub struct AskSubitemsInput<'a>"
-      },
-      {
-        "path": "connor_backend::routes::queue",
-        "kind": "Struct",
-        "name": "ProposedItems",
-        "signature": "pub struct ProposedItems"
-      },
-      {
-        "path": "connor_backend::routes::queue",
-        "kind": "Struct",
-        "name": "QueueHelpers",
-        "signature": "pub struct QueueHelpers"
-      },
-      {
-        "path": "connor_backend::routes::queue::AskItemsInput",
-        "kind": "Field",
-        "name": "client",
-        "signature": "pub client: &'a ModelClient"
-      },
-      {
-        "path": "connor_backend::routes::queue::AskItemsInput",
-        "kind": "Field",
-        "name": "model",
-        "signature": "pub model: &'a str"
-      },
-      {
-        "path": "connor_backend::routes::queue::AskItemsInput",
-        "kind": "Field",
-        "name": "request",
-        "signature": "pub request: &'a str"
-      },
-      {
-        "path": "connor_backend::routes::queue::AskItemsInput",
-        "kind": "Field",
-        "name": "thread",
-        "signature": "pub thread: &'a ScopedThread"
-      },
-      {
-        "path": "connor_backend::routes::queue::AskItemsInput",
-        "kind": "Field",
-        "name": "workspace_root",
-        "signature": "pub workspace_root: &'a Path"
-      },
-      {
-        "path": "connor_backend::routes::queue::AskSubitemsInput",
-        "kind": "Field",
-        "name": "client",
-        "signature": "pub client: &'a ModelClient"
-      },
-      {
-        "path": "connor_backend::routes::queue::AskSubitemsInput",
-        "kind": "Field",
-        "name": "item",
-        "signature": "pub item: &'a ReviewItem"
-      },
-      {
-        "path": "connor_backend::routes::queue::AskSubitemsInput",
-        "kind": "Field",
-        "name": "model",
-        "signature": "pub model: &'a str"
-      },
-      {
-        "path": "connor_backend::routes::queue::AskSubitemsInput",
-        "kind": "Field",
-        "name": "question",
-        "signature": "pub question: Option<&'a str>"
-      },
-      {
-        "path": "connor_backend::routes::queue::AskSubitemsInput",
-        "kind": "Field",
-        "name": "thread",
-        "signature": "pub thread: &'a ScopedThread"
-      },
-      {
-        "path": "connor_backend::routes::queue::AskSubitemsInput",
-        "kind": "Field",
-        "name": "workspace_root",
-        "signature": "pub workspace_root: &'a Path"
-      },
-      {
-        "path": "connor_backend::routes::queue::ProposedItems",
-        "kind": "Field",
-        "name": "items",
-        "signature": "pub items: Vec<ReviewItem, Global>"
-      },
-      {
-        "path": "connor_backend::routes::queue::ProposedItems",
-        "kind": "Field",
-        "name": "reply",
-        "signature": "pub reply: String"
-      },
-      {
-        "path": "connor_backend::routes::queue::QueueHelpers",
-        "kind": "StaticMethod",
-        "name": "add_items",
-        "signature": "pub fn add_items(thread: &mut ScopedThread, proposed: ProposedItems) -> usize"
-      },
-      {
-        "path": "connor_backend::routes::queue::QueueHelpers",
-        "kind": "StaticMethod",
-        "name": "ask_items",
-        "signature": "pub async fn ask_items(input: AskItemsInput<'_>) -> ProposedItems"
-      },
-      {
-        "path": "connor_backend::routes::queue::QueueHelpers",
-        "kind": "StaticMethod",
-        "name": "ask_subitems",
-        "signature": "pub async fn ask_subitems(input: AskSubitemsInput<'_>) -> Vec<ReviewItem>"
-      },
-      {
-        "path": "connor_backend::routes::queue::QueueHelpers",
-        "kind": "StaticMethod",
-        "name": "open_scope",
-        "signature": "pub fn open_scope(root: &Path, scope: &str, goal: &str) -> Result<ScopedThread, BackendError>"
-      },
-      {
-        "path": "connor_backend::routes::queue::QueueHelpers",
-        "kind": "StaticMethod",
-        "name": "save_thread",
-        "signature": "pub fn save_thread(root: &Path, thread: &ScopedThread) -> Result<(), BackendError>"
-      },
-      {
-        "path": "connor_backend::routes::queue::QueueHelpers",
-        "kind": "StaticMethod",
-        "name": "submit",
-        "signature": "pub fn submit(root: &Path, thread: &mut ScopedThread) -> Result<bool, BackendError>"
       },
       {
         "path": "connor_backend::routes::requests",
@@ -11901,126 +11431,6 @@
         "kind": "Field",
         "name": "file",
         "signature": "pub file: String"
-      },
-      {
-        "path": "connor_backend::routes::threads",
-        "kind": "Struct",
-        "name": "ChatTurnBody",
-        "signature": "pub struct ChatTurnBody"
-      },
-      {
-        "path": "connor_backend::routes::threads",
-        "kind": "Struct",
-        "name": "CreateThreadBody",
-        "signature": "pub struct CreateThreadBody"
-      },
-      {
-        "path": "connor_backend::routes::threads",
-        "kind": "Struct",
-        "name": "ExpandBisectBody",
-        "signature": "pub struct ExpandBisectBody"
-      },
-      {
-        "path": "connor_backend::routes::threads",
-        "kind": "Struct",
-        "name": "StageBisectBody",
-        "signature": "pub struct StageBisectBody"
-      },
-      {
-        "path": "connor_backend::routes::threads",
-        "kind": "Struct",
-        "name": "WriteApprovalBody",
-        "signature": "pub struct WriteApprovalBody"
-      },
-      {
-        "path": "connor_backend::routes::threads::ChatTurnBody",
-        "kind": "Field",
-        "name": "config",
-        "signature": "pub config: HarnessConfig"
-      },
-      {
-        "path": "connor_backend::routes::threads::ChatTurnBody",
-        "kind": "Field",
-        "name": "message",
-        "signature": "pub message: String"
-      },
-      {
-        "path": "connor_backend::routes::threads::ChatTurnBody",
-        "kind": "Field",
-        "name": "target_write_path",
-        "signature": "pub target_write_path: Option<String>"
-      },
-      {
-        "path": "connor_backend::routes::threads::CreateThreadBody",
-        "kind": "Field",
-        "name": "goal",
-        "signature": "pub goal: String"
-      },
-      {
-        "path": "connor_backend::routes::threads::CreateThreadBody",
-        "kind": "Field",
-        "name": "scope_folder",
-        "signature": "pub scope_folder: String"
-      },
-      {
-        "path": "connor_backend::routes::threads::CreateThreadBody",
-        "kind": "Field",
-        "name": "title",
-        "signature": "pub title: String"
-      },
-      {
-        "path": "connor_backend::routes::threads::ExpandBisectBody",
-        "kind": "Field",
-        "name": "config",
-        "signature": "pub config: HarnessConfig"
-      },
-      {
-        "path": "connor_backend::routes::threads::ExpandBisectBody",
-        "kind": "Field",
-        "name": "item_id",
-        "signature": "pub item_id: String"
-      },
-      {
-        "path": "connor_backend::routes::threads::ExpandBisectBody",
-        "kind": "Field",
-        "name": "question",
-        "signature": "pub question: Option<String>"
-      },
-      {
-        "path": "connor_backend::routes::threads::StageBisectBody",
-        "kind": "Field",
-        "name": "active_item_index",
-        "signature": "pub active_item_index: Option<usize>"
-      },
-      {
-        "path": "connor_backend::routes::threads::StageBisectBody",
-        "kind": "Field",
-        "name": "comment",
-        "signature": "pub comment: Option<String>"
-      },
-      {
-        "path": "connor_backend::routes::threads::StageBisectBody",
-        "kind": "Field",
-        "name": "draft_answer",
-        "signature": "pub draft_answer: Option<String>"
-      },
-      {
-        "path": "connor_backend::routes::threads::StageBisectBody",
-        "kind": "Field",
-        "name": "item_id",
-        "signature": "pub item_id: String"
-      },
-      {
-        "path": "connor_backend::routes::threads::StageBisectBody",
-        "kind": "Field",
-        "name": "locked",
-        "signature": "pub locked: Option<bool>"
-      },
-      {
-        "path": "connor_backend::routes::threads::WriteApprovalBody",
-        "kind": "Field",
-        "name": "decision",
-        "signature": "pub decision: String"
       },
       {
         "path": "connor_backend::routes::usage",
@@ -12593,6 +12003,42 @@
         "kind": "Field",
         "name": "thread_id",
         "signature": "pub thread_id: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::migrate",
+        "kind": "Struct",
+        "name": "ImportedThreadModel",
+        "signature": "pub struct ImportedThreadModel"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::migrate",
+        "kind": "Struct",
+        "name": "LegacyThreadImport",
+        "signature": "pub struct LegacyThreadImport"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::migrate::ImportedThreadModel",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::migrate::ImportedThreadModel",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: Provider"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::migrate::ImportedThreadModel",
+        "kind": "StaticMethod",
+        "name": "first_curated",
+        "signature": "pub fn first_curated() -> Self"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::migrate::LegacyThreadImport",
+        "kind": "StaticMethod",
+        "name": "run",
+        "signature": "pub fn run(workspace_root: &Path, model: &ImportedThreadModel)"
       }
     ],
     "apps/backend/src/runtime": [

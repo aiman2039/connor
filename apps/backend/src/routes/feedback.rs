@@ -10,7 +10,6 @@ use serde::Deserialize;
 
 use super::{RouteHelpers, SharedState};
 use crate::agent::{AgentThread, Approval, Decision, ThreadHeader, ThreadStore};
-use crate::bisect::ScopedThread;
 use crate::error::BackendError;
 use crate::feedback::{
     EdgeSubject, FeedbackDecision, FeedbackEntry, FeedbackLog, FeedbackSubject, FeedbackSummary,
@@ -165,32 +164,6 @@ impl RouteHelpers {
                     }),
                     scope: scope.to_string(),
                     thread_id: Some(thread_id.to_string()),
-                    model: None,
-                },
-            );
-        }
-    }
-
-    /// One record per answered item in the batch about to be submitted.
-    pub(super) fn record_legacy_review_answers(root: &Path, thread: &ScopedThread) {
-        for item in thread
-            .review_queue
-            .iter()
-            .filter(|item| !item.draft_answer.is_empty())
-        {
-            FeedbackLog::record(
-                root,
-                &FeedbackEntry {
-                    decision: FeedbackDecision::from_answer(&item.draft_answer),
-                    subject: FeedbackSubject::ReviewItem(ReviewSubject {
-                        item_id: item.id.clone(),
-                        title: item.title.clone(),
-                        prompt: item.prompt.clone(),
-                        answer: item.draft_answer.clone(),
-                        comments: item.comments.clone(),
-                    }),
-                    scope: thread.scope_folder.clone(),
-                    thread_id: Some(thread.id.clone()),
                     model: None,
                 },
             );

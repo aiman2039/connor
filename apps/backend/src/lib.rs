@@ -14,7 +14,6 @@
 pub mod acp;
 pub mod agent;
 pub mod api;
-pub mod bisect;
 pub mod check;
 pub mod commands;
 pub mod config;
