@@ -104,6 +104,10 @@ Commands run in an OS sandbox: they can read anywhere and write only to allowed 
 - Linux: bubblewrap (`bwrap`). Install it; without it, commands run without a sandbox and
   Connor says so.
 - `CONNOR_SANDBOX=off` turns the sandbox off.
+- In the home folder, commands can write Cargo's download caches (`~/.cargo/registry`,
+  `~/.cargo/git` and its lock files), `~/.npm`, `~/.cache` and `Library/Caches`. They
+  cannot write `~/.cargo/bin`, `~/.cargo/config.toml` or `~/.rustup`: code placed there
+  would run later outside the sandbox.
 - Files that decide what Connor runs or allows stay read-only in a writable scope: every
   `.connor.jsonc` and `.connor.md`, `.git`, `.connor-state`, and `connor-api.json` at the
   repo root. The `write_file` and `edit_file` gates apply the same rules. A sandboxed
