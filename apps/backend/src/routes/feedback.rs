@@ -16,10 +16,19 @@ use crate::feedback::{
     EdgeSubject, FeedbackDecision, FeedbackEntry, FeedbackLog, FeedbackSubject, FeedbackSummary,
     PermissionSubject, ReviewSubject,
 };
+use crate::queue::ReviewItem;
 use crate::scope::InferredEdgeMeta;
 
 const DEFAULT_LIMIT: usize = 50;
 const MAX_LIMIT: usize = 1000;
+
+/// A submitted batch for [`RouteHelpers::record_review_answers`].
+pub(super) struct ReviewBatch<'a> {
+    pub(super) root: &'a Path,
+    pub(super) scope: &'a str,
+    pub(super) thread_id: &'a str,
+    pub(super) drafted: &'a [(ReviewItem, String)],
+}
 
 #[derive(Deserialize)]
 pub struct FeedbackQuery {
@@ -134,8 +143,36 @@ impl RouteHelpers {
         );
     }
 
+    /// One record per drafted item of a thread's queue batch.
+    pub(super) fn record_review_answers(batch: &ReviewBatch<'_>) {
+        let ReviewBatch {
+            root,
+            scope,
+            thread_id,
+            drafted,
+        } = *batch;
+        for (item, answer) in drafted {
+            FeedbackLog::record(
+                root,
+                &FeedbackEntry {
+                    decision: FeedbackDecision::from_answer(answer),
+                    subject: FeedbackSubject::ReviewItem(ReviewSubject {
+                        item_id: item.id.clone(),
+                        title: item.title.clone(),
+                        prompt: item.prompt.clone(),
+                        answer: answer.clone(),
+                        comments: item.comments.clone(),
+                    }),
+                    scope: scope.to_string(),
+                    thread_id: Some(thread_id.to_string()),
+                    model: None,
+                },
+            );
+        }
+    }
+
     /// One record per answered item in the batch about to be submitted.
-    pub(super) fn record_review_answers(root: &Path, thread: &ScopedThread) {
+    pub(super) fn record_legacy_review_answers(root: &Path, thread: &ScopedThread) {
         for item in thread
             .review_queue
             .iter()

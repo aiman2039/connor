@@ -301,7 +301,7 @@ impl QueueHelpers {
         let mut submitted = thread.clone();
         let (_batch, locked_specs) = BisectHelpers::submit_staged_batch(&mut submitted, &chain);
         Self::save_locked_specs(root, &thread.scope_folder, locked_specs)?;
-        RouteHelpers::record_review_answers(root, thread);
+        RouteHelpers::record_legacy_review_answers(root, thread);
         *thread = submitted;
         Ok(true)
     }

@@ -16,6 +16,7 @@ mod inspect;
 mod open_thread;
 mod persist;
 mod queue;
+mod queue_api;
 mod requests;
 mod review;
 mod runtime;
@@ -39,6 +40,10 @@ use usage::{ReportedUsage, UsageHelpers};
 
 pub use persist::PersistHelpers;
 pub use queue::{AskItemsInput, AskSubitemsInput, ProposedItems, QueueHelpers};
+pub use queue_api::{
+    AskQueueItemsInput, AskQueueSubitemsInput, BlockedTarget, QueueFlow, QueuePlace, SubmitOutcome,
+    SubmitQueueInput,
+};
 pub use threads::{
     ChatTurnBody, CreateThreadBody, ExpandBisectBody, StageBisectBody, WriteApprovalBody,
 };
@@ -338,6 +343,7 @@ impl RouteHelpers {
             .merge(Self::inspect_routes())
             .merge(Self::account_routes())
             .merge(Self::review_routes())
+            .merge(Self::queue_routes())
             .with_state(state);
 
         // No CORS layer: the UI is same-origin (embedded, or behind the Vite proxy).
