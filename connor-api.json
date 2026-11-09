@@ -9065,6 +9065,410 @@
         "signature": "pub timeout: Duration"
       }
     ],
+    "apps/backend/src/queue": [
+      {
+        "path": "connor_backend",
+        "kind": "Module",
+        "name": "queue",
+        "signature": "pub mod queue"
+      },
+      {
+        "path": "connor_backend::queue",
+        "kind": "Enum",
+        "name": "ItemState",
+        "signature": "pub enum ItemState"
+      },
+      {
+        "path": "connor_backend::queue",
+        "kind": "Enum",
+        "name": "QueueError",
+        "signature": "pub enum QueueError"
+      },
+      {
+        "path": "connor_backend::queue",
+        "kind": "Function",
+        "name": "display_scope",
+        "signature": "pub fn display_scope(folder: &str) -> &str"
+      },
+      {
+        "path": "connor_backend::queue",
+        "kind": "Struct",
+        "name": "Answer",
+        "signature": "pub struct Answer(String)"
+      },
+      {
+        "path": "connor_backend::queue",
+        "kind": "Struct",
+        "name": "ProposedItems",
+        "signature": "pub struct ProposedItems"
+      },
+      {
+        "path": "connor_backend::queue",
+        "kind": "Struct",
+        "name": "ReviewItem",
+        "signature": "pub struct ReviewItem"
+      },
+      {
+        "path": "connor_backend::queue",
+        "kind": "Struct",
+        "name": "ReviewQueue",
+        "signature": "pub struct ReviewQueue"
+      },
+      {
+        "path": "connor_backend::queue",
+        "kind": "Struct",
+        "name": "StageInput",
+        "signature": "pub struct StageInput"
+      },
+      {
+        "path": "connor_backend::queue::Answer",
+        "kind": "Method",
+        "name": "as_str",
+        "signature": "pub fn as_str(&self) -> &str"
+      },
+      {
+        "path": "connor_backend::queue::Answer",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(text: &str) -> Option<Self>"
+      },
+      {
+        "path": "connor_backend::queue::ItemState",
+        "kind": "EnumMember",
+        "name": "Drafted",
+        "signature": "Drafted"
+      },
+      {
+        "path": "connor_backend::queue::ItemState",
+        "kind": "EnumMember",
+        "name": "Locked",
+        "signature": "Locked"
+      },
+      {
+        "path": "connor_backend::queue::ItemState",
+        "kind": "EnumMember",
+        "name": "Open",
+        "signature": "Open"
+      },
+      {
+        "path": "connor_backend::queue::ItemState",
+        "kind": "Method",
+        "name": "answer",
+        "signature": "pub fn answer(&self) -> Option<&str>"
+      },
+      {
+        "path": "connor_backend::queue::ItemState",
+        "kind": "Method",
+        "name": "is_locked",
+        "signature": "pub fn is_locked(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::queue::ItemState",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(&self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::queue::ItemState::Drafted",
+        "kind": "Field",
+        "name": "answer",
+        "signature": "pub answer: Answer"
+      },
+      {
+        "path": "connor_backend::queue::ItemState::Drafted",
+        "kind": "Field",
+        "name": "revised",
+        "signature": "pub revised: bool"
+      },
+      {
+        "path": "connor_backend::queue::ItemState::Locked",
+        "kind": "Field",
+        "name": "answer",
+        "signature": "pub answer: Answer"
+      },
+      {
+        "path": "connor_backend::queue::ProposedItems",
+        "kind": "Field",
+        "name": "items",
+        "signature": "pub items: Vec<ReviewItem, Global>"
+      },
+      {
+        "path": "connor_backend::queue::ProposedItems",
+        "kind": "Field",
+        "name": "reply",
+        "signature": "pub reply: String"
+      },
+      {
+        "path": "connor_backend::queue::QueueError",
+        "kind": "EnumMember",
+        "name": "ItemLocked",
+        "signature": "ItemLocked"
+      },
+      {
+        "path": "connor_backend::queue::QueueError",
+        "kind": "EnumMember",
+        "name": "NoItem",
+        "signature": "NoItem"
+      },
+      {
+        "path": "connor_backend::queue::QueueError::ItemLocked",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: String"
+      },
+      {
+        "path": "connor_backend::queue::QueueError::NoItem",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::queue::ReviewItem",
+        "kind": "Field",
+        "name": "comments",
+        "signature": "pub comments: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::queue::ReviewItem",
+        "kind": "Field",
+        "name": "expanded_detail",
+        "signature": "pub expanded_detail: Option<String>"
+      },
+      {
+        "path": "connor_backend::queue::ReviewItem",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::queue::ReviewItem",
+        "kind": "Field",
+        "name": "options",
+        "signature": "pub options: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::queue::ReviewItem",
+        "kind": "Field",
+        "name": "prompt",
+        "signature": "pub prompt: String"
+      },
+      {
+        "path": "connor_backend::queue::ReviewItem",
+        "kind": "Field",
+        "name": "state",
+        "signature": "pub state: ItemState"
+      },
+      {
+        "path": "connor_backend::queue::ReviewItem",
+        "kind": "Field",
+        "name": "target_files",
+        "signature": "pub target_files: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::queue::ReviewItem",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: String"
+      },
+      {
+        "path": "connor_backend::queue::ReviewItem",
+        "kind": "Method",
+        "name": "is_untouched",
+        "signature": "pub fn is_untouched(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::queue::ReviewQueue",
+        "kind": "Method",
+        "name": "active",
+        "signature": "pub fn active(&self) -> usize"
+      },
+      {
+        "path": "connor_backend::queue::ReviewQueue",
+        "kind": "Method",
+        "name": "add_items",
+        "signature": "pub fn add_items(&mut self, proposed: ProposedItems) -> usize"
+      },
+      {
+        "path": "connor_backend::queue::ReviewQueue",
+        "kind": "Method",
+        "name": "answered",
+        "signature": "pub fn answered(&self) -> impl Iterator<Item = (&ReviewItem, &str)>"
+      },
+      {
+        "path": "connor_backend::queue::ReviewQueue",
+        "kind": "Method",
+        "name": "items",
+        "signature": "pub fn items(&self) -> &[ReviewItem]"
+      },
+      {
+        "path": "connor_backend::queue::ReviewQueue",
+        "kind": "Method",
+        "name": "last_reply",
+        "signature": "pub fn last_reply(&self) -> Option<&str>"
+      },
+      {
+        "path": "connor_backend::queue::ReviewQueue",
+        "kind": "Method",
+        "name": "lock_answered",
+        "signature": "pub fn lock_answered(&mut self)"
+      },
+      {
+        "path": "connor_backend::queue::ReviewQueue",
+        "kind": "Method",
+        "name": "reopen",
+        "signature": "pub fn reopen(&mut self, item_id: &str) -> Result<(), QueueError>"
+      },
+      {
+        "path": "connor_backend::queue::ReviewQueue",
+        "kind": "Method",
+        "name": "replace_with_subitems",
+        "signature": "pub fn replace_with_subitems(&mut self, item_id: &str, subitems: Vec<ReviewItem>) -> Result<bool, QueueError>"
+      },
+      {
+        "path": "connor_backend::queue::ReviewQueue",
+        "kind": "Method",
+        "name": "select",
+        "signature": "pub fn select(&mut self, index: usize) -> bool"
+      },
+      {
+        "path": "connor_backend::queue::ReviewQueue",
+        "kind": "Method",
+        "name": "split_in_place",
+        "signature": "pub fn split_in_place(&mut self, item_id: &str, question: Option<&str>) -> Result<bool, QueueError>"
+      },
+      {
+        "path": "connor_backend::queue::ReviewQueue",
+        "kind": "Method",
+        "name": "stage",
+        "signature": "pub fn stage(&mut self, input: StageInput) -> Result<(), QueueError>"
+      },
+      {
+        "path": "connor_backend::queue::ReviewQueue",
+        "kind": "StaticMethod",
+        "name": "restored",
+        "signature": "pub fn restored(items: Vec<ReviewItem>, active: usize) -> Self"
+      },
+      {
+        "path": "connor_backend::queue::StageInput",
+        "kind": "Field",
+        "name": "answer",
+        "signature": "pub answer: Option<String>"
+      },
+      {
+        "path": "connor_backend::queue::StageInput",
+        "kind": "Field",
+        "name": "comment",
+        "signature": "pub comment: Option<String>"
+      },
+      {
+        "path": "connor_backend::queue::StageInput",
+        "kind": "Field",
+        "name": "item_id",
+        "signature": "pub item_id: String"
+      },
+      {
+        "path": "connor_backend::queue::store",
+        "kind": "Enum",
+        "name": "QueueStoreError",
+        "signature": "pub enum QueueStoreError"
+      },
+      {
+        "path": "connor_backend::queue::store",
+        "kind": "Struct",
+        "name": "QueueCount",
+        "signature": "pub struct QueueCount"
+      },
+      {
+        "path": "connor_backend::queue::store",
+        "kind": "Struct",
+        "name": "QueueStore",
+        "signature": "pub struct QueueStore"
+      },
+      {
+        "path": "connor_backend::queue::store::QueueCount",
+        "kind": "Field",
+        "name": "items",
+        "signature": "pub items: usize"
+      },
+      {
+        "path": "connor_backend::queue::store::QueueCount",
+        "kind": "Field",
+        "name": "thread_id",
+        "signature": "pub thread_id: String"
+      },
+      {
+        "path": "connor_backend::queue::store::QueueStore",
+        "kind": "Method",
+        "name": "counts",
+        "signature": "pub fn counts(&self) -> Vec<QueueCount>"
+      },
+      {
+        "path": "connor_backend::queue::store::QueueStore",
+        "kind": "Method",
+        "name": "exists",
+        "signature": "pub fn exists(&self, id: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::queue::store::QueueStore",
+        "kind": "Method",
+        "name": "insert_new",
+        "signature": "pub fn insert_new(&self, id: &str, queue: &ReviewQueue) -> Result<(), QueueStoreError>"
+      },
+      {
+        "path": "connor_backend::queue::store::QueueStore",
+        "kind": "Method",
+        "name": "load",
+        "signature": "pub fn load(&self, id: &str) -> Result<ReviewQueue, QueueStoreError>"
+      },
+      {
+        "path": "connor_backend::queue::store::QueueStore",
+        "kind": "Method",
+        "name": "update",
+        "signature": "pub fn update<T, E>(&self, id: &str, change: impl FnOnce(&mut ReviewQueue) -> Result<T, E>) -> Result<T, E> where E: From<QueueStoreError>,"
+      },
+      {
+        "path": "connor_backend::queue::store::QueueStore",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(workspace_root: &Path) -> Self"
+      },
+      {
+        "path": "connor_backend::queue::store::QueueStoreError",
+        "kind": "EnumMember",
+        "name": "Corrupt",
+        "signature": "Corrupt"
+      },
+      {
+        "path": "connor_backend::queue::store::QueueStoreError",
+        "kind": "EnumMember",
+        "name": "Io",
+        "signature": "Io"
+      },
+      {
+        "path": "connor_backend::queue::store::QueueStoreError::Corrupt",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::queue::store::QueueStoreError::Corrupt",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::queue::store::QueueStoreError::Io",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::queue::store::QueueStoreError::Io",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: Error"
+      }
+    ],
     "apps/backend/src/review": [
       {
         "path": "connor_backend",
@@ -11719,6 +12123,422 @@
         "kind": "Field",
         "name": "timestamp_ms",
         "signature": "pub timestamp_ms: u64"
+      }
+    ],
+    "apps/backend/src/routes/queue_api": [
+      {
+        "path": "connor_backend::routes::queue_api",
+        "kind": "Struct",
+        "name": "OpenQueueBody",
+        "signature": "pub struct OpenQueueBody"
+      },
+      {
+        "path": "connor_backend::routes::queue_api",
+        "kind": "Struct",
+        "name": "QueueItemBody",
+        "signature": "pub struct QueueItemBody"
+      },
+      {
+        "path": "connor_backend::routes::queue_api",
+        "kind": "Struct",
+        "name": "QueueItemsBody",
+        "signature": "pub struct QueueItemsBody"
+      },
+      {
+        "path": "connor_backend::routes::queue_api",
+        "kind": "Struct",
+        "name": "QueueSplitBody",
+        "signature": "pub struct QueueSplitBody"
+      },
+      {
+        "path": "connor_backend::routes::queue_api",
+        "kind": "Struct",
+        "name": "QueueStageBody",
+        "signature": "pub struct QueueStageBody"
+      },
+      {
+        "path": "connor_backend::routes::queue_api",
+        "kind": "Struct",
+        "name": "QueueSubmitBody",
+        "signature": "pub struct QueueSubmitBody"
+      },
+      {
+        "path": "connor_backend::routes::queue_api",
+        "kind": "Struct",
+        "name": "QueueSubmitView",
+        "signature": "pub struct QueueSubmitView"
+      },
+      {
+        "path": "connor_backend::routes::queue_api",
+        "kind": "Struct",
+        "name": "QueueWidenBody",
+        "signature": "pub struct QueueWidenBody"
+      },
+      {
+        "path": "connor_backend::routes::queue_api",
+        "kind": "Struct",
+        "name": "ThreadQueueView",
+        "signature": "pub struct ThreadQueueView"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::OpenQueueBody",
+        "kind": "Field",
+        "name": "goal",
+        "signature": "pub goal: String"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::OpenQueueBody",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: String"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::OpenQueueBody",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::QueueItemBody",
+        "kind": "Field",
+        "name": "item_id",
+        "signature": "pub item_id: String"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::QueueItemsBody",
+        "kind": "Field",
+        "name": "config",
+        "signature": "pub config: HarnessConfig"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::QueueItemsBody",
+        "kind": "Field",
+        "name": "request",
+        "signature": "pub request: String"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::QueueSplitBody",
+        "kind": "Field",
+        "name": "config",
+        "signature": "pub config: HarnessConfig"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::QueueSplitBody",
+        "kind": "Field",
+        "name": "item_id",
+        "signature": "pub item_id: String"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::QueueSplitBody",
+        "kind": "Field",
+        "name": "question",
+        "signature": "pub question: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::QueueStageBody",
+        "kind": "Field",
+        "name": "active_item_index",
+        "signature": "pub active_item_index: Option<usize>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::QueueStageBody",
+        "kind": "Field",
+        "name": "answer",
+        "signature": "pub answer: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::QueueStageBody",
+        "kind": "Field",
+        "name": "comment",
+        "signature": "pub comment: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::QueueStageBody",
+        "kind": "Field",
+        "name": "item_id",
+        "signature": "pub item_id: String"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::QueueSubmitBody",
+        "kind": "Field",
+        "name": "allow_targets",
+        "signature": "pub allow_targets: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::QueueSubmitView",
+        "kind": "Field",
+        "name": "blocked",
+        "signature": "pub blocked: Option<BlockedTarget>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::QueueSubmitView",
+        "kind": "Field",
+        "name": "queue",
+        "signature": "pub queue: ThreadQueueView"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::QueueSubmitView",
+        "kind": "Field",
+        "name": "saved",
+        "signature": "pub saved: usize"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::QueueWidenBody",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: String"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::ThreadQueueView",
+        "kind": "Field",
+        "name": "active",
+        "signature": "pub active: usize"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::ThreadQueueView",
+        "kind": "Field",
+        "name": "goal",
+        "signature": "pub goal: String"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::ThreadQueueView",
+        "kind": "Field",
+        "name": "items",
+        "signature": "pub items: Vec<ReviewItem, Global>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::ThreadQueueView",
+        "kind": "Field",
+        "name": "last_reply",
+        "signature": "pub last_reply: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::ThreadQueueView",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: String"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::ThreadQueueView",
+        "kind": "Field",
+        "name": "thread_id",
+        "signature": "pub thread_id: String"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::ThreadQueueView",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow",
+        "kind": "Enum",
+        "name": "SubmitOutcome",
+        "signature": "pub enum SubmitOutcome"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow",
+        "kind": "Struct",
+        "name": "AskQueueItemsInput",
+        "signature": "pub struct AskQueueItemsInput<'a>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow",
+        "kind": "Struct",
+        "name": "AskQueueSubitemsInput",
+        "signature": "pub struct AskQueueSubitemsInput<'a>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow",
+        "kind": "Struct",
+        "name": "BlockedTarget",
+        "signature": "pub struct BlockedTarget"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow",
+        "kind": "Struct",
+        "name": "QueueFlow",
+        "signature": "pub struct QueueFlow"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow",
+        "kind": "Struct",
+        "name": "QueuePlace",
+        "signature": "pub struct QueuePlace<'a>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow",
+        "kind": "Struct",
+        "name": "SubmitQueueInput",
+        "signature": "pub struct SubmitQueueInput<'a>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::AskQueueItemsInput",
+        "kind": "Field",
+        "name": "client",
+        "signature": "pub client: &'a ModelClient"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::AskQueueItemsInput",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::AskQueueItemsInput",
+        "kind": "Field",
+        "name": "next_index",
+        "signature": "pub next_index: usize"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::AskQueueItemsInput",
+        "kind": "Field",
+        "name": "place",
+        "signature": "pub place: QueuePlace<'a>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::AskQueueItemsInput",
+        "kind": "Field",
+        "name": "request",
+        "signature": "pub request: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::AskQueueSubitemsInput",
+        "kind": "Field",
+        "name": "client",
+        "signature": "pub client: &'a ModelClient"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::AskQueueSubitemsInput",
+        "kind": "Field",
+        "name": "item",
+        "signature": "pub item: &'a ReviewItem"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::AskQueueSubitemsInput",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::AskQueueSubitemsInput",
+        "kind": "Field",
+        "name": "place",
+        "signature": "pub place: QueuePlace<'a>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::AskQueueSubitemsInput",
+        "kind": "Field",
+        "name": "question",
+        "signature": "pub question: Option<&'a str>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::BlockedTarget",
+        "kind": "Field",
+        "name": "active_scope",
+        "signature": "pub active_scope: String"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::BlockedTarget",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::BlockedTarget",
+        "kind": "Field",
+        "name": "target_path",
+        "signature": "pub target_path: String"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::QueueFlow",
+        "kind": "StaticMethod",
+        "name": "ask_items",
+        "signature": "pub async fn ask_items(input: AskQueueItemsInput<'_>) -> ProposedItems"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::QueueFlow",
+        "kind": "StaticMethod",
+        "name": "ask_subitems",
+        "signature": "pub async fn ask_subitems(input: AskQueueSubitemsInput<'_>) -> Vec<ReviewItem>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::QueueFlow",
+        "kind": "StaticMethod",
+        "name": "submit",
+        "signature": "pub fn submit(input: SubmitQueueInput<'_>) -> Result<SubmitOutcome, BackendError>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::QueuePlace",
+        "kind": "Field",
+        "name": "goal",
+        "signature": "pub goal: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::QueuePlace",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: &'a Path"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::QueuePlace",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::SubmitOutcome",
+        "kind": "EnumMember",
+        "name": "Blocked",
+        "signature": "Blocked(BlockedTarget)"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::SubmitOutcome",
+        "kind": "EnumMember",
+        "name": "Submitted",
+        "signature": "Submitted"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::SubmitOutcome::Submitted",
+        "kind": "Field",
+        "name": "note",
+        "signature": "pub note: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::SubmitOutcome::Submitted",
+        "kind": "Field",
+        "name": "saved",
+        "signature": "pub saved: usize"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::SubmitQueueInput",
+        "kind": "Field",
+        "name": "allowed",
+        "signature": "pub allowed: &'a BTreeSet<String, Global>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::SubmitQueueInput",
+        "kind": "Field",
+        "name": "queue",
+        "signature": "pub queue: &'a mut ReviewQueue"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::SubmitQueueInput",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: &'a Path"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::SubmitQueueInput",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::SubmitQueueInput",
+        "kind": "Field",
+        "name": "thread_id",
+        "signature": "pub thread_id: &'a str"
       }
     ],
     "apps/backend/src/runtime": [

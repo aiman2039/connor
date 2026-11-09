@@ -5,6 +5,7 @@ use crate::agent::{
     AgentError, AttachmentError, DeleteError, RequestError, StoreError, WorktreeError,
 };
 use crate::error::BackendError;
+use crate::queue::{QueueError, QueueStoreError};
 use crate::review::ReviewError;
 
 impl From<StoreError> for BackendError {
@@ -19,6 +20,27 @@ impl From<StoreError> for BackendError {
             other => Self::Provider {
                 reason: other.to_string(),
             },
+        }
+    }
+}
+
+impl From<QueueError> for BackendError {
+    fn from(err: QueueError) -> Self {
+        match err {
+            QueueError::NoItem { id } => Self::NotFound {
+                item: format!("review item {id}"),
+            },
+            QueueError::ItemLocked { .. } => Self::Conflict {
+                reason: err.to_string(),
+            },
+        }
+    }
+}
+
+impl From<QueueStoreError> for BackendError {
+    fn from(err: QueueStoreError) -> Self {
+        Self::Provider {
+            reason: err.to_string(),
         }
     }
 }
