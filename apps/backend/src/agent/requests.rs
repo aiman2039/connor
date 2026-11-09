@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::lifecycle::{DeleteInput, ThreadLifecycle};
 use super::store::{ThreadHeader, ThreadStore};
 use super::thread::AgentThread;
 use super::worktree::{NewWorktree, ThreadWorktree, WorktreeError, WorktreeHelpers};
@@ -23,6 +24,24 @@ pub enum RequestStatus {
     Dismissed,
 }
 
+/// Where a request stands, with the facts only that state has. On disk the fields sit
+/// beside `status`; files written before `at_ms` existed load with `at_ms` = 0.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum RequestState {
+    Open,
+    Accepted {
+        /// The thread opened from the request.
+        thread_id: String,
+        #[serde(default)]
+        at_ms: u64,
+    },
+    Dismissed {
+        #[serde(default)]
+        at_ms: u64,
+    },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChangeRequest {
     pub id: String,
@@ -35,10 +54,8 @@ pub struct ChangeRequest {
     pub component: String,
     pub title: String,
     pub details: String,
-    pub status: RequestStatus,
-    /// The thread opened from the request (set on accept).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub thread_id: Option<String>,
+    #[serde(flatten)]
+    pub state: RequestState,
 }
 
 /// Input for [`ChangeRequest::open`].
@@ -62,18 +79,29 @@ impl ChangeRequest {
         } = input;
         Self {
             id: uuid::Uuid::new_v4().simple().to_string()[..12].to_string(),
-            created_ms: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis() as u64),
+            created_ms: now_ms(),
             from_thread: from_thread.to_string(),
             from_scope: from_scope.to_string(),
             component: component.to_string(),
             title: title.trim().to_string(),
             details: details.trim().to_string(),
-            status: RequestStatus::Open,
-            thread_id: None,
+            state: RequestState::Open,
         }
     }
+
+    pub fn status(&self) -> RequestStatus {
+        match self.state {
+            RequestState::Open => RequestStatus::Open,
+            RequestState::Accepted { .. } => RequestStatus::Accepted,
+            RequestState::Dismissed { .. } => RequestStatus::Dismissed,
+        }
+    }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -97,9 +125,9 @@ pub enum RequestError {
 }
 
 /// Input for [`RequestStore::accept`].
-pub struct AcceptRequest {
-    /// An open request, from [`RequestStore::acceptable`].
-    pub request: ChangeRequest,
+pub struct AcceptRequest<'a> {
+    /// The id of an open request.
+    pub id: &'a str,
     /// Provider id of the new thread (`anthropic`, `openai`, `openrouter`).
     pub provider: String,
     pub model: String,
@@ -171,7 +199,7 @@ impl RequestStore {
             .filter(|path| path.extension().is_some_and(|e| e == "json"))
             .filter_map(|path| std::fs::read_to_string(path).ok())
             .filter_map(|text| serde_json::from_str::<ChangeRequest>(&text).ok())
-            .filter(|request| status.is_none_or(|s| request.status == s))
+            .filter(|request| status.is_none_or(|s| request.status() == s))
             .collect();
         requests.sort_by(|a, b| (b.created_ms, &b.id).cmp(&(a.created_ms, &a.id)));
         requests
@@ -188,15 +216,19 @@ impl RequestStore {
         Ok(request)
     }
 
-    /// Opens the request as a new thread scoped to its component: goal = title, the details
-    /// (and where the request came from) as a `[context]` note. Marks the request accepted.
-    pub fn accept(&self, input: AcceptRequest) -> Result<AcceptedRequest, RequestError> {
+    /// Opens the open request as a new thread scoped to its component: goal = title, the
+    /// details (and where the request came from) as a `[context]` note. Marks the request
+    /// accepted. The whole step holds the request's file lock, so only one caller, in any
+    /// process, gets a thread.
+    pub fn accept(&self, input: AcceptRequest<'_>) -> Result<AcceptedRequest, RequestError> {
         let AcceptRequest {
-            mut request,
+            id: request_id,
             provider,
             model,
             worktree,
         } = input;
+        let _lock = self.lock(request_id)?;
+        let mut request = self.acceptable(request_id)?;
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
         let worktree = self
             .new_worktree(&id, worktree)
@@ -211,9 +243,7 @@ impl RequestStore {
             provider,
             model,
             effort: None,
-            created_ms: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis() as u64),
+            created_ms: now_ms(),
             parent: None,
             worktree,
             delegated_by_call: None,
@@ -227,9 +257,22 @@ impl RequestStore {
                 id: request.id.clone(),
                 reason: err.to_string(),
             })?;
-        request.status = RequestStatus::Accepted;
-        request.thread_id = Some(header.id.clone());
-        self.save(&request)?;
+        request.state = RequestState::Accepted {
+            thread_id: header.id.clone(),
+            at_ms: now_ms(),
+        };
+        if let Err(err) = self.save(&request) {
+            // Still open on disk, so the thread must go: a retry makes a new one.
+            let discarded = ThreadLifecycle::delete(DeleteInput {
+                root: &self.root,
+                id: &header.id,
+                force: true,
+            });
+            if let Err(cleanup) = discarded {
+                tracing::warn!("cannot remove thread {}: {cleanup}", header.id);
+            }
+            return Err(err);
+        }
         Ok(AcceptedRequest {
             request,
             header,
@@ -239,18 +282,36 @@ impl RequestStore {
 
     /// Closes an open request without a thread.
     pub fn dismiss(&self, id: &str) -> Result<ChangeRequest, RequestError> {
+        let _lock = self.lock(id)?;
         let mut request = self.load_open(id)?;
-        request.status = RequestStatus::Dismissed;
+        request.state = RequestState::Dismissed { at_ms: now_ms() };
         self.save(&request)?;
         Ok(request)
     }
 
     fn load_open(&self, id: &str) -> Result<ChangeRequest, RequestError> {
         let request = self.load(id)?;
-        if request.status != RequestStatus::Open {
+        if request.state != RequestState::Open {
             return Err(RequestError::NotOpen { id: id.to_string() });
         }
         Ok(request)
+    }
+
+    /// Waits for the request's file lock (`<id>.lock`); dropping the file releases it.
+    fn lock(&self, id: &str) -> Result<std::fs::File, RequestError> {
+        let path = self.path(id)?;
+        if !path.is_file() {
+            return Err(RequestError::NotFound { id: id.to_string() });
+        }
+        let lock_path = path.with_extension("lock");
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&lock_path)
+            .map_err(|source| Self::io(&lock_path, source))?;
+        file.lock().map_err(|source| Self::io(&lock_path, source))?;
+        Ok(file)
     }
 
     /// `wanted = false`: the main tree.
@@ -303,7 +364,7 @@ impl RequestStore {
 mod tests {
     use super::*;
 
-    fn request(component: &str, created_ms: u64, status: RequestStatus) -> ChangeRequest {
+    fn request(component: &str, created_ms: u64, state: RequestState) -> ChangeRequest {
         let mut r = ChangeRequest::open(NewRequest {
             from_thread: "t1",
             from_scope: "a",
@@ -312,7 +373,7 @@ mod tests {
             details: "because",
         });
         r.created_ms = created_ms;
-        r.status = status;
+        r.state = state;
         r
     }
 
@@ -322,9 +383,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let store = RequestStore::new(&root);
         assert!(store.list(None).is_empty());
-        let old = request("b", 1, RequestStatus::Open);
-        let new = request("c", 2, RequestStatus::Open);
-        let done = request("d", 3, RequestStatus::Dismissed);
+        let old = request("b", 1, RequestState::Open);
+        let new = request("c", 2, RequestState::Open);
+        let done = request("d", 3, RequestState::Dismissed { at_ms: 9 });
         for r in [&old, &new, &done] {
             store.save(r).unwrap();
         }
@@ -345,6 +406,115 @@ mod tests {
             store.load("missing"),
             Err(RequestError::NotFound { .. })
         ));
+    }
+
+    fn repo(name: &str) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("connor-requests-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("b")).unwrap();
+        std::fs::write(root.join("b").join(META_FILE), "{}").unwrap();
+        root
+    }
+
+    fn accept_input(id: &str) -> AcceptRequest<'_> {
+        AcceptRequest {
+            id,
+            provider: "anthropic".to_string(),
+            model: "m".to_string(),
+            worktree: false,
+        }
+    }
+
+    #[test]
+    fn files_written_before_the_tagged_state_still_load() {
+        let root = repo("old");
+        let store = RequestStore::new(&root);
+        std::fs::create_dir_all(&store.dir).unwrap();
+        let file = |status: &str, extra: &str| {
+            format!(
+                r#"{{"id":"x","created_ms":1,"from_thread":"t","from_scope":"a","component":"b","title":"t","details":"d","status":"{status}"{extra}}}"#
+            )
+        };
+        std::fs::write(store.dir.join("x.json"), file("open", "")).unwrap();
+        assert_eq!(store.load("x").unwrap().state, RequestState::Open);
+        std::fs::write(
+            store.dir.join("x.json"),
+            file("accepted", r#","thread_id":"th""#),
+        )
+        .unwrap();
+        assert_eq!(
+            store.load("x").unwrap().state,
+            RequestState::Accepted {
+                thread_id: "th".to_string(),
+                at_ms: 0
+            }
+        );
+        std::fs::write(store.dir.join("x.json"), file("dismissed", "")).unwrap();
+        assert_eq!(store.load("x").unwrap().status(), RequestStatus::Dismissed);
+    }
+
+    #[test]
+    fn the_wire_format_keeps_status_and_thread_id() {
+        let mut r = request("b", 1, RequestState::Open);
+        r.state = RequestState::Accepted {
+            thread_id: "th".to_string(),
+            at_ms: 7,
+        };
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json["status"], "accepted");
+        assert_eq!(json["thread_id"], "th");
+    }
+
+    #[test]
+    fn concurrent_accepts_make_one_thread() {
+        let root = repo("race");
+        let store = RequestStore::new(&root);
+        let r = request("b", 1, RequestState::Open);
+        store.save(&r).unwrap();
+        let results: Vec<_> = std::thread::scope(|scope| {
+            let accepts: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        RequestStore::new(&root)
+                            .accept(accept_input(&r.id))
+                            .map(|accepted| accepted.header.id)
+                    })
+                })
+                .collect();
+            accepts.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let won: Vec<&String> = results.iter().filter_map(|r| r.as_ref().ok()).collect();
+        assert_eq!(won.len(), 1, "{results:?}");
+        assert!(
+            results
+                .iter()
+                .filter_map(|r| r.as_ref().err())
+                .all(|e| matches!(e, RequestError::NotOpen { .. })),
+            "{results:?}"
+        );
+        assert_eq!(ThreadStore::new(&root).list().unwrap().len(), 1);
+        assert!(matches!(
+            store.dismiss(&r.id),
+            Err(RequestError::NotOpen { .. })
+        ));
+    }
+
+    #[test]
+    fn a_failed_save_leaves_the_request_open_and_no_thread() {
+        let root = repo("save");
+        let store = RequestStore::new(&root);
+        let r = request("b", 1, RequestState::Open);
+        store.save(&r).unwrap();
+        let tmp = store.dir.join(format!("{}.json.tmp", r.id));
+        std::fs::create_dir_all(&tmp).unwrap();
+        assert!(store.accept(accept_input(&r.id)).is_err());
+        assert_eq!(store.load(&r.id).unwrap().state, RequestState::Open);
+        assert!(ThreadStore::new(&root).list().unwrap().is_empty());
+        std::fs::remove_dir_all(&tmp).unwrap();
+        let accepted = store.accept(accept_input(&r.id)).unwrap();
+        assert_eq!(ThreadStore::new(&root).list().unwrap().len(), 1);
+        assert_eq!(accepted.request.status(), RequestStatus::Accepted);
     }
 
     #[test]

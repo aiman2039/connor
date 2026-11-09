@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use connor_backend::agent::{ChangeRequest, NewRequest, RequestStatus, RequestStore, ThreadStore};
+use connor_backend::agent::{
+    ChangeRequest, NewRequest, RequestState, RequestStatus, RequestStore, ThreadStore,
+};
 use connor_backend::llm::{ModelSettings, Provider};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -112,7 +114,7 @@ async fn requests_overlay_accepts_with_enter_and_dismisses_with_d() {
     press(&mut c, KeyCode::Char('d'));
     let store = RequestStore::new(&root);
     assert_eq!(
-        store.load(&first.id).unwrap().status,
+        store.load(&first.id).unwrap().status(),
         RequestStatus::Dismissed
     );
     let picker = c.app.overlay.as_ref().unwrap().picker.as_ref().unwrap();
@@ -121,8 +123,10 @@ async fn requests_overlay_accepts_with_enter_and_dismisses_with_d() {
     press(&mut c, KeyCode::Enter);
     assert!(c.app.overlay.is_none());
     let accepted = store.load(&second.id).unwrap();
-    assert_eq!(accepted.status, RequestStatus::Accepted);
-    let thread_id = accepted.thread_id.unwrap();
+    assert_eq!(accepted.status(), RequestStatus::Accepted);
+    let RequestState::Accepted { thread_id, .. } = accepted.state else {
+        return;
+    };
     assert_eq!(c.app.status.thread_id.as_deref(), Some(thread_id.as_str()));
     assert_eq!(c.app.status.scope, "a");
     let (header, _, _) = ThreadStore::new(&root).load(&thread_id).unwrap();

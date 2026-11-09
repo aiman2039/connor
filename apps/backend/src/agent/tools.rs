@@ -1152,7 +1152,7 @@ pub(crate) mod tests {
             ("t1", "a", "b")
         );
         assert_eq!((r.title.as_str(), r.details.as_str()), ("Add y", "need y"));
-        assert_eq!(r.status, super::super::RequestStatus::Open);
+        assert_eq!(r.status(), super::super::RequestStatus::Open);
         assert!(text.contains(&r.id));
         assert!(
             root.join(format!(".connor-state/requests/{}.json", r.id))

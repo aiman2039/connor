@@ -42,15 +42,13 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
     ) -> Result<Json<AcceptedRequest>, BackendError> {
-        let lock = state.agent_lock(&format!("request:{id}")).await;
-        let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = RequestStore::new(&root);
-        let request = store.acceptable(&id).map_err(Self::request_error)?;
+        store.acceptable(&id).map_err(Self::request_error)?;
         let choice = Self::choose_model(&state, RequestedModel::default(), None)?;
         let accepted = store
             .accept(AcceptRequest {
-                request,
+                id: &id,
                 provider: choice.provider.as_str().to_string(),
                 model: choice.model,
                 worktree: true,
@@ -66,8 +64,6 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
     ) -> Result<Json<ChangeRequest>, BackendError> {
-        let lock = state.agent_lock(&format!("request:{id}")).await;
-        let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let request = RequestStore::new(&root)
             .dismiss(&id)
