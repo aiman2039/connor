@@ -1,6 +1,6 @@
 //! Forking a thread: a new thread that starts from a finished turn of another.
 
-use super::thread::AgentThread;
+use crate::agent::thread::AgentThread;
 use crate::llm::{ContentBlock, Role};
 use crate::scope::ScopeHelpers;
 

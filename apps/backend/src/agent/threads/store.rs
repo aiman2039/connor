@@ -16,10 +16,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::checks::NOTE_PREFIXES;
-use super::thread::{AgentThread, PendingTools, ThreadNotice};
-use super::todo::TodoItem;
-use super::worktree::{ThreadWorktree, WorktreeHelpers};
+use crate::agent::checks::NOTE_PREFIXES;
+use crate::agent::thread::{AgentThread, PendingTools, ThreadNotice};
+use crate::agent::todo::TodoItem;
+use crate::agent::worktree::{ThreadWorktree, WorktreeHelpers};
 use crate::llm::{ContentBlock, Message, Role, Usage};
 
 /// Facts about a thread, written first. A later header record (a model, goal or title

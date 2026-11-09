@@ -7,8 +7,8 @@
 
 use std::path::Path;
 
-use super::store::{StoreError, ThreadHeader, ThreadStore};
-use super::worktree::{WorktreeError, WorktreeHelpers};
+use crate::agent::store::{StoreError, ThreadHeader, ThreadStore};
+use crate::agent::worktree::{WorktreeError, WorktreeHelpers};
 
 /// Input for [`ThreadLifecycle::delete`].
 pub struct DeleteInput<'a> {

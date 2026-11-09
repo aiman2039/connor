@@ -5,8 +5,8 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use super::store::ThreadHeader;
-use super::thread::AgentThread;
+use crate::agent::store::ThreadHeader;
+use crate::agent::thread::AgentThread;
 use crate::llm::{ContentBlock, Role};
 
 /// Characters of a tool result kept in the export.

@@ -1,0 +1,6 @@
+// threads component metadata (JSONC), written by `connor init`
+{
+  "title": "threads",
+  "oneLiner": "Saved agent threads: the store, delete and rename, export, fork and pruning.",
+  "status": "draft"
+}

@@ -8,7 +8,7 @@
 use crate::llm::{ContentBlock, Message, Role};
 
 /// The most recent tool steps of the turn stay verbatim (not pruned, not compacted).
-pub(super) const KEEP_STEPS: usize = 4;
+pub(in crate::agent) const KEEP_STEPS: usize = 4;
 /// Tool results up to this many characters are never pruned.
 const PRUNE_MIN_CHARS: usize = 1_500;
 /// Lines kept at each end of a pruned result.
@@ -20,14 +20,14 @@ const MIN_CUT_CHARS: usize = 200;
 /// Text of the marker a pruned result carries; a result with it is never pruned again.
 const PRUNE_MARK: &str = "pruned by Connor to save context";
 /// Start of the user message that replaces the earlier steps after an intra-turn cut.
-pub(super) const MID_TURN_NOTE: &str =
+pub(in crate::agent) const MID_TURN_NOTE: &str =
     "[Connor] Earlier steps of this turn were summarized; continue the task.";
 /// Between [`MID_TURN_NOTE`] and the user's prompt, which the note repeats verbatim.
 const MID_TURN_PROMPT: &str = "\n\nThe user's request for this turn:\n";
 
 /// What [`PruneHelpers::prune`] changed.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct PruneReport {
+pub(in crate::agent) struct PruneReport {
     /// Tool results shortened.
     pub results: usize,
     /// Characters of those results before and after.
@@ -37,7 +37,7 @@ pub(super) struct PruneReport {
     pub messages: Vec<usize>,
 }
 
-pub(super) struct PruneHelpers;
+pub(in crate::agent) struct PruneHelpers;
 
 impl PruneHelpers {
     /// Shortens long tool results of the current turn (after the latest user prompt),
