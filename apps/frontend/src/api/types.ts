@@ -393,10 +393,18 @@ export interface SpecView {
   flows: SpecFlow[];
 }
 
+/** A set of components that depend on each other (C0015), not covered by an `allow`. */
+export interface CheckCycle {
+  id: string;
+  members: string[];
+  edges: { from: string; to: string }[];
+}
+
 export interface CheckResponse {
   diagnostics: CheckDiagnostic[];
   intents: ComponentIntent[];
   specs: SpecView[];
+  cycles: CheckCycle[];
 }
 
 export interface HeatReport {

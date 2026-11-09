@@ -4065,6 +4065,12 @@
       {
         "path": "connor_backend::check::CheckReport",
         "kind": "Field",
+        "name": "cycles",
+        "signature": "pub cycles: Vec<Cycle, Global>"
+      },
+      {
+        "path": "connor_backend::check::CheckReport",
+        "kind": "Field",
         "name": "diagnostics",
         "signature": "pub diagnostics: Vec<Diagnostic, Global>"
       },
@@ -4213,6 +4219,66 @@
         "signature": "pub uses: Vec<Declared, Global>"
       },
       {
+        "path": "connor_backend::check::cycles",
+        "kind": "Struct",
+        "name": "Cycle",
+        "signature": "pub struct Cycle"
+      },
+      {
+        "path": "connor_backend::check::cycles",
+        "kind": "Struct",
+        "name": "CycleEdge",
+        "signature": "pub struct CycleEdge"
+      },
+      {
+        "path": "connor_backend::check::cycles::Cycle",
+        "kind": "Field",
+        "name": "edges",
+        "signature": "pub edges: Vec<CycleEdge, Global>"
+      },
+      {
+        "path": "connor_backend::check::cycles::Cycle",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::check::cycles::Cycle",
+        "kind": "Field",
+        "name": "members",
+        "signature": "pub members: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::check::cycles::CycleEdge",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::check::cycles::CycleEdge",
+        "kind": "Field",
+        "name": "from",
+        "signature": "pub from: String"
+      },
+      {
+        "path": "connor_backend::check::cycles::CycleEdge",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: Option<usize>"
+      },
+      {
+        "path": "connor_backend::check::cycles::CycleEdge",
+        "kind": "Field",
+        "name": "to",
+        "signature": "pub to: String"
+      },
+      {
+        "path": "connor_backend::check::cycles::CycleEdge",
+        "kind": "Field",
+        "name": "via",
+        "signature": "pub via: String"
+      },
+      {
         "path": "connor_backend::check::diagnostic",
         "kind": "Enum",
         "name": "Code",
@@ -4319,6 +4385,12 @@
         "kind": "EnumMember",
         "name": "C0014",
         "signature": "C0014"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0015",
+        "signature": "C0015"
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
@@ -12635,6 +12707,12 @@
       {
         "path": "connor_backend::spec::Spec",
         "kind": "Field",
+        "name": "acyclic",
+        "signature": "pub acyclic: bool"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
         "name": "allows",
         "signature": "pub allows: Vec<SpecAllow, Global>"
       },
@@ -12865,6 +12943,12 @@
         "kind": "Struct",
         "name": "SpecParser",
         "signature": "pub struct SpecParser"
+      },
+      {
+        "path": "connor_backend::spec::parser::SpecParser",
+        "kind": "StaticMethod",
+        "name": "folder_is_valid",
+        "signature": "pub fn folder_is_valid(text: &str) -> bool"
       },
       {
         "path": "connor_backend::spec::parser::SpecParser",

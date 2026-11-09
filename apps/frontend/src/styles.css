@@ -1411,6 +1411,7 @@ button.scope-switch {
 }
 
 .status.overlay-undeclared,
+.status.overlay-cycle,
 .status.overlay-forbidden {
   color: var(--danger);
   background: var(--danger-bg);
@@ -3871,6 +3872,10 @@ button.sm.plan-toggle.on {
   border: 1px solid var(--line-2);
   border-radius: 8px;
   background: rgba(24, 29, 38, 0.38);
+}
+.cycle-hull .chart-frame {
+  border: 2px dashed var(--danger);
+  background: var(--danger-bg);
 }
 .chart-frame span {
   position: absolute;

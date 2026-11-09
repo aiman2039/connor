@@ -77,11 +77,13 @@ pub enum Code {
     C0013,
     /// A component owns too much code directly (a warning).
     C0014,
+    /// Components depend on each other in a cycle.
+    C0015,
 }
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -96,6 +98,7 @@ impl Code {
         Self::C0012,
         Self::C0013,
         Self::C0014,
+        Self::C0015,
     ];
 
     /// The stage that reports this code. C0007 is reported in the later of
@@ -104,7 +107,9 @@ impl Code {
         match self {
             Self::C0001 | Self::C0002 | Self::C0008 | Self::C0009 | Self::C0014 => Stage::Metadata,
             Self::C0003 | Self::C0006 | Self::C0007 => Stage::Intent,
-            Self::C0004 | Self::C0005 | Self::C0010 | Self::C0013 => Stage::Dependencies,
+            Self::C0004 | Self::C0005 | Self::C0010 | Self::C0013 | Self::C0015 => {
+                Stage::Dependencies
+            }
             Self::C0011 | Self::C0012 => Stage::Flows,
         }
     }
@@ -129,6 +134,7 @@ impl Code {
                 | Self::C0011
                 | Self::C0013
                 | Self::C0014
+                | Self::C0015
         )
     }
 

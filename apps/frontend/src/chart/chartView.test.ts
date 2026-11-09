@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   applySelect,
+  cycleHulls,
   commonFolder,
   compareOverlay,
   dimmedForStale,
@@ -31,6 +32,32 @@ import {
   within,
 } from './chartView.js';
 import type { CheckDiagnostic } from '../api/types.js';
+
+describe('cycles', () => {
+  const edge = { from: 'a', to: 'b' };
+
+  it('marks the edges of a cycle, above undeclared and below forbidden', () => {
+    const intents = [{ component: 'a', file: 'a/.connor.md', uses: ['b'], never: [] }];
+    expect(violationOverlay(intents, [], ['a', 'b'], [{ edges: [edge] }])[0]!.status).toBe('cycle');
+    const forbidden = [{ file: 'a/x.rs', line: 1, code: 'C0010', message: 'm', help: null, component: 'a', target: 'b' }];
+    expect(violationOverlay(intents, forbidden, ['a', 'b'], [{ edges: [edge] }])[0]!.status).toBe('forbidden');
+  });
+
+  it('draws a hull around the visible cards of a cycle', () => {
+    const cards = [
+      { folder: 'a', x: 0, y: 0 },
+      { folder: 'b', x: 300, y: 100 },
+      { folder: 'c', x: 900, y: 900 },
+    ];
+    const [hull] = cycleHulls([{ id: 'cycle-1', members: ['a/in', 'b'] }], cards, { width: 100, height: 50 });
+    expect(hull).toMatchObject({ id: 'hull-cycle-1', x: -14, y: -14, width: 428, height: 178 });
+  });
+
+  it('draws no hull when a cycle rolls up into one card', () => {
+    const cards = [{ folder: 'a', x: 0, y: 0 }];
+    expect(cycleHulls([{ id: 'c', members: ['a/x', 'a/y'] }], cards, { width: 100, height: 50 })).toEqual([]);
+  });
+});
 
 describe('trace edges', () => {
   const edges = [
