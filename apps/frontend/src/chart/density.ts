@@ -1,3 +1,4 @@
+import { codeRank } from './componentLevel.js';
 import { edgeKey } from './chartView.js';
 import type { FlowEdge } from '../api/types.js';
 
@@ -18,7 +19,7 @@ export const CHART_MAX = 128;
 
 /** The first cards to show: entry points take half the room, the most connected cards
  *  the rest, so the view has links to follow. */
-export function capFunctions<T extends { id: string; entry?: boolean }>(
+export function capFunctions<T extends { id: string; entry?: boolean; kind?: string | null; folder?: string }>(
   nodes: readonly T[],
   edges: readonly { from: string; to: string }[],
   limit = CHART_PAGE,
@@ -28,7 +29,7 @@ export function capFunctions<T extends { id: string; entry?: boolean }>(
     links.set(e.from, (links.get(e.from) ?? 0) + 1);
     links.set(e.to, (links.get(e.to) ?? 0) + 1);
   }
-  const byLinks = [...nodes].sort((a, b) => (links.get(b.id) ?? 0) - (links.get(a.id) ?? 0) || a.id.localeCompare(b.id));
+  const byLinks = [...nodes].sort((a, b) => codeRank(a) - codeRank(b) || (links.get(b.id) ?? 0) - (links.get(a.id) ?? 0) || a.id.localeCompare(b.id));
   const entries = byLinks.filter((n) => n.entry).slice(0, Math.ceil(limit / 2));
   const taken = new Set(entries.map((n) => n.id));
   return [...entries, ...byLinks.filter((n) => !taken.has(n.id)).slice(0, limit - entries.length)];

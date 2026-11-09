@@ -40,7 +40,7 @@ export function splitOwnEntries(
   const own: FlowNode[] = [];
   const descend: string[] = [];
   for (const n of level.nodes) {
-    if (childFolders.includes(n.folder)) continue;
+    if (childFolders.includes(n.folder) || isComponentMeta(n)) continue;
     if (n.kind === 'folder' && childFolders.some((c) => within(c, n.folder))) descend.push(n.folder);
     else own.push(n);
   }
@@ -207,10 +207,14 @@ export function hasSymbols(path: string): boolean {
   return /\.(rs|tsx?|mts|cts|jsx?|mjs|cjs)$/.test(path);
 }
 
-/** Folders and code before config and docs, so the first section of a level shows the code. */
-function codeFirst(parts: readonly FlowNode[]): FlowNode[] {
-  const rank = (n: FlowNode) => (n.kind === 'file' && !hasSymbols(n.folder) ? 1 : 0);
-  return [...parts].sort((a, b) => rank(a) - rank(b));
+/** Sort key that puts folders and code before config and docs. */
+export function codeRank(node: { kind?: string | null; folder?: string }): number {
+  return node.kind === 'file' && !hasSymbols(node.folder ?? '') ? 1 : 0;
+}
+
+/** A component's own `.connor.*` files: its Inspector lists them, they are not parts of it. */
+function isComponentMeta(node: Pick<FlowNode, 'kind' | 'folder'>): boolean {
+  return node.kind === 'file' && /(^|\/)\.connor\.(jsonc|md)$/.test(node.folder);
 }
 
 /** Most parts a leaf component opens with; larger folders stay one card. */
@@ -242,5 +246,6 @@ export async function expandParts(
     parts = [...parts.filter((n) => !opened.has(n.id)), ...children];
     explored.push(...levels);
   }
-  return { ...first, nodes: codeFirst(parts), edges: edgesWithin(explored, parts), truncated: explored.some((level) => level.truncated) };
+  parts = parts.filter((n) => !isComponentMeta(n));
+  return { ...first, nodes: parts, edges: edgesWithin(explored, parts), truncated: explored.some((level) => level.truncated) };
 }

@@ -1,6 +1,7 @@
 import type { ELK as ElkInstance } from 'elkjs/lib/elk-api.js';
 import { bundleEdges } from './density.js';
 import { edgeKey } from './chartView.js';
+import { codeRank } from './componentLevel.js';
 import { FRAME, groupOf, type Direction, type GridCard, type OverviewLayout, type Point } from './overviewLayout.js';
 import type { FlowEdge, FlowNode } from '../api/types.js';
 
@@ -49,7 +50,7 @@ const DENSE_TRIES = [
 
 /** Layer spacing: `[between nodes, between layers, between edges, edge to node]`. */
 function spacingOptions(px: readonly [number, number, number, number], spacing: Spacing): Record<string, string> {
-  const k = spacing === 'compact' ? 0.75 : spacing === 'wide' ? 1.4 : 1;
+  const k = SCALE[spacing];
   const [node, layer, edge, edgeNode] = px.map((n) => String(Math.round(n * k))) as [string, string, string, string];
   return {
     'elk.spacing.nodeNode': node,
@@ -59,6 +60,17 @@ function spacingOptions(px: readonly [number, number, number, number], spacing: 
     'elk.spacing.edgeNode': edgeNode,
     'elk.layered.spacing.edgeNodeBetweenLayers': edgeNode,
   };
+}
+
+const SCALE: Record<Spacing, number> = { compact: 0.75, normal: 1, wide: 1.4 };
+
+/** Rows in reading order, for same-size cards with no links between them. */
+function readingGrid(nodes: readonly FlowNode[], card: GridCard, columns: number, spacing: Spacing): OverviewLayout {
+  const [gapX, gapY] = (card.height < 50 ? [16, 24] : [28, 36]).map((n) => Math.round(n * SCALE[spacing])) as [number, number];
+  const positions = new Map(
+    nodes.map((n, i) => [n.id, { x: (i % columns) * (card.width + gapX), y: Math.floor(i / columns) * (card.height + gapY) }]),
+  );
+  return { positions, routes: new Map(), grouped: false };
 }
 
 /**
@@ -75,19 +87,23 @@ export async function layoutChart(
   const links = bundleEdges(
     edges.filter((e) => e.kind !== 'contains' && e.from !== e.to && known.has(e.from) && known.has(e.to)),
   ).sort((a, b) => edgeKey(a).localeCompare(edgeKey(b)));
-  const sorted = [...nodes].sort((a, b) => a.id.localeCompare(b.id));
+  const sorted = [...nodes].sort((a, b) => codeRank(a) - codeRank(b) || a.id.localeCompare(b.id));
   const groups = new Map<string, FlowNode[]>();
   for (const n of sorted) {
     const g = groupOf(n.folder, base);
     groups.set(g, [...(groups.get(g) ?? []), n]);
   }
   const grouped = groups.size > 1 && nodes.length < MAX_GROUPED_CARDS;
+  if (links.length === 0 && !grouped) return readingGrid(sorted, card, Math.max(1, columns), spacing);
+  // With no links, layered ELK fills rows bottom-up; packing keeps reading order in the frames.
+  const packing = { 'elk.algorithm': 'rectpacking', 'elk.spacing.nodeNode': '28' };
+  const packed = links.length === 0;
   const size = { width: card.width, height: card.height };
   const elk = await loadElk();
   const run = (layering: string, bound: number, cycle: string) =>
     elk.layout({
       id: 'root',
-      layoutOptions: {
+      layoutOptions: packed ? packing : {
         'elk.algorithm': 'layered',
         'elk.direction': direction,
         'elk.randomSeed': '1',
@@ -106,7 +122,7 @@ export async function layoutChart(
       children: grouped
         ? [...groups].map(([g, members]) => ({
             id: `group:${g}`,
-            layoutOptions: { 'elk.padding': `[top=${FRAME.top},left=${FRAME.side},bottom=${FRAME.bottom},right=${FRAME.side}]` },
+            layoutOptions: { ...(packed ? packing : {}), 'elk.padding': `[top=${FRAME.top},left=${FRAME.side},bottom=${FRAME.bottom},right=${FRAME.side}]` },
             children: members.map((n) => ({ id: n.id, ...size })),
           }))
         : sorted.map((n) => ({ id: n.id, ...size })),

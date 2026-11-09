@@ -124,6 +124,11 @@ describe('edgeTypeFor', () => {
 });
 
 describe('capFunctions', () => {
+  it('keeps code before config when the cap applies', () => {
+    const nodes = [{ id: 'a.json', kind: 'file', folder: 'a.json' }, { id: 'z.ts', kind: 'file', folder: 'z.ts' }];
+    expect(capFunctions(nodes, [], 1).map((n) => n.id)).toEqual(['z.ts']);
+  });
+
   it('keeps entry points, then the most connected', () => {
     const nodes = [{ id: 'a' }, { id: 'b', entry: true }, { id: 'c' }];
     const edges = [{ from: 'c', to: 'a' }, { from: 'c', to: 'x' }];
