@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use super::components::Component;
 use super::diagnostic::{Code, Diagnostic, Stage};
 use crate::scope::{AllowEntry, ScopeHelpers};
@@ -36,6 +38,20 @@ impl AllowHelpers {
         }
         out.extend(active.iter().filter(|a| !a.used).map(Self::unused));
         out
+    }
+
+    /// `(component, code, target) -> reason` of every valid allow.
+    pub(super) fn reasons(components: &[Component]) -> BTreeMap<(String, Code, String), String> {
+        let (active, _) = Self::collect(components);
+        active
+            .into_iter()
+            .map(|a| {
+                (
+                    (a.component.to_string(), a.code, a.target),
+                    a.entry.reason.unwrap_or_default(),
+                )
+            })
+            .collect()
     }
 
     /// Valid allows, plus C0006 for every invalid one.

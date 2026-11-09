@@ -351,7 +351,7 @@ impl DependencyHelpers {
 
     /// A dependency counts unless it stays inside one component or goes from a
     /// parent into its own descendant (the parent scope includes its children).
-    fn counts(from: &str, to: &str) -> bool {
+    pub(super) fn counts(from: &str, to: &str) -> bool {
         from != to && !ComponentHelpers::is_inside(to, from)
     }
 

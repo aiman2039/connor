@@ -4383,6 +4383,18 @@
       {
         "path": "connor_backend::check::CheckHelpers",
         "kind": "StaticMethod",
+        "name": "claims_summary",
+        "signature": "pub fn claims_summary(claims: &[Claim]) -> String"
+      },
+      {
+        "path": "connor_backend::check::CheckHelpers",
+        "kind": "StaticMethod",
+        "name": "counts_as_dependency",
+        "signature": "pub fn counts_as_dependency(from: &str, to: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::check::CheckHelpers",
+        "kind": "StaticMethod",
         "name": "declared",
         "signature": "pub fn declared(workspace_root: &Path) -> Result<Vec<(String, Vec<String>)>, BackendError>"
       },
@@ -4413,6 +4425,12 @@
       {
         "path": "connor_backend::check::CheckHelpers",
         "kind": "StaticMethod",
+        "name": "snapshot",
+        "signature": "pub fn snapshot(workspace_root: &Path, index_fingerprint: &str) -> Snapshot"
+      },
+      {
+        "path": "connor_backend::check::CheckHelpers",
+        "kind": "StaticMethod",
         "name": "specs",
         "signature": "pub fn specs(workspace_root: &Path) -> Result<SpecSet, BackendError>"
       },
@@ -4427,6 +4445,12 @@
         "kind": "EnumMember",
         "name": "FirstFailingStage",
         "signature": "FirstFailingStage"
+      },
+      {
+        "path": "connor_backend::check::CheckReport",
+        "kind": "Field",
+        "name": "claims",
+        "signature": "pub claims: Vec<Claim, Global>"
       },
       {
         "path": "connor_backend::check::CheckReport",
@@ -4449,8 +4473,20 @@
       {
         "path": "connor_backend::check::CheckReport",
         "kind": "Field",
+        "name": "exceptions",
+        "signature": "pub exceptions: Vec<Exception, Global>"
+      },
+      {
+        "path": "connor_backend::check::CheckReport",
+        "kind": "Field",
         "name": "index",
         "signature": "pub index: Vec<IndexStatus, Global>"
+      },
+      {
+        "path": "connor_backend::check::CheckReport",
+        "kind": "Field",
+        "name": "snapshot",
+        "signature": "pub snapshot: Snapshot"
       },
       {
         "path": "connor_backend::check::CheckReport",
@@ -4583,6 +4619,246 @@
         "kind": "StaticMethod",
         "name": "write",
         "signature": "pub fn write(path: &Path, baseline: &Baseline) -> Result<(), BackendError>"
+      },
+      {
+        "path": "connor_backend::check::claims",
+        "kind": "Enum",
+        "name": "ClaimKind",
+        "signature": "pub enum ClaimKind"
+      },
+      {
+        "path": "connor_backend::check::claims",
+        "kind": "Enum",
+        "name": "Verdict",
+        "signature": "pub enum Verdict"
+      },
+      {
+        "path": "connor_backend::check::claims",
+        "kind": "Struct",
+        "name": "Claim",
+        "signature": "pub struct Claim"
+      },
+      {
+        "path": "connor_backend::check::claims",
+        "kind": "Struct",
+        "name": "Exception",
+        "signature": "pub struct Exception"
+      },
+      {
+        "path": "connor_backend::check::claims",
+        "kind": "Struct",
+        "name": "Snapshot",
+        "signature": "pub struct Snapshot"
+      },
+      {
+        "path": "connor_backend::check::claims::Claim",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Claim",
+        "kind": "Field",
+        "name": "detail",
+        "signature": "pub detail: Option<String>"
+      },
+      {
+        "path": "connor_backend::check::claims::Claim",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Claim",
+        "kind": "Field",
+        "name": "from",
+        "signature": "pub from: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Claim",
+        "kind": "Field",
+        "name": "group",
+        "signature": "pub group: Option<String>"
+      },
+      {
+        "path": "connor_backend::check::claims::Claim",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Claim",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: ClaimKind"
+      },
+      {
+        "path": "connor_backend::check::claims::Claim",
+        "kind": "Field",
+        "name": "label",
+        "signature": "pub label: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Claim",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: Option<usize>"
+      },
+      {
+        "path": "connor_backend::check::claims::Claim",
+        "kind": "Field",
+        "name": "to",
+        "signature": "pub to: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Claim",
+        "kind": "Field",
+        "name": "verdict",
+        "signature": "pub verdict: Verdict"
+      },
+      {
+        "path": "connor_backend::check::claims::ClaimKind",
+        "kind": "EnumMember",
+        "name": "FlowStep",
+        "signature": "FlowStep"
+      },
+      {
+        "path": "connor_backend::check::claims::ClaimKind",
+        "kind": "EnumMember",
+        "name": "Never",
+        "signature": "Never"
+      },
+      {
+        "path": "connor_backend::check::claims::ClaimKind",
+        "kind": "EnumMember",
+        "name": "Transition",
+        "signature": "Transition"
+      },
+      {
+        "path": "connor_backend::check::claims::ClaimKind",
+        "kind": "EnumMember",
+        "name": "Uses",
+        "signature": "Uses"
+      },
+      {
+        "path": "connor_backend::check::claims::Exception",
+        "kind": "Field",
+        "name": "code",
+        "signature": "pub code: Code"
+      },
+      {
+        "path": "connor_backend::check::claims::Exception",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Exception",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Exception",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: Option<usize>"
+      },
+      {
+        "path": "connor_backend::check::claims::Exception",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Exception",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Snapshot",
+        "kind": "Field",
+        "name": "changes",
+        "signature": "pub changes: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Snapshot",
+        "kind": "Field",
+        "name": "dirty",
+        "signature": "pub dirty: bool"
+      },
+      {
+        "path": "connor_backend::check::claims::Snapshot",
+        "kind": "Field",
+        "name": "head",
+        "signature": "pub head: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Snapshot",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Snapshot",
+        "kind": "Field",
+        "name": "index",
+        "signature": "pub index: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Snapshot",
+        "kind": "Field",
+        "name": "specs",
+        "signature": "pub specs: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Verdict",
+        "kind": "EnumMember",
+        "name": "Excepted",
+        "signature": "Excepted"
+      },
+      {
+        "path": "connor_backend::check::claims::Verdict",
+        "kind": "EnumMember",
+        "name": "Open",
+        "signature": "Open"
+      },
+      {
+        "path": "connor_backend::check::claims::Verdict",
+        "kind": "EnumMember",
+        "name": "Proven",
+        "signature": "Proven"
+      },
+      {
+        "path": "connor_backend::check::claims::Verdict",
+        "kind": "EnumMember",
+        "name": "Unchecked",
+        "signature": "Unchecked"
+      },
+      {
+        "path": "connor_backend::check::claims::Verdict",
+        "kind": "EnumMember",
+        "name": "Violated",
+        "signature": "Violated"
+      },
+      {
+        "path": "connor_backend::check::claims::Verdict",
+        "kind": "Method",
+        "name": "name",
+        "signature": "pub fn name(&self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::check::claims::Verdict::Excepted",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Verdict::Unchecked",
+        "kind": "Field",
+        "name": "why",
+        "signature": "pub why: String"
       },
       {
         "path": "connor_backend::check::components",
@@ -5093,6 +5369,12 @@
         "kind": "EnumMember",
         "name": "Named",
         "signature": "Named(String)"
+      },
+      {
+        "path": "connor_backend::check::scoped::ComponentFindings",
+        "kind": "Field",
+        "name": "claims",
+        "signature": "pub claims: Vec<Claim, Global>"
       },
       {
         "path": "connor_backend::check::scoped::ComponentFindings",
@@ -7123,6 +7405,12 @@
         "kind": "Field",
         "name": "nodes",
         "signature": "pub nodes: Vec<FlowNode, Global>"
+      },
+      {
+        "path": "connor_backend::graph::VersionedGraph",
+        "kind": "Field",
+        "name": "snapshot",
+        "signature": "pub snapshot: Option<Snapshot>"
       },
       {
         "path": "connor_backend::graph::VersionedGraph",
@@ -11147,6 +11435,12 @@
       {
         "path": "connor_backend::routes::graph::GraphApiResponse",
         "kind": "Field",
+        "name": "snapshot",
+        "signature": "pub snapshot: Option<Snapshot>"
+      },
+      {
+        "path": "connor_backend::routes::graph::GraphApiResponse",
+        "kind": "Field",
         "name": "source",
         "signature": "pub source: String"
       },
@@ -13733,6 +14027,12 @@
       {
         "path": "connor_backend::spec",
         "kind": "Struct",
+        "name": "ClaimIds",
+        "signature": "pub struct ClaimIds"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
         "name": "Endpoint",
         "signature": "pub struct Endpoint"
       },
@@ -13795,6 +14095,30 @@
         "kind": "Struct",
         "name": "Transition",
         "signature": "pub struct Transition"
+      },
+      {
+        "path": "connor_backend::spec::ClaimIds",
+        "kind": "StaticMethod",
+        "name": "flow_step",
+        "signature": "pub fn flow_step(component: &str, flow: &str, index: usize) -> String"
+      },
+      {
+        "path": "connor_backend::spec::ClaimIds",
+        "kind": "StaticMethod",
+        "name": "never",
+        "signature": "pub fn never(component: &str, folder: &str) -> String"
+      },
+      {
+        "path": "connor_backend::spec::ClaimIds",
+        "kind": "StaticMethod",
+        "name": "transition",
+        "signature": "pub fn transition(component: &str, machine: &str, t: &Transition) -> String"
+      },
+      {
+        "path": "connor_backend::spec::ClaimIds",
+        "kind": "StaticMethod",
+        "name": "uses",
+        "signature": "pub fn uses(component: &str, folder: &str) -> String"
       },
       {
         "path": "connor_backend::spec::Endpoint",
@@ -14205,10 +14529,16 @@
         "signature": "pub struct MermaidHelpers"
       },
       {
+        "path": "connor_backend::spec::mermaid",
+        "kind": "TypeAlias",
+        "name": "MermaidVerdicts",
+        "signature": "pub type MermaidVerdicts = BTreeMap<String, String>"
+      },
+      {
         "path": "connor_backend::spec::mermaid::MermaidHelpers",
         "kind": "StaticMethod",
         "name": "render",
-        "signature": "pub fn render(specs: &[Spec]) -> String"
+        "signature": "pub fn render(specs: &[Spec], verdicts: Option<&MermaidVerdicts>) -> String"
       },
       {
         "path": "connor_backend::spec::migrate",
@@ -14495,6 +14825,12 @@
         "kind": "Field",
         "name": "plan",
         "signature": "pub plan: &'a FixPlan"
+      },
+      {
+        "path": "connor_cli::render::RenderHelpers",
+        "kind": "StaticMethod",
+        "name": "claims",
+        "signature": "pub fn claims(report: &CheckReport) -> String"
       },
       {
         "path": "connor_cli::render::RenderHelpers",

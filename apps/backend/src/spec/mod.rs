@@ -42,9 +42,33 @@ use serde::Serialize;
 
 pub use editor::SpecEditor;
 pub use markdown::{SpecBlock, SpecMarkdown};
-pub use mermaid::MermaidHelpers;
+pub use mermaid::{MermaidHelpers, MermaidVerdicts};
 pub use migrate::{MigrateHelpers, MigrateOutcome};
 pub use parser::SpecParser;
+
+/// Stable ids of spec claims, the same in `connor check` and the Mermaid export.
+pub struct ClaimIds;
+
+impl ClaimIds {
+    pub fn uses(component: &str, folder: &str) -> String {
+        format!("{component}|uses|{folder}")
+    }
+
+    pub fn never(component: &str, folder: &str) -> String {
+        format!("{component}|never|{folder}")
+    }
+
+    pub fn flow_step(component: &str, flow: &str, index: usize) -> String {
+        format!("{component}|flow|{flow}|{index}")
+    }
+
+    pub fn transition(component: &str, machine: &str, t: &Transition) -> String {
+        format!(
+            "{component}|machine|{machine}|{}|{}|{}",
+            t.from, t.event, t.to
+        )
+    }
+}
 
 /// File name of a component's spec, beside its `.connor.jsonc`.
 pub const SPEC_FILE: &str = ".connor.md";

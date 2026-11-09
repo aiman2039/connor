@@ -24,6 +24,8 @@ pub struct ComponentFindings {
     pub diagnostics: Vec<Diagnostic>,
     /// How each SCIP index was obtained.
     pub index: Vec<crate::scip::IndexStatus>,
+    /// The verdicts of this component's claims (and the components inside it).
+    pub claims: Vec<super::Claim>,
 }
 
 /// The components a set of changed files touches, and their findings.
@@ -61,10 +63,16 @@ impl CheckHelpers {
             .into_iter()
             .filter(|d| Self::is_about(d, &component))
             .collect();
+        let claims = report
+            .claims
+            .into_iter()
+            .filter(|c| Self::inside(&c.component, &component))
+            .collect();
         Ok(ComponentFindings {
             component,
             diagnostics,
             index: report.index,
+            claims,
         })
     }
 

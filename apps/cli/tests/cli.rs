@@ -294,7 +294,7 @@ fn spec_mermaid_prints_diagrams() {
     assert_eq!(out.status.code(), Some(0));
     let text = stdout(&out);
     assert!(
-        text.contains("flowchart LR\n  n0[\"a\"]\n  n1[\"b\"]\n  n0 --> n1\n"),
+        text.contains("flowchart LR\n  n0[\"a\"]\n  n1[\"b\"]\n  n0 -->|open| n1\n"),
         "{text}"
     );
     assert!(text.contains("## Flow `f` (a)"), "{text}");

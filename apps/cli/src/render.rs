@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use connor_backend::check::{CheckReport, Code, Diagnostic, Stage};
+use connor_backend::check::{CheckHelpers, CheckReport, Code, Diagnostic, Stage, Verdict};
 use connor_backend::fix::{FixHelpers, FixPlan};
 
 pub struct RenderHelpers;
@@ -62,6 +62,34 @@ impl RenderHelpers {
             let code = first.code;
             out.push_str(&format!(
                 "For more information about a code, run `connor check --explain {code}`\n"
+            ));
+        }
+        out
+    }
+
+    /// The verdict counts of the claims, then each claim that is not proven, for `--verbose`.
+    pub fn claims(report: &CheckReport) -> String {
+        let mut out = CheckHelpers::claims_summary(&report.claims);
+        out.push('\n');
+        for claim in report
+            .claims
+            .iter()
+            .filter(|c| c.verdict != Verdict::Proven)
+        {
+            let at = claim.line.map_or_else(
+                || claim.file.clone(),
+                |line| format!("{}:{line}", claim.file),
+            );
+            let note = match &claim.verdict {
+                Verdict::Excepted { reason } => format!(": {reason}"),
+                Verdict::Unchecked { why } => format!(": {why}"),
+                _ => String::new(),
+            };
+            out.push_str(&format!(
+                "  {} {}: `{}`{note} ({at})\n",
+                claim.verdict.name(),
+                claim.component,
+                claim.label
             ));
         }
         out
@@ -175,6 +203,9 @@ impl RenderHelpers {
             "diagnostics": report.diagnostics,
             "stoppedAtStage": report.stopped_at,
             "index": report.index,
+            "claims": report.claims,
+            "exceptions": report.exceptions,
+            "snapshot": report.snapshot,
         })
     }
 
@@ -244,6 +275,9 @@ mod tests {
             diagnostics,
             stopped_at: None,
             index: Vec::new(),
+            claims: Vec::new(),
+            exceptions: Vec::new(),
+            snapshot: Default::default(),
             cycles: Vec::new(),
         }
     }
@@ -321,6 +355,7 @@ For more information about a code, run `connor check --explain C0002`
     #[test]
     fn json_findings() {
         let expected = r#"{
+  "claims": [],
   "components": [
     "."
   ],
@@ -346,7 +381,16 @@ For more information about a code, run `connor check --explain C0002`
       "target": "web"
     }
   ],
+  "exceptions": [],
   "index": [],
+  "snapshot": {
+    "changes": "",
+    "dirty": false,
+    "head": "",
+    "id": "",
+    "index": "",
+    "specs": ""
+  },
   "stoppedAtStage": null
 }
 "#;

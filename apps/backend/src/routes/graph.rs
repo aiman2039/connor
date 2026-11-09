@@ -199,6 +199,9 @@ pub struct GraphApiResponse {
     pub declared: Vec<FlowEdge>,
     /// How each SCIP index behind the graph was obtained; empty when the mode uses none.
     pub index: Vec<crate::scip::LiveIndexStatus>,
+    /// Components mode: what the graph was built from; `/api/check` has the same fields.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<crate::check::Snapshot>,
 }
 
 impl From<VersionedGraph> for GraphApiResponse {
@@ -214,6 +217,7 @@ impl From<VersionedGraph> for GraphApiResponse {
             warning: graph.warning,
             declared: graph.declared,
             index: Vec::new(),
+            snapshot: graph.snapshot,
         }
     }
 }
