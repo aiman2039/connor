@@ -139,6 +139,8 @@ interface TrailEntry {
 const ROOT_TRAIL: TrailEntry = { path: '', label: 'Components', kind: 'root' };
 
 const nodeTypes = { brief: BriefNode, frame: FrameNode };
+/** Wait this long after the last change before compiling the prompt preview. */
+const COMPILE_DEBOUNCE_MS = 300;
 const edgeTypes = { routed: RoutedEdge };
 
 
@@ -493,14 +495,23 @@ export default function App() {
     void refreshUsageAndProviders();
   }, [refreshUsageAndProviders]);
 
+  // Debounced: every keystroke in the goal field would otherwise reach the server.
   useEffect(() => {
-    api
-      .compile(goal, activeScopeFolder, config)
-      .then((res) => {
-        setCompiledPrompt(res.prompt);
-        setInjectedFiles(res.injectedAgentsFiles);
-      })
-      .catch(() => {});
+    let stale = false;
+    const timer = window.setTimeout(() => {
+      api
+        .compile(goal, activeScopeFolder, config)
+        .then((res) => {
+          if (stale) return;
+          setCompiledPrompt(res.prompt);
+          setInjectedFiles(res.injectedAgentsFiles);
+        })
+        .catch(() => {});
+    }, COMPILE_DEBOUNCE_MS);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
   }, [goal, activeScopeFolder, config]);
 
   const patchUi = (id: string, patch: Partial<NodeUi>) =>
@@ -2320,6 +2331,7 @@ export default function App() {
                 nodeTypes={nodeTypes}
                 edgeTypes={edgeTypes}
                 fitView
+                onlyRenderVisibleElements
                 fitViewOptions={{ padding: 0.18, maxZoom: 1.15 }}
                 minZoom={0.15}
                 onInit={(instance) => setFlowInstance(instance)}

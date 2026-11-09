@@ -8,8 +8,23 @@ import type { FlowEdge, FlowNode } from '../api/types.js';
 /** ELK is most of the bundle; load it on the first layout, not at page load. */
 let elkPromise: Promise<ElkInstance> | null = null;
 function loadElk(): Promise<ElkInstance> {
-  elkPromise ??= import('elkjs/lib/elk.bundled.js').then(({ default: ELK }) => new ELK());
+  elkPromise ??= typeof Worker === 'undefined' ? loadBundledElk() : loadWorkerElk();
   return elkPromise;
+}
+
+/** ELK in a Web Worker, so a large level does not freeze the page. */
+async function loadWorkerElk(): Promise<ElkInstance> {
+  const [{ default: ELK }, { default: workerUrl }] = await Promise.all([
+    import('elkjs/lib/elk-api.js'),
+    import('elkjs/lib/elk-worker.min.js?url'),
+  ]);
+  return new ELK({ workerFactory: () => new Worker(workerUrl) });
+}
+
+/** Tests run without `Worker`: the same ELK, on the calling thread. */
+async function loadBundledElk(): Promise<ElkInstance> {
+  const { default: ELK } = await import('elkjs/lib/elk.bundled.js');
+  return new ELK();
 }
 
 export type Spacing = 'compact' | 'normal' | 'wide';
@@ -31,7 +46,7 @@ interface ChartOptions {
   isStale?: () => boolean;
 }
 
-/** Time a dense level may spend on alternatives; ELK runs on the page's thread. */
+/** Time a dense level may spend on alternatives. */
 const DENSE_BUDGET_MS = 900;
 /** Above this many links one layout is already slow: no alternatives. */
 const DENSE_MAX_LINKS = 250;
