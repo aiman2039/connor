@@ -253,12 +253,12 @@ describe('delegation', () => {
   it('links a delegate call to its child thread and outcome', () => {
     const call = (i: number) => transcript[i] as Extract<TranscriptEntry, { kind: 'tool_call' }>;
     const done = delegationOf(call(0), transcript, threads, 'p');
-    expect(done).toEqual({ component: 'a/c', child: threads[1], ok: true });
+    expect(done).toEqual({ component: 'a/c', child: threads[1], outcome: 'ok' });
     expect(delegationLine(done!)).toBe('→ delegated to a/c (thread c1) ✓');
     const running = delegationOf(call(2), transcript, threads, 'p');
     expect(delegationLine(running!)).toBe('→ delegated to a/e …');
     expect(delegationOf(call(3), transcript, threads, 'p')).toBeNull();
-    expect(delegationLine({ component: 'a/c', child: null, ok: false })).toBe('→ delegated to a/c ✗');
+    expect(delegationLine({ component: 'a/c', child: null, outcome: 'failed' })).toBe('→ delegated to a/c ✗');
   });
 });
 

@@ -142,10 +142,16 @@ pub(super) struct RequestedModel {
 }
 
 /// `POST /api/agent/threads/{id}/worktree`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeAction {
+    /// Delete the worktree folder; the branch is kept.
+    Remove,
+}
+
 #[derive(Deserialize)]
 pub struct AgentWorktreeBody {
-    /// `remove`: delete the worktree folder; the branch is kept.
-    pub action: String,
+    pub action: WorktreeAction,
     /// Discard uncommitted changes.
     #[serde(default)]
     pub force: bool,
@@ -806,12 +812,10 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
         Json(body): Json<AgentWorktreeBody>,
     ) -> Result<Json<AgentThreadView>, BackendError> {
-        let AgentWorktreeBody { action, force } = body;
-        if action != "remove" {
-            return Err(BackendError::BadRequest {
-                reason: format!("worktree action `{action}` is not `remove`"),
-            });
-        }
+        let AgentWorktreeBody {
+            action: WorktreeAction::Remove,
+            force,
+        } = body;
         let lock = state.agent_lock(&id).await;
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;

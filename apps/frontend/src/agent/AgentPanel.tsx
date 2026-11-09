@@ -246,7 +246,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
   const [caret, setCaret] = useState(0);
   /** The `@` picker: the server's files for the query, the active row, and the `@` Esc closed. */
   const [mentionFiles, setMentionFiles] = useState<string[]>([]);
-  const [mentionPick, setMentionPick] = useState({ active: 0, closedAt: -1 });
+  const [mentionPick, setMentionPick] = useState<{ active: number; closedAt: number | null }>({ active: 0, closedAt: null });
   /** `/rewind`: the reply picker is open. */
   const [rewindOpen, setRewindOpen] = useState(false);
   /** Images pasted or dropped on the composer, sent with the next message. */
@@ -1291,7 +1291,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     const next = insertMention(input, mention.start, caret, path);
     setInput(next.text);
     setCaret(next.caret);
-    setMentionPick({ active: 0, closedAt: -1 });
+    setMentionPick({ active: 0, closedAt: null });
     pendingCaret.current = next.caret;
   }
 
@@ -1670,7 +1670,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
                     return (
                       <button
                         key={i}
-                        className={`linkish agent-tool delegation mono${delegation.ok === false ? ' bad' : ''}`}
+                        className={`linkish agent-tool delegation mono${delegation.outcome === 'failed' ? ' bad' : ''}`}
                         disabled={!child}
                         title={child ? 'Open the delegated thread' : 'The delegated thread is not in the list yet'}
                         onClick={() => child && void open(child.id)}
@@ -1887,7 +1887,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
                       role="option"
                       aria-selected={i === mentionActive}
                       className={`command-item${i === mentionActive ? ' active' : ''}`}
-                      onMouseEnter={() => setMentionPick({ active: i, closedAt: -1 })}
+                      onMouseEnter={() => setMentionPick({ active: i, closedAt: null })}
                       onClick={() => pickMention(path)}
                     >
                       <span className="command-usage mono">@{path}</span>
@@ -1936,7 +1936,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
                 if (mentionItems.length > 0 && mention) {
                   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                     e.preventDefault();
-                    setMentionPick({ active: moveSelection(mentionActive, e.key === 'ArrowDown' ? 1 : -1, mentionItems.length), closedAt: -1 });
+                    setMentionPick({ active: moveSelection(mentionActive, e.key === 'ArrowDown' ? 1 : -1, mentionItems.length), closedAt: null });
                     return;
                   }
                   if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
