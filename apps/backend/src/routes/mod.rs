@@ -2413,7 +2413,7 @@ mod tests {
                     agent::TranscriptEntry::User { text },
                     agent::TranscriptEntry::ToolCall { name, .. },
                     agent::TranscriptEntry::ToolResult { content, is_error: false, .. },
-                ] if text == "! ls a" && name == "run_command" && content.starts_with("exit 0")
+                ] if text == "! ls a" && name == "run_command" && content.contains("exit 0\n")
             ),
             "{:?}",
             ran.thread.transcript
