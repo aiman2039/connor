@@ -11,6 +11,15 @@ use super::diagnostic::{Code, Diagnostic, Stage};
 
 pub(super) struct TransitiveHelpers;
 
+/// Input for [`TransitiveHelpers::finding`].
+struct FindingInput<'a> {
+    from: &'a str,
+    forbidden: &'a str,
+    /// The spec file that holds the `never` entry.
+    spec: &'a str,
+    chain: &'a [&'a Edge],
+}
+
 impl TransitiveHelpers {
     /// One C0010 per `never` entry that the component reaches only through a chain.
     /// A folder with a direct dependency already has a C0010 from the direct check.
@@ -34,7 +43,12 @@ impl TransitiveHelpers {
                     continue;
                 }
                 if let Some(chain) = Self::shortest_chain(&adjacent, start, forbidden) {
-                    out.extend(Self::finding(start, forbidden, &intent.file, &chain));
+                    out.extend(Self::finding(FindingInput {
+                        from: start,
+                        forbidden,
+                        spec: &intent.file,
+                        chain: &chain,
+                    }));
                 }
             }
         }
@@ -95,7 +109,13 @@ impl TransitiveHelpers {
         chain
     }
 
-    fn finding(from: &str, forbidden: &str, spec: &str, chain: &[&Edge]) -> Option<Diagnostic> {
+    fn finding(input: FindingInput<'_>) -> Option<Diagnostic> {
+        let FindingInput {
+            from,
+            forbidden,
+            spec,
+            chain,
+        } = input;
         let first = chain.first()?;
         let reached = &chain.last()?.to;
         let hops = chain
