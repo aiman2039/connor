@@ -335,6 +335,7 @@ impl InitCommand {
         if *dry_run {
             Self::print_files("would create", &plan.files);
             Self::print_gitignore("would add", &plan.gitignore);
+            Self::print_splits(&plan.splits);
             let _ = writeln!(
                 std::io::stdout(),
                 "{} file(s) to create (dry run, nothing written)",
@@ -345,6 +346,7 @@ impl InitCommand {
         InitHelpers::write(&root, &plan).map_err(|err| err.to_string())?;
         Self::print_files("created", &plan.files);
         Self::print_gitignore("added", &plan.gitignore);
+        Self::print_splits(&plan.splits);
         let _ = writeln!(
             std::io::stdout(),
             "{} file(s) created; run `connor check`",
@@ -357,6 +359,16 @@ impl InitCommand {
         let mut out = std::io::stdout();
         for file in files {
             let _ = writeln!(out, "{verb} {}", file.path);
+        }
+    }
+
+    fn print_splits(splits: &[connor_backend::init::SplitProposal]) {
+        let mut out = std::io::stdout();
+        for split in splits {
+            let _ = writeln!(out, "proposed split of {} (nothing moved):", split.folder);
+            for group in &split.groups {
+                let _ = writeln!(out, "  {}: {}", group.name, group.files.join(", "));
+            }
         }
     }
 

@@ -4047,6 +4047,12 @@
       {
         "path": "connor_backend::check::FolderLayout",
         "kind": "Field",
+        "name": "oversized",
+        "signature": "pub oversized: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::check::FolderLayout",
+        "kind": "Field",
         "name": "uncovered",
         "signature": "pub uncovered: Vec<Uncovered, Global>"
       },
@@ -5667,6 +5673,12 @@
         "signature": "pub fn save(workspace_root: &Path, path: &str, text: &str, expected_sha: &str) -> Result<String, BackendError>"
       },
       {
+        "path": "connor_backend::explore::ExplorerHelpers",
+        "kind": "StaticMethod",
+        "name": "sibling_imports",
+        "signature": "pub fn sibling_imports(dir: &Path) -> Option<(Vec<String>, Vec<(String, String)>)>"
+      },
+      {
         "path": "connor_backend::explore::ExplorerLevel",
         "kind": "Field",
         "name": "edges",
@@ -6761,6 +6773,12 @@
         "signature": "pub placeholders: Vec<String, Global>"
       },
       {
+        "path": "connor_backend::init::InitPlan",
+        "kind": "Field",
+        "name": "splits",
+        "signature": "pub splits: Vec<SplitProposal, Global>"
+      },
+      {
         "path": "connor_backend::init::spec",
         "kind": "Struct",
         "name": "ApplyProposal",
@@ -6951,6 +6969,42 @@
         "kind": "Field",
         "name": "file",
         "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::init::split",
+        "kind": "Struct",
+        "name": "SplitGroup",
+        "signature": "pub struct SplitGroup"
+      },
+      {
+        "path": "connor_backend::init::split",
+        "kind": "Struct",
+        "name": "SplitProposal",
+        "signature": "pub struct SplitProposal"
+      },
+      {
+        "path": "connor_backend::init::split::SplitGroup",
+        "kind": "Field",
+        "name": "files",
+        "signature": "pub files: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::init::split::SplitGroup",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::init::split::SplitProposal",
+        "kind": "Field",
+        "name": "folder",
+        "signature": "pub folder: String"
+      },
+      {
+        "path": "connor_backend::init::split::SplitProposal",
+        "kind": "Field",
+        "name": "groups",
+        "signature": "pub groups: Vec<SplitGroup, Global>"
       }
     ],
     "apps/backend/src/llm": [
