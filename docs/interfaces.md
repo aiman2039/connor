@@ -408,6 +408,10 @@ Custom Agent):
 
 - A new thread in the editor is a Connor thread. The repo root is the git top-level of the
   project folder; the scope is that folder (the whole repo when you open the root).
+- `connor acp` cannot show the trust prompt. In a repo that is not trusted, `session/new`
+  and `session/load` return an error and nothing from the repo runs. To trust the repo, run
+  `connor check` in it in a terminal, add `--trust` to `args`, or set
+  `"CONNOR_TRUST_REPO": "1"` in `env`.
 - By default the thread works in its own worktree; the first reply says where.
   `"CONNOR_WORKTREES": "off"` in `env` works in place.
 - Writes outside the scope, commands not on the allowlist and MCP calls show the editor's
