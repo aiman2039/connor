@@ -8,6 +8,8 @@ use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Response};
 use rust_embed::RustEmbed;
 
+use crate::error::BackendError;
+
 #[derive(RustEmbed)]
 // Relative to this crate (apps/backend).
 #[folder = "../frontend/dist"]
@@ -24,9 +26,16 @@ pub struct AssetHelpers;
 
 impl AssetHelpers {
     /// Serves a file from the UI build; unknown paths without an extension get
-    /// `index.html` (client-side navigation).
+    /// `index.html` (client-side navigation). An unknown `/api` path is a 404 JSON error:
+    /// a client must not read the page as an API answer.
     pub async fn serve(uri: Uri) -> Response {
         let path = uri.path().trim_start_matches('/');
+        if path == "api" || path.starts_with("api/") {
+            return BackendError::NotFound {
+                item: format!("API path `/{path}`"),
+            }
+            .into_response();
+        }
         let path = if path.is_empty() { "index.html" } else { path };
         if let Some(response) = Self::file(path) {
             return response;
@@ -67,6 +76,26 @@ impl AssetHelpers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_unknown_api_path_is_a_json_404_and_not_the_page() {
+        for uri in ["/api", "/api/", "/api/providers", "/api/agent/gone.json"] {
+            let response = AssetHelpers::serve(Uri::from_static(uri)).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{uri}");
+            assert_eq!(
+                response.headers()[header::CONTENT_TYPE],
+                "application/json",
+                "{uri}"
+            );
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert!(body.is_object(), "{uri}: {body}");
+        }
+        let page = AssetHelpers::serve(Uri::from_static("/apiary")).await;
+        assert_eq!(page.status(), StatusCode::OK);
+    }
 
     #[tokio::test]
     async fn pages_fall_back_to_index_and_missing_files_404() {
