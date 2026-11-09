@@ -471,13 +471,11 @@ impl ExplorerHelpers {
                 format!("mod {stem};"),
                 format!("use {stem}"),
             ],
-            "TypeScript" | "JavaScript" => vec![
-                format!("./{stem}\""),
-                format!("./{stem}'"),
-                format!("./{stem}/"),
-                format!("/{stem}\""),
-                format!("/{stem}'"),
-            ],
+            "TypeScript" | "JavaScript" => ["", ".js", ".jsx", ".mjs", ".ts", ".tsx"]
+                .iter()
+                .flat_map(|ext| [format!("/{stem}{ext}\""), format!("/{stem}{ext}'")])
+                .chain([format!("./{stem}/")])
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -671,6 +669,23 @@ impl ExplorerHelpers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typescript_imports_match_with_or_without_an_extension() {
+        for line in [
+            "import { a } from './density.js';",
+            "import { a } from \"./density.ts\";",
+            "import { a } from './density';",
+        ] {
+            let tokens = ExplorerHelpers::import_tokens("TypeScript", "density");
+            assert_eq!(ExplorerHelpers::first_matching_line(line, &tokens), Some(1));
+        }
+        let tokens = ExplorerHelpers::import_tokens("TypeScript", "density");
+        assert_eq!(
+            ExplorerHelpers::first_matching_line("import './densityMap.js';", &tokens),
+            None
+        );
+    }
 
     #[test]
     fn dotfiles_show_but_secrets_and_git_stay_hidden() {

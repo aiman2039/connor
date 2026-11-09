@@ -1,14 +1,14 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AgentPanel, type AgentCommandRequest, type AgentScopeRequest } from './AgentPanel.js';
-import { CommandPalette } from './CommandMenu.js';
-import { ChartSearch, useSearchReveal } from './ChartSearch.js';
-import { levelMatches, searchTarget, type SearchResult } from './searchRank.js';
-import { needsArgs } from './commands.js';
+import { AgentPanel, type AgentCommandRequest, type AgentScopeRequest } from './agent/AgentPanel.js';
+import { CommandPalette } from './commands/CommandMenu.js';
+import { ChartSearch, useSearchReveal } from './chart/ChartSearch.js';
+import { levelMatches, searchTarget, type SearchResult } from './chart/searchRank.js';
+import { needsArgs } from './commands/commands.js';
 
 /** CodeMirror is large; load the editor only when a file opens. */
-const FileEditor = lazy(() => import('./FileEditor.js'));
-import { scopeForNode } from './agentView.js';
-import { ContextMenu, type MenuItem } from './ContextMenu.js';
+const FileEditor = lazy(() => import('./files/FileEditor.js'));
+import { scopeForNode } from './agent/agentView.js';
+import { ContextMenu, type MenuItem } from './ui/ContextMenu.js';
 import {
   applySelect,
   commonFolder,
@@ -34,8 +34,8 @@ import {
   type OverlayStatus,
   type Proposal,
   violationOverlay,
-} from './chartView.js';
-import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, runtimeOverlay, runtimeSummary } from './runtimeView.js';
+} from './chart/chartView.js';
+import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, runtimeOverlay, runtimeSummary } from './chart/runtimeView.js';
 import {
   ReactFlow,
   Background,
@@ -72,30 +72,30 @@ import {
   type ScopedThread,
   type ToggleDef,
   type UsageLogEntry,
-} from './types.js';
-import { api } from './api.js';
-import { Icon } from './Icon.js';
-import { Popover } from './Popover.js';
-import { Resizer, clampWidth } from './Resizer.js';
-import type { Spacing } from './layout.js';
-import { queueAsk, type QueueRequest } from './reviewCommands.js';
-import type { NodeDetail } from './BriefNode.js';
-import { Select } from './Select.js';
-import { ToastStack } from './ToastStack.js';
-import { describeError, nextExpiry, pushToast, isExpired, type Toast, type ToastLevel } from './toasts.js';
-import { BriefNode } from './BriefNode.js';
-import { FileTree } from './FileTree.js';
-import { clearOverviewPins, columnsFor, frameBoxes, gridCard, loadOverviewPins, saveOverviewPin, type OverviewLayout } from './overviewLayout.js';
-import { layoutChart } from './layout.js';
-import { StagedAnswerInput } from './StagedAnswerInput.js';
-import type { AgentModels } from './types.js';
-import { RoutedEdge } from './RoutedEdge.js';
-import { FrameNode } from './FrameNode.js';
-import { EvidenceGroups } from './EvidenceGroups.js';
-import { UsagePage } from './UsagePage.js';
-import { ProviderSetupCard } from './ProviderSetupCard.js';
-import { displayScope } from './chartView.js';
-import { modelKey, parseModelKey, sameModel, serverModelLabel } from './agentModels.js';
+} from './api/types.js';
+import { api } from './api/api.js';
+import { Icon } from './ui/Icon.js';
+import { Popover } from './ui/Popover.js';
+import { Resizer, clampWidth } from './ui/Resizer.js';
+import type { Spacing } from './chart/layout.js';
+import { queueAsk, type QueueRequest } from './commands/reviewCommands.js';
+import type { NodeDetail } from './chart/BriefNode.js';
+import { Select } from './ui/Select.js';
+import { ToastStack } from './ui/ToastStack.js';
+import { describeError, nextExpiry, pushToast, isExpired, type Toast, type ToastLevel } from './ui/toasts.js';
+import { BriefNode } from './chart/BriefNode.js';
+import { FileTree } from './files/FileTree.js';
+import { clearOverviewPins, columnsFor, frameBoxes, gridCard, loadOverviewPins, saveOverviewPin, type OverviewLayout } from './chart/overviewLayout.js';
+import { layoutChart } from './chart/layout.js';
+import { StagedAnswerInput } from './ui/StagedAnswerInput.js';
+import type { AgentModels } from './api/types.js';
+import { RoutedEdge } from './chart/RoutedEdge.js';
+import { FrameNode } from './chart/FrameNode.js';
+import { EvidenceGroups } from './chart/EvidenceGroups.js';
+import { UsagePage } from './providers/UsagePage.js';
+import { ProviderSetupCard } from './providers/ProviderSetupCard.js';
+import { displayScope } from './chart/chartView.js';
+import { modelKey, parseModelKey, sameModel, serverModelLabel } from './agent/agentModels.js';
 import {
   DENSE_CARD,
   CHART_MAX,
@@ -113,9 +113,9 @@ import {
   type BundledEdge,
   type EdgeShape,
   type OutsidePref,
-} from './density.js';
-import { META_FILE, SPEC_FILE, componentFile } from './componentFiles.js';
-import { EXTERNAL_KIND, OWN_FILES_KIND, canDrill, childComponents, componentLevel, edgesWithin, expandParts, ownerComponent, splitOwnEntries, withoutIdleRoot } from './componentLevel.js';
+} from './chart/density.js';
+import { META_FILE, SPEC_FILE, componentFile } from './files/componentFiles.js';
+import { EXTERNAL_KIND, OWN_FILES_KIND, canDrill, childComponents, hasSymbols, componentLevel, edgesWithin, expandParts, ownerComponent, splitOwnEntries, withoutIdleRoot } from './chart/componentLevel.js';
 
 interface NodeUi {
   status: NodeStatus;
@@ -1110,6 +1110,12 @@ export default function App() {
     [goToTrailIndex],
   );
 
+  /** A card's open action: files with no definitions go straight to the editor. */
+  const openCard = (node: FlowNode) => {
+    if (node.kind === 'file' && !hasSymbols(node.folder)) openFileAt(node.folder, 1);
+    else drillIntoNode(node);
+  };
+
   /** `/components` "Open on chart": back to the component root with the component selected and in view. */
   const openOnChart = useCallback(
     (folder: string) => {
@@ -1220,7 +1226,7 @@ export default function App() {
     const isFile = node.kind === 'file';
     const connorFile = (name: string) => componentFile(node.folder, name);
     return [
-      { label: isFile ? 'Open file' : 'Drill in', disabled: !canDrill(node), onSelect: () => drillIntoNode(node) },
+      { label: isFile ? 'Open file' : 'Drill in', disabled: !canDrill(node), onSelect: () => openCard(node) },
       {
         label: 'Agent here',
         onSelect: () => {
@@ -1558,7 +1564,7 @@ export default function App() {
         inFlow: flowView?.nodes.has(n.folder) ?? false,
         direction: layoutDir,
         detail: nodeDetail,
-        onDrillIn: () => drillIntoNode(n),
+        onDrillIn: () => openCard(n),
       },
     };
   });
@@ -1572,6 +1578,8 @@ export default function App() {
     : `${visibleNodes.length}${capped ? ` of ${allLevelNodes.length}` : ''} ${countWord} · ${depEdges.length} links${level.kind === 'root' ? '' : ` · ${level.path}`}${capped && !canShowMore ? ' · search finds the rest' : ''}`;
   const levelOwner = level.kind === 'root' || graphMode !== 'components' ? null : ownerComponent(rootNodes, level.path);
   const traceable = (node: FlowNode | null | undefined) => Boolean(node && rootNodes.some((n) => n.id === node.id));
+  const noSubComponents = levelOwner !== null && level.kind === 'folder' && childComponents(rootNodes, level.path).length === 0;
+  const openLabel = (node: FlowNode) => (node.kind !== 'file' ? 'Drill in' : hasSymbols(node.folder) ? 'Open symbols' : 'Open file');
   const openFileSelected = (node: FlowNode) => node.kind === 'file' && level.kind === 'file' && level.path === node.folder;
 
   const nodeIdByFolder = new Map(visibleNodes.map((n) => [n.folder, n.id]));
@@ -2016,12 +2024,12 @@ export default function App() {
                 {selected && canDrill(selected) && !openFileSelected(selected) && (
                   <button
                     className="drill"
-                    title={selected.kind === 'file' ? 'Open symbols' : 'Drill in'}
-                    aria-label={selected.kind === 'file' ? 'Open symbols' : 'Drill in'}
-                    onClick={() => drillIntoNode(selected)}
+                    title={openLabel(selected)}
+                    aria-label={openLabel(selected)}
+                    onClick={() => openCard(selected)}
                   >
                     <Icon name="drill" />
-                    <span className="wide-only">{selected.kind === 'file' ? 'Open symbols' : 'Drill in'}</span>
+                    <span className="wide-only">{openLabel(selected)}</span>
                   </button>
                 )}
               </div>
@@ -2511,7 +2519,7 @@ export default function App() {
                 onNodeDoubleClick={(_, n) => {
                   const found = nodes.find((x) => x.id === n.id);
                   if (!found) return;
-                  if (canDrill(found)) drillIntoNode(found);
+                  if (canDrill(found)) openCard(found);
                   else openFileAt(found.folder, found.line ?? 1);
                 }}
                 onNodeDragStop={(_, n) => {
@@ -2539,6 +2547,7 @@ export default function App() {
             <div className="canvas-foot">
               <span>
                 {footText}
+                {noSubComponents && ' · no sub-components, showing files'}
                 {canShowMore && (
                   <>
                     {' · '}
@@ -2991,6 +3000,7 @@ export default function App() {
                         <>
                           <h3>Inside {levelOwner.title}</h3>
                           <p>{levelOwner.oneLiner}</p>
+                          {noSubComponents && <p className="muted">This component has no sub-components, so the chart shows its files.</p>}
                           <p className="note">Click a card or an edge to inspect it.</p>
                         </>
                       ) : (
@@ -3047,8 +3057,8 @@ export default function App() {
                             Pin thread to {selected.kind === 'file' ? 'file' : 'folder'}
                           </button>
                           {!openFileSelected(selected) && (
-                            <button onClick={() => drillIntoNode(selected)}>
-                              {selected.kind === 'file' ? 'Open symbols' : 'Drill in'}
+                            <button onClick={() => openCard(selected)}>
+                              {openLabel(selected)}
                             </button>
                           )}
                         </div>

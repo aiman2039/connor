@@ -1,0 +1,279 @@
+import { compactedNote, prunedNote } from '../commands/historyCommands.js';
+import type { AgentEvent, AgentRunResponse, AgentThreadHeader, Approval, ChangeRequest, FlowNode, PromptPreview, PromptWrapFields, TranscriptEntry } from '../api/types.js';
+
+/** Scope folder for an agent thread opened on a node: folders scope to themselves, files to their folder. */
+export function scopeForNode(node: Pick<FlowNode, 'kind' | 'folder'>): string {
+  if (node.kind !== 'file') return node.folder || '.';
+  const cut = node.folder.lastIndexOf('/');
+  return cut > 0 ? node.folder.slice(0, cut) : '.';
+}
+
+/** One-line text for a permission request. */
+export function describeApproval(approval: Approval): string {
+  if (approval.kind === 'write') return `Write ${approval.path}: ${approval.reason}`;
+  if (approval.kind === 'unsandboxed')
+    return `The sandbox blocked a write by \`${approval.argv.join(' ')}\`. Run it without the sandbox?\n${approval.output}`;
+  if (approval.kind === 'mcp')
+    return `Call MCP tool \`${approval.tool}\` of server \`${approval.server}\` with ${clip(JSON.stringify(approval.input ?? {}), 400)}`;
+  return `Run \`${approval.argv.join(' ')}\` (not on the verify allowlist)`;
+}
+
+/** What "Allow always" does for this request. */
+export function alwaysLabel(approval: Approval): string {
+  if (approval.kind === 'write') return 'Widen scope';
+  if (approval.kind === 'unsandboxed') return 'Always run unsandboxed';
+  if (approval.kind === 'mcp') return 'Always allow this MCP tool';
+  return 'Always allow this command';
+}
+
+/** Compact text for a tool call: `read_file {"path":"a.rs"}`, capped. */
+export function describeToolCall(entry: Extract<TranscriptEntry, { kind: 'tool_call' }>, max = 160): string {
+  return clip(`${entry.name} ${JSON.stringify(entry.input)}`, max);
+}
+
+export function clip(text: string, max: number): string {
+  const flat = text.trim();
+  return flat.length <= max ? flat : `${flat.slice(0, max)}…`;
+}
+
+/** The line a run event shows as; null = not a notice line (or malformed). The server logs
+ * these events in the thread, so the transcript shows them live and after a reopen. */
+export function eventNote(event: AgentEvent): string | null {
+  if (event.type === 'notice') return typeof event.text === 'string' ? event.text : null;
+  if (event.type === 'compacted') return compactedNote(event);
+  if (event.type === 'pruned') return prunedNote(event);
+  if (event.type === 'scope_changed') return typeof event.scope === 'string' ? `Scope widened to ${event.scope}` : null;
+  if (event.type === 'hook' && typeof event.event === 'string' && typeof event.outcome === 'string')
+    return `Hook ${event.event} (${String(event.command)}) ${event.outcome}${event.text ? `: ${String(event.text)}` : ''}`;
+  if (event.type === 'check' && event.run && typeof event.run === 'object') {
+    const run = event.run as { component: string; command: string; ok: boolean; output: string };
+    return run.ok
+      ? `Check passed: ${run.command} (${run.component})`
+      : `Check failed: ${run.command} (${run.component}); the model sees it next turn: ${clip(run.output, 400)}`;
+  }
+  if (event.type === 'step_limit') return 'Stopped at the step limit. Send a message to continue.';
+  if (event.type === 'delegated' && typeof event.component === 'string')
+    return `Delegated to ${event.component} (thread ${String(event.child_thread)}): ${String(event.status)}`;
+  if (event.type === 'done') {
+    if (event.stop === 'max_tokens') return 'Stopped: the output token limit was reached.';
+    const stop = event.stop as { refusal?: unknown } | null;
+    if (stop && typeof stop === 'object' && typeof stop.refusal === 'string') return `Declined: ${stop.refusal}`;
+  }
+  return null;
+}
+
+/** `not attached: x (a folder)` for the `@path` skips the thread keeps no note of (the
+ * transcript shows binary and too large files); null when there are none. */
+export function unloggedSkips(skipped: readonly { path: string; reason: string }[]): string | null {
+  const shown = skipped.filter((s) => s.reason !== 'binary' && s.reason !== 'too large');
+  return shown.length ? `not attached: ${shown.map((s) => `${s.path} (${s.reason})`).join(', ')}` : null;
+}
+
+/** Lines worth showing from a run besides the transcript: the context receipt and a
+ * blocked prompt. Notice events (see `eventNote`) are in the transcript. */
+export function runNotes(response: Pick<AgentRunResponse, 'end' | 'events'>): string[] {
+  const notes: string[] = [];
+  for (const event of response.events as AgentEvent[]) {
+    if (event.type === 'context' && Array.isArray(event.items) && typeof event.total_tokens === 'number') {
+      const items = event.items as { source: string; tokens: number }[];
+      notes.push(`Context ~${event.total_tokens} tokens: ${items.map((i) => `${i.source} ${i.tokens}`).join(', ')}`);
+    }
+  }
+  if (response.end === 'blocked') notes.push('A prompt hook blocked this message; nothing was sent.');
+  return notes;
+}
+
+/** Readable name for a thread: its title (`/rename`), else its goal, else its first user
+ * message (the list `preview`, or the transcript), clipped; else "Empty thread". Never the id. */
+export function threadTitle(
+  thread: { id?: string; title?: string | null; goal?: string | null; preview?: string | null; transcript?: TranscriptEntry[] },
+  max = 60,
+): string {
+  const title = thread.title?.trim();
+  if (title) return clip(title, max);
+  const goal = thread.goal?.trim();
+  if (goal) return clip(goal, max);
+  const preview = thread.preview?.trim();
+  if (preview) return clip(preview, max);
+  for (const entry of thread.transcript ?? []) {
+    if (entry.kind === 'user' && entry.text.trim() && !/^\[(hook|check|context)\]/.test(entry.text.trim()))
+      return clip(entry.text.replace(/\s+/g, ' '), max);
+  }
+  return 'Empty thread';
+}
+
+/** How long ago `thenMs` was: `just now`, `5m ago`, `3h ago`, `2d ago`, `4mo ago`, `1y ago`. */
+export function timeAgo(nowMs: number, thenMs: number): string {
+  const minutes = Math.floor(Math.max(0, nowMs - thenMs) / 60_000);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (minutes === 0) return 'just now';
+  if (hours === 0) return `${minutes}m ago`;
+  if (days === 0) return `${hours}h ago`;
+  if (days < 30) return `${days}d ago`;
+  if (days < 365) return `${Math.floor(days / 30)}mo ago`;
+  return `${Math.floor(days / 365)}y ago`;
+}
+
+/** Last activity of a listed thread (older backends: its creation time). */
+export function lastActive(thread: Pick<AgentThreadHeader, 'created_ms' | 'last_ms'>): number {
+  return thread.last_ms ?? thread.created_ms;
+}
+
+/** A thread picker row: the readable name, and a muted part with the age, the scope when it
+ * is not `scope` (the open thread's), and delegated / archived marks. */
+export function threadLabel(
+  thread: AgentThreadHeader & { transcript?: TranscriptEntry[] },
+  context: { nowMs: number; scope: string | null; mainId: string | null },
+): { label: string; detail: string } {
+  const label = thread.id === context.mainId ? 'Main · you' : threadTitle(thread);
+  const parts = [timeAgo(context.nowMs, lastActive(thread))];
+  if (thread.scope && context.scope !== null && thread.scope !== context.scope) parts.push(thread.scope);
+  if (thread.delegated_by_call) parts.push('delegated');
+  if (thread.archived) parts.push('archived');
+  return { label, detail: parts.join(' · ') };
+}
+
+/** Chip text for the composer: which prompt wraps apply, or null when none do. */
+export function wrapChip(preview: Pick<PromptPreview, 'wraps'> | null): string | null {
+  if (!preview) return null;
+  const has = (k: keyof PromptWrapFields) => preview.wraps.some((w) => (w.prompt[k] ?? '').trim() !== '');
+  const parts = [
+    (has('userPrefix') || has('systemPrefix')) && 'prefix',
+    (has('userSuffix') || has('systemSuffix')) && 'suffix',
+  ].filter(Boolean);
+  return parts.length === 0 ? null : `${parts.join(' + ')} active`;
+}
+
+/** Tokens the rules (AGENTS.md, rule toggles, wraps) add to every model call. */
+export function ruleTokens(preview: Pick<PromptPreview, 'items'>): number {
+  return preview.items.filter((i) => i.rule).reduce((sum, i) => sum + i.tokens, 0);
+}
+
+/** Threads as a tree for the picker: the main thread first, then other roots by last
+ * activity, newest first, each followed by its forks (depth = nesting). A thread whose
+ * parent is gone counts as a root. */
+export function threadTree(
+  threads: readonly AgentThreadHeader[],
+  mainId: string | null,
+): { thread: AgentThreadHeader; depth: number }[] {
+  const ids = new Set(threads.map((t) => t.id));
+  const children = new Map<string, AgentThreadHeader[]>();
+  const roots: AgentThreadHeader[] = [];
+  for (const t of threads) {
+    if (t.parent && ids.has(t.parent) && t.parent !== t.id) {
+      children.set(t.parent, [...(children.get(t.parent) ?? []), t]);
+    } else {
+      roots.push(t);
+    }
+  }
+  const newest = (a: AgentThreadHeader, b: AgentThreadHeader) => lastActive(b) - lastActive(a);
+  roots.sort((a, b) => (a.id === mainId ? -1 : b.id === mainId ? 1 : newest(a, b)));
+  const out: { thread: AgentThreadHeader; depth: number }[] = [];
+  const seen = new Set<string>();
+  const walk = (t: AgentThreadHeader, depth: number) => {
+    if (seen.has(t.id)) return;
+    seen.add(t.id);
+    out.push({ thread: t, depth });
+    for (const c of [...(children.get(t.id) ?? [])].sort(newest)) walk(c, depth + 1);
+  };
+  for (const r of roots) walk(r, 0);
+  return out;
+}
+
+/** A `delegate` call in a transcript: the child component, the child thread (from the
+ * thread list), and the outcome once its result is in. */
+export interface Delegation {
+  component: string;
+  child: AgentThreadHeader | null;
+  /** null while the call has no result (running or waiting for approval). */
+  ok: boolean | null;
+}
+
+export function delegationOf(
+  entry: Extract<TranscriptEntry, { kind: 'tool_call' }>,
+  transcript: readonly TranscriptEntry[],
+  threads: readonly AgentThreadHeader[],
+  parentId: string,
+): Delegation | null {
+  if (entry.name !== 'delegate') return null;
+  const input = (entry.input ?? {}) as { component?: unknown };
+  const result = transcript.find((e) => e.kind === 'tool_result' && e.id === entry.id);
+  return {
+    component: typeof input.component === 'string' ? input.component : '?',
+    child: threads.find((t) => t.parent === parentId && t.delegated_by_call === entry.id) ?? null,
+    ok: result && result.kind === 'tool_result' ? !result.is_error : null,
+  };
+}
+
+/** One line for a delegation: `→ delegated to a/c (thread abc) ✓`. */
+export function delegationLine(d: Delegation): string {
+  const mark = d.ok === null ? '…' : d.ok ? '✓' : '✗';
+  return `→ delegated to ${d.component}${d.child ? ` (thread ${d.child.id})` : ''} ${mark}`;
+}
+
+/** CSS class per unified-diff line, for colouring the worktree diff. */
+export function diffLineClass(line: string): 'add' | 'del' | 'hunk' | 'file' | '' {
+  if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git')) return 'file';
+  if (line.startsWith('@@')) return 'hunk';
+  if (line.startsWith('+')) return 'add';
+  if (line.startsWith('-')) return 'del';
+  return '';
+}
+
+/** Label for the meta-row button, or null when no request is open. */
+export function requestsLabel(requests: readonly Pick<ChangeRequest, 'status'>[]): string | null {
+  const open = requests.filter((r) => r.status === 'open').length;
+  return open === 0 ? null : `Requests (${open})`;
+}
+
+/** Where a request came from: `from <scope> · thread <id>`. */
+export function requestOrigin(request: Pick<ChangeRequest, 'from_scope' | 'from_thread'>): string {
+  const scope = request.from_scope === '.' ? 'repo root' : request.from_scope;
+  return `from ${scope} · thread ${request.from_thread}`;
+}
+
+/** The command that brings a thread's work into the current branch. */
+export function mergeCommand(branch: string): string {
+  return `git merge ${branch}`;
+}
+
+export type ContextTab = 'message' | 'system' | 'wraps' | 'rules' | 'history';
+
+/** First messages offered in an empty thread. */
+export const STARTER_PROMPTS = [
+  'Explain how this folder is organized',
+  'Find code with no test coverage',
+  'Plan a change before editing anything',
+] as const;
+
+/** Labels for the composer's context buttons, with sizes (tokens, counts). */
+export function contextTabs(
+  preview: Pick<PromptPreview, 'items' | 'wraps' | 'totalTokens'> | null,
+  history: { messages: number; contextTokens: number; summary: string | null },
+): { id: ContextTab; label: string; title: string }[] {
+  const wraps = preview ? wrapChip(preview) : null;
+  return [
+    { id: 'message', label: 'Message', title: 'The message exactly as it will be sent' },
+    {
+      id: 'system',
+      label: preview ? `System ~${preview.totalTokens}` : 'System',
+      title: 'Every part of the system prompt, with token estimates',
+    },
+    {
+      id: 'wraps',
+      label: wraps ? `Prefix/suffix · ${preview!.wraps.length}` : 'Prefix/suffix',
+      title: 'Text that .connor.jsonc files put around the system prompt and your messages',
+    },
+    {
+      id: 'rules',
+      label: preview ? `Rules ~${ruleTokens(preview)}` : 'Rules',
+      title: 'AGENTS.md files and rule toggles re-sent on every model call',
+    },
+    {
+      id: 'history',
+      label: history.messages || history.summary ? `History · ${history.messages}${history.summary ? ' + summary' : ''}` : 'History',
+      title: `Conversation so far; the last call used ~${Math.round(history.contextTokens / 1000)}k tokens`,
+    },
+  ];
+}

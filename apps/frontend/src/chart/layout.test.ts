@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { DENSE_CARD } from './density.js';
+import { layoutChart } from './layout.js';
+import { edgeKey } from './chartView.js';
+import { gridCard, type Point } from './overviewLayout.js';
+import type { FlowEdge, FlowNode } from '../api/types.js';
+
+const node = (id: string, folder = id): FlowNode => ({ id, slug: id, folder, title: id, kind: 'folder' }) as FlowNode;
+const edge = (from: string, to: string, kind = 'dependency'): FlowEdge => ({ from, to, kind }) as FlowEdge;
+const card = { ...DENSE_CARD, columns: 4, titlePx: 15 };
+const options = { card, columns: 4 };
+
+const NODES = [
+  node('backend', 'apps/backend'),
+  node('cli', 'apps/cli'),
+  node('frontend', 'apps/frontend'),
+  node('anthropic', 'crates/anthropic'),
+  node('credentials', 'crates/credentials'),
+  node('openai', 'crates/openai'),
+  node('relay', 'crates/relay'),
+];
+const EDGES = [
+  edge('backend', 'frontend'),
+  edge('backend', 'anthropic'),
+  edge('backend', 'credentials'),
+  edge('backend', 'relay'),
+  edge('backend', 'openai'),
+  edge('cli', 'backend'),
+  edge('frontend', 'cli'),
+  edge('anthropic', 'openai'),
+  edge('anthropic', 'openai', 'data-flow'),
+  edge('credentials', 'cli'),
+];
+
+function crossings(positions: Map<string, Point>, routes: Map<string, Point[]>, edges: readonly FlowEdge[], size = card) {
+  let hits = 0;
+  for (const e of edges) {
+    const route = routes.get(edgeKey(e)) ?? [];
+    for (let i = 1; i < route.length; i++) {
+      const [a, b] = [route[i - 1]!, route[i]!];
+      for (const [id, p] of positions) {
+        if (id === e.from || id === e.to) continue;
+        if (Math.min(a.x, b.x) < p.x + size.width - 1 && Math.max(a.x, b.x) > p.x + 1 && Math.min(a.y, b.y) < p.y + size.height - 1 && Math.max(a.y, b.y) > p.y + 1) hits++;
+      }
+    }
+  }
+  return hits;
+}
+
+describe('layoutChart', () => {
+  it('groups a level with several folders and routes around the cards', async () => {
+    const { positions, routes, grouped } = await layoutChart(NODES, EDGES, options);
+    expect(grouped).toBe(true);
+    expect(positions.size).toBe(7);
+    expect(routes.size).toBe(9);
+    expect(crossings(positions, routes, EDGES)).toBe(0);
+  });
+
+  it('keeps a folder together in one block', async () => {
+    const { positions } = await layoutChart(NODES, EDGES, options);
+    const appsBottom = Math.max(...['backend', 'cli', 'frontend'].map((id) => positions.get(id)!.y));
+    const cratesTop = Math.min(...['anthropic', 'credentials', 'openai', 'relay'].map((id) => positions.get(id)!.y));
+    const cratesBottom = Math.max(...['anthropic', 'credentials', 'openai', 'relay'].map((id) => positions.get(id)!.y));
+    const appsTop = Math.min(...['backend', 'cli', 'frontend'].map((id) => positions.get(id)!.y));
+    expect(appsBottom < cratesTop || cratesBottom < appsTop).toBe(true);
+  });
+
+  it('lays a dense level out flat, without crossing cards', async () => {
+    const many = Array.from({ length: 18 }, (_, i) => node(`n${i}`, `a/n${i}`)).concat(node('z', 'b/z'));
+    const links = many.slice(1).map((n, i) => edge(many[i % 3]!.id, n.id));
+    const dense = gridCard('auto', many.length);
+    const { positions, routes, grouped } = await layoutChart(many, links, { card: dense, columns: 4 });
+    expect(grouped).toBe(false);
+    expect(crossings(positions, routes, links, dense)).toBe(0);
+  });
+
+  it('is deterministic for any input order', async () => {
+    const a = await layoutChart(NODES, EDGES, options);
+    const b = await layoutChart([...NODES].reverse(), [...EDGES].reverse(), options);
+    expect([...b.positions].sort()).toEqual([...a.positions].sort());
+  });
+
+  it('ignores containment edges and honours the direction', async () => {
+    const down = await layoutChart(NODES, [...EDGES, edge('backend', 'cli', 'contains')], options);
+    expect(down.routes.has('backend→cli')).toBe(false);
+    const right = await layoutChart(NODES, EDGES, { ...options, direction: 'RIGHT' });
+    expect(crossings(right.positions, right.routes, EDGES)).toBe(0);
+  });
+});
