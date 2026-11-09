@@ -7,6 +7,7 @@
 
 use std::path::Path;
 
+use crate::agent::mcp::McpTools;
 use crate::agent::store::{StoreError, ThreadHeader, ThreadStore};
 use crate::agent::worktree::{WorktreeError, WorktreeHelpers};
 
@@ -74,12 +75,18 @@ pub enum DeleteError {
 pub struct ThreadLifecycle;
 
 impl ThreadLifecycle {
-    /// Hides (`true`) or shows again (`false`) the thread in thread lists.
+    /// Hides (`true`) or shows again (`false`) the thread in thread lists. Archiving stops
+    /// its MCP servers; the next run starts them again.
     pub fn archive(root: &Path, id: &str, archived: bool) -> Result<ThreadHeader, StoreError> {
-        ThreadStore::new(root).set_archived(id, archived)
+        let header = ThreadStore::new(root).set_archived(id, archived)?;
+        if archived {
+            McpTools::stop_thread(id);
+        }
+        Ok(header)
     }
 
-    /// Deletes the thread log, its delegated children's logs, and its worktree folder (the
+    /// Stops the MCP servers of the thread and its delegated children, and deletes the
+    /// thread log, its delegated children's logs, and its worktree folder (the
     /// branch stays). Refuses a delegated child, and uncommitted changes unless `force`.
     /// The caller makes sure no run holds the thread.
     pub fn delete(input: DeleteInput<'_>) -> Result<DeletedThread, DeleteError> {
@@ -93,6 +100,10 @@ impl ThreadLifecycle {
             .map(|child| store.lock(child))
             .collect::<Result<Vec<_>, _>>()?;
         Self::check_worktree(root, &header, force)?;
+        children
+            .iter()
+            .chain(std::iter::once(&header.id))
+            .for_each(|thread| McpTools::stop_thread(thread));
         let worktree = Self::remove_worktree(root, &header, force)?;
         for child in &children {
             store.remove(child)?;
@@ -218,6 +229,40 @@ mod tests {
             delegated_by_call: None,
             archived: false,
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn archive_and_delete_stop_the_mcp_servers() {
+        use crate::agent::McpStart;
+        use crate::agent::mcp::tests::{alive, gone, pid_server, wait_for_pid};
+        let root = repo();
+        let pid_file = pid_server(&root);
+        thread(&root, header("mcp1"), false);
+        let start = || McpStart {
+            workspace_root: &root,
+            thread_id: "mcp1",
+            scope: ".",
+        };
+
+        drop(McpTools::start(start()).await);
+        let pid = wait_for_pid(&pid_file).await;
+        assert!(alive(&pid));
+        ThreadLifecycle::archive(&root, "mcp1", false).unwrap();
+        assert!(alive(&pid), "showing a thread again stops nothing");
+        ThreadLifecycle::archive(&root, "mcp1", true).unwrap();
+        assert!(gone(&pid).await, "archive stops the server");
+
+        std::fs::remove_file(&pid_file).unwrap();
+        drop(McpTools::start(start()).await);
+        let pid = wait_for_pid(&pid_file).await;
+        assert!(alive(&pid));
+        ThreadLifecycle::delete(DeleteInput {
+            root: &root,
+            id: "mcp1",
+            force: false,
+        })
+        .unwrap();
+        assert!(gone(&pid).await, "delete stops the server");
     }
 
     /// A saved thread; `worktree` gives it its own worktree.

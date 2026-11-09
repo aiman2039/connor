@@ -3,15 +3,17 @@
 //! Each server in `.connor.jsonc` `mcp` (root → thread scope; a deeper folder replaces a
 //! server of the same name) runs as a stdio child process (argv, no shell) from the
 //! thread's root. Its tools go to the model as `mcp__<server>__<tool>`. Every call needs
-//! the user's approval. Started servers stay up per thread for the life of the process;
-//! a changed config restarts the server, a removed one stops it. A server that does not
-//! start becomes a notice; the run continues without it.
+//! the user's approval. Started servers stay up per thread while the thread is in use; a
+//! changed config restarts the server, a removed one stops it. Deleting or archiving the
+//! thread stops its servers, and a thread idle for [`IDLE_AFTER`] loses them at the next
+//! run of any thread (its own next run starts them again). A server that does not start
+//! becomes a notice; the run continues without it.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock, ResourceContents, Tool};
 use rmcp::service::RunningService;
@@ -30,6 +32,8 @@ const MCP_PREFIX: &str = "mcp__";
 const START_TIMEOUT: Duration = Duration::from_secs(20);
 const CALL_TIMEOUT: Duration = Duration::from_mins(1);
 const STOP_TIMEOUT: Duration = Duration::from_secs(3);
+/// A thread with no run for this long gives up its servers.
+const IDLE_AFTER: Duration = Duration::from_mins(30);
 /// The strictest tool-name limit of the model APIs.
 const MAX_TOOL_NAME: usize = 64;
 /// Bytes of server stderr kept for a start failure message.
@@ -40,8 +44,14 @@ type Client = RunningService<RoleClient, ()>;
 /// Started servers of one thread, by server name.
 type ThreadServers = Arc<tokio::sync::Mutex<BTreeMap<String, Arc<McpServer>>>>;
 
-/// Started servers per (thread root, thread id), for the life of the process.
-static STARTED: LazyLock<Mutex<HashMap<(PathBuf, String), ThreadServers>>> =
+/// A thread's servers and when a run last asked for them.
+struct ThreadEntry {
+    servers: ThreadServers,
+    last_used: Instant,
+}
+
+/// Started servers per (thread root, thread id).
+static STARTED: LazyLock<Mutex<HashMap<(PathBuf, String), ThreadEntry>>> =
     LazyLock::new(Default::default);
 
 /// (thread root, thread id, server name).
@@ -119,6 +129,7 @@ impl McpTools {
             thread_id,
             scope,
         } = input;
+        Self::reap_idle(IDLE_AFTER);
         let (configs, mut notices) = Self::collect(workspace_root, scope);
         let Some(entry) = Self::thread_entry(workspace_root, thread_id, !configs.is_empty()) else {
             return (Self::default(), notices);
@@ -179,6 +190,46 @@ impl McpTools {
         }
         let error = Self::start_error(workspace_root, thread_id, name);
         Ok(Self::state_of(name, &config, Some(&started), error))
+    }
+
+    /// Stops the thread's servers. Dropping a client ends its child process on the
+    /// runtime, so this works from any thread. A run still holding a server keeps it until
+    /// the run ends.
+    pub fn stop_thread(thread_id: &str) {
+        let stopped = Self::take_entries(|(_, id), _| id == thread_id);
+        START_ERRORS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(_, id, _), _| id != thread_id);
+        drop(stopped);
+    }
+
+    /// Stops the servers of threads with no run for `idle_after`.
+    fn reap_idle(idle_after: Duration) {
+        let reaped = Self::take_entries(|_, entry| {
+            entry.last_used.elapsed() >= idle_after && !Self::in_use(&entry.servers)
+        });
+        drop(reaped);
+    }
+
+    /// Whether a run or another caller holds the thread's servers now.
+    fn in_use(servers: &ThreadServers) -> bool {
+        servers.try_lock().map_or(true, |started| {
+            started.values().any(|s| Arc::strong_count(s) > 1)
+        })
+    }
+
+    /// Removes the matching entries. The caller drops them after the lock is released.
+    fn take_entries(
+        matches: impl Fn(&(PathBuf, String), &ThreadEntry) -> bool,
+    ) -> Vec<ThreadEntry> {
+        let mut all = STARTED.lock().unwrap_or_else(PoisonError::into_inner);
+        let keys: Vec<(PathBuf, String)> = all
+            .iter()
+            .filter(|(key, entry)| matches(key, entry))
+            .map(|(key, _)| key.clone())
+            .collect();
+        keys.iter().filter_map(|key| all.remove(key)).collect()
     }
 
     /// Starts one server and records (or clears) its start error for `/mcp`.
@@ -337,9 +388,14 @@ impl McpTools {
         let key = (workspace_root.to_path_buf(), thread_id.to_string());
         let mut all = STARTED.lock().unwrap_or_else(PoisonError::into_inner);
         if create {
-            return Some(all.entry(key).or_default().clone());
+            let entry = all.entry(key).or_insert_with(|| ThreadEntry {
+                servers: ThreadServers::default(),
+                last_used: Instant::now(),
+            });
+            entry.last_used = Instant::now();
+            return Some(entry.servers.clone());
         }
-        all.get(&key).cloned()
+        all.get(&key).map(|entry| entry.servers.clone())
     }
 
     async fn stop_unused(
@@ -564,7 +620,7 @@ impl McpServer {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use serde_json::json;
 
     use super::*;
@@ -616,6 +672,114 @@ while IFS= read -r line; do
   esac
 done
 "#;
+
+    /// `FAKE_MCP` that writes its process id to the returned file first.
+    pub(crate) fn pid_server(dir: &Path) -> PathBuf {
+        let pid = dir.join("pid");
+        std::fs::write(
+            dir.join("fake-mcp.sh"),
+            format!("echo $$ > '{}'\n{FAKE_MCP}", pid.display()),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join(META_FILE),
+            json!({ "mcp": { "fake": {
+                "command": ["sh", dir.join("fake-mcp.sh").display().to_string()] } } })
+            .to_string(),
+        )
+        .unwrap();
+        pid
+    }
+
+    fn fresh_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("connor-mcp-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    pub(crate) fn alive(pid: &str) -> bool {
+        std::process::Command::new("kill")
+            .args(["-0", pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    }
+
+    /// The server's process id, once it runs.
+    pub(crate) async fn wait_for_pid(file: &Path) -> String {
+        for _ in 0..200 {
+            if let Ok(pid) = std::fs::read_to_string(file)
+                && !pid.trim().is_empty()
+            {
+                return pid.trim().to_string();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        String::new()
+    }
+
+    pub(crate) async fn gone(pid: &str) -> bool {
+        for _ in 0..500 {
+            if !alive(pid) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        false
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn stop_thread_ends_the_process_from_a_plain_thread() {
+        let dir = fresh_dir("stop");
+        let id = "t-stop";
+        let pid_file = pid_server(&dir);
+        let start = || McpStart {
+            workspace_root: &dir,
+            thread_id: id,
+            scope: ".",
+        };
+        let (tools, notices) = McpTools::start(start()).await;
+        assert_eq!(tools.specs().len(), 2, "{notices:?}");
+        let pid = wait_for_pid(&pid_file).await;
+        assert!(alive(&pid), "the server runs");
+        drop(tools);
+
+        // The TUI deletes from its own thread, outside the runtime.
+        std::thread::spawn(move || McpTools::stop_thread(id))
+            .join()
+            .unwrap();
+        assert!(gone(&pid).await, "the server process is gone");
+        let (servers, _) = McpTools::status(start());
+        assert_eq!(servers[0].state, McpState::Stopped);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn idle_threads_lose_their_servers_unless_a_run_holds_them() {
+        let dir = fresh_dir("idle");
+        let id = "t-idle";
+        let pid_file = pid_server(&dir);
+        let start = || McpStart {
+            workspace_root: &dir,
+            thread_id: id,
+            scope: ".",
+        };
+        let (tools, _) = McpTools::start(start()).await;
+        let pid = wait_for_pid(&pid_file).await;
+
+        McpTools::reap_idle(Duration::ZERO);
+        assert!(alive(&pid), "a run still holds the server");
+        let (servers, _) = McpTools::status(start());
+        assert_eq!(servers[0].state, McpState::Running);
+
+        drop(tools);
+        McpTools::reap_idle(IDLE_AFTER);
+        let (servers, _) = McpTools::status(start());
+        assert_eq!(servers[0].state, McpState::Running, "recently used");
+        McpTools::reap_idle(Duration::ZERO);
+        assert!(gone(&pid).await, "the idle server is stopped");
+    }
 
     #[tokio::test]
     async fn status_shows_failures_and_restart_starts_the_server_again() {

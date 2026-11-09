@@ -977,6 +977,12 @@
         "signature": "pub fn status(input: McpStart<'_>) -> (Vec<McpServerState>, Vec<String>)"
       },
       {
+        "path": "connor_backend::agent::mcp::McpTools",
+        "kind": "StaticMethod",
+        "name": "stop_thread",
+        "signature": "pub fn stop_thread(thread_id: &str)"
+      },
+      {
         "path": "connor_backend::agent::mentions",
         "kind": "Struct",
         "name": "MentionHelpers",
