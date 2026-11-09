@@ -105,3 +105,8 @@ answer `y`. In CI or a script, pass `--trust` or set `CONNOR_TRUST_REPO=1`.
 ## Commands run without a sandbox (Linux)
 
 Install bubblewrap (`bwrap`). Without it, agent commands run unsandboxed.
+
+Connor also runs `bwrap` once at startup. On Ubuntu 24.04, AppArmor can block unprivileged
+user namespaces, so `bwrap` is installed but cannot run, and Connor reports no sandbox. To
+allow it, add an AppArmor profile for `bwrap`, or as root run
+`sysctl kernel.apparmor_restrict_unprivileged_userns=0`.

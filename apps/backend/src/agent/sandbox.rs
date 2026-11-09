@@ -12,6 +12,8 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 use crate::api::BASELINE_FILE;
 use crate::scope::META_FILE;
@@ -42,11 +44,45 @@ impl Sandbox {
             && ["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap"]
                 .iter()
                 .any(|p| exists(p))
+            && Self::bubblewrap_works()
         {
             Self::Bubblewrap
         } else {
             Self::None
         }
+    }
+
+    /// Runs `bwrap` once per process. AppArmor can block user namespaces (Ubuntu 24.04), so
+    /// the program exists but every command fails.
+    fn bubblewrap_works() -> bool {
+        static WORKS: OnceLock<bool> = OnceLock::new();
+        *WORKS.get_or_init(|| {
+            let args = [
+                "--ro-bind",
+                "/",
+                "/",
+                "--dev",
+                "/dev",
+                "--proc",
+                "/proc",
+                "--die-with-parent",
+                "--",
+                "true",
+            ];
+            let works = Command::new("bwrap")
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success());
+            if !works {
+                tracing::warn!(
+                    "bubblewrap is installed but cannot run; agent commands run without an OS sandbox. See docs/troubleshooting.md"
+                );
+            }
+            works
+        })
     }
 
     /// The argv that runs `argv` inside the sandbox. Writable folders that do not exist
@@ -130,9 +166,14 @@ impl Sandbox {
         format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
     }
 
-    /// True when command output shows a write the sandbox refused.
-    pub fn blocked_write(output: &str) -> bool {
-        output.contains("Operation not permitted") || output.contains("Read-only file system")
+    /// True when command output shows a write this sandbox refused. Each sandbox has one
+    /// error: other programs print "Operation not permitted" for their own reasons.
+    pub fn blocked_write(self, output: &str) -> bool {
+        match self {
+            Self::Seatbelt => output.contains("Operation not permitted"),
+            Self::Bubblewrap => output.contains("Read-only file system"),
+            Self::None => false,
+        }
     }
 }
 
@@ -232,6 +273,17 @@ mod tests {
             scope: root.to_path_buf(),
             writable: writable.to_vec(),
         }
+    }
+
+    #[test]
+    fn blocked_write_looks_for_the_error_of_this_sandbox() {
+        let eperm = "chown: x: Operation not permitted";
+        let erofs = "touch: x: Read-only file system";
+        assert!(Sandbox::Seatbelt.blocked_write(eperm));
+        assert!(!Sandbox::Seatbelt.blocked_write(erofs));
+        assert!(Sandbox::Bubblewrap.blocked_write(erofs));
+        assert!(!Sandbox::Bubblewrap.blocked_write(eperm));
+        assert!(!Sandbox::None.blocked_write(eperm));
     }
 
     #[test]
@@ -395,8 +447,6 @@ mod tests {
         assert!(!out.status.success());
         assert!(base.join("in/a").exists());
         assert!(!base.join("out/b").exists());
-        assert!(Sandbox::blocked_write(&String::from_utf8_lossy(
-            &out.stderr
-        )));
+        assert!(Sandbox::Seatbelt.blocked_write(&String::from_utf8_lossy(&out.stderr)));
     }
 }
