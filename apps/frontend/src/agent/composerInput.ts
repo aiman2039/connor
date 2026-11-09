@@ -140,8 +140,8 @@ export function queueAfterRun(queued: QueuedMessage | null, outcome: RunOutcome)
 }
 
 /** The run's end for the queue. */
-export function runOutcome(response: { end: string; thread: { pending?: unknown } } | null): RunOutcome {
+export function runOutcome(response: { end: string } | null): RunOutcome {
   if (!response) return 'stopped';
-  if (response.thread.pending || response.end === 'paused') return 'paused';
+  if (response.end === 'paused') return 'paused';
   return response.end === 'done' || response.end === 'step_limit' ? 'ended' : 'stopped';
 }

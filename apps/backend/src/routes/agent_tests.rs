@@ -76,7 +76,10 @@ async fn agent_thread_pauses_on_out_of_scope_write_and_resumes() {
     .await
     .unwrap()
     .0;
-    assert_eq!(paused.end, "paused");
+    assert_eq!(paused.end.tag(), "paused");
+    let json = serde_json::to_value(&paused).unwrap();
+    assert_eq!(json["end"], "paused", "the tag stays a plain string field");
+    assert!(json["approval"].is_object());
     assert!(paused.thread.pending.is_some());
     assert!(!root.join("b/x.txt").exists());
 
@@ -90,7 +93,7 @@ async fn agent_thread_pauses_on_out_of_scope_write_and_resumes() {
     .await
     .unwrap()
     .0;
-    assert_eq!(done.end, "done");
+    assert_eq!(done.end.tag(), "done");
     assert_eq!(std::fs::read_to_string(root.join("b/x.txt")).unwrap(), "hi");
     let kinds: Vec<String> = done
         .thread
@@ -153,7 +156,7 @@ async fn agent_plan_and_bang_command_routes() {
     .await
     .unwrap()
     .0;
-    assert_eq!(ran.end, "done");
+    assert_eq!(ran.end.tag(), "done");
     // The `[command]` note shows as the command and its result, as it ran.
     let n = ran.thread.transcript.len();
     assert!(
@@ -177,7 +180,10 @@ async fn agent_plan_and_bang_command_routes() {
     .await
     .unwrap()
     .0;
-    assert_eq!(paused.end, "paused");
+    assert_eq!(paused.end.tag(), "paused");
+    let json = serde_json::to_value(&paused).unwrap();
+    assert_eq!(json["end"], "paused", "the tag stays a plain string field");
+    assert!(json["approval"].is_object());
     assert!(paused.thread.pending.is_some());
     let resumed = RouteHelpers::decide_agent_permission(
         State(Arc::clone(&state)),
@@ -189,7 +195,7 @@ async fn agent_plan_and_bang_command_routes() {
     .await
     .unwrap()
     .0;
-    assert_eq!(resumed.end, "done");
+    assert_eq!(resumed.end.tag(), "done");
     assert!(root.join("a/new.txt").exists());
 
     let planned = RouteHelpers::set_agent_plan(
@@ -209,7 +215,7 @@ async fn agent_plan_and_bang_command_routes() {
     .await
     .unwrap()
     .0;
-    assert_eq!(refused.end, "done");
+    assert_eq!(refused.end.tag(), "done");
     assert!(refused.thread.plan && !root.join("a/other.txt").exists());
     // The plan mode notice is logged: the reopened thread shows the same lines.
     assert!(refused.thread.transcript.iter().any(|e| matches!(
@@ -365,7 +371,7 @@ async fn images_are_sent_saved_and_served() {
     .await
     .unwrap()
     .0;
-    assert_eq!(run.end, "done");
+    assert_eq!(run.end.tag(), "done");
     let agent::TranscriptEntry::Image {
         sha256,
         media_type,
@@ -427,7 +433,7 @@ async fn thread_runs_on_its_own_provider_and_model() {
         ("openrouter", "openai/gpt-5-nano")
     );
     let run = send(&state, &created.id, "hi").await.unwrap();
-    assert_eq!(run.end, "done");
+    assert_eq!(run.end.tag(), "done");
     assert_eq!(calls(&router), 1);
 
     // The default (provider only → its first curated model when not the default's).

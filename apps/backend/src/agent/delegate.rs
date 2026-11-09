@@ -292,6 +292,7 @@ impl AgentRunner<'_> {
                 false,
             ),
             Ok(RunEnd::Blocked(reason)) => (format!("blocked: {reason}"), false),
+            Ok(RunEnd::Cancelled) => ("cancelled by the user".to_string(), false),
             Err(err) => (format!("failed: {err}"), false),
         };
         let outcome = match save_error {

@@ -313,7 +313,7 @@ impl PromptRun<'_> {
         Self::announce(&mut state, &mut stream);
         self.settle_pending(&mut state, &mut stream).await?;
         let end = if self.slot.cancelled() {
-            RunEnd::Blocked("cancelled by the user".to_string())
+            RunEnd::Cancelled
         } else {
             Self::attach_images(&mut state, &input.images)?;
             let first = self.send(&mut state, &input.text, &mut stream).await;
@@ -482,6 +482,7 @@ impl PromptRun<'_> {
             RunEnd::Done(StopReason::MaxTokens) => AcpStop::MaxTokens,
             RunEnd::Done(StopReason::Refusal(_)) => AcpStop::Refusal,
             RunEnd::StepLimit => AcpStop::MaxTurnRequests,
+            RunEnd::Cancelled => AcpStop::Cancelled,
             RunEnd::Blocked(reason) => {
                 stream.send(EventMapper::message(format!(
                     "The message was not sent: {reason}"

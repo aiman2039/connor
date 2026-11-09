@@ -422,15 +422,45 @@ impl DelegationStatus {
     }
 }
 
-/// How a run stopped.
+/// How a run call returned. Serialized into the run response with `end` as its tag
+/// (`done`, `paused`, `step_limit`, `blocked`, `cancelled`) and its data beside the tag.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunEnd {
     Done(StopReason),
     Paused(Approval),
     StepLimit,
-    /// The run stopped without a model reply: a `user_prompt_submit` hook blocked the
-    /// message (nothing was sent), or the frontend cancelled the run.
+    /// A `user_prompt_submit` hook blocked the message; nothing was sent.
     Blocked(String),
+    /// The frontend cancelled the run.
+    Cancelled,
+}
+
+impl RunEnd {
+    /// The tag of this end in the run response.
+    pub fn tag(&self) -> &'static str {
+        match self {
+            Self::Done(_) => "done",
+            Self::Paused(_) => "paused",
+            Self::StepLimit => "step_limit",
+            Self::Blocked(_) => "blocked",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
+impl Serialize for RunEnd {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("end", self.tag())?;
+        match self {
+            Self::Done(stop) => map.serialize_entry("stop", stop)?,
+            Self::Paused(approval) => map.serialize_entry("approval", approval)?,
+            Self::Blocked(reason) => map.serialize_entry("reason", reason)?,
+            Self::StepLimit | Self::Cancelled => {}
+        }
+        map.end()
+    }
 }
 
 /// One part of the system prompt and its estimated size (context receipt).
@@ -562,6 +592,22 @@ mod tests {
         ContentBlock::Text {
             text: t.to_string(),
         }
+    }
+
+    #[test]
+    fn run_end_is_tagged_with_its_data_beside_the_tag() {
+        let done = serde_json::to_value(RunEnd::Done(StopReason::EndTurn)).unwrap();
+        assert_eq!(
+            done,
+            serde_json::json!({ "end": "done", "stop": "end_turn" })
+        );
+        let cancelled = serde_json::to_value(RunEnd::Cancelled).unwrap();
+        assert_eq!(cancelled, serde_json::json!({ "end": "cancelled" }));
+        let blocked = serde_json::to_value(RunEnd::Blocked("no".to_string())).unwrap();
+        assert_eq!(
+            blocked,
+            serde_json::json!({ "end": "blocked", "reason": "no" })
+        );
     }
 
     #[test]

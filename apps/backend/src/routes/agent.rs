@@ -325,8 +325,10 @@ pub struct WorktreeView {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentRunResponse {
-    /// `done`, `paused`, `step_limit`, or `blocked` (a prompt hook refused the message).
-    pub end: &'static str,
+    /// `end` is the tag: `done`, `paused`, `step_limit`, `blocked` (a prompt hook refused
+    /// the message) or `cancelled`; `stop`, `approval` and `reason` sit beside it.
+    #[serde(flatten)]
+    pub end: RunEnd,
     pub events: Vec<AgentEvent>,
     pub thread: AgentThreadView,
 }
@@ -871,14 +873,8 @@ impl RouteHelpers {
         }
         // Save even when the model call failed: the user's message is kept as the unsent tail.
         store.save(&mut thread, saved)?;
-        let end = match result? {
-            RunEnd::Done(_) => "done",
-            RunEnd::Paused(_) => "paused",
-            RunEnd::StepLimit => "step_limit",
-            RunEnd::Blocked(_) => "blocked",
-        };
         Ok(Json(AgentRunResponse {
-            end,
+            end: result?,
             events,
             thread: Self::view(&root, &header, &thread),
         }))
