@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn real_index_baseline_drift_is_c0013() {
         if !rust_analyzer_available() {
-            eprintln!("skipped: rust-analyzer not installed");
+            crate::scope::test_skip::skipped("rust-analyzer not installed");
             return;
         }
         let dir = workspace(A_LIB);

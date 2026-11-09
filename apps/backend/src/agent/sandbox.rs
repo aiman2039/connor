@@ -388,8 +388,11 @@ mod tests {
 
     #[test]
     fn seatbelt_denies_protected_paths_in_a_writable_scope() {
+        if !cfg!(target_os = "macos") {
+            return;
+        }
         if Sandbox::detect() != Sandbox::Seatbelt {
-            eprintln!("skipped: no seatbelt");
+            crate::scope::test_skip::skipped("no seatbelt");
             return;
         }
         let root = protected_repo("seatbelt");
@@ -424,8 +427,11 @@ mod tests {
 
     #[test]
     fn seatbelt_allows_only_listed_dirs() {
+        if !cfg!(target_os = "macos") {
+            return;
+        }
         if Sandbox::detect() != Sandbox::Seatbelt {
-            eprintln!("skipped: no seatbelt");
+            crate::scope::test_skip::skipped("no seatbelt");
             return;
         }
         let base = std::env::temp_dir().join(format!("connor-sandbox-{}", std::process::id()));

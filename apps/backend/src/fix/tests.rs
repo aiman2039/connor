@@ -228,7 +228,7 @@ fn rust_analyzer_available() -> bool {
 #[test]
 fn real_index_fix_uses_declares_the_dependency() {
     if !rust_analyzer_available() {
-        eprintln!("skipped: rust-analyzer not installed");
+        crate::scope::test_skip::skipped("rust-analyzer not installed");
         return;
     }
     let dir = fixture(&[

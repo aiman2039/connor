@@ -8,6 +8,8 @@ use sha2::{Digest, Sha256};
 use crate::error::BackendError;
 
 pub mod atomic;
+#[cfg(test)]
+pub(crate) mod test_skip;
 pub mod trust;
 
 pub use atomic::{AtomicFile, ConnorMetaLock};

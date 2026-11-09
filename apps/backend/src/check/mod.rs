@@ -590,7 +590,7 @@ mod tests {
     #[test]
     fn real_index_reports_undeclared_call() {
         if !rust_analyzer_available() {
-            eprintln!("skipped: rust-analyzer not installed");
+            crate::scope::test_skip::skipped("rust-analyzer not installed");
             return;
         }
         let report = run(&workspace(""));
@@ -604,7 +604,7 @@ mod tests {
     #[test]
     fn real_index_accepts_declared_call() {
         if !rust_analyzer_available() {
-            eprintln!("skipped: rust-analyzer not installed");
+            crate::scope::test_skip::skipped("rust-analyzer not installed");
             return;
         }
         let report = run(&workspace("\"b\""));
@@ -749,7 +749,7 @@ mod tests {
     #[test]
     fn real_index_never_dependency_is_c0010() {
         if !rust_analyzer_available() {
-            eprintln!("skipped: rust-analyzer not installed");
+            crate::scope::test_skip::skipped("rust-analyzer not installed");
             return;
         }
         let dir = workspace("");
@@ -774,7 +774,7 @@ mod tests {
     #[test]
     fn real_index_checks_flow_steps() {
         if !rust_analyzer_available() {
-            eprintln!("skipped: rust-analyzer not installed");
+            crate::scope::test_skip::skipped("rust-analyzer not installed");
             return;
         }
         let dir = workspace("");
@@ -818,7 +818,7 @@ mod tests {
     #[test]
     fn real_index_open_flow_step_can_be_allowed() {
         if !rust_analyzer_available() {
-            eprintln!("skipped: rust-analyzer not installed");
+            crate::scope::test_skip::skipped("rust-analyzer not installed");
             return;
         }
         let dir = workspace("");
@@ -959,7 +959,7 @@ mod tests {
     #[test]
     fn real_index_reports_a_cycle_unless_the_root_turns_it_off() {
         if !rust_analyzer_available() {
-            eprintln!("skipped: rust-analyzer not installed");
+            crate::scope::test_skip::skipped("rust-analyzer not installed");
             return;
         }
         let report = run(&cyclic_workspace("component .\n"));
@@ -975,7 +975,7 @@ mod tests {
     #[test]
     fn real_index_counts_a_constant_as_a_dependency() {
         if !rust_analyzer_available() {
-            eprintln!("skipped: rust-analyzer not installed");
+            crate::scope::test_skip::skipped("rust-analyzer not installed");
             return;
         }
         let report = run(&const_workspace("component src/a\n"));

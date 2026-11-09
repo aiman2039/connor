@@ -1867,7 +1867,7 @@ mod tests {
     #[tokio::test]
     async fn approved_command_blocked_by_sandbox_asks_again_then_runs_unsandboxed() {
         if crate::agent::Sandbox::detect() == crate::agent::Sandbox::None {
-            eprintln!("skipped: no OS sandbox");
+            crate::scope::test_skip::skipped("no OS sandbox");
             return;
         }
         let mut f = Fixture::new(vec![
