@@ -135,6 +135,35 @@ findings of later stages as fixed. It does not work with `--fix`. Each result ha
     sarif_file: connor.sarif
 ```
 
+## Baseline: only new findings fail
+
+For a repo with many findings on day one, `allow` lines (one per finding, reason
+required) do not scale. A baseline records today's findings, and later runs fail only on
+new ones:
+
+    connor check --baseline connor-check-baseline.json
+
+- The file does not exist: the check writes the current failing findings to it and exits 0. Commit the file.
+- The file exists: the check fails only on findings that are not in it, and prints `baseline <file>: 1 new, 2 fixed, 5 unchanged`, one `fixed:` line per finding that went away.
+- `--update-baseline` rewrites the file with the current findings (use it after fixing some).
+
+A finding's identity is its code, component and target, not its line, so moving code does
+not make it new. Findings with the same key are counted. Warnings are not in a baseline.
+
+Against a branch, with no file:
+
+    connor check --new-since origin/master
+
+This runs the check on the merge-base of `HEAD` and the revision in a temporary git
+worktree, with the `node_modules` of the main tree linked in for the TypeScript indexer,
+and reports the same new, fixed and unchanged counts. It builds the code index for that
+commit, so the first run can take minutes.
+
+Both run every stage, so a baselined stage does not hide findings in later stages. Both
+use the exit codes 0 = no new findings, 1 = new findings, 2 = could not run. `--format
+json` adds `baseline` (`base`, `new`, `fixed`, `unchanged`). They do not work with `--fix`
+or `--format sarif`.
+
 ## Mechanical fixes
 
     connor check --fix --dry-run    # print a unified diff; write nothing; exit 1 if there is something to fix

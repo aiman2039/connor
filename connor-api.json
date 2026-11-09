@@ -4207,6 +4207,84 @@
         "signature": "pub manifest: Option<String>"
       },
       {
+        "path": "connor_backend::check::baseline",
+        "kind": "Struct",
+        "name": "Baseline",
+        "signature": "pub struct Baseline"
+      },
+      {
+        "path": "connor_backend::check::baseline",
+        "kind": "Struct",
+        "name": "BaselineDiff",
+        "signature": "pub struct BaselineDiff"
+      },
+      {
+        "path": "connor_backend::check::baseline",
+        "kind": "Struct",
+        "name": "BaselineHelpers",
+        "signature": "pub struct BaselineHelpers"
+      },
+      {
+        "path": "connor_backend::check::baseline::Baseline",
+        "kind": "Field",
+        "name": "findings",
+        "signature": "pub findings: BTreeMap<String, usize, Global>"
+      },
+      {
+        "path": "connor_backend::check::baseline::Baseline",
+        "kind": "Field",
+        "name": "version",
+        "signature": "pub version: u32"
+      },
+      {
+        "path": "connor_backend::check::baseline::BaselineDiff",
+        "kind": "Field",
+        "name": "fixed",
+        "signature": "pub fixed: BTreeMap<String, usize, Global>"
+      },
+      {
+        "path": "connor_backend::check::baseline::BaselineDiff",
+        "kind": "Field",
+        "name": "new",
+        "signature": "pub new: Vec<Diagnostic, Global>"
+      },
+      {
+        "path": "connor_backend::check::baseline::BaselineDiff",
+        "kind": "Field",
+        "name": "unchanged",
+        "signature": "pub unchanged: usize"
+      },
+      {
+        "path": "connor_backend::check::baseline::BaselineHelpers",
+        "kind": "StaticMethod",
+        "name": "at_merge_base",
+        "signature": "pub fn at_merge_base(root: &Path, scip: &ScipIndex, rev: &str) -> Result<(String, Baseline), BackendError>"
+      },
+      {
+        "path": "connor_backend::check::baseline::BaselineHelpers",
+        "kind": "StaticMethod",
+        "name": "compare",
+        "signature": "pub fn compare(baseline: &Baseline, diagnostics: &[Diagnostic]) -> BaselineDiff"
+      },
+      {
+        "path": "connor_backend::check::baseline::BaselineHelpers",
+        "kind": "StaticMethod",
+        "name": "read",
+        "signature": "pub fn read(path: &Path) -> Result<Option<Baseline>, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::baseline::BaselineHelpers",
+        "kind": "StaticMethod",
+        "name": "snapshot",
+        "signature": "pub fn snapshot(report: &CheckReport) -> Baseline"
+      },
+      {
+        "path": "connor_backend::check::baseline::BaselineHelpers",
+        "kind": "StaticMethod",
+        "name": "write",
+        "signature": "pub fn write(path: &Path, baseline: &Baseline) -> Result<(), BackendError>"
+      },
+      {
         "path": "connor_backend::check::components",
         "kind": "Struct",
         "name": "Component",
@@ -13151,6 +13229,72 @@
         "signature": "pub root: Option<PathBuf>"
       },
       {
+        "path": "connor_cli::baseline",
+        "kind": "Enum",
+        "name": "BaselineSource",
+        "signature": "pub enum BaselineSource<'a>"
+      },
+      {
+        "path": "connor_cli::baseline",
+        "kind": "Struct",
+        "name": "BaselineRun",
+        "signature": "pub struct BaselineRun<'a>"
+      },
+      {
+        "path": "connor_cli::baseline::BaselineRun",
+        "kind": "Field",
+        "name": "format",
+        "signature": "pub format: CheckFormat"
+      },
+      {
+        "path": "connor_cli::baseline::BaselineRun",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: &'a Path"
+      },
+      {
+        "path": "connor_cli::baseline::BaselineRun",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: BaselineSource<'a>"
+      },
+      {
+        "path": "connor_cli::baseline::BaselineRun<'_>",
+        "kind": "Method",
+        "name": "execute",
+        "signature": "pub fn execute(&self) -> Result<ExitCode, String>"
+      },
+      {
+        "path": "connor_cli::baseline::BaselineSource",
+        "kind": "EnumMember",
+        "name": "File",
+        "signature": "File"
+      },
+      {
+        "path": "connor_cli::baseline::BaselineSource",
+        "kind": "EnumMember",
+        "name": "NewSince",
+        "signature": "NewSince"
+      },
+      {
+        "path": "connor_cli::baseline::BaselineSource::File",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: &'a Path"
+      },
+      {
+        "path": "connor_cli::baseline::BaselineSource::File",
+        "kind": "Field",
+        "name": "update",
+        "signature": "pub update: bool"
+      },
+      {
+        "path": "connor_cli::baseline::BaselineSource::NewSince",
+        "kind": "Field",
+        "name": "rev",
+        "signature": "pub rev: &'a str"
+      },
+      {
         "path": "connor_cli::chat",
         "kind": "Struct",
         "name": "ChatArgs",
@@ -13221,6 +13365,12 @@
         "kind": "StaticMethod",
         "name": "json",
         "signature": "pub fn json(report: &CheckReport) -> Result<String, serde_json::Error>"
+      },
+      {
+        "path": "connor_cli::render::RenderHelpers",
+        "kind": "StaticMethod",
+        "name": "json_with_baseline",
+        "signature": "pub fn json_with_baseline(report: &CheckReport, baseline: &serde_json::Value) -> Result<String, serde_json::Error>"
       },
       {
         "path": "connor_cli::render::RenderHelpers",

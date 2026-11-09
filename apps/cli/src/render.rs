@@ -154,6 +154,16 @@ impl RenderHelpers {
         Self::pretty(&value)
     }
 
+    /// `connor check --baseline --format json`: [`RenderHelpers::json`] plus `baseline`.
+    pub fn json_with_baseline(
+        report: &CheckReport,
+        baseline: &serde_json::Value,
+    ) -> Result<String, serde_json::Error> {
+        let mut value = Self::json_value(report);
+        value["baseline"] = baseline.clone();
+        Self::pretty(&value)
+    }
+
     fn json_value(report: &CheckReport) -> serde_json::Value {
         let components: Vec<&str> = report
             .components
