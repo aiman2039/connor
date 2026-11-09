@@ -3431,12 +3431,6 @@
       {
         "path": "connor_backend::agent::toolbox::mcp::McpServerState",
         "kind": "Field",
-        "name": "error",
-        "signature": "pub error: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::toolbox::mcp::McpServerState",
-        "kind": "Field",
         "name": "name",
         "signature": "pub name: String"
       },
@@ -3445,12 +3439,6 @@
         "kind": "Field",
         "name": "state",
         "signature": "pub state: McpState"
-      },
-      {
-        "path": "connor_backend::agent::toolbox::mcp::McpServerState",
-        "kind": "Field",
-        "name": "tools",
-        "signature": "pub tools: Vec<String, Global>"
       },
       {
         "path": "connor_backend::agent::toolbox::mcp::McpStart",
@@ -3493,6 +3481,24 @@
         "kind": "EnumMember",
         "name": "Stopped",
         "signature": "Stopped"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpState",
+        "kind": "Method",
+        "name": "as_str",
+        "signature": "pub fn as_str(&self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpState::Failed",
+        "kind": "Field",
+        "name": "error",
+        "signature": "pub error: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpState::Running",
+        "kind": "Field",
+        "name": "tools",
+        "signature": "pub tools: Vec<String, Global>"
       },
       {
         "path": "connor_backend::agent::toolbox::mcp::McpTools",

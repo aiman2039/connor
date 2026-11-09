@@ -964,7 +964,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
       void inspectApi
         .restartMcp(thread.id, parsed.name)
         .then((s) => {
-          setNotes([s.state === 'running' ? `MCP server ${s.name} is running (${s.tools.length} tool(s)).` : `MCP server ${s.name} did not start: ${s.error ?? s.state}`]);
+          setNotes([s.state === 'running' ? `MCP server ${s.name} is running (${s.tools.length} tool(s)).` : `MCP server ${s.name} did not start: ${s.state === 'failed' ? s.error : s.state}`]);
           showInspect('mcp');
         })
         .catch(showError)

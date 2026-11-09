@@ -5,18 +5,25 @@ import { get, post } from '../api/http.js';
 import type { AgentThreadView } from '../api/types.js';
 
 /** One configured MCP server of a thread (GET /api/agent/threads/{id}/mcp). */
-export interface McpServerState {
+export type McpServerState = {
   name: string;
-  /** `stopped` = not started yet (servers start with the thread's first run). */
-  state: 'running' | 'starting' | 'stopped' | 'failed';
   command: string[];
-  /** Why it failed (start error and the end of its stderr). */
-  error?: string;
-  /** Tools the model sees; empty unless running. */
-  tools: string[];
   /** The `tools` allowlist; absent = all tools. */
   allowed?: string[];
-}
+} & (
+  | {
+      state: 'running';
+      /** Tools the model sees. */
+      tools: string[];
+    }
+  /** `stopped` = not started yet (servers start with the thread's first run). */
+  | { state: 'starting' | 'stopped' }
+  | {
+      state: 'failed';
+      /** Why it failed (start error and the end of its stderr). */
+      error: string;
+    }
+);
 
 export interface McpView {
   servers: McpServerState[];

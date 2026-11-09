@@ -71,14 +71,15 @@ impl Controller {
         let name = restart.name.clone();
         self.mcp_restart = None;
         let text = match result {
-            Ok(server) if server.state == McpState::Running => format!(
-                "MCP server `{name}` is running ({} tool(s))",
-                server.tools.len()
-            ),
-            Ok(server) => format!(
-                "MCP server `{name}` did not start: {}",
-                server.error.as_deref().unwrap_or("unknown error")
-            ),
+            Ok(server) => match server.state {
+                McpState::Running { tools } => {
+                    format!("MCP server `{name}` is running ({} tool(s))", tools.len())
+                }
+                McpState::Failed { error } => format!("MCP server `{name}` did not start: {error}"),
+                McpState::Starting | McpState::Stopped => {
+                    format!("MCP server `{name}` did not start: unknown error")
+                }
+            },
             Err(reason) => format!("MCP server `{name}`: {reason}"),
         };
         self.app.transcript.notice(text);
@@ -123,19 +124,21 @@ impl Controller {
         for server in servers {
             lines.push(String::new());
             let state = match server.state {
-                McpState::Running => "running",
-                McpState::Starting => "starting",
                 McpState::Stopped => "not started (starts with the next run)",
-                McpState::Failed => "failed",
+                _ => server.state.as_str(),
             };
             lines.push(format!("  {}  {state}", server.name));
             lines.push(format!("      command: {}", server.command.join(" ")));
-            if !server.tools.is_empty() {
-                lines.push(format!("      tools: {}", server.tools.join(", ")));
-            } else if let Some(allowed) = &server.allowed {
-                lines.push(format!("      allowed tools: {}", allowed.join(", ")));
+            match (&server.state, &server.allowed) {
+                (McpState::Running { tools }, _) if !tools.is_empty() => {
+                    lines.push(format!("      tools: {}", tools.join(", ")));
+                }
+                (_, Some(allowed)) => {
+                    lines.push(format!("      allowed tools: {}", allowed.join(", ")));
+                }
+                _ => {}
             }
-            if let Some(error) = &server.error {
+            if let McpState::Failed { error } = &server.state {
                 let mut parts = error.lines();
                 lines.push(format!("      error: {}", parts.next().unwrap_or_default()));
                 lines.extend(parts.map(|l| format!("             {l}")));
