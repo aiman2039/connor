@@ -4,24 +4,22 @@ mod attachments;
 mod checks;
 mod delegate;
 mod display;
-mod export;
 mod files;
-mod fork;
 mod grants;
 mod hooks;
-mod lifecycle;
 mod mcp;
 mod mentions;
-mod prune;
 mod requests;
 mod runner;
 mod sandbox;
 mod status;
-mod store;
 mod thread;
+mod threads;
 mod todo;
 mod tools;
 mod worktree;
+
+use threads::{export, fork, lifecycle, prune, store};
 
 pub use attachments::{
     ATTACHMENTS_DIR, AttachmentError, AttachmentHelpers, AttachmentStore, MAX_IMAGE_BYTES,

@@ -437,24 +437,6 @@
         "signature": "pub role: Role"
       },
       {
-        "path": "connor_backend::agent::export",
-        "kind": "Struct",
-        "name": "ThreadExport",
-        "signature": "pub struct ThreadExport"
-      },
-      {
-        "path": "connor_backend::agent::export::ThreadExport",
-        "kind": "StaticMethod",
-        "name": "file_name",
-        "signature": "pub fn file_name(id: &str) -> String"
-      },
-      {
-        "path": "connor_backend::agent::export::ThreadExport",
-        "kind": "StaticMethod",
-        "name": "markdown",
-        "signature": "pub fn markdown(thread: &AgentThread, header: &ThreadHeader) -> String"
-      },
-      {
         "path": "connor_backend::agent::files",
         "kind": "Constant",
         "name": "FILE_SEARCH_LIMIT",
@@ -513,60 +495,6 @@
         "kind": "StaticMethod",
         "name": "search",
         "signature": "pub fn search(root: &Path, query: &FileQuery<'_>) -> Vec<String>"
-      },
-      {
-        "path": "connor_backend::agent::fork",
-        "kind": "Struct",
-        "name": "ForkHelpers",
-        "signature": "pub struct ForkHelpers"
-      },
-      {
-        "path": "connor_backend::agent::fork",
-        "kind": "Struct",
-        "name": "ForkInput",
-        "signature": "pub struct ForkInput<'a>"
-      },
-      {
-        "path": "connor_backend::agent::fork::ForkHelpers",
-        "kind": "StaticMethod",
-        "name": "fork",
-        "signature": "pub fn fork(input: ForkInput<'_>) -> Result<AgentThread, String>"
-      },
-      {
-        "path": "connor_backend::agent::fork::ForkHelpers",
-        "kind": "StaticMethod",
-        "name": "fork_points",
-        "signature": "pub fn fork_points(thread: &AgentThread) -> Vec<usize>"
-      },
-      {
-        "path": "connor_backend::agent::fork::ForkInput",
-        "kind": "Field",
-        "name": "goal",
-        "signature": "pub goal: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::fork::ForkInput",
-        "kind": "Field",
-        "name": "keep",
-        "signature": "pub keep: Option<usize>"
-      },
-      {
-        "path": "connor_backend::agent::fork::ForkInput",
-        "kind": "Field",
-        "name": "new_id",
-        "signature": "pub new_id: String"
-      },
-      {
-        "path": "connor_backend::agent::fork::ForkInput",
-        "kind": "Field",
-        "name": "scope",
-        "signature": "pub scope: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::fork::ForkInput",
-        "kind": "Field",
-        "name": "source",
-        "signature": "pub source: &'a AgentThread"
       },
       {
         "path": "connor_backend::agent::grants",
@@ -903,138 +831,6 @@
         "kind": "Field",
         "name": "tools",
         "signature": "pub tools: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle",
-        "kind": "Enum",
-        "name": "DeleteError",
-        "signature": "pub enum DeleteError"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle",
-        "kind": "Struct",
-        "name": "DeleteInput",
-        "signature": "pub struct DeleteInput<'a>"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle",
-        "kind": "Struct",
-        "name": "DeletedThread",
-        "signature": "pub struct DeletedThread"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle",
-        "kind": "Struct",
-        "name": "ThreadLifecycle",
-        "signature": "pub struct ThreadLifecycle"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::DeleteError",
-        "kind": "EnumMember",
-        "name": "Delegated",
-        "signature": "Delegated"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::DeleteError",
-        "kind": "EnumMember",
-        "name": "Dirty",
-        "signature": "Dirty"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::DeleteError",
-        "kind": "EnumMember",
-        "name": "Store",
-        "signature": "Store(StoreError)"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::DeleteError",
-        "kind": "EnumMember",
-        "name": "Worktree",
-        "signature": "Worktree(WorktreeError)"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::DeleteError::Delegated",
-        "kind": "Field",
-        "name": "id",
-        "signature": "pub id: String"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::DeleteError::Delegated",
-        "kind": "Field",
-        "name": "parent",
-        "signature": "pub parent: String"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::DeleteError::Dirty",
-        "kind": "Field",
-        "name": "count",
-        "signature": "pub count: usize"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::DeleteError::Dirty",
-        "kind": "Field",
-        "name": "path",
-        "signature": "pub path: String"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::DeleteInput",
-        "kind": "Field",
-        "name": "force",
-        "signature": "pub force: bool"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::DeleteInput",
-        "kind": "Field",
-        "name": "id",
-        "signature": "pub id: &'a str"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::DeleteInput",
-        "kind": "Field",
-        "name": "root",
-        "signature": "pub root: &'a Path"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::DeletedThread",
-        "kind": "Field",
-        "name": "branch",
-        "signature": "pub branch: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::DeletedThread",
-        "kind": "Field",
-        "name": "children",
-        "signature": "pub children: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::DeletedThread",
-        "kind": "Field",
-        "name": "id",
-        "signature": "pub id: String"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::DeletedThread",
-        "kind": "Field",
-        "name": "worktree",
-        "signature": "pub worktree: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::DeletedThread",
-        "kind": "Method",
-        "name": "notice",
-        "signature": "pub fn notice(&self) -> String"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::ThreadLifecycle",
-        "kind": "StaticMethod",
-        "name": "archive",
-        "signature": "pub fn archive(root: &Path, id: &str, archived: bool) -> Result<ThreadHeader, StoreError>"
-      },
-      {
-        "path": "connor_backend::agent::lifecycle::ThreadLifecycle",
-        "kind": "StaticMethod",
-        "name": "delete",
-        "signature": "pub fn delete(input: DeleteInput<'_>) -> Result<DeletedThread, DeleteError>"
       },
       {
         "path": "connor_backend::agent::mcp",
@@ -2001,270 +1797,6 @@
         "kind": "Field",
         "name": "worktree",
         "signature": "pub worktree: Option<StatusWorktree>"
-      },
-      {
-        "path": "connor_backend::agent::store",
-        "kind": "Enum",
-        "name": "StoreError",
-        "signature": "pub enum StoreError"
-      },
-      {
-        "path": "connor_backend::agent::store",
-        "kind": "Struct",
-        "name": "ThreadHeader",
-        "signature": "pub struct ThreadHeader"
-      },
-      {
-        "path": "connor_backend::agent::store",
-        "kind": "Struct",
-        "name": "ThreadStore",
-        "signature": "pub struct ThreadStore"
-      },
-      {
-        "path": "connor_backend::agent::store",
-        "kind": "Struct",
-        "name": "ThreadSummary",
-        "signature": "pub struct ThreadSummary"
-      },
-      {
-        "path": "connor_backend::agent::store::StoreError",
-        "kind": "EnumMember",
-        "name": "Corrupt",
-        "signature": "Corrupt"
-      },
-      {
-        "path": "connor_backend::agent::store::StoreError",
-        "kind": "EnumMember",
-        "name": "Exists",
-        "signature": "Exists"
-      },
-      {
-        "path": "connor_backend::agent::store::StoreError",
-        "kind": "EnumMember",
-        "name": "Io",
-        "signature": "Io"
-      },
-      {
-        "path": "connor_backend::agent::store::StoreError",
-        "kind": "EnumMember",
-        "name": "NotFound",
-        "signature": "NotFound"
-      },
-      {
-        "path": "connor_backend::agent::store::StoreError::Corrupt",
-        "kind": "Field",
-        "name": "line",
-        "signature": "pub line: usize"
-      },
-      {
-        "path": "connor_backend::agent::store::StoreError::Corrupt",
-        "kind": "Field",
-        "name": "path",
-        "signature": "pub path: String"
-      },
-      {
-        "path": "connor_backend::agent::store::StoreError::Corrupt",
-        "kind": "Field",
-        "name": "reason",
-        "signature": "pub reason: String"
-      },
-      {
-        "path": "connor_backend::agent::store::StoreError::Exists",
-        "kind": "Field",
-        "name": "id",
-        "signature": "pub id: String"
-      },
-      {
-        "path": "connor_backend::agent::store::StoreError::Io",
-        "kind": "Field",
-        "name": "path",
-        "signature": "pub path: String"
-      },
-      {
-        "path": "connor_backend::agent::store::StoreError::Io",
-        "kind": "Field",
-        "name": "source",
-        "signature": "pub source: Error"
-      },
-      {
-        "path": "connor_backend::agent::store::StoreError::NotFound",
-        "kind": "Field",
-        "name": "id",
-        "signature": "pub id: String"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadHeader",
-        "kind": "Field",
-        "name": "archived",
-        "signature": "pub archived: bool"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadHeader",
-        "kind": "Field",
-        "name": "created_ms",
-        "signature": "pub created_ms: u64"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadHeader",
-        "kind": "Field",
-        "name": "delegated_by_call",
-        "signature": "pub delegated_by_call: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadHeader",
-        "kind": "Field",
-        "name": "effort",
-        "signature": "pub effort: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadHeader",
-        "kind": "Field",
-        "name": "goal",
-        "signature": "pub goal: String"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadHeader",
-        "kind": "Field",
-        "name": "id",
-        "signature": "pub id: String"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadHeader",
-        "kind": "Field",
-        "name": "model",
-        "signature": "pub model: String"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadHeader",
-        "kind": "Field",
-        "name": "parent",
-        "signature": "pub parent: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadHeader",
-        "kind": "Field",
-        "name": "provider",
-        "signature": "pub provider: String"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadHeader",
-        "kind": "Field",
-        "name": "title",
-        "signature": "pub title: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadHeader",
-        "kind": "Field",
-        "name": "worktree",
-        "signature": "pub worktree: Option<ThreadWorktree>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadHeader",
-        "kind": "Method",
-        "name": "label",
-        "signature": "pub fn label(&self) -> Option<&str>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadHeader",
-        "kind": "StaticMethod",
-        "name": "clean_title",
-        "signature": "pub fn clean_title(raw: &str) -> Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadStore",
-        "kind": "Method",
-        "name": "create",
-        "signature": "pub fn create(&self, header: &ThreadHeader, thread: &AgentThread) -> Result<(), StoreError>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadStore",
-        "kind": "Method",
-        "name": "header",
-        "signature": "pub fn header(&self, id: &str) -> Result<ThreadHeader, StoreError>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadStore",
-        "kind": "Method",
-        "name": "list",
-        "signature": "pub fn list(&self) -> Result<Vec<ThreadHeader>, StoreError>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadStore",
-        "kind": "Method",
-        "name": "load",
-        "signature": "pub fn load(&self, id: &str) -> Result<(ThreadHeader, AgentThread, usize), StoreError>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadStore",
-        "kind": "Method",
-        "name": "remove",
-        "signature": "pub fn remove(&self, id: &str) -> Result<(), StoreError>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadStore",
-        "kind": "Method",
-        "name": "save",
-        "signature": "pub fn save(&self, thread: &mut AgentThread, saved: usize) -> Result<usize, StoreError>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadStore",
-        "kind": "Method",
-        "name": "set_archived",
-        "signature": "pub fn set_archived(&self, id: &str, archived: bool) -> Result<ThreadHeader, StoreError>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadStore",
-        "kind": "Method",
-        "name": "set_header",
-        "signature": "pub fn set_header(&self, header: &ThreadHeader) -> Result<(), StoreError>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadStore",
-        "kind": "Method",
-        "name": "summaries",
-        "signature": "pub fn summaries(&self) -> Result<Vec<ThreadSummary>, StoreError>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadStore",
-        "kind": "StaticMethod",
-        "name": "for_thread_root",
-        "signature": "pub fn for_thread_root(thread_root: &Path) -> Self"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadStore",
-        "kind": "StaticMethod",
-        "name": "new",
-        "signature": "pub fn new(workspace_root: &Path) -> Self"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadSummary",
-        "kind": "Field",
-        "name": "header",
-        "signature": "pub header: ThreadHeader"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadSummary",
-        "kind": "Field",
-        "name": "last_ms",
-        "signature": "pub last_ms: u64"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadSummary",
-        "kind": "Field",
-        "name": "preview",
-        "signature": "pub preview: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadSummary",
-        "kind": "Field",
-        "name": "scope",
-        "signature": "pub scope: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::store::ThreadSummary",
-        "kind": "Method",
-        "name": "label",
-        "signature": "pub fn label(&self) -> Option<&str>"
       },
       {
         "path": "connor_backend::agent::thread",
@@ -3417,6 +2949,476 @@
         "kind": "StaticMethod",
         "name": "uncommitted",
         "signature": "pub fn uncommitted(root: &Path, worktree: &ThreadWorktree) -> Result<usize, WorktreeError>"
+      }
+    ],
+    "apps/backend/src/agent/threads": [
+      {
+        "path": "connor_backend::agent::threads::export",
+        "kind": "Struct",
+        "name": "ThreadExport",
+        "signature": "pub struct ThreadExport"
+      },
+      {
+        "path": "connor_backend::agent::threads::export::ThreadExport",
+        "kind": "StaticMethod",
+        "name": "file_name",
+        "signature": "pub fn file_name(id: &str) -> String"
+      },
+      {
+        "path": "connor_backend::agent::threads::export::ThreadExport",
+        "kind": "StaticMethod",
+        "name": "markdown",
+        "signature": "pub fn markdown(thread: &AgentThread, header: &ThreadHeader) -> String"
+      },
+      {
+        "path": "connor_backend::agent::threads::fork",
+        "kind": "Struct",
+        "name": "ForkHelpers",
+        "signature": "pub struct ForkHelpers"
+      },
+      {
+        "path": "connor_backend::agent::threads::fork",
+        "kind": "Struct",
+        "name": "ForkInput",
+        "signature": "pub struct ForkInput<'a>"
+      },
+      {
+        "path": "connor_backend::agent::threads::fork::ForkHelpers",
+        "kind": "StaticMethod",
+        "name": "fork",
+        "signature": "pub fn fork(input: ForkInput<'_>) -> Result<AgentThread, String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::fork::ForkHelpers",
+        "kind": "StaticMethod",
+        "name": "fork_points",
+        "signature": "pub fn fork_points(thread: &AgentThread) -> Vec<usize>"
+      },
+      {
+        "path": "connor_backend::agent::threads::fork::ForkInput",
+        "kind": "Field",
+        "name": "goal",
+        "signature": "pub goal: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::fork::ForkInput",
+        "kind": "Field",
+        "name": "keep",
+        "signature": "pub keep: Option<usize>"
+      },
+      {
+        "path": "connor_backend::agent::threads::fork::ForkInput",
+        "kind": "Field",
+        "name": "new_id",
+        "signature": "pub new_id: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::fork::ForkInput",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::fork::ForkInput",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: &'a AgentThread"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle",
+        "kind": "Enum",
+        "name": "DeleteError",
+        "signature": "pub enum DeleteError"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle",
+        "kind": "Struct",
+        "name": "DeleteInput",
+        "signature": "pub struct DeleteInput<'a>"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle",
+        "kind": "Struct",
+        "name": "DeletedThread",
+        "signature": "pub struct DeletedThread"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle",
+        "kind": "Struct",
+        "name": "ThreadLifecycle",
+        "signature": "pub struct ThreadLifecycle"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::DeleteError",
+        "kind": "EnumMember",
+        "name": "Delegated",
+        "signature": "Delegated"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::DeleteError",
+        "kind": "EnumMember",
+        "name": "Dirty",
+        "signature": "Dirty"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::DeleteError",
+        "kind": "EnumMember",
+        "name": "Store",
+        "signature": "Store(StoreError)"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::DeleteError",
+        "kind": "EnumMember",
+        "name": "Worktree",
+        "signature": "Worktree(WorktreeError)"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::DeleteError::Delegated",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::DeleteError::Delegated",
+        "kind": "Field",
+        "name": "parent",
+        "signature": "pub parent: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::DeleteError::Dirty",
+        "kind": "Field",
+        "name": "count",
+        "signature": "pub count: usize"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::DeleteError::Dirty",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::DeleteInput",
+        "kind": "Field",
+        "name": "force",
+        "signature": "pub force: bool"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::DeleteInput",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::DeleteInput",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::DeletedThread",
+        "kind": "Field",
+        "name": "branch",
+        "signature": "pub branch: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::DeletedThread",
+        "kind": "Field",
+        "name": "children",
+        "signature": "pub children: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::DeletedThread",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::DeletedThread",
+        "kind": "Field",
+        "name": "worktree",
+        "signature": "pub worktree: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::DeletedThread",
+        "kind": "Method",
+        "name": "notice",
+        "signature": "pub fn notice(&self) -> String"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::ThreadLifecycle",
+        "kind": "StaticMethod",
+        "name": "archive",
+        "signature": "pub fn archive(root: &Path, id: &str, archived: bool) -> Result<ThreadHeader, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::lifecycle::ThreadLifecycle",
+        "kind": "StaticMethod",
+        "name": "delete",
+        "signature": "pub fn delete(input: DeleteInput<'_>) -> Result<DeletedThread, DeleteError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store",
+        "kind": "Enum",
+        "name": "StoreError",
+        "signature": "pub enum StoreError"
+      },
+      {
+        "path": "connor_backend::agent::threads::store",
+        "kind": "Struct",
+        "name": "ThreadHeader",
+        "signature": "pub struct ThreadHeader"
+      },
+      {
+        "path": "connor_backend::agent::threads::store",
+        "kind": "Struct",
+        "name": "ThreadStore",
+        "signature": "pub struct ThreadStore"
+      },
+      {
+        "path": "connor_backend::agent::threads::store",
+        "kind": "Struct",
+        "name": "ThreadSummary",
+        "signature": "pub struct ThreadSummary"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError",
+        "kind": "EnumMember",
+        "name": "Corrupt",
+        "signature": "Corrupt"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError",
+        "kind": "EnumMember",
+        "name": "Exists",
+        "signature": "Exists"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError",
+        "kind": "EnumMember",
+        "name": "Io",
+        "signature": "Io"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError",
+        "kind": "EnumMember",
+        "name": "NotFound",
+        "signature": "NotFound"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError::Corrupt",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError::Corrupt",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError::Corrupt",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError::Exists",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError::Io",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError::Io",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: Error"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError::NotFound",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadHeader",
+        "kind": "Field",
+        "name": "archived",
+        "signature": "pub archived: bool"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadHeader",
+        "kind": "Field",
+        "name": "created_ms",
+        "signature": "pub created_ms: u64"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadHeader",
+        "kind": "Field",
+        "name": "delegated_by_call",
+        "signature": "pub delegated_by_call: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadHeader",
+        "kind": "Field",
+        "name": "effort",
+        "signature": "pub effort: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadHeader",
+        "kind": "Field",
+        "name": "goal",
+        "signature": "pub goal: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadHeader",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadHeader",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadHeader",
+        "kind": "Field",
+        "name": "parent",
+        "signature": "pub parent: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadHeader",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadHeader",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadHeader",
+        "kind": "Field",
+        "name": "worktree",
+        "signature": "pub worktree: Option<ThreadWorktree>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadHeader",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(&self) -> Option<&str>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadHeader",
+        "kind": "StaticMethod",
+        "name": "clean_title",
+        "signature": "pub fn clean_title(raw: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadStore",
+        "kind": "Method",
+        "name": "create",
+        "signature": "pub fn create(&self, header: &ThreadHeader, thread: &AgentThread) -> Result<(), StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadStore",
+        "kind": "Method",
+        "name": "header",
+        "signature": "pub fn header(&self, id: &str) -> Result<ThreadHeader, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadStore",
+        "kind": "Method",
+        "name": "list",
+        "signature": "pub fn list(&self) -> Result<Vec<ThreadHeader>, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadStore",
+        "kind": "Method",
+        "name": "load",
+        "signature": "pub fn load(&self, id: &str) -> Result<(ThreadHeader, AgentThread, usize), StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadStore",
+        "kind": "Method",
+        "name": "remove",
+        "signature": "pub fn remove(&self, id: &str) -> Result<(), StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadStore",
+        "kind": "Method",
+        "name": "save",
+        "signature": "pub fn save(&self, thread: &mut AgentThread, saved: usize) -> Result<usize, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadStore",
+        "kind": "Method",
+        "name": "set_archived",
+        "signature": "pub fn set_archived(&self, id: &str, archived: bool) -> Result<ThreadHeader, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadStore",
+        "kind": "Method",
+        "name": "set_header",
+        "signature": "pub fn set_header(&self, header: &ThreadHeader) -> Result<(), StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadStore",
+        "kind": "Method",
+        "name": "summaries",
+        "signature": "pub fn summaries(&self) -> Result<Vec<ThreadSummary>, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadStore",
+        "kind": "StaticMethod",
+        "name": "for_thread_root",
+        "signature": "pub fn for_thread_root(thread_root: &Path) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadStore",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(workspace_root: &Path) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadSummary",
+        "kind": "Field",
+        "name": "header",
+        "signature": "pub header: ThreadHeader"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadSummary",
+        "kind": "Field",
+        "name": "last_ms",
+        "signature": "pub last_ms: u64"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadSummary",
+        "kind": "Field",
+        "name": "preview",
+        "signature": "pub preview: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadSummary",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadSummary",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(&self) -> Option<&str>"
       }
     ],
     "apps/backend/src/api": [
