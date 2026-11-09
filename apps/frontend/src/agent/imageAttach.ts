@@ -1,6 +1,8 @@
 // Images pasted or dropped on the agent composer. Pure helpers; AgentPanel holds the
 // state and reads the files. The server checks the same limits again (from the bytes).
 
+import type { ImageBody } from '../api/types.js';
+
 /** Image types the models accept. */
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const;
 /** Largest image, in bytes (5 MB). */
@@ -23,13 +25,6 @@ export interface PendingImage {
   size: number;
   /** `data:<type>;base64,…`: the thumbnail source and the payload. */
   dataUrl: string;
-}
-
-/** The `images` item of `POST …/messages`. */
-export interface ImageBody {
-  media_type: string;
-  data: string;
-  name: string;
 }
 
 /** Why `file` cannot be attached; null when it can. */

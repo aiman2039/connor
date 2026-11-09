@@ -1,6 +1,6 @@
 import { api } from '../api/api.js';
 import type { ConnectedProvider, ModelDescriptor, PendingBrowserOAuth, PendingDeviceOAuth } from '../api/types.js';
-import { serverModelLabel } from '../agent/agentModels.js';
+import { serverModelLabel } from '../api/agentModels.js';
 import { ProviderSetupCard } from './ProviderSetupCard.js';
 
 interface Props {

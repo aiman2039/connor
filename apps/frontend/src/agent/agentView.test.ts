@@ -261,3 +261,14 @@ describe('delegation', () => {
     expect(delegationLine({ component: 'a/c', child: null, ok: false })).toBe('→ delegated to a/c ✗');
   });
 });
+
+describe('event notes', () => {
+  it('shows compaction', () => {
+    const note = eventNote({ type: 'compacted', summary: 's', removed_messages: 3, tokens_before: 50, tokens_after: 10 });
+    expect(note).toBe('Compacted: ~50 → ~10 tokens (3 older message(s) into the summary)');
+  });
+
+  it('shows pruning', () => {
+    expect(eventNote({ type: 'pruned', results: 2, chars_before: 50, chars_after: 10 })).toBe('Pruned 2 old tool result(s) (50 → 10 chars)');
+  });
+});

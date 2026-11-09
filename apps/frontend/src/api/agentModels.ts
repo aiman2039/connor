@@ -1,4 +1,4 @@
-import type { AgentModelChoice, AgentModels } from '../api/types.js';
+import type { AgentModelChoice, AgentModels } from './types.js';
 
 /** `provider · model`, as the model chip shows it. */
 export function modelLabel(choice: AgentModelChoice): string {

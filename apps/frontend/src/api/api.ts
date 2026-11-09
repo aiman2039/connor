@@ -1,7 +1,6 @@
-import type { RefreshResult } from '../chart/chartView.js';
-import type { ImageBody } from '../agent/imageAttach.js';
-import { withCustom } from '../commands/setupCommands.js';
 import type {
+  ImageBody,
+  RefreshResult,
   AgentDecision,
   CheckResponse,
   FilePreview,
@@ -132,7 +131,6 @@ export const api = {
     post<AgentThreadView>('/api/agent/threads', { scope, goal, ...(model ?? {}) }),
   agentModels: () => get<AgentModels>('/api/agent/models'),
   /** The catalog with the repo root's custom commands merged (`setupApi.catalog` for a thread). */
-  commands: () => get<CommandCatalog>('/api/commands').then(withCustom),
   setAgentModel: (id: string, model: AgentModelChoice) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/model`, model),
   setAgentEffort: (id: string, effort: string) => post<AgentThreadView>(`/api/agent/threads/${id}/effort`, { effort }),

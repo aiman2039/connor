@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { ruleTokens } from './agentView.js';
-import { customModel, groupModels, modelLabel, sameModel } from './agentModels.js';
+import { customModel, groupModels, modelLabel, sameModel } from '../api/agentModels.js';
 import { AgentStatusView } from './AgentStatusView.js';
 import { ProvidersSection } from '../providers/ProvidersSection.js';
 import { commandUsage, findCommand, groupCommands } from '../commands/commands.js';

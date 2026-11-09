@@ -1,4 +1,4 @@
-import { serverModelLabel } from '../agent/agentModels.js';
+import { serverModelLabel } from '../api/agentModels.js';
 import { displayScope } from '../chart/chartView.js';
 import type { UsageLogEntry } from '../api/types.js';
 
