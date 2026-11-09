@@ -162,7 +162,7 @@ impl Controller {
         let lines = match &self.open {
             Some(open) => {
                 let loaded;
-                let thread = if let Some(thread) = &open.thread {
+                let thread = if let Some(thread) = open.run.thread() {
                     thread
                 } else {
                     loaded = self
@@ -229,7 +229,7 @@ impl Controller {
         let Some(open) = &self.open else {
             return Ok(None);
         };
-        if open.thread.as_ref().is_some_and(|t| t.pending.is_some()) {
+        if open.run.thread().is_some_and(|t| t.pending.is_some()) {
             return Err("answer the permission request first".to_string());
         }
         Ok(Some(open.header.clone()))

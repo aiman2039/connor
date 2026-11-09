@@ -476,7 +476,7 @@ impl Controller {
             .set_header(&header)
             .map_err(|err| err.to_string())?;
         if let Some(open) = &mut self.open {
-            if let Some(thread) = &mut open.thread {
+            if let Some(thread) = open.run.thread_mut() {
                 thread.goal.clone_from(&header.goal);
             }
             open.header = header;

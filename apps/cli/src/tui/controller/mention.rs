@@ -75,7 +75,7 @@ impl Controller {
             return Ok(text);
         }
         let open = self.open.as_mut().ok_or("no thread is open")?;
-        let thread = open.thread.as_mut().ok_or("a run is in progress")?;
+        let thread = open.run.thread_mut().ok_or("a run is in progress")?;
         let before = thread.messages.len();
         let pending_before = thread.pending_context();
         let images_before = Self::unsent_images(thread).len();

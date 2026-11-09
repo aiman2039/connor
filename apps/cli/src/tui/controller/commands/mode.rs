@@ -77,7 +77,7 @@ impl Controller {
         self.not_running("change plan mode")?;
         let on = on.unwrap_or(!self.app.status.plan);
         if let Some(open) = &mut self.open {
-            let thread = open.thread.as_mut().ok_or("a run is in progress")?;
+            let thread = open.run.thread_mut().ok_or("a run is in progress")?;
             thread.plan = on;
             open.saved = self
                 .store
