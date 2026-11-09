@@ -19,6 +19,7 @@ use connor_backend::llm::{
 
 use crate::RootHelpers;
 use crate::model::{ModelArgs, ModelHelpers, ProviderArg};
+use crate::notify::TerminalNotify;
 
 const SHOWN_RESULT_CHARS: usize = 400;
 
@@ -421,6 +422,11 @@ impl Session<'_> {
     ) -> Result<(), String> {
         self.save()?;
         self.show_filed();
+        match &result {
+            Ok(RunEnd::Paused(_)) => TerminalNotify::run_ended(&self.thread.goal, true),
+            Ok(RunEnd::Done(_)) => TerminalNotify::run_ended(&self.thread.goal, false),
+            _ => {}
+        }
         Self::report(result)?;
         self.decide_and_resume().await
     }

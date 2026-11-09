@@ -24,6 +24,7 @@ import { worktreeAction, worktreeLines } from './diffView.js';
 import { effortLine, parseModelArg } from '../commands/modelCommands.js';
 import { parseBang, planArg, todoMark, todoSummary } from '../commands/modeCommands.js';
 import { describeError } from '../ui/toasts.js';
+import { attentionBody, attentionCount, attentionTitle, newlyNeedingUser } from './threadAttention.js';
 import { InitProposalView } from './InitProposalView.js';
 import { customRunPlan, initNote, parseInitArg, setupApi, type SpecProposal } from '../commands/setupCommands.js';
 import { Icon } from '../ui/Icon.js';
@@ -461,6 +462,26 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     return () => window.clearInterval(timer);
   }, []);
 
+  // A hidden tab shows how many threads wait for the user, and a browser notification
+  // for each thread that newly does.
+  const prevThreads = useRef<AgentThreadHeader[]>([]);
+  const baseTitle = useRef(document.title);
+  useEffect(() => {
+    const fresh = newlyNeedingUser(prevThreads.current, threads);
+    prevThreads.current = threads;
+    document.title = attentionTitle(baseTitle.current, attentionCount(threads), document.hidden);
+    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+      for (const t of fresh) new Notification('Connor', { body: attentionBody(t) });
+    }
+  }, [threads]);
+  useEffect(() => {
+    const restore = () => {
+      document.title = attentionTitle(baseTitle.current, 0, document.hidden);
+    };
+    document.addEventListener('visibilitychange', restore);
+    return () => document.removeEventListener('visibilitychange', restore);
+  }, []);
+
   // This browser's main thread: open it, or create it at the repo root the first time.
   useEffect(() => {
     if (!listed || thread || request) return;
@@ -561,6 +582,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
   /** Starts a run on the server and follows it until it ends. */
   async function run(label: string, start: () => Promise<AgentRunStarted>) {
     dispatchRun({ type: 'run', label });
+    if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission();
     setError('');
     runningRef.current = true;
     const startedOn = thread?.id;
