@@ -16,8 +16,8 @@ use super::prompt::{PermissionView, PromptText};
 use super::server::Shared;
 use crate::agent::{
     AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentStore, Decision,
-    DisplayHelpers, DisplayItem, NewImage, NewWorktree, RunEnd, ThreadHeader, ThreadStore,
-    WorktreeHelpers,
+    DisplayHelpers, DisplayItem, NewImage, NewWorktree, RunEnd, StoreError, ThreadHeader,
+    ThreadLock, ThreadStore, WorktreeHelpers,
 };
 use crate::llm::{ContentBlock as LlmBlock, ModelClient, Role, StopReason};
 use crate::scope::ScopeHelpers;
@@ -36,6 +36,8 @@ pub(super) struct SessionState {
     /// Where the agent works: the thread's worktree, or `root`.
     pub thread_root: PathBuf,
     pub store: ThreadStore,
+    /// Keeps other processes from writing this thread while the session lives.
+    pub _lock: ThreadLock,
     pub header: ThreadHeader,
     pub thread: AgentThread,
     /// Messages already written to the thread log.
@@ -92,11 +94,13 @@ impl SessionHelpers {
         let thread = AgentThread::new(id, scope, String::new());
         let store = ThreadStore::new(&root);
         store.create(&header, &thread).map_err(Self::internal)?;
+        let _lock = store.lock(&header.id).map_err(Self::internal)?;
         let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
             .map_err(Self::internal)?;
         Ok(SessionState {
             thread_root,
             store,
+            _lock,
             header,
             thread,
             saved: 0,
@@ -108,9 +112,14 @@ impl SessionHelpers {
     pub(super) fn load(shared: &Shared, cwd: &Path, id: &str) -> Result<SessionState, Error> {
         let (root, _) = Self::locate(cwd)?;
         let store = ThreadStore::new(&root);
-        let (header, thread, saved) = store.load(id).map_err(|err| {
+        let not_found = |err: StoreError| {
             Error::resource_not_found(None).data(json!(format!("thread `{id}`: {err}")))
+        };
+        let _lock = store.lock(id).map_err(|err| match err {
+            StoreError::Locked { .. } => Self::invalid(err.to_string()),
+            other => not_found(other),
         })?;
+        let (header, thread, saved) = store.load(id).map_err(not_found)?;
         if header.provider != shared.settings.provider.as_str() {
             return Err(Self::invalid(format!(
                 "thread `{id}` uses provider {}, but Connor runs {}",
@@ -123,6 +132,7 @@ impl SessionHelpers {
         Ok(SessionState {
             thread_root,
             store,
+            _lock,
             header,
             thread,
             saved,
@@ -506,22 +516,26 @@ mod tests {
             raw: None,
         });
         thread.note(&AgentEvent::StepLimit { steps: 3 });
+        let header = ThreadHeader {
+            id: "t".into(),
+            goal: String::new(),
+            title: None,
+            provider: "anthropic".into(),
+            model: "m".into(),
+            effort: None,
+            created_ms: 0,
+            parent: None,
+            worktree: None,
+            delegated_by_call: None,
+            archived: false,
+        };
+        let store = ThreadStore::new(&root);
+        store.create(&header, &thread).unwrap();
         let state = SessionState {
             thread_root: root.clone(),
-            store: ThreadStore::new(&root),
-            header: ThreadHeader {
-                id: "t".into(),
-                goal: String::new(),
-                title: None,
-                provider: "anthropic".into(),
-                model: "m".into(),
-                effort: None,
-                created_ms: 0,
-                parent: None,
-                worktree: None,
-                delegated_by_call: None,
-                archived: false,
-            },
+            _lock: store.lock("t").unwrap(),
+            store,
+            header,
             thread,
             saved: 0,
             announced: false,

@@ -81,6 +81,11 @@ impl ThreadHeader {
     }
 }
 
+/// A child process that is starting holds a copy of every open file until it execs, so
+/// a lock that was just released can still look held for a moment. These wait that out.
+const LOCK_RETRIES: u32 = 50;
+const LOCK_RETRY_WAIT: std::time::Duration = std::time::Duration::from_millis(10);
+
 /// How a serialized header record starts (the tag is written first).
 const HEADER_LINE: &str = "{\"type\":\"header\"";
 /// How a serialized message record starts.
@@ -213,8 +218,26 @@ pub enum StoreError {
     },
     #[error("thread `{id}` already exists")]
     Exists { id: String },
+    #[error("thread `{id}` is open in another process")]
+    Locked { id: String },
     #[error("thread `{id}` not found")]
     NotFound { id: String },
+}
+
+/// The right to write one thread's log: at most one holder, across processes. It ends
+/// when the value is dropped or the process exits, also after a crash.
+#[derive(Debug)]
+pub struct ThreadLock {
+    file: std::fs::File,
+}
+
+impl ThreadLock {
+    /// A second handle on this same lock; the lock ends when both are dropped.
+    pub fn share(&self) -> std::io::Result<Self> {
+        Ok(Self {
+            file: self.file.try_clone()?,
+        })
+    }
 }
 
 pub struct ThreadStore {
@@ -231,6 +254,39 @@ impl ThreadStore {
     /// The store of the main tree, also when `thread_root` is a thread worktree.
     pub fn for_thread_root(thread_root: &Path) -> Self {
         Self::new(&WorktreeHelpers::main_root(thread_root))
+    }
+
+    /// Takes the thread's writer lock (`<id>.lock` beside the log), or refuses at once
+    /// with [`StoreError::Locked`]. Take it before [`Self::load`] when the result will be
+    /// saved: a saved count read without the lock can be out of date. Keep it as long as
+    /// the thread stays in memory.
+    pub fn lock(&self, id: &str) -> Result<ThreadLock, StoreError> {
+        if !Self::is_valid_id(id) || !self.path(id).exists() {
+            return Err(StoreError::NotFound { id: id.to_string() });
+        }
+        let path = self.lock_path(id);
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .map_err(|source| Self::io(&path, source))?;
+        let mut retries = 0;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(ThreadLock { file }),
+                Err(std::fs::TryLockError::WouldBlock) if retries < LOCK_RETRIES => {
+                    retries += 1;
+                    std::thread::sleep(LOCK_RETRY_WAIT);
+                }
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    return Err(StoreError::Locked { id: id.to_string() });
+                }
+                Err(std::fs::TryLockError::Error(source)) => {
+                    return Err(Self::io(&path, source));
+                }
+            }
+        }
     }
 
     /// Writes the header, the messages the thread starts with (a fork's copied history)
@@ -317,19 +373,25 @@ impl ThreadStore {
 
     /// Deletes the thread log. Its worktree is not touched (see `ThreadLifecycle::delete`).
     pub fn remove(&self, id: &str) -> Result<(), StoreError> {
-        // Ids are generated words; anything else (a path) never names a log.
-        if id.is_empty()
-            || !id
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-        {
+        if !Self::is_valid_id(id) {
             return Err(StoreError::NotFound { id: id.to_string() });
         }
         let path = self.path(id);
         std::fs::remove_file(&path).map_err(|source| match source.kind() {
             std::io::ErrorKind::NotFound => StoreError::NotFound { id: id.to_string() },
             _ => Self::io(&path, source),
-        })
+        })?;
+        // Only the log counts; a lock file left behind is harmless.
+        let _ = std::fs::remove_file(self.lock_path(id));
+        Ok(())
+    }
+
+    /// Ids are generated words; anything else (a path) never names a log.
+    fn is_valid_id(id: &str) -> bool {
+        !id.is_empty()
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     }
 
     /// Rebuilds the thread. Also returns the `saved` count for the next [`Self::save`].
@@ -647,6 +709,10 @@ impl ThreadStore {
 
     fn path(&self, id: &str) -> PathBuf {
         self.dir.join(format!("{id}.jsonl"))
+    }
+
+    fn lock_path(&self, id: &str) -> PathBuf {
+        self.dir.join(format!("{id}.lock"))
     }
 
     /// Keeps `.connor-state/` (thread logs, history, attachments, feedback) out of
@@ -1074,6 +1140,52 @@ mod tests {
         thread.messages.extend([user("two"), assistant()]);
         store.save(&mut thread, saved).unwrap();
         assert_eq!(store.load("t9").unwrap().1.messages, thread.messages);
+    }
+
+    #[test]
+    fn a_thread_has_one_writer_until_the_lock_is_dropped() {
+        let store = store();
+        let thread = AgentThread::new("l1".to_string(), ".".to_string(), "g".to_string());
+        store.create(&header("l1"), &thread).unwrap();
+        let held = store.lock("l1").unwrap();
+        let err = store.lock("l1").unwrap_err();
+        assert!(matches!(err, StoreError::Locked { .. }), "{err}");
+        assert_eq!(
+            err.to_string(),
+            "thread `l1` is open in another process",
+            "the words the frontends show"
+        );
+        let shared = held.share().unwrap();
+        drop(held);
+        assert!(
+            matches!(store.lock("l1"), Err(StoreError::Locked { .. })),
+            "a shared handle keeps the lock"
+        );
+        drop(shared);
+        let again = store.lock("l1").unwrap();
+        drop(again);
+        assert!(store.list().unwrap().len() == 1, "the lock file is no log");
+    }
+
+    #[test]
+    fn locking_needs_a_saved_thread_and_a_real_id() {
+        let store = store();
+        std::fs::create_dir_all(&store.dir).unwrap();
+        for id in ["missing", "../x", ""] {
+            assert!(matches!(store.lock(id), Err(StoreError::NotFound { .. })));
+        }
+        assert_eq!(std::fs::read_dir(&store.dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn removing_a_thread_removes_its_lock_file() {
+        let store = store();
+        let thread = AgentThread::new("l2".to_string(), ".".to_string(), "g".to_string());
+        store.create(&header("l2"), &thread).unwrap();
+        drop(store.lock("l2").unwrap());
+        assert!(store.lock_path("l2").is_file());
+        store.remove("l2").unwrap();
+        assert!(!store.lock_path("l2").exists());
     }
 
     #[test]

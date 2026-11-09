@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
-    DeleteError, DeleteInput, DeletedThread, StoreError, ThreadHeader, ThreadLifecycle,
+    DeleteError, DeleteInput, DeletedThread, StoreError, ThreadHeader, ThreadLifecycle, ThreadStore,
 };
 use crate::error::BackendError;
 use crate::llm::{ModelChoice, ModelPool, Provider, ProviderKeyState};
@@ -183,6 +183,9 @@ impl RouteHelpers {
     ) -> Result<Json<ThreadHeader>, BackendError> {
         let ArchiveBody { archived } = body;
         let root = Self::canonical_root(&state)?;
+        let _writer = ThreadStore::new(&root)
+            .lock(&id)
+            .map_err(Self::store_error)?;
         let header = ThreadLifecycle::archive(&root, &id, archived).map_err(Self::store_error)?;
         Ok(Json(header))
     }
@@ -198,6 +201,9 @@ impl RouteHelpers {
         let lock = state.agent_lock(&id).await;
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
+        let _writer = ThreadStore::new(&root)
+            .lock(&id)
+            .map_err(Self::store_error)?;
         let deleted = ThreadLifecycle::delete(DeleteInput {
             root: &root,
             id: &id,
@@ -441,5 +447,30 @@ mod tests {
         assert!(!root.join(&path).exists());
         let (status, _) = delete(false).await;
         assert_eq!(status, axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn a_thread_open_in_another_process_is_a_conflict() {
+        let root = git_repo();
+        let state = SharedState::new(root.clone(), scripted(&[]));
+        let (_, created) = call(
+            Arc::clone(&state),
+            "POST",
+            "/api/agent/threads",
+            Some(json!({ "scope": ".", "goal": "g" })),
+        )
+        .await;
+        let id = created["id"].as_str().unwrap().to_string();
+        let archive = format!("/api/agent/threads/{id}/archive");
+        let body = json!({ "archived": true });
+        let held = ThreadStore::new(&root.canonicalize().unwrap())
+            .lock(&id)
+            .unwrap();
+        let (status, err) = call(Arc::clone(&state), "POST", &archive, Some(body.clone())).await;
+        assert_eq!(status, axum::http::StatusCode::CONFLICT, "{err}");
+        assert!(err.to_string().contains("open in another process"), "{err}");
+        drop(held);
+        let (status, header) = call(Arc::clone(&state), "POST", &archive, Some(body)).await;
+        assert_eq!(status, axum::http::StatusCode::OK, "{header}");
     }
 }

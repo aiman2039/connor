@@ -104,6 +104,12 @@ impl AgentRunner<'_> {
         if let Err(err) = store.create(&header, &thread) {
             return DelegateEnd::error(format!("cannot start the delegated thread: {err}"));
         }
+        let _lock = match store.lock(&header.id) {
+            Ok(lock) => lock,
+            Err(err) => {
+                return DelegateEnd::error(format!("cannot start the delegated thread: {err}"));
+            }
+        };
         Self::report(call, &thread, DelegationStatus::Started, on_event);
         thread.cancel.clone_from(&parent.cancel);
         let child = self.child_runner();
@@ -122,6 +128,11 @@ impl AgentRunner<'_> {
         decision: Decision,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> DelegateEnd {
+        let _lock = match store.lock(child_id) {
+            Ok(lock) => Some(lock),
+            Err(err @ StoreError::Locked { .. }) => return DelegateEnd::error(err.to_string()),
+            Err(_) => None,
+        };
         let Ok((_, mut thread, saved)) = store.load(child_id) else {
             return DelegateEnd::error(format!("delegation interrupted; open thread {child_id}"));
         };

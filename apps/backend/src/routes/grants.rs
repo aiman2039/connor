@@ -65,6 +65,7 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
+        let _writer = store.lock(&id).map_err(Self::grant_store_error)?;
         let (_, mut thread, saved) = store.load(&id).map_err(Self::grant_store_error)?;
         GrantHelpers::revoke(&mut thread, body.kind, &body.value).map_err(|err| match err {
             GrantError::NotFound { .. } => BackendError::NotFound {
@@ -82,9 +83,7 @@ impl RouteHelpers {
             StoreError::NotFound { id } => BackendError::NotFound {
                 item: format!("agent thread {id}"),
             },
-            other => BackendError::Provider {
-                reason: other.to_string(),
-            },
+            other => Self::store_error(other),
         }
     }
 }

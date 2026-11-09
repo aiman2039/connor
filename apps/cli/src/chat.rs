@@ -6,8 +6,8 @@ use std::process::ExitCode;
 
 use connor_backend::agent::{
     AcceptRequest, AcceptedRequest, AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest,
-    Decision, NewWorktree, RequestStatus, RequestStore, RunEnd, ThreadHeader, ThreadStore,
-    ThreadWorktree, WorktreeHelpers,
+    Decision, NewWorktree, RequestStatus, RequestStore, RunEnd, ThreadHeader, ThreadLock,
+    ThreadStore, ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::feedback::FeedbackLog;
@@ -114,7 +114,7 @@ impl ChatCommand {
             Self::remove_worktree(&root, id, args.force)?;
             return Ok(ExitCode::SUCCESS);
         }
-        let (header, thread, saved) = Self::open_thread(args, &store, &root)?;
+        let (lock, header, thread, saved) = Self::open_thread(args, &store, &root)?;
         let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
             .map_err(|err| err.to_string())?;
         let client = Self::client(args, &header)?;
@@ -134,6 +134,7 @@ impl ChatCommand {
             root: &root,
             thread_root,
             store: &store,
+            _lock: lock,
             header: header.clone(),
             thread,
             saved,
@@ -201,11 +202,12 @@ impl ChatCommand {
         args: &ChatArgs,
         store: &ThreadStore,
         root: &Path,
-    ) -> Result<(ThreadHeader, AgentThread, usize), String> {
+    ) -> Result<(ThreadLock, ThreadHeader, AgentThread, usize), String> {
         if let Some(id) = &args.resume {
+            let lock = store.lock(id).map_err(|err| err.to_string())?;
             let (header, thread, saved) = store.load(id).map_err(|err| err.to_string())?;
             let header = Self::switch_model(args, store, header)?;
-            return Ok((header, thread, saved));
+            return Ok((lock, header, thread, saved));
         }
         if let Some(id) = &args.accept_request {
             let settings = Self::settings(args)?;
@@ -220,7 +222,10 @@ impl ChatCommand {
                 model: settings.model,
                 worktree: !args.no_worktree,
             })?;
-            return Ok((accepted.header, accepted.thread, 0));
+            let lock = store
+                .lock(&accepted.header.id)
+                .map_err(|err| err.to_string())?;
+            return Ok((lock, accepted.header, accepted.thread, 0));
         }
         let scope = connor_backend::scope::ScopeHelpers::normalize_rel_folder(&args.scope);
         if !root.join(&scope).is_dir() {
@@ -258,7 +263,8 @@ impl ChatCommand {
         store
             .create(&header, &thread)
             .map_err(|err| err.to_string())?;
-        Ok((header, thread, 0))
+        let lock = store.lock(&header.id).map_err(|err| err.to_string())?;
+        Ok((lock, header, thread, 0))
     }
 
     /// The model for a new thread (see [`ModelHelpers::settings`]).
@@ -366,6 +372,8 @@ struct Session<'a> {
     /// Where the agent works: the thread's worktree, or `root`.
     thread_root: PathBuf,
     store: &'a ThreadStore,
+    /// Keeps other processes from writing this thread while the session is on it.
+    _lock: ThreadLock,
     header: ThreadHeader,
     thread: AgentThread,
     saved: usize,
@@ -523,6 +531,7 @@ impl Session<'_> {
         self.store
             .create(&header, &fresh)
             .map_err(|err| err.to_string())?;
+        self._lock = self.store.lock(&header.id).map_err(|err| err.to_string())?;
         Out::line(&format!(
             "handed off {} → new thread {} (scope `{}`, summary carried over)",
             self.header.id, header.id, fresh.scope
@@ -551,6 +560,10 @@ impl Session<'_> {
         };
         let thread_root = match WorktreeHelpers::thread_root(self.root, header.worktree.as_ref()) {
             Ok(path) => path,
+            Err(err) => return Out::line(&format!("! {err}")),
+        };
+        self._lock = match self.store.lock(&header.id) {
+            Ok(lock) => lock,
             Err(err) => return Out::line(&format!("! {err}")),
         };
         Out::line(&format!(

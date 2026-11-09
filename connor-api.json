@@ -3207,6 +3207,12 @@
       {
         "path": "connor_backend::agent::threads::store",
         "kind": "Struct",
+        "name": "ThreadLock",
+        "signature": "pub struct ThreadLock"
+      },
+      {
+        "path": "connor_backend::agent::threads::store",
+        "kind": "Struct",
         "name": "ThreadStore",
         "signature": "pub struct ThreadStore"
       },
@@ -3233,6 +3239,12 @@
         "kind": "EnumMember",
         "name": "Io",
         "signature": "Io"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError",
+        "kind": "EnumMember",
+        "name": "Locked",
+        "signature": "Locked"
       },
       {
         "path": "connor_backend::agent::threads::store::StoreError",
@@ -3281,6 +3293,12 @@
         "kind": "Field",
         "name": "source",
         "signature": "pub source: Error"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::StoreError::Locked",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
       },
       {
         "path": "connor_backend::agent::threads::store::StoreError::NotFound",
@@ -3373,6 +3391,12 @@
         "signature": "pub fn clean_title(raw: &str) -> Option<String>"
       },
       {
+        "path": "connor_backend::agent::threads::store::ThreadLock",
+        "kind": "Method",
+        "name": "share",
+        "signature": "pub fn share(&self) -> std::io::Result<Self>"
+      },
+      {
         "path": "connor_backend::agent::threads::store::ThreadStore",
         "kind": "Method",
         "name": "create",
@@ -3395,6 +3419,12 @@
         "kind": "Method",
         "name": "load",
         "signature": "pub fn load(&self, id: &str) -> Result<(ThreadHeader, AgentThread, usize), StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadStore",
+        "kind": "Method",
+        "name": "lock",
+        "signature": "pub fn lock(&self, id: &str) -> Result<ThreadLock, StoreError>"
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadStore",

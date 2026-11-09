@@ -42,7 +42,7 @@ pub use requests::{
 pub use runner::{AgentError, AgentRunner, PromptPreview, WrapSource};
 pub use sandbox::Sandbox;
 pub use status::{StatusHelpers, StatusInput, StatusWorktree, ThreadStatus};
-pub use store::{StoreError, ThreadHeader, ThreadStore, ThreadSummary};
+pub use store::{StoreError, ThreadHeader, ThreadLock, ThreadStore, ThreadSummary};
 pub use thread::{
     AgentEvent, AgentThread, ContextItem, Decision, DelegationStatus, PendingTools, RunEnd,
     ThreadNotice, ToolCall,

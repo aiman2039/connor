@@ -98,6 +98,7 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
+        let _writer = store.lock(&id).map_err(Self::store_error)?;
         let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
         if thread.pending.is_some() {
             return Err(BackendError::BadRequest {
