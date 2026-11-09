@@ -151,6 +151,18 @@ impl std::fmt::Display for Code {
     }
 }
 
+impl Diagnostic {
+    /// Stable identity across runs: code, component and target, without the line.
+    pub fn key(&self) -> String {
+        format!(
+            "{}|{}|{}",
+            self.code,
+            self.component.as_deref().unwrap_or(""),
+            self.target.as_deref().unwrap_or("")
+        )
+    }
+}
+
 /// One finding. Field order defines the sort order: file, line, code, message.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "camelCase")]

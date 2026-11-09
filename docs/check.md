@@ -119,6 +119,22 @@ index was obtained to the text output:
     ok: 26 components, no findings
     index: rust (cached), ts apps/frontend (rebuilt 2.7s)
 
+## Output as SARIF
+
+    connor check --format sarif > connor.sarif
+
+SARIF 2.1.0 for GitHub code scanning and other tools. The exit code is the same as for
+the text output. `--format sarif` runs every stage, because a partial report would mark
+findings of later stages as fixed. It does not work with `--fix`. Each result has a
+`connorFinding/v1` fingerprint (code, component, target, without the line).
+
+```yaml
+- run: ./target/debug/connor check --format sarif > connor.sarif || true
+- uses: github/codeql-action/upload-sarif@v3
+  with:
+    sarif_file: connor.sarif
+```
+
 ## Mechanical fixes
 
     connor check --fix --dry-run    # print a unified diff; write nothing; exit 1 if there is something to fix
