@@ -35,7 +35,7 @@ Or build from source:
     git clone https://github.com/aiman2039/connor
     cd connor
     scripts/release.sh            # builds the web UI, then target/release/connor
-    scripts/release.sh --install  # also copies it to ~/.cargo/bin/connor
+    scripts/release.sh --install  # also copies it to ~/.local/bin/connor
 
 The web UI is embedded in the binary. A plain `cargo build -p connor-cli` skips the UI
 build; `connor serve` then shows "The Connor web UI is not built".
