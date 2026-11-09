@@ -1,5 +1,6 @@
 /** Review group (#263 P2): `/review` and `/bisect`. Types, API calls and pure helpers. */
 
+import { post } from '../api/http.js';
 import type { CheckDiagnostic } from '../api/types.js';
 
 export type Severity = 'high' | 'medium' | 'low';
@@ -44,16 +45,7 @@ export interface QueueRequest {
 }
 
 export const reviewApi = {
-  review: async (thread: string, base?: string): Promise<ReviewReport> => {
-    const url = `/api/agent/threads/${thread}/review`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(base ? { base } : {}),
-    });
-    if (!res.ok) throw new Error(`${url} failed (${res.status}): ${await res.text()}`);
-    return res.json() as Promise<ReviewReport>;
-  },
+  review: (thread: string, base?: string): Promise<ReviewReport> => post<ReviewReport>(`/api/agent/threads/${thread}/review`, base ? { base } : {}),
 };
 
 const RANK: Record<Severity, number> = { high: 0, medium: 1, low: 2 };

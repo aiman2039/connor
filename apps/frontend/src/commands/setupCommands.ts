@@ -1,6 +1,7 @@
 /** Setup commands (#263 P2): custom commands (`.connor/commands/*.md`) and `/init`.
  * Types, API calls and pure helpers. */
 
+import { get, post } from '../api/http.js';
 import type { CommandCatalog, CommandSpec, CustomCommand } from '../api/types.js';
 
 /** The `/help` group of custom commands. */
@@ -28,22 +29,12 @@ export interface SpecProposal {
 
 export type InitResult = ({ kind: 'created' } & { component: string; file: string; content: string }) | ({ kind: 'proposal' } & SpecProposal);
 
-async function call<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  if (!res.ok) throw new Error(`${url} failed (${res.status}): ${await res.text()}`);
-  return res.json() as Promise<T>;
-}
-
-function postJson<T>(url: string, body?: unknown): Promise<T> {
-  return call<T>(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
-}
-
 export const setupApi = {
   /** The catalog with the custom commands of the thread's scope, merged. */
-  catalog: (thread?: string) => call<CommandCatalog>(thread ? `/api/commands?thread=${encodeURIComponent(thread)}` : '/api/commands').then(withCustom),
-  expand: (thread: string | undefined, name: string, args: string) => postJson<ExpandedCommand>('/api/commands/expand', { thread, name, args }),
-  init: (thread: string | undefined, component: string | undefined) => postJson<InitResult>('/api/init', { thread, component }),
-  applyInit: (p: SpecProposal) => postJson<{ file: string }>('/api/init/apply', { component: p.component, base: p.base, content: p.content }),
+  catalog: (thread?: string) => get<CommandCatalog>(thread ? `/api/commands?thread=${encodeURIComponent(thread)}` : '/api/commands').then(withCustom),
+  expand: (thread: string | undefined, name: string, args: string) => post<ExpandedCommand>('/api/commands/expand', { thread, name, args }),
+  init: (thread: string | undefined, component: string | undefined) => post<InitResult>('/api/init', { thread, component }),
+  applyInit: (p: SpecProposal) => post<{ file: string }>('/api/init/apply', { component: p.component, base: p.base, content: p.content }),
 };
 
 /** A custom command as a catalog entry: one optional free-text argument. */

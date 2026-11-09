@@ -1,3 +1,4 @@
+import { get, getText, post, put, request } from './http.js';
 import type {
   ImageBody,
   RefreshResult,
@@ -14,7 +15,6 @@ import type {
   AgentModelChoice,
   AgentModels,
   ChangeRequest,
-  CommandCatalog,
   MentionsResponse,
   WorktreeDiff,
   PromptPreview,
@@ -33,32 +33,6 @@ import type {
   TraceResult,
   UsageLogEntry,
 } from './types.js';
-
-async function post<T>(url: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: body ? JSON.stringify(body) : '{}',
-  });
-  if (!res.ok) throw new Error(`${url} failed (${res.status}): ${await res.text()}`);
-  return res.json() as Promise<T>;
-}
-
-async function put<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, {
-    method: 'PUT',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(`${url} failed (${res.status}): ${await res.text()}`);
-  return res.json() as Promise<T>;
-}
-
-async function get<T>(url: string): Promise<T> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url} failed (${res.status}): ${await res.text()}`);
-  return res.json() as Promise<T>;
-}
 
 export const api = {
   health: () =>
@@ -160,12 +134,7 @@ export const api = {
   /** Attaches the files `text` mentions to the next message; send `message` after. */
   attachMentions: (id: string, text: string) => post<MentionsResponse>(`/api/agent/threads/${id}/mentions`, { text }),
   /** `/export`: the thread as Markdown. */
-  exportAgent: async (id: string): Promise<string> => {
-    const url = `/api/agent/threads/${id}/export.md`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`${url} failed (${res.status}): ${await res.text()}`);
-    return res.text();
-  },
+  exportAgent: (id: string): Promise<string> => getText(`/api/agent/threads/${id}/export.md`),
   removeAgentWorktree: (id: string, force = false) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/worktree`, { action: 'remove', force }),
   /** `focus`: what the summary must keep in detail (`/compact <focus>`). */
@@ -184,15 +153,12 @@ export const api = {
   check: () => get<CheckResponse>('/api/check'),
   heat: () => get<HeatReport>('/api/heat'),
   /** Posts a `tracing` JSON-lines trace as is (no JSON wrapper). */
-  runtime: async (trace: Blob): Promise<RuntimeReport> => {
-    const res = await fetch('/api/graph/runtime', {
+  runtime: (trace: Blob): Promise<RuntimeReport> =>
+    request<RuntimeReport>('/api/graph/runtime', {
       method: 'POST',
       headers: { 'content-type': 'application/x-ndjson' },
       body: trace,
-    });
-    if (!res.ok) throw new Error(`/api/graph/runtime failed (${res.status}): ${await res.text()}`);
-    return res.json() as Promise<RuntimeReport>;
-  },
+    }),
   refreshStale: (components?: string[]) =>
     post<RefreshResult>('/api/graph/refresh', components ? { components } : {}),
   approveFacts: (component: string) =>
