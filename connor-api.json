@@ -2927,6 +2927,12 @@
         "signature": "Io"
       },
       {
+        "path": "connor_backend::agent::worktree::WorktreeError",
+        "kind": "EnumMember",
+        "name": "Timeout",
+        "signature": "Timeout"
+      },
+      {
         "path": "connor_backend::agent::worktree::WorktreeError::BranchGone",
         "kind": "Field",
         "name": "branch",
@@ -2969,6 +2975,24 @@
         "signature": "pub source: Error"
       },
       {
+        "path": "connor_backend::agent::worktree::WorktreeError::Timeout",
+        "kind": "Field",
+        "name": "args",
+        "signature": "pub args: String"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeError::Timeout",
+        "kind": "Field",
+        "name": "dir",
+        "signature": "pub dir: String"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeError::Timeout",
+        "kind": "Field",
+        "name": "secs",
+        "signature": "pub secs: u64"
+      },
+      {
         "path": "connor_backend::agent::worktree::WorktreeHelpers",
         "kind": "StaticMethod",
         "name": "create",
@@ -2985,6 +3009,12 @@
         "kind": "StaticMethod",
         "name": "diff_against",
         "signature": "pub fn diff_against(dir: &Path, base: &str) -> Result<(Vec<String>, String), WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "discard",
+        "signature": "pub fn discard(root: &Path, worktree: &ThreadWorktree) -> Result<(), WorktreeError>"
       },
       {
         "path": "connor_backend::agent::worktree::WorktreeHelpers",
