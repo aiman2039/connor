@@ -9,7 +9,6 @@ use axum::extract::State;
 use serde::{Deserialize, Serialize};
 
 use super::{RouteHelpers, STRUCTURED_MAX_TOKENS, SharedState};
-use crate::agent::ThreadStore;
 use crate::error::BackendError;
 use crate::init::{ApplyProposal, InitTarget, RefreshInput, SpecInitHelpers, SpecProposal};
 use crate::llm::{JsonAskInput, ModelClient, StructuredHelpers};
@@ -126,8 +125,7 @@ impl RouteHelpers {
                     }),
             });
         };
-        let root = Self::canonical_root(state)?;
-        let (header, thread, _) = ThreadStore::new(&root).load(id)?;
+        let (_, header, thread) = Self::read_thread(state, id)?;
         Ok(InitPlace {
             scope: thread.scope,
             model: Self::thread_client(state, &header).map(|c| (c, header.model.clone())),

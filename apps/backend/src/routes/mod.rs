@@ -13,6 +13,7 @@ mod graph;
 mod index;
 mod input;
 mod inspect;
+mod open_thread;
 mod persist;
 mod queue;
 mod requests;
@@ -73,6 +74,8 @@ const STRUCTURED_MAX_TOKENS: u32 = 8_000;
 
 pub struct SharedState {
     pub workspace_root: PathBuf,
+    /// `workspace_root` with symlinks resolved once at startup, or why that failed.
+    canonical_root: Result<PathBuf, String>,
     /// The model for structured asks and agent runs, or why it is unavailable.
     pub model: Result<ModelHandle, String>,
     /// Clients for agent threads that pick their own provider and model.
@@ -127,6 +130,7 @@ impl SharedState {
         if let Ok(handle) = &model {
             models.insert(handle.settings.provider, Arc::clone(&handle.client));
         }
+        let canonical_root = workspace_root.canonicalize().map_err(|err| err.to_string());
         let saved = PersistHelpers::load(&workspace_root).unwrap_or_default();
         let threads = if saved.threads.is_empty() {
             vec![BisectHelpers::new_thread(CreateThreadInput {
@@ -139,6 +143,7 @@ impl SharedState {
         };
         Arc::new(Self {
             workspace_root,
+            canonical_root,
             model,
             models,
             threads: RwLock::new(threads),
@@ -573,6 +578,21 @@ mod tests {
             .unwrap(),
             client: Arc::new(ModelClient::Scripted(ScriptedClient::new(responses))),
         })
+    }
+
+    #[test]
+    fn the_canonical_root_is_resolved_once_at_startup() {
+        let root = repo();
+        let state = SharedState::new(root.clone(), Err("no key".to_string()));
+        let resolved = RouteHelpers::canonical_root(&state).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(RouteHelpers::canonical_root(&state).unwrap(), resolved);
+
+        let missing = SharedState::new(root, Err("no key".to_string()));
+        assert!(matches!(
+            RouteHelpers::canonical_root(&missing),
+            Err(BackendError::Io { .. })
+        ));
     }
 
     #[tokio::test]

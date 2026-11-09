@@ -162,10 +162,7 @@ impl RouteHelpers {
 
     /// Logs the answer to the agent thread's pending request, read before the run applies it.
     pub(super) fn record_permission_decision(state: &SharedState, id: &str, decision: Decision) {
-        let root = state
-            .workspace_root
-            .canonicalize()
-            .unwrap_or_else(|_| state.workspace_root.clone());
+        let root = Self::canonical_root(state).unwrap_or_else(|_| state.workspace_root.clone());
         let Ok((header, thread, _)) = ThreadStore::new(&root).load(id) else {
             return;
         };
