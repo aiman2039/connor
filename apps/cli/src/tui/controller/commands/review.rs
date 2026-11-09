@@ -4,23 +4,27 @@
 //! input stays free; [`Controller::poll_review`] shows the findings. Enter shows a
 //! finding's code, `s` (or `/review send`) adds the findings as a `[context]` note.
 //!
-//! `/bisect [request]` opens the One-by-One review queue of the thread's scope. The queue
-//! is the web server's scoped thread for that scope (`.connor-state/web.json`, shared
-//! through `QueueHelpers`); the model fills it when it is empty or a request is given.
-//! In the overlay: 1-9 pick an option for the selected item, `b` splits it, `s` submits
-//! the batch; `/bisect answer <n> <text>` stages a free answer.
+//! `/bisect [request]` opens the thread's One-by-One review queue, the same one the web
+//! Queue tab shows (`.connor-state/queues/<thread id>.json`); the model fills it when it
+//! is empty or a request is given. In the overlay: 1-9 pick an option for the selected
+//! item, `b` splits it, `s` submits the batch; `/bisect answer <n> <text>` stages a free
+//! answer, `/bisect reopen <n>` makes a submitted item editable.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-use connor_backend::bisect::{BisectHelpers, ReviewItemStatus, ScopedThread, StageItemUpdateInput};
 use connor_backend::commands::ParsedCommand;
 use connor_backend::llm::ModelClient;
+use connor_backend::queue::{self, ItemState, QueueStore, ReviewItem, ReviewQueue, StageInput};
 use connor_backend::review::{
     AskReviewInput, ReviewFinding, ReviewHelpers, ReviewReport, Severity, TargetInput,
 };
-use connor_backend::routes::{AskItemsInput, AskSubitemsInput, QueueHelpers};
+use connor_backend::routes::{
+    AskQueueItemsInput, AskQueueSubitemsInput, QueueFlow, QueuePlace, SubmitOutcome,
+    SubmitQueueInput,
+};
 
 use super::Controller;
 use crate::tui::state::{Overlay, PickItem, PickKind, Picker};
@@ -35,9 +39,29 @@ pub(in crate::tui::controller) struct ReviewJobs {
     /// The last review and where its files are (the thread's checkout).
     last: Option<(ReviewReport, PathBuf)>,
     /// A model ask for the queue (new items or a split) running.
-    queue_job: Option<Receiver<Result<ScopedThread, String>>>,
+    queue_job: Option<Receiver<Result<ReviewQueue, String>>>,
     /// The queue on screen.
-    queue: Option<ScopedThread>,
+    queue: Option<ReviewQueue>,
+    /// The target a paused submit waits on; `/bisect submit allow` allows it once.
+    blocked: Option<String>,
+}
+
+/// What a background queue job needs.
+struct QueueJob {
+    root: PathBuf,
+    id: String,
+    scope: String,
+    goal: String,
+}
+
+impl QueueJob {
+    fn prompt_place(&self) -> QueuePlace<'_> {
+        QueuePlace {
+            root: &self.root,
+            scope: &self.scope,
+            goal: &self.goal,
+        }
+    }
 }
 
 /// What the model needs for an ask about the open thread.
@@ -54,7 +78,9 @@ impl Controller {
             ("review", _) => self.start_review(cmd.arg(0)),
             ("bisect", Some("answer")) => self.answer_item(rest),
             ("bisect", Some("split")) => self.split_item_at(rest),
-            ("bisect", Some("submit")) if rest.is_empty() => self.submit_queue(),
+            ("bisect", Some("reopen")) => self.reopen_item(rest),
+            ("bisect", Some("submit")) if rest.is_empty() => self.submit_queue(false),
+            ("bisect", Some("submit")) if rest == "allow" => self.submit_queue(true),
             ("bisect", _) => self.open_queue(cmd.arg(0)),
             _ => Err(Self::not_wired(cmd)),
         }
@@ -83,7 +109,7 @@ impl Controller {
                 self.pick_option(&id, option)
             }
             (PickKind::Queue, 'b') => self.split_item(&id, None),
-            (PickKind::Queue, 's') => self.submit_queue(),
+            (PickKind::Queue, 's') => self.submit_queue(false),
             _ => Ok(()),
         }
     }
@@ -288,52 +314,62 @@ impl Controller {
 
     // ----- /bisect -----
 
-    /// Opens the scope's queue; asks the model for items when it is empty or `request`
+    /// Opens the thread's queue; asks the model for items when it is empty or `request`
     /// is given (default: the thread's goal).
     fn open_queue(&mut self, request: Option<&str>) -> Result<(), String> {
         let open = self.open.as_ref().ok_or("`/bisect` needs an open thread")?;
         let goal = open.header.goal.clone();
-        let queue = QueueHelpers::open_scope(&self.root, &self.scope(), &goal)
+        let scope = self.scope();
+        let queue = self
+            .queue_store()
+            .load(&open.header.id)
             .map_err(|err| err.to_string())?;
         let request = request.map(str::trim).filter(|r| !r.is_empty());
         let ask = match request {
             Some(text) => Some(text.to_string()),
-            None if queue.review_queue.is_empty() => Some(if goal.trim().is_empty() {
+            None if queue.items().is_empty() => Some(if goal.trim().is_empty() {
                 format!(
                     "Review the next steps in '{}'",
-                    BisectHelpers::display_scope(&queue.scope_folder)
+                    queue::display_scope(&scope)
                 )
             } else {
                 goal
             }),
             None => None,
         };
-        self.review.queue = Some(queue.clone());
+        self.review.queue = Some(queue);
         if let Some(text) = ask {
-            return self.ask_items(queue, text);
+            return self.ask_items(text);
         }
         self.show_queue(None);
         Ok(())
     }
 
-    fn ask_items(&mut self, queue: ScopedThread, request: String) -> Result<(), String> {
+    fn ask_items(&mut self, request: String) -> Result<(), String> {
         let place = self.model_place()?;
-        let root = self.root.clone();
+        let job = self.queue_place()?;
         self.spawn_queue_job(
             format!("Asking the model for review items: {request}"),
             async move {
-                let mut queue = queue;
-                let proposed = QueueHelpers::ask_items(AskItemsInput {
+                let store = QueueStore::new(&job.root);
+                let next_index = store
+                    .load(&job.id)
+                    .map_err(|e| e.to_string())?
+                    .items()
+                    .len()
+                    + 1;
+                let proposed = QueueFlow::ask_items(AskQueueItemsInput {
                     client: &place.client,
                     model: &place.model,
-                    workspace_root: &root,
-                    thread: &queue,
+                    place: job.prompt_place(),
                     request: &request,
+                    next_index,
                 })
                 .await;
-                QueueHelpers::add_items(&mut queue, proposed);
-                QueueHelpers::save_thread(&root, &queue).map_err(|err| err.to_string())?;
-                Ok(queue)
+                store.update::<_, String>(&job.id, |queue| {
+                    queue.add_items(proposed);
+                    Ok(queue.clone())
+                })
             },
         )
     }
@@ -359,6 +395,12 @@ impl Controller {
         self.split_item(&id, question.map(str::to_string))
     }
 
+    /// `n` → a submitted item becomes editable.
+    fn reopen_item(&mut self, rest: &str) -> Result<(), String> {
+        let id = self.item_id(rest)?;
+        self.change_item(&id, |queue, item_id| queue.reopen(item_id))
+    }
+
     fn pick_option(&mut self, id: &str, option: usize) -> Result<(), String> {
         let answer = self
             .queue_item(id)?
@@ -370,74 +412,112 @@ impl Controller {
     }
 
     fn stage(&mut self, id: &str, answer: &str) -> Result<(), String> {
-        let queue = self.review.queue.as_mut().ok_or(NO_QUEUE)?;
-        BisectHelpers::stage_item_update(
-            queue,
-            StageItemUpdateInput {
-                item_id: id.to_string(),
-                draft_answer: Some(answer.to_string()),
+        let answer = answer.to_string();
+        self.change_item(id, move |queue, item_id| {
+            queue.stage(StageInput {
+                item_id: item_id.to_string(),
+                answer: Some(answer),
                 comment: None,
-                locked: None,
-            },
-        );
-        QueueHelpers::save_thread(&self.root, queue).map_err(|err| err.to_string())?;
+            })
+        })
+    }
+
+    /// Runs one change on the saved queue and shows the result.
+    fn change_item(
+        &mut self,
+        id: &str,
+        change: impl FnOnce(&mut ReviewQueue, &str) -> Result<(), queue::QueueError>,
+    ) -> Result<(), String> {
+        let store = self.queue_store();
+        let thread = self.thread_id()?;
+        let saved = store.update::<_, String>(&thread, |queue| {
+            change(queue, id).map_err(|err| err.to_string())?;
+            Ok(queue.clone())
+        })?;
+        self.review.queue = Some(saved);
         self.show_queue(Some(id));
         Ok(())
     }
 
     /// Splits an item with the model; in place (Part A / Part B) when the model fails.
     fn split_item(&mut self, id: &str, question: Option<String>) -> Result<(), String> {
-        let queue = self.review.queue.clone().ok_or(NO_QUEUE)?;
         let item = self.queue_item(id)?.clone();
         let place = self.model_place()?;
-        let root = self.root.clone();
+        let job = self.queue_place()?;
         self.spawn_queue_job(format!("Splitting “{}”…", item.title), async move {
-            let mut queue = queue;
-            let subitems = QueueHelpers::ask_subitems(AskSubitemsInput {
+            let subitems = QueueFlow::ask_subitems(AskQueueSubitemsInput {
                 client: &place.client,
                 model: &place.model,
-                workspace_root: &root,
-                thread: &queue,
+                place: job.prompt_place(),
                 item: &item,
                 question: question.as_deref(),
             })
             .await;
-            if !BisectHelpers::replace_item_with_subitems(&mut queue, &item.id, subitems) {
-                BisectHelpers::bisect_item_in_place(&mut queue, &item.id, question.as_deref());
-            }
-            QueueHelpers::save_thread(&root, &queue).map_err(|err| err.to_string())?;
-            Ok(queue)
+            QueueStore::new(&job.root).update::<_, String>(&job.id, |queue| {
+                let replaced = queue
+                    .replace_with_subitems(&item.id, subitems)
+                    .map_err(|err| err.to_string())?;
+                if !replaced {
+                    queue
+                        .split_in_place(&item.id, question.as_deref())
+                        .map_err(|err| err.to_string())?;
+                }
+                Ok(queue.clone())
+            })
         })
     }
 
-    fn submit_queue(&mut self) -> Result<(), String> {
-        let queue = self.review.queue.as_mut().ok_or(NO_QUEUE)?;
-        let submitted = QueueHelpers::submit(&self.root, queue).map_err(|err| err.to_string())?;
-        QueueHelpers::save_thread(&self.root, queue).map_err(|err| err.to_string())?;
-        let scope = queue.scope_folder.clone();
-        let note = if submitted {
-            format!("batch submitted: answers saved to the `.connor.jsonc` of `{scope}`")
+    /// Submits the batch. `allow` allows the target a previous submit stopped at, once.
+    fn submit_queue(&mut self, allow: bool) -> Result<(), String> {
+        let open = self.open.as_ref().ok_or("`/bisect` needs an open thread")?;
+        let id = open.header.id.clone();
+        let scope = self.scope();
+        let allowed: BTreeSet<String> = if allow {
+            self.review.blocked.iter().cloned().collect()
         } else {
-            let target = queue
-                .pending_write_approval
-                .as_ref()
-                .map_or("a file", |p| p.target_path.as_str());
-            format!(
-                "submit paused: `{target}` is outside scope `{scope}`; approve it in the web Queue tab"
-            )
+            BTreeSet::new()
+        };
+        let root = self.root.clone();
+        let store = self.queue_store();
+        let outcome = store.update::<_, String>(&id, |queue| {
+            QueueFlow::submit(SubmitQueueInput {
+                root: &root,
+                scope: &scope,
+                thread_id: &id,
+                allowed: &allowed,
+                queue,
+            })
+            .map_err(|err| err.to_string())
+        })?;
+        self.review.queue = Some(store.load(&id).map_err(|err| err.to_string())?);
+        let note = match outcome {
+            SubmitOutcome::Submitted { saved, note } => {
+                self.review.blocked = None;
+                if let Some(note) = note {
+                    self.change_thread("add the review answers", |t| t.add_context(&note))?;
+                }
+                format!(
+                    "batch submitted: {saved} answer(s) saved to the `.connor.jsonc` of `{scope}`"
+                )
+            }
+            SubmitOutcome::Blocked(blocked) => {
+                let text = format!(
+                    "submit paused: `{}` is outside scope `{scope}`; `/bisect submit allow` allows it once",
+                    blocked.target_path
+                );
+                self.review.blocked = Some(blocked.target_path);
+                text
+            }
         };
         self.app.transcript.notice(note);
         self.show_queue(None);
         Ok(())
     }
 
-    fn queue_done(&mut self, result: Result<ScopedThread, String>) {
+    fn queue_done(&mut self, result: Result<ReviewQueue, String>) {
         match result {
             Ok(queue) => {
-                let selected = queue
-                    .review_queue
-                    .get(queue.active_item_index)
-                    .map(|i| i.id.clone());
+                let selected = queue.items().get(queue.active()).map(|i| i.id.clone());
                 self.review.queue = Some(queue);
                 if self.overlay_is(QUEUE_TITLE) {
                     self.show_queue(selected.as_deref());
@@ -457,7 +537,7 @@ impl Controller {
     fn spawn_queue_job(
         &mut self,
         what: String,
-        job: impl std::future::Future<Output = Result<ScopedThread, String>> + Send + 'static,
+        job: impl std::future::Future<Output = Result<ReviewQueue, String>> + Send + 'static,
     ) -> Result<(), String> {
         if self.review.queue_job.is_some() {
             return Err("the model is still working on the queue".to_string());
@@ -468,8 +548,8 @@ impl Controller {
         });
         self.review.queue_job = Some(rx);
         let mut lines = vec![what, String::new()];
-        if let Some(queue) = &self.review.queue {
-            lines.extend(Self::queue_lines(queue).0);
+        if let Some(queue) = self.review.queue.as_ref() {
+            lines.extend(self.queue_lines(queue).0);
         }
         self.app.overlay = Some(Overlay::new(QUEUE_TITLE, lines));
         Ok(())
@@ -477,13 +557,13 @@ impl Controller {
 
     /// The queue overlay; `selected` = the item id to keep selected.
     fn show_queue(&mut self, selected: Option<&str>) {
-        let Some(queue) = &self.review.queue else {
+        let Some(queue) = self.review.queue.clone() else {
             return;
         };
-        let (lines, items) = Self::queue_lines(queue);
+        let (lines, items) = self.queue_lines(&queue);
         let selected = selected
             .and_then(|id| items.iter().position(|i| i.id == id))
-            .unwrap_or_else(|| queue.active_item_index.min(items.len().saturating_sub(1)));
+            .unwrap_or_else(|| queue.active().min(items.len().saturating_sub(1)));
         let picker = (!items.is_empty()).then_some(Picker {
             kind: PickKind::Queue,
             items,
@@ -495,35 +575,31 @@ impl Controller {
         });
     }
 
-    fn queue_lines(queue: &ScopedThread) -> (Vec<String>, Vec<PickItem>) {
-        let answered = queue
-            .review_queue
-            .iter()
-            .filter(|i| !i.draft_answer.is_empty())
-            .count();
+    fn queue_lines(&self, queue: &ReviewQueue) -> (Vec<String>, Vec<PickItem>) {
+        let answered = queue.answered().count();
+        let scope = self.scope();
         let mut lines = vec![
             format!(
                 "Scope `{}` · {} item(s), {answered} answered",
-                BisectHelpers::display_scope(&queue.scope_folder),
-                queue.review_queue.len()
+                queue::display_scope(&scope),
+                queue.items().len()
             ),
-            "1-9 pick an option · b split the item · s submit the batch · /bisect answer <n> <text>"
+            "1-9 pick an option · b split the item · s submit the batch · /bisect answer <n> <text> · /bisect reopen <n>"
                 .to_string(),
         ];
-        if let Some(pending) = &queue.pending_write_approval {
+        if let Some(blocked) = &self.review.blocked {
             lines.push(format!(
-                "Submit paused: `{}` is outside the scope; approve it in the web Queue tab",
-                pending.target_path
+                "Submit paused: `{blocked}` is outside the scope; `/bisect submit allow` allows it once"
             ));
         }
         let mut items = Vec::new();
-        if queue.review_queue.is_empty() {
+        if queue.items().is_empty() {
             lines.push(String::new());
             lines.push(
                 "The queue is empty. `/bisect <request>` asks the model for items.".to_string(),
             );
         }
-        for (at, item) in queue.review_queue.iter().enumerate() {
+        for (at, item) in queue.items().iter().enumerate() {
             lines.push(String::new());
             items.push(PickItem {
                 line: lines.len(),
@@ -532,7 +608,7 @@ impl Controller {
             lines.push(format!(
                 "#{} [{}] {}",
                 at + 1,
-                Self::item_status(item.status),
+                Self::item_status(&item.state),
                 item.title
             ));
             if !item.prompt.is_empty() {
@@ -546,8 +622,8 @@ impl Controller {
                 .map(|(n, o)| format!("{}) {o}", n + 1))
                 .collect();
             lines.push(format!("      {}", options.join("  ")));
-            if !item.draft_answer.is_empty() {
-                lines.push(format!("      answer: {}", item.draft_answer));
+            if let Some(answer) = item.state.answer() {
+                lines.push(format!("      answer: {answer}"));
             }
             if let Some(detail) = &item.expanded_detail {
                 lines.push(format!("      {detail}"));
@@ -556,23 +632,43 @@ impl Controller {
         (lines, items)
     }
 
-    fn item_status(status: ReviewItemStatus) -> &'static str {
-        match status {
-            ReviewItemStatus::Unanswered => " ",
-            ReviewItemStatus::Answered => "answered",
-            ReviewItemStatus::Edited => "edited",
-            ReviewItemStatus::Locked => "locked",
+    fn item_status(state: &ItemState) -> &'static str {
+        match state {
+            ItemState::Open => " ",
+            other => other.label(),
         }
     }
 
     // ----- helpers -----
 
-    fn queue_item(&self, id: &str) -> Result<&connor_backend::bisect::ReviewItem, String> {
+    fn queue_store(&self) -> QueueStore {
+        QueueStore::new(&self.root)
+    }
+
+    fn thread_id(&self) -> Result<String, String> {
+        self.open
+            .as_ref()
+            .map(|open| open.header.id.clone())
+            .ok_or_else(|| NO_QUEUE.to_string())
+    }
+
+    /// What the prompts of a queue job need; owned, so the job can run in the background.
+    fn queue_place(&self) -> Result<QueueJob, String> {
+        let open = self.open.as_ref().ok_or("`/bisect` needs an open thread")?;
+        Ok(QueueJob {
+            root: self.root.clone(),
+            id: open.header.id.clone(),
+            scope: self.scope(),
+            goal: open.header.goal.clone(),
+        })
+    }
+
+    fn queue_item(&self, id: &str) -> Result<&ReviewItem, String> {
         self.review
             .queue
             .as_ref()
             .ok_or(NO_QUEUE)?
-            .review_queue
+            .items()
             .iter()
             .find(|i| i.id == id)
             .ok_or_else(|| "that item is no longer in the queue".to_string())
@@ -584,7 +680,7 @@ impl Controller {
         n.trim_start_matches('#')
             .parse::<usize>()
             .ok()
-            .and_then(|n| queue.review_queue.get(n.wrapping_sub(1)))
+            .and_then(|n| queue.items().get(n.wrapping_sub(1)))
             .map(|i| i.id.clone())
             .ok_or_else(|| format!("no item `{n}`; `/bisect` lists them"))
     }

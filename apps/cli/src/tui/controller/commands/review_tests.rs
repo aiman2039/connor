@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use connor_backend::agent::ThreadStore;
 use connor_backend::llm::{ModelSettings, Provider};
-use connor_backend::routes::PersistHelpers;
+use connor_backend::queue::QueueStore;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
@@ -231,10 +231,15 @@ async fn bisect_fills_answers_splits_and_submits_the_scope_queue() {
     );
     let meta = std::fs::read_to_string(root.join("a/.connor.jsonc")).unwrap();
     assert!(meta.contains("1. Name: rename"), "{meta}");
-    let saved = PersistHelpers::load(&root).unwrap();
-    assert_eq!(saved.threads.len(), 1);
-    assert_eq!(saved.threads[0].scope_folder, "a");
-    assert_eq!(saved.threads[0].review_queue.len(), 3);
+    let id = c.app.status.thread_id.clone().unwrap();
+    let saved = QueueStore::new(&root).load(&id).unwrap();
+    assert_eq!(saved.items().len(), 3);
+    let (_, thread, _) = ThreadStore::new(&root).load(&id).unwrap();
+    let note = thread.pending_context().unwrap();
+    assert!(
+        note.contains("1. Name: rename"),
+        "the answers reach the thread: {note}"
+    );
 
     // Reopening shows the saved queue without asking the model again.
     press(&mut c, KeyCode::Esc);

@@ -12,7 +12,7 @@
   "inferredEdges": [
     {
       "to": "apps/frontend",
-      "label": "serves GraphApiResponse + ScopedThread JSON",
+      "label": "serves GraphApiResponse + ThreadQueue JSON",
       "dataType": "GraphApiResponse",
       "evidence": "apps/backend/src/routes/mod.rs:170",
       "approved": true

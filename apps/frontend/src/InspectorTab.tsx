@@ -220,7 +220,7 @@ export function InspectorTab({
                 Agent here
               </button>
               <button onClick={() => void openScopedThreadForNode(selected)}>
-                Pin thread to {selected.kind === 'file' ? 'file' : 'folder'}
+                Review queue here
               </button>
               {!openFileSelected(selected) && (
                 <button onClick={() => openCard(selected)}>

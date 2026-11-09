@@ -24,6 +24,12 @@ pub enum QueueStoreError {
     Corrupt { path: String, reason: String },
 }
 
+impl From<QueueStoreError> for String {
+    fn from(err: QueueStoreError) -> Self {
+        err.to_string()
+    }
+}
+
 /// How many items a thread's queue has; shown in thread lists.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

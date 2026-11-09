@@ -16,14 +16,12 @@ mod input;
 mod inspect;
 mod open_thread;
 mod persist;
-mod queue;
 mod queue_api;
 mod requests;
 mod review;
 mod runtime;
 mod search;
 mod setup;
-mod threads;
 mod usage;
 
 pub use account::{ProviderView, ProvidersView};
@@ -40,13 +38,9 @@ pub use graph::{
 use usage::{ReportedUsage, UsageHelpers};
 
 pub use persist::PersistHelpers;
-pub use queue::{AskItemsInput, AskSubitemsInput, ProposedItems, QueueHelpers};
 pub use queue_api::{
-    AskQueueItemsInput, AskQueueSubitemsInput, BlockedTarget, QueueFlow, QueuePlace, SubmitOutcome,
-    SubmitQueueInput,
-};
-pub use threads::{
-    ChatTurnBody, CreateThreadBody, ExpandBisectBody, StageBisectBody, WriteApprovalBody,
+    AskQueueItemsInput, AskQueueSubitemsInput, BlockedTarget, ImportedThreadModel,
+    LegacyThreadImport, QueueFlow, QueuePlace, SubmitOutcome, SubmitQueueInput,
 };
 pub use usage::UsageLogEntry;
 
@@ -60,7 +54,6 @@ use axum::{Json, Router};
 use serde_json::{Value, json};
 use tokio::sync::RwLock;
 
-use crate::bisect::{BisectHelpers, CreateThreadInput, ScopedThread};
 use crate::config::{ConfigHelpers, HarnessConfig, ModelOverride};
 use crate::error::BackendError;
 use crate::llm::{
@@ -86,7 +79,6 @@ pub struct SharedState {
     pub model: Result<ModelHandle, String>,
     /// Clients for agent threads that pick their own provider and model.
     pub models: ModelPool,
-    pub threads: RwLock<Vec<ScopedThread>>,
     pub usage_logs: RwLock<Vec<UsageLogEntry>>,
     /// How the last model call ended; `None` before the first call.
     model_last_call: std::sync::Mutex<Option<Result<(), String>>>,
@@ -141,22 +133,22 @@ impl SharedState {
             models.insert(handle.settings.provider, Arc::clone(&handle.client));
         }
         let canonical_root = workspace_root.canonicalize().map_err(|err| err.to_string());
+        if let Ok(root) = &canonical_root {
+            let imported = model.as_ref().map_or_else(
+                |_| ImportedThreadModel::first_curated(),
+                |handle| ImportedThreadModel {
+                    provider: handle.settings.provider,
+                    model: handle.settings.model.clone(),
+                },
+            );
+            LegacyThreadImport::run(root, &imported);
+        }
         let saved = PersistHelpers::load(&workspace_root).unwrap_or_default();
-        let threads = if saved.threads.is_empty() {
-            vec![BisectHelpers::new_thread(CreateThreadInput {
-                title: "Main Chat (Repo Root)".to_string(),
-                scope_folder: ".".to_string(),
-                goal: String::new(),
-            })]
-        } else {
-            saved.threads
-        };
         Arc::new(Self {
             workspace_root,
             canonical_root,
             model,
             models,
-            threads: RwLock::new(threads),
             usage_logs: RwLock::new(saved.usage_logs),
             model_last_call: std::sync::Mutex::new(None),
             scip: ScipIndex::new(),
@@ -250,15 +242,6 @@ impl RouteHelpers {
             .route("/generate", post(Self::generate_graph))
             .route("/expand", post(Self::expand_node))
             .route("/revise", post(Self::revise_node))
-            .route(
-                "/threads",
-                get(Self::list_threads).post(Self::create_thread),
-            )
-            .route("/threads/{id}/chat", post(Self::chat_turn))
-            .route("/threads/{id}/approve-write", post(Self::approve_write))
-            .route("/threads/{id}/bisect/stage", post(Self::stage_bisect))
-            .route("/threads/{id}/bisect/expand", post(Self::expand_bisect))
-            .route("/threads/{id}/bisect/submit", post(Self::submit_bisect))
             .route("/usage", get(Self::get_usage))
             .route(
                 "/agent/threads",
@@ -607,14 +590,6 @@ mod tests {
             RouteHelpers::canonical_root(&missing),
             Err(BackendError::Io { .. })
         ));
-    }
-
-    #[tokio::test]
-    async fn a_new_workspace_has_no_goal() {
-        let state = SharedState::new(repo(), Err("no key".to_string()));
-        let threads = state.threads.read().await;
-        assert_eq!(threads.len(), 1);
-        assert_eq!(threads[0].goal, "");
     }
 
     #[tokio::test]

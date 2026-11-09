@@ -37,6 +37,8 @@ export interface AgentScopeRequest {
   nonce: number;
   /** Text added to the thread as context (e.g. what is selected on the chart). */
   context?: string;
+  /** Open this saved thread instead of starting one. */
+  threadId?: string;
   /** Ask whether to start a new thread or continue an existing one. */
   ask?: boolean;
 }
@@ -469,6 +471,10 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
 
   useEffect(() => {
     if (!request) return;
+    if (request.threadId) {
+      void open(request.threadId);
+      return;
+    }
     if (request.ask) {
       setSelectionDraft({
         scope: request.scope,
@@ -929,7 +935,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     },
     bisect: (args) => {
       if (!thread) return;
-      const { queue, note } = bisectRequest(args[0], thread.scope, thread.goal);
+      const { queue, note } = bisectRequest(args[0], thread.id, thread.scope, thread.goal);
       if (!onOpenQueue) return setError('The review queue is not available here.');
       if (note) setNotes([note]);
       onOpenQueue(queue);
