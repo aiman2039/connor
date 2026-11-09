@@ -7,17 +7,15 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest, Decision, NewWorktree,
-    RequestStore, RunEnd, RunLimits, ThreadHeader, ThreadLock, ThreadStore, ThreadWorktree,
-    WorktreeHelpers,
+    AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest, DecideInput, Decision,
+    NewWorktree, RequestStore, RunEnd, RunLimits, ThreadHeader, ThreadLock, ThreadStore,
+    ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::config::HarnessConfig;
-use connor_backend::feedback::FeedbackLog;
 use connor_backend::llm::{
     ContentBlock, Message, ModelClient, ModelResponse, ModelSettings, Provider, Role,
     ScriptedClient, StopReason, Usage,
 };
-use connor_backend::routes::{PermissionFeedback, PermissionFeedbackInput};
 
 use crate::RootHelpers;
 use crate::model::{ModelArgs, ModelHelpers, ProviderArg};
@@ -380,19 +378,16 @@ impl Session<'_> {
     async fn decide_and_resume(&mut self) -> Result<(), String> {
         while let Some(pending) = &self.thread.pending {
             let decision = Input::decision(pending.approval())?;
-            let input = PermissionFeedbackInput {
+            let mut usage = Usage::default();
+            let input = DecideInput {
                 header: &self.header,
-                thread: &self.thread,
+                thread: &mut self.thread,
                 decision,
             };
-            if let Some(entry) = PermissionFeedback::entry(input) {
-                FeedbackLog::record(self.root, &entry);
-            }
-            let mut usage = Usage::default();
             let result = self
                 .runner
                 .runner(&self.thread_root)
-                .resume(&mut self.thread, decision, &mut |event| {
+                .decide(input, &mut |event| {
                     Render::event(&event, &mut usage);
                 })
                 .await;

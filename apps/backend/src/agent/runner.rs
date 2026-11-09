@@ -199,6 +199,7 @@ impl AgentRunner<'_> {
     }
 
     /// Applies the user's decision to the paused call, finishes the step, and continues.
+    /// Prefer [`Self::decide`], which also logs the decision.
     pub async fn resume(
         &self,
         thread: &mut AgentThread,
@@ -220,7 +221,7 @@ impl AgentRunner<'_> {
                     approval: &approval,
                     decision,
                 };
-                let end = self.decide(thread, &mcp, ask, on_event).await;
+                let end = self.run_decided(thread, &mcp, ask, on_event).await;
                 self.continue_step(thread, &mcp, step, end, on_event).await
             }
             Pending::Child {
@@ -262,7 +263,7 @@ impl AgentRunner<'_> {
             decision,
         };
         match self
-            .decide(thread, &McpTools::default(), ask, on_event)
+            .run_decided(thread, &McpTools::default(), ask, on_event)
             .await
         {
             CallEnd::NeedsApproval { approval, .. } => {
@@ -309,7 +310,7 @@ impl AgentRunner<'_> {
     }
 
     /// Runs the paused call by the decision: a deny answers it without running it.
-    async fn decide(
+    async fn run_decided(
         &self,
         thread: &mut AgentThread,
         mcp: &McpTools,
@@ -1929,6 +1930,36 @@ mod tests {
         f.thread.run.apply(RunEvent::ToolUse).unwrap();
         store.save(&mut f.thread, 0).unwrap();
         store
+    }
+
+    #[tokio::test]
+    async fn decide_logs_the_answer_and_resumes() {
+        use crate::agent::DecideInput;
+        let mut f = Fixture::new(vec![
+            call(
+                "c1",
+                "write_file",
+                json!({ "path": "b/new.txt", "content": "x" }),
+            ),
+            text("written"),
+        ]);
+        assert!(matches!(f.send("write b").await, RunEnd::Paused(_)));
+        let header = saved_header("t1", None, None);
+        let events = &mut f.events;
+        let end = runner(&f.client, &f.root, &f.config)
+            .decide(
+                DecideInput {
+                    header: &header,
+                    thread: &mut f.thread,
+                    decision: Decision::Deny,
+                },
+                &mut |e| events.push(e),
+            )
+            .await
+            .unwrap();
+        assert_eq!(end, RunEnd::Done(StopReason::EndTurn));
+        let log = std::fs::read_to_string(f.root.join(crate::feedback::FEEDBACK_LOG)).unwrap();
+        assert!(log.contains("\"deny\""), "{log}");
     }
 
     #[tokio::test]

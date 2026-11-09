@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, AgentThread, Decision, RunEnd, RunLimits, ThreadSaver, ThreadStore,
+    AgentEvent, AgentRunner, AgentThread, DecideInput, Decision, RunEnd, RunLimits, ThreadHeader,
+    ThreadSaver, ThreadStore,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{ModelClient, StopReason};
@@ -55,6 +56,8 @@ pub struct RunInput {
     /// Where the agent works: the thread's worktree, or the root.
     pub thread_root: PathBuf,
     pub model: String,
+    /// The thread's header (the feedback log names its model).
+    pub header: ThreadHeader,
     pub job: Job,
 }
 
@@ -90,6 +93,7 @@ impl Bridge {
                 saved,
                 thread_root,
                 model,
+                header,
                 job,
             } = run;
             let saver = ThreadSaver::new(ThreadStore::new(&root), saved);
@@ -111,7 +115,14 @@ impl Bridge {
             };
             let result = match job {
                 Job::Send(text) => runner.send(&mut thread, &text, &mut on_event).await,
-                Job::Resume(decision) => runner.resume(&mut thread, decision, &mut on_event).await,
+                Job::Resume(decision) => {
+                    let input = DecideInput {
+                        header: &header,
+                        thread: &mut thread,
+                        decision,
+                    };
+                    runner.decide(input, &mut on_event).await
+                }
                 Job::Command(argv) => runner.command(&mut thread, argv, &mut on_event).await,
                 Job::Compact(focus) => runner
                     .compact(&mut thread, focus.as_deref(), &mut on_event)

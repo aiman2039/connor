@@ -3,6 +3,7 @@
 mod attachments;
 mod cancel;
 mod checks;
+mod decisions;
 mod delegate;
 mod display;
 mod files;
@@ -28,6 +29,7 @@ pub use attachments::{
 };
 pub use cancel::RunCancel;
 pub use checks::{CheckRun, ChecksHelpers};
+pub use decisions::DecideInput;
 pub use display::{CommandRun, DisplayHelpers, DisplayItem};
 pub use export::ThreadExport;
 pub use files::{FILE_SEARCH_LIMIT, FileQuery, FileSearch};

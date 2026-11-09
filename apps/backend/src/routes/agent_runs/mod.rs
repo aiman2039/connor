@@ -20,8 +20,9 @@ use super::agent::{
 };
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
-    AgentError, AgentEvent, AgentRunner, AgentThread, AttachmentStore, NewImage, RunCancel, RunEnd,
-    RunLimits, ThreadHeader, ThreadLock, ThreadSaver, ThreadStore, WorktreeHelpers,
+    AgentError, AgentEvent, AgentRunner, AgentThread, AttachmentStore, DecideInput, NewImage,
+    RunCancel, RunEnd, RunLimits, ThreadHeader, ThreadLock, ThreadSaver, ThreadStore,
+    WorktreeHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::ModelClient;
@@ -198,7 +199,7 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
         Json(body): Json<AgentStartBody>,
     ) -> Result<(StatusCode, Json<AgentRunStarted>), BackendError> {
-        let input = Self::start_input(&state, &id, body)?;
+        let input = Self::start_input(body)?;
         let lock = state.agent_lock(&id).await;
         let Ok(guard) = lock.try_lock_owned() else {
             return Err(Self::run_in_progress(&id));
@@ -369,7 +370,7 @@ impl RouteHelpers {
             saver: Some(&saver),
         };
         let calls_model = !matches!(input, AgentInput::Command(_));
-        let result = Self::run_input(&runner, &mut thread, input, &live).await;
+        let result = Self::run_input(&runner, &header, &mut thread, input, &live).await;
         if calls_model {
             match &result {
                 Ok(_) => state.note_model_call(None),
@@ -389,6 +390,7 @@ impl RouteHelpers {
 
     async fn run_input(
         runner: &AgentRunner<'_>,
+        header: &ThreadHeader,
         thread: &mut AgentThread,
         input: AgentInput,
         live: &LiveRun,
@@ -398,7 +400,12 @@ impl RouteHelpers {
                 Box::pin(runner.send(thread, &text, &mut |e| live.push(e))).await
             }
             AgentInput::Decision(decision) => {
-                Box::pin(runner.resume(thread, decision, &mut |e| live.push(e))).await
+                let input = DecideInput {
+                    header,
+                    thread,
+                    decision,
+                };
+                Box::pin(runner.decide(input, &mut |e| live.push(e))).await
             }
             AgentInput::Command(argv) => {
                 Box::pin(runner.command(thread, argv, &mut |e| live.push(e))).await

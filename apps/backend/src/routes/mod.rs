@@ -27,7 +27,6 @@ mod usage;
 pub use account::{ProviderView, ProvidersView};
 pub use agent::{AgentModelOption, AgentModels};
 pub use assets::AssetHelpers;
-pub use feedback::{PermissionFeedback, PermissionFeedbackInput};
 pub use gate::AccessGate;
 use grants::CheckQuery;
 pub use graph::{
