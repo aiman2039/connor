@@ -27,7 +27,7 @@ Or build from source with `scripts/release.sh --install` (see [Getting started](
 Requirements: Rust (toolchain from `rust-toolchain.toml`), Node 22 + npm,
 `rustup component add rust-analyzer`.
 
-    scripts/release.sh --install   # build the web UI and target/release/connor; copy to ~/.cargo/bin
+    scripts/release.sh --install   # build the web UI and target/release/connor; copy to ~/.local/bin
 
     cd your-repo
     connor init     # .connor.jsonc + .connor.md per component, and AGENTS.md

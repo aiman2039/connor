@@ -2,7 +2,8 @@
 # Build the single `connor` binary: the web UI first (it is embedded), then Rust.
 #
 # Usage: scripts/release.sh [--install]
-#   --install  also copy the binary to ~/.cargo/bin/connor
+#   --install  also copy the binary to $CONNOR_INSTALL_DIR (default: ~/.local/bin, as in
+#              scripts/install.sh)
 # Output: target/release/connor
 
 set -euo pipefail
@@ -25,9 +26,14 @@ BIN="$ROOT/target/release/connor"
 echo "==> built $BIN ($(du -h "$BIN" | cut -f1))"
 
 if [ "${1:-}" = "--install" ]; then
-  mkdir -p "$HOME/.cargo/bin"
-  cp "$BIN" "$HOME/.cargo/bin/connor"
-  echo "==> installed $HOME/.cargo/bin/connor"
+  INSTALL_DIR="${CONNOR_INSTALL_DIR:-$HOME/.local/bin}"
+  mkdir -p "$INSTALL_DIR"
+  cp "$BIN" "$INSTALL_DIR/connor"
+  echo "==> installed $INSTALL_DIR/connor"
+  FOUND="$(command -v connor || true)"
+  if [ "$FOUND" != "$INSTALL_DIR/connor" ]; then
+    echo "warning: \`connor\` on PATH is ${FOUND:-missing}, not $INSTALL_DIR/connor" >&2
+  fi
 fi
 
 cat <<'MSG'

@@ -19,10 +19,9 @@ if [ -f "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.env" ]; then
   . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.env"
   set +a
 fi
-export CONNOR_PROVIDER="${CONNOR_PROVIDER:-openai}"
+export CONNOR_PROVIDER="${CONNOR_PROVIDER:-openrouter}"
 export CONNOR_MODEL="${CONNOR_MODEL:-openai/gpt-5-nano}"
-export OPENAI_BASE_URL="${OPENAI_BASE_URL:-https://openrouter.ai/api/v1}"
-export OPENAI_API_KEY="${OPENAI_API_KEY:-${TEST_OPENROUTER_API_TOKEN:-}}"
+export OPENROUTER_API_KEY="${OPENROUTER_API_KEY:-${TEST_OPENROUTER_API_TOKEN:-}}"
 # One session token for this run: the backend requires it on /api, the Vite proxy sends it.
 CONNOR_TOKEN="${CONNOR_TOKEN:-$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')}"
 export CONNOR_TOKEN
