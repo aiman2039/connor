@@ -12,7 +12,8 @@ use std::sync::Arc;
 
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, Decision, ForkHelpers, ForkInput, NewWorktree, RunCancel,
-    RunEnd, ThreadHeader, ThreadLock, ThreadStore, ThreadWorktree, WorktreeHelpers,
+    RunEnd, ThreadHeader, ThreadLock, ThreadRunStatus, ThreadStore, ThreadWorktree,
+    WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
@@ -269,6 +270,7 @@ impl Controller {
         self.not_running("open another thread")?;
         let lock = self.lock_thread(id)?;
         let (header, thread, saved) = self.store.load(id).map_err(|err| err.to_string())?;
+        self.store.mark_seen(id);
         self.show(ShowThread {
             lock,
             header,
@@ -513,6 +515,8 @@ impl Controller {
         } = finished;
         let outcome = Self::outcome(&result, self.app.status.cancelling || self.quitting);
         self.app.status.running = false;
+        // The run ended on the screen, so the user sees it.
+        self.store.mark_seen(&thread.id);
         self.app.status.cancelling = false;
         let stop = match &result {
             Err(reason) => Some(format!("error: {reason}")),
@@ -783,6 +787,13 @@ impl Controller {
     fn refresh_threads(&mut self) {
         let mut threads = self.store.summaries().unwrap_or_default();
         let current = self.open.as_ref().map(|o| o.header.id.clone());
+        if self.app.status.running
+            && let Some(row) = threads
+                .iter_mut()
+                .find(|t| Some(&t.header.id) == current.as_ref())
+        {
+            row.status = ThreadRunStatus::Working;
+        }
         // Archived threads are hidden unless `/archive show`; the open one stays listed.
         threads.retain(|t| {
             self.show_archived || !t.header.archived || Some(&t.header.id) == current.as_ref()

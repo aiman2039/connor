@@ -10,18 +10,22 @@
 //! `notice` records with the number of message records before them; logs written before
 //! these records load without notices.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::agent::checks::NOTE_PREFIXES;
-use crate::agent::run_phase::RunTransition;
+use crate::agent::run_phase::{RunPhase, RunTransition};
 use crate::agent::thread::{AgentThread, Pending, PendingRecord, ThreadNotice};
 use crate::agent::todo::TodoItem;
 use crate::agent::worktree::{ThreadWorktree, WorktreeHelpers};
 use crate::llm::{ContentBlock, Message, Role, Usage};
+use crate::scope::AtomicFile;
+
+/// When the user last saw each thread (`{id: ms}`), beside the thread logs.
+const SEEN_FILE: &str = "seen.json";
 
 /// Facts about a thread, written first. A later header record (a model, goal or title
 /// change) replaces it.
@@ -203,6 +207,22 @@ pub struct ThreadSummary {
     /// The scope at the newest save; `None` = the log has no state record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
+    /// Where the thread stands. `summaries()` gives `blocked`, `done` or `idle`; a frontend
+    /// that knows of a run in progress sets `working`.
+    pub status: ThreadRunStatus,
+}
+
+/// Where a thread stands, for thread lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadRunStatus {
+    /// A run is in progress.
+    Working,
+    /// The run waits for a permission decision (saved `pending`).
+    Blocked,
+    Idle,
+    /// The last run finished and the user has not seen it yet.
+    Done,
 }
 
 impl ThreadSummary {
@@ -242,6 +262,10 @@ struct StateBrief {
     saved_ms: u64,
     #[serde(default)]
     tail: Option<Message>,
+    #[serde(default)]
+    pending: Option<serde_json::Value>,
+    #[serde(default)]
+    transitions: Vec<RunTransition>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -661,6 +685,7 @@ impl ThreadStore {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return Ok(Vec::new());
         };
+        let seen = self.seen();
         let mut rows = Vec::new();
         for entry in entries.flatten() {
             let path = entry.path();
@@ -674,7 +699,8 @@ impl ThreadStore {
                     .ok()
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-                rows.push(Self::summary(header, &text, modified_ms));
+                let seen_ms = seen.get(&header.id).copied().unwrap_or(0);
+                rows.push(Self::summary(header, &text, modified_ms, seen_ms));
             }
         }
         rows.sort_by(|a, b| (b.last_ms, &b.header.id).cmp(&(a.last_ms, &a.header.id)));
@@ -683,7 +709,12 @@ impl ThreadStore {
 
     /// One list row from a log's text. `modified_ms` (the file time) stands in for the
     /// save time of logs written before state records had one.
-    fn summary(header: ThreadHeader, text: &str, modified_ms: Option<u64>) -> ThreadSummary {
+    fn summary(
+        header: ThreadHeader,
+        text: &str,
+        modified_ms: Option<u64>,
+        seen_ms: u64,
+    ) -> ThreadSummary {
         let state = text
             .lines()
             .rev()
@@ -698,6 +729,7 @@ impl ThreadStore {
             })
             .chain(state.as_ref().and_then(|s| s.tail.clone()))
             .find_map(|message| ThreadSummary::preview_of(&message));
+        let status = Self::status_of(state.as_ref(), seen_ms);
         let saved_ms = state.as_ref().map_or(0, |s| s.saved_ms);
         let last_ms = if saved_ms > 0 {
             saved_ms
@@ -709,7 +741,52 @@ impl ThreadStore {
             header,
             preview,
             scope: state.map(|s| s.scope),
+            status,
         }
+    }
+
+    /// `blocked` from the saved pending request, `done` when the newest state record
+    /// ends a run later than the user last saw the thread.
+    fn status_of(state: Option<&StateBrief>, seen_ms: u64) -> ThreadRunStatus {
+        let Some(state) = state else {
+            return ThreadRunStatus::Idle;
+        };
+        if state.pending.is_some() {
+            return ThreadRunStatus::Blocked;
+        }
+        let ended = state
+            .transitions
+            .last()
+            .is_some_and(|t| t.to == RunPhase::Ended);
+        if ended && state.saved_ms > seen_ms {
+            ThreadRunStatus::Done
+        } else {
+            ThreadRunStatus::Idle
+        }
+    }
+
+    /// Records that the user has seen the thread now, so it stops showing `done`. A failed
+    /// write only leaves the status as it was.
+    pub fn mark_seen(&self, id: &str) {
+        let mut seen = self.seen();
+        seen.insert(id.to_string(), Self::now_ms());
+        let path = self.dir.join(SEEN_FILE);
+        match serde_json::to_vec(&seen) {
+            Ok(bytes) => {
+                if let Err(err) = AtomicFile::write(&path, &bytes) {
+                    tracing::warn!("cannot save {}: {err}", path.display());
+                }
+            }
+            Err(err) => tracing::warn!("cannot save {}: {err}", path.display()),
+        }
+    }
+
+    /// When the user last saw each thread, in ms.
+    fn seen(&self) -> BTreeMap<String, u64> {
+        std::fs::read(self.dir.join(SEEN_FILE))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
     }
 
     fn now_ms() -> u64 {
@@ -1636,6 +1713,36 @@ mod tests {
         h.title = None;
         h.goal = "  ".to_string();
         assert_eq!(h.label(), None);
+    }
+
+    #[test]
+    fn summaries_show_blocked_done_and_idle() {
+        use crate::agent::run_phase::RunEvent;
+
+        let store = store();
+        let mut thread = AgentThread::new("t".into(), ".".into(), String::new());
+        store.create(&header("t"), &thread).unwrap();
+        let status = |store: &ThreadStore| store.summaries().unwrap()[0].status;
+        assert_eq!(status(&store), ThreadRunStatus::Idle);
+        thread.run.apply(RunEvent::Send).unwrap();
+        thread.run.apply(RunEvent::EndTurn).unwrap();
+        let saved = store.save(&mut thread, 0).unwrap();
+        assert_eq!(status(&store), ThreadRunStatus::Done, "finished, not seen");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        store.mark_seen("t");
+        assert_eq!(status(&store), ThreadRunStatus::Idle, "seen");
+        thread.pending = Some(Pending::UserCommand {
+            call: ToolCall {
+                id: "c".into(),
+                name: "run_command".into(),
+                input: serde_json::json!({}),
+            },
+            approval: Approval::Command {
+                argv: vec!["make".into()],
+            },
+        });
+        store.save(&mut thread, saved).unwrap();
+        assert_eq!(status(&store), ThreadRunStatus::Blocked);
     }
 
     #[test]

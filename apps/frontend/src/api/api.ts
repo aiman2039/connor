@@ -85,6 +85,7 @@ export const api = {
   usage: () =>
     get<{ totals: Record<string, number>; logs: UsageLogEntry[] }>('/api/usage'),
   agentThreads: () => get<AgentThreadHeader[]>('/api/agent/threads'),
+  markAgentThreadSeen: (id: string) => post<{ ok: boolean }>(`/api/agent/threads/${id}/seen`, {}),
   createAgentThread: (scope: string, goal: string, model?: AgentModelChoice) =>
     post<AgentThreadView>('/api/agent/threads', { scope, goal, ...(model ?? {}) }),
   agentModels: () => get<AgentModels>('/api/agent/models'),

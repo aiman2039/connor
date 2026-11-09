@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use connor_backend::agent::ThreadSummary;
+use connor_backend::agent::{ThreadRunStatus, ThreadSummary};
 
 /// One visible row of the thread list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,12 +70,18 @@ impl TreeHelpers {
         }
     }
 
-    /// `3h ago`, then the scope when it is not `scope`.
+    /// The status when it is not idle, `3h ago`, then the scope when it is not `scope`.
     fn detail(thread: &ThreadSummary, now_ms: u64, scope: &str) -> String {
+        let status = match thread.status {
+            ThreadRunStatus::Working => "working · ",
+            ThreadRunStatus::Blocked => "blocked · ",
+            ThreadRunStatus::Done => "done · ",
+            ThreadRunStatus::Idle => "",
+        };
         let ago = Self::ago(now_ms, thread.last_ms);
         match thread.scope.as_deref().filter(|s| *s != scope) {
-            Some(own) => format!("{ago} · {own}"),
-            None => ago,
+            Some(own) => format!("{status}{ago} · {own}"),
+            None => format!("{status}{ago}"),
         }
     }
 
@@ -111,6 +117,7 @@ mod tests {
 
     fn row(id: &str, parent: Option<&str>, last_ms: u64) -> ThreadSummary {
         ThreadSummary {
+            status: ThreadRunStatus::Idle,
             header: ThreadHeader {
                 title: None,
                 id: id.into(),

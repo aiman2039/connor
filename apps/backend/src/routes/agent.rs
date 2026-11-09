@@ -14,8 +14,9 @@ use super::{RouteHelpers, SharedState};
 use crate::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore, Decision,
     DisplayHelpers, DisplayItem, ForkHelpers, ForkInput, NewWorktree, PromptPreview, RunEnd,
-    RunLimits, StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus, ThreadStore,
-    ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers,
+    RunLimits, StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadRunStatus,
+    ThreadStatus, ThreadStore, ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff,
+    WorktreeHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::{ContentBlock, LlmError, ModelChoice, ModelClient, ModelSettings, Provider, Role};
@@ -356,7 +357,22 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
     ) -> Result<Json<Vec<ThreadSummary>>, BackendError> {
         let store = ThreadStore::new(&state.workspace_root);
-        Ok(Json(store.summaries()?))
+        let mut rows = store.summaries()?;
+        for row in &mut rows {
+            if state.agent_runs.is_running(&row.header.id) {
+                row.status = ThreadRunStatus::Working;
+            }
+        }
+        Ok(Json(rows))
+    }
+
+    /// `POST /api/agent/threads/{id}/seen`: the user saw the thread; it stops showing `done`.
+    pub(super) async fn mark_agent_thread_seen(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+    ) -> Result<Json<serde_json::Value>, BackendError> {
+        ThreadStore::new(&state.workspace_root).mark_seen(&id);
+        Ok(Json(serde_json::json!({ "ok": true })))
     }
 
     pub(super) async fn create_agent_thread(

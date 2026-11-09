@@ -207,8 +207,12 @@ export type TranscriptEntry =
   /** An attached image; the file is at `GET …/attachments/{sha256}`. */
   | { kind: 'image'; sha256: string; media_type: string; name?: string | null; width?: number | null; height?: number | null; bytes: number };
 
+export type AgentThreadStatus = 'working' | 'blocked' | 'idle' | 'done';
+
 export interface AgentThreadHeader {
   id: string;
+  /** Where the thread stands; absent on a thread just created. */
+  status?: AgentThreadStatus;
   goal: string;
   /** The thread's own name (`/rename`); absent = lists show the goal. */
   title?: string;

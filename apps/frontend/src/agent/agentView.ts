@@ -131,6 +131,7 @@ export function threadLabel(
 ): { label: string; detail: string } {
   const label = thread.id === context.mainId ? 'Main · you' : threadTitle(thread);
   const parts = [timeAgo(context.nowMs, lastActive(thread))];
+  if (thread.status && thread.status !== 'idle') parts.unshift(thread.status);
   if (thread.scope && context.scope !== null && thread.scope !== context.scope) parts.push(thread.scope);
   if (thread.delegated_by_call) parts.push('delegated');
   if (thread.archived) parts.push('archived');
