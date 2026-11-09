@@ -104,6 +104,12 @@ Commands run in an OS sandbox: they can read anywhere and write only to allowed 
 - Linux: bubblewrap (`bwrap`). Install it; without it, commands run without a sandbox and
   Connor says so.
 - `CONNOR_SANDBOX=off` turns the sandbox off.
+- Files that decide what Connor runs or allows stay read-only in a writable scope: every
+  `.connor.jsonc` and `.connor.md`, `.git`, `.connor-state`, and `connor-api.json` at the
+  repo root. The `write_file` and `edit_file` gates apply the same rules. A sandboxed
+  command that makes a new spec file has it removed, and the user is asked to run the
+  command without the sandbox. `target` and `.connor-cache` are exempt: they hold build
+  output only.
 
 ## Worktrees
 
