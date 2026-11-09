@@ -14,6 +14,7 @@ use connor_backend::check::{CheckHelpers, CheckTarget, ComponentFindings};
 use connor_backend::commands::ParsedCommand;
 
 use super::Controller;
+use crate::tui::controller::ShowThread;
 use crate::tui::state::{Overlay, PickItem, PickKind, Picker};
 
 /// Lines of code shown above and below a finding.
@@ -164,7 +165,13 @@ impl Controller {
                 worktree: self.defaults.worktree,
             })
             .map_err(|err| err.to_string())?;
-        self.show(accepted.header, accepted.thread, 0)?;
+        let lock = self.lock_thread(&accepted.header.id)?;
+        self.show(ShowThread {
+            lock,
+            header: accepted.header,
+            thread: accepted.thread,
+            saved: 0,
+        })?;
         self.app.focus = crate::tui::keys::Focus::Input;
         self.app.transcript.notice(format!(
             "opened change request `{}` as this thread, scoped to `{}`; its details go with your first message",

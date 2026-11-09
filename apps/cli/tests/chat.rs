@@ -1,9 +1,9 @@
 #![allow(clippy::unwrap_used, reason = "test assertions may panic")]
 //! End-to-end runs of `connor chat` with scripted model turns (no network).
 
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 
 fn repo() -> PathBuf {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -100,6 +100,78 @@ fn out_of_scope_write_asks_and_allow_once_writes() {
     );
     assert!(text.contains("\ndone\n"), "{text}");
     assert_eq!(std::fs::read_to_string(dir.join("b/x.txt")).unwrap(), "hi");
+}
+
+/// `connor chat` with its stdin kept open, so it stays in the session. Returns once the
+/// session has started, so the child holds the thread until it is killed.
+fn waiting_chat(dir: &Path, args: &[&str]) -> Child {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_connor"))
+        .env_remove("CONNOR_PROVIDER")
+        .env_remove("CONNOR_MODEL")
+        .arg("chat")
+        .arg("--root")
+        .arg(dir)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut first_line = String::new();
+    BufReader::new(child.stdout.as_mut().unwrap())
+        .read_line(&mut first_line)
+        .unwrap();
+    assert!(first_line.starts_with("thread "), "{first_line}");
+    child
+}
+
+#[test]
+fn two_processes_cannot_write_one_thread() {
+    let dir = repo();
+    let file = script(
+        &dir,
+        "s.json",
+        &serde_json::json!([{ "content": [{ "type": "text", "text": "done" }],
+                              "stop": "end_turn" }]),
+    );
+    let script_arg = file.to_str().unwrap();
+    let out = chat(
+        &dir,
+        &["--no-worktree", "--scripted", script_arg, "hello"],
+        "",
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let id = thread_id(&out);
+    let log = dir.join(format!(".connor-state/threads/{id}.jsonl"));
+
+    let mut first = waiting_chat(&dir, &["--resume", &id, "--scripted", script_arg]);
+    let before = std::fs::read(&log).unwrap();
+    let refused = chat(&dir, &["--resume", &id, "--scripted", script_arg, "x"], "");
+    let stderr = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert_ne!(refused.status.code(), Some(0), "{stderr}");
+    assert!(
+        stderr.contains("is open in another process"),
+        "stderr: {stderr}"
+    );
+    assert_eq!(
+        std::fs::read(&log).unwrap(),
+        before,
+        "a refused process writes nothing"
+    );
+
+    first.kill().unwrap();
+    first.wait().unwrap();
+    let out = chat(&dir, &["--resume", &id, "--scripted", script_arg, "z"], "");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "the lock ends with the process: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        std::fs::read_to_string(&log).unwrap().contains("\"z\""),
+        "the next process writes again"
+    );
 }
 
 #[test]

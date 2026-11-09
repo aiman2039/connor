@@ -409,6 +409,7 @@ async fn arrows_cycle_this_threads_history_and_ctrl_r_searches_it() {
 
     // History is saved and comes back in a new session for the same thread.
     let id = c.app.status.thread_id.clone().unwrap();
+    drop(c);
     let mut again = scripted_controller(&root, json!([]));
     again.open_thread(&id).unwrap();
     press(&mut again, KeyCode::Up);

@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, Decision, ForkHelpers, ForkInput, NewWorktree, RunEnd,
-    ThreadHeader, ThreadStore, ThreadWorktree, WorktreeHelpers,
+    ThreadHeader, ThreadLock, ThreadStore, ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
@@ -72,8 +72,18 @@ enum AfterRun {
     Handoff,
 }
 
+/// Input for [`Controller::show`].
+struct ShowThread {
+    lock: ThreadLock,
+    header: ThreadHeader,
+    thread: AgentThread,
+    saved: usize,
+}
+
 /// The thread on screen. `thread` is `None` while a run holds it.
 struct OpenThread {
+    /// Keeps other processes from writing this thread while it is open here.
+    lock: ThreadLock,
     header: ThreadHeader,
     thread: Option<AgentThread>,
     saved: usize,
@@ -252,8 +262,22 @@ impl Controller {
     /// Opens the thread `id` from the store.
     pub fn open_thread(&mut self, id: &str) -> Result<(), String> {
         self.not_running("open another thread")?;
+        let lock = self.lock_thread(id)?;
         let (header, thread, saved) = self.store.load(id).map_err(|err| err.to_string())?;
-        self.show(header, thread, saved)
+        self.show(ShowThread {
+            lock,
+            header,
+            thread,
+            saved,
+        })
+    }
+
+    /// The writer lock for `id`. The thread that is already open here keeps its own.
+    fn lock_thread(&self, id: &str) -> Result<ThreadLock, String> {
+        match &self.open {
+            Some(open) if open.header.id == id => open.lock.share().map_err(|err| err.to_string()),
+            _ => self.store.lock(id).map_err(|err| err.to_string()),
+        }
     }
 
     fn apply(&mut self, action: Action, esc_armed: bool) -> Result<(), String> {
@@ -569,7 +593,13 @@ impl Controller {
         self.store
             .create(&header, &thread)
             .map_err(|err| err.to_string())?;
-        self.show(header, thread, 0)
+        let lock = self.lock_thread(&header.id)?;
+        self.show(ShowThread {
+            lock,
+            header,
+            thread,
+            saved: 0,
+        })
     }
 
     /// A new thread from the open thread's last finished reply, on a branch from its tip.
@@ -608,7 +638,13 @@ impl Controller {
             .map_err(|err| err.to_string())?;
         // `create` wrote the copied messages (a fork always ends with a finished reply).
         let saved = thread.messages.len();
-        self.show(header, thread, saved)?;
+        let lock = self.lock_thread(&header.id)?;
+        self.show(ShowThread {
+            lock,
+            header,
+            thread,
+            saved,
+        })?;
         let at = if keep.is_some() {
             "at the picked reply; that thread is unchanged"
         } else {
@@ -645,12 +681,13 @@ impl Controller {
     }
 
     /// Makes `thread` the open thread and shows it.
-    fn show(
-        &mut self,
-        header: ThreadHeader,
-        mut thread: AgentThread,
-        saved: usize,
-    ) -> Result<(), String> {
+    fn show(&mut self, input: ShowThread) -> Result<(), String> {
+        let ShowThread {
+            lock,
+            header,
+            mut thread,
+            saved,
+        } = input;
         let thread_root = WorktreeHelpers::thread_root(&self.root, header.worktree.as_ref())
             .map_err(|err| err.to_string())?;
         thread.cancel = Some(self.cancel.clone());
@@ -668,6 +705,7 @@ impl Controller {
             self.restore_queued(text);
         }
         self.open = Some(OpenThread {
+            lock,
             header,
             thread: Some(thread),
             saved,

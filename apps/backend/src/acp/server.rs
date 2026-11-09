@@ -179,6 +179,7 @@ impl Handlers {
         shared.client()?;
         SessionHelpers::ignore_mcp(&request.mcp_servers);
         let id = request.session_id.0.to_string();
+        shared.forget(&id);
         let state = SessionHelpers::load(shared, &request.cwd, &id)?;
         for update in SessionHelpers::transcript(&state) {
             cx.send_notification(SessionNotification::new(request.session_id.clone(), update))?;
@@ -218,6 +219,15 @@ impl Shared {
         self.client.as_ref().map_err(|reason| {
             Error::internal_error().data(json!(format!("no model client: {reason}")))
         })
+    }
+
+    /// Drops the session, and so its lock on the thread, so that loading it again here is
+    /// not refused. A prompt still running keeps the lock until it ends.
+    fn forget(&self, id: &str) {
+        self.sessions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
     }
 
     fn insert(&self, id: &str, state: SessionState) {

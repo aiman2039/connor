@@ -517,6 +517,7 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
+        let _writer = store.lock(&id).map_err(Self::store_error)?;
         let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
         thread.summary = Some(body.summary.trim().to_string()).filter(|s| !s.is_empty());
         store.save(&mut thread, saved).map_err(Self::store_error)?;
@@ -639,6 +640,7 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
+        let _writer = store.lock(&id).map_err(Self::store_error)?;
         let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
         if thread.pending.is_some() {
             return Err(BackendError::BadRequest {
@@ -660,6 +662,7 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
+        let _writer = store.lock(&id).map_err(Self::store_error)?;
         let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
         if thread.pending.is_some() {
             return Err(BackendError::BadRequest {
@@ -699,6 +702,7 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
+        let _writer = store.lock(&id).map_err(Self::store_error)?;
         let (old, thread, _) = store.load(&id).map_err(Self::store_error)?;
         if thread.pending.is_some() {
             return Err(BackendError::BadRequest {
@@ -725,6 +729,7 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
+        let _writer = store.lock(&id).map_err(Self::store_error)?;
         let (old, thread, _) = store.load(&id).map_err(Self::store_error)?;
         let provider = Self::parse_provider(&old.provider)?;
         let effort = ModelSettings::check_effort(provider, &body.effort).map_err(|err| {
@@ -781,6 +786,7 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
+        let _writer = store.lock(&id).map_err(Self::store_error)?;
         let (header, mut thread, saved) = store.load(&id).map_err(Self::store_error)?;
         thread.plan = body.on;
         store.save(&mut thread, saved).map_err(Self::store_error)?;
@@ -865,6 +871,7 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(state)?;
         let store = ThreadStore::new(&root);
+        let _writer = store.lock(id).map_err(Self::store_error)?;
         let (header, mut thread, saved) = store.load(id).map_err(Self::store_error)?;
         let client = Self::thread_client(state, &header)?;
         let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
@@ -1251,6 +1258,9 @@ impl RouteHelpers {
         match err {
             StoreError::NotFound { id } => BackendError::NotFound {
                 item: format!("agent thread {id}"),
+            },
+            StoreError::Locked { .. } => BackendError::Conflict {
+                reason: err.to_string(),
             },
             other => BackendError::Provider {
                 reason: other.to_string(),

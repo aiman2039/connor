@@ -88,6 +88,10 @@ impl ThreadLifecycle {
         let header = store.header(id)?;
         Self::not_delegated(&header)?;
         let children = Self::delegated_children(&store, id)?;
+        let _child_locks = children
+            .iter()
+            .map(|child| store.lock(child))
+            .collect::<Result<Vec<_>, _>>()?;
         Self::check_worktree(root, &header, force)?;
         let worktree = Self::remove_worktree(root, &header, force)?;
         for child in &children {

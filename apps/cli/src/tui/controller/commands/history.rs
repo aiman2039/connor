@@ -7,6 +7,7 @@ use connor_backend::commands::ParsedCommand;
 use super::Controller;
 use crate::tui::bridge::Job;
 use crate::tui::controller::AfterRun;
+use crate::tui::controller::ShowThread;
 use crate::tui::external::{EditRequest, EditTarget};
 use crate::tui::state::Overlay;
 
@@ -169,7 +170,13 @@ impl Controller {
             "handed off {} → new thread {} (scope `{}`, {carried})",
             source.id, header.id, fresh.scope
         );
-        self.show(header, fresh, 0)?;
+        let lock = self.lock_thread(&header.id)?;
+        self.show(ShowThread {
+            lock,
+            header,
+            thread: fresh,
+            saved: 0,
+        })?;
         self.app.transcript.notice(line);
         Ok(())
     }
