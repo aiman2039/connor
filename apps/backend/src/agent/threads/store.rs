@@ -288,6 +288,8 @@ struct ThreadState {
     transitions: Vec<RunTransition>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     todos: Vec<TodoItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    turn_gate: Option<crate::agent::TurnGateState>,
     /// The trailing user message that was not sent yet.
     tail: Option<Message>,
     /// When the record was written, in ms. `0` = an old log.
@@ -561,6 +563,7 @@ impl ThreadStore {
             plan,
             transitions: _,
             todos,
+            turn_gate,
             tail,
             saved_ms: _,
         } = *state;
@@ -592,6 +595,7 @@ impl ThreadStore {
         thread.usage = usage;
         thread.plan = plan;
         thread.todos = todos;
+        thread.turn_gate = turn_gate;
         // Notices of compacted messages went with them into the summary.
         notices.retain(|n| n.at >= compacted_messages);
         thread.notices_saved = notices.len();
@@ -775,6 +779,7 @@ impl ThreadStore {
             plan: thread.plan,
             transitions: thread.run.unsaved().to_vec(),
             todos: thread.todos.clone(),
+            turn_gate: thread.turn_gate.clone(),
             tail: thread.messages.get(final_len).cloned(),
             saved_ms: Self::now_ms(),
         })))
@@ -1282,6 +1287,13 @@ mod tests {
             Pending::try_from(record(json!({}))),
             Ok(Pending::Agent { .. })
         ));
+        assert!(matches!(
+            Pending::try_from(record(json!({ "turn_gate": true }))),
+            Ok(Pending::TurnGate { .. })
+        ));
+        assert!(
+            Pending::try_from(record(json!({ "turn_gate": true, "child_thread": "k" }))).is_err()
+        );
         assert!(Pending::try_from(record(json!({ "calls": [] }))).is_err());
         assert!(
             Pending::try_from(record(

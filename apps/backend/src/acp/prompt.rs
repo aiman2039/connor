@@ -92,11 +92,15 @@ impl PermissionView {
             } => {
                 format!("Call MCP tool `{tool}` of server `{server}` with {input}")
             }
+            Approval::TurnGate { reason } => format!(
+                "The turn-end gate holds this turn. Allow overrides it; deny sends the model back.\n{reason}"
+            ),
         }
     }
 
     pub(super) fn options(approval: &Approval) -> Vec<PermissionOption> {
         let always = match approval {
+            Approval::TurnGate { .. } => "Override the turn gate",
             Approval::Write { .. } => "Allow always (widen the scope)",
             Approval::Command { .. } => "Allow this command for the session",
             Approval::Unsandboxed { .. } => "Always run this command without the sandbox",

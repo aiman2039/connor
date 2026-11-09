@@ -73,6 +73,7 @@ impl AgentRunner<'_> {
                 None,
                 Some(vec![format!("mcp__{server}__{tool}")]),
             ),
+            Approval::TurnGate { reason } => ("turn_gate", None, Some(reason.clone()), None),
         };
         PermissionSubject {
             kind: kind.to_string(),

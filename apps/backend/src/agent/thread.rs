@@ -7,6 +7,7 @@ use super::cancel::RunCancel;
 use super::run_phase::RunMachine;
 use super::todo::TodoItem;
 use super::tools::Approval;
+use super::turn_gate::TurnGateState;
 use crate::llm::{ContentBlock, Message, Role, StopReason, Usage};
 use crate::scope::HookEvent;
 
@@ -78,6 +79,10 @@ pub struct AgentThread {
     /// "cancelled", and no further model call is made. Not saved.
     #[serde(skip)]
     pub cancel: Option<RunCancel>,
+    /// The turn-end gate of the current turn; `None` until a call that can change files
+    /// runs. Saved, so a paused or restarted run keeps its baseline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_gate: Option<TurnGateState>,
     /// Where the current run is (see [`RunMachine`]). Not saved as a phase: a saved
     /// thread is `Paused` when `pending` is set, else `Idle`. The transitions go into
     /// the thread log for replay.
@@ -109,6 +114,7 @@ impl AgentThread {
             notices: Vec::new(),
             notices_saved: 0,
             cancel: None,
+            turn_gate: None,
             run: RunMachine::default(),
         }
     }
@@ -281,6 +287,8 @@ pub enum Pending {
     /// A `!cmd` the user ran: after the decision its result becomes a `[command]` note
     /// and no model call follows.
     UserCommand { call: ToolCall, approval: Approval },
+    /// The turn-end gate holds the turn; `call` is a placeholder for the frontends.
+    TurnGate { call: ToolCall, approval: Approval },
 }
 
 /// The delegated child thread a parent's `delegate` call waits for, and which of its
@@ -321,7 +329,8 @@ impl Pending {
         match self {
             Self::Agent { approval, .. }
             | Self::Child { approval, .. }
-            | Self::UserCommand { approval, .. } => approval,
+            | Self::UserCommand { approval, .. }
+            | Self::TurnGate { approval, .. } => approval,
         }
     }
 
@@ -329,7 +338,7 @@ impl Pending {
     pub fn head(&self) -> &ToolCall {
         match self {
             Self::Agent { step, .. } | Self::Child { step, .. } => &step.head,
-            Self::UserCommand { call, .. } => call,
+            Self::UserCommand { call, .. } | Self::TurnGate { call, .. } => call,
         }
     }
 
@@ -337,7 +346,7 @@ impl Pending {
     pub fn child_thread(&self) -> Option<&str> {
         match self {
             Self::Child { child, .. } => Some(&child.id),
-            Self::Agent { .. } | Self::UserCommand { .. } => None,
+            Self::Agent { .. } | Self::UserCommand { .. } | Self::TurnGate { .. } => None,
         }
     }
 }
@@ -355,6 +364,8 @@ pub(crate) struct PendingRecord {
     child_call: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     user_command: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    turn_gate: bool,
 }
 
 impl From<Pending> for PendingRecord {
@@ -377,6 +388,7 @@ impl From<Pending> for PendingRecord {
                     child_thread: None,
                     child_call: None,
                     user_command: false,
+                    turn_gate: false,
                 }
             }
             Pending::Child {
@@ -392,6 +404,7 @@ impl From<Pending> for PendingRecord {
                     child_thread: Some(child.id),
                     child_call: child.call_id,
                     user_command: false,
+                    turn_gate: false,
                 }
             }
             Pending::UserCommand { call, approval } => Self {
@@ -401,6 +414,16 @@ impl From<Pending> for PendingRecord {
                 child_thread: None,
                 child_call: None,
                 user_command: true,
+                turn_gate: false,
+            },
+            Pending::TurnGate { call, approval } => Self {
+                calls: vec![call],
+                results: Vec::new(),
+                approval,
+                child_thread: None,
+                child_call: None,
+                user_command: false,
+                turn_gate: true,
             },
         }
     }
@@ -418,12 +441,23 @@ impl TryFrom<PendingRecord> for Pending {
             child_thread,
             child_call,
             user_command,
+            turn_gate,
         } = record;
         let mut calls = calls.into_iter();
         let head = calls
             .next()
             .ok_or_else(|| "a pending record has no tool call".to_string())?;
         let rest: Vec<ToolCall> = calls.collect();
+        if turn_gate {
+            return if rest.is_empty() && results.is_empty() && child_thread.is_none() {
+                Ok(Self::TurnGate {
+                    call: head,
+                    approval,
+                })
+            } else {
+                Err("a turn gate record has extra calls, results or a child".to_string())
+            };
+        }
         if user_command {
             return if rest.is_empty() && results.is_empty() && child_thread.is_none() {
                 Ok(Self::UserCommand {

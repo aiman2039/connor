@@ -18,6 +18,7 @@ mod status;
 mod thread;
 mod threads;
 mod toolbox;
+mod turn_gate;
 mod worktree;
 
 use threads::{export, fork, lifecycle, prune, store};
@@ -59,4 +60,5 @@ pub use thread::{
 };
 pub use todo::{TodoItem, TodoStatus};
 pub use tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
+pub use turn_gate::{GateInput, GateVerdict, TurnGateHelpers, TurnGateState};
 pub use worktree::{NewWorktree, ThreadWorktree, WorktreeDiff, WorktreeError, WorktreeHelpers};

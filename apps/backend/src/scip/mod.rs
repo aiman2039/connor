@@ -199,6 +199,18 @@ impl ScipIndex {
         Ok(graph)
     }
 
+    /// True when `statuses` (from a loaded graph) still match the sources on disk: the
+    /// index reflects the code as it is now.
+    pub fn is_current(workspace_root: &Path, statuses: &[IndexStatus]) -> bool {
+        let plans = IndexCacheHelpers::plan(workspace_root);
+        plans.len() == statuses.len()
+            && plans.iter().all(|p| {
+                statuses
+                    .iter()
+                    .any(|s| s.indexer == p.label && s.key == p.key)
+            })
+    }
+
     /// Each index of the last loaded graph, how it was obtained, and whether it is stale,
     /// rebuilding or failed its last rebuild. Indexes not built yet come last. Never waits
     /// for a build.

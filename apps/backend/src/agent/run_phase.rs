@@ -53,6 +53,8 @@ pub enum RunEvent {
     Decision,
     /// A `!cmd` finished; its result is a note, no model call follows.
     CommandDone,
+    /// The user overrode the turn-end gate: the run ends, no model call follows.
+    GateOverride,
     /// The next run found the previous one stopped mid-step (a server restart, a crash).
     Interrupted,
 }
@@ -96,6 +98,16 @@ pub const RUN_TRANSITIONS: &[(RunPhase, RunEvent, RunPhase)] = &[
         RunPhase::Ended,
     ),
     (RunPhase::RunningTools, RunEvent::Cancel, RunPhase::Ended),
+    (
+        RunPhase::RunningTools,
+        RunEvent::GateOverride,
+        RunPhase::Ended,
+    ),
+    (
+        RunPhase::CallingModel,
+        RunEvent::NeedsApproval,
+        RunPhase::Paused,
+    ),
     (
         RunPhase::CallingModel,
         RunEvent::Interrupted,

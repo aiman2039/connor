@@ -31,6 +31,7 @@
 //! ```
 //! ````
 
+mod diff;
 mod editor;
 mod machine;
 mod markdown;
@@ -40,6 +41,7 @@ mod parser;
 
 use serde::Serialize;
 
+pub use diff::SpecDiff;
 pub use editor::SpecEditor;
 pub use markdown::{SpecBlock, SpecMarkdown};
 pub use mermaid::{MermaidHelpers, MermaidVerdicts};
