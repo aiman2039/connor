@@ -371,14 +371,18 @@ struct SaveConnorMetaInput<'a> {
     meta: &'a ConnorFolderMeta,
 }
 
+/// The one rule for secret file names. See [`ScopeHelpers::secret_name`].
+pub(crate) const SECRET_NAME_PREFIX: &str = ".env";
+
 pub struct ScopeHelpers;
 
 impl ScopeHelpers {
     /// True for a file or folder name that holds secrets by convention (`.env*`). The
-    /// explorer hides these names and the agent's `read_file` refuses them.
+    /// explorer hides these names, the agent's `read_file` refuses them, and the command
+    /// sandbox denies them (from [`SECRET_NAME_PREFIX`]).
     #[must_use]
     pub fn secret_name(name: &str) -> bool {
-        name.starts_with(".env")
+        name.starts_with(SECRET_NAME_PREFIX)
     }
 
     /// Normalizes a relative scope folder (`"."` for root, or `"crates/core"`).
