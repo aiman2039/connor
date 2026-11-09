@@ -71,6 +71,22 @@ const DENIED_FLAGS: &[&str] = &[
     "--exec",
 ];
 
+/// Cargo's download caches.
+const CARGO_DOWNLOAD_DIRS: [&str; 2] = [".cargo/registry", ".cargo/git"];
+/// Paths under the home folder a sandboxed command may write. Not all of `~/.cargo` or
+/// `~/.rustup`: code placed in `~/.cargo/bin`, `~/.cargo/config.toml` or a toolchain
+/// would run later outside the sandbox.
+const HOME_WRITABLE: [&str; 8] = [
+    CARGO_DOWNLOAD_DIRS[0],
+    CARGO_DOWNLOAD_DIRS[1],
+    ".cargo/.package-cache",
+    ".cargo/.package-cache-mutate",
+    ".cargo/.global-cache",
+    ".npm",
+    ".cache",
+    "Library/Caches",
+];
+
 /// Where the tools may act.
 pub struct ToolContext<'a> {
     /// Canonical repo root.
@@ -548,9 +564,11 @@ impl ToolHelpers {
             PathBuf::from("/tmp"),
         ];
         if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            for cache in [".cargo", ".rustup", ".npm", ".cache", "Library/Caches"] {
-                writable.push(home.join(cache));
+            // Both folders must exist: a missing writable path is skipped by the sandbox.
+            for dir in CARGO_DOWNLOAD_DIRS {
+                let _ = std::fs::create_dir_all(home.join(dir));
             }
+            writable.extend(HOME_WRITABLE.iter().map(|cache| home.join(cache)));
         }
         WritePolicy {
             root: root.to_path_buf(),
@@ -1006,6 +1024,25 @@ pub(crate) mod tests {
             ToolHelpers::execute(&ctx, "run_command", &run("b/no"), Gate::Unsandboxed).await;
         assert!(!content(&unsandboxed).1);
         assert!(root.join("b/no").exists());
+    }
+
+    #[test]
+    fn sandbox_can_write_cargo_caches_but_not_cargo_bin_or_config() {
+        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+            return;
+        };
+        let root = repo();
+        let ctx = ToolContext {
+            workspace_root: &root,
+            scope: "a",
+            thread_id: "t1",
+        };
+        let writable = ToolHelpers::write_policy(&ctx).writable;
+        assert!(writable.contains(&home.join(".cargo/registry")));
+        assert!(writable.contains(&home.join(".cargo/git")));
+        for denied in [".cargo", ".rustup", ".cargo/bin", ".cargo/config.toml"] {
+            assert!(!writable.contains(&home.join(denied)), "{denied}");
+        }
     }
 
     #[tokio::test]
