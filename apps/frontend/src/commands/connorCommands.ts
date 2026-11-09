@@ -1,5 +1,6 @@
 /** Connor commands (#269): `/requests`, `/check`, `/scope`. Types, API calls and pure helpers. */
 
+import { get, del } from '../api/http.js';
 import type { ChangeRequest, CheckDiagnostic } from '../api/types.js';
 
 /** One "allow always" approval (GET /api/agent/threads/{id}/grants). */
@@ -44,22 +45,12 @@ export interface ComponentCheck {
 /** What the center pane shows for a Connor command. `nonce` reruns the same view. */
 export type ConnorView = { kind: 'requests' } | { kind: 'check'; component?: string; nonce: number } | { kind: 'scope'; nonce: number } | { kind: 'review'; nonce: number };
 
-async function call<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  if (!res.ok) throw new Error(`${url} failed (${res.status}): ${await res.text()}`);
-  return res.json() as Promise<T>;
-}
-
 export const connorApi = {
   /** `connor check` (all stages) for the component that holds `scope`, or the named one. */
-  check: (scope: string, component?: string) => call<ComponentCheck>(checkUrl(scope, component)),
-  grants: (thread: string) => call<ScopeView>(`/api/agent/threads/${thread}/grants`),
+  check: (scope: string, component?: string) => get<ComponentCheck>(checkUrl(scope, component)),
+  grants: (thread: string) => get<ScopeView>(`/api/agent/threads/${thread}/grants`),
   revokeGrant: (thread: string, grant: Pick<ScopeGrant, 'kind' | 'value'>) =>
-    call<ScopeView>(`/api/agent/threads/${thread}/grants`, {
-      method: 'DELETE',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind: grant.kind, value: grant.value }),
-    }),
+    del<ScopeView>(`/api/agent/threads/${thread}/grants`, { kind: grant.kind, value: grant.value }),
 };
 
 /** The `/api/check` URL: a named component wins over the thread's scope. */

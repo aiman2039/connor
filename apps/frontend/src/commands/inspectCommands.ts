@@ -1,6 +1,7 @@
 /** Inspect commands (#263 P1): `/mcp`, `/hooks`, `/spec`, `/components`, `/feedback`,
  * `/goal`, `/rename`. Types, API calls and pure helpers. */
 
+import { get, post } from '../api/http.js';
 import type { AgentThreadView } from '../api/types.js';
 
 /** One configured MCP server of a thread (GET /api/agent/threads/{id}/mcp). */
@@ -82,24 +83,14 @@ export type InspectView = { kind: 'mcp' | 'hooks' | 'components' | 'feedback'; n
 /** Records `/feedback` shows. */
 export const FEEDBACK_LIMIT = 20;
 
-async function call<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  if (!res.ok) throw new Error(`${url} failed (${res.status}): ${await res.text()}`);
-  return res.json() as Promise<T>;
-}
-
-function postJson<T>(url: string, body?: unknown): Promise<T> {
-  return call<T>(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
-}
-
 export const inspectApi = {
-  mcp: (thread: string) => call<McpView>(`/api/agent/threads/${thread}/mcp`),
-  restartMcp: (thread: string, name: string) => postJson<McpServerState>(`/api/agent/threads/${thread}/mcp/${encodeURIComponent(name)}/restart`),
-  hooks: (thread: string) => call<HooksView>(`/api/agent/threads/${thread}/hooks`),
-  components: () => call<ComponentSummary[]>('/api/components'),
-  feedback: (limit = FEEDBACK_LIMIT) => call<FeedbackSummary>(`/api/feedback?limit=${limit}`),
-  setGoal: (thread: string, goal: string) => postJson<AgentThreadView>(`/api/agent/threads/${thread}/goal`, { goal }),
-  setTitle: (thread: string, title: string) => postJson<AgentThreadView>(`/api/agent/threads/${thread}/title`, { title }),
+  mcp: (thread: string) => get<McpView>(`/api/agent/threads/${thread}/mcp`),
+  restartMcp: (thread: string, name: string) => post<McpServerState>(`/api/agent/threads/${thread}/mcp/${encodeURIComponent(name)}/restart`),
+  hooks: (thread: string) => get<HooksView>(`/api/agent/threads/${thread}/hooks`),
+  components: () => get<ComponentSummary[]>('/api/components'),
+  feedback: (limit = FEEDBACK_LIMIT) => get<FeedbackSummary>(`/api/feedback?limit=${limit}`),
+  setGoal: (thread: string, goal: string) => post<AgentThreadView>(`/api/agent/threads/${thread}/goal`, { goal }),
+  setTitle: (thread: string, title: string) => post<AgentThreadView>(`/api/agent/threads/${thread}/title`, { title }),
 };
 
 /** `/mcp` arguments: list, or restart one server. */

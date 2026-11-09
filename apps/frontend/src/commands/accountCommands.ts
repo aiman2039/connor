@@ -2,6 +2,7 @@
  * Types, API calls and pure helpers. A `/login` key goes to the server once and is never
  * read back: no response holds it. */
 
+import { get, post, del } from '../api/http.js';
 import type { AgentModelChoice, AgentThreadHeader } from '../api/types.js';
 
 /** One provider (GET /api/agent/providers). Never holds the key. */
@@ -46,23 +47,13 @@ export const DEVICE_NOTE = 'Device sign-in is not offered: the OpenAI device flo
 /** The providers Connor knows. */
 export const PROVIDERS = ['anthropic', 'openai', 'openrouter'] as const;
 
-async function call<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  if (!res.ok) throw new Error(`${url} failed (${res.status}): ${await res.text()}`);
-  return res.json() as Promise<T>;
-}
-
-function send<T>(method: 'POST' | 'DELETE', url: string, body?: unknown): Promise<T> {
-  return call<T>(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
-}
-
 export const accountApi = {
-  providers: () => call<ProvidersView>('/api/agent/providers'),
+  providers: () => get<ProvidersView>('/api/agent/providers'),
   /** The key goes in the body only; the answer never contains it. */
-  setKey: (provider: string, key: string) => send<ProvidersView>('POST', `/api/agent/providers/${encodeURIComponent(provider)}/key`, { key }),
-  clearKey: (provider: string) => send<ProvidersView>('DELETE', `/api/agent/providers/${encodeURIComponent(provider)}/key`),
-  archive: (thread: string, archived: boolean) => send<AgentThreadHeader>('POST', `/api/agent/threads/${thread}/archive`, { archived }),
-  deleteThread: (thread: string, force: boolean) => send<DeletedThread>('POST', `/api/agent/threads/${thread}/delete`, { force }),
+  setKey: (provider: string, key: string) => post<ProvidersView>(`/api/agent/providers/${encodeURIComponent(provider)}/key`, { key }),
+  clearKey: (provider: string) => del<ProvidersView>(`/api/agent/providers/${encodeURIComponent(provider)}/key`),
+  archive: (thread: string, archived: boolean) => post<AgentThreadHeader>(`/api/agent/threads/${thread}/archive`, { archived }),
+  deleteThread: (thread: string, force: boolean) => post<DeletedThread>(`/api/agent/threads/${thread}/delete`, { force }),
 };
 
 /** `/login <provider>` and `/logout <provider>`: a known provider name. */
