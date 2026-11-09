@@ -52,17 +52,11 @@ impl ModelHelpers {
     /// `CONNOR_EFFORT` (the env model only when its provider is the chosen one), else the
     /// built-in defaults.
     pub(crate) fn settings(args: &ModelArgs, var: EnvVar<'_>) -> Result<ModelSettings, String> {
-        let read = |name: &str| var(name).filter(|v| !v.trim().is_empty());
-        let env_provider = match read("CONNOR_PROVIDER") {
-            Some(raw) => Provider::parse(&raw).ok_or_else(|| {
-                format!("CONNOR_PROVIDER `{raw}` is not `anthropic`, `openai` or `openrouter`")
-            })?,
-            None => Provider::Anthropic,
-        };
+        let env_provider = ModelSettings::env_provider(var).map_err(|err| err.to_string())?;
         let provider = args.provider.map_or(env_provider, ProviderArg::provider);
         let model = args.model.clone().or_else(|| {
             (provider == env_provider)
-                .then(|| read("CONNOR_MODEL"))
+                .then(|| ModelSettings::env_model(var))
                 .flatten()
         });
         ModelSettings::new(provider, model, &Self::effort(args, var))
@@ -73,9 +67,8 @@ impl ModelHelpers {
     pub(crate) fn effort(args: &ModelArgs, var: EnvVar<'_>) -> String {
         args.effort
             .clone()
-            .or_else(|| var("CONNOR_EFFORT"))
             .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| ModelSettings::DEFAULT_EFFORT.to_string())
+            .unwrap_or_else(|| ModelSettings::env_effort(var))
     }
 
     /// Fails with the variable to set when `provider` has no API key (and no

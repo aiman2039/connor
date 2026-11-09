@@ -8735,6 +8735,24 @@
       {
         "path": "connor_backend::llm::settings::ModelSettings",
         "kind": "StaticMethod",
+        "name": "env_effort",
+        "signature": "pub fn env_effort(var: &dyn Fn(&str) -> Option<String>) -> String"
+      },
+      {
+        "path": "connor_backend::llm::settings::ModelSettings",
+        "kind": "StaticMethod",
+        "name": "env_model",
+        "signature": "pub fn env_model(var: &dyn Fn(&str) -> Option<String>) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::settings::ModelSettings",
+        "kind": "StaticMethod",
+        "name": "env_provider",
+        "signature": "pub fn env_provider(var: &dyn Fn(&str) -> Option<String>) -> Result<Provider, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::settings::ModelSettings",
+        "kind": "StaticMethod",
         "name": "from_env",
         "signature": "pub fn from_env() -> Result<Self, LlmError>"
       },
