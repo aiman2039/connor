@@ -218,7 +218,7 @@ new thread in `--scope`. Also: `--provider`, `--model`, `--effort`, `--max-steps
 | d | threads, transcript | diff view of the open thread's worktree (same as `/diff`) |
 | ↑ ↓ PgUp PgDn / ← → / Enter | diff view | scroll / previous, next file / jump to the selected file |
 | o / a / d | permission prompt | allow once / allow always / deny |
-| Esc, Ctrl+C | during a run | cancel after the current step |
+| Esc, Ctrl+C | during a run | cancel: a running command or model call stops at once (web: the Stop button; `POST /api/agent/threads/{id}/cancel`) |
 | q, Ctrl+Q, Ctrl+C (idle) | | quit (during a run: cancel, then quit) |
 | / | input | command popup: ↑ ↓ select, Tab complete, Enter run, Esc close |
 | ? | empty input | help: every command and key |

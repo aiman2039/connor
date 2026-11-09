@@ -1,5 +1,6 @@
 mod account;
 mod agent;
+mod agent_runs;
 #[cfg(test)]
 mod agent_tests;
 mod assets;
@@ -93,6 +94,8 @@ pub struct SharedState {
     pub scip: ScipIndex,
     /// The last built graph of each mode; see [`GraphCache`].
     pub graph_cache: crate::graph::GraphCache,
+    /// The cancel handle of each run in progress.
+    agent_runs: Arc<agent_runs::AgentRuns>,
     /// One lock per agent thread, so a thread runs one request at a time.
     agent_locks: tokio::sync::Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Serializes read-modify-write of `.connor-state/layout.json`.
@@ -159,6 +162,7 @@ impl SharedState {
             scip: ScipIndex::new(),
             graph_cache: crate::graph::GraphCache::default(),
             layout_lock: std::sync::Mutex::new(()),
+            agent_runs: Arc::default(),
             agent_locks: tokio::sync::Mutex::new(BTreeMap::new()),
         })
     }
@@ -290,6 +294,7 @@ impl RouteHelpers {
             .route("/agent/threads/{id}/model", post(Self::set_agent_model))
             .route("/agent/threads/{id}/effort", post(Self::set_agent_effort))
             .route("/agent/threads/{id}/plan", post(Self::set_agent_plan))
+            .route("/agent/threads/{id}/cancel", post(Self::cancel_agent_run))
             .route("/agent/threads/{id}/command", post(Self::run_agent_command))
             .route("/agent/threads/{id}/status", get(Self::agent_thread_status))
             .route(

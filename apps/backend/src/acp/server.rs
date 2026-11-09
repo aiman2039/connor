@@ -209,7 +209,7 @@ impl Handlers {
     fn cancel(shared: &Shared, session_id: &SessionId) {
         if let Ok(slot) = shared.slot(session_id) {
             tracing::info!("session {}: cancel", session_id.0);
-            slot.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+            slot.cancel.cancel();
         }
     }
 }

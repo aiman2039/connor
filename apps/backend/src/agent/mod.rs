@@ -1,6 +1,7 @@
 //! Connor's native agent loop and its scoped tools.
 
 mod attachments;
+mod cancel;
 mod checks;
 mod delegate;
 mod display;
@@ -24,6 +25,7 @@ pub use attachments::{
     ATTACHMENTS_DIR, AttachmentError, AttachmentHelpers, AttachmentStore, MAX_IMAGE_BYTES,
     MAX_IMAGES_PER_MESSAGE, NewImage,
 };
+pub use cancel::RunCancel;
 pub use checks::{CheckRun, ChecksHelpers};
 pub use display::{CommandRun, DisplayHelpers, DisplayItem};
 pub use export::ThreadExport;

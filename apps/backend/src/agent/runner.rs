@@ -4,6 +4,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::attachments::AttachmentStore;
+use super::cancel::RunCancel;
 use super::checks::ChecksHelpers;
 use super::delegate::{DelegateEnd, ResumeChild};
 use super::grants::GrantHelpers;
@@ -274,10 +275,37 @@ impl AgentRunner<'_> {
                 if let (ContentBlock::ToolResult { content, .. }, true) = (&result, ran) {
                     thread.add_command_note(&ToolHelpers::argv(&call.input), content);
                 }
-                thread.run.apply(RunEvent::CommandDone)?;
-                Ok(RunEnd::Done(StopReason::EndTurn))
+                Self::end_command(thread, on_event)
             }
         }
+    }
+
+    /// Ends a `!cmd` run: as cancelled when the user stopped the command, else done.
+    fn end_command(
+        thread: &mut AgentThread,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<RunEnd, AgentError> {
+        if thread.cancel_requested() {
+            return Self::end_cancelled(thread, on_event);
+        }
+        thread.run.apply(RunEvent::CommandDone)?;
+        Ok(RunEnd::Done(StopReason::EndTurn))
+    }
+
+    /// Ends a run the frontend cancelled.
+    fn end_cancelled(
+        thread: &mut AgentThread,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<RunEnd, AgentError> {
+        Self::emit(
+            thread,
+            on_event,
+            AgentEvent::Notice {
+                text: CANCELLED.to_string(),
+            },
+        );
+        thread.run.apply(RunEvent::Cancel)?;
+        Ok(RunEnd::Cancelled)
     }
 
     /// Runs the paused call by the decision: a deny answers it without running it.
@@ -431,8 +459,7 @@ impl AgentRunner<'_> {
                 return Ok(RunEnd::Paused(approval));
             }
         }
-        thread.run.apply(RunEvent::CommandDone)?;
-        Ok(RunEnd::Done(StopReason::EndTurn))
+        Self::end_command(thread, on_event)
     }
 
     /// Starts the run machine from the thread's state and checks `event` is legal.
@@ -463,17 +490,10 @@ impl AgentRunner<'_> {
         let mut tools = ToolHelpers::specs();
         tools.extend(mcp.specs().iter().cloned());
         let hooks = self.hooks(thread, on_event);
+        let cancel = thread.cancel.clone();
         for step in 0..self.max_steps {
             if thread.cancel_requested() {
-                Self::emit(
-                    thread,
-                    on_event,
-                    AgentEvent::Notice {
-                        text: CANCELLED.to_string(),
-                    },
-                );
-                thread.run.apply(RunEvent::Cancel)?;
-                return Ok(RunEnd::Cancelled);
+                return Self::end_cancelled(thread, on_event);
             }
             if self.compact_at_tokens > 0
                 && thread.context_tokens > self.compact_at_tokens
@@ -489,17 +509,18 @@ impl AgentRunner<'_> {
             }
             AttachmentStore::new(self.workspace_root).hydrate(&mut thread.messages);
             let messages = Self::wrap_user_prompts(&thread.messages, &wrap);
-            let response = match self
-                .client
-                .complete(&ModelRequest {
-                    model: self.model,
-                    system: &system,
-                    messages: &messages,
-                    tools: &tools,
-                    max_tokens: self.max_tokens,
-                })
-                .await
-            {
+            let request = ModelRequest {
+                model: self.model,
+                system: &system,
+                messages: &messages,
+                tools: &tools,
+                max_tokens: self.max_tokens,
+            };
+            let call = Box::pin(self.client.complete(&request));
+            let Some(response) = RunCancel::race(cancel.as_ref(), call).await else {
+                return Self::end_cancelled(thread, on_event);
+            };
+            let response = match response {
                 Ok(response) => response,
                 Err(err) => {
                     thread.run.apply(RunEvent::ModelError)?;
@@ -706,9 +727,15 @@ impl AgentRunner<'_> {
                 scope: &thread.scope,
                 thread_id: &thread.id,
             };
-            let outcome = match mcp.execute(&call.name, &call.input, gate).await {
-                Some(outcome) => outcome,
-                None => ToolHelpers::execute(&ctx, &call.name, &call.input, gate).await,
+            let cancel = thread.cancel.clone();
+            let work = async {
+                match mcp.execute(&call.name, &call.input, gate).await {
+                    Some(outcome) => outcome,
+                    None => ToolHelpers::execute(&ctx, &call.name, &call.input, gate).await,
+                }
+            };
+            let Some(outcome) = RunCancel::race(cancel.as_ref(), work).await else {
+                break 'run (format!("not finished: {CANCELLED}"), true, true);
             };
             match outcome {
                 ToolOutcome::NeedsApproval(approval) => {
@@ -775,9 +802,13 @@ impl AgentRunner<'_> {
             Self::emit(thread, on_event, AgentEvent::Notice { text });
         }
         let mut runs = Vec::new();
-        for (component, list) in &checks {
+        let cancel = thread.cancel.clone();
+        'checks: for (component, list) in &checks {
             for check in list {
-                let run = ChecksHelpers::run(self.workspace_root, component, check).await;
+                let work = ChecksHelpers::run(self.workspace_root, component, check);
+                let Some(run) = RunCancel::race(cancel.as_ref(), work).await else {
+                    break 'checks;
+                };
                 Self::emit(thread, on_event, AgentEvent::Check { run: run.clone() });
                 runs.push(run);
             }
@@ -837,10 +868,14 @@ impl AgentRunner<'_> {
             map.extend(extra);
         }
         let mut verdict = HookVerdict::default();
+        let cancel = thread.cancel.clone();
         for hook in HookHelpers::matching(hooks, event, tool) {
             let command = hook.command.join(" ");
-            let (outcome, text) = match HookHelpers::run(self.workspace_root, hook, &payload).await
-            {
+            let work = HookHelpers::run(self.workspace_root, hook, &payload);
+            let Some(result) = RunCancel::race(cancel.as_ref(), work).await else {
+                break;
+            };
+            let (outcome, text) = match result {
                 HookOutcome::Continue { context: None } => continue,
                 HookOutcome::Continue { context: Some(c) } => {
                     verdict.contexts.push(c.clone());
@@ -894,8 +929,10 @@ impl AgentRunner<'_> {
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<(), AgentError> {
         Self::prune(thread, self.compact_at_tokens * 7 / 10, on_event);
-        if thread.context_tokens > self.compact_at_tokens && Self::compact_cut(thread).is_some() {
-            self.compact(thread, None, on_event).await?;
+        if thread.context_tokens > self.compact_at_tokens
+            && let Some(cut) = Self::compact_cut(thread)
+        {
+            self.compact_at(thread, None, &cut, on_event).await?;
         }
         Ok(())
     }
@@ -955,9 +992,32 @@ impl AgentRunner<'_> {
             );
             return Ok(false);
         };
+        let compacted = self.compact_at(thread, focus, &cut, on_event).await?;
+        if !compacted {
+            Self::emit(
+                thread,
+                on_event,
+                AgentEvent::Notice {
+                    text: CANCELLED.to_string(),
+                },
+            );
+        }
+        Ok(compacted)
+    }
+
+    /// Compacts at `cut`; `false` when the run was cancelled before the summary came back.
+    async fn compact_at(
+        &self,
+        thread: &mut AgentThread,
+        focus: Option<&str>,
+        cut: &CompactCut,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<bool, AgentError> {
         let tokens_before = Self::history_tokens(thread);
-        let summary = self.summarize(thread, focus, &cut).await?;
-        let removed_messages = Self::apply_cut(thread, &cut);
+        let Some(summary) = self.summarize(thread, focus, cut).await? else {
+            return Ok(false);
+        };
+        let removed_messages = Self::apply_cut(thread, cut);
         thread.summary = Some(summary.clone());
         thread.context_tokens = 0;
         let tokens_after = Self::history_tokens(thread);
@@ -974,13 +1034,14 @@ impl AgentRunner<'_> {
         Ok(true)
     }
 
-    /// Asks the model for the summary of the messages `cut` removes.
+    /// Asks the model for the summary of the messages `cut` removes; `None` when the run
+    /// was cancelled first.
     async fn summarize(
         &self,
         thread: &mut AgentThread,
         focus: Option<&str>,
         cut: &CompactCut,
-    ) -> Result<String, AgentError> {
+    ) -> Result<Option<String>, AgentError> {
         let (removed, mid_turn) = match cut {
             CompactCut::Prompt(at) => (&thread.messages[..*at], String::new()),
             CompactCut::MidTurn { at, prompt } => (
@@ -1001,16 +1062,19 @@ impl AgentRunner<'_> {
             }],
             raw: None,
         };
-        let response = self
-            .client
-            .complete(&ModelRequest {
-                model: self.model,
-                system: "You write concise engineering handoff summaries.",
-                messages: std::slice::from_ref(&request),
-                tools: &[],
-                max_tokens: 4_000,
-            })
-            .await?;
+        let cancel = thread.cancel.clone();
+        let ask = ModelRequest {
+            model: self.model,
+            system: "You write concise engineering handoff summaries.",
+            messages: std::slice::from_ref(&request),
+            tools: &[],
+            max_tokens: 4_000,
+        };
+        let call = Box::pin(self.client.complete(&ask));
+        let Some(response) = RunCancel::race(cancel.as_ref(), call).await else {
+            return Ok(None);
+        };
+        let response = response?;
         thread.usage.add(response.usage);
         let summary: String = response
             .message
@@ -1022,7 +1086,7 @@ impl AgentRunner<'_> {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        Ok(summary.trim().to_string())
+        Ok(Some(summary.trim().to_string()))
     }
 
     /// Drops the messages `cut` removes; returns how many. A mid-turn cut replaces the
@@ -1658,11 +1722,146 @@ mod tests {
     #[tokio::test]
     async fn a_cancelled_run_ends_cancelled_not_blocked() {
         let mut f = Fixture::new(vec![text("never reached")]);
-        f.thread.cancel = Some(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
-            true,
-        )));
+        let cancel = RunCancel::new();
+        cancel.cancel();
+        f.thread.cancel = Some(cancel);
         assert_eq!(f.send("go").await, RunEnd::Cancelled);
         assert_eq!(f.thread.run.phase(), crate::agent::RunPhase::Ended);
+    }
+
+    /// Cancels `cancel` after a short wait, while the run is busy.
+    fn cancel_soon(cancel: &RunCancel) {
+        let cancel = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            cancel.cancel();
+        });
+    }
+
+    /// True when the pid in `file` is gone within a few seconds.
+    async fn process_ends(file: &Path) -> bool {
+        for _ in 0..100 {
+            if let Ok(pid) = std::fs::read_to_string(file) {
+                let alive = std::process::Command::new("kill")
+                    .args(["-0", pid.trim()])
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success());
+                if !alive {
+                    return true;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn a_cancel_stops_a_slow_model_call_and_keeps_the_message() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        // Accepts the request and never answers.
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for stream in listener.incoming().flatten() {
+                held.push(stream);
+            }
+        });
+        let client = ModelClient::Anthropic(
+            crate::llm::AnthropicClient::from_vars("low", &|name| match name {
+                "ANTHROPIC_API_KEY" => Some("k".to_string()),
+                "ANTHROPIC_BASE_URL" => Some(base.clone()),
+                _ => None,
+            })
+            .unwrap(),
+        );
+        let mut f = Fixture::new(Vec::new());
+        let cancel = RunCancel::new();
+        f.thread.cancel = Some(cancel.clone());
+        cancel_soon(&cancel);
+        let started = std::time::Instant::now();
+        let end = AgentRunner {
+            client: &client,
+            ..runner(&f.client, &f.root, &f.config)
+        }
+        .send(&mut f.thread, "go", &mut |_| {})
+        .await
+        .unwrap();
+        assert_eq!(end, RunEnd::Cancelled);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!(f.thread.run.phase(), crate::agent::RunPhase::Ended);
+        // The prompt stays as the unsent tail; the next message joins it.
+        assert_eq!(f.thread.messages.len(), 1);
+        assert_eq!(f.thread.messages[0].role, Role::User);
+    }
+
+    #[tokio::test]
+    async fn a_cancel_stops_a_running_tool_and_answers_every_call() {
+        let script = "sleep 60 & echo $! > pid; wait";
+        let mut f = Fixture::new(vec![reply(
+            vec![
+                ContentBlock::ToolUse {
+                    id: "c1".to_string(),
+                    name: "run_command".to_string(),
+                    input: json!({ "argv": ["sh", "-c", script] }),
+                },
+                ContentBlock::ToolUse {
+                    id: "c2".to_string(),
+                    name: "read_file".to_string(),
+                    input: json!({ "path": "a/f.txt" }),
+                },
+            ],
+            StopReason::ToolUse,
+        )]);
+        f.thread.allowed_commands.insert(vec![
+            "sh".to_string(),
+            "-c".to_string(),
+            script.to_string(),
+        ]);
+        let cancel = RunCancel::new();
+        f.thread.cancel = Some(cancel.clone());
+        cancel_soon(&cancel);
+        let started = std::time::Instant::now();
+        assert_eq!(f.send("go").await, RunEnd::Cancelled);
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        assert!(process_ends(&f.root.join("pid")).await);
+        // The history is valid for the next request: both calls have a result.
+        let results: Vec<(String, bool)> = f.thread.messages[2]
+            .content
+            .iter()
+            .filter_map(|b| match b {
+                ContentBlock::ToolResult {
+                    tool_use_id,
+                    is_error,
+                    ..
+                } => Some((tool_use_id.clone(), *is_error)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            results,
+            [("c1".to_string(), true), ("c2".to_string(), true)]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_command_ends_cancelled() {
+        let argv: Vec<String> = ["sh", "-c", "sleep 60 & echo $! > pid; wait"]
+            .map(str::to_string)
+            .to_vec();
+        let mut f = Fixture::new(Vec::new());
+        f.thread.allowed_commands.insert(argv.clone());
+        let cancel = RunCancel::new();
+        f.thread.cancel = Some(cancel.clone());
+        cancel_soon(&cancel);
+        let end = runner(&f.client, &f.root, &f.config)
+            .command(&mut f.thread, argv, &mut |_| {})
+            .await
+            .unwrap();
+        assert_eq!(end, RunEnd::Cancelled);
+        assert!(process_ends(&f.root.join("pid")).await);
+        let log = f.thread.run.unsaved();
+        assert_eq!(log[log.len() - 1].event, crate::agent::RunEvent::Cancel);
     }
 
     #[tokio::test]

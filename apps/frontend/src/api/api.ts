@@ -92,6 +92,8 @@ export const api = {
   agentStatus: (id: string) => get<ThreadStatus>(`/api/agent/threads/${id}/status`),
   /** `/plan`: plan mode on or off for the thread's next calls. */
   setAgentPlan: (id: string, on: boolean) => post<AgentThreadView>(`/api/agent/threads/${id}/plan`, { on }),
+  /** Stops the run in progress; `cancelled` is false when the thread has none. */
+  cancelAgent: (id: string) => post<{ cancelled: boolean }>(`/api/agent/threads/${id}/cancel`),
   /** `!cmd`: run argv through the agent's command gate; `end` is `paused` when it needs approval. */
   runAgentCommand: (id: string, argv: string[]) => post<AgentRunResponse>(`/api/agent/threads/${id}/command`, { argv }),
   replaceAgentContext: (id: string, text: string) =>

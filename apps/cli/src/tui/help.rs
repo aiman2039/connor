@@ -41,7 +41,10 @@ const KEYS: &[(&str, &str)] = &[
     ),
     ("Ctrl+L", "draw the screen again"),
     ("Ctrl+Z", "suspend to the shell (Unix); `fg` comes back"),
-    ("Esc, Ctrl+C", "cancel a run after its current step"),
+    (
+        "Esc, Ctrl+C",
+        "cancel a run; a running command or model call stops",
+    ),
     ("Tab", "move focus to the next pane"),
     (
         "Shift+Tab",

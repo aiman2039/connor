@@ -9,12 +9,13 @@ use axum::extract::{Path as AxumPath, State};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::agent_runs::RunSlot;
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
     AgentError, AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore,
     Decision, DisplayHelpers, DisplayItem, ForkHelpers, ForkInput, NewImage, NewWorktree,
-    PromptPreview, RunEnd, StatusHelpers, StatusInput, ThreadHeader, ThreadStatus, ThreadStore,
-    ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers,
+    PromptPreview, RunCancel, RunEnd, StatusHelpers, StatusInput, ThreadHeader, ThreadStatus,
+    ThreadStore, ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::{ContentBlock, LlmError, ModelChoice, ModelClient, ModelSettings, Provider, Role};
@@ -331,6 +332,13 @@ pub struct AgentRunResponse {
     pub end: RunEnd,
     pub events: Vec<AgentEvent>,
     pub thread: AgentThreadView,
+}
+
+/// `POST /api/agent/threads/{id}/cancel`.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct AgentCancelResponse {
+    /// `false` = the thread has no run in progress.
+    pub cancelled: bool,
 }
 
 impl RouteHelpers {
@@ -731,6 +739,17 @@ impl RouteHelpers {
         Self::run_agent(&state, &id, AgentInput::Decision(body.decision)).await
     }
 
+    /// Stops the run in progress on the thread: the model call or tool in progress stops,
+    /// and the run's own request answers `cancelled`.
+    pub(super) async fn cancel_agent_run(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+    ) -> Json<AgentCancelResponse> {
+        Json(AgentCancelResponse {
+            cancelled: state.agent_runs.cancel(&id),
+        })
+    }
+
     /// Turns plan mode on or off for the thread's next calls.
     pub(super) async fn set_agent_plan(
         State(state): State<Arc<SharedState>>,
@@ -819,6 +838,9 @@ impl RouteHelpers {
         let (header, mut thread, saved) = store.load(id)?;
         let client = Self::thread_client(state, &header)?;
         let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?;
+        let cancel = RunCancel::new();
+        thread.cancel = Some(cancel.clone());
+        let _slot = RunSlot::new(Arc::clone(&state.agent_runs), id, cancel);
         let runner = AgentRunner {
             client: &client,
             workspace_root: &thread_root,
@@ -845,24 +867,19 @@ impl RouteHelpers {
         let calls_model = !matches!(input, AgentInput::Command(_));
         let result = match input {
             AgentInput::Message { text, .. } => {
-                runner
-                    .send(&mut thread, &text, &mut |e| events.push(e))
-                    .await
+                Box::pin(runner.send(&mut thread, &text, &mut |e| events.push(e))).await
             }
             AgentInput::Decision(decision) => {
-                runner
-                    .resume(&mut thread, decision, &mut |e| events.push(e))
-                    .await
+                Box::pin(runner.resume(&mut thread, decision, &mut |e| events.push(e))).await
             }
             AgentInput::Command(argv) => {
-                runner
-                    .command(&mut thread, argv, &mut |e| events.push(e))
-                    .await
+                Box::pin(runner.command(&mut thread, argv, &mut |e| events.push(e))).await
             }
-            AgentInput::Compact(focus) => runner
-                .compact(&mut thread, focus.as_deref(), &mut |e| events.push(e))
-                .await
-                .map(|_| RunEnd::Done(crate::llm::StopReason::EndTurn)),
+            AgentInput::Compact(focus) => {
+                Box::pin(runner.compact(&mut thread, focus.as_deref(), &mut |e| events.push(e)))
+                    .await
+                    .map(|_| RunEnd::Done(crate::llm::StopReason::EndTurn))
+            }
         };
         if calls_model {
             match &result {

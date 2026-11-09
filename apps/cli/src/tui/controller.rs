@@ -9,11 +9,10 @@ mod reopen_tests;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, AgentThread, Decision, ForkHelpers, ForkInput, NewWorktree, RunEnd,
-    ThreadHeader, ThreadLock, ThreadStore, ThreadWorktree, WorktreeHelpers,
+    AgentEvent, AgentRunner, AgentThread, Decision, ForkHelpers, ForkInput, NewWorktree, RunCancel,
+    RunEnd, ThreadHeader, ThreadLock, ThreadStore, ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
@@ -103,7 +102,7 @@ pub struct Controller {
     bridge: Bridge,
     open: Option<OpenThread>,
     /// Shared with the open thread's `cancel`; set by Esc / Ctrl+C during a run.
-    cancel: Arc<AtomicBool>,
+    cancel: RunCancel,
     quitting: bool,
     /// `/check` running on a background thread.
     check: Option<std::sync::mpsc::Receiver<Result<ComponentFindings, String>>>,
@@ -176,7 +175,7 @@ impl Controller {
             compact_at_tokens,
             bridge,
             open: None,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: RunCancel::new(),
             quitting: false,
             check: None,
             scip: Arc::new(ScipIndex::new()),
@@ -378,7 +377,7 @@ impl Controller {
 
     fn cancel_run(&mut self) {
         if self.app.status.running {
-            self.cancel.store(true, Ordering::SeqCst);
+            self.cancel.cancel();
             self.app.status.cancelling = true;
         }
     }
@@ -494,7 +493,7 @@ impl Controller {
         open.thread_root = WorktreeHelpers::thread_root(&self.root, open.header.worktree.as_ref())
             .map_err(|err| err.to_string())?;
         let thread = open.thread.take().ok_or("a run is in progress")?;
-        self.cancel.store(false, Ordering::SeqCst);
+        self.cancel.reset();
         self.app.overlay = None;
         self.app.status.running = true;
         self.app.status.cancelling = false;

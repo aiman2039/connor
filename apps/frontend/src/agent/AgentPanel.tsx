@@ -560,6 +560,16 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     afterRun(runOutcome(response));
   }
 
+  /** Asks the server to stop the run; the run's own answer ends it in the UI. */
+  async function stopRun() {
+    const id = thread?.id;
+    if (!id) return;
+    dispatchRun({ type: 'run', label: 'Stopping…' });
+    await guarded(async () => {
+      await api.cancelAgent(id);
+    });
+  }
+
   function setQueue(next: QueuedMessage | null) {
     queuedRef.current = next;
     setQueued(next);
@@ -2026,6 +2036,11 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
               >
                 Plan
               </button>
+              {running && (
+                <button className="sm danger" title="Stop the run: a running command or model call ends now" onClick={() => void stopRun()}>
+                  Stop
+                </button>
+              )}
               <button className="sm primary" disabled={(!!busy && !running) || !!thread.pending || (!input.trim() && !images.length)} onClick={() => submit(input)}>
                 {running ? 'Queue' : busy || 'Send'}
               </button>

@@ -13,7 +13,7 @@
 //! | `session/prompt` | [`AgentRunner::send`](crate::agent::AgentRunner::send) with the text blocks joined (resource links and embedded text resources as text with their URI); image blocks are attached as images (PNG, JPEG, GIF, WebP; ≤ 5 MB, ≤ 8 per prompt) |
 //! | `session/update` | agent text → `agent_message_chunk`; tool call → `tool_call` (`pending`); tool result → `tool_call_update` (`completed`/`failed`, text, and a diff for `write_file`/`edit_file`); notices, hooks, checks and scope changes → `agent_thought_chunk` |
 //! | `session/request_permission` | a paused write, command, unsandboxed command or MCP call; `allow_once` / `allow_always` / `reject_once` → `Decision::{AllowOnce, AllowAlways, Deny}`; a cancelled request denies |
-//! | `session/cancel` | stops the run before its next model call or tool call; stop reason `cancelled` |
+//! | `session/cancel` | stops the model call or tool in progress and ends the run; stop reason `cancelled` |
 //! | stop reasons | end of turn → `end_turn`, output limit → `max_tokens`, step limit → `max_turn_requests`, provider refusal → `refusal` |
 //!
 //! Connor's own tools stay authoritative: the agent never calls the client's `fs/*` or
