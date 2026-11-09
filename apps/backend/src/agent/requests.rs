@@ -241,9 +241,8 @@ impl RequestStore {
             model,
             effort: None,
             created_ms: now_ms(),
-            parent: None,
+            origin: crate::agent::ThreadOrigin::Root,
             worktree,
-            delegated_by_call: None,
             archived: false,
         };
         let mut thread = AgentThread::new(id, request.component.clone(), request.title.clone());

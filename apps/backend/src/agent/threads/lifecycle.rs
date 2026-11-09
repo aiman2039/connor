@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use crate::agent::mcp::McpTools;
-use crate::agent::store::{StoreError, ThreadHeader, ThreadStore};
+use crate::agent::store::{StoreError, ThreadHeader, ThreadOrigin, ThreadStore};
 use crate::agent::worktree::{WorktreeError, WorktreeHelpers};
 
 /// Input for [`ThreadLifecycle::delete`].
@@ -118,8 +118,8 @@ impl ThreadLifecycle {
     }
 
     fn not_delegated(header: &ThreadHeader) -> Result<(), DeleteError> {
-        match (&header.delegated_by_call, &header.parent) {
-            (Some(_), Some(parent)) => Err(DeleteError::Delegated {
+        match &header.origin {
+            ThreadOrigin::Delegated { parent, .. } => Err(DeleteError::Delegated {
                 id: header.id.clone(),
                 parent: parent.clone(),
             }),
@@ -134,8 +134,8 @@ impl ThreadLifecycle {
         let mut parents = vec![id.to_string()];
         while let Some(parent) = parents.pop() {
             for header in &headers {
-                let child = header.parent.as_deref() == Some(parent.as_str())
-                    && header.delegated_by_call.is_some()
+                let child = header.origin.parent() == Some(parent.as_str())
+                    && header.origin.is_delegated()
                     && header.id != id
                     && !found.contains(&header.id);
                 if child {
@@ -224,9 +224,8 @@ mod tests {
             model: "m".to_string(),
             effort: None,
             created_ms: 1,
-            parent: None,
+            origin: ThreadOrigin::Root,
             worktree: None,
-            delegated_by_call: None,
             archived: false,
         }
     }
@@ -364,8 +363,10 @@ mod tests {
         let child = thread(
             &root,
             ThreadHeader {
-                parent: Some("p1".to_string()),
-                delegated_by_call: Some("call1".to_string()),
+                origin: ThreadOrigin::Delegated {
+                    parent: "p1".to_string(),
+                    call: "call1".to_string(),
+                },
                 worktree: parent.worktree.clone(),
                 ..header("c1")
             },
@@ -375,7 +376,9 @@ mod tests {
         thread(
             &root,
             ThreadHeader {
-                parent: Some("p1".to_string()),
+                origin: ThreadOrigin::Forked {
+                    parent: "p1".to_string(),
+                },
                 ..header("f1")
             },
             false,

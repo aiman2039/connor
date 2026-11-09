@@ -220,7 +220,7 @@ impl Controller {
         };
         self.not_running("delete the thread")?;
         let header = self.account_header()?.clone();
-        if let (Some(_), Some(parent)) = (&header.delegated_by_call, &header.parent) {
+        if let connor_backend::agent::ThreadOrigin::Delegated { parent, .. } = &header.origin {
             return Err(format!(
                 "this thread was delegated by `{parent}` and shares its worktree; delete the parent thread (it deletes its delegated threads too), or /archive this one"
             ));

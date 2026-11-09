@@ -41,21 +41,86 @@ pub struct ThreadHeader {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
     pub created_ms: u64,
-    /// The thread this one was forked from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent: Option<String>,
+    /// How the thread came to be; stored as the flat `parent` and `delegated_by_call`
+    /// fields.
+    #[serde(flatten)]
+    pub origin: ThreadOrigin,
     /// The thread's own git worktree and branch. `None` (old threads, non-git repos,
     /// worktrees off) = the thread runs in the main tree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<ThreadWorktree>,
-    /// The parent's `delegate` tool call that started this thread. Set = a delegated
-    /// child of `parent`, sharing the parent's worktree.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delegated_by_call: Option<String>,
     /// Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and
     /// the worktree stay.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,
+}
+
+/// How a thread came to be.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(into = "OriginFields", from = "OriginFields")]
+pub enum ThreadOrigin {
+    /// Started on its own.
+    #[default]
+    Root,
+    /// A fork or handoff of `parent`.
+    Forked { parent: String },
+    /// A child of `parent`, started by its `delegate` tool call `call`, in its worktree.
+    Delegated { parent: String, call: String },
+}
+
+impl ThreadOrigin {
+    /// From the two stored fields. A `delegated_by_call` with no `parent` no code writes;
+    /// it opens as a root thread.
+    pub fn from_fields(parent: Option<String>, delegated_by_call: Option<String>) -> Self {
+        match (parent, delegated_by_call) {
+            (None, _) => Self::Root,
+            (Some(parent), None) => Self::Forked { parent },
+            (Some(parent), Some(call)) => Self::Delegated { parent, call },
+        }
+    }
+
+    /// The thread this one was forked or delegated from.
+    pub fn parent(&self) -> Option<&str> {
+        match self {
+            Self::Root => None,
+            Self::Forked { parent } | Self::Delegated { parent, .. } => Some(parent),
+        }
+    }
+
+    pub fn is_delegated(&self) -> bool {
+        matches!(self, Self::Delegated { .. })
+    }
+}
+
+/// The stored shape of [`ThreadOrigin`], unchanged so existing thread logs open and thread
+/// lists keep their JSON.
+#[derive(Serialize, Deserialize)]
+struct OriginFields {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parent: Option<String>,
+    /// The parent's `delegate` tool call that started this thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    delegated_by_call: Option<String>,
+}
+
+impl From<ThreadOrigin> for OriginFields {
+    fn from(origin: ThreadOrigin) -> Self {
+        let (parent, delegated_by_call) = match origin {
+            ThreadOrigin::Root => (None, None),
+            ThreadOrigin::Forked { parent } => (Some(parent), None),
+            ThreadOrigin::Delegated { parent, call } => (Some(parent), Some(call)),
+        };
+        Self {
+            parent,
+            delegated_by_call,
+        }
+    }
+}
+
+impl From<OriginFields> for ThreadOrigin {
+    fn from(fields: OriginFields) -> Self {
+        Self::from_fields(fields.parent, fields.delegated_by_call)
+    }
 }
 
 /// Saves a thread during a run: after each step, so an interrupted run leaves a thread
@@ -843,9 +908,8 @@ mod tests {
             model: "claude-opus-5-5".to_string(),
             effort: None,
             created_ms: 1,
-            parent: None,
+            origin: ThreadOrigin::Root,
             worktree: None,
-            delegated_by_call: None,
             archived: false,
         }
     }
@@ -1016,6 +1080,54 @@ mod tests {
         assert_eq!(loaded_saved, 12);
         assert_eq!(loaded.messages, thread.messages);
         assert_eq!(loaded.compacted_messages, 7);
+    }
+
+    #[test]
+    fn origin_keeps_the_stored_fields() {
+        let stored = |h: &ThreadHeader| {
+            let json = serde_json::to_value(h).unwrap();
+            (
+                json.get("parent").cloned(),
+                json.get("delegated_by_call").cloned(),
+            )
+        };
+        let mut h = header("o1");
+        assert_eq!(h.origin, ThreadOrigin::Root);
+        assert_eq!(stored(&h), (None, None), "no fields for a root thread");
+        h.origin = ThreadOrigin::Delegated {
+            parent: "p".into(),
+            call: "c".into(),
+        };
+        assert_eq!(stored(&h), (Some(json!("p")), Some(json!("c"))));
+        let reread = |value: serde_json::Value| {
+            serde_json::from_value::<ThreadHeader>(value)
+                .unwrap()
+                .origin
+        };
+        let base = serde_json::to_value(header("o2")).unwrap();
+        let with = |extra: serde_json::Value| {
+            let mut v = base.clone();
+            v.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            v
+        };
+        assert_eq!(
+            reread(with(json!({ "parent": "p" }))),
+            ThreadOrigin::Forked { parent: "p".into() }
+        );
+        assert_eq!(
+            reread(with(json!({ "parent": "p", "delegated_by_call": "c" }))),
+            ThreadOrigin::Delegated {
+                parent: "p".into(),
+                call: "c".into()
+            }
+        );
+        assert_eq!(
+            reread(with(json!({ "delegated_by_call": "c" }))),
+            ThreadOrigin::Root,
+            "a call without a parent opens as a root thread"
+        );
     }
 
     #[test]

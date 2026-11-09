@@ -85,9 +85,8 @@ impl SessionHelpers {
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
-            parent: None,
+            origin: crate::agent::ThreadOrigin::Root,
             worktree,
-            delegated_by_call: None,
             archived: false,
         };
         let thread = AgentThread::new(id, scope, String::new());
@@ -538,9 +537,8 @@ mod tests {
             model: "m".into(),
             effort: None,
             created_ms: 0,
-            parent: None,
+            origin: crate::agent::ThreadOrigin::Root,
             worktree: None,
-            delegated_by_call: None,
             archived: false,
         };
         let store = ThreadStore::new(&root);

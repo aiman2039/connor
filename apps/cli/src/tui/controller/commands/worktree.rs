@@ -138,7 +138,7 @@ impl Controller {
     /// A delegated child works in its parent's checkout; removing it would delete the
     /// parent's worktree too.
     fn not_delegated(header: &ThreadHeader) -> Result<(), String> {
-        if let (Some(_), Some(parent)) = (&header.delegated_by_call, &header.parent) {
+        if let connor_backend::agent::ThreadOrigin::Delegated { parent, .. } = &header.origin {
             return Err(format!(
                 "this thread was delegated by `{parent}` and shares its worktree; remove it from the parent thread"
             ));
@@ -397,8 +397,10 @@ mod tests {
         let (header, _, _) = store.load(&id).unwrap();
         let mut child = header.clone();
         child.id = "child1".into();
-        child.parent = Some(id.clone());
-        child.delegated_by_call = Some("call1".into());
+        child.origin = connor_backend::agent::ThreadOrigin::Delegated {
+            parent: id.clone(),
+            call: "call1".into(),
+        };
         store
             .create(
                 &child,

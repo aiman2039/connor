@@ -25,7 +25,7 @@ impl TreeHelpers {
         let mut children: HashMap<&str, Vec<&ThreadSummary>> = HashMap::new();
         let mut roots = Vec::new();
         for thread in threads {
-            match thread.header.parent.as_deref().filter(|p| ids.contains(p)) {
+            match thread.header.origin.parent().filter(|p| ids.contains(p)) {
                 Some(parent) => children.entry(parent).or_default().push(thread),
                 None => roots.push(thread),
             }
@@ -123,9 +123,11 @@ mod tests {
                 model: "m".into(),
                 effort: None,
                 created_ms: 1,
-                parent: parent.map(str::to_string),
+                origin: connor_backend::agent::ThreadOrigin::from_fields(
+                    parent.map(str::to_string),
+                    None,
+                ),
                 worktree: None,
-                delegated_by_call: None,
                 archived: false,
             },
             preview: None,

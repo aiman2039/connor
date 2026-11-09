@@ -591,9 +591,8 @@ impl Controller {
             model: self.defaults.settings.model.clone(),
             effort: (effort != self.models.default_effort()).then(|| effort.clone()),
             created_ms: Self::now_ms(),
-            parent: None,
+            origin: connor_backend::agent::ThreadOrigin::Root,
             worktree,
-            delegated_by_call: None,
             archived: false,
         };
         let mut thread = AgentThread::new(id, self.defaults.scope.clone(), goal);
@@ -637,9 +636,10 @@ impl Controller {
             id,
             goal: thread.goal.clone(),
             created_ms: Self::now_ms(),
-            parent: Some(from.clone()),
+            origin: connor_backend::agent::ThreadOrigin::Forked {
+                parent: from.clone(),
+            },
             worktree,
-            delegated_by_call: None,
             ..source_header
         };
         self.store

@@ -121,9 +121,8 @@ mod tests {
             model: "m".to_string(),
             effort: effort.map(str::to_string),
             created_ms: 0,
-            parent: None,
+            origin: crate::agent::ThreadOrigin::Root,
             worktree: None,
-            delegated_by_call: None,
             archived: false,
         }
     }

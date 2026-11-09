@@ -14,8 +14,8 @@ use super::{RouteHelpers, SharedState};
 use crate::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore, Decision,
     DisplayHelpers, DisplayItem, ForkHelpers, ForkInput, NewWorktree, PromptPreview, RunEnd,
-    StatusHelpers, StatusInput, ThreadHeader, ThreadStatus, ThreadStore, ThreadSummary,
-    ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers,
+    StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus, ThreadStore,
+    ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::{ContentBlock, LlmError, ModelChoice, ModelClient, ModelSettings, Provider, Role};
@@ -420,9 +420,8 @@ impl RouteHelpers {
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
-            parent: None,
+            origin: ThreadOrigin::Root,
             worktree,
-            delegated_by_call: None,
             archived: false,
         };
         let thread = AgentThread::new(id, scope, goal);
@@ -576,9 +575,11 @@ impl RouteHelpers {
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
-            parent: Some(old_header.id.clone()),
+            origin: ThreadOrigin::Forked {
+                parent: old_header.id.clone(),
+            },
             worktree,
-            delegated_by_call: None,
+            archived: false,
             ..old_header
         };
         let mut thread = AgentThread::new(new_id, old.scope, old.goal);
@@ -640,9 +641,10 @@ impl RouteHelpers {
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
-            parent: Some(source_header.id.clone()),
+            origin: ThreadOrigin::Forked {
+                parent: source_header.id.clone(),
+            },
             worktree,
-            delegated_by_call: None,
             provider: choice.provider.as_str().to_string(),
             model: choice.model,
             effort: source_header.effort.clone(),
@@ -852,7 +854,7 @@ impl RouteHelpers {
         let worktree = Self::require_worktree(&header)?;
         // A delegated child works in its parent's checkout; removing it would delete the
         // parent's worktree too.
-        if let (Some(_), Some(parent)) = (&header.delegated_by_call, &header.parent) {
+        if let ThreadOrigin::Delegated { parent, .. } = &header.origin {
             return Err(BackendError::BadRequest {
                 reason: format!(
                     "thread `{id}` was delegated by `{parent}` and shares its worktree; remove it from the parent thread"
@@ -1182,7 +1184,7 @@ impl RouteHelpers {
             provider: header.provider.clone(),
             model: header.model.clone(),
             effort: header.effort.clone(),
-            parent: header.parent.clone(),
+            parent: header.origin.parent().map(str::to_string),
             pending: thread.pending.as_ref().map(|p| p.approval().clone()),
             pending_child: thread
                 .pending

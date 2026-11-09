@@ -196,7 +196,7 @@ impl RouteHelpers {
             .into_iter()
             .filter(|s| {
                 !s.header.archived
-                    && s.header.delegated_by_call.is_none()
+                    && !s.header.origin.is_delegated()
                     && s.scope.as_deref() == Some(scope)
             })
             .collect();
@@ -259,9 +259,8 @@ impl RouteHelpers {
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
-            parent: None,
+            origin: crate::agent::ThreadOrigin::Root,
             worktree: None,
-            delegated_by_call: None,
             archived: false,
         };
         let thread = AgentThread::new(id, scope.to_string(), goal.to_string());

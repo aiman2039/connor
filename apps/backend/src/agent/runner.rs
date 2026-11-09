@@ -1909,9 +1909,8 @@ mod tests {
             model: "m".to_string(),
             effort: None,
             created_ms: 1,
-            parent: None,
+            origin: crate::agent::ThreadOrigin::Root,
             worktree: None,
-            delegated_by_call: None,
             archived: false,
         };
         store.create(&header, &f.thread).unwrap();
@@ -1992,9 +1991,8 @@ mod tests {
             model: "m".to_string(),
             effort: None,
             created_ms: 1,
-            parent: None,
+            origin: crate::agent::ThreadOrigin::Root,
             worktree: None,
-            delegated_by_call: None,
             archived: false,
         };
         store.create(&header, &f.thread).unwrap();
@@ -2875,9 +2873,11 @@ done
             model: "m".to_string(),
             effort: None,
             created_ms: 1,
-            parent: parent.map(str::to_string),
+            origin: crate::agent::ThreadOrigin::from_fields(
+                parent.map(str::to_string),
+                call.map(str::to_string),
+            ),
             worktree: None,
-            delegated_by_call: call.map(str::to_string),
             archived: false,
         }
     }
@@ -2926,6 +2926,14 @@ done
             text("child added x"),
             text("parent done"),
         ]);
+        // The parent's title and archived flag are not the child's.
+        ThreadStore::new(&f.root)
+            .set_header(&ThreadHeader {
+                title: Some("Parent".to_string()),
+                archived: true,
+                ..saved_header("t1", None, None)
+            })
+            .unwrap();
         assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
         let results = tool_results(&f.thread.messages[2]);
         assert_eq!(results.len(), 1);
@@ -2961,8 +2969,21 @@ done
             .into_iter()
             .find(|h| h.id != "t1")
             .unwrap();
-        assert_eq!(child.parent.as_deref(), Some("t1"));
-        assert_eq!(child.delegated_by_call.as_deref(), Some("d1"));
+        assert_eq!(
+            child.origin,
+            crate::agent::ThreadOrigin::Delegated {
+                parent: "t1".to_string(),
+                call: "d1".to_string(),
+            }
+        );
+        assert_eq!(
+            child.title, None,
+            "the parent's title stays with the parent"
+        );
+        assert!(
+            !child.archived,
+            "the parent's archive flag stays with the parent"
+        );
         assert_eq!(
             (child.provider.as_str(), child.model.as_str()),
             ("anthropic", "m")
