@@ -761,7 +761,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
       void (async () => {
         setError('');
         try {
-          // As `connor chat /handoff`: compact first when there is history but no summary.
+          // Compact first when there is history but no summary.
           if (!from.summary && from.transcript.length > 0) {
             setBusy('Compacting before the handoff…');
             await api.compactAgent(from.id);

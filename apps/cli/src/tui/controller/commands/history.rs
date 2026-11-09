@@ -120,7 +120,7 @@ impl Controller {
         Ok(())
     }
 
-    /// `/handoff`: compacts first when there is history but no summary (as `connor chat`).
+    /// `/handoff`: compacts first when there is history but no summary.
     fn handoff_command(&mut self) -> Result<(), String> {
         let thread = self.idle_thread()?;
         if thread.summary.is_none() && !thread.messages.is_empty() {

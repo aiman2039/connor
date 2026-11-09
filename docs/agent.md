@@ -205,9 +205,7 @@ For a change in another component (a folder with `.connor.jsonc` outside the sco
 agent calls `request_change { component, title, details }` instead of editing across the
 boundary. It needs no approval and writes `.connor-state/requests/<id>.json`.
 
-    connor chat --requests        # list open requests ("no open change requests")
-
-In the web UI, the agent panel shows a requests button. Accept opens a new thread scoped
+In `connor tui`, `/requests` lists them. In the web UI, the agent panel shows a requests button. Accept opens a new thread scoped
 to that component, with the title as goal. Dismiss closes the request.
 
 API: `GET /api/requests?status=open`, `POST /api/requests/{id}/accept`,
@@ -360,14 +358,13 @@ showed:
   place. The TUI also logs its `error: …` and `stopped: …` lines. Notices of compacted
   messages are dropped with them. Logs from before these records load without notices.
 
-In `connor chat` (interactive mode):
+In `connor tui`:
 
 | Command | Does |
 | --- | --- |
 | `/compact` | Compact now. |
 | `/summary` | Print the summary. |
 | `/handoff` | Start a new thread with the same scope and goal, seeded with the summary, and switch to it. |
-| `/exit`, `/quit` | Leave. |
 
 The web UI has "Compact history" and a handoff action in the agent panel, and a Context
 view where you can read and edit the summary.

@@ -167,13 +167,12 @@ Type `@` for the file picker (see [`@path` mentions](#path-mentions)).
 
 ## `connor chat`
 
-The agent in the terminal, line by line.
+One message to the agent, then exit. For an interactive session, use `connor tui`.
 
     connor chat "Add a test for hello"                 # one message, then exit
-    connor chat --scope crates/core                     # interactive; type /exit to leave
-    connor chat --resume fae9095922ca                   # continue a saved thread
+    connor chat --scope crates/core "Add a test"        # one message in a scope
+    connor chat --resume fae9095922ca "Now the docs"    # continue a saved thread
     connor chat --list                                  # saved threads
-    connor chat --requests                              # open change requests
     connor chat --diff fae9095922ca                     # what a thread changed
     connor chat --remove-worktree fae9095922ca [--force]
 
@@ -184,9 +183,8 @@ When a thread opens it prints the thread id, scope, model, worktree and a contex
     ≡ context ~225 tokens: instructions 119, ...
 
 Other options: `--goal`, `--provider`, `--model`, `--effort`, `--max-steps` (default
-50 model calls per message), `--compact-at` (default 150000), `--no-worktree`, `--root`.
-Interactive commands: `/compact`, `/summary`, `/handoff`, `/exit`. See
-[agent.md](agent.md).
+50 model calls per message), `--compact-at` (default 150000), `--no-worktree`, `--root`. `--resume <id>` without a
+message answers a pending approval. See [agent.md](agent.md).
 
 ## `connor tui`
 
