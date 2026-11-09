@@ -2,5 +2,5 @@
 {
   "title": "connor-frontend-api",
   "oneLiner": "HTTP client for the backend and the shared response types.",
-  "status": "approved"
+  "status": "draft"
 }

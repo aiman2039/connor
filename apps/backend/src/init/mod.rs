@@ -160,7 +160,7 @@ impl InitHelpers {
         let mut folders: BTreeSet<(String, Option<String>)> = layout
             .uncovered
             .iter()
-            .map(|u| (u.folder.clone(), Some(u.manifest.clone())))
+            .map(|u| (u.folder.clone(), u.manifest.clone()))
             .collect();
         if !layout.components.iter().any(|c| c == ".")
             && !folders.iter().any(|(folder, _)| folder == ".")

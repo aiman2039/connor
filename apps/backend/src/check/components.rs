@@ -7,6 +7,24 @@ use crate::spec::{SPEC_FILE, Spec, SpecParser};
 
 /// A file in one of these marks a folder as a candidate component.
 const MANIFESTS: [&str; 2] = ["Cargo.toml", "package.json"];
+/// A file with one of these extensions is source code.
+const SOURCE_EXTS: [&str; 11] = [
+    "rs", "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "py", "go",
+];
+/// Folders with these names, and everything in them, are never components.
+const SUPPORT_DIRS: [&str; 8] = [
+    "tests",
+    "test",
+    "__tests__",
+    "fixture",
+    "fixtures",
+    "testdata",
+    "examples",
+    "benches",
+];
+/// C0014 limits for the code a component owns directly (tests do not count).
+const MAX_OWN_FILES: usize = 40;
+const MAX_OWN_LINES: usize = 10_000;
 
 /// A folder that owns a `.connor.jsonc` file.
 #[derive(Clone, Debug)]
@@ -88,6 +106,8 @@ pub(super) struct FolderFacts {
     has_connor: bool,
     has_spec: bool,
     manifest: Option<&'static str>,
+    /// Source files directly in the folder, sorted.
+    sources: Vec<String>,
 }
 
 /// Components plus the diagnostics found while loading their `.connor.jsonc` files.
@@ -109,33 +129,32 @@ impl ComponentHelpers {
                     has_connor: dir.join(META_FILE).is_file(),
                     has_spec: dir.join(SPEC_FILE).is_file(),
                     manifest: MANIFESTS.into_iter().find(|m| dir.join(m).is_file()),
+                    sources: Self::source_files(&dir),
                     folder,
                 }
             })
             .collect())
     }
 
-    /// C0001: a folder with a package manifest but no `.connor.jsonc` file. The nearest
-    /// enclosing component may allow it.
+    /// C0001: a folder with a package manifest or source files but no `.connor.jsonc` file.
+    /// A package's `src` belongs to the package, and test and fixture folders need none.
+    /// The nearest enclosing component may allow it.
     pub(super) fn missing_connor(folders: &[FolderFacts]) -> Vec<Diagnostic> {
         folders
             .iter()
             .filter(|f| !f.has_connor)
             .filter_map(|f| {
-                let manifest = f.manifest?;
+                let (marker, what) = Self::marker(f, folders)?;
                 let enclosing = folders
                     .iter()
                     .filter(|c| c.has_connor && Self::is_inside(&f.folder, &c.folder))
                     .max_by_key(|c| (c.folder != ".", c.folder.len()))
                     .map(|c| c.folder.clone());
                 Some(Diagnostic {
-                    file: Self::rel_file(&f.folder, manifest),
+                    file: Self::rel_file(&f.folder, &marker),
                     line: None,
                     code: Code::C0001,
-                    message: format!(
-                        "folder `{}` has `{manifest}` but no `{META_FILE}` file",
-                        f.folder
-                    ),
+                    message: format!("folder `{}` has {what} but no `{META_FILE}` file", f.folder),
                     help: Some(format!(
                         "add `{}` with `title` and `oneLiner`",
                         Self::rel_file(&f.folder, META_FILE)
@@ -146,6 +165,104 @@ impl ComponentHelpers {
                 })
             })
             .collect()
+    }
+
+    /// The file that makes `f` need a `.connor.jsonc`, and how a finding describes it.
+    fn marker(f: &FolderFacts, folders: &[FolderFacts]) -> Option<(String, String)> {
+        if let Some(manifest) = f.manifest {
+            return Some((manifest.to_string(), format!("`{manifest}`")));
+        }
+        if Self::is_support(&f.folder) || Self::is_package_src(f, folders) {
+            return None;
+        }
+        let first = f.sources.first()?;
+        Some((first.clone(), format!("source files (`{first}`)")))
+    }
+
+    fn is_support(folder: &str) -> bool {
+        folder.split('/').any(|part| SUPPORT_DIRS.contains(&part))
+    }
+
+    /// True for `<package>/src`, which holds the code of the package beside it.
+    fn is_package_src(f: &FolderFacts, folders: &[FolderFacts]) -> bool {
+        let parent = match f.folder.rsplit_once('/') {
+            Some((parent, "src")) => parent,
+            None if f.folder == "src" => ".",
+            _ => return false,
+        };
+        folders
+            .iter()
+            .any(|p| p.folder == parent && p.manifest.is_some())
+    }
+
+    /// True when `path` names a Rust, TypeScript, JavaScript, Python or Go file.
+    fn is_source(name: &str) -> bool {
+        name.rsplit_once('.')
+            .is_some_and(|(_, ext)| SOURCE_EXTS.contains(&ext))
+    }
+
+    fn is_test_file(name: &str) -> bool {
+        name.contains(".test.") || name.contains(".spec.") || name.contains("_test.")
+    }
+
+    fn source_files(dir: &Path) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| Self::is_source(name))
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// C0014: a component that owns more code than one component should. Owned code is
+    /// its source files outside child components, without tests.
+    pub(super) fn oversized(workspace_root: &Path, folders: &[FolderFacts]) -> Vec<Diagnostic> {
+        let mut owned: std::collections::BTreeMap<&str, (usize, usize)> = Default::default();
+        for f in folders.iter().filter(|f| !Self::is_support(&f.folder)) {
+            let owner = folders
+                .iter()
+                .filter(|c| {
+                    c.has_connor && (c.folder == f.folder || Self::is_inside(&f.folder, &c.folder))
+                })
+                .max_by_key(|c| (c.folder != ".", c.folder.len()));
+            let Some(owner) = owner else {
+                continue;
+            };
+            let total = owned.entry(owner.folder.as_str()).or_default();
+            for name in f.sources.iter().filter(|name| !Self::is_test_file(name)) {
+                let path = workspace_root.join(&f.folder).join(name);
+                total.0 += 1;
+                total.1 += std::fs::read_to_string(path).map_or(0, |text| text.lines().count());
+            }
+        }
+        owned
+            .into_iter()
+            .filter(|(_, (files, lines))| *files > MAX_OWN_FILES || *lines > MAX_OWN_LINES)
+            .map(|(folder, (files, lines))| Diagnostic {
+                file: Self::rel_file(folder, META_FILE),
+                line: None,
+                code: Code::C0014,
+                message: format!(
+                    "component `{folder}` owns {files} source files and {lines} lines (limits: {MAX_OWN_FILES} files, {MAX_OWN_LINES} lines)"
+                ),
+                help: Some("move the code into sub-folders; each one becomes a component".to_string()),
+                component: Some(folder.to_string()),
+                target: Some(folder.to_string()),
+                stage: Stage::Metadata,
+            })
+            .collect()
+    }
+
+    /// True when `path` is a package manifest (repo-relative).
+    pub(super) fn is_manifest(path: &str) -> bool {
+        MANIFESTS
+            .iter()
+            .any(|m| path == *m || path.ends_with(&format!("/{m}")))
     }
 
     /// Reads every `.connor.jsonc` file. C0002 covers parse errors and missing fields.

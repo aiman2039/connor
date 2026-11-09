@@ -45,10 +45,11 @@ impl Serialize for Stage {
     }
 }
 
-/// Stable rule codes. Every diagnostic is an error: it fails the check unless allowed.
+/// Stable rule codes. A diagnostic fails the check unless allowed; [`Code::is_warning`]
+/// codes are reported and do not fail it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub enum Code {
-    /// A folder has a package manifest but no `.connor.jsonc` file.
+    /// A folder has a package manifest or source files but no `.connor.jsonc` file.
     C0001,
     /// A `.connor.jsonc` file is invalid or misses a required field.
     C0002,
@@ -74,11 +75,13 @@ pub enum Code {
     C0012,
     /// A component's public API differs from the approved baseline (`connor-api.json`).
     C0013,
+    /// A component owns too much code directly (a warning).
+    C0014,
 }
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -92,13 +95,14 @@ impl Code {
         Self::C0011,
         Self::C0012,
         Self::C0013,
+        Self::C0014,
     ];
 
     /// The stage that reports this code. C0007 is reported in the later of
     /// [`Stage::Intent`] and the stage of the code its `allow` names.
     pub fn stage(self) -> Stage {
         match self {
-            Self::C0001 | Self::C0002 | Self::C0008 | Self::C0009 => Stage::Metadata,
+            Self::C0001 | Self::C0002 | Self::C0008 | Self::C0009 | Self::C0014 => Stage::Metadata,
             Self::C0003 | Self::C0006 | Self::C0007 => Stage::Intent,
             Self::C0004 | Self::C0005 | Self::C0010 | Self::C0013 => Stage::Dependencies,
             Self::C0011 | Self::C0012 => Stage::Flows,
@@ -124,7 +128,13 @@ impl Code {
                 | Self::C0010
                 | Self::C0011
                 | Self::C0013
+                | Self::C0014
         )
+    }
+
+    /// True when findings with this code are reported but do not fail the check.
+    pub fn is_warning(self) -> bool {
+        matches!(self, Self::C0014)
     }
 }
 

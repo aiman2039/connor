@@ -1,0 +1,6 @@
+// controller component metadata (JSONC), written by `connor init`
+{
+  "title": "controller",
+  "oneLiner": "Turns terminal input and agent events into TUI state changes.",
+  "status": "draft"
+}
