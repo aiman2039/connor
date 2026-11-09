@@ -4,8 +4,11 @@
 //! train small models for narrow jobs (proposing `uses`, routing a prompt to a scope).
 //!
 //! Logging never fails the user action: write errors are traced and ignored. Records never
-//! hold file contents, tool output or secrets; commands are logged as argv only. Long text
-//! is cut to [`MAX_TEXT_BYTES`]. `CONNOR_FEEDBACK=off` turns logging off.
+//! hold file contents or tool output. Commands are logged as argv only, with secret-looking
+//! values removed first (best effort, see [`redact`]). Long text is cut to
+//! [`MAX_TEXT_BYTES`]. `CONNOR_FEEDBACK=off` turns logging off.
+
+mod redact;
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -13,6 +16,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use redact::ArgvRedactor;
 
 /// Log file, repo-relative.
 pub const FEEDBACK_LOG: &str = ".connor-state/feedback/decisions.jsonl";
@@ -197,7 +202,8 @@ impl FeedbackLog {
             thread_id,
             model,
         } = entry;
-        let mut subject_value = serde_json::to_value(subject).unwrap_or(Value::Null);
+        let mut subject_value =
+            serde_json::to_value(Self::without_secrets(subject)).unwrap_or(Value::Null);
         Self::truncate_value(&mut subject_value);
         let decision = serde_json::to_value(decision)
             .ok()
@@ -213,6 +219,18 @@ impl FeedbackLog {
             thread_id: thread_id.as_deref().map(Self::truncate),
             model: model.as_deref().map(Self::truncate),
         }
+    }
+
+    /// Runs before truncation, so a cut can never hide a secret from the redactor.
+    fn without_secrets(subject: &FeedbackSubject) -> FeedbackSubject {
+        let mut subject = subject.clone();
+        if let FeedbackSubject::AgentPermission(PermissionSubject {
+            argv: Some(argv), ..
+        }) = &mut subject
+        {
+            *argv = ArgvRedactor::redact(argv);
+        }
+        subject
     }
 
     /// One `write_all` of one line on an append-mode file: small lines from concurrent
@@ -384,6 +402,40 @@ mod tests {
         assert!(first.ends_with(TRUNCATED_MARK));
         assert!(first.len() <= MAX_TEXT_BYTES + TRUNCATED_MARK.len());
         assert_eq!(record.thread_id.as_deref(), Some("t1"));
+    }
+
+    #[test]
+    fn secrets_in_argv_never_reach_the_file() {
+        let root = dir();
+        let entry = FeedbackEntry {
+            decision: FeedbackDecision::AllowOnce,
+            subject: FeedbackSubject::AgentPermission(PermissionSubject {
+                kind: "command".to_string(),
+                path: None,
+                reason: None,
+                argv: Some(
+                    [
+                        "env",
+                        "FOO_KEY=keyvalue123",
+                        "curl",
+                        "-H",
+                        "Authorization: Bearer bearervalue456",
+                        "https://x.dev",
+                    ]
+                    .map(str::to_string)
+                    .to_vec(),
+                ),
+            }),
+            scope: ".".to_string(),
+            thread_id: None,
+            model: None,
+        };
+        FeedbackLog::record_if(true, &root, &entry);
+        let text = std::fs::read_to_string(FeedbackLog::path(&root)).unwrap();
+        assert!(!text.contains("keyvalue123"), "{text}");
+        assert!(!text.contains("bearervalue456"), "{text}");
+        assert!(text.contains("FOO_KEY=[redacted]"), "{text}");
+        assert!(text.contains("https://x.dev"), "{text}");
     }
 
     #[test]
