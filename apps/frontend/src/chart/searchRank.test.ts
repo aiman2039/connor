@@ -1,6 +1,7 @@
+import { fuzzyScore } from '../ui/fuzzyScore.js';
 import { describe, expect, it } from 'vitest';
 
-import { flatResults, fuzzyScore, levelMatches, searchResults, searchTarget, type SearchResult } from './searchRank.js';
+import { flatResults, levelMatches, searchResults, searchTarget, type SearchResult } from './searchRank.js';
 import type { FlowNode } from '../api/types.js';
 
 const slug = (folder: string) => (folder === '.' ? 'root' : folder.replaceAll('/', '__'));

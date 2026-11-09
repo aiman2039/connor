@@ -2,6 +2,7 @@
 // AgentPanel holds the state. The rules match the Rust side
 // (apps/backend/src/agent/mentions.rs, files.rs, export.rs).
 
+import { fuzzyScore } from '../ui/fuzzyScore.js';
 import type { TranscriptEntry } from '../api/types.js';
 
 /** Files the `@` picker shows at most (as `GET /api/files`). */
@@ -51,29 +52,6 @@ export function activeMention(text: string, caret: number): { start: number; que
 export function insertMention(text: string, start: number, caret: number, path: string): { text: string; caret: number } {
   const inserted = `@${path} `;
   return { text: text.slice(0, start) + inserted + text.slice(caret), caret: start + inserted.length };
-}
-
-/** Fuzzy score (higher is better), null when the query chars are not all in order. */
-export function fuzzyScore(path: string, needle: string): number | null {
-  if (!needle) return 0;
-  const hay = path.toLowerCase();
-  const nameStart = hay.lastIndexOf('/') + 1;
-  let score = 0;
-  let at = 0;
-  let last = -2;
-  for (const want of needle) {
-    const found = hay.indexOf(want, at);
-    if (found < 0) return null;
-    score += 1;
-    if (last + 1 === found) score += 5;
-    if (found === 0 || '/_-. '.includes(hay[found - 1]!)) score += 8;
-    if (found >= nameStart) score += 2;
-    last = found;
-    at = found + 1;
-  }
-  if (hay.slice(nameStart).includes(needle)) score += 30;
-  else if (hay.includes(needle)) score += 15;
-  return score;
 }
 
 /** Files in the scope first, then by score, shorter paths, path order. */
