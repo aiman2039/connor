@@ -96,7 +96,7 @@ impl Controller {
     /// The open thread as shown, or as last saved while a run holds it.
     fn saved_thread(&self) -> Result<(ThreadHeader, AgentThread), String> {
         let open = self.open.as_ref().ok_or("open a thread first")?;
-        if let Some(thread) = &open.thread {
+        if let Some(thread) = open.run.thread() {
             return Ok((open.header.clone(), thread.clone()));
         }
         let (header, thread, _) = self

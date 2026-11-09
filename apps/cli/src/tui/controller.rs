@@ -6,6 +6,7 @@ mod input;
 mod mention;
 #[cfg(test)]
 mod reopen_tests;
+mod run_state;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -33,6 +34,7 @@ use super::state::{App, Overlay, Popup, Status};
 use super::transcript::{Entry, TokenUse, Transcript};
 use super::tree::TreeHelpers;
 use crate::notify::TerminalNotify;
+use run_state::{CancelCause, RunState};
 
 /// Lines a page key moves.
 const PAGE: isize = 10;
@@ -80,12 +82,12 @@ struct ShowThread {
     saved: usize,
 }
 
-/// The thread on screen. `thread` is `None` while a run holds it.
+/// The thread on screen; [`RunState`] says whether a run holds it.
 struct OpenThread {
     /// Keeps other processes from writing this thread while it is open here.
     lock: ThreadLock,
     header: ThreadHeader,
-    thread: Option<AgentThread>,
+    run: RunState,
     saved: usize,
     thread_root: PathBuf,
     client: Result<Arc<ModelClient>, String>,
@@ -291,7 +293,7 @@ impl Controller {
     fn apply(&mut self, action: Action, esc_armed: bool) -> Result<(), String> {
         match action {
             Action::Quit => self.quit(),
-            Action::Cancel => self.cancel_run(),
+            Action::Cancel => self.cancel_run(CancelCause::User),
             Action::FocusNext => self.app.focus = self.app.focus.next(),
             Action::TogglePlan => self.toggle_plan()?,
             Action::ToggleTodos => self.app.todos_hidden = !self.app.todos_hidden,
@@ -377,18 +379,27 @@ impl Controller {
     fn quit(&mut self) {
         self.quitting = true;
         if self.app.status.running {
-            self.cancel_run();
+            self.cancel_run(CancelCause::Quit);
             self.app
                 .transcript
                 .notice("quitting after the current step…".to_string());
         }
     }
 
-    fn cancel_run(&mut self) {
-        if self.app.status.running {
+    fn cancel_run(&mut self, cause: CancelCause) {
+        if let Some(open) = &mut self.open
+            && open.run.cancel(cause)
+        {
             self.cancel.cancel();
-            self.app.status.cancelling = true;
+            self.sync_run_flags();
         }
+    }
+
+    /// The footer and keys read these; [`RunState`] is the source.
+    fn sync_run_flags(&mut self) {
+        let run = self.open.as_ref().map(|o| &o.run);
+        self.app.status.running = run.is_some_and(RunState::running);
+        self.app.status.cancelling = run.is_some_and(RunState::cancelling);
     }
 
     /// Enter: runs the popup's command, a `/command` line, or sends the message.
@@ -491,18 +502,21 @@ impl Controller {
         // `/worktree remove` may have deleted the folder; this restores it from the branch.
         open.thread_root = WorktreeHelpers::thread_root(&self.root, open.header.worktree.as_ref())
             .map_err(|err| err.to_string())?;
-        let thread = open.thread.take().ok_or("a run is in progress")?;
+        let thread = open.run.begin().ok_or("a run is in progress")?;
         self.cancel.reset();
         self.app.overlay = None;
-        self.app.status.running = true;
-        self.app.status.cancelling = false;
+        let saved = open.saved;
+        let thread_root = open.thread_root.clone();
+        let model = open.header.model.clone();
+        let header = open.header.clone();
+        self.sync_run_flags();
         self.bridge.start(RunInput {
             client,
             thread,
-            saved: open.saved,
-            thread_root: open.thread_root.clone(),
-            model: open.header.model.clone(),
-            header: open.header.clone(),
+            saved,
+            thread_root,
+            model,
+            header,
             job,
         });
         Ok(())
@@ -514,11 +528,10 @@ impl Controller {
             mut saved,
             result,
         } = finished;
-        let outcome = Self::outcome(&result, self.app.status.cancelling || self.quitting);
-        self.app.status.running = false;
+        let cancelled = self.open.as_ref().is_some_and(|o| o.run.cancelling());
+        let outcome = Self::outcome(&result, cancelled);
         // The run ended on the screen, so the user sees it.
         self.store.mark_seen(&thread.id);
-        self.app.status.cancelling = false;
         let stop = match &result {
             Err(reason) => Some(format!("error: {reason}")),
             Ok(RunEnd::Blocked(reason)) => Some(format!("stopped: {reason}")),
@@ -539,9 +552,10 @@ impl Controller {
         self.app.transcript.tokens = TokenUse::of(&thread);
         self.app.modal = thread.pending.as_ref().map(|p| p.approval().clone());
         if let Some(open) = &mut self.open {
-            open.thread = Some(thread);
+            open.run = RunState::idle(thread);
             open.saved = saved;
         }
+        self.sync_run_flags();
         self.app.status.scope = self.scope();
         self.refresh_threads();
         self.notify_user(&result);
@@ -623,7 +637,7 @@ impl Controller {
     fn fork_at(&mut self, keep: Option<usize>) -> Result<(), String> {
         self.not_running("fork")?;
         let open = self.open.as_ref().ok_or("open a thread to fork it")?;
-        let source = open.thread.as_ref().ok_or("a run is in progress")?;
+        let source = open.run.thread().ok_or("a run is in progress")?;
         let id = Self::new_id();
         let thread = ForkHelpers::fork(ForkInput {
             source,
@@ -719,7 +733,7 @@ impl Controller {
         self.open = Some(OpenThread {
             lock,
             header,
-            thread: Some(thread),
+            run: RunState::idle(thread),
             saved,
             thread_root,
             client,
@@ -736,10 +750,10 @@ impl Controller {
         let draft;
         let (root, thread) = match &self.open {
             Some(OpenThread {
-                thread: Some(thread),
+                run: RunState::Idle(thread),
                 thread_root,
                 ..
-            }) => (thread_root.as_path(), thread),
+            }) => (thread_root.as_path(), thread.as_ref()),
             Some(_) => {
                 self.app
                     .transcript
@@ -829,17 +843,14 @@ impl Controller {
             thread_id: Some(open.header.id.clone()),
             running: self.app.status.running,
             cancelling: self.app.status.cancelling,
-            plan: open
-                .thread
-                .as_ref()
-                .map_or(self.app.status.plan, |t| t.plan),
+            plan: open.run.thread().map_or(self.app.status.plan, |t| t.plan),
         }
     }
 
     fn scope(&self) -> String {
         self.open
             .as_ref()
-            .and_then(|o| o.thread.as_ref())
+            .and_then(|o| o.run.thread())
             .map_or_else(|| self.app.status.scope.clone(), |t| t.scope.clone())
     }
 

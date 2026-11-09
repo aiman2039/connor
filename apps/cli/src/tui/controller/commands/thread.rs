@@ -63,7 +63,7 @@ impl Controller {
     pub(in crate::tui::controller) fn show_rewind(&mut self) -> Result<(), String> {
         self.not_running("rewind")?;
         let open = self.open.as_ref().ok_or("open a thread to rewind it")?;
-        let thread = open.thread.as_ref().ok_or("a run is in progress")?;
+        let thread = open.run.thread().ok_or("a run is in progress")?;
         let replies = Self::finished_replies(thread);
         if replies.is_empty() {
             return Err("nothing to rewind to: the thread has no finished reply yet".to_string());

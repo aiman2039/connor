@@ -251,7 +251,7 @@ async fn scope_shows_grants_and_revoke_narrows_the_scope() {
     c.new_thread(None).unwrap();
     {
         let open = c.open.as_mut().unwrap();
-        let thread = open.thread.as_mut().unwrap();
+        let thread = open.run.thread_mut().unwrap();
         connor_backend::agent::GrantHelpers::revoke(
             thread,
             connor_backend::agent::GrantKind::Path,

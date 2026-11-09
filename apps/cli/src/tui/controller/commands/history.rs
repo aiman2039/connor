@@ -247,7 +247,7 @@ impl Controller {
     ) -> Result<(), String> {
         self.not_running(what)?;
         let open = self.open.as_mut().ok_or("open a thread first")?;
-        let thread = open.thread.as_mut().ok_or("a run is in progress")?;
+        let thread = open.run.thread_mut().ok_or("a run is in progress")?;
         if thread.pending.is_some() {
             return Err(format!("cannot {what}: answer the permission prompt first"));
         }
@@ -278,8 +278,8 @@ impl Controller {
     /// The open thread to read; during a run it is with the run.
     fn open_view(&self) -> Result<&AgentThread, String> {
         let open = self.open.as_ref().ok_or("open a thread first")?;
-        open.thread
-            .as_ref()
+        open.run
+            .thread()
             .ok_or_else(|| "a run is in progress; try again when it ends".to_string())
     }
 }

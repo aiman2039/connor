@@ -340,8 +340,8 @@ impl Controller {
             .open
             .as_ref()
             .ok_or("`/scope` needs an open thread")?
-            .thread
-            .as_ref()
+            .run
+            .thread()
             .ok_or("the scope shows when the run ends")?;
         Ok(GrantHelpers::scope_view(&self.root, thread))
     }
@@ -387,7 +387,7 @@ impl Controller {
     fn revoke_grant(&mut self, item: &str) -> Result<(), String> {
         self.not_running("revoke an approval")?;
         let open = self.open.as_mut().ok_or("`/scope` needs an open thread")?;
-        let thread = open.thread.as_mut().ok_or("a run is in progress")?;
+        let thread = open.run.thread_mut().ok_or("a run is in progress")?;
         let grants = GrantHelpers::list(thread);
         let grant = item
             .parse::<usize>()
