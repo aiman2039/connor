@@ -52,9 +52,11 @@ async fn run(client: &ModelClient, root: &Path) -> (RunEnd, AgentThread) {
         workspace_root: root,
         config: &config,
         model: "recorded-model",
-        max_tokens: 1000,
-        max_steps: 8,
-        compact_at_tokens: 0,
+        limits: connor_backend::agent::RunLimits {
+            max_tokens: 1000,
+            max_steps: 8,
+            compact_at_tokens: 0,
+        },
         saver: None,
     };
     let mut thread = AgentThread::new("t1".to_string(), "a".to_string(), "Greet".to_string());
@@ -162,9 +164,11 @@ async fn replay_rejects_a_changed_prompt() {
         workspace_root: &root,
         config: &config,
         model: "recorded-model",
-        max_tokens: 1000,
-        max_steps: 8,
-        compact_at_tokens: 0,
+        limits: connor_backend::agent::RunLimits {
+            max_tokens: 1000,
+            max_steps: 8,
+            compact_at_tokens: 0,
+        },
         saver: None,
     };
     let mut thread = AgentThread::new("t1".to_string(), "a".to_string(), "Greet".to_string());

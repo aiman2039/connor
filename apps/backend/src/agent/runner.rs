@@ -9,6 +9,7 @@ use super::checks::ChecksHelpers;
 use super::delegate::{DelegateEnd, ResumeChild};
 use super::grants::GrantHelpers;
 use super::hooks::{HookHelpers, HookOutcome};
+use super::limits::RunLimits;
 use super::mcp::{McpStart, McpTools};
 use super::prune::{KEEP_STEPS, PruneHelpers};
 use super::run_phase::{IllegalTransition, RunEvent, RunPhase};
@@ -53,12 +54,7 @@ pub struct AgentRunner<'a> {
     pub workspace_root: &'a Path,
     pub config: &'a HarnessConfig,
     pub model: &'a str,
-    pub max_tokens: u32,
-    /// Model calls per `send`/`resume` before the run stops with [`RunEnd::StepLimit`].
-    pub max_steps: usize,
-    /// Compact the history before a model call once the previous call used more tokens
-    /// than this. `0` = never compact automatically.
-    pub compact_at_tokens: u64,
+    pub limits: RunLimits,
     /// Saves the thread during the run, after each step; `None` = the caller saves when
     /// the run ends.
     pub saver: Option<&'a ThreadSaver>,
@@ -520,13 +516,13 @@ impl AgentRunner<'_> {
         tools.extend(mcp.specs().iter().cloned());
         let hooks = self.hooks(thread, on_event);
         let cancel = thread.cancel.clone();
-        for step in 0..self.max_steps {
+        for step in 0..self.limits.max_steps {
             if thread.cancel_requested() {
                 return Self::end_cancelled(thread, on_event);
             }
             self.checkpoint(thread);
-            if self.compact_at_tokens > 0
-                && thread.context_tokens > self.compact_at_tokens
+            if self.limits.compact_at_tokens > 0
+                && thread.context_tokens > self.limits.compact_at_tokens
                 && let Err(err) = self.relieve_context(thread, on_event).await
             {
                 thread.run.apply(RunEvent::ModelError)?;
@@ -544,7 +540,7 @@ impl AgentRunner<'_> {
                 system: &system,
                 messages: &messages,
                 tools: &tools,
-                max_tokens: self.max_tokens,
+                max_tokens: self.limits.max_tokens,
             };
             let call = Box::pin(self.client.complete(&request));
             let Some(response) = RunCancel::race(cancel.as_ref(), call).await else {
@@ -615,7 +611,7 @@ impl AgentRunner<'_> {
             thread,
             on_event,
             AgentEvent::StepLimit {
-                steps: self.max_steps,
+                steps: self.limits.max_steps,
             },
         );
         thread.run.apply(RunEvent::StepLimit)?;
@@ -959,8 +955,8 @@ impl AgentRunner<'_> {
         thread: &mut AgentThread,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<(), AgentError> {
-        Self::prune(thread, self.compact_at_tokens * 7 / 10, on_event);
-        if thread.context_tokens > self.compact_at_tokens
+        Self::prune(thread, self.limits.compact_at_tokens * 7 / 10, on_event);
+        if thread.context_tokens > self.limits.compact_at_tokens
             && let Some(cut) = Self::compact_cut(thread)
         {
             self.compact_at(thread, None, &cut, on_event).await?;
@@ -1580,9 +1576,11 @@ mod tests {
             workspace_root: root,
             config,
             model: "m",
-            max_tokens: 1000,
-            max_steps: 4,
-            compact_at_tokens: 0,
+            limits: RunLimits {
+                max_tokens: 1000,
+                max_steps: 4,
+                compact_at_tokens: 0,
+            },
             saver: None,
         }
     }
@@ -2404,9 +2402,11 @@ mod tests {
             workspace_root: &f.root,
             config: &f.config,
             model: "m",
-            max_tokens: 1000,
-            max_steps: 4,
-            compact_at_tokens: 500,
+            limits: RunLimits {
+                max_tokens: 1000,
+                max_steps: 4,
+                compact_at_tokens: 500,
+            },
             saver: None,
         };
         let events = &mut f.events;
@@ -2520,8 +2520,11 @@ mod tests {
 
     async fn send_with_threshold(f: &mut Fixture, text: &str, compact_at_tokens: u64) {
         let runner = AgentRunner {
-            max_steps: 10,
-            compact_at_tokens,
+            limits: RunLimits {
+                max_tokens: 1000,
+                max_steps: 10,
+                compact_at_tokens,
+            },
             ..runner(&f.client, &f.root, &f.config)
         };
         let events = &mut f.events;

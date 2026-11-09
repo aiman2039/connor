@@ -8,6 +8,7 @@ mod display;
 mod files;
 mod grants;
 mod hooks;
+mod limits;
 mod mentions;
 mod requests;
 mod run_phase;
@@ -34,6 +35,7 @@ pub use fork::{ForkHelpers, ForkInput};
 pub use grants::{Grant, GrantError, GrantHelpers, GrantKind, ScopeLink, ScopeView};
 pub use hooks::{HookHelpers, HookResult, HookRun, HookView};
 pub use lifecycle::{DeleteError, DeleteInput, DeletedThread, ThreadLifecycle};
+pub use limits::RunLimits;
 pub use mcp::{McpServerState, McpStart, McpState, McpTools};
 pub use mentions::{MentionHelpers, MentionInput, MentionReport, MentionSkip, MentionText};
 pub use requests::{

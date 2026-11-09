@@ -18,6 +18,7 @@ use std::pin::Pin;
 use serde_json::Value;
 
 use super::checks::ChecksHelpers;
+use super::limits::RunLimits;
 use super::runner::{AgentError, AgentRunner};
 use super::store::{StoreError, ThreadHeader, ThreadOrigin, ThreadSaver, ThreadStore};
 use super::thread::{
@@ -312,7 +313,10 @@ impl AgentRunner<'_> {
     /// Same client, model, and root; the child's own step limit and saver.
     fn child_runner<'r>(&'r self, saver: &'r ThreadSaver) -> AgentRunner<'r> {
         AgentRunner {
-            max_steps: DELEGATE_MAX_STEPS,
+            limits: RunLimits {
+                max_steps: DELEGATE_MAX_STEPS,
+                ..self.limits
+            },
             saver: Some(saver),
             ..*self
         }
