@@ -5,6 +5,7 @@
 
 mod allow;
 mod components;
+mod cycles;
 mod deps;
 mod diagnostic;
 mod drift;
@@ -18,6 +19,8 @@ use std::path::Path;
 use allow::AllowHelpers;
 pub use components::Component;
 use components::ComponentHelpers;
+use cycles::CycleHelpers;
+pub use cycles::{Cycle, CycleEdge};
 use deps::DependencyHelpers;
 pub use diagnostic::{Code, Diagnostic, Stage};
 use drift::DriftHelpers;
@@ -39,6 +42,8 @@ pub struct CheckReport {
     pub stopped_at: Option<Stage>,
     /// How each SCIP index was obtained; empty when no stage needed the code facts.
     pub index: Vec<crate::scip::IndexStatus>,
+    /// Cycles that C0015 reports here (not the allowed ones); the chart draws them.
+    pub cycles: Vec<Cycle>,
 }
 
 /// How many stages one check run reports.
@@ -230,10 +235,12 @@ impl CheckHelpers {
             }
         }
         reported.sort();
+        let cycles = Self::reported_cycles(cache.as_ref(), &reported);
         Ok(CheckReport {
             components,
             diagnostics: reported,
             stopped_at,
+            cycles,
             index: cache
                 .map(|facts| facts.graph.index.clone())
                 .unwrap_or_default(),
@@ -258,6 +265,7 @@ impl CheckHelpers {
                     &input.folders,
                     &facts.graph,
                 )?);
+                out.extend(CycleHelpers::findings(&facts.cycles));
                 out
             }
             Stage::Flows => {
@@ -277,7 +285,33 @@ impl CheckHelpers {
         }
         let graph = DependencyHelpers::load_scip(input.workspace_root, input.scip)?;
         let edges = DependencyHelpers::collect(input.workspace_root, &graph, &input.folders)?;
-        Ok(cache.insert(CodeFacts { graph, edges }))
+        let cycles = if CycleHelpers::enabled(input.components) {
+            CycleHelpers::find(&edges)
+        } else {
+            Vec::new()
+        };
+        Ok(cache.insert(CodeFacts {
+            graph,
+            edges,
+            cycles,
+        }))
+    }
+
+    /// The cycles that still have a C0015 finding after `allow`.
+    fn reported_cycles(cache: Option<&CodeFacts>, reported: &[Diagnostic]) -> Vec<Cycle> {
+        let Some(facts) = cache else {
+            return Vec::new();
+        };
+        facts
+            .cycles
+            .iter()
+            .filter(|c| {
+                reported
+                    .iter()
+                    .any(|d| d.code == Code::C0015 && d.target.as_deref() == Some(c.id.as_str()))
+            })
+            .cloned()
+            .collect()
     }
 
     /// Findings after `allow`, from the stages up to `stage`. An `allow` for a later
@@ -310,6 +344,8 @@ struct StageInput<'a> {
 struct CodeFacts {
     graph: std::sync::Arc<crate::scip::ScipGraph>,
     edges: Vec<deps::Edge>,
+    /// Empty when the root spec says `acyclic off`.
+    cycles: Vec<Cycle>,
 }
 
 #[cfg(test)]
@@ -888,6 +924,47 @@ mod tests {
             ("src/b/.connor.jsonc", SPEC_ROOT),
             ("src/b/mod.rs", "pub const NAME: &str = \"b\";\n"),
         ])
+    }
+
+    /// `src/a` and `src/b` read a constant from each other.
+    fn cyclic_workspace(root_spec: &str) -> PathBuf {
+        fixture(&[
+            (".connor.jsonc", SPEC_ROOT),
+            (".connor.md", &md(root_spec)),
+            (
+                "Cargo.toml",
+                "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/lib.rs\"\n",
+            ),
+            ("src/lib.rs", "pub mod a;\npub mod b;\n"),
+            ("src/a/.connor.jsonc", SPEC_ROOT),
+            ("src/a/.connor.md", &md("component src/a\nuses src/b\n")),
+            (
+                "src/a/mod.rs",
+                "pub const A: u8 = 1;\npub fn b() -> u8 {\n    crate::b::B\n}\n",
+            ),
+            ("src/b/.connor.jsonc", SPEC_ROOT),
+            ("src/b/.connor.md", &md("component src/b\nuses src/a\n")),
+            (
+                "src/b/mod.rs",
+                "pub const B: u8 = 2;\npub fn a() -> u8 {\n    crate::a::A\n}\n",
+            ),
+        ])
+    }
+
+    #[test]
+    fn real_index_reports_a_cycle_unless_the_root_turns_it_off() {
+        if !rust_analyzer_available() {
+            eprintln!("skipped: rust-analyzer not installed");
+            return;
+        }
+        let report = run(&cyclic_workspace("component .\n"));
+        assert_eq!(codes(&report), [(Code::C0015, "src/a/mod.rs", Some(3))]);
+        assert_eq!(report.cycles.len(), 1);
+        assert_eq!(report.cycles[0].members, ["src/a", "src/b"]);
+        assert!(report.failed());
+        let report = run(&cyclic_workspace("component .\nacyclic off\n"));
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert!(report.cycles.is_empty());
     }
 
     #[test]

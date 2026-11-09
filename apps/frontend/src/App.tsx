@@ -90,7 +90,7 @@ import { layoutChart } from './chart/layout.js';
 import { StagedAnswerInput } from './ui/StagedAnswerInput.js';
 import type { AgentModels } from './api/types.js';
 import { RoutedEdge } from './chart/RoutedEdge.js';
-import { FrameNode } from './chart/FrameNode.js';
+import { FrameNode, cycleHullNodes } from './chart/FrameNode.js';
 import { EvidenceGroups } from './chart/EvidenceGroups.js';
 import { UsagePage } from './providers/UsagePage.js';
 import { ProviderSetupCard } from './providers/ProviderSetupCard.js';
@@ -157,6 +157,7 @@ const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string; width
   ok: { color: 'var(--ok)', width: 1.6 },
   unused: { color: 'var(--edge-proposal)', dash: '6 4', width: 1.6 },
   undeclared: { color: 'var(--danger)', width: 2.2 },
+  cycle: { color: 'var(--danger)', dash: '9 3', width: 2.4 },
   forbidden: { color: 'var(--danger)', dash: '2 3', width: 2.6 },
 };
 
@@ -912,7 +913,7 @@ export default function App() {
   const overlayActive = showViolations && checkData !== null && graphMode === 'components';
   const visibleFolders = useMemo(() => visibleNodes.map((n) => n.folder), [visibleNodes]);
   const overlayEdges = useMemo(
-    () => (overlayActive ? violationOverlay(checkData.intents, checkData.diagnostics, visibleFolders) : []),
+    () => (overlayActive ? violationOverlay(checkData.intents, checkData.diagnostics, visibleFolders, checkData.cycles) : []),
     [overlayActive, checkData, visibleFolders],
   );
   const flowView = useMemo(() => {
@@ -1581,7 +1582,8 @@ export default function App() {
     };
   });
 
-  const rfNodes: Node[] = [...frameNodes, ...cardNodes];
+  const hullNodes = cycleHullNodes(overlayActive ? checkData.cycles : [], cardNodes, card);
+  const rfNodes: Node[] = [...frameNodes, ...hullNodes, ...cardNodes];
   const countWord = graphMode === 'functions' ? 'functions' : graphMode === 'files' ? 'items' : level.kind === 'root' ? 'components' : 'parts';
   const capped = overview && traceOrder.length === 0 && allLevelNodes.length > shownNodes.length;
   const canShowMore = capped && chartLimit < CHART_MAX;
@@ -2201,7 +2203,7 @@ export default function App() {
                         className={showViolations ? 'on' : ''}
                         disabled={checking || graphMode !== 'components'}
                         onClick={() => void toggleViolations()}
-                        title="Overlay `connor check`: green = declared and used, amber = declared but unused, red = undeclared, red dotted = forbidden by `never`"
+                        title="Overlay `connor check`: green = declared and used, amber = declared but unused, red = undeclared, red dotted = forbidden by `never`, red dashed = cycle (C0015)"
                       >
                         {checking ? 'Checking…' : 'Violations'}
                       </button>

@@ -1,5 +1,5 @@
 import { SPEC_FILE, componentFile } from '../files/componentFiles.js';
-import type { CheckDiagnostic, ComponentIntent, FlowEdge, FlowNode, GraphDiff, SpecFlow, SpecView } from '../api/types.js';
+import type { CheckCycle, CheckDiagnostic, ComponentIntent, FlowEdge, FlowNode, GraphDiff, SpecFlow, SpecView } from '../api/types.js';
 
 /** Stable identity of a directed edge between two nodes. */
 export function edgeKey(edge: Pick<FlowEdge, 'from' | 'to'>): string {
@@ -16,8 +16,8 @@ export function keepTraceEdges<T extends Pick<FlowEdge, 'from' | 'to'>>(
 }
 
 /** How a dependency between two components relates to the spec. Worse statuses win. */
-export type OverlayStatus = 'ok' | 'unused' | 'undeclared' | 'forbidden';
-const RANK: Record<OverlayStatus, number> = { ok: 0, unused: 1, undeclared: 2, forbidden: 3 };
+export type OverlayStatus = 'ok' | 'unused' | 'undeclared' | 'cycle' | 'forbidden';
+const RANK: Record<OverlayStatus, number> = { ok: 0, unused: 1, undeclared: 2, cycle: 3, forbidden: 4 };
 
 export interface OverlayEdge {
   /** Visible folders (nested components roll up to their nearest visible ancestor). */
@@ -60,6 +60,7 @@ export function violationOverlay(
   intents: readonly ComponentIntent[],
   diagnostics: readonly CheckDiagnostic[],
   visible: readonly string[],
+  cycles: readonly Pick<CheckCycle, 'edges'>[] = [],
 ): OverlayEdge[] {
   const pairs = new Map<string, OverlayStatus>();
   const set = (from: string, to: string, status: OverlayStatus) => {
@@ -74,6 +75,7 @@ export function violationOverlay(
     if (d.code === 'C0004') set(d.component, d.target, 'undeclared');
     if (d.code === 'C0010') set(d.component, d.target, 'forbidden');
   }
+  for (const cycle of cycles) for (const e of cycle.edges) set(e.from, e.to, 'cycle');
   const rolled = new Map<string, OverlayEdge>();
   for (const [key, status] of pairs) {
     const [from, to] = key.split('→') as [string, string];
@@ -87,6 +89,45 @@ export function violationOverlay(
     rolled.set(rkey, edge);
   }
   return [...rolled.values()].sort((a, b) => (a.from + a.to).localeCompare(b.from + b.to));
+}
+
+/** A box behind the visible cards of one dependency cycle. */
+export interface CycleHull {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  label: string;
+}
+
+const HULL_PAD = 14;
+
+/** One hull per cycle that still shows two or more cards at this level. `cards` are the
+ *  cards on the canvas, by folder. Members roll up to their nearest visible folder. */
+export function cycleHulls(
+  cycles: readonly Pick<CheckCycle, 'id' | 'members'>[],
+  cards: readonly { folder: string; x: number; y: number }[],
+  size: { width: number; height: number },
+): CycleHull[] {
+  const visible = cards.map((c) => c.folder);
+  return cycles.flatMap((cycle) => {
+    const owners = new Set(cycle.members.flatMap((m) => visibleOwner(m, visible) ?? []));
+    const boxes = cards.filter((c) => owners.has(c.folder));
+    if (boxes.length < 2) return [];
+    const x = Math.min(...boxes.map((b) => b.x)) - HULL_PAD;
+    const y = Math.min(...boxes.map((b) => b.y)) - HULL_PAD;
+    return [
+      {
+        id: `hull-${cycle.id}`,
+        x,
+        y,
+        width: Math.max(...boxes.map((b) => b.x)) + size.width + HULL_PAD - x,
+        height: Math.max(...boxes.map((b) => b.y)) + size.height + HULL_PAD - y,
+        label: `cycle · ${cycle.members.length} components`,
+      },
+    ];
+  });
 }
 
 /** Number of findings per visible folder. */

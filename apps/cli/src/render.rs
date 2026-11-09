@@ -234,6 +234,7 @@ mod tests {
             diagnostics,
             stopped_at: None,
             index: Vec::new(),
+            cycles: Vec::new(),
         }
     }
 

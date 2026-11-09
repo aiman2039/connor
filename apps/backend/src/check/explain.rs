@@ -23,6 +23,7 @@ impl Code {
             Self::C0011 => C0011,
             Self::C0012 => C0012,
             Self::C0013 => C0013,
+            Self::C0015 => C0015,
         }
     }
 }
@@ -49,6 +50,47 @@ component:
     allow C0014 web reason "generated client"
 
 Stage: 1 of 4 (metadata). This warning does not fail the check or stop later stages.
+"#;
+
+const C0015: &str = r#"C0015: components depend on each other in a cycle.
+
+Connor builds a graph of the real dependencies between components (the same edges as
+C0004) and finds its strongly connected components. A group of two or more components
+that can all reach each other is one cycle and one finding. The finding lists each edge
+of the cycle with its evidence.
+
+A parent that uses code in its own child folders is not an edge, so a component and
+its children do not form a cycle by containment alone.
+
+Why it matters: components in a cycle cannot be understood, tested, or changed one at a
+time. In effect they are one component with no declared boundary, and the layered view
+on the chart has no true order for them.
+
+Example:
+
+    error[C0015]: dependency cycle `cycle-1f0c9a2e` between 2 components: `a` -> `b` (calls `run()`, a/src/lib.rs:2); `b` -> `a` (uses type `A`, b/src/lib.rs:7)
+      --> a/src/lib.rs:2
+       = help: remove one of these dependencies, or add `allow C0015 cycle-1f0c9a2e reason "<why>"` to `a/.connor.md`
+
+Fix: remove one of the dependencies. Common ways are to move the shared code to a
+third component that both use, or to pass a value or a callback instead of calling back.
+
+The id comes from the list of members. A new member gives a new id, so the old `allow`
+becomes unused (C0007) and the larger cycle is reported again.
+
+Opt out: the check is on by default. A repo can turn it off for all components with
+one line in the root `.connor.md`:
+
+    component .
+    acyclic off
+
+Suppress: you can suppress this finding. Add the `allow` to the `.connor.md` of the first
+member of the cycle, in sorted order. The target is the cycle id:
+
+    allow C0015 cycle-1f0c9a2e reason "api and routes split tracked in an issue"
+
+Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
 "#;
 
 const C0001: &str = r#"C0001: a folder has a package manifest or source files but no `.connor.jsonc` file.

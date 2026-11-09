@@ -50,6 +50,8 @@ pub struct Spec {
     pub never: Vec<FolderRef>,
     pub allows: Vec<SpecAllow>,
     pub flows: Vec<Flow>,
+    /// False when the root spec says `acyclic off` (no C0015 findings).
+    pub acyclic: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

@@ -17,6 +17,8 @@ pub struct SpecParser {
     never: Vec<FolderRef>,
     allows: Vec<SpecAllow>,
     flows: Vec<Flow>,
+    /// `acyclic on|off`: the value and its line.
+    acyclic: Option<(bool, usize)>,
 }
 
 impl SpecParser {
@@ -52,6 +54,7 @@ impl SpecParser {
             never: Vec::new(),
             allows: Vec::new(),
             flows: Vec::new(),
+            acyclic: None,
         };
         for (index, raw) in lines.enumerate() {
             parser.line(first_line + index, raw);
@@ -99,6 +102,11 @@ impl SpecParser {
                 }
             }
             "allow" => self.allow(line, rest_col, rest),
+            "acyclic" => match rest {
+                "on" => self.acyclic = Some((true, line)),
+                "off" => self.acyclic = Some((false, line)),
+                _ => self.error(line, rest_col, "expected `acyclic on` or `acyclic off`"),
+            },
             "flow" => match rest.split_whitespace().collect::<Vec<_>>().as_slice() {
                 [name] if Self::is_name(name) => self.flows.push(Flow {
                     name: (*name).to_string(),
@@ -111,7 +119,7 @@ impl SpecParser {
             other => self.error(
                 line,
                 1,
-                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, allow, or flow"),
+                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, allow, acyclic, or flow"),
             ),
         }
     }
@@ -219,6 +227,11 @@ impl SpecParser {
             })
             .collect();
         self.errors.extend(clashes);
+        if let Some((_, line)) = self.acyclic
+            && component != "."
+        {
+            self.error(line, 1, "`acyclic` is only valid in the root component");
+        }
         let mut names = BTreeSet::new();
         let duplicates: Vec<SpecError> = self
             .flows
@@ -239,6 +252,7 @@ impl SpecParser {
                 never: self.never,
                 allows: self.allows,
                 flows: self.flows,
+                acyclic: self.acyclic.is_none_or(|(on, _)| on),
             })
         } else {
             self.errors.sort_by_key(|e| (e.line, e.column));
@@ -304,6 +318,11 @@ impl SpecParser {
                         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
             });
         ok.then_some(folder)
+    }
+
+    /// True when `text` is a valid `uses` / `never` / `allow` target.
+    pub fn folder_is_valid(text: &str) -> bool {
+        Self::folder(text).is_some()
     }
 
     /// `folder` or `folder.symbol`; the symbol is after the last `.` of the last segment.
@@ -417,6 +436,28 @@ flow chat
                 "flow `f` is defined twice",
             ]
         );
+    }
+
+    #[test]
+    fn acyclic_is_root_only_and_on_by_default() {
+        assert!(SpecParser::parse_dsl("component .\n", ".").unwrap().acyclic);
+        assert!(
+            !SpecParser::parse_dsl("component .\nacyclic off\n", ".")
+                .unwrap()
+                .acyclic
+        );
+        assert!(
+            SpecParser::parse_dsl("component .\nacyclic on\n", ".")
+                .unwrap()
+                .acyclic
+        );
+        let errors = SpecParser::parse_dsl("component a\nacyclic off\n", "a").unwrap_err();
+        assert_eq!(
+            errors[0].message,
+            "`acyclic` is only valid in the root component"
+        );
+        let errors = SpecParser::parse_dsl("component .\nacyclic maybe\n", ".").unwrap_err();
+        assert_eq!(errors[0].message, "expected `acyclic on` or `acyclic off`");
     }
 
     #[test]
