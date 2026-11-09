@@ -1,0 +1,5 @@
+# Developing Connor itself: `cargo run -p connor-cli` and `cargo test` run this repo's own
+# code anyway, so they do not need the first-use trust prompt. Tests that check the
+# prompt remove this variable.
+[env]
+CONNOR_TRUST_REPO = "1"

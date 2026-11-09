@@ -526,6 +526,9 @@ impl GraphHelpers {
     }
 
     fn cargo_metadata_edges(workspace_root: &Path, nodes: &[FlowNode]) -> Vec<FlowEdge> {
+        if !crate::scope::RepoTrust::is_trusted(workspace_root) {
+            return Vec::new();
+        }
         let Ok(output) = Command::new("cargo")
             .args(["metadata", "--no-deps", "--format-version", "1"])
             .current_dir(workspace_root)

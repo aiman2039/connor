@@ -114,6 +114,7 @@ impl ChatCommand {
             Self::remove_worktree(&root, id, args.force)?;
             return Ok(ExitCode::SUCCESS);
         }
+        crate::trust::TrustGate::ensure(&root)?;
         let (lock, header, thread, saved) = Self::open_thread(args, &store, &root)?;
         let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
             .map_err(|err| err.to_string())?;

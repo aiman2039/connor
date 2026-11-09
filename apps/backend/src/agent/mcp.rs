@@ -23,7 +23,7 @@ use tokio::io::AsyncReadExt;
 
 use super::tools::{Approval, Gate, ToolHelpers, ToolOutcome};
 use crate::llm::ToolSpec;
-use crate::scope::{META_FILE, McpServerConfig, ScopeHelpers};
+use crate::scope::{META_FILE, McpServerConfig, RepoTrust, ScopeHelpers};
 
 /// Prefix of every MCP tool name the model sees.
 const MCP_PREFIX: &str = "mcp__";
@@ -259,6 +259,13 @@ impl McpTools {
     ) -> (BTreeMap<String, McpServerConfig>, Vec<String>) {
         let mut servers = BTreeMap::new();
         let mut warnings = Vec::new();
+        if !RepoTrust::is_trusted(workspace_root) {
+            warnings.push(format!(
+                "MCP servers not started: {}",
+                RepoTrust::refusal(workspace_root)
+            ));
+            return (servers, warnings);
+        }
         for folder in ScopeHelpers::folder_chain(scope) {
             match ScopeHelpers::read_connor_meta(workspace_root, &folder) {
                 Ok(Some(meta)) => servers.extend(meta.mcp),

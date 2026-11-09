@@ -20,7 +20,7 @@ use super::sandbox::{Sandbox, WritePolicy};
 use super::todo::TodoHelpers;
 use crate::api::BASELINE_FILE;
 use crate::llm::ToolSpec;
-use crate::scope::{META_FILE, ScopeHelpers};
+use crate::scope::{META_FILE, RepoTrust, ScopeHelpers};
 
 pub(super) const MAX_READ_LINES: usize = 2000;
 const MAX_OUTPUT_BYTES: usize = 30_000;
@@ -496,7 +496,7 @@ impl ToolHelpers {
         let Some((program, args)) = argv.split_first() else {
             return Err("`argv` must be a non-empty array of strings".to_string());
         };
-        if gate == Gate::Check && !Self::allowed(&argv) {
+        if gate == Gate::Check && !Self::auto_allowed(ctx.workspace_root, &argv) {
             return Ok(ToolOutcome::NeedsApproval(Approval::Command { argv }));
         }
         let sandbox = if gate == Gate::Unsandboxed {
@@ -580,6 +580,15 @@ impl ToolHelpers {
             root: root.to_path_buf(),
             scope,
             writable,
+        }
+    }
+
+    /// Runs without asking. In an untrusted repo only commands that run no repo code do.
+    fn auto_allowed(root: &Path, argv: &[String]) -> bool {
+        if RepoTrust::is_trusted(root) {
+            Self::allowed(argv)
+        } else {
+            Self::plan_allowed(argv)
         }
     }
 

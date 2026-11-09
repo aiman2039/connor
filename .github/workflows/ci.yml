@@ -64,6 +64,9 @@ jobs:
   connor-check:
     name: connor check (architecture rules)
     runs-on: ubuntu-24.04
+    env:
+      # CI has no terminal to answer the trust prompt, and it checks out this repo only.
+      CONNOR_TRUST_REPO: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain + rust-analyzer (SCIP indexer)

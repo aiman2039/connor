@@ -96,6 +96,16 @@ line); the web shows it above the composer of the Agent panel (click to fold);
 `connor chat` prints it; ACP shows it as a thought. The thread view (`GET
 /api/agent/threads/{id}`) has `plan` and `todos`.
 
+## Trust
+
+Hooks, checks and MCP servers from `.connor.jsonc` run outside the sandbox. Connor runs
+them only in a repo you trust. `connor chat`, `tui`, `serve`, `check`, `init` and `api`
+ask once per repo in the terminal and save the answer in `~/.connor/trusted-repos.json`.
+`connor acp` has no prompt (stdin carries the protocol). Without trust, these do not run
+and the thread says so; `cargo` commands and `connor check` ask for approval instead of
+running from the allowlist; the code index is not built. In CI, pass `--trust` or set
+`CONNOR_TRUST_REPO=1`. See `docs/check.md`.
+
 ## Sandbox
 
 Commands run in an OS sandbox: they can read anywhere and write only to allowed folders.

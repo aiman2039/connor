@@ -18,7 +18,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 
-use crate::scope::{HookEntry, HookEvent, META_FILE, ScopeHelpers};
+use crate::scope::{HookEntry, HookEvent, META_FILE, RepoTrust, ScopeHelpers};
 
 const DEFAULT_TIMEOUT_SECS: u64 = 30;
 const MAX_TEXT_BYTES: usize = 10_000;
@@ -132,6 +132,13 @@ impl HookHelpers {
     ) -> (Vec<(String, HookEntry)>, Vec<String>) {
         let mut hooks = Vec::new();
         let mut warnings = Vec::new();
+        if !RepoTrust::is_trusted(workspace_root) {
+            warnings.push(format!(
+                "hooks not run: {}",
+                RepoTrust::refusal(workspace_root)
+            ));
+            return (hooks, warnings);
+        }
         for folder in ScopeHelpers::folder_chain(scope) {
             match ScopeHelpers::read_connor_meta(workspace_root, &folder) {
                 Ok(Some(meta)) => {
