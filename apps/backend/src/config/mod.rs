@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+mod env;
+pub use env::EnvFlag;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToggleDef {

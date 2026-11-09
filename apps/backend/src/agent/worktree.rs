@@ -92,7 +92,7 @@ pub struct WorktreeHelpers;
 impl WorktreeHelpers {
     /// `false` when `CONNOR_WORKTREES=off`.
     pub fn enabled() -> bool {
-        !std::env::var("CONNOR_WORKTREES").is_ok_and(|v| v == "off")
+        !crate::config::EnvFlag::off("CONNOR_WORKTREES")
     }
 
     /// Creates the worktree and its branch. `Ok(None)` when worktrees are off, the root is

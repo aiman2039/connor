@@ -179,7 +179,7 @@ impl FeedbackLog {
 
     /// `false` when `CONNOR_FEEDBACK` is `off`.
     fn enabled(setting: Option<&str>) -> bool {
-        !setting.is_some_and(|v| v.trim().eq_ignore_ascii_case("off"))
+        !setting.is_some_and(crate::config::EnvFlag::is_off)
     }
 
     fn record_if(enabled: bool, root: &Path, entry: &FeedbackEntry) {

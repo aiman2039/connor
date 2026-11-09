@@ -29,7 +29,7 @@ impl AccessGate {
     /// From `CONNOR_TOKEN`: unset or empty = a fresh random token, `off` = no token.
     pub fn from_env() -> Self {
         match std::env::var("CONNOR_TOKEN") {
-            Ok(v) if v == "off" => Self { token: None },
+            Ok(v) if crate::config::EnvFlag::is_off(&v) => Self { token: None },
             Ok(v) if !v.trim().is_empty() => Self::with_token(v.trim()),
             _ => Self::random(),
         }

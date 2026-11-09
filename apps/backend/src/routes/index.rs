@@ -12,7 +12,7 @@ impl RouteHelpers {
     /// Starts the SCIP index watcher unless `CONNOR_WATCH=off`. A watcher error only
     /// warns: indexes then rebuild on the next request, as without a watcher.
     pub(super) fn watch_index(state: &Arc<SharedState>) {
-        if std::env::var("CONNOR_WATCH").is_ok_and(|v| v.trim().eq_ignore_ascii_case("off")) {
+        if crate::config::EnvFlag::off("CONNOR_WATCH") {
             tracing::info!("index watcher off (CONNOR_WATCH=off)");
             return;
         }

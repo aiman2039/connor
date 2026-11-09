@@ -10,7 +10,7 @@ All four interfaces use the same agent loop and the same saved threads
 
 Open the URL it prints (`http://127.0.0.1:3001/?token=…`). The token is set as a cookie
 and removed from the address bar. The server listens on 127.0.0.1 only.
-`CONNOR_TOKEN=<value>` fixes the token; `CONNOR_TOKEN=off` turns the token check off.
+`CONNOR_TOKEN=<value>` fixes the token; `CONNOR_TOKEN=off` turns the token check off. All `CONNOR_*=off` flags ignore case and surrounding spaces.
 
 The page has three areas. Both side panels can be resized and hidden.
 
