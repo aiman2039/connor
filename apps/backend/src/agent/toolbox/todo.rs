@@ -1,7 +1,7 @@
 //! The `todo` tool: the model keeps a checklist for a task with several steps.
 //!
 //! Each call sends the full list (replace semantics). The list is saved on the thread and
-//! shown by the UIs ([`super::AgentEvent::Todo`]); it never changes repo files, so it also
+//! shown by the UIs ([`crate::agent::AgentEvent::Todo`]); it never changes repo files, so it also
 //! runs in plan mode and needs no approval.
 
 use serde::{Deserialize, Serialize};
@@ -49,7 +49,7 @@ struct TodoInput {
 pub struct TodoHelpers;
 
 impl TodoHelpers {
-    pub(super) fn spec() -> ToolSpec {
+    pub(in crate::agent) fn spec() -> ToolSpec {
         ToolSpec {
             name: "todo".to_string(),
             description: "Keep a todo list for a task with several steps. Send the full list each time (it replaces the old one); mark one item `in_progress` while you work on it and `done` when it is finished. The user sees the list.".to_string(),
@@ -63,7 +63,7 @@ impl TodoHelpers {
     }
 
     /// The new list from a `todo` call: item texts trimmed, empty texts refused.
-    pub(super) fn parse(input: &Value) -> Result<Vec<TodoItem>, String> {
+    pub(in crate::agent) fn parse(input: &Value) -> Result<Vec<TodoItem>, String> {
         let TodoInput { items } = serde_json::from_value(input.clone())
             .map_err(|err| format!("invalid `todo` input: {err}"))?;
         if items.len() > MAX_ITEMS {
@@ -95,7 +95,7 @@ impl TodoHelpers {
     }
 
     /// The tool result: a count and the list as the user sees it.
-    pub(super) fn result(items: &[TodoItem]) -> String {
+    pub(in crate::agent) fn result(items: &[TodoItem]) -> String {
         if items.is_empty() {
             return "todo list cleared".to_string();
         }

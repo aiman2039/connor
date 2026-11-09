@@ -833,156 +833,6 @@
         "signature": "pub tools: Vec<String, Global>"
       },
       {
-        "path": "connor_backend::agent::mcp",
-        "kind": "Enum",
-        "name": "McpState",
-        "signature": "pub enum McpState"
-      },
-      {
-        "path": "connor_backend::agent::mcp",
-        "kind": "Struct",
-        "name": "McpServerState",
-        "signature": "pub struct McpServerState"
-      },
-      {
-        "path": "connor_backend::agent::mcp",
-        "kind": "Struct",
-        "name": "McpStart",
-        "signature": "pub struct McpStart<'a>"
-      },
-      {
-        "path": "connor_backend::agent::mcp",
-        "kind": "Struct",
-        "name": "McpTools",
-        "signature": "pub struct McpTools"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpServerState",
-        "kind": "Field",
-        "name": "allowed",
-        "signature": "pub allowed: Option<Vec<String, Global>>"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpServerState",
-        "kind": "Field",
-        "name": "command",
-        "signature": "pub command: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpServerState",
-        "kind": "Field",
-        "name": "error",
-        "signature": "pub error: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpServerState",
-        "kind": "Field",
-        "name": "name",
-        "signature": "pub name: String"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpServerState",
-        "kind": "Field",
-        "name": "state",
-        "signature": "pub state: McpState"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpServerState",
-        "kind": "Field",
-        "name": "tools",
-        "signature": "pub tools: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpStart",
-        "kind": "Field",
-        "name": "scope",
-        "signature": "pub scope: &'a str"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpStart",
-        "kind": "Field",
-        "name": "thread_id",
-        "signature": "pub thread_id: &'a str"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpStart",
-        "kind": "Field",
-        "name": "workspace_root",
-        "signature": "pub workspace_root: &'a Path"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpState",
-        "kind": "EnumMember",
-        "name": "Failed",
-        "signature": "Failed"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpState",
-        "kind": "EnumMember",
-        "name": "Running",
-        "signature": "Running"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpState",
-        "kind": "EnumMember",
-        "name": "Starting",
-        "signature": "Starting"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpState",
-        "kind": "EnumMember",
-        "name": "Stopped",
-        "signature": "Stopped"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpTools",
-        "kind": "Method",
-        "name": "execute",
-        "signature": "pub async fn execute(&self, name: &str, input: &Value, gate: Gate) -> Option<ToolOutcome>"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpTools",
-        "kind": "Method",
-        "name": "resolve",
-        "signature": "pub fn resolve(&self, name: &str) -> Option<(&str, &str)>"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpTools",
-        "kind": "Method",
-        "name": "specs",
-        "signature": "pub fn specs(&self) -> &[ToolSpec]"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpTools",
-        "kind": "StaticMethod",
-        "name": "collect",
-        "signature": "pub fn collect(workspace_root: &Path, scope: &str) -> (BTreeMap<String, McpServerConfig>, Vec<String>)"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpTools",
-        "kind": "StaticMethod",
-        "name": "restart",
-        "signature": "pub async fn restart(input: McpStart<'_>, name: &str) -> Result<McpServerState, String>"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpTools",
-        "kind": "StaticMethod",
-        "name": "start",
-        "signature": "pub async fn start(input: McpStart<'_>) -> (Self, Vec<String>)"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpTools",
-        "kind": "StaticMethod",
-        "name": "status",
-        "signature": "pub fn status(input: McpStart<'_>) -> (Vec<McpServerState>, Vec<String>)"
-      },
-      {
-        "path": "connor_backend::agent::mcp::McpTools",
-        "kind": "StaticMethod",
-        "name": "stop_thread",
-        "signature": "pub fn stop_thread(thread_id: &str)"
-      },
-      {
         "path": "connor_backend::agent::mentions",
         "kind": "Struct",
         "name": "MentionHelpers",
@@ -1629,90 +1479,6 @@
         "kind": "Field",
         "name": "prompt",
         "signature": "pub prompt: PromptWrap"
-      },
-      {
-        "path": "connor_backend::agent::sandbox",
-        "kind": "Enum",
-        "name": "Sandbox",
-        "signature": "pub enum Sandbox"
-      },
-      {
-        "path": "connor_backend::agent::sandbox",
-        "kind": "Struct",
-        "name": "WritePolicy",
-        "signature": "pub struct WritePolicy"
-      },
-      {
-        "path": "connor_backend::agent::sandbox::Sandbox",
-        "kind": "EnumMember",
-        "name": "Bubblewrap",
-        "signature": "Bubblewrap"
-      },
-      {
-        "path": "connor_backend::agent::sandbox::Sandbox",
-        "kind": "EnumMember",
-        "name": "None",
-        "signature": "None"
-      },
-      {
-        "path": "connor_backend::agent::sandbox::Sandbox",
-        "kind": "EnumMember",
-        "name": "Seatbelt",
-        "signature": "Seatbelt"
-      },
-      {
-        "path": "connor_backend::agent::sandbox::Sandbox",
-        "kind": "Method",
-        "name": "blocked_write",
-        "signature": "pub fn blocked_write(self, output: &str) -> bool"
-      },
-      {
-        "path": "connor_backend::agent::sandbox::Sandbox",
-        "kind": "Method",
-        "name": "label",
-        "signature": "pub fn label(self) -> &'static str"
-      },
-      {
-        "path": "connor_backend::agent::sandbox::Sandbox",
-        "kind": "Method",
-        "name": "wrap",
-        "signature": "pub fn wrap(self, argv: &[String], policy: &WritePolicy) -> Vec<String>"
-      },
-      {
-        "path": "connor_backend::agent::sandbox::Sandbox",
-        "kind": "StaticMethod",
-        "name": "detect",
-        "signature": "pub fn detect() -> Self"
-      },
-      {
-        "path": "connor_backend::agent::sandbox::WritePolicy",
-        "kind": "Field",
-        "name": "root",
-        "signature": "pub root: PathBuf"
-      },
-      {
-        "path": "connor_backend::agent::sandbox::WritePolicy",
-        "kind": "Field",
-        "name": "scope",
-        "signature": "pub scope: PathBuf"
-      },
-      {
-        "path": "connor_backend::agent::sandbox::WritePolicy",
-        "kind": "Field",
-        "name": "writable",
-        "signature": "pub writable: Vec<PathBuf, Global>"
-      },
-      {
-        "path": "connor_backend::agent::sandbox::WritePolicy",
-        "kind": "Method",
-        "name": "remove_new_spec_files",
-        "signature": "pub fn remove_new_spec_files(&self, before: &BTreeSet<PathBuf>) -> Vec<String>"
-      },
-      {
-        "path": "connor_backend::agent::sandbox::WritePolicy",
-        "kind": "Method",
-        "name": "spec_files",
-        "signature": "pub fn spec_files(&self) -> BTreeSet<PathBuf>"
       },
       {
         "path": "connor_backend::agent::status",
@@ -2561,240 +2327,6 @@
         "signature": "pub name: String"
       },
       {
-        "path": "connor_backend::agent::todo",
-        "kind": "Enum",
-        "name": "TodoStatus",
-        "signature": "pub enum TodoStatus"
-      },
-      {
-        "path": "connor_backend::agent::todo",
-        "kind": "Struct",
-        "name": "TodoHelpers",
-        "signature": "pub struct TodoHelpers"
-      },
-      {
-        "path": "connor_backend::agent::todo",
-        "kind": "Struct",
-        "name": "TodoItem",
-        "signature": "pub struct TodoItem"
-      },
-      {
-        "path": "connor_backend::agent::todo::TodoItem",
-        "kind": "Field",
-        "name": "status",
-        "signature": "pub status: TodoStatus"
-      },
-      {
-        "path": "connor_backend::agent::todo::TodoItem",
-        "kind": "Field",
-        "name": "text",
-        "signature": "pub text: String"
-      },
-      {
-        "path": "connor_backend::agent::todo::TodoStatus",
-        "kind": "EnumMember",
-        "name": "Done",
-        "signature": "Done"
-      },
-      {
-        "path": "connor_backend::agent::todo::TodoStatus",
-        "kind": "EnumMember",
-        "name": "InProgress",
-        "signature": "InProgress"
-      },
-      {
-        "path": "connor_backend::agent::todo::TodoStatus",
-        "kind": "EnumMember",
-        "name": "Pending",
-        "signature": "Pending"
-      },
-      {
-        "path": "connor_backend::agent::todo::TodoStatus",
-        "kind": "Method",
-        "name": "mark",
-        "signature": "pub fn mark(self) -> &'static str"
-      },
-      {
-        "path": "connor_backend::agent::tools",
-        "kind": "Enum",
-        "name": "Approval",
-        "signature": "pub enum Approval"
-      },
-      {
-        "path": "connor_backend::agent::tools",
-        "kind": "Enum",
-        "name": "Gate",
-        "signature": "pub enum Gate"
-      },
-      {
-        "path": "connor_backend::agent::tools",
-        "kind": "Enum",
-        "name": "ToolOutcome",
-        "signature": "pub enum ToolOutcome"
-      },
-      {
-        "path": "connor_backend::agent::tools",
-        "kind": "Struct",
-        "name": "ToolContext",
-        "signature": "pub struct ToolContext<'a>"
-      },
-      {
-        "path": "connor_backend::agent::tools",
-        "kind": "Struct",
-        "name": "ToolHelpers",
-        "signature": "pub struct ToolHelpers"
-      },
-      {
-        "path": "connor_backend::agent::tools::Approval",
-        "kind": "EnumMember",
-        "name": "Command",
-        "signature": "Command"
-      },
-      {
-        "path": "connor_backend::agent::tools::Approval",
-        "kind": "EnumMember",
-        "name": "Mcp",
-        "signature": "Mcp"
-      },
-      {
-        "path": "connor_backend::agent::tools::Approval",
-        "kind": "EnumMember",
-        "name": "Unsandboxed",
-        "signature": "Unsandboxed"
-      },
-      {
-        "path": "connor_backend::agent::tools::Approval",
-        "kind": "EnumMember",
-        "name": "Write",
-        "signature": "Write"
-      },
-      {
-        "path": "connor_backend::agent::tools::Approval::Command",
-        "kind": "Field",
-        "name": "argv",
-        "signature": "pub argv: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::agent::tools::Approval::Mcp",
-        "kind": "Field",
-        "name": "input",
-        "signature": "pub input: Value"
-      },
-      {
-        "path": "connor_backend::agent::tools::Approval::Mcp",
-        "kind": "Field",
-        "name": "server",
-        "signature": "pub server: String"
-      },
-      {
-        "path": "connor_backend::agent::tools::Approval::Mcp",
-        "kind": "Field",
-        "name": "tool",
-        "signature": "pub tool: String"
-      },
-      {
-        "path": "connor_backend::agent::tools::Approval::Unsandboxed",
-        "kind": "Field",
-        "name": "argv",
-        "signature": "pub argv: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::agent::tools::Approval::Unsandboxed",
-        "kind": "Field",
-        "name": "output",
-        "signature": "pub output: String"
-      },
-      {
-        "path": "connor_backend::agent::tools::Approval::Write",
-        "kind": "Field",
-        "name": "path",
-        "signature": "pub path: String"
-      },
-      {
-        "path": "connor_backend::agent::tools::Approval::Write",
-        "kind": "Field",
-        "name": "reason",
-        "signature": "pub reason: String"
-      },
-      {
-        "path": "connor_backend::agent::tools::Gate",
-        "kind": "EnumMember",
-        "name": "Approved",
-        "signature": "Approved"
-      },
-      {
-        "path": "connor_backend::agent::tools::Gate",
-        "kind": "EnumMember",
-        "name": "Check",
-        "signature": "Check"
-      },
-      {
-        "path": "connor_backend::agent::tools::Gate",
-        "kind": "EnumMember",
-        "name": "Unsandboxed",
-        "signature": "Unsandboxed"
-      },
-      {
-        "path": "connor_backend::agent::tools::ToolContext",
-        "kind": "Field",
-        "name": "scope",
-        "signature": "pub scope: &'a str"
-      },
-      {
-        "path": "connor_backend::agent::tools::ToolContext",
-        "kind": "Field",
-        "name": "thread_id",
-        "signature": "pub thread_id: &'a str"
-      },
-      {
-        "path": "connor_backend::agent::tools::ToolContext",
-        "kind": "Field",
-        "name": "workspace_root",
-        "signature": "pub workspace_root: &'a Path"
-      },
-      {
-        "path": "connor_backend::agent::tools::ToolHelpers",
-        "kind": "StaticMethod",
-        "name": "denied",
-        "signature": "pub fn denied(approval: &Approval, scope: &str) -> String"
-      },
-      {
-        "path": "connor_backend::agent::tools::ToolHelpers",
-        "kind": "StaticMethod",
-        "name": "execute",
-        "signature": "pub async fn execute(ctx: &ToolContext<'_>, name: &str, input: &Value, gate: Gate) -> ToolOutcome"
-      },
-      {
-        "path": "connor_backend::agent::tools::ToolHelpers",
-        "kind": "StaticMethod",
-        "name": "specs",
-        "signature": "pub fn specs() -> Vec<ToolSpec>"
-      },
-      {
-        "path": "connor_backend::agent::tools::ToolOutcome",
-        "kind": "EnumMember",
-        "name": "Done",
-        "signature": "Done"
-      },
-      {
-        "path": "connor_backend::agent::tools::ToolOutcome",
-        "kind": "EnumMember",
-        "name": "NeedsApproval",
-        "signature": "NeedsApproval(Approval)"
-      },
-      {
-        "path": "connor_backend::agent::tools::ToolOutcome::Done",
-        "kind": "Field",
-        "name": "content",
-        "signature": "pub content: String"
-      },
-      {
-        "path": "connor_backend::agent::tools::ToolOutcome::Done",
-        "kind": "Field",
-        "name": "is_error",
-        "signature": "pub is_error: bool"
-      },
-      {
         "path": "connor_backend::agent::worktree",
         "kind": "Constant",
         "name": "WORKTREES_DIR",
@@ -3575,6 +3107,476 @@
         "kind": "Method",
         "name": "label",
         "signature": "pub fn label(&self) -> Option<&str>"
+      }
+    ],
+    "apps/backend/src/agent/toolbox": [
+      {
+        "path": "connor_backend::agent::toolbox::mcp",
+        "kind": "Enum",
+        "name": "McpState",
+        "signature": "pub enum McpState"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp",
+        "kind": "Struct",
+        "name": "McpServerState",
+        "signature": "pub struct McpServerState"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp",
+        "kind": "Struct",
+        "name": "McpStart",
+        "signature": "pub struct McpStart<'a>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp",
+        "kind": "Struct",
+        "name": "McpTools",
+        "signature": "pub struct McpTools"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpServerState",
+        "kind": "Field",
+        "name": "allowed",
+        "signature": "pub allowed: Option<Vec<String, Global>>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpServerState",
+        "kind": "Field",
+        "name": "command",
+        "signature": "pub command: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpServerState",
+        "kind": "Field",
+        "name": "error",
+        "signature": "pub error: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpServerState",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpServerState",
+        "kind": "Field",
+        "name": "state",
+        "signature": "pub state: McpState"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpServerState",
+        "kind": "Field",
+        "name": "tools",
+        "signature": "pub tools: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpStart",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpStart",
+        "kind": "Field",
+        "name": "thread_id",
+        "signature": "pub thread_id: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpStart",
+        "kind": "Field",
+        "name": "workspace_root",
+        "signature": "pub workspace_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpState",
+        "kind": "EnumMember",
+        "name": "Failed",
+        "signature": "Failed"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpState",
+        "kind": "EnumMember",
+        "name": "Running",
+        "signature": "Running"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpState",
+        "kind": "EnumMember",
+        "name": "Starting",
+        "signature": "Starting"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpState",
+        "kind": "EnumMember",
+        "name": "Stopped",
+        "signature": "Stopped"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpTools",
+        "kind": "Method",
+        "name": "execute",
+        "signature": "pub async fn execute(&self, name: &str, input: &Value, gate: Gate) -> Option<ToolOutcome>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpTools",
+        "kind": "Method",
+        "name": "resolve",
+        "signature": "pub fn resolve(&self, name: &str) -> Option<(&str, &str)>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpTools",
+        "kind": "Method",
+        "name": "specs",
+        "signature": "pub fn specs(&self) -> &[ToolSpec]"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpTools",
+        "kind": "StaticMethod",
+        "name": "collect",
+        "signature": "pub fn collect(workspace_root: &Path, scope: &str) -> (BTreeMap<String, McpServerConfig>, Vec<String>)"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpTools",
+        "kind": "StaticMethod",
+        "name": "restart",
+        "signature": "pub async fn restart(input: McpStart<'_>, name: &str) -> Result<McpServerState, String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpTools",
+        "kind": "StaticMethod",
+        "name": "start",
+        "signature": "pub async fn start(input: McpStart<'_>) -> (Self, Vec<String>)"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpTools",
+        "kind": "StaticMethod",
+        "name": "status",
+        "signature": "pub fn status(input: McpStart<'_>) -> (Vec<McpServerState>, Vec<String>)"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::mcp::McpTools",
+        "kind": "StaticMethod",
+        "name": "stop_thread",
+        "signature": "pub fn stop_thread(thread_id: &str)"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::sandbox",
+        "kind": "Enum",
+        "name": "Sandbox",
+        "signature": "pub enum Sandbox"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::sandbox",
+        "kind": "Struct",
+        "name": "WritePolicy",
+        "signature": "pub struct WritePolicy"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::sandbox::Sandbox",
+        "kind": "EnumMember",
+        "name": "Bubblewrap",
+        "signature": "Bubblewrap"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::sandbox::Sandbox",
+        "kind": "EnumMember",
+        "name": "None",
+        "signature": "None"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::sandbox::Sandbox",
+        "kind": "EnumMember",
+        "name": "Seatbelt",
+        "signature": "Seatbelt"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::sandbox::Sandbox",
+        "kind": "Method",
+        "name": "blocked_write",
+        "signature": "pub fn blocked_write(self, output: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::sandbox::Sandbox",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::sandbox::Sandbox",
+        "kind": "Method",
+        "name": "wrap",
+        "signature": "pub fn wrap(self, argv: &[String], policy: &WritePolicy) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::sandbox::Sandbox",
+        "kind": "StaticMethod",
+        "name": "detect",
+        "signature": "pub fn detect() -> Self"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::sandbox::WritePolicy",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: PathBuf"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::sandbox::WritePolicy",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: PathBuf"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::sandbox::WritePolicy",
+        "kind": "Field",
+        "name": "writable",
+        "signature": "pub writable: Vec<PathBuf, Global>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::sandbox::WritePolicy",
+        "kind": "Method",
+        "name": "remove_new_spec_files",
+        "signature": "pub fn remove_new_spec_files(&self, before: &BTreeSet<PathBuf>) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::sandbox::WritePolicy",
+        "kind": "Method",
+        "name": "spec_files",
+        "signature": "pub fn spec_files(&self) -> BTreeSet<PathBuf>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::todo",
+        "kind": "Enum",
+        "name": "TodoStatus",
+        "signature": "pub enum TodoStatus"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::todo",
+        "kind": "Struct",
+        "name": "TodoHelpers",
+        "signature": "pub struct TodoHelpers"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::todo",
+        "kind": "Struct",
+        "name": "TodoItem",
+        "signature": "pub struct TodoItem"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::todo::TodoItem",
+        "kind": "Field",
+        "name": "status",
+        "signature": "pub status: TodoStatus"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::todo::TodoItem",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::todo::TodoStatus",
+        "kind": "EnumMember",
+        "name": "Done",
+        "signature": "Done"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::todo::TodoStatus",
+        "kind": "EnumMember",
+        "name": "InProgress",
+        "signature": "InProgress"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::todo::TodoStatus",
+        "kind": "EnumMember",
+        "name": "Pending",
+        "signature": "Pending"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::todo::TodoStatus",
+        "kind": "Method",
+        "name": "mark",
+        "signature": "pub fn mark(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools",
+        "kind": "Enum",
+        "name": "Approval",
+        "signature": "pub enum Approval"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools",
+        "kind": "Enum",
+        "name": "Gate",
+        "signature": "pub enum Gate"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools",
+        "kind": "Enum",
+        "name": "ToolOutcome",
+        "signature": "pub enum ToolOutcome"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools",
+        "kind": "Struct",
+        "name": "ToolContext",
+        "signature": "pub struct ToolContext<'a>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools",
+        "kind": "Struct",
+        "name": "ToolHelpers",
+        "signature": "pub struct ToolHelpers"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval",
+        "kind": "EnumMember",
+        "name": "Command",
+        "signature": "Command"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval",
+        "kind": "EnumMember",
+        "name": "Mcp",
+        "signature": "Mcp"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval",
+        "kind": "EnumMember",
+        "name": "Unsandboxed",
+        "signature": "Unsandboxed"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval",
+        "kind": "EnumMember",
+        "name": "Write",
+        "signature": "Write"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval::Command",
+        "kind": "Field",
+        "name": "argv",
+        "signature": "pub argv: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval::Mcp",
+        "kind": "Field",
+        "name": "input",
+        "signature": "pub input: Value"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval::Mcp",
+        "kind": "Field",
+        "name": "server",
+        "signature": "pub server: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval::Mcp",
+        "kind": "Field",
+        "name": "tool",
+        "signature": "pub tool: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval::Unsandboxed",
+        "kind": "Field",
+        "name": "argv",
+        "signature": "pub argv: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval::Unsandboxed",
+        "kind": "Field",
+        "name": "output",
+        "signature": "pub output: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval::Write",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Approval::Write",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Gate",
+        "kind": "EnumMember",
+        "name": "Approved",
+        "signature": "Approved"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Gate",
+        "kind": "EnumMember",
+        "name": "Check",
+        "signature": "Check"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::Gate",
+        "kind": "EnumMember",
+        "name": "Unsandboxed",
+        "signature": "Unsandboxed"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::ToolContext",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::ToolContext",
+        "kind": "Field",
+        "name": "thread_id",
+        "signature": "pub thread_id: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::ToolContext",
+        "kind": "Field",
+        "name": "workspace_root",
+        "signature": "pub workspace_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::ToolHelpers",
+        "kind": "StaticMethod",
+        "name": "denied",
+        "signature": "pub fn denied(approval: &Approval, scope: &str) -> String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::ToolHelpers",
+        "kind": "StaticMethod",
+        "name": "execute",
+        "signature": "pub async fn execute(ctx: &ToolContext<'_>, name: &str, input: &Value, gate: Gate) -> ToolOutcome"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::ToolHelpers",
+        "kind": "StaticMethod",
+        "name": "specs",
+        "signature": "pub fn specs() -> Vec<ToolSpec>"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::ToolOutcome",
+        "kind": "EnumMember",
+        "name": "Done",
+        "signature": "Done"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::ToolOutcome",
+        "kind": "EnumMember",
+        "name": "NeedsApproval",
+        "signature": "NeedsApproval(Approval)"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::ToolOutcome::Done",
+        "kind": "Field",
+        "name": "content",
+        "signature": "pub content: String"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::tools::ToolOutcome::Done",
+        "kind": "Field",
+        "name": "is_error",
+        "signature": "pub is_error: bool"
       }
     ],
     "apps/backend/src/api": [

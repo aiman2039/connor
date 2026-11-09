@@ -16,15 +16,15 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::requests::{ChangeRequest, NewRequest, RequestStore};
 use super::sandbox::{Sandbox, WritePolicy};
 use super::todo::TodoHelpers;
+use crate::agent::requests::{ChangeRequest, NewRequest, RequestStore};
 use crate::api::BASELINE_FILE;
 use crate::llm::ToolSpec;
 use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
 use crate::scope::{META_FILE, RepoTrust, ScopeHelpers};
 
-pub(super) const MAX_READ_LINES: usize = 2000;
+pub(in crate::agent) const MAX_READ_LINES: usize = 2000;
 /// Bytes of a file that `read_file` and `edit_file` load into memory.
 const MAX_READ_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_OUTPUT_BYTES: usize = 30_000;
@@ -229,7 +229,7 @@ impl ToolHelpers {
 
     /// Why plan mode refuses this call, or `None` when it may run: a reading tool, or
     /// `run_command` with a command on [`PLAN_COMMANDS`].
-    pub(super) fn plan_refusal(name: &str, input: &Value) -> Option<String> {
+    pub(in crate::agent) fn plan_refusal(name: &str, input: &Value) -> Option<String> {
         if PLAN_TOOLS.contains(&name)
             || (name == "run_command" && Self::plan_allowed(&Self::argv(input)))
         {
@@ -243,7 +243,7 @@ impl ToolHelpers {
     }
 
     /// The `argv` array of a `run_command` input; empty when it is missing.
-    pub(super) fn argv(input: &Value) -> Vec<String> {
+    pub(in crate::agent) fn argv(input: &Value) -> Vec<String> {
         input
             .get("argv")
             .and_then(Value::as_array)
@@ -475,7 +475,10 @@ impl ToolHelpers {
 
     /// The child component a `delegate` call may hand work to: a folder with
     /// `.connor.jsonc` strictly inside the scope. Returns its repo-relative path.
-    pub(super) fn delegate_target(ctx: &ToolContext<'_>, raw: &str) -> Result<String, String> {
+    pub(in crate::agent) fn delegate_target(
+        ctx: &ToolContext<'_>,
+        raw: &str,
+    ) -> Result<String, String> {
         let (component, path) = Self::resolve(ctx, raw)?;
         let scope = ScopeHelpers::normalize_rel_folder(ctx.scope);
         if component == scope {
@@ -736,7 +739,7 @@ impl ToolHelpers {
         input.get(key).and_then(Value::as_u64).map(|n| n as usize)
     }
 
-    pub(super) fn cap(text: String) -> String {
+    pub(in crate::agent) fn cap(text: String) -> String {
         if text.len() <= MAX_OUTPUT_BYTES {
             return text;
         }
@@ -1225,7 +1228,7 @@ pub(crate) mod tests {
             ("t1", "a", "b")
         );
         assert_eq!((r.title.as_str(), r.details.as_str()), ("Add y", "need y"));
-        assert_eq!(r.status(), super::super::RequestStatus::Open);
+        assert_eq!(r.status(), crate::agent::RequestStatus::Open);
         assert!(text.contains(&r.id));
         assert!(
             root.join(format!(".connor-state/requests/{}.json", r.id))
