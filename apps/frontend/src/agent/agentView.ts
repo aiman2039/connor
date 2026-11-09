@@ -277,3 +277,23 @@ export function contextTabs(
     },
   ];
 }
+
+/** The panel's activity: one operation or a run, never both at once. */
+export type RunState = { kind: 'idle' } | { kind: 'op'; label: string } | { kind: 'running'; label: string };
+export type RunAction = { type: 'op'; label: string } | { type: 'op-end' } | { type: 'run'; label: string } | { type: 'run-end' };
+
+export const IDLE_RUN: RunState = { kind: 'idle' };
+
+/** A short operation cannot overwrite or end a run's state. */
+export function runStateReducer(state: RunState, action: RunAction): RunState {
+  switch (action.type) {
+    case 'run':
+      return { kind: 'running', label: action.label };
+    case 'run-end':
+      return state.kind === 'running' ? IDLE_RUN : state;
+    case 'op':
+      return state.kind === 'running' ? state : { kind: 'op', label: action.label };
+    case 'op-end':
+      return state.kind === 'running' ? state : IDLE_RUN;
+  }
+}
