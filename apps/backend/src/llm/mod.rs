@@ -9,12 +9,15 @@ mod anthropic;
 mod openai;
 mod pool;
 mod replay;
+mod retry;
 mod scripted;
 mod settings;
 mod structured;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use retry::{RetryHelpers, RetryPolicy};
 
 pub use anthropic::AnthropicClient;
 pub use openai::{OpenAiClient, OpenAiConfig};
@@ -264,10 +267,13 @@ pub(crate) struct HttpHelpers;
 impl HttpHelpers {
     /// Request timeout. Long agent turns on large models can take minutes.
     const TIMEOUT: std::time::Duration = std::time::Duration::from_mins(10);
+    /// A host that does not accept a connection in this time is treated as down.
+    const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
     pub(crate) fn client(url: &str) -> Result<reqwest::Client, LlmError> {
         reqwest::Client::builder()
             .timeout(Self::TIMEOUT)
+            .connect_timeout(Self::CONNECT_TIMEOUT)
             .build()
             .map_err(|err| LlmError::Transport {
                 url: url.to_string(),
@@ -308,32 +314,23 @@ impl HttpHelpers {
         }
     }
 
-    /// Sends a JSON POST and returns the JSON body, mapping non-2xx to [`LlmError::Http`].
+    /// Sends a JSON POST with bounded retries and returns the JSON body. A non-2xx reply
+    /// that is not retried, or is the last try, becomes [`LlmError::Http`].
     pub(crate) async fn post_json(
         request: reqwest::RequestBuilder,
         url: &str,
         body: &Value,
     ) -> Result<Value, LlmError> {
-        let response = request
-            .json(body)
-            .send()
-            .await
-            .map_err(|err| LlmError::Transport {
-                url: url.to_string(),
-                reason: err.to_string(),
-            })?;
-        let status = response.status();
-        let text = response.text().await.map_err(|err| LlmError::Transport {
-            url: url.to_string(),
-            reason: err.to_string(),
-        })?;
-        if !status.is_success() {
-            return Err(LlmError::Http {
-                url: url.to_string(),
-                status: status.as_u16(),
-                body: text,
-            });
-        }
+        Self::post_json_with(request, url, body, &RetryPolicy::STANDARD).await
+    }
+
+    async fn post_json_with(
+        request: reqwest::RequestBuilder,
+        url: &str,
+        body: &Value,
+        policy: &RetryPolicy,
+    ) -> Result<Value, LlmError> {
+        let text = RetryHelpers::send(request.json(body), url, policy).await?;
         serde_json::from_str(&text).map_err(|err| LlmError::Decode {
             reason: format!("{err}: {text}"),
         })
