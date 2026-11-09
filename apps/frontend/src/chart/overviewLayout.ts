@@ -124,21 +124,28 @@ export function routeMidpoint(points: readonly Point[]): Point {
   return points[0] ?? { x: 0, y: 0 };
 }
 
-const PINS_KEY = 'connor.overviewPositions';
+const PINS_KEY = 'connor.overviewPositions.v2';
 
-/** Cards the user moved on the chart. Kept apart from older saved positions, which
- *  belong to the previous layout. */
-export function loadOverviewPins(): Map<string, Point> {
+type PinsByLevel = Record<string, Record<string, Point>>;
+
+function readPins(): PinsByLevel {
   try {
-    return new Map(Object.entries(JSON.parse(window.localStorage.getItem(PINS_KEY) ?? '{}') as Record<string, Point>));
+    return JSON.parse(window.localStorage.getItem(PINS_KEY) ?? '{}') as PinsByLevel;
   } catch {
-    return new Map();
+    return {};
   }
 }
 
-export function saveOverviewPin(id: string, point: Point): void {
+/** Cards the user moved on one level. A position only means something on the level it was
+ *  set on: the same card has other neighbours elsewhere. */
+export function loadOverviewPins(level: string): Map<string, Point> {
+  return new Map(Object.entries(readPins()[level] ?? {}));
+}
+
+export function saveOverviewPin(level: string, id: string, point: Point): void {
   try {
-    window.localStorage.setItem(PINS_KEY, JSON.stringify(Object.fromEntries(loadOverviewPins().set(id, point))));
+    const pins = readPins();
+    window.localStorage.setItem(PINS_KEY, JSON.stringify({ ...pins, [level]: { ...pins[level], [id]: point } }));
   } catch {
     // Not remembered in private mode.
   }
