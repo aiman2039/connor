@@ -12,7 +12,7 @@ use super::{ExpandNodePayload, ReviseBody, RouteHelpers, SharedState};
 use crate::config::HarnessConfig;
 use crate::error::BackendError;
 use crate::graph::{FactsHelpers, GraphMode, VersionedGraph};
-use crate::scope::{ConnorFolderMeta, ConnorMetaLock, FlowNode, ScopeHelpers};
+use crate::scope::{ComponentStatus, ConnorFolderMeta, ConnorMetaLock, FlowNode, ScopeHelpers};
 
 /// Code edges listed in the refresh prompt at most.
 const MAX_PROMPT_EDGES: usize = 30;
@@ -116,7 +116,11 @@ impl RouteHelpers {
         components: Option<&[String]>,
     ) -> Result<Vec<&'a FlowNode>, BackendError> {
         match components {
-            None => Ok(graph.nodes.iter().filter(|n| n.stale).collect()),
+            None => Ok(graph
+                .nodes
+                .iter()
+                .filter(|n| n.freshness.is_stale())
+                .collect()),
             Some(list) => list
                 .iter()
                 .map(|c| Self::component_facts(graph, c).map(|(node, _)| node))
@@ -172,7 +176,7 @@ impl RouteHelpers {
         }
         format!(
             "The code of this component changed since this description was reviewed ({}). Rewrite the description so it matches the code now; keep what is still true. Current code edges of '{}':\n{}",
-            node.stale_reason.as_deref().unwrap_or("refresh requested"),
+            node.freshness.stale_reason().unwrap_or("refresh requested"),
             node.folder,
             if listed.is_empty() {
                 "(none)".to_string()
@@ -202,7 +206,7 @@ impl RouteHelpers {
             paragraph: Some(paragraph.clone()),
             spec: spec.clone(),
             // The human approves the new text.
-            status: Some("draft".to_string()),
+            status: Some(ComponentStatus::Draft),
             facts_hash: Some((*facts_hash).to_string()),
             ..existing
         })
@@ -252,8 +256,12 @@ mod tests {
         let root = repo();
         let state = SharedState::new(root.clone(), Err("no model".to_string()));
         let before = graph(&state).await;
-        assert_eq!(node(&before, "a")["stale"], false, "no hash = not stale");
-        assert!(node(&before, "a").get("staleReason").is_none());
+        assert_eq!(
+            node(&before, "a")["freshness"],
+            json!({ "state": "unreviewed" }),
+            "no hash = never reviewed"
+        );
+        assert_eq!(node(&before, "a")["status"], "draft", "no status = draft");
 
         let (status, body) = call(
             Arc::clone(&state),
@@ -266,13 +274,18 @@ mod tests {
         let meta = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
         assert_eq!(meta.facts_hash.as_deref(), body["factsHash"].as_str());
         assert_eq!(meta.declared_deps, ["b"], "other fields are kept");
-        assert_eq!(node(&graph(&state).await, "a")["stale"], false);
+        assert_eq!(
+            node(&graph(&state).await, "a")["freshness"],
+            json!({ "state": "fresh" })
+        );
 
         write(&root, "a/more.md", "more");
         let after = graph(&state).await;
-        assert_eq!(node(&after, "a")["stale"], true);
-        assert_eq!(node(&after, "a")["staleReason"], "files 1→2");
-        assert_eq!(node(&after, "b")["stale"], false);
+        assert_eq!(
+            node(&after, "a")["freshness"],
+            json!({ "state": "stale", "reason": "files 1→2" })
+        );
+        assert_eq!(node(&after, "b")["freshness"]["state"], "unreviewed");
 
         call(
             Arc::clone(&state),
@@ -281,7 +294,10 @@ mod tests {
             Some(json!({ "component": "a" })),
         )
         .await;
-        assert_eq!(node(&graph(&state).await, "a")["stale"], false);
+        assert_eq!(
+            node(&graph(&state).await, "a")["freshness"]["state"],
+            "fresh"
+        );
 
         let (status, _) = call(
             state,
@@ -304,7 +320,11 @@ mod tests {
         let reply =
             r#"{"title":"A","oneLiner":"Reads notes","paragraph":"New para","spec":["one"]}"#;
         let state = SharedState::new(root.clone(), scripted(&[reply]));
-        assert_eq!(node(&graph(&state).await, "a")["stale"], true);
+        assert_eq!(
+            node(&graph(&state).await, "a")["freshness"]["state"],
+            "stale"
+        );
+        assert_eq!(node(&graph(&state).await, "a")["status"], "approved");
 
         let (status, body) = call(
             Arc::clone(&state),
@@ -320,9 +340,10 @@ mod tests {
         let meta = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
         assert_eq!(meta.one_liner.as_deref(), Some("Reads notes"));
         assert_eq!(meta.paragraph.as_deref(), Some("New para"));
-        assert_eq!(meta.status.as_deref(), Some("draft"));
+        assert_eq!(meta.status, Some(ComponentStatus::Draft));
         let after = graph(&state).await;
-        assert_eq!(node(&after, "a")["stale"], false);
+        assert_eq!(node(&after, "a")["freshness"]["state"], "fresh");
+        assert_eq!(node(&after, "a")["status"], "draft");
         assert_eq!(node(&after, "a")["oneLiner"], "Reads notes");
 
         // Nothing stale: nothing is asked.

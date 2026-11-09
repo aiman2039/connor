@@ -29,7 +29,9 @@ import {
   refreshSummary,
   rolesOf,
   shortestPath,
+  staleBadge,
   staleFolders,
+  staleHint,
   type OverlayStatus,
   type Proposal,
   violationOverlay,
@@ -87,7 +89,7 @@ import { RoutedEdge } from './chart/RoutedEdge.js';
 import { FrameNode, cycleHullNodes } from './chart/FrameNode.js';
 import { UsagePage } from './providers/UsagePage.js';
 import { ProvidersTab } from './providers/ProvidersTab.js';
-import { InspectorTab, openLabel, type NodeUi } from './InspectorTab.js';
+import { InspectorTab, openLabel } from './InspectorTab.js';
 import { ScopedQueue } from './ScopedQueue.js';
 import { SettingsTab } from './SettingsTab.js';
 import { displayScope } from './chart/chartView.js';
@@ -110,6 +112,7 @@ import {
   type OutsidePref,
 } from './chart/density.js';
 import { META_FILE, SPEC_FILE, componentFile } from './files/componentFiles.js';
+import { type NodeUi, freshUi, syncedUi } from './chart/nodeUi.js';
 import { EXTERNAL_KIND, OWN_FILES_KIND, canDrill, childComponents, hasSymbols, componentLevel, edgesWithin, expandParts, ownerComponent, splitOwnEntries, withoutIdleRoot } from './chart/componentLevel.js';
 
 
@@ -134,7 +137,6 @@ interface TrailEntry {
 
 const ROOT_TRAIL: TrailEntry = { path: '', label: 'Components', kind: 'root' };
 
-const freshUi = (): NodeUi => ({ status: 'draft', comments: [] });
 const nodeTypes = { brief: BriefNode, frame: FrameNode };
 const edgeTypes = { routed: RoutedEdge };
 
@@ -527,7 +529,7 @@ export default function App() {
       rootDeclared.current = g.declared ?? [];
       setUi((prev) => ({
         ...prev,
-        ...Object.fromEntries(g.nodes.map((n) => [n.id, prev[n.id] ?? freshUi()])),
+        ...Object.fromEntries(g.nodes.map((n) => [n.id, syncedUi(prev[n.id], n)])),
       }));
       if (stay) void goToTrailIndex(place, place.length - 1);
       else setSelectedId(g.nodes.find((n) => n.entry)?.id ?? g.nodes[0]?.id ?? null);
@@ -665,7 +667,7 @@ export default function App() {
       setRootEdges(res.edges);
       setUi((prev) => ({
         ...prev,
-        ...Object.fromEntries(res.nodes.map((n) => [n.id, prev[n.id] ?? freshUi()])),
+        ...Object.fromEntries(res.nodes.map((n) => [n.id, syncedUi(prev[n.id], n)])),
       }));
       setSource(res.source);
       if (res.warning) notify(res.warning, 'warn');
@@ -1254,7 +1256,7 @@ export default function App() {
       },
       {
         label: 'Refresh description (model)',
-        hint: node.stale ? `Stale: ${node.staleReason ?? 'facts changed'}` : 'Rewrite the description from the current code; saved as draft',
+        hint: staleHint(node) ?? 'Rewrite the description from the current code; saved as draft',
         disabled: !isFolder || graphMode !== 'components',
         onSelect: () => void refreshDescriptions([node.folder]),
       },
@@ -1501,7 +1503,7 @@ export default function App() {
     return atLayout(e.from) && atLayout(e.to) ? overviewLayoutData.routes.get(edgeKey(e)) : undefined;
   };
   const cardNodes: Node[] = visibleNodes.map((n) => {
-    const u = ui[n.id] ?? freshUi();
+    const u = ui[n.id] ?? freshUi(n.status);
     const elkPos = elkPositions.get(n.id);
     return {
       id: n.id,
@@ -1525,8 +1527,7 @@ export default function App() {
         impacted: focus?.outgoing.has(n.id) ?? false,
         upstream: focus?.incoming.has(n.id) ?? false,
         onRoute: routeNodes.has(n.id),
-        stale: graphMode === 'components' && n.stale,
-        staleReason: n.staleReason ?? null,
+        ...staleBadge(n, graphMode === 'components'),
         dimmed: (graphMode === 'components' && dimmedForStale(n, showStale)) || (dense && focus !== null && !focus.nodes.has(n.id)) || (searchDim !== null && !searchDim.has(n.id)),
         dense: nodeDetail !== 'full',
         cardSize: { width: card.width, height: card.height },

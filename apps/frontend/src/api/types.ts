@@ -43,7 +43,12 @@ export const defaultConfig = (): HarnessConfig => ({
   source: 'model',
 });
 
-export type NodeStatus = 'draft' | 'approved' | 'locked';
+/** `status` in `.connor.jsonc`. */
+export type ComponentStatus = 'draft' | 'approved';
+/** `locked` exists only in the browser. */
+export type NodeStatus = ComponentStatus | 'locked';
+/** The description against the current code facts. */
+export type Freshness = { state: 'unreviewed' } | { state: 'fresh' } | { state: 'stale'; reason: string };
 
 export interface FlowNode {
   id: string;
@@ -57,9 +62,8 @@ export interface FlowNode {
   hasAgentsMd: boolean;
   hasConnorFile: boolean;
   /** Components mode: the code facts changed since the description was reviewed. */
-  stale: boolean;
-  /** Short reason for `stale`, e.g. "edges 3→4, files changed". */
-  staleReason?: string | null;
+  status: ComponentStatus;
+  freshness: Freshness;
   x: number;
   y: number;
   kind?: NodeKind;

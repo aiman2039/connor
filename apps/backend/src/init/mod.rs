@@ -366,7 +366,7 @@ mod tests {
         let meta: ConnorFolderMeta = serde_json::from_value(value).unwrap();
         assert_eq!(meta.title.as_deref(), Some("x \"y\""));
         assert_eq!(meta.one_liner.as_deref(), Some("z"));
-        assert_eq!(meta.status.as_deref(), Some("draft"));
+        assert_eq!(meta.status, Some(crate::scope::ComponentStatus::Draft));
     }
 
     #[test]

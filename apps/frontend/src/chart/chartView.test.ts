@@ -7,7 +7,10 @@ import {
   compareOverlay,
   dimmedForStale,
   refreshSummary,
+  staleBadge,
   staleFolders,
+  staleHint,
+  statusLabel,
   edgeDetails,
   selectionContext,
   edgeKey,
@@ -453,10 +456,15 @@ describe('selectionContext', () => {
 });
 
 describe('stale components', () => {
+  const stale = { state: 'stale', reason: 'edges 1→2' } as const;
+  const fresh = { state: 'fresh' } as const;
+  const unreviewed = { state: 'unreviewed' } as const;
+
   const nodes = [
-    { folder: 'b', stale: true },
-    { folder: 'a', stale: false },
-    { folder: 'c', stale: true },
+    { folder: 'b', freshness: stale },
+    { folder: 'a', freshness: fresh },
+    { folder: 'c', freshness: stale },
+    { folder: 'd', freshness: unreviewed },
   ];
 
   it('lists stale folders in order', () => {
@@ -465,9 +473,26 @@ describe('stale components', () => {
   });
 
   it('dims only fresh nodes, and only while the overlay is on', () => {
-    expect(dimmedForStale({ stale: false }, true)).toBe(true);
-    expect(dimmedForStale({ stale: true }, true)).toBe(false);
-    expect(dimmedForStale({ stale: false }, false)).toBe(false);
+    expect(dimmedForStale({ freshness: fresh }, true)).toBe(true);
+    expect(dimmedForStale({ freshness: stale }, true)).toBe(false);
+    expect(dimmedForStale({ freshness: fresh }, false)).toBe(false);
+  });
+
+  it('shows the badge and its reason only for stale nodes in components mode', () => {
+    expect(staleBadge({ freshness: stale }, true)).toEqual({ stale: true, staleReason: 'edges 1→2' });
+    expect(staleBadge({ freshness: stale }, false)).toEqual({ stale: false, staleReason: null });
+    expect(staleBadge({ freshness: unreviewed }, true)).toEqual({ stale: false, staleReason: null });
+  });
+
+  it('gives a hint only for stale nodes', () => {
+    expect(staleHint({ freshness: stale })).toBe('Stale: edges 1→2');
+    expect(staleHint({ freshness: fresh })).toBeNull();
+  });
+
+  it('says when a component was never reviewed', () => {
+    expect(statusLabel('approved', { freshness: unreviewed })).toBe('approved · unreviewed');
+    expect(statusLabel('approved', { freshness: fresh })).toBe('approved');
+    expect(statusLabel('draft', { freshness: stale })).toBe('draft');
   });
 
   it('summarizes refresh results', () => {

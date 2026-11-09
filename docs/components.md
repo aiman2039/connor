@@ -24,7 +24,7 @@ JSON with comments. Only `title` and `oneLiner` are required.
 | `oneLiner` | string | One sentence. Required. |
 | `paragraph` | string | Longer description, shown in the UI. |
 | `spec` | string[] | Short statements about the component, shown in the UI. Not checked. |
-| `status` | string | `draft` (written by `connor init` or by the model) or `approved`. |
+| `status` | string | `draft` (written by `connor init` or by the model) or `approved`. Any other value is an error. The web UI shows it. |
 | `rules` | string[] | Rules sent to the agent every turn, for threads scoped here or below. |
 | `prompt` | object | `systemPrefix`, `systemSuffix`, `userPrefix`, `userSuffix`: text put around the system prompt and around each of your messages. Root first, joined by a blank line. |
 | `hooks` | object[] | Commands run on agent events. See [agent.md](agent.md#hooks). |

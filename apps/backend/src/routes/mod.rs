@@ -60,8 +60,8 @@ use crate::providers::{
 };
 use crate::scip::ScipIndex;
 use crate::scope::{
-    ConnorFolderMeta, ConnorMetaLock, FlowEdge, FlowNode, GraphScanHelpers, ScopeHelpers,
-    WriteCheckInput, WriteGateDecision,
+    ComponentStatus, ConnorFolderMeta, ConnorMetaLock, FlowEdge, FlowNode, GraphScanHelpers,
+    ScopeHelpers, WriteCheckInput, WriteGateDecision,
 };
 
 /// The configured default model and its client, built once at startup.
@@ -1355,8 +1355,8 @@ impl RouteHelpers {
                     spec: child.spec.clone(),
                     has_agents_md: false,
                     has_connor_file: false,
-                    stale: false,
-                    stale_reason: None,
+                    status: Default::default(),
+                    freshness: Default::default(),
                     x: 280.0 * (index as f64 + 1.0),
                     y: 260.0,
                     kind: "folder".to_string(),
@@ -1408,7 +1408,7 @@ impl RouteHelpers {
                 one_liner: Some(revised.one_liner.clone()),
                 paragraph: Some(revised.paragraph.clone()),
                 spec: revised.spec.clone(),
-                status: Some("draft".to_string()),
+                status: Some(ComponentStatus::Draft),
                 ..existing
             })?;
         }
@@ -3032,7 +3032,7 @@ mod tests {
             .unwrap();
         assert_eq!(meta.one_liner.as_deref(), Some("Parses config files"));
         assert_eq!(meta.declared_deps, ["lib"]);
-        assert_eq!(meta.status.as_deref(), Some("draft"));
+        assert_eq!(meta.status, Some(ComponentStatus::Draft));
     }
 
     #[tokio::test]

@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::GraphHelpers;
 use crate::scip::ScipGraph;
-use crate::scope::{FlowEdge, FlowNode, GraphScanHelpers, META_FILE, ScopeHelpers};
+use crate::scope::{FlowEdge, FlowNode, Freshness, GraphScanHelpers, META_FILE, ScopeHelpers};
 
 /// Files listed per component at most; more are counted as one marker line.
 const MAX_FACT_FILES: usize = 5000;
@@ -32,8 +32,7 @@ pub struct FactsInput<'a> {
 pub struct FactsHelpers;
 
 impl FactsHelpers {
-    /// Sets `stale` / `stale_reason` on each component node and returns node id → current
-    /// fingerprint.
+    /// Sets `freshness` on each component node and returns node id → current fingerprint.
     pub fn annotate(input: FactsInput<'_>) -> BTreeMap<String, String> {
         let FactsInput {
             workspace_root,
@@ -66,12 +65,11 @@ impl FactsHelpers {
             facts.insert(node.id.clone(), fingerprint);
         }
         for node in nodes.iter_mut() {
-            let reason = match (stored.get(&node.id), facts.get(&node.id)) {
-                (Some(old), Some(new)) => Self::stale_reason(old, new),
-                _ => None,
+            node.freshness = match (stored.get(&node.id), facts.get(&node.id)) {
+                (Some(old), Some(new)) => Self::stale_reason(old, new)
+                    .map_or(Freshness::Fresh, |reason| Freshness::Stale { reason }),
+                _ => Freshness::Unreviewed,
             };
-            node.stale = reason.is_some();
-            node.stale_reason = reason;
         }
         facts
     }
@@ -458,8 +456,8 @@ mod tests {
         let mut nodes = [node("a", ""), node("b", "")];
         let current = facts(&root, &mut nodes, &edges);
         assert!(
-            nodes.iter().all(|n| !n.stale),
-            "no hash = unknown, not stale"
+            nodes.iter().all(|n| n.freshness == Freshness::Unreviewed),
+            "no hash = never reviewed"
         );
 
         write(
@@ -468,16 +466,20 @@ mod tests {
             &format!(r#"{{ "title": "A", "factsHash": "{}" }}"#, current["a"]),
         );
         facts(&root, &mut nodes, &edges);
-        assert!(!nodes[0].stale);
+        assert_eq!(nodes[0].freshness, Freshness::Fresh);
 
         facts(
             &root,
             &mut nodes,
             &[edge("a", "b", "load()"), edge("b", "a", "x")],
         );
-        assert!(nodes[0].stale);
-        assert_eq!(nodes[0].stale_reason.as_deref(), Some("edges 1→2"));
-        assert!(!nodes[1].stale);
+        assert_eq!(
+            nodes[0].freshness,
+            Freshness::Stale {
+                reason: "edges 1→2".to_string()
+            }
+        );
+        assert_eq!(nodes[1].freshness, Freshness::Unreviewed);
     }
 
     #[test]
