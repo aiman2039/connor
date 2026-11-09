@@ -16,3 +16,9 @@ max_fn_cognitive = 597
 [[folder]]
 path = "**"
 max_files = 30
+
+# Generated API baseline: it grows with the public API and nobody edits it by hand.
+[[files]]
+path = "connor-api.json"
+max_file_tokens = 1000000
+max_file_lines = 100000
