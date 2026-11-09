@@ -11280,7 +11280,7 @@
         "path": "connor_backend::routes::persist::PersistHelpers",
         "kind": "StaticMethod",
         "name": "snapshot",
-        "signature": "pub async fn snapshot(state: &SharedState) -> String"
+        "signature": "pub async fn snapshot(state: &SharedState) -> serde_json::Result<String>"
       },
       {
         "path": "connor_backend::routes::persist::PersistHelpers",
