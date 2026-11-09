@@ -25,6 +25,7 @@ pub mod fix;
 pub mod graph;
 pub mod init;
 pub mod llm;
+pub mod process;
 pub mod providers;
 pub mod review;
 pub mod routes;

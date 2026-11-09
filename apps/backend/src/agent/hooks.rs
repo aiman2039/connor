@@ -10,18 +10,19 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::process::Stdio;
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
-use tokio::io::AsyncWriteExt;
 
+use crate::process::{ProcessError, ProcessHelpers, ProcessRequest};
 use crate::scope::{HookEntry, HookEvent, META_FILE, RepoTrust, ScopeHelpers};
 
 const DEFAULT_TIMEOUT_SECS: u64 = 30;
 const MAX_TEXT_BYTES: usize = 10_000;
+/// Output read from a hook per stream. Larger than the text kept: stdout must stay valid JSON.
+const MAX_HOOK_OUTPUT_BYTES: usize = 1_000_000;
 /// Characters of a hook's reason or context kept for `/hooks`.
 const LAST_TEXT_CHARS: usize = 200;
 
@@ -203,11 +204,11 @@ impl HookHelpers {
     }
 
     async fn run_once(workspace_root: &Path, hook: &HookEntry, payload: &Value) -> HookOutcome {
-        let Some((program, args)) = hook.command.split_first() else {
+        if hook.command.is_empty() {
             return HookOutcome::Failed {
                 reason: "hook has an empty command".to_string(),
             };
-        };
+        }
         let label = hook.command.join(" ");
         let mut input = payload.clone();
         if let Some(map) = input.as_object_mut() {
@@ -216,39 +217,31 @@ impl HookHelpers {
                 serde_json::to_value(hook.event).unwrap_or(Value::Null),
             );
         }
-        let child = tokio::process::Command::new(program)
-            .args(args)
-            .current_dir(workspace_root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn();
-        let mut child = match child {
-            Ok(child) => child,
-            Err(err) => {
+        let timeout = Duration::from_secs(hook.timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS));
+        let run = ProcessHelpers::run(ProcessRequest {
+            argv: &hook.command,
+            cwd: workspace_root,
+            stdin: Some(input.to_string().into_bytes()),
+            timeout,
+            max_stream_bytes: MAX_HOOK_OUTPUT_BYTES,
+        });
+        let output = match run.await {
+            Ok(output) => output,
+            Err(ProcessError::Spawn { source }) => {
                 return HookOutcome::Failed {
-                    reason: format!("hook `{label}` could not start: {err}"),
+                    reason: format!("hook `{label}` could not start: {source}"),
                 };
             }
-        };
-        if let Some(mut stdin) = child.stdin.take() {
-            // A hook that ignores stdin may exit first; a broken pipe is not an error.
-            let _ = stdin.write_all(input.to_string().as_bytes()).await;
-        }
-        let timeout = Duration::from_secs(hook.timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS));
-        let output = match tokio::time::timeout(timeout, child.wait_with_output()).await {
-            Err(_) => {
+            Err(ProcessError::Wait { source }) => {
+                return HookOutcome::Failed {
+                    reason: format!("hook `{label}` failed: {source}"),
+                };
+            }
+            Err(ProcessError::TimedOut) => {
                 return HookOutcome::Failed {
                     reason: format!("hook `{label}` timed out after {}s", timeout.as_secs()),
                 };
             }
-            Ok(Err(err)) => {
-                return HookOutcome::Failed {
-                    reason: format!("hook `{label}` failed: {err}"),
-                };
-            }
-            Ok(Ok(output)) => output,
         };
         let stdout = Self::cap(String::from_utf8_lossy(&output.stdout).trim());
         let stderr = Self::cap(String::from_utf8_lossy(&output.stderr).trim());
@@ -455,6 +448,29 @@ mod tests {
         );
         assert!(
             matches!(outcome("sleep 5", Some(1)).await, HookOutcome::Failed { reason } if reason.contains("timed out after 1s"))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_hook_that_ignores_a_large_payload_times_out() {
+        let dir = repo(&[]);
+        std::fs::create_dir_all(&dir).unwrap();
+        let hook = HookEntry {
+            event: HookEvent::PreTool,
+            command: vec![
+                "sh".into(),
+                "-c".into(),
+                "head -c 200000 /dev/zero | tr '\\0' 'x'; sleep 60".into(),
+            ],
+            tools: Vec::new(),
+            timeout_secs: Some(1),
+        };
+        let payload = serde_json::json!({ "input": "y".repeat(500_000) });
+        let run = HookHelpers::run(&dir, &hook, &payload);
+        let outcome = tokio::time::timeout(Duration::from_secs(20), run).await;
+        assert!(
+            matches!(&outcome, Ok(HookOutcome::Failed { reason }) if reason.contains("timed out")),
+            "{outcome:?}"
         );
     }
 
