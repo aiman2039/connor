@@ -1,13 +1,18 @@
 //! Indexer inputs and their content ids, and the per-indexer cache keys built from them.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
 use std::path::Path;
-use std::process::Stdio;
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
-use crate::scope::ScopeHelpers;
+use crate::process::{ProcessHelpers, ProcessRequest};
+use crate::scope::{GitHelpers, ScopeHelpers};
+
+/// These calls run under the build lock, so a hung git must not stop the watcher.
+const GIT_TIMEOUT: Duration = Duration::from_mins(2);
+/// Output kept per git call. A cut list would be wrong, so a longer one counts as a failure.
+const GIT_OUTPUT_LIMIT: usize = 256 * 1024 * 1024;
 
 /// Git pathspecs that cover every indexer input. [`SourceHelpers::is_input`] filters exactly.
 const INPUT_PATHSPECS: &[&str] = &[
@@ -182,13 +187,37 @@ impl SourceHelpers {
     }
 
     fn git(workspace_root: &Path, args: &[&str]) -> Option<String> {
-        let output = crate::scope::GitHelpers::command(workspace_root)
-            .args(args)
-            .args(INPUT_PATHSPECS)
-            .output()
-            .ok()
-            .filter(|o| o.status.success())?;
-        Some(String::from_utf8_lossy(&output.stdout).to_string())
+        Self::run_git(GitRun {
+            root: workspace_root,
+            args: args.iter().chain(INPUT_PATHSPECS).copied().collect(),
+            stdin: None,
+            timeout: GIT_TIMEOUT,
+        })
+    }
+
+    /// The stdout of one git call. `None` on a failure or timeout: the caller then hashes
+    /// the files without git.
+    fn run_git(run: GitRun<'_>) -> Option<String> {
+        let GitRun {
+            root,
+            args,
+            stdin,
+            timeout,
+        } = run;
+        let mut argv = vec!["git".to_string()];
+        argv.extend(GitHelpers::args(root));
+        argv.extend(args.iter().map(ToString::to_string));
+        let output = ProcessHelpers::run_blocking(ProcessRequest {
+            argv: &argv,
+            cwd: root,
+            stdin,
+            timeout,
+            max_stream_bytes: GIT_OUTPUT_LIMIT,
+        })
+        .inspect_err(|err| tracing::warn!("git {args:?} failed: {err}"))
+        .ok()?;
+        (output.status.success() && output.dropped == 0)
+            .then(|| String::from_utf8_lossy(&output.stdout).to_string())
     }
 
     /// Git blob ids of worktree files, in input order.
@@ -196,24 +225,14 @@ impl SourceHelpers {
         if paths.is_empty() {
             return Some(Vec::new());
         }
-        let mut child = crate::scope::GitHelpers::command(workspace_root)
-            .args(["hash-object", "--stdin-paths"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
-        let mut stdin = child.stdin.take()?;
-        let input = paths.join("\n") + "\n";
-        // Write from a thread: git may fill its stdout pipe before it reads all input.
-        let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-        let output = child.wait_with_output().ok()?;
-        writer.join().ok()?.ok()?;
-        let blobs: Vec<String> = String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .map(str::to_string)
-            .collect();
-        (output.status.success() && blobs.len() == paths.len()).then_some(blobs)
+        let output = Self::run_git(GitRun {
+            root: workspace_root,
+            args: vec!["hash-object", "--stdin-paths"],
+            stdin: Some((paths.join("\n") + "\n").into_bytes()),
+            timeout: GIT_TIMEOUT,
+        })?;
+        let blobs: Vec<String> = output.lines().map(str::to_string).collect();
+        (blobs.len() == paths.len()).then_some(blobs)
     }
 
     /// Outside git: every input file with the SHA-256 of its content.
@@ -254,9 +273,47 @@ impl SourceHelpers {
     }
 }
 
+/// The parts of [`SourceHelpers::run_git`].
+struct GitRun<'a> {
+    root: &'a Path,
+    args: Vec<&'a str>,
+    stdin: Option<Vec<u8>>,
+    timeout: Duration,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A repo where `git status` starts a program that sleeps.
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_git_call_ends_at_the_time_limit() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = std::env::temp_dir().join(format!("connor-sources-hang-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let script = root.join("hang.sh");
+        std::fs::write(&script, "#!/bin/sh\nsleep 60\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(init.success());
+        let setting = format!("core.fsmonitor={}", script.display());
+        let started = std::time::Instant::now();
+        let output = SourceHelpers::run_git(GitRun {
+            root: &root,
+            args: vec!["-c", &setting, "status"],
+            stdin: None,
+            timeout: Duration::from_secs(1),
+        });
+        assert_eq!(output, None);
+        assert!(started.elapsed() < Duration::from_secs(20));
+    }
 
     #[test]
     fn rust_and_ts_inputs_are_split() {
