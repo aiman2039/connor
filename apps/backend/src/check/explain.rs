@@ -489,7 +489,10 @@ const C0010: &str = r#"C0010: a real dependency goes to a folder the spec forbid
 
 A `never <folder>` line in `.connor.md` forbids dependencies on that folder and on
 every folder inside it. Connor reports each real dependency (call, type reference,
-or Cargo dependency) from the component to a forbidden folder.
+or Cargo dependency) from the component to a forbidden folder, and also a chain of
+real dependencies through other components that ends in the folder. The finding for a
+chain prints the shortest one, with file and line for each hop. `never direct <folder>`
+forbids only a direct dependency and ignores chains.
 
 Why it matters: `never` marks a boundary that must hold, for example "the CLI never
 uses the frontend". A C0010 means the code crosses that boundary.
@@ -510,8 +513,14 @@ Example:
     error[C0010]: forbidden dependency: `a` uses `b` (calls `hello()`); the spec says `never b`
       --> a/src/lib.rs:2
 
-Fix: remove the dependency from the code. When the boundary is wrong, change or
-remove the `never` line and add the folder to `uses`.
+A chain:
+
+    error[C0010]: forbidden dependency: `a` reaches `c` through other components; the spec says `never c`: `a` -> `b` (calls `f()`, a/lib.rs:2); `b` -> `c` (calls `g()`, b/lib.rs:3)
+      --> a/lib.rs:2
+
+Fix: remove the dependency from the code, or a link in the chain. When the boundary is
+wrong, change or remove the `never` line and add the folder to `uses`. To keep the rule
+for direct dependencies only, write `never direct c`.
 
 Suppress: you can suppress this finding. Add the `allow` to the depending component's
 `.connor.md`. The target is the folder it depends on:

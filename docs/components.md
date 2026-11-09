@@ -112,7 +112,8 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `component <folder>` | First line. Must be the folder that holds the file. |
 | `purpose "<text>"` | One-line purpose. |
 | `uses <folder>, <folder>` | Components this one may depend on. Each real dependency must be listed (C0004); each entry must be used (C0005). |
-| `never <folder>, <folder>` | Components this one must not depend on, including folders inside them (C0010). |
+| `never <folder>, <folder>` | Components this one must not depend on, directly or through other components, including folders inside them (C0010). |
+| `never direct <folder>, <folder>` | Same, but only for direct dependencies. Chains through other components are not reported. |
 | `acyclic off` | Root component only: turn off the cycle rule (C0015), which is on by default. |
 | `allow <code> <target> reason "<why>"` | Suppress one finding. Use it only for an intentional, temporary exception. |
 | `flow <name>` | Start a flow. The indented lines below it are its steps. |

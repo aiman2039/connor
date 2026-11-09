@@ -1,7 +1,7 @@
 import type { StreamParser } from '@codemirror/language';
 
 /** Statement keywords of the spec DSL, plus `emits` (flow lines) and `reason` (allow). */
-const KEYWORDS = new Set(['component', 'purpose', 'uses', 'never', 'allow', 'acyclic', 'flow', 'emits', 'reason']);
+const KEYWORDS = new Set(['component', 'purpose', 'uses', 'never', 'allow', 'acyclic', 'flow', 'emits', 'reason', 'direct']);
 
 /** True when a fenced code block's info string marks the spec block (```connor). */
 export function isConnorFence(info: string): boolean {

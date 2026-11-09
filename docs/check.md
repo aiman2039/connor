@@ -48,7 +48,7 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0007 | An `allow` matches no finding. | Delete the `allow`. | No | Yes: removes it |
 | C0008 | `.connor.md` is invalid (no block, two blocks, bad line, wrong `component`, …) or has no `.connor.jsonc` beside it. | Fix the line named in the finding. | No | No |
 | C0009 | `uses`/`allow` are in both `.connor.jsonc` and `.connor.md`. | Remove `declaredDeps`/`allow` from `.connor.jsonc`. | No | No (`connor spec migrate` helps when there is no `.connor.md` yet) |
-| C0010 | A real dependency goes to a folder under `never`. | Remove the dependency, or change the `never` line. | Yes | No |
+| C0010 | A real dependency, or a chain of real dependencies through other components, goes to a folder under `never` (`never direct` ignores chains). | Remove the dependency or a link in the chain, or change the `never` line. | Yes (target = the reached folder) | No |
 | C0011 | A flow step has no code behind it. | Implement the call, or change the step. | Yes (target = flow name) | No |
 | C0012 | A flow step names an unknown folder or symbol. | Fix the name (often after a rename). | No | No |
 | C0013 | A component's public Rust API changed since `connor-api.json`. | Review with `connor api diff`, then `connor api snapshot`. | Yes (target = the component itself) | No |
@@ -60,6 +60,14 @@ without `.connor.jsonc` for C0001, the flow name for C0011, the component folder
 C0013, and the cycle id from the finding for C0015:
 
     allow C0004 crates/legacy reason "migration until v2"
+
+### Transitive `never` (C0010) in an existing repo
+
+`never <folder>` also fails on a chain of real dependencies through other components. The
+finding prints the shortest chain with file and line per hop. A repo can get new C0010
+findings after an upgrade. To keep the old behaviour for an entry, write
+`never direct <folder>`. Connor does not follow a package's `Cargo.toml` dependencies
+through a child component that uses its parent package.
 
 ### Cycles (C0015) in an existing repo
 

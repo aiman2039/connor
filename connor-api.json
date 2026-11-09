@@ -4179,6 +4179,12 @@
       {
         "path": "connor_backend::check::components::Declared",
         "kind": "Field",
+        "name": "direct",
+        "signature": "pub direct: bool"
+      },
+      {
+        "path": "connor_backend::check::components::Declared",
+        "kind": "Field",
         "name": "folder",
         "signature": "pub folder: String"
       },
@@ -12697,6 +12703,12 @@
         "kind": "Field",
         "name": "to",
         "signature": "pub to: Endpoint"
+      },
+      {
+        "path": "connor_backend::spec::FolderRef",
+        "kind": "Field",
+        "name": "direct",
+        "signature": "pub direct: bool"
       },
       {
         "path": "connor_backend::spec::FolderRef",

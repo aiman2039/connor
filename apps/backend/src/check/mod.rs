@@ -13,6 +13,7 @@ mod explain;
 mod flows;
 mod list;
 mod scoped;
+mod transitive;
 
 use std::path::Path;
 
@@ -27,6 +28,7 @@ use drift::DriftHelpers;
 use flows::FlowHelpers;
 pub use list::ComponentSummary;
 pub use scoped::{CheckTarget, ComponentFindings, TouchedFindings};
+use transitive::TransitiveHelpers;
 
 use crate::api::{ApiBaseline, ApiHelpers};
 use crate::error::BackendError;
@@ -266,6 +268,7 @@ impl CheckHelpers {
                     &facts.graph,
                 )?);
                 out.extend(CycleHelpers::findings(&facts.cycles));
+                out.extend(TransitiveHelpers::check(input.components, &facts.edges));
                 out
             }
             Stage::Flows => {
