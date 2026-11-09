@@ -1198,8 +1198,11 @@ impl RouteHelpers {
             model: header.model.clone(),
             effort: header.effort.clone(),
             parent: header.parent.clone(),
-            pending: thread.pending.as_ref().map(|p| p.approval.clone()),
-            pending_child: thread.pending.as_ref().and_then(|p| p.child_thread.clone()),
+            pending: thread.pending.as_ref().map(|p| p.approval().clone()),
+            pending_child: thread
+                .pending
+                .as_ref()
+                .and_then(|p| p.child_thread().map(str::to_string)),
             transcript,
             summary: thread.summary.clone(),
             context_tokens: thread.context_tokens,

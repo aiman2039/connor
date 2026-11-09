@@ -12,7 +12,7 @@ use super::mcp::{McpStart, McpTools};
 use super::prune::{KEEP_STEPS, PruneHelpers};
 use super::run_phase::{IllegalTransition, RunEvent, RunPhase};
 use super::thread::{
-    AgentEvent, AgentThread, ContextItem, Decision, PendingTools, RunEnd, ToolCall,
+    AgentEvent, AgentThread, ContextItem, Decision, Pending, RunEnd, ToolCall, ToolStep,
 };
 use super::todo::TodoHelpers;
 use super::tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
@@ -94,6 +94,13 @@ enum CallEnd {
         approval: Approval,
         child_thread: Option<String>,
     },
+}
+
+/// A paused call and the user's decision on it.
+struct Ask<'a> {
+    call: &'a ToolCall,
+    approval: &'a Approval,
+    decision: Decision,
 }
 
 /// What the hooks for one event decided: the first block wins; contexts accumulate.
@@ -200,110 +207,179 @@ impl AgentRunner<'_> {
         Self::begin(thread, RunEvent::Decision)?;
         thread.run.apply(RunEvent::Decision)?;
         let pending = thread.pending.take().ok_or(AgentError::NothingPending)?;
-        let PendingTools {
-            calls,
-            mut results,
-            approval,
-            child_thread,
-            user_command,
-        } = pending;
-        let mcp = if user_command {
-            McpTools::default()
-        } else {
-            self.mcp(thread, on_event).await
-        };
-        let Some((first, rest)) = calls.split_first() else {
-            return self.drive(thread, &mcp, on_event).await;
-        };
-        let decided = match (decision, child_thread.as_deref()) {
-            // A delegated child asked: the child applies the decision.
-            (_, Some(child)) => {
+        match pending {
+            Pending::UserCommand { call, approval } => {
+                self.finish_command(thread, call, approval, decision, on_event)
+                    .await
+            }
+            Pending::Agent { step, approval } => {
+                let mcp = self.mcp(thread, on_event).await;
+                let ask = Ask {
+                    call: &step.head,
+                    approval: &approval,
+                    decision,
+                };
+                let end = self.decide(thread, &mcp, ask, on_event).await;
+                self.continue_step(thread, &mcp, step, end, on_event).await
+            }
+            Pending::Child {
+                step,
+                approval: _,
+                child_thread,
+            } => {
+                let mcp = self.mcp(thread, on_event).await;
                 let hooks = self.hooks(thread, on_event);
                 let mode = CallMode {
                     gate: Gate::Check,
                     pre_hooks: false,
-                    resume_child: Some((child, decision)),
+                    resume_child: Some((&child_thread, decision)),
                 };
-                self.execute_call(thread, &hooks, &mcp, first, mode, on_event)
-                    .await
+                let end = self
+                    .execute_call(thread, &hooks, &mcp, &step.head, mode, on_event)
+                    .await;
+                self.continue_step(thread, &mcp, step, end, on_event).await
             }
-            (Decision::Deny, None) => {
-                let content = ToolHelpers::denied(&approval, &thread.scope);
-                on_event(AgentEvent::ToolResult {
-                    id: first.id.clone(),
-                    content: content.clone(),
-                    is_error: true,
-                });
-                CallEnd::Done(ContentBlock::ToolResult {
-                    tool_use_id: first.id.clone(),
-                    content,
-                    is_error: true,
-                })
-            }
-            (Decision::AllowOnce | Decision::AllowAlways, None) => {
-                if decision == Decision::AllowAlways {
-                    Self::remember(thread, &approval, on_event);
-                }
-                // The pre-tool hooks already ran before the pause.
-                let hooks = self.hooks(thread, on_event);
-                let gate = if matches!(approval, Approval::Unsandboxed { .. }) {
-                    Gate::Unsandboxed
-                } else {
-                    Gate::Approved
-                };
-                let mode = CallMode {
-                    gate,
-                    pre_hooks: false,
-                    resume_child: None,
-                };
-                self.execute_call(thread, &hooks, &mcp, first, mode, on_event)
-                    .await
-            }
+        }
+    }
+
+    /// Finishes a paused `!cmd` by the decision; its result becomes a `[command]` note.
+    async fn finish_command(
+        &self,
+        thread: &mut AgentThread,
+        call: ToolCall,
+        approval: Approval,
+        decision: Decision,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<RunEnd, AgentError> {
+        let ask = Ask {
+            call: &call,
+            approval: &approval,
+            decision,
         };
-        match decided {
+        match self
+            .decide(thread, &McpTools::default(), ask, on_event)
+            .await
+        {
+            CallEnd::NeedsApproval { approval, .. } => {
+                let approval =
+                    Self::pause(thread, Pending::UserCommand { call, approval }, on_event)?;
+                Ok(RunEnd::Paused(approval))
+            }
+            CallEnd::Done(result) => {
+                let ran = decision != Decision::Deny && Self::plan_refusal(thread, &call).is_none();
+                if let (ContentBlock::ToolResult { content, .. }, true) = (&result, ran) {
+                    thread.add_command_note(&ToolHelpers::argv(&call.input), content);
+                }
+                thread.run.apply(RunEvent::CommandDone)?;
+                Ok(RunEnd::Done(StopReason::EndTurn))
+            }
+        }
+    }
+
+    /// Runs the paused call by the decision: a deny answers it without running it.
+    async fn decide(
+        &self,
+        thread: &mut AgentThread,
+        mcp: &McpTools,
+        ask: Ask<'_>,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> CallEnd {
+        let Ask {
+            call,
+            approval,
+            decision,
+        } = ask;
+        if decision == Decision::Deny {
+            let content = ToolHelpers::denied(approval, &thread.scope);
+            on_event(AgentEvent::ToolResult {
+                id: call.id.clone(),
+                content: content.clone(),
+                is_error: true,
+            });
+            return CallEnd::Done(ContentBlock::ToolResult {
+                tool_use_id: call.id.clone(),
+                content,
+                is_error: true,
+            });
+        }
+        if decision == Decision::AllowAlways {
+            Self::remember(thread, approval, on_event);
+        }
+        // The pre-tool hooks already ran before the pause.
+        let hooks = self.hooks(thread, on_event);
+        let gate = if matches!(approval, Approval::Unsandboxed { .. }) {
+            Gate::Unsandboxed
+        } else {
+            Gate::Approved
+        };
+        let mode = CallMode {
+            gate,
+            pre_hooks: false,
+            resume_child: None,
+        };
+        self.execute_call(thread, &hooks, mcp, call, mode, on_event)
+            .await
+    }
+
+    /// The step after its paused call: pause again, or run the rest and continue.
+    async fn continue_step(
+        &self,
+        thread: &mut AgentThread,
+        mcp: &McpTools,
+        step: ToolStep,
+        end: CallEnd,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<RunEnd, AgentError> {
+        let ToolStep {
+            head,
+            rest,
+            mut results,
+        } = step;
+        match end {
             CallEnd::Done(result) => results.push(result),
             // e.g. an approved command that the sandbox then stopped, or the next request
             // of a delegated child: ask again.
             CallEnd::NeedsApproval {
-                approval: next,
+                approval,
                 child_thread,
             } => {
-                on_event(AgentEvent::PermissionRequest {
-                    tool_call_id: first.id.clone(),
-                    approval: next.clone(),
-                    child_thread: child_thread.clone(),
-                });
-                thread.run.apply(RunEvent::NeedsApproval)?;
-                thread.pending = Some(PendingTools {
-                    calls,
+                let step = ToolStep {
+                    head,
+                    rest,
                     results,
-                    approval: next.clone(),
-                    child_thread,
-                    user_command,
-                });
-                return Ok(RunEnd::Paused(next));
+                };
+                let pending = Pending::step(step, approval, child_thread);
+                return Ok(RunEnd::Paused(Self::pause(thread, pending, on_event)?));
             }
-        }
-        if user_command {
-            // A `!cmd`: its result becomes a note; the model is not called now.
-            let ran = decision != Decision::Deny && Self::plan_refusal(thread, first).is_none();
-            if let (Some(ContentBlock::ToolResult { content, .. }), true) = (results.last(), ran) {
-                thread.add_command_note(&ToolHelpers::argv(&first.input), content);
-            }
-            thread.run.apply(RunEvent::CommandDone)?;
-            return Ok(RunEnd::Done(StopReason::EndTurn));
         }
         let hooks = self.hooks(thread, on_event);
         match self
-            .run_calls(thread, &hooks, &mcp, rest, results, on_event)
+            .run_calls(thread, &hooks, mcp, &rest, results, on_event)
             .await?
         {
             StepEnd::Paused(approval) => Ok(RunEnd::Paused(approval)),
             StepEnd::Finished(results) => {
                 thread.push_user_blocks(results);
-                self.drive(thread, &mcp, on_event).await
+                self.drive(thread, mcp, on_event).await
             }
         }
+    }
+
+    /// Stores what the run waits for, tells the frontend, and returns the request.
+    fn pause(
+        thread: &mut AgentThread,
+        pending: Pending,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<Approval, AgentError> {
+        let approval = pending.approval().clone();
+        on_event(AgentEvent::PermissionRequest {
+            tool_call_id: pending.head().id.clone(),
+            approval: approval.clone(),
+            child_thread: pending.child_thread().map(str::to_string),
+        });
+        thread.run.apply(RunEvent::NeedsApproval)?;
+        thread.pending = Some(pending);
+        Ok(approval)
     }
 
     /// `!cmd`: runs `argv` for the user through the gate of the agent's `run_command`
@@ -348,23 +424,9 @@ impl AgentRunner<'_> {
                     "plan mode is on: `!` runs only read-only commands; /plan off allows the others"
                         .to_string(),
             }),
-            CallEnd::NeedsApproval {
-                approval,
-                child_thread,
-            } => {
-                on_event(AgentEvent::PermissionRequest {
-                    tool_call_id: call.id.clone(),
-                    approval: approval.clone(),
-                    child_thread: child_thread.clone(),
-                });
-                thread.run.apply(RunEvent::NeedsApproval)?;
-                thread.pending = Some(PendingTools {
-                    calls: vec![call],
-                    results: Vec::new(),
-                    approval: approval.clone(),
-                    child_thread,
-                    user_command: true,
-                });
+            CallEnd::NeedsApproval { approval, .. } => {
+                let approval =
+                    Self::pause(thread, Pending::UserCommand { call, approval }, on_event)?;
                 return Ok(RunEnd::Paused(approval));
             }
         }
@@ -554,20 +616,13 @@ impl AgentRunner<'_> {
                     approval,
                     child_thread,
                 } => {
-                    on_event(AgentEvent::PermissionRequest {
-                        tool_call_id: call.id.clone(),
-                        approval: approval.clone(),
-                        child_thread: child_thread.clone(),
-                    });
-                    thread.run.apply(RunEvent::NeedsApproval)?;
-                    thread.pending = Some(PendingTools {
-                        calls: calls[index..].to_vec(),
+                    let step = ToolStep {
+                        head: call.clone(),
+                        rest: calls[index + 1..].to_vec(),
                         results,
-                        approval: approval.clone(),
-                        child_thread,
-                        user_command: false,
-                    });
-                    return Ok(StepEnd::Paused(approval));
+                    };
+                    let pending = Pending::step(step, approval, child_thread);
+                    return Ok(StepEnd::Paused(Self::pause(thread, pending, on_event)?));
                 }
             }
         }
@@ -2596,8 +2651,8 @@ done
             matches!(&end, RunEnd::Paused(Approval::Write { path, .. }) if path == "a/outside.txt")
         );
         let pending = f.thread.pending.clone().unwrap();
-        let child_id = pending.child_thread.clone().unwrap();
-        assert_eq!(pending.calls[0].id, "d1");
+        let child_id = pending.child_thread().unwrap().to_string();
+        assert_eq!(pending.head().id, "d1");
         assert!(f.events.iter().any(|e| matches!(
             e,
             AgentEvent::PermissionRequest { tool_call_id, child_thread: Some(c), .. }
@@ -2649,9 +2704,9 @@ done
             .pending
             .as_ref()
             .unwrap()
-            .child_thread
-            .clone()
-            .unwrap();
+            .child_thread()
+            .unwrap()
+            .to_string();
         std::fs::remove_file(
             f.root
                 .join(format!(".connor-state/threads/{child_id}.jsonl")),
@@ -2918,7 +2973,10 @@ done
         // Not allowlisted: pauses like an agent call; allow once runs it, no model call.
         let end = f.command(&["touch", "a/x"]).await;
         assert!(matches!(end, RunEnd::Paused(Approval::Command { .. })));
-        assert!(f.thread.pending.as_ref().unwrap().user_command);
+        assert!(matches!(
+            f.thread.pending,
+            Some(Pending::UserCommand { .. })
+        ));
         assert!(!f.root.join("a/x").exists());
         assert_eq!(
             f.resume(Decision::AllowOnce).await,

@@ -46,8 +46,8 @@ pub use sandbox::Sandbox;
 pub use status::{StatusHelpers, StatusInput, StatusWorktree, ThreadStatus};
 pub use store::{StoreError, ThreadHeader, ThreadLock, ThreadStore, ThreadSummary};
 pub use thread::{
-    AgentEvent, AgentThread, ContextItem, Decision, DelegationStatus, PendingTools, RunEnd,
-    ThreadNotice, ToolCall,
+    AgentEvent, AgentThread, ContextItem, Decision, DelegationStatus, Pending, RunEnd,
+    ThreadNotice, ToolCall, ToolStep,
 };
 pub use todo::{TodoItem, TodoStatus};
 pub use tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};

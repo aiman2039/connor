@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent::checks::NOTE_PREFIXES;
 use crate::agent::run_phase::RunTransition;
-use crate::agent::thread::{AgentThread, PendingTools, ThreadNotice};
+use crate::agent::thread::{AgentThread, Pending, PendingRecord, ThreadNotice};
 use crate::agent::todo::TodoItem;
 use crate::agent::worktree::{ThreadWorktree, WorktreeHelpers};
 use crate::llm::{ContentBlock, Message, Role, Usage};
@@ -163,7 +163,7 @@ enum Record {
 #[derive(Serialize, Deserialize)]
 struct ThreadState {
     scope: String,
-    pending: Option<PendingTools>,
+    pending: Option<PendingRecord>,
     allowed_commands: BTreeSet<Vec<String>>,
     #[serde(default)]
     unsandboxed_commands: BTreeSet<Vec<String>>,
@@ -481,7 +481,8 @@ impl ThreadStore {
         thread.compacted_messages = compacted_messages;
         thread.messages = messages;
         thread.messages.extend(tail);
-        thread.pending = pending;
+        // A record no code writes (no call, say) opens as a thread with nothing pending.
+        thread.pending = pending.and_then(|record| Pending::try_from(record).ok());
         thread.allowed_commands = allowed_commands;
         thread.unsandboxed_commands = unsandboxed_commands;
         thread.allowed_mcp_tools = allowed_mcp_tools;
@@ -653,7 +654,7 @@ impl ThreadStore {
     fn state_line(thread: &AgentThread, final_len: usize) -> Result<String, StoreError> {
         Self::line(&Record::State(Box::new(ThreadState {
             scope: thread.scope.clone(),
-            pending: thread.pending.clone(),
+            pending: thread.pending.clone().map(PendingRecord::from),
             allowed_commands: thread.allowed_commands.clone(),
             unsandboxed_commands: thread.unsandboxed_commands.clone(),
             allowed_mcp_tools: thread.allowed_mcp_tools.clone(),
@@ -781,7 +782,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::agent::thread::ToolCall;
+    use crate::agent::thread::{ToolCall, ToolStep};
     use crate::agent::{AgentEvent, Approval};
     use crate::llm::{ContentBlock, Provider, RawTurn};
 
@@ -1034,18 +1035,20 @@ mod tests {
         thread
             .allowed_mcp_tools
             .insert(("docs".to_string(), "search".to_string()));
-        thread.pending = Some(PendingTools {
-            calls: vec![ToolCall {
-                id: "c1".to_string(),
-                name: "write_file".to_string(),
-                input: json!({}),
-            }],
-            results: vec![],
+        thread.pending = Some(Pending::Child {
+            step: ToolStep {
+                head: ToolCall {
+                    id: "c1".to_string(),
+                    name: "write_file".to_string(),
+                    input: json!({}),
+                },
+                rest: vec![],
+                results: vec![],
+            },
             approval: Approval::Command {
                 argv: vec!["make".to_string()],
             },
-            child_thread: Some("child".to_string()),
-            user_command: true,
+            child_thread: "child".to_string(),
         });
         thread.plan = true;
         thread.todos = vec![TodoItem {
@@ -1096,6 +1099,41 @@ mod tests {
         // A log with no transition records replays to nothing and still opens.
         let (_, loaded, _) = store.load("t1").unwrap();
         assert!(loaded.run.unsaved().is_empty());
+    }
+
+    #[test]
+    fn old_pending_records_open_and_impossible_ones_are_dropped() {
+        let call = json!({ "id": "c1", "name": "write_file", "input": {} });
+        let record = |extra: serde_json::Value| {
+            let mut base = json!({
+                "calls": [call.clone()],
+                "results": [],
+                "approval": { "kind": "command", "argv": ["make"] },
+            });
+            base.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            serde_json::from_value::<PendingRecord>(base).unwrap()
+        };
+        assert!(matches!(
+            Pending::try_from(record(json!({ "child_thread": "kid" }))),
+            Ok(Pending::Child { .. })
+        ));
+        assert!(matches!(
+            Pending::try_from(record(json!({ "user_command": true }))),
+            Ok(Pending::UserCommand { .. })
+        ));
+        assert!(matches!(
+            Pending::try_from(record(json!({}))),
+            Ok(Pending::Agent { .. })
+        ));
+        assert!(Pending::try_from(record(json!({ "calls": [] }))).is_err());
+        assert!(
+            Pending::try_from(record(
+                json!({ "user_command": true, "child_thread": "kid" })
+            ))
+            .is_err()
+        );
     }
 
     #[test]

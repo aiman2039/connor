@@ -1939,6 +1939,12 @@
       {
         "path": "connor_backend::agent::thread",
         "kind": "Enum",
+        "name": "Pending",
+        "signature": "pub enum Pending"
+      },
+      {
+        "path": "connor_backend::agent::thread",
+        "kind": "Enum",
         "name": "RunEnd",
         "signature": "pub enum RunEnd"
       },
@@ -1957,12 +1963,6 @@
       {
         "path": "connor_backend::agent::thread",
         "kind": "Struct",
-        "name": "PendingTools",
-        "signature": "pub struct PendingTools"
-      },
-      {
-        "path": "connor_backend::agent::thread",
-        "kind": "Struct",
         "name": "ThreadNotice",
         "signature": "pub struct ThreadNotice"
       },
@@ -1971,6 +1971,12 @@
         "kind": "Struct",
         "name": "ToolCall",
         "signature": "pub struct ToolCall"
+      },
+      {
+        "path": "connor_backend::agent::thread",
+        "kind": "Struct",
+        "name": "ToolStep",
+        "signature": "pub struct ToolStep"
       },
       {
         "path": "connor_backend::agent::thread::AgentEvent",
@@ -2348,7 +2354,7 @@
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
         "name": "pending",
-        "signature": "pub pending: Option<PendingTools>"
+        "signature": "pub pending: Option<Pending>"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -2519,34 +2525,82 @@
         "signature": "pub fn label(self) -> &'static str"
       },
       {
-        "path": "connor_backend::agent::thread::PendingTools",
+        "path": "connor_backend::agent::thread::Pending",
+        "kind": "EnumMember",
+        "name": "Agent",
+        "signature": "Agent"
+      },
+      {
+        "path": "connor_backend::agent::thread::Pending",
+        "kind": "EnumMember",
+        "name": "Child",
+        "signature": "Child"
+      },
+      {
+        "path": "connor_backend::agent::thread::Pending",
+        "kind": "EnumMember",
+        "name": "UserCommand",
+        "signature": "UserCommand"
+      },
+      {
+        "path": "connor_backend::agent::thread::Pending",
+        "kind": "Method",
+        "name": "approval",
+        "signature": "pub fn approval(&self) -> &Approval"
+      },
+      {
+        "path": "connor_backend::agent::thread::Pending",
+        "kind": "Method",
+        "name": "child_thread",
+        "signature": "pub fn child_thread(&self) -> Option<&str>"
+      },
+      {
+        "path": "connor_backend::agent::thread::Pending",
+        "kind": "Method",
+        "name": "head",
+        "signature": "pub fn head(&self) -> &ToolCall"
+      },
+      {
+        "path": "connor_backend::agent::thread::Pending::Agent",
         "kind": "Field",
         "name": "approval",
         "signature": "pub approval: Approval"
       },
       {
-        "path": "connor_backend::agent::thread::PendingTools",
+        "path": "connor_backend::agent::thread::Pending::Agent",
         "kind": "Field",
-        "name": "calls",
-        "signature": "pub calls: Vec<ToolCall, Global>"
+        "name": "step",
+        "signature": "pub step: ToolStep"
       },
       {
-        "path": "connor_backend::agent::thread::PendingTools",
+        "path": "connor_backend::agent::thread::Pending::Child",
+        "kind": "Field",
+        "name": "approval",
+        "signature": "pub approval: Approval"
+      },
+      {
+        "path": "connor_backend::agent::thread::Pending::Child",
         "kind": "Field",
         "name": "child_thread",
-        "signature": "pub child_thread: Option<String>"
+        "signature": "pub child_thread: String"
       },
       {
-        "path": "connor_backend::agent::thread::PendingTools",
+        "path": "connor_backend::agent::thread::Pending::Child",
         "kind": "Field",
-        "name": "results",
-        "signature": "pub results: Vec<ContentBlock, Global>"
+        "name": "step",
+        "signature": "pub step: ToolStep"
       },
       {
-        "path": "connor_backend::agent::thread::PendingTools",
+        "path": "connor_backend::agent::thread::Pending::UserCommand",
         "kind": "Field",
-        "name": "user_command",
-        "signature": "pub user_command: bool"
+        "name": "approval",
+        "signature": "pub approval: Approval"
+      },
+      {
+        "path": "connor_backend::agent::thread::Pending::UserCommand",
+        "kind": "Field",
+        "name": "call",
+        "signature": "pub call: ToolCall"
       },
       {
         "path": "connor_backend::agent::thread::RunEnd",
@@ -2601,6 +2655,24 @@
         "kind": "Field",
         "name": "name",
         "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::thread::ToolStep",
+        "kind": "Field",
+        "name": "head",
+        "signature": "pub head: ToolCall"
+      },
+      {
+        "path": "connor_backend::agent::thread::ToolStep",
+        "kind": "Field",
+        "name": "rest",
+        "signature": "pub rest: Vec<ToolCall, Global>"
+      },
+      {
+        "path": "connor_backend::agent::thread::ToolStep",
+        "kind": "Field",
+        "name": "results",
+        "signature": "pub results: Vec<ContentBlock, Global>"
       },
       {
         "path": "connor_backend::agent::worktree",
