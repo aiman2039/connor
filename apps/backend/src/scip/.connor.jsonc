@@ -6,7 +6,8 @@
   "spec": [
     "Rebuilds an index only when that indexer's inputs change",
     "A corrupt cached index is rebuilt once",
-    "A crashed indexer never leaves a partial index in the cache"
+    "A crashed indexer never leaves a partial index in the cache",
+    "A hung indexer is killed at a time limit, so it cannot hold the build lock forever"
   ],
   "status": "approved",
   "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "scip::"]}]
