@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use super::sources::{SourceHelpers, SourceMap};
 use super::{SCIP_TYPESCRIPT_VERSION, ScipHelpers};
-use crate::scope::ScopeHelpers;
+use crate::scope::{RepoTrust, ScopeHelpers};
 
 /// A temp index older than this belongs to a crashed run and is removed.
 const STALE_TMP: Duration = Duration::from_hours(1);
@@ -103,6 +103,10 @@ impl IndexCacheHelpers {
 
     /// `rust-analyzer --version` in the repo (its toolchain), `unknown` when it does not run.
     fn rust_analyzer_version(workspace_root: &Path) -> String {
+        // Even `--version` runs a toolchain the repo can name in `rust-toolchain.toml`.
+        if !RepoTrust::is_trusted(workspace_root) {
+            return "unknown".to_string();
+        }
         Command::new("rust-analyzer")
             .arg("--version")
             .current_dir(workspace_root)
@@ -197,6 +201,9 @@ impl IndexCacheHelpers {
     }
 
     fn build(workspace_root: &Path, plan: &IndexPlan, target: &Path) -> Result<(), String> {
+        if !RepoTrust::is_trusted(workspace_root) {
+            return Err(RepoTrust::refusal(workspace_root));
+        }
         if let Some(dir) = target.parent() {
             std::fs::create_dir_all(dir)
                 .map_err(|err| format!("cannot create {}: {err}", dir.display()))?;

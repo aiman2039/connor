@@ -11924,6 +11924,12 @@
       },
       {
         "path": "connor_backend::scope",
+        "kind": "Module",
+        "name": "trust",
+        "signature": "pub mod trust"
+      },
+      {
+        "path": "connor_backend::scope",
         "kind": "Struct",
         "name": "AllowEntry",
         "signature": "pub struct AllowEntry"
@@ -12629,6 +12635,42 @@
         "kind": "Field",
         "name": "target_path",
         "signature": "pub target_path: String"
+      },
+      {
+        "path": "connor_backend::scope::trust",
+        "kind": "Constant",
+        "name": "TRUST_ENV",
+        "signature": "pub const TRUST_ENV: &str"
+      },
+      {
+        "path": "connor_backend::scope::trust",
+        "kind": "Struct",
+        "name": "RepoTrust",
+        "signature": "pub struct RepoTrust"
+      },
+      {
+        "path": "connor_backend::scope::trust::RepoTrust",
+        "kind": "StaticMethod",
+        "name": "assume_for_this_process",
+        "signature": "pub fn assume_for_this_process()"
+      },
+      {
+        "path": "connor_backend::scope::trust::RepoTrust",
+        "kind": "StaticMethod",
+        "name": "is_trusted",
+        "signature": "pub fn is_trusted(root: &Path) -> bool"
+      },
+      {
+        "path": "connor_backend::scope::trust::RepoTrust",
+        "kind": "StaticMethod",
+        "name": "refusal",
+        "signature": "pub fn refusal(root: &Path) -> String"
+      },
+      {
+        "path": "connor_backend::scope::trust::RepoTrust",
+        "kind": "StaticMethod",
+        "name": "trust",
+        "signature": "pub fn trust(root: &Path) -> Result<(), String>"
       }
     ],
     "apps/backend/src/spec": [
@@ -13197,6 +13239,18 @@
         "kind": "Field",
         "name": "root",
         "signature": "pub root: Option<PathBuf>"
+      },
+      {
+        "path": "connor_cli::trust",
+        "kind": "Struct",
+        "name": "TrustGate",
+        "signature": "pub struct TrustGate"
+      },
+      {
+        "path": "connor_cli::trust::TrustGate",
+        "kind": "StaticMethod",
+        "name": "ensure",
+        "signature": "pub fn ensure(root: &Path) -> Result<(), String>"
       }
     ],
     "apps/cli/src/tui": [

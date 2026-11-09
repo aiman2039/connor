@@ -182,9 +182,22 @@ Without the file there are no C0013 findings.
 When the change is intended, run `connor api snapshot` and commit `connor-api.json` with
 the code change.
 
+## Trust
+
+`connor check` can run code from the repo: `build.rs` files and proc macros through
+`rust-analyzer` and `cargo`, and the repo's `node_modules/.bin/scip-typescript`. So the
+first run in a repo asks in the terminal. The answer is saved per user in
+`~/.connor/trusted-repos.json`, once per repo; a git worktree shares the trust of its main
+checkout.
+
+Without trust, `connor check` builds no code index and exits 2. With no terminal there is
+no prompt. For CI, pass `--trust` or set `CONNOR_TRUST_REPO=1`; do this only for repos you
+trust (a pull request runs the code of its author).
+
 ## In CI
 
-This repo runs `connor check` in `.github/workflows/ci.yml` (job `connor-check`). The job:
+This repo runs `connor check` in `.github/workflows/ci.yml` (job `connor-check`) with
+`CONNOR_TRUST_REPO=1`. The job:
 
 1. installs the pinned toolchain and `rust-analyzer`;
 2. runs `npm ci` in `apps/frontend` (for `scip-typescript`);

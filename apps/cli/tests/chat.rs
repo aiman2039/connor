@@ -61,6 +61,63 @@ fn chat_env(dir: &Path, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Out
     child.wait_with_output().unwrap()
 }
 
+/// `connor chat` with no trust: an empty home folder and no trust variable.
+fn chat_untrusted(dir: &Path, args: &[&str], stdin: &str) -> Output {
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_connor"))
+        .env_remove("CONNOR_PROVIDER")
+        .env_remove("CONNOR_MODEL")
+        .env_remove("CONNOR_TRUST_REPO")
+        .env("HOME", &home)
+        .arg("chat")
+        .arg("--root")
+        .arg(dir)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn an_untrusted_repo_runs_no_hook_and_asks_before_cargo() {
+    let dir = repo();
+    std::fs::write(
+        dir.join(".connor.jsonc"),
+        r#"{ "title": "T", "oneLiner": "O", "hooks": [ { "event": "pre_tool", "command": ["touch", "hook-ran"] } ] }"#,
+    )
+    .unwrap();
+    let turns = serde_json::json!([
+        { "content": [{ "type": "tool_use", "id": "c1", "name": "run_command",
+                        "input": { "argv": ["cargo", "check"] } }],
+          "stop": "tool_use" },
+        { "content": [{ "type": "text", "text": "done" }], "stop": "end_turn" }
+    ]);
+    let file = script(&dir, "s.json", &turns);
+    let args = [
+        "--no-worktree",
+        "--goal",
+        "g",
+        "--scripted",
+        file.to_str().unwrap(),
+        "go",
+    ];
+    let out = chat_untrusted(&dir, &args, "d\n");
+    let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert!(text.contains("is not trusted"), "{text}");
+    assert!(text.contains("? permission"), "{text}");
+    assert!(!dir.join("hook-ran").exists(), "{text}");
+}
+
 fn stdout(out: &Output) -> String {
     String::from_utf8(out.stdout.clone()).unwrap()
 }

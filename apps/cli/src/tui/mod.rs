@@ -98,6 +98,7 @@ pub struct TuiCommand;
 impl TuiCommand {
     pub fn execute(args: &TuiArgs) -> Result<ExitCode, String> {
         let root = RootHelpers::resolve(args.root.as_deref())?;
+        crate::trust::TrustGate::ensure(&root)?;
         let defaults = Self::defaults(args, &root)?;
         let clients = Self::clients(args)?;
         let runtime = tokio::runtime::Builder::new_multi_thread()

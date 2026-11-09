@@ -44,6 +44,7 @@ impl ApiCommand {
 
     fn snapshot(root: Option<&Path>) -> Result<ExitCode, String> {
         let root = RootHelpers::resolve(root)?;
+        crate::trust::TrustGate::ensure(&root)?;
         let api = CheckHelpers::api_surface(&root, &ScipIndex::new()).map_err(|e| e.to_string())?;
         ApiHelpers::write(&root, &api).map_err(|e| e.to_string())?;
         let items: usize = api.components.values().map(Vec::len).sum();
@@ -57,6 +58,7 @@ impl ApiCommand {
 
     fn diff(root: Option<&Path>, format: Format) -> Result<ExitCode, String> {
         let root = RootHelpers::resolve(root)?;
+        crate::trust::TrustGate::ensure(&root)?;
         let Some(baseline) = ApiHelpers::read(&root).map_err(|e| e.to_string())? else {
             let _ = writeln!(
                 std::io::stderr(),

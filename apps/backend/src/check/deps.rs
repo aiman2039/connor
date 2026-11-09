@@ -240,7 +240,9 @@ impl DependencyHelpers {
 
     /// Dependencies between workspace packages, from `cargo metadata`.
     fn cargo_edges(workspace_root: &Path, folders: &[&str]) -> Result<Vec<Edge>, BackendError> {
-        if !workspace_root.join("Cargo.toml").is_file() {
+        if !workspace_root.join("Cargo.toml").is_file()
+            || !crate::scope::RepoTrust::is_trusted(workspace_root)
+        {
             return Ok(Vec::new());
         }
         let root = workspace_root

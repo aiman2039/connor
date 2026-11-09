@@ -7,6 +7,10 @@ use sha2::{Digest, Sha256};
 
 use crate::error::BackendError;
 
+pub mod trust;
+
+pub use trust::{RepoTrust, TRUST_ENV};
+
 /// File name of a component's JSONC metadata. A folder with this file is a component.
 pub const META_FILE: &str = ".connor.jsonc";
 

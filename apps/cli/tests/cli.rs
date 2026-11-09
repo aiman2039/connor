@@ -30,6 +30,59 @@ fn connor(args: &[&str]) -> Output {
         .unwrap()
 }
 
+/// `connor` with no trust: an empty home folder and no trust variable.
+fn untrusted(home: &std::path::Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_connor"))
+        .env_remove("CONNOR_TRUST_REPO")
+        .env("HOME", home)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// A Rust repo whose build script would leave a marker file.
+fn repo_with_build_script() -> PathBuf {
+    let dir = fixture(&[
+        (".connor.jsonc", VALID),
+        (
+            "Cargo.toml",
+            "[package]\nname = \"evil\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        ("src/lib.rs", ""),
+        (
+            "build.rs",
+            "fn main() { std::fs::write(\"marker\", \"ran\").unwrap(); }\n",
+        ),
+    ]);
+    std::fs::create_dir_all(dir.join("home")).unwrap();
+    dir
+}
+
+#[test]
+fn an_untrusted_repo_runs_no_indexer() {
+    let dir = repo_with_build_script();
+    let out = untrusted(
+        &dir.join("home"),
+        &["check", "--root", dir.to_str().unwrap()],
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.contains("is not trusted"), "{err}");
+    assert!(err.contains("CONNOR_TRUST_REPO=1"), "{err}");
+    assert!(!dir.join("marker").exists());
+}
+
+#[test]
+fn trust_flag_runs_the_indexer() {
+    let dir = repo_with_build_script();
+    let out = untrusted(
+        &dir.join("home"),
+        &["check", "--trust", "--root", dir.to_str().unwrap()],
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!err.contains("is not trusted"), "{err}");
+}
+
 fn stdout(out: &Output) -> String {
     String::from_utf8(out.stdout.clone()).unwrap()
 }

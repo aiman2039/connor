@@ -18,6 +18,7 @@ mod model;
 mod render;
 mod sarif;
 mod trace;
+mod trust;
 mod tui;
 
 use std::io::Write;
@@ -34,15 +35,21 @@ use connor_backend::init::InitHelpers;
 use connor_backend::llm::ModelSettings;
 use connor_backend::routes::{AccessGate, RouteHelpers};
 use connor_backend::scip::ScipIndex;
+use connor_backend::scope::RepoTrust;
 use connor_backend::spec::MermaidHelpers;
 use render::{FixView, RenderHelpers};
 use sarif::SarifHelpers;
 use trace::{TraceCommand, TraceCommands};
+use trust::TrustGate;
 use tui::{TuiArgs, TuiCommand};
 
 #[derive(Parser)]
 #[command(name = "connor", version, about = "Connor scoped agent harness")]
 struct Cli {
+    /// Trust the repo for this run only and do not ask (CI). `CONNOR_TRUST_REPO=1` does
+    /// the same. Without trust, Connor runs no code from the repo.
+    #[arg(long, global = true)]
+    trust: bool,
     #[command(subcommand)]
     command: Commands,
 }
@@ -174,6 +181,9 @@ const EXIT_FAILURE: u8 = 2;
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    if cli.trust {
+        RepoTrust::assume_for_this_process();
+    }
     let result = match cli.command {
         Commands::Check(args) => CheckCommand::execute(&args),
         Commands::Chat(args) => ChatCommand::execute(&args),
@@ -237,6 +247,7 @@ impl CheckCommand {
             return Self::explain(code);
         }
         let root = RootHelpers::resolve(root.as_deref())?;
+        TrustGate::ensure(&root)?;
         if *fix {
             return Self::fix(&FixRun {
                 root: &root,
@@ -351,6 +362,7 @@ impl InitCommand {
     fn execute(args: &InitArgs) -> Result<ExitCode, String> {
         let InitArgs { root, dry_run } = args;
         let root = RootHelpers::resolve(root.as_deref())?;
+        TrustGate::ensure(&root)?;
         let scip = ScipIndex::new();
         let plan = InitHelpers::plan(&root, &scip).map_err(|err| err.to_string())?;
         if *dry_run {
@@ -483,6 +495,7 @@ impl ServeCommand {
     /// Runs until interrupted. `CONNOR_TOKEN` fixes the token; `off` disables it.
     fn execute(args: &ServeArgs) -> Result<ExitCode, String> {
         let root = RootHelpers::resolve(args.root.as_deref())?;
+        TrustGate::ensure(&root)?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()

@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use super::thread::AgentThread;
 use crate::llm::{ContentBlock, Role};
-use crate::scope::{ComponentCheck, META_FILE, ScopeHelpers};
+use crate::scope::{ComponentCheck, META_FILE, RepoTrust, ScopeHelpers};
 
 const DEFAULT_TIMEOUT_SECS: u64 = 300;
 /// Output kept per failed check, from the end (where test runners print the summary).
@@ -90,6 +90,13 @@ impl ChecksHelpers {
     ) -> (BTreeMap<String, Vec<ComponentCheck>>, Vec<String>) {
         let mut out = BTreeMap::new();
         let mut warnings = Vec::new();
+        if !RepoTrust::is_trusted(workspace_root) {
+            warnings.push(format!(
+                "checks not run: {}",
+                RepoTrust::refusal(workspace_root)
+            ));
+            return (out, warnings);
+        }
         for path in paths {
             let path = path.trim_start_matches("./").trim_end_matches('/');
             let dir = Path::new(path)

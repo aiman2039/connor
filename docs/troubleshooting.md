@@ -97,6 +97,11 @@ Set the key for the provider you use (see [agent.md](agent.md#providers)). `conn
 check the key before they create a thread or a worktree, so a missing key leaves nothing
 behind.
 
+## "repo is not trusted"
+
+Connor runs no code from a repo until you trust it. Run `connor check` in a terminal and
+answer `y`. In CI or a script, pass `--trust` or set `CONNOR_TRUST_REPO=1`.
+
 ## Commands run without a sandbox (Linux)
 
 Install bubblewrap (`bwrap`). Without it, agent commands run unsandboxed.
