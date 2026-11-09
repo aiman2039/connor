@@ -1,6 +1,7 @@
+import { fuzzyScore } from '../ui/fuzzyScore.js';
 import { describe, expect, it } from 'vitest';
 
-import { activeMention, copyText, exportFileName, finishedReplies, firstLine, fuzzyScore, insertMention, parseMentions, rankFiles, replyToCopy } from './mentions.js';
+import { activeMention, copyText, exportFileName, finishedReplies, firstLine, insertMention, parseMentions, rankFiles, replyToCopy } from './mentions.js';
 import type { TranscriptEntry } from '../api/types.js';
 
 describe('mentions', () => {
