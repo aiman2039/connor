@@ -4031,6 +4031,12 @@
         "signature": "pub stopped_at: Option<Stage>"
       },
       {
+        "path": "connor_backend::check::CheckReport",
+        "kind": "Method",
+        "name": "failed",
+        "signature": "pub fn failed(&self) -> bool"
+      },
+      {
         "path": "connor_backend::check::FolderLayout",
         "kind": "Field",
         "name": "components",
@@ -4064,7 +4070,7 @@
         "path": "connor_backend::check::Uncovered",
         "kind": "Field",
         "name": "manifest",
-        "signature": "pub manifest: String"
+        "signature": "pub manifest: Option<String>"
       },
       {
         "path": "connor_backend::check::components",
@@ -4254,9 +4260,21 @@
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0014",
+        "signature": "C0014"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
         "kind": "Method",
         "name": "allowable",
         "signature": "pub fn allowable(self) -> bool"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
+        "kind": "Method",
+        "name": "is_warning",
+        "signature": "pub fn is_warning(self) -> bool"
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
@@ -12919,7 +12937,9 @@
         "kind": "Field",
         "name": "root",
         "signature": "pub root: Option<PathBuf>"
-      },
+      }
+    ],
+    "apps/cli/src/tui": [
       {
         "path": "connor_cli::tui",
         "kind": "Struct",
@@ -13369,84 +13389,6 @@
         "kind": "Field",
         "name": "worktree",
         "signature": "pub worktree: bool"
-      },
-      {
-        "path": "connor_cli::tui::controller::commands::history::Controller",
-        "kind": "Method",
-        "name": "finish_edit",
-        "signature": "pub fn finish_edit(&mut self, request: &EditRequest, text: Result<String, String>)"
-      },
-      {
-        "path": "connor_cli::tui::controller::commands::history::Controller",
-        "kind": "Method",
-        "name": "take_edit",
-        "signature": "pub fn take_edit(&mut self) -> Option<EditRequest>"
-      },
-      {
-        "path": "connor_cli::tui::controller::commands::inspect",
-        "kind": "Struct",
-        "name": "McpRestart",
-        "signature": "pub struct McpRestart"
-      },
-      {
-        "path": "connor_cli::tui::controller::commands::setup",
-        "kind": "Enum",
-        "name": "InitDone",
-        "signature": "pub enum InitDone"
-      },
-      {
-        "path": "connor_cli::tui::controller::commands::setup",
-        "kind": "Struct",
-        "name": "InitJob",
-        "signature": "pub struct InitJob"
-      },
-      {
-        "path": "connor_cli::tui::controller::commands::setup::InitDone",
-        "kind": "EnumMember",
-        "name": "Created",
-        "signature": "Created"
-      },
-      {
-        "path": "connor_cli::tui::controller::commands::setup::InitDone",
-        "kind": "EnumMember",
-        "name": "Proposal",
-        "signature": "Proposal(SpecProposal)"
-      },
-      {
-        "path": "connor_cli::tui::controller::commands::setup::InitDone::Created",
-        "kind": "Field",
-        "name": "content",
-        "signature": "pub content: String"
-      },
-      {
-        "path": "connor_cli::tui::controller::commands::setup::InitDone::Created",
-        "kind": "Field",
-        "name": "file",
-        "signature": "pub file: String"
-      },
-      {
-        "path": "connor_cli::tui::controller::input::Controller",
-        "kind": "Method",
-        "name": "editor_finished",
-        "signature": "pub fn editor_finished(&mut self, result: Result<Option<String>, String>)"
-      },
-      {
-        "path": "connor_cli::tui::controller::input::Controller",
-        "kind": "Method",
-        "name": "take_editor_request",
-        "signature": "pub fn take_editor_request(&mut self) -> Option<String>"
-      },
-      {
-        "path": "connor_cli::tui::controller::input::Controller",
-        "kind": "Method",
-        "name": "take_redraw",
-        "signature": "pub fn take_redraw(&mut self) -> bool"
-      },
-      {
-        "path": "connor_cli::tui::controller::input::Controller",
-        "kind": "Method",
-        "name": "take_suspend",
-        "signature": "pub fn take_suspend(&mut self) -> bool"
       },
       {
         "path": "connor_cli::tui::diff",
@@ -15457,6 +15399,88 @@
         "kind": "Field",
         "name": "label",
         "signature": "pub label: String"
+      }
+    ],
+    "apps/cli/src/tui/controller": [
+      {
+        "path": "connor_cli::tui::controller::input::Controller",
+        "kind": "Method",
+        "name": "editor_finished",
+        "signature": "pub fn editor_finished(&mut self, result: Result<Option<String>, String>)"
+      },
+      {
+        "path": "connor_cli::tui::controller::input::Controller",
+        "kind": "Method",
+        "name": "take_editor_request",
+        "signature": "pub fn take_editor_request(&mut self) -> Option<String>"
+      },
+      {
+        "path": "connor_cli::tui::controller::input::Controller",
+        "kind": "Method",
+        "name": "take_redraw",
+        "signature": "pub fn take_redraw(&mut self) -> bool"
+      },
+      {
+        "path": "connor_cli::tui::controller::input::Controller",
+        "kind": "Method",
+        "name": "take_suspend",
+        "signature": "pub fn take_suspend(&mut self) -> bool"
+      }
+    ],
+    "apps/cli/src/tui/controller/commands": [
+      {
+        "path": "connor_cli::tui::controller::commands::history::Controller",
+        "kind": "Method",
+        "name": "finish_edit",
+        "signature": "pub fn finish_edit(&mut self, request: &EditRequest, text: Result<String, String>)"
+      },
+      {
+        "path": "connor_cli::tui::controller::commands::history::Controller",
+        "kind": "Method",
+        "name": "take_edit",
+        "signature": "pub fn take_edit(&mut self) -> Option<EditRequest>"
+      },
+      {
+        "path": "connor_cli::tui::controller::commands::inspect",
+        "kind": "Struct",
+        "name": "McpRestart",
+        "signature": "pub struct McpRestart"
+      },
+      {
+        "path": "connor_cli::tui::controller::commands::setup",
+        "kind": "Enum",
+        "name": "InitDone",
+        "signature": "pub enum InitDone"
+      },
+      {
+        "path": "connor_cli::tui::controller::commands::setup",
+        "kind": "Struct",
+        "name": "InitJob",
+        "signature": "pub struct InitJob"
+      },
+      {
+        "path": "connor_cli::tui::controller::commands::setup::InitDone",
+        "kind": "EnumMember",
+        "name": "Created",
+        "signature": "Created"
+      },
+      {
+        "path": "connor_cli::tui::controller::commands::setup::InitDone",
+        "kind": "EnumMember",
+        "name": "Proposal",
+        "signature": "Proposal(SpecProposal)"
+      },
+      {
+        "path": "connor_cli::tui::controller::commands::setup::InitDone::Created",
+        "kind": "Field",
+        "name": "content",
+        "signature": "pub content: String"
+      },
+      {
+        "path": "connor_cli::tui::controller::commands::setup::InitDone::Created",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
       }
     ],
     "crates/anthropic-compat": [

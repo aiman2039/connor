@@ -1,0 +1,6 @@
+// scripts component metadata (JSONC), written by `connor init`
+{
+  "title": "scripts",
+  "oneLiner": "Repo maintenance scripts and CI checks.",
+  "status": "draft"
+}

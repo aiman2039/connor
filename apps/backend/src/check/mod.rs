@@ -1,7 +1,7 @@
 //! `connor check`: verifies a repo against Connor's component rules.
 //!
-//! A component is a folder with a `.connor.jsonc` file. Every finding is an error unless an
-//! `allow` entry with a reason covers it.
+//! A component is a folder with a `.connor.jsonc` file. Every finding fails the check unless
+//! an `allow` entry with a reason covers it or its code is a warning.
 
 mod allow;
 mod components;
@@ -52,12 +52,12 @@ pub enum CheckMode {
 
 pub struct CheckHelpers;
 
-/// A folder `connor check` reports as C0001 (a manifest, no `.connor.jsonc`, not allowed).
+/// A folder `connor check` reports as C0001 (a manifest or code, no `.connor.jsonc`, not allowed).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Uncovered {
     pub folder: String,
-    /// Repo-relative path of the manifest that marks the folder.
-    pub manifest: String,
+    /// Repo-relative path of the manifest, when a manifest marks the folder.
+    pub manifest: Option<String>,
 }
 
 /// The repo's component folders and the folders `connor check` wants to be components.
@@ -72,6 +72,13 @@ pub struct FolderLayout {
 pub struct SpecSet {
     pub specs: Vec<crate::spec::Spec>,
     pub invalid: usize,
+}
+
+impl CheckReport {
+    /// True when a finding fails the check (warnings do not).
+    pub fn failed(&self) -> bool {
+        self.diagnostics.iter().any(|d| !d.code.is_warning())
+    }
 }
 
 impl CheckHelpers {
@@ -103,9 +110,10 @@ impl CheckHelpers {
             .into_iter()
             .filter(|d| d.code == Code::C0001)
             .filter_map(|d| {
+                let manifest = ComponentHelpers::is_manifest(&d.file).then_some(d.file);
                 Some(Uncovered {
                     folder: d.target?,
-                    manifest: d.file,
+                    manifest,
                 })
             })
             .collect();
@@ -191,6 +199,7 @@ impl CheckHelpers {
         let folders = ComponentHelpers::scan(workspace_root)?;
         let loaded = ComponentHelpers::load(workspace_root, &folders)?;
         let mut raw = ComponentHelpers::missing_connor(&folders);
+        raw.extend(ComponentHelpers::oversized(workspace_root, &folders));
         raw.extend(loaded.diagnostics);
         let components = loaded.components;
         let input = StageInput {
@@ -274,7 +283,7 @@ impl CheckHelpers {
     /// has findings and a later stage exists.
     fn stops(mode: CheckMode, stage: Stage, reported: &[Diagnostic]) -> bool {
         mode == CheckMode::FirstFailingStage
-            && !reported.is_empty()
+            && reported.iter().any(|d| !d.code.is_warning())
             && Stage::ALL.last() != Some(&stage)
     }
 }
@@ -350,6 +359,40 @@ mod tests {
             .collect();
         assert_eq!(folders, [".", "crates/a"]);
         assert!(report.components.iter().all(|c| c.meta.is_some()));
+    }
+
+    #[test]
+    fn source_folder_without_connor_is_c0001() {
+        let dir = fixture(&[
+            (".connor.jsonc", r#"{ "title": "R", "oneLiner": "O" }"#),
+            ("pkg/.connor.jsonc", r#"{ "title": "P", "oneLiner": "O" }"#),
+            ("pkg/Cargo.toml", "[package]\n"),
+            ("pkg/src/lib.rs", ""),
+            ("pkg/src/tests/a.rs", ""),
+            ("pkg/src/net/b.rs", ""),
+            ("pkg/fixtures/deep/c.ts", ""),
+            ("docs/readme.md", ""),
+        ]);
+        let report = run(&dir);
+        assert_eq!(codes(&report), [(Code::C0001, "pkg/src/net/b.rs", None)]);
+    }
+
+    #[test]
+    fn oversized_component_warns_and_passes() {
+        let big = "x\n".repeat(10_001);
+        let dir = fixture(&[
+            (".connor.jsonc", r#"{ "title": "R", "oneLiner": "O" }"#),
+            ("big.rs", big.as_str()),
+            ("big_test.rs", big.as_str()),
+        ]);
+        let report = run(&dir);
+        assert_eq!(codes(&report), [(Code::C0014, ".connor.jsonc", None)]);
+        assert!(
+            report.diagnostics[0]
+                .message
+                .contains("1 source files and 10001 lines")
+        );
+        assert!(!report.failed());
     }
 
     #[test]

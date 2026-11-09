@@ -1,0 +1,6 @@
+// commands component metadata (JSONC), written by `connor init`
+{
+  "title": "commands",
+  "oneLiner": "Slash command handlers for the terminal UI.",
+  "status": "draft"
+}

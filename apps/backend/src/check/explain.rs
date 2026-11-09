@@ -10,6 +10,7 @@ impl Code {
     pub fn explain(self) -> &'static str {
         match self {
             Self::C0001 => C0001,
+            Self::C0014 => C0014,
             Self::C0002 => C0002,
             Self::C0003 => C0003,
             Self::C0004 => C0004,
@@ -26,10 +27,37 @@ impl Code {
     }
 }
 
-const C0001: &str = r#"C0001: a folder has a package manifest but no `.connor.jsonc` file.
+const C0014: &str = r#"C0014: a component owns too much code directly (warning).
 
-A folder with a `Cargo.toml` or a `package.json` is a package. Connor expects each
-package to be a component, and a component is a folder with a `.connor.jsonc` file.
+Connor counts the source files of a component that are not in a child component,
+without tests. More than 40 files or 10,000 lines gives this warning.
+
+Why it matters: a component is the unit that the chart, the rules and scoped agents
+work with. One that holds this much code tells them little about its structure.
+
+Example:
+
+    warning[C0014]: component `web` owns 90 source files and 13453 lines
+      --> web/.connor.jsonc
+
+Fix: move the code into sub-folders. Each folder with source files needs its own
+`.connor.jsonc`; `connor init` drafts them.
+
+Suppress: you can suppress this finding. Add the `allow` to the `.connor.md` of the
+component:
+
+    allow C0014 web reason "generated client"
+
+Stage: 1 of 4 (metadata). This warning does not fail the check or stop later stages.
+"#;
+
+const C0001: &str = r#"C0001: a folder has a package manifest or source files but no `.connor.jsonc` file.
+
+A folder with a `Cargo.toml` or a `package.json` is a package, and a folder with source
+files holds code. Connor expects each of them to be a component, and a component is a
+folder with a `.connor.jsonc` file. A package's own `src` folder belongs to the package.
+Folders named `tests`, `test`, `__tests__`, `fixture`, `fixtures`, `testdata`, `examples`
+or `benches` are exempt, with everything in them.
 
 Why it matters: without a `.connor.jsonc` file, the folder has no title, no scope, and no
 declared intent. Connor counts its code as part of the nearest parent component, so

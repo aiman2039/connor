@@ -1,0 +1,18 @@
+# Limits at today's maximums (`sarah init`): new code cannot be worse than the worst file today.
+# `sarah ratchet` lowers them as the code improves; it never raises them.
+
+[[files]]
+path = "**"
+max_file_tokens = 134052
+max_file_lines = 17079
+max_fn_lines = 3210
+max_fn_tokens = 30953
+max_fn_depth = 6
+max_fn_params = 6
+max_fn_cyclomatic = 552
+max_fn_cognitive = 597
+
+# No folder may hold this many files directly, so code cannot pile up in one flat folder.
+[[folder]]
+path = "**"
+max_files = 30

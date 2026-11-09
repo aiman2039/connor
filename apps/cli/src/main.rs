@@ -303,10 +303,10 @@ impl CheckCommand {
         std::io::stdout()
             .write_all(output.as_bytes())
             .map_err(|err| format!("cannot write output: {err}"))?;
-        Ok(if report.diagnostics.is_empty() {
-            ExitCode::SUCCESS
-        } else {
+        Ok(if report.failed() {
             ExitCode::from(EXIT_FINDINGS)
+        } else {
+            ExitCode::SUCCESS
         })
     }
 

@@ -39,7 +39,7 @@ unused `allow C0004` shows up only once stage 3 runs.
 
 | Code | Meaning | Typical fix | Suppress with `allow` | `--fix` |
 | --- | --- | --- | --- | --- |
-| C0001 | A folder with `Cargo.toml` or `package.json` has no `.connor.jsonc`. | Add `.connor.jsonc` with `title` and `oneLiner`, or run `connor init`. | Yes (in the parent component) | Yes: creates draft `.connor.jsonc` and `.connor.md` |
+| C0001 | A folder with `Cargo.toml`, `package.json` or source files has no `.connor.jsonc` (a package's `src` and test or fixture folders are exempt). | Add `.connor.jsonc` with `title` and `oneLiner`, or run `connor init`. | Yes (in the parent component) | Yes: creates draft `.connor.jsonc` and `.connor.md` |
 | C0002 | `.connor.jsonc` does not parse, misses `title` or `oneLiner`, or a hook, check or MCP server has an empty `command`. | Fix the file. | No | No |
 | C0003 | A `uses` entry is not a component, or is inside the declaring component. | Fix the folder name or remove the entry. | Yes | No |
 | C0004 | A real dependency is not in `uses`. | Add the folder to `uses`, or remove the call. | Yes | Only with `--fix-uses` |
@@ -52,6 +52,7 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0011 | A flow step has no code behind it. | Implement the call, or change the step. | Yes (target = flow name) | No |
 | C0012 | A flow step names an unknown folder or symbol. | Fix the name (often after a rename). | No | No |
 | C0013 | A component's public Rust API changed since `connor-api.json`. | Review with `connor api diff`, then `connor api snapshot`. | Yes (target = the component itself) | No |
+| C0014 | Warning: a component owns more than 40 source files or 10,000 lines directly, without tests. It does not fail the check. | Move the code into sub-folders with their own `.connor.jsonc`. | Yes | No |
 
 The `allow` target is the dependency folder for C0003, C0004, C0005 and C0010, the folder
 without `.connor.jsonc` for C0001, the flow name for C0011, and the component folder for

@@ -1,0 +1,6 @@
+// model component metadata (JSONC), written by `connor init`
+{
+  "title": "model",
+  "oneLiner": "Model picker command for the terminal UI.",
+  "status": "draft"
+}

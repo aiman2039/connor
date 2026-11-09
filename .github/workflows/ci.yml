@@ -52,6 +52,15 @@ jobs:
         run: sh scripts/checks/no-native-select.sh
         working-directory: .
 
+  sarah:
+    name: sarah (size and folder limits)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aiman2039/sarah@v0.1.9
+        with:
+          fail-on-warn: 'true'
+
   connor-check:
     name: connor check (architecture rules)
     runs-on: ubuntu-24.04

@@ -19,7 +19,12 @@ impl RenderHelpers {
     pub fn text(report: &CheckReport) -> String {
         let mut out = String::new();
         for d in &report.diagnostics {
-            out.push_str(&format!("error[{}]: {}\n", d.code, d.message));
+            let level = if d.code.is_warning() {
+                "warning"
+            } else {
+                "error"
+            };
+            out.push_str(&format!("{level}[{}]: {}\n", d.code, d.message));
             match d.line {
                 Some(line) => out.push_str(&format!("  --> {}:{line}\n", d.file)),
                 None => out.push_str(&format!("  --> {}\n", d.file)),
@@ -30,8 +35,14 @@ impl RenderHelpers {
             out.push('\n');
         }
         let components = report.components.len();
+        let warnings = report
+            .diagnostics
+            .iter()
+            .filter(|d| d.code.is_warning())
+            .count();
         out.push_str(&match report.diagnostics.len() {
             0 => format!("ok: {components} components, no findings\n"),
+            n if n == warnings => format!("ok: {components} components, {n} warning(s)\n"),
             1 => format!("error: 1 finding in {components} components\n"),
             n => format!("error: {n} findings in {components} components\n"),
         });
