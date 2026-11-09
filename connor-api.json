@@ -12519,6 +12519,12 @@
       {
         "path": "connor_backend::scope::ScopeHelpers",
         "kind": "StaticMethod",
+        "name": "secret_name",
+        "signature": "pub fn secret_name(name: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::scope::ScopeHelpers",
+        "kind": "StaticMethod",
         "name": "sha256_hex",
         "signature": "pub fn sha256_hex(content: &str) -> String"
       },

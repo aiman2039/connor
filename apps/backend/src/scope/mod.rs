@@ -329,6 +329,13 @@ pub struct SaveConnorMetaInput<'a> {
 pub struct ScopeHelpers;
 
 impl ScopeHelpers {
+    /// True for a file or folder name that holds secrets by convention (`.env*`). The
+    /// explorer hides these names and the agent's `read_file` refuses them.
+    #[must_use]
+    pub fn secret_name(name: &str) -> bool {
+        name.starts_with(".env")
+    }
+
     /// Normalizes a relative scope folder (`"."` for root, or `"crates/credentials"`).
     #[must_use]
     pub fn normalize_rel_folder(folder: &str) -> String {

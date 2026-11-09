@@ -284,7 +284,7 @@ impl ExplorerHelpers {
     /// `.gitignore`, …) are shown.
     pub fn hidden(name: &str) -> bool {
         SKIP_NAMES.contains(&name)
-            || name.starts_with(".env")
+            || crate::scope::ScopeHelpers::secret_name(name)
             || matches!(
                 name,
                 ".DS_Store" | ".connor-cache" | ".connor-state" | ".idea" | ".vscode"

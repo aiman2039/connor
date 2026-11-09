@@ -275,6 +275,12 @@ impl ToolHelpers {
 
     fn read_file(ctx: &ToolContext<'_>, input: &Value) -> Result<ToolOutcome, String> {
         let (rel, path) = Self::resolve(ctx, &Self::str_arg(input, "path")?)?;
+        // `resolve` followed symlinks, so a link to `.env` is refused too.
+        if rel.split('/').any(ScopeHelpers::secret_name) {
+            return Err(format!(
+                "`{rel}` may hold secrets, so read_file does not return it. Ask the user for the values you need."
+            ));
+        }
         let text = std::fs::read_to_string(&path).map_err(|err| format!("cannot read: {err}"))?;
         let offset = Self::usize_arg(input, "offset").unwrap_or(1).max(1);
         let limit = Self::usize_arg(input, "limit")
@@ -780,6 +786,29 @@ pub(crate) mod tests {
             content(&out).0,
             "     2\tfn two() {}\n[3 lines total; use offset/limit to read more]\n"
         );
+    }
+
+    #[tokio::test]
+    async fn read_file_refuses_env_files() {
+        let root = repo();
+        std::fs::write(root.join(".env"), "TOKEN=topsecret\n").unwrap();
+        std::fs::write(root.join("a/.env.local"), "TOKEN=topsecret\n").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join(".env"), root.join("a/link")).unwrap();
+        for path in [
+            ".env",
+            "a/.env.local",
+            #[cfg(unix)]
+            "a/link",
+        ] {
+            let out = run(&root, ".", "read_file", json!({ "path": path })).await;
+            let (text, is_error) = content(&out);
+            assert!(
+                is_error && text.contains("may hold secrets"),
+                "{path}: {text}"
+            );
+            assert!(!text.contains("topsecret"), "{path}: {text}");
+        }
     }
 
     #[tokio::test]
