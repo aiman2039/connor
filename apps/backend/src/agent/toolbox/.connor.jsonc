@@ -1,0 +1,7 @@
+// toolbox component metadata (JSONC), written by `connor init`
+{
+  "title": "toolbox",
+  "oneLiner": "What the model can call: the built-in tools, their sandbox, the todo list and MCP servers.",
+  "status": "draft",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "agent::toolbox"]}]
+}

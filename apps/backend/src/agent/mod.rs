@@ -7,19 +7,17 @@ mod display;
 mod files;
 mod grants;
 mod hooks;
-mod mcp;
 mod mentions;
 mod requests;
 mod runner;
-mod sandbox;
 mod status;
 mod thread;
 mod threads;
-mod todo;
-mod tools;
+mod toolbox;
 mod worktree;
 
 use threads::{export, fork, lifecycle, prune, store};
+use toolbox::{mcp, sandbox, todo, tools};
 
 pub use attachments::{
     ATTACHMENTS_DIR, AttachmentError, AttachmentHelpers, AttachmentStore, MAX_IMAGE_BYTES,
