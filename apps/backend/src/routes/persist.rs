@@ -1,7 +1,6 @@
 //! Keeps the web server's scoped threads and usage logs across restarts in
-//! `.connor-state/web.json` (git-ignored). Provider connections hold tokens and are never
-//! written. A background task saves a snapshot when it changed (at most every 2 s) through
-//! `AtomicFile`.
+//! `.connor-state/web.json` (git-ignored). A background task saves a snapshot when it
+//! changed (at most every 2 s) through `AtomicFile`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,8 +9,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::SharedState;
+use super::usage::UsageLogEntry;
 use crate::bisect::ScopedThread;
-use crate::providers::UsageLogEntry;
 use crate::scope::AtomicFile;
 
 #[derive(Default, Serialize, Deserialize)]

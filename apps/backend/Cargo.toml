@@ -8,16 +8,12 @@ description = "Connor scoped agent harness backend (Axum + React Flow + One-by-O
 
 [dependencies]
 agent-client-protocol = { version = "=3.5.0", features = ["stdio"] }
-anthropic-compat = { workspace = true }
 axum = { workspace = true }
 base64 = { workspace = true }
-credentials = { workspace = true }
 futures-util = { workspace = true }
 ignore = { workspace = true }
 imagesize = "=0.13.0"
-inference-relay = { workspace = true }
 jsonc-parser = { workspace = true }
-openai-compat = { workspace = true }
 petgraph = { workspace = true }
 protobuf = "=3.7.1"
 scip = "=0.5.2"

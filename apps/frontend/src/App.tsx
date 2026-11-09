@@ -58,15 +58,11 @@ import {
   type GraphDiff,
   type HeatReport,
   type RuntimeReport,
-  type ConnectedProvider,
   type ExploredLevel,
   type FlowEdge,
   type FlowNode,
   type GraphMode,
   type HarnessConfig,
-  type ModelDescriptor,
-  type PendingBrowserOAuth,
-  type PendingDeviceOAuth,
   type ScopedThread,
   type UsageLogEntry,
 } from './api/types.js';
@@ -277,14 +273,9 @@ export default function App() {
   const [compiledPrompt, setCompiledPrompt] = useState('');
   const [injectedFiles, setInjectedFiles] = useState<string[]>([]);
 
-  // Providers, OAuth, Models, Usage
-  const [providers, setProviders] = useState<ConnectedProvider[]>([]);
-  const [models, setModels] = useState<ModelDescriptor[]>([]);
+  // Usage
   const [usageTotals, setUsageTotals] = useState<Record<string, number>>({});
   const [usageLogs, setUsageLogs] = useState<UsageLogEntry[]>([]);
-  const [browserOAuth, setBrowserOAuth] = useState<PendingBrowserOAuth | null>(null);
-  const [browserPasteCode, setBrowserPasteCode] = useState('');
-  const [deviceOAuth, setDeviceOAuth] = useState<PendingDeviceOAuth | null>(null);
 
   // Node inspector comment draft
   const [nodeCommentDraft, setNodeCommentDraft] = useState('');
@@ -461,11 +452,9 @@ export default function App() {
     }
   }, []);
 
-  const refreshUsageAndProviders = useCallback(async () => {
+  const refreshUsage = useCallback(async () => {
     try {
-      const [p, m, u] = await Promise.all([api.providers(), api.models(), api.usage()]);
-      setProviders(p);
-      setModels(m.models);
+      const u = await api.usage();
       setUsageTotals(u.totals);
       setUsageLogs(u.logs);
     } catch {
@@ -492,8 +481,8 @@ export default function App() {
       })
       .catch(() => {});
 
-    void refreshUsageAndProviders();
-  }, [refreshUsageAndProviders]);
+    void refreshUsage();
+  }, [refreshUsage]);
 
   // Debounced: every keystroke in the goal field would otherwise reach the server.
   useEffect(() => {
@@ -685,7 +674,7 @@ export default function App() {
       if (res.warning) notify(res.warning, 'warn');
       // Stay where the user is; the current level is read again from the new graph.
       if (trail.length > 1) void goToTrailIndex(trail, trail.length - 1);
-      await refreshUsageAndProviders();
+      await refreshUsage();
     } catch (e) {
       notifyError(e);
     } finally {
@@ -778,7 +767,7 @@ export default function App() {
       syncThread(updated);
       setChatInput('');
       setWritePathInput('');
-      await refreshUsageAndProviders();
+      await refreshUsage();
     } catch (e) {
       notifyError(e);
     } finally {
@@ -1734,7 +1723,7 @@ export default function App() {
             className={activeTab === 'providers' ? 'active' : ''}
             onClick={() => {
               setActiveTab('providers');
-              void refreshUsageAndProviders();
+              void refreshUsage();
             }}
           >
             Providers
@@ -1743,7 +1732,7 @@ export default function App() {
             className={activeTab === 'usage' ? 'active' : ''}
             onClick={() => {
               setActiveTab('usage');
-              void refreshUsageAndProviders();
+              void refreshUsage();
             }}
           >
             Usage
@@ -2627,19 +2616,7 @@ export default function App() {
       )}
 
       {activeTab === 'providers' && (
-        <ProvidersTab
-          modelLabel={modelLabel}
-          models={models}
-          providers={providers}
-          browserOAuth={browserOAuth}
-          setBrowserOAuth={setBrowserOAuth}
-          browserPasteCode={browserPasteCode}
-          setBrowserPasteCode={setBrowserPasteCode}
-          deviceOAuth={deviceOAuth}
-          setDeviceOAuth={setDeviceOAuth}
-          refreshUsageAndProviders={refreshUsageAndProviders}
-          notifyError={notifyError}
-        />
+        <ProvidersTab models={queueModels} onChanged={() => void refreshUsage()} />
       )}
 
       {activeTab === 'usage' && (

@@ -119,15 +119,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "anthropic-compat"
-version = "0.1.0-alpha.1"
-dependencies = [
- "openai-compat",
- "serde_json",
- "time",
-]
-
-[[package]]
 name = "anyhow"
 version = "1.0.104"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -471,18 +462,14 @@ name = "connor-backend"
 version = "0.1.0-alpha.1"
 dependencies = [
  "agent-client-protocol",
- "anthropic-compat",
  "axum",
  "base64",
- "credentials",
  "futures-util",
  "ignore",
  "imagesize",
- "inference-relay",
  "jsonc-parser",
  "mime_guess",
  "notify",
- "openai-compat",
  "petgraph",
  "protobuf",
  "reqwest",
@@ -560,21 +547,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "credentials"
-version = "0.1.0-alpha.1"
-dependencies = [
- "axum",
- "base64",
- "getrandom 0.4.3",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 2.0.21",
- "tokio",
 ]
 
 [[package]]
@@ -1368,18 +1340,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "inference-relay"
-version = "0.1.0-alpha.1"
-dependencies = [
- "axum",
- "futures-util",
- "httpdate",
- "reqwest",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
 name = "inotify"
 version = "0.11.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1810,16 +1770,6 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
-
-[[package]]
-name = "openai-compat"
-version = "0.1.0-alpha.1"
-dependencies = [
- "serde_json",
- "thiserror 2.0.21",
- "time",
- "uuid",
-]
 
 [[package]]
 name = "openssl-probe"

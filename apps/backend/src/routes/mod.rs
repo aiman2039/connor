@@ -16,6 +16,7 @@ mod review;
 mod runtime;
 mod search;
 mod setup;
+mod usage;
 
 pub use account::{ProviderView, ProvidersView};
 pub use agent::{AgentModelOption, AgentModels};
@@ -23,9 +24,11 @@ pub use assets::AssetHelpers;
 pub use feedback::{PermissionFeedback, PermissionFeedbackInput};
 pub use gate::AccessGate;
 use grants::CheckQuery;
+use usage::{RecordUsageInput, ReportedUsage, UsageHelpers};
 
 pub use persist::PersistHelpers;
 pub use queue::{AskItemsInput, AskSubitemsInput, ProposedItems, QueueHelpers};
+pub use usage::UsageLogEntry;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -35,7 +38,6 @@ use std::sync::Arc;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use credentials::ProviderId;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::RwLock;
@@ -53,10 +55,6 @@ use crate::graph::{
 };
 use crate::llm::{
     JsonAskInput, ModelChoice, ModelClient, ModelPool, ModelSettings, Provider, StructuredHelpers,
-};
-use crate::providers::{
-    CompleteBrowserOAuthInput, ConnectedProvider, PendingBrowserOAuth, PendingDeviceOAuth,
-    ProviderHelpers, RecordUsageInput, ReportedUsage, UsageLogEntry,
 };
 use crate::scip::ScipIndex;
 use crate::scope::{
@@ -80,9 +78,6 @@ pub struct SharedState {
     /// Clients for agent threads that pick their own provider and model.
     pub models: ModelPool,
     pub threads: RwLock<Vec<ScopedThread>>,
-    pub connections: RwLock<Vec<ConnectedProvider>>,
-    pub browser_oauth: RwLock<BTreeMap<String, PendingBrowserOAuth>>,
-    pub device_oauth: RwLock<BTreeMap<String, PendingDeviceOAuth>>,
     pub usage_logs: RwLock<Vec<UsageLogEntry>>,
     /// How the last model call ended; `None` before the first call.
     model_last_call: std::sync::Mutex<Option<Result<(), String>>>,
@@ -147,9 +142,6 @@ impl SharedState {
             model,
             models,
             threads: RwLock::new(threads),
-            connections: RwLock::new(Vec::new()),
-            browser_oauth: RwLock::new(BTreeMap::new()),
-            device_oauth: RwLock::new(BTreeMap::new()),
             usage_logs: RwLock::new(saved.usage_logs),
             model_last_call: std::sync::Mutex::new(None),
             scip: ScipIndex::new(),
@@ -370,43 +362,6 @@ pub struct ExpandBisectBody {
     pub config: HarnessConfig,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ApiKeyConnectBody {
-    pub provider: String,
-    pub endpoint: Option<String>,
-    pub api_key: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OAuthStartBody {
-    pub provider: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OAuthCompleteBody {
-    pub session_id: String,
-    pub code: String,
-    #[serde(default)]
-    pub client_id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OAuthDevicePollBody {
-    pub session_id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RelayTestBody {
-    pub connection_id: String,
-    pub url: String,
-    pub payload: Value,
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GraphApiResponse {
@@ -527,27 +482,6 @@ impl RouteHelpers {
             .route("/threads/{id}/bisect/stage", post(Self::stage_bisect))
             .route("/threads/{id}/bisect/expand", post(Self::expand_bisect))
             .route("/threads/{id}/bisect/submit", post(Self::submit_bisect))
-            .route("/providers", get(Self::list_providers))
-            .route("/providers/api-key", post(Self::connect_api_key))
-            .route("/providers/{id}/refresh", post(Self::refresh_provider))
-            .route("/providers/relay", post(Self::relay_provider_call))
-            .route(
-                "/providers/oauth/browser/start",
-                post(Self::start_browser_oauth),
-            )
-            .route(
-                "/providers/oauth/browser/complete",
-                post(Self::complete_browser_oauth),
-            )
-            .route(
-                "/providers/oauth/device/start",
-                post(Self::start_device_oauth),
-            )
-            .route(
-                "/providers/oauth/device/poll",
-                post(Self::poll_device_oauth),
-            )
-            .route("/models", get(Self::list_models))
             .route("/usage", get(Self::get_usage))
             .route(
                 "/agent/threads",
@@ -1224,7 +1158,7 @@ impl RouteHelpers {
         let model_name = answered
             .as_ref()
             .map_or_else(|| Self::default_label(&state), |call| call.label.clone());
-        let usage = ProviderHelpers::record_usage_entry(&RecordUsageInput {
+        let usage = UsageHelpers::record(&RecordUsageInput {
             model: &model_name,
             source: &body.config.source,
             scope_folder: &body.scope_folder,
@@ -1665,7 +1599,7 @@ impl RouteHelpers {
         let model_name = answered
             .as_ref()
             .map_or_else(|| Self::default_label(&state), |call| call.label.clone());
-        let usage = ProviderHelpers::record_usage_entry(&RecordUsageInput {
+        let usage = UsageHelpers::record(&RecordUsageInput {
             model: &model_name,
             source: &body.config.source,
             scope_folder: &updated_thread.scope_folder,
@@ -1838,192 +1772,9 @@ impl RouteHelpers {
         Ok(Json(thread.clone()))
     }
 
-    async fn list_providers(State(state): State<Arc<SharedState>>) -> Json<Vec<ConnectedProvider>> {
-        let conns = state.connections.read().await;
-        Json(conns.clone())
-    }
-
-    async fn connect_api_key(
-        State(state): State<Arc<SharedState>>,
-        Json(body): Json<ApiKeyConnectBody>,
-    ) -> Result<Json<ConnectedProvider>, BackendError> {
-        let provider: ProviderId = body
-            .provider
-            .parse()
-            .map_err(|_| BackendError::BadRequest {
-                reason: "provider must be 'openai' or 'anthropic'".to_string(),
-            })?;
-        if body.api_key.trim().is_empty() {
-            return Err(BackendError::BadRequest {
-                reason: "apiKey is required".to_string(),
-            });
-        }
-        let conn = ConnectedProvider {
-            id: Uuid::new_v4().to_string(),
-            provider: provider.as_str().to_string(),
-            endpoint: body.endpoint.unwrap_or_else(|| "api".to_string()),
-            auth_kind: "api_key".to_string(),
-            account_id: None,
-            status: "connected".to_string(),
-            access_token: body.api_key.trim().to_string(),
-            refresh_token: None,
-        };
-        state.connections.write().await.push(conn.clone());
-        Ok(Json(conn))
-    }
-
-    async fn start_browser_oauth(
-        State(state): State<Arc<SharedState>>,
-        Json(body): Json<OAuthStartBody>,
-    ) -> Result<Json<PendingBrowserOAuth>, BackendError> {
-        let provider: ProviderId = body
-            .provider
-            .parse()
-            .map_err(|_| BackendError::BadRequest {
-                reason: "provider must be 'openai' or 'anthropic'".to_string(),
-            })?;
-        let pending = ProviderHelpers::start_browser_oauth(provider)?;
-        state
-            .browser_oauth
-            .write()
-            .await
-            .insert(pending.session_id.clone(), pending.clone());
-        Ok(Json(pending))
-    }
-
-    async fn complete_browser_oauth(
-        State(state): State<Arc<SharedState>>,
-        Json(body): Json<OAuthCompleteBody>,
-    ) -> Result<Json<ConnectedProvider>, BackendError> {
-        let session = state
-            .browser_oauth
-            .write()
-            .await
-            .remove(&body.session_id)
-            .ok_or_else(|| BackendError::NotFound {
-                item: format!("browser oauth session {}", body.session_id),
-            })?;
-        let conn = ProviderHelpers::complete_browser_oauth(&CompleteBrowserOAuthInput {
-            session: &session,
-            code: &body.code,
-            client_id: &body.client_id,
-        })
-        .await?;
-        state.connections.write().await.push(conn.clone());
-        Ok(Json(conn))
-    }
-
-    async fn start_device_oauth(
-        State(state): State<Arc<SharedState>>,
-        Json(body): Json<OAuthStartBody>,
-    ) -> Result<Json<PendingDeviceOAuth>, BackendError> {
-        let provider: ProviderId = body
-            .provider
-            .parse()
-            .map_err(|_| BackendError::BadRequest {
-                reason: "provider must be 'openai' or 'anthropic'".to_string(),
-            })?;
-        let pending = ProviderHelpers::start_device_oauth(provider).await?;
-        state
-            .device_oauth
-            .write()
-            .await
-            .insert(pending.session_id.clone(), pending.clone());
-        Ok(Json(pending))
-    }
-
-    async fn poll_device_oauth(
-        State(state): State<Arc<SharedState>>,
-        Json(body): Json<OAuthDevicePollBody>,
-    ) -> Result<Json<Value>, BackendError> {
-        let pending = state
-            .device_oauth
-            .read()
-            .await
-            .get(&body.session_id)
-            .cloned()
-            .ok_or_else(|| BackendError::NotFound {
-                item: format!("device oauth session {}", body.session_id),
-            })?;
-        let outcome = ProviderHelpers::poll_device_oauth(&pending).await?;
-        if let Some(conn) = outcome {
-            state.device_oauth.write().await.remove(&body.session_id);
-            state.connections.write().await.push(conn.clone());
-            return Ok(Json(json!({
-                "status": "authorized",
-                "connection": conn,
-            })));
-        }
-        Ok(Json(json!({
-            "status": "pending",
-        })))
-    }
-
-    async fn list_models() -> Json<Value> {
-        Json(json!({
-            "models": ProviderHelpers::catalog_models(),
-        }))
-    }
-
-    async fn refresh_provider(
-        State(state): State<Arc<SharedState>>,
-        AxumPath(conn_id): AxumPath<String>,
-    ) -> Result<Json<ConnectedProvider>, BackendError> {
-        let existing = state
-            .connections
-            .read()
-            .await
-            .iter()
-            .find(|c| c.id == conn_id)
-            .cloned()
-            .ok_or_else(|| BackendError::NotFound {
-                item: format!("connection {conn_id}"),
-            })?;
-        let refreshed = ProviderHelpers::refresh_connection(&existing).await?;
-        let mut conns = state.connections.write().await;
-        if let Some(slot) = conns.iter_mut().find(|c| c.id == conn_id) {
-            *slot = refreshed.clone();
-        }
-        Ok(Json(refreshed))
-    }
-
-    async fn relay_provider_call(
-        State(state): State<Arc<SharedState>>,
-        Json(body): Json<RelayTestBody>,
-    ) -> Result<Json<Value>, BackendError> {
-        let conn = state
-            .connections
-            .read()
-            .await
-            .iter()
-            .find(|c| c.id == body.connection_id)
-            .cloned()
-            .ok_or_else(|| BackendError::NotFound {
-                item: format!("connection {}", body.connection_id),
-            })?;
-        let provider: ProviderId = conn
-            .provider
-            .parse()
-            .map_err(|_| BackendError::BadRequest {
-                reason: "invalid provider".to_string(),
-            })?;
-        let normalized = ProviderHelpers::normalize_to_responses_wire(provider, &body.payload)?;
-        let text = ProviderHelpers::relay_responses_call(&crate::providers::RelayCallInput {
-            url: &body.url,
-            bearer: &conn.access_token,
-            provider,
-            body: &normalized,
-        })
-        .await?;
-        Ok(Json(json!({
-            "text": text,
-            "normalizedRequest": normalized,
-        })))
-    }
-
     async fn get_usage(State(state): State<Arc<SharedState>>) -> Json<Value> {
         let logs = state.usage_logs.read().await;
-        let totals = ProviderHelpers::summarize_usage(&logs);
+        let totals = UsageHelpers::totals(&logs);
         Json(json!({
             "totals": totals,
             "logs": logs.clone(),

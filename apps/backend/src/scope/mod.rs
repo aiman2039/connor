@@ -381,7 +381,7 @@ impl ScopeHelpers {
         name.starts_with(".env")
     }
 
-    /// Normalizes a relative scope folder (`"."` for root, or `"crates/credentials"`).
+    /// Normalizes a relative scope folder (`"."` for root, or `"crates/core"`).
     #[must_use]
     pub fn normalize_rel_folder(folder: &str) -> String {
         let trimmed = folder.trim().trim_matches('/');
