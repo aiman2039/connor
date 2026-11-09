@@ -3,9 +3,14 @@
 //! (`pbcopy`, `wl-copy` under Wayland, `xclip` under X11). The report says which worked.
 
 use std::io::Write as _;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+
+/// A native tool that takes longer is killed, and `/copy` goes on with OSC 52.
+const PIPE_TIMEOUT: Duration = Duration::from_secs(3);
+const PIPE_POLL: Duration = Duration::from_millis(10);
 
 /// The system calls `/copy` needs, so tests can use a fake.
 pub trait ClipboardBackend {
@@ -106,6 +111,14 @@ impl ClipboardBackend for SystemClipboard {
     }
 
     fn pipe(&self, argv: &[&str], text: &str) -> Result<(), String> {
+        Self::pipe_with_timeout(argv, text, PIPE_TIMEOUT)
+    }
+}
+
+impl SystemClipboard {
+    /// The text is written from a thread: a tool that does not read its stdin must not
+    /// block `/copy`.
+    fn pipe_with_timeout(argv: &[&str], text: &str, timeout: Duration) -> Result<(), String> {
         let (program, args) = argv.split_first().ok_or("no program")?;
         let mut child = Command::new(program)
             .args(args)
@@ -114,16 +127,37 @@ impl ClipboardBackend for SystemClipboard {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|err| err.to_string())?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin
-                .write_all(text.as_bytes())
-                .map_err(|err| err.to_string())?;
+        let writer = child.stdin.take().map(|mut stdin| {
+            let text = text.to_string();
+            std::thread::spawn(move || stdin.write_all(text.as_bytes()))
+        });
+        let status = Self::wait_with_timeout(&mut child, timeout)?;
+        if !status.success() {
+            return Err(format!("exit {status}"));
         }
-        let status = child.wait().map_err(|err| err.to_string())?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(format!("exit {status}"))
+        match writer {
+            // A forked helper can keep the pipe open: do not wait for an unfinished write.
+            Some(writer) if writer.is_finished() => writer
+                .join()
+                .map_err(|_| "stdin writer panicked".to_string())?
+                .map_err(|err| err.to_string()),
+            _ => Ok(()),
+        }
+    }
+
+    /// Kills the child when it runs past `timeout`.
+    fn wait_with_timeout(child: &mut Child, timeout: Duration) -> Result<ExitStatus, String> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some(status) = child.try_wait().map_err(|err| err.to_string())? {
+                return Ok(status);
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("timed out after {timeout:?}"));
+            }
+            std::thread::sleep(PIPE_POLL);
         }
     }
 }
@@ -176,6 +210,27 @@ pub mod tests {
                 Ok(())
             }
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_tool_is_killed_at_the_timeout() {
+        let started = Instant::now();
+        let big = "x".repeat(1 << 20);
+        let err =
+            SystemClipboard::pipe_with_timeout(&["sleep", "30"], &big, Duration::from_millis(100))
+                .unwrap_err();
+        assert!(err.starts_with("timed out"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_tool_that_exits_reports_its_status() {
+        let long = Duration::from_secs(10);
+        SystemClipboard::pipe_with_timeout(&["cat"], "hello", long).unwrap();
+        let err = SystemClipboard::pipe_with_timeout(&["false"], "", long).unwrap_err();
+        assert!(err.starts_with("exit"), "{err}");
     }
 
     #[test]
