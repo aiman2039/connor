@@ -12215,6 +12215,12 @@
       {
         "path": "connor_backend::scope",
         "kind": "Module",
+        "name": "atomic",
+        "signature": "pub mod atomic"
+      },
+      {
+        "path": "connor_backend::scope",
+        "kind": "Module",
         "name": "trust",
         "signature": "pub mod trust"
       },
@@ -12283,12 +12289,6 @@
         "kind": "Struct",
         "name": "RepoGraphSnapshot",
         "signature": "pub struct RepoGraphSnapshot"
-      },
-      {
-        "path": "connor_backend::scope",
-        "kind": "Struct",
-        "name": "SaveConnorMetaInput",
-        "signature": "pub struct SaveConnorMetaInput<'a>"
       },
       {
         "path": "connor_backend::scope",
@@ -12795,22 +12795,10 @@
         "signature": "pub workspace_root: String"
       },
       {
-        "path": "connor_backend::scope::SaveConnorMetaInput",
-        "kind": "Field",
-        "name": "folder",
-        "signature": "pub folder: &'a str"
-      },
-      {
-        "path": "connor_backend::scope::SaveConnorMetaInput",
-        "kind": "Field",
-        "name": "meta",
-        "signature": "pub meta: &'a ConnorFolderMeta"
-      },
-      {
-        "path": "connor_backend::scope::SaveConnorMetaInput",
-        "kind": "Field",
-        "name": "workspace_root",
-        "signature": "pub workspace_root: &'a Path"
+        "path": "connor_backend::scope::ScopeHelpers",
+        "kind": "StaticMethod",
+        "name": "check_folder_in_repo",
+        "signature": "pub fn check_folder_in_repo(workspace_root: &Path, folder: &str) -> Result<(), BackendError>"
       },
       {
         "path": "connor_backend::scope::ScopeHelpers",
@@ -12847,12 +12835,6 @@
         "kind": "StaticMethod",
         "name": "read_connor_meta",
         "signature": "pub fn read_connor_meta(workspace_root: &Path, folder: &str) -> Result<Option<ConnorFolderMeta>, BackendError>"
-      },
-      {
-        "path": "connor_backend::scope::ScopeHelpers",
-        "kind": "StaticMethod",
-        "name": "save_connor_meta",
-        "signature": "pub fn save_connor_meta(input: &SaveConnorMetaInput<'_>) -> Result<(), BackendError>"
       },
       {
         "path": "connor_backend::scope::ScopeHelpers",
@@ -12925,6 +12907,42 @@
         "kind": "Field",
         "name": "target_path",
         "signature": "pub target_path: String"
+      },
+      {
+        "path": "connor_backend::scope::atomic",
+        "kind": "Struct",
+        "name": "AtomicFile",
+        "signature": "pub struct AtomicFile"
+      },
+      {
+        "path": "connor_backend::scope::atomic",
+        "kind": "Struct",
+        "name": "ConnorMetaLock",
+        "signature": "pub struct ConnorMetaLock"
+      },
+      {
+        "path": "connor_backend::scope::atomic::AtomicFile",
+        "kind": "StaticMethod",
+        "name": "write",
+        "signature": "pub fn write(path: &Path, contents: &[u8]) -> std::io::Result<()>"
+      },
+      {
+        "path": "connor_backend::scope::atomic::ConnorMetaLock",
+        "kind": "Method",
+        "name": "read",
+        "signature": "pub fn read(&self) -> Result<Option<ConnorFolderMeta>, BackendError>"
+      },
+      {
+        "path": "connor_backend::scope::atomic::ConnorMetaLock",
+        "kind": "Method",
+        "name": "save",
+        "signature": "pub fn save(&self, meta: &ConnorFolderMeta) -> Result<(), BackendError>"
+      },
+      {
+        "path": "connor_backend::scope::atomic::ConnorMetaLock",
+        "kind": "StaticMethod",
+        "name": "acquire",
+        "signature": "pub fn acquire(workspace_root: &Path, folder: &str) -> Result<Self, BackendError>"
       },
       {
         "path": "connor_backend::scope::trust",

@@ -8,7 +8,7 @@ use jsonc_parser::cst::CstRootNode;
 use super::SPEC_FILE;
 use super::markdown::{SpecDocument, SpecMarkdown};
 use crate::error::BackendError;
-use crate::scope::{ConnorFolderMeta, META_FILE, ScopeHelpers};
+use crate::scope::{AtomicFile, ConnorFolderMeta, ConnorMetaLock, META_FILE, ScopeHelpers};
 
 /// What happened to one component.
 #[derive(Debug, PartialEq, Eq)]
@@ -33,6 +33,7 @@ impl MigrateHelpers {
         if spec_path.exists() {
             return Ok(MigrateOutcome::HasSpec);
         }
+        let _lock = ConnorMetaLock::acquire(workspace_root, folder)?;
         let connor_path = dir.join(META_FILE);
         let raw = std::fs::read_to_string(&connor_path).map_err(|source| BackendError::Io {
             path: connor_path.display().to_string(),
@@ -43,7 +44,7 @@ impl MigrateHelpers {
             reason,
         })?;
         let write = |path: &Path, text: &str| {
-            std::fs::write(path, text).map_err(|source| BackendError::Io {
+            AtomicFile::write(path, text.as_bytes()).map_err(|source| BackendError::Io {
                 path: path.display().to_string(),
                 source,
             })

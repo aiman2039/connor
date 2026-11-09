@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use petgraph::graph::{DiGraph, NodeIndex};
 use serde::{Deserialize, Serialize};
@@ -7,8 +7,10 @@ use sha2::{Digest, Sha256};
 
 use crate::error::BackendError;
 
+pub mod atomic;
 pub mod trust;
 
+pub use atomic::{AtomicFile, ConnorMetaLock};
 pub use trust::{RepoTrust, TRUST_ENV};
 
 /// File name of a component's JSONC metadata. A folder with this file is a component.
@@ -324,10 +326,10 @@ pub struct WriteCheckInput<'a> {
     pub approved_once_paths: &'a BTreeSet<String>,
 }
 
-pub struct SaveConnorMetaInput<'a> {
-    pub workspace_root: &'a Path,
-    pub folder: &'a str,
-    pub meta: &'a ConnorFolderMeta,
+struct SaveConnorMetaInput<'a> {
+    workspace_root: &'a Path,
+    folder: &'a str,
+    meta: &'a ConnorFolderMeta,
 }
 
 pub struct ScopeHelpers;
@@ -348,6 +350,33 @@ impl ScopeHelpers {
             ".".to_string()
         } else {
             trimmed.to_string()
+        }
+    }
+
+    /// Refuses a `folder` that leaves the repo: an absolute
+    /// path, `..`, or a symlink out of the repo. The folder may not exist yet.
+    pub fn check_folder_in_repo(workspace_root: &Path, folder: &str) -> Result<(), BackendError> {
+        let normalized = Self::normalize_rel_folder(folder);
+        let bad = |reason: &str| BackendError::InvalidPath {
+            reason: format!("`{folder}`: {reason}"),
+        };
+        let inside = Path::new(&normalized)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+        if Path::new(folder.trim()).is_absolute() || !inside {
+            return Err(bad("not a repo-relative folder"));
+        }
+        let root = workspace_root
+            .canonicalize()
+            .map_err(|source| BackendError::Io {
+                path: workspace_root.display().to_string(),
+                source,
+            })?;
+        let dir = root.join(&normalized);
+        let existing = dir.ancestors().find(|a| a.exists()).unwrap_or(&root);
+        match existing.canonicalize() {
+            Ok(real) if real.starts_with(&root) => Ok(()),
+            _ => Err(bad("outside the repo")),
         }
     }
 
@@ -584,8 +613,9 @@ impl ScopeHelpers {
         Ok(Some(parsed))
     }
 
-    /// Writes `<folder>/.connor.jsonc` with a JSONC header comment.
-    pub fn save_connor_meta(input: &SaveConnorMetaInput<'_>) -> Result<(), BackendError> {
+    /// Writes `<folder>/.connor.jsonc` with a JSONC header comment. Reached through
+    /// `ConnorMetaLock`, so the read before it and this write are one step.
+    fn save_connor_meta(input: &SaveConnorMetaInput<'_>) -> Result<(), BackendError> {
         let SaveConnorMetaInput {
             workspace_root,
             folder,
@@ -597,10 +627,6 @@ impl ScopeHelpers {
         } else {
             workspace_root.join(&normalized)
         };
-        std::fs::create_dir_all(&dir).map_err(|source| BackendError::Io {
-            path: dir.display().to_string(),
-            source,
-        })?;
         let path = dir.join(META_FILE);
         let jsonc_error = |reason: String| BackendError::Jsonc {
             path: path.display().to_string(),
@@ -615,7 +641,7 @@ impl ScopeHelpers {
                 serde_json::to_string_pretty(meta).map_err(|err| jsonc_error(err.to_string()))?;
             format!("// Connor component metadata for folder '{normalized}' (JSONC)\n{pretty}\n")
         };
-        std::fs::write(&path, jsonc).map_err(|source| BackendError::Io {
+        AtomicFile::write(&path, jsonc.as_bytes()).map_err(|source| BackendError::Io {
             path: path.display().to_string(),
             source,
         })
