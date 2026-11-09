@@ -84,7 +84,7 @@ impl RouteHelpers {
         match thread.filter(|t| !t.is_empty()) {
             None => Ok(".".to_string()),
             Some(id) => {
-                let (_, thread, _) = ThreadStore::new(root).load(id).map_err(Self::store_error)?;
+                let (_, thread, _) = ThreadStore::new(root).load(id)?;
                 Ok(thread.scope)
             }
         }

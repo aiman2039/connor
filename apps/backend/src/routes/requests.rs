@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::agent::{AgentThreadView, RequestedModel};
 use super::{RouteHelpers, SharedState};
-use crate::agent::{AcceptRequest, ChangeRequest, RequestError, RequestStatus, RequestStore};
+use crate::agent::{AcceptRequest, ChangeRequest, RequestStatus, RequestStore};
 use crate::error::BackendError;
 
 #[derive(Deserialize)]
@@ -44,7 +44,7 @@ impl RouteHelpers {
     ) -> Result<Json<AcceptedRequest>, BackendError> {
         let root = Self::canonical_root(&state)?;
         let store = RequestStore::new(&root);
-        store.acceptable(&id).map_err(Self::request_error)?;
+        store.acceptable(&id)?;
         let choice = Self::choose_model(&state, RequestedModel::default(), None)?;
         let accepted = Self::off_loop(move || {
             store.accept(AcceptRequest {
@@ -54,8 +54,7 @@ impl RouteHelpers {
                 worktree: true,
             })
         })
-        .await?
-        .map_err(Self::request_error)?;
+        .await??;
         Ok(Json(AcceptedRequest {
             thread: Self::view(&root, &accepted.header, &accepted.thread),
             request: accepted.request,
@@ -67,25 +66,7 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
     ) -> Result<Json<ChangeRequest>, BackendError> {
         let root = Self::canonical_root(&state)?;
-        let request = RequestStore::new(&root)
-            .dismiss(&id)
-            .map_err(Self::request_error)?;
+        let request = RequestStore::new(&root).dismiss(&id)?;
         Ok(Json(request))
-    }
-
-    fn request_error(err: RequestError) -> BackendError {
-        match err {
-            RequestError::NotFound { id } => BackendError::NotFound {
-                item: format!("change request {id}"),
-            },
-            RequestError::NotOpen { .. } | RequestError::NotComponent { .. } => {
-                BackendError::Conflict {
-                    reason: err.to_string(),
-                }
-            }
-            other => BackendError::Provider {
-                reason: other.to_string(),
-            },
-        }
     }
 }

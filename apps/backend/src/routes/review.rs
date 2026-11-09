@@ -11,7 +11,7 @@ use serde::Deserialize;
 use super::{RouteHelpers, SharedState};
 use crate::agent::{ThreadStore, WorktreeHelpers};
 use crate::error::BackendError;
-use crate::review::{AskReviewInput, ReviewError, ReviewHelpers, ReviewReport, TargetInput};
+use crate::review::{AskReviewInput, ReviewHelpers, ReviewReport, TargetInput};
 
 /// `POST /api/agent/threads/{id}/review`.
 #[derive(Debug, Default, Deserialize)]
@@ -45,19 +45,15 @@ impl RouteHelpers {
                     reason: "a run is in progress; /review waits for it".to_string(),
                 });
             };
-            let (header, _, _) = ThreadStore::new(&root)
-                .load(&id)
-                .map_err(Self::store_error)?;
+            let (header, _, _) = ThreadStore::new(&root).load(&id)?;
             header
         };
-        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
-            .map_err(Self::worktree_error)?;
+        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?;
         let target = ReviewHelpers::target(TargetInput {
             thread_root: &thread_root,
             worktree: header.worktree.as_ref(),
             base: base.as_deref(),
-        })
-        .map_err(Self::review_error)?;
+        })?;
         let client = Self::thread_client(&state, &header)?;
         let gather_state = Arc::clone(&state);
         let material =
@@ -65,32 +61,14 @@ impl RouteHelpers {
                 .await
                 .map_err(|err| BackendError::Provider {
                     reason: format!("the review task failed: {err}"),
-                })?
-                .map_err(Self::review_error)?;
+                })??;
         let findings = ReviewHelpers::ask(AskReviewInput {
             client: &client,
             model: &header.model,
             material: &material,
         })
-        .await
-        .map_err(Self::review_error)?;
+        .await?;
         Ok(Json(ReviewHelpers::report(material, findings)))
-    }
-
-    fn review_error(err: ReviewError) -> BackendError {
-        match err {
-            ReviewError::Target { .. } | ReviewError::NoChanges { .. } => {
-                BackendError::BadRequest {
-                    reason: err.to_string(),
-                }
-            }
-            ReviewError::Model { .. } => BackendError::ModelUnavailable {
-                reason: err.to_string(),
-            },
-            ReviewError::Diff { .. } | ReviewError::Check { .. } => BackendError::Provider {
-                reason: err.to_string(),
-            },
-        }
     }
 }
 

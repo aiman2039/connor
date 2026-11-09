@@ -127,9 +127,7 @@ impl RouteHelpers {
             });
         };
         let root = Self::canonical_root(state)?;
-        let (header, thread, _) = ThreadStore::new(&root)
-            .load(id)
-            .map_err(Self::store_error)?;
+        let (header, thread, _) = ThreadStore::new(&root).load(id)?;
         Ok(InitPlace {
             scope: thread.scope,
             model: Self::thread_client(state, &header).map(|c| (c, header.model.clone())),

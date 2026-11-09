@@ -13,9 +13,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
 use super::{RouteHelpers, SharedState};
-use crate::agent::{
-    DeleteError, DeleteInput, DeletedThread, StoreError, ThreadHeader, ThreadLifecycle, ThreadStore,
-};
+use crate::agent::{DeleteInput, DeletedThread, ThreadHeader, ThreadLifecycle, ThreadStore};
 use crate::error::BackendError;
 use crate::llm::{ModelChoice, ModelPool, Provider, ProviderKeyState};
 
@@ -183,10 +181,8 @@ impl RouteHelpers {
     ) -> Result<Json<ThreadHeader>, BackendError> {
         let ArchiveBody { archived } = body;
         let root = Self::canonical_root(&state)?;
-        let _writer = ThreadStore::new(&root)
-            .lock(&id)
-            .map_err(Self::store_error)?;
-        let header = ThreadLifecycle::archive(&root, &id, archived).map_err(Self::store_error)?;
+        let _writer = ThreadStore::new(&root).lock(&id)?;
+        let header = ThreadLifecycle::archive(&root, &id, archived)?;
         Ok(Json(header))
     }
 
@@ -201,9 +197,7 @@ impl RouteHelpers {
         let lock = state.agent_lock(&id).await;
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
-        let _writer = ThreadStore::new(&root)
-            .lock(&id)
-            .map_err(Self::store_error)?;
+        let _writer = ThreadStore::new(&root).lock(&id)?;
         let (dir, thread) = (root.clone(), id.clone());
         let deleted = Self::off_loop(move || {
             ThreadLifecycle::delete(DeleteInput {
@@ -212,8 +206,7 @@ impl RouteHelpers {
                 force,
             })
         })
-        .await?
-        .map_err(Self::delete_error)?;
+        .await??;
         let notice = deleted.notice();
         Ok(Json(DeleteResponse { deleted, notice }))
     }
@@ -226,22 +219,6 @@ impl RouteHelpers {
         Provider::parse(raw).ok_or_else(|| BackendError::NotFound {
             item: format!("provider `{raw}` (use anthropic, openai or openrouter)"),
         })
-    }
-
-    fn delete_error(err: DeleteError) -> BackendError {
-        match err {
-            DeleteError::Store(StoreError::NotFound { id }) => BackendError::NotFound {
-                item: format!("agent thread {id}"),
-            },
-            DeleteError::Store(other) => Self::store_error(other),
-            DeleteError::Worktree(other) => Self::worktree_error(other),
-            DeleteError::Delegated { .. } => BackendError::BadRequest {
-                reason: err.to_string(),
-            },
-            DeleteError::Dirty { .. } => BackendError::Conflict {
-                reason: err.to_string(),
-            },
-        }
     }
 }
 

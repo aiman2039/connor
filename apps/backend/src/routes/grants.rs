@@ -8,7 +8,7 @@ use axum::extract::{Path as AxumPath, State};
 use serde::Deserialize;
 
 use super::{RouteHelpers, SharedState};
-use crate::agent::{GrantError, GrantHelpers, GrantKind, ScopeView, StoreError, ThreadStore};
+use crate::agent::{GrantError, GrantHelpers, GrantKind, ScopeView, ThreadStore};
 use crate::check::CheckTarget;
 use crate::error::BackendError;
 
@@ -49,9 +49,7 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
     ) -> Result<Json<ScopeView>, BackendError> {
         let root = Self::canonical_root(&state)?;
-        let (_, thread, _) = ThreadStore::new(&root)
-            .load(&id)
-            .map_err(Self::grant_store_error)?;
+        let (_, thread, _) = ThreadStore::new(&root).load(&id)?;
         Ok(Json(GrantHelpers::scope_view(&root, &thread)))
     }
 
@@ -65,26 +63,15 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(&state)?;
         let store = ThreadStore::new(&root);
-        let _writer = store.lock(&id).map_err(Self::grant_store_error)?;
-        let (_, mut thread, saved) = store.load(&id).map_err(Self::grant_store_error)?;
+        let _writer = store.lock(&id)?;
+        let (_, mut thread, saved) = store.load(&id)?;
         GrantHelpers::revoke(&mut thread, body.kind, &body.value).map_err(|err| match err {
             GrantError::NotFound { .. } => BackendError::NotFound {
                 item: err.to_string(),
             },
         })?;
-        store
-            .save(&mut thread, saved)
-            .map_err(Self::grant_store_error)?;
+        store.save(&mut thread, saved)?;
         Ok(Json(GrantHelpers::scope_view(&root, &thread)))
-    }
-
-    fn grant_store_error(err: StoreError) -> BackendError {
-        match err {
-            StoreError::NotFound { id } => BackendError::NotFound {
-                item: format!("agent thread {id}"),
-            },
-            other => Self::store_error(other),
-        }
     }
 }
 

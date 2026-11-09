@@ -4,6 +4,7 @@ mod agent;
 mod agent_tests;
 mod assets;
 mod commands;
+mod errors;
 mod facts;
 mod feedback;
 mod gate;

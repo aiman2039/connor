@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use super::agent::AgentThreadView;
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
-    AgentThread, HookHelpers, HookView, McpServerState, McpStart, McpTools, StoreError,
-    ThreadHeader, ThreadStore, WorktreeHelpers,
+    AgentThread, HookHelpers, HookView, McpServerState, McpStart, McpTools, ThreadHeader,
+    ThreadStore, WorktreeHelpers,
 };
 use crate::check::{CheckHelpers, ComponentSummary};
 use crate::error::BackendError;
@@ -153,21 +153,17 @@ impl RouteHelpers {
         let _guard = lock.lock().await;
         let root = Self::canonical_root(state)?;
         let store = ThreadStore::new(&root);
-        let _writer = store.lock(id).map_err(Self::inspect_store_error)?;
-        let (old, mut thread, _) = store.load(id).map_err(Self::inspect_store_error)?;
+        let _writer = store.lock(id)?;
+        let (old, mut thread, _) = store.load(id)?;
         let header = change(old);
-        store
-            .set_header(&header)
-            .map_err(Self::inspect_store_error)?;
+        store.set_header(&header)?;
         thread.goal.clone_from(&header.goal);
         Ok(Json(Self::view(&root, &header, &thread)))
     }
 
     fn load_for_inspect(state: &SharedState, id: &str) -> Result<Loaded, BackendError> {
         let root = Self::canonical_root(state)?;
-        let (header, thread, _) = ThreadStore::new(&root)
-            .load(id)
-            .map_err(Self::inspect_store_error)?;
+        let (header, thread, _) = ThreadStore::new(&root).load(id)?;
         let thread_root =
             WorktreeHelpers::thread_root(&root, header.worktree.as_ref()).map_err(|err| {
                 BackendError::Provider {
@@ -179,15 +175,6 @@ impl RouteHelpers {
             thread,
             thread_root,
         })
-    }
-
-    fn inspect_store_error(err: StoreError) -> BackendError {
-        match err {
-            StoreError::NotFound { id } => BackendError::NotFound {
-                item: format!("agent thread {id}"),
-            },
-            other => Self::store_error(other),
-        }
     }
 }
 
