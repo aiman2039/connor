@@ -1957,6 +1957,12 @@
       {
         "path": "connor_backend::agent::thread",
         "kind": "Struct",
+        "name": "ChildRef",
+        "signature": "pub struct ChildRef"
+      },
+      {
+        "path": "connor_backend::agent::thread",
+        "kind": "Struct",
         "name": "ContextItem",
         "signature": "pub struct ContextItem"
       },
@@ -2459,6 +2465,18 @@
         "signature": "pub fn new(id: String, scope: String, goal: String) -> Self"
       },
       {
+        "path": "connor_backend::agent::thread::ChildRef",
+        "kind": "Field",
+        "name": "call_id",
+        "signature": "pub call_id: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::thread::ChildRef",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
         "path": "connor_backend::agent::thread::ContextItem",
         "kind": "Field",
         "name": "rule",
@@ -2581,8 +2599,8 @@
       {
         "path": "connor_backend::agent::thread::Pending::Child",
         "kind": "Field",
-        "name": "child_thread",
-        "signature": "pub child_thread: String"
+        "name": "child",
+        "signature": "pub child: ChildRef"
       },
       {
         "path": "connor_backend::agent::thread::Pending::Child",

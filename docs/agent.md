@@ -195,7 +195,9 @@ to a component folder strictly inside its own scope.
   provider, model and worktree, and has its own limit of 20 steps.
 - The caller gets the child's last message and one summary line (outcome, model calls,
   files written), not its transcript.
-- An approval in the child pauses the caller; your answer resumes the child.
+- An approval in the child pauses the caller; your answer resumes the child. The answer
+  applies only while the child still asks the same thing. When you answered in the child
+  and it moved on to another request, the caller shows the new request instead.
 - Limits: depth 2, and 3 `delegate` calls per user turn.
 - For a component outside the scope, the model must use `request_change`.
 

@@ -247,21 +247,41 @@ pub enum Pending {
     Child {
         step: ToolStep,
         approval: Approval,
-        child_thread: String,
+        child: ChildRef,
     },
     /// A `!cmd` the user ran: after the decision its result becomes a `[command]` note
     /// and no model call follows.
     UserCommand { call: ToolCall, approval: Approval },
 }
 
+/// The delegated child thread a parent's `delegate` call waits for, and which of its
+/// calls asked. A parent's decision applies only while the child still asks that.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChildRef {
+    pub id: String,
+    /// The child's paused call; `None` in logs saved before it was recorded.
+    pub call_id: Option<String>,
+}
+
+impl ChildRef {
+    /// True when `pending` (the child's) is still the request the parent answers.
+    pub(super) fn still_asks(&self, pending: &Pending, approval: &Approval) -> bool {
+        pending.approval() == approval
+            && self
+                .call_id
+                .as_ref()
+                .is_none_or(|id| *id == pending.head().id)
+    }
+}
+
 impl Pending {
     /// A paused tool step: `Child` when a delegated thread asks, else `Agent`.
-    pub(super) fn step(step: ToolStep, approval: Approval, child_thread: Option<String>) -> Self {
-        match child_thread {
-            Some(child_thread) => Self::Child {
+    pub(super) fn step(step: ToolStep, approval: Approval, child: Option<ChildRef>) -> Self {
+        match child {
+            Some(child) => Self::Child {
                 step,
                 approval,
-                child_thread,
+                child,
             },
             None => Self::Agent { step, approval },
         }
@@ -287,7 +307,7 @@ impl Pending {
     /// The delegated child thread that asks, if any.
     pub fn child_thread(&self) -> Option<&str> {
         match self {
-            Self::Child { child_thread, .. } => Some(child_thread),
+            Self::Child { child, .. } => Some(&child.id),
             Self::Agent { .. } | Self::UserCommand { .. } => None,
         }
     }
@@ -301,6 +321,9 @@ pub(crate) struct PendingRecord {
     approval: Approval,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     child_thread: Option<String>,
+    /// The child's paused call (see [`ChildRef::call_id`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    child_call: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     user_command: bool,
 }
@@ -323,20 +346,22 @@ impl From<Pending> for PendingRecord {
                     results,
                     approval,
                     child_thread: None,
+                    child_call: None,
                     user_command: false,
                 }
             }
             Pending::Child {
                 step: s,
                 approval,
-                child_thread,
+                child,
             } => {
                 let (calls, results) = step(s);
                 Self {
                     calls,
                     results,
                     approval,
-                    child_thread: Some(child_thread),
+                    child_thread: Some(child.id),
+                    child_call: child.call_id,
                     user_command: false,
                 }
             }
@@ -345,6 +370,7 @@ impl From<Pending> for PendingRecord {
                 results: Vec::new(),
                 approval,
                 child_thread: None,
+                child_call: None,
                 user_command: true,
             },
         }
@@ -361,6 +387,7 @@ impl TryFrom<PendingRecord> for Pending {
             results,
             approval,
             child_thread,
+            child_call,
             user_command,
         } = record;
         let mut calls = calls.into_iter();
@@ -383,7 +410,11 @@ impl TryFrom<PendingRecord> for Pending {
             rest,
             results,
         };
-        Ok(Self::step(step, approval, child_thread))
+        let child = child_thread.map(|id| ChildRef {
+            id,
+            call_id: child_call,
+        });
+        Ok(Self::step(step, approval, child))
     }
 }
 

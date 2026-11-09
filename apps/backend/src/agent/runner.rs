@@ -5,14 +5,14 @@ use serde_json::{Value, json};
 
 use super::attachments::AttachmentStore;
 use super::checks::ChecksHelpers;
-use super::delegate::DelegateEnd;
+use super::delegate::{DelegateEnd, ResumeChild};
 use super::grants::GrantHelpers;
 use super::hooks::{HookHelpers, HookOutcome};
 use super::mcp::{McpStart, McpTools};
 use super::prune::{KEEP_STEPS, PruneHelpers};
 use super::run_phase::{IllegalTransition, RunEvent, RunPhase};
 use super::thread::{
-    AgentEvent, AgentThread, ContextItem, Decision, Pending, RunEnd, ToolCall, ToolStep,
+    AgentEvent, AgentThread, ChildRef, ContextItem, Decision, Pending, RunEnd, ToolCall, ToolStep,
 };
 use super::todo::TodoHelpers;
 use super::tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
@@ -92,7 +92,7 @@ enum CallEnd {
     Done(ContentBlock),
     NeedsApproval {
         approval: Approval,
-        child_thread: Option<String>,
+        child: Option<ChildRef>,
     },
 }
 
@@ -133,7 +133,7 @@ pub struct WrapSource {
 struct CallMode<'m> {
     gate: Gate,
     pre_hooks: bool,
-    resume_child: Option<(&'m str, Decision)>,
+    resume_child: Option<ResumeChild<'m>>,
 }
 
 #[derive(Default)]
@@ -224,15 +224,19 @@ impl AgentRunner<'_> {
             }
             Pending::Child {
                 step,
-                approval: _,
-                child_thread,
+                approval,
+                child,
             } => {
                 let mcp = self.mcp(thread, on_event).await;
                 let hooks = self.hooks(thread, on_event);
                 let mode = CallMode {
                     gate: Gate::Check,
                     pre_hooks: false,
-                    resume_child: Some((&child_thread, decision)),
+                    resume_child: Some(ResumeChild {
+                        child: &child,
+                        approval: &approval,
+                        decision,
+                    }),
                 };
                 let end = self
                     .execute_call(thread, &hooks, &mcp, &step.head, mode, on_event)
@@ -339,16 +343,13 @@ impl AgentRunner<'_> {
             CallEnd::Done(result) => results.push(result),
             // e.g. an approved command that the sandbox then stopped, or the next request
             // of a delegated child: ask again.
-            CallEnd::NeedsApproval {
-                approval,
-                child_thread,
-            } => {
+            CallEnd::NeedsApproval { approval, child } => {
                 let step = ToolStep {
                     head,
                     rest,
                     results,
                 };
-                let pending = Pending::step(step, approval, child_thread);
+                let pending = Pending::step(step, approval, child);
                 return Ok(RunEnd::Paused(Self::pause(thread, pending, on_event)?));
             }
         }
@@ -612,16 +613,13 @@ impl AgentRunner<'_> {
                 .await
             {
                 CallEnd::Done(result) => results.push(result),
-                CallEnd::NeedsApproval {
-                    approval,
-                    child_thread,
-                } => {
+                CallEnd::NeedsApproval { approval, child } => {
                     let step = ToolStep {
                         head: call.clone(),
                         rest: calls[index + 1..].to_vec(),
                         results,
                     };
-                    let pending = Pending::step(step, approval, child_thread);
+                    let pending = Pending::step(step, approval, child);
                     return Ok(StepEnd::Paused(Self::pause(thread, pending, on_event)?));
                 }
             }
@@ -681,13 +679,10 @@ impl AgentRunner<'_> {
                     thread.note(event);
                 }
                 match end {
-                    DelegateEnd::Paused {
-                        approval,
-                        child_thread,
-                    } => {
+                    DelegateEnd::Paused { approval, child } => {
                         return CallEnd::NeedsApproval {
                             approval,
-                            child_thread: Some(child_thread),
+                            child: Some(child),
                         };
                     }
                     DelegateEnd::Done { content, is_error } => {
@@ -719,7 +714,7 @@ impl AgentRunner<'_> {
                 ToolOutcome::NeedsApproval(approval) => {
                     return CallEnd::NeedsApproval {
                         approval,
-                        child_thread: None,
+                        child: None,
                     };
                 }
                 ToolOutcome::Done { content, is_error } => (content, is_error, false),
@@ -2698,6 +2693,103 @@ done
         assert_eq!(
             delegated(&f.events).last().map(|d| d.1),
             Some(DelegationStatus::Done)
+        );
+    }
+
+    /// Paused on a request `write` by the child of a delegated `d1` call: the fixture of
+    /// the two race tests below.
+    async fn paused_on_child(extra: Vec<ModelResponse>) -> (Fixture, String) {
+        let mut responses = vec![
+            delegate_call("d1", "a/c"),
+            call(
+                "c1",
+                "write_file",
+                json!({ "path": "a/one.txt", "content": "1" }),
+            ),
+        ];
+        responses.extend(extra);
+        let mut f = delegate_fixture(responses);
+        f.send("go").await;
+        let child_id = f
+            .thread
+            .pending
+            .as_ref()
+            .unwrap()
+            .child_thread()
+            .unwrap()
+            .to_string();
+        (f, child_id)
+    }
+
+    #[tokio::test]
+    async fn a_parent_decision_for_an_old_request_is_not_applied_to_the_childs_new_one() {
+        let (mut f, child_id) = paused_on_child(vec![
+            call(
+                "c2",
+                "write_file",
+                json!({ "path": "a/two.txt", "content": "2" }),
+            ),
+            text("child done"),
+            text("parent done"),
+        ])
+        .await;
+        // The user answers in the child itself: it moves on to a new request.
+        let store = ThreadStore::new(&f.root);
+        let (_, mut child, saved) = store.load(&child_id).unwrap();
+        runner(&f.client, &f.root, &f.config)
+            .resume(&mut child, Decision::AllowOnce, &mut |_| {})
+            .await
+            .unwrap();
+        assert_eq!(
+            child.pending.as_ref().unwrap().head().id,
+            "c2",
+            "the child asks about two.txt now"
+        );
+        store.save(&mut child, saved).unwrap();
+
+        // The parent's "allow" was for one.txt; two.txt stays unwritten and the parent
+        // now shows the child's new request.
+        let end = f.resume(Decision::AllowOnce).await;
+        assert!(
+            matches!(&end, RunEnd::Paused(Approval::Write { path, .. }) if path == "a/two.txt"),
+            "{end:?}"
+        );
+        assert!(!f.root.join("a/two.txt").exists());
+        let (_, child, _) = store.load(&child_id).unwrap();
+        assert_eq!(child.pending.as_ref().unwrap().head().id, "c2");
+
+        // Allowing the shown request applies it.
+        assert_eq!(
+            f.resume(Decision::AllowOnce).await,
+            RunEnd::Done(StopReason::EndTurn)
+        );
+        assert_eq!(
+            std::fs::read_to_string(f.root.join("a/two.txt")).unwrap(),
+            "2"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_child_held_by_another_writer_keeps_the_parent_waiting() {
+        let (mut f, child_id) =
+            paused_on_child(vec![text("child done"), text("parent done")]).await;
+        let store = ThreadStore::new(&f.root);
+        let held = store.lock(&child_id).unwrap();
+        let end = f.resume(Decision::AllowOnce).await;
+        assert!(
+            matches!(&end, RunEnd::Paused(Approval::Write { path, .. }) if path == "a/one.txt"),
+            "{end:?}"
+        );
+        assert!(!f.root.join("a/one.txt").exists());
+        assert!(f.thread.pending.is_some());
+        drop(held);
+        assert_eq!(
+            f.resume(Decision::AllowOnce).await,
+            RunEnd::Done(StopReason::EndTurn)
+        );
+        assert_eq!(
+            std::fs::read_to_string(f.root.join("a/one.txt")).unwrap(),
+            "1"
         );
     }
 
