@@ -8443,6 +8443,140 @@
         "signature": "pub fn extract_object(raw: &str) -> Result<Value, String>"
       }
     ],
+    "apps/backend/src/process": [
+      {
+        "path": "connor_backend",
+        "kind": "Module",
+        "name": "process",
+        "signature": "pub mod process"
+      },
+      {
+        "path": "connor_backend::process",
+        "kind": "Constant",
+        "name": "MAX_STREAM_BYTES",
+        "signature": "pub const MAX_STREAM_BYTES: usize"
+      },
+      {
+        "path": "connor_backend::process",
+        "kind": "Enum",
+        "name": "ProcessError",
+        "signature": "pub enum ProcessError"
+      },
+      {
+        "path": "connor_backend::process",
+        "kind": "Struct",
+        "name": "ProcessHelpers",
+        "signature": "pub struct ProcessHelpers"
+      },
+      {
+        "path": "connor_backend::process",
+        "kind": "Struct",
+        "name": "ProcessOutput",
+        "signature": "pub struct ProcessOutput"
+      },
+      {
+        "path": "connor_backend::process",
+        "kind": "Struct",
+        "name": "ProcessRequest",
+        "signature": "pub struct ProcessRequest<'a>"
+      },
+      {
+        "path": "connor_backend::process::ProcessError",
+        "kind": "EnumMember",
+        "name": "Spawn",
+        "signature": "Spawn"
+      },
+      {
+        "path": "connor_backend::process::ProcessError",
+        "kind": "EnumMember",
+        "name": "TimedOut",
+        "signature": "TimedOut"
+      },
+      {
+        "path": "connor_backend::process::ProcessError",
+        "kind": "EnumMember",
+        "name": "Wait",
+        "signature": "Wait"
+      },
+      {
+        "path": "connor_backend::process::ProcessError::Spawn",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: Error"
+      },
+      {
+        "path": "connor_backend::process::ProcessError::Wait",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: Error"
+      },
+      {
+        "path": "connor_backend::process::ProcessHelpers",
+        "kind": "StaticMethod",
+        "name": "run",
+        "signature": "pub async fn run(request: ProcessRequest<'_>) -> Result<ProcessOutput, ProcessError>"
+      },
+      {
+        "path": "connor_backend::process::ProcessOutput",
+        "kind": "Field",
+        "name": "dropped",
+        "signature": "pub dropped: u64"
+      },
+      {
+        "path": "connor_backend::process::ProcessOutput",
+        "kind": "Field",
+        "name": "status",
+        "signature": "pub status: ExitStatus"
+      },
+      {
+        "path": "connor_backend::process::ProcessOutput",
+        "kind": "Field",
+        "name": "stderr",
+        "signature": "pub stderr: Vec<u8, Global>"
+      },
+      {
+        "path": "connor_backend::process::ProcessOutput",
+        "kind": "Field",
+        "name": "stdout",
+        "signature": "pub stdout: Vec<u8, Global>"
+      },
+      {
+        "path": "connor_backend::process::ProcessOutput",
+        "kind": "Method",
+        "name": "text",
+        "signature": "pub fn text(&self) -> String"
+      },
+      {
+        "path": "connor_backend::process::ProcessRequest",
+        "kind": "Field",
+        "name": "argv",
+        "signature": "pub argv: &'a [String]"
+      },
+      {
+        "path": "connor_backend::process::ProcessRequest",
+        "kind": "Field",
+        "name": "cwd",
+        "signature": "pub cwd: &'a Path"
+      },
+      {
+        "path": "connor_backend::process::ProcessRequest",
+        "kind": "Field",
+        "name": "max_stream_bytes",
+        "signature": "pub max_stream_bytes: usize"
+      },
+      {
+        "path": "connor_backend::process::ProcessRequest",
+        "kind": "Field",
+        "name": "stdin",
+        "signature": "pub stdin: Option<Vec<u8, Global>>"
+      },
+      {
+        "path": "connor_backend::process::ProcessRequest",
+        "kind": "Field",
+        "name": "timeout",
+        "signature": "pub timeout: Duration"
+      }
+    ],
     "apps/backend/src/providers": [
       {
         "path": "connor_backend",

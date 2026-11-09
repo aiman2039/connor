@@ -106,6 +106,13 @@ and the thread says so; `cargo` commands and `connor check` ask for approval ins
 running from the allowlist; the code index is not built. In CI, pass `--trust` or set
 `CONNOR_TRUST_REPO=1`. See `docs/check.md`.
 
+## Command limits
+
+`run_command`, hooks and checks run in their own process group. The group is killed when
+the command exits, when it times out, and when the turn is cancelled, so background
+children do not stay behind. Connor keeps the last 256 KB of each output stream of a
+command or check (1 MB for a hook) and says how many bytes it dropped.
+
 ## Sandbox
 
 Commands run in an OS sandbox: they can read anywhere and write only to allowed folders.

@@ -4,13 +4,13 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Stdio;
 use std::time::Duration;
 
 use serde::Serialize;
 
 use super::thread::AgentThread;
 use crate::llm::{ContentBlock, Role};
+use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
 use crate::scope::{ComponentCheck, META_FILE, RepoTrust, ScopeHelpers};
 
 const DEFAULT_TIMEOUT_SECS: u64 = 300;
@@ -134,28 +134,25 @@ impl ChecksHelpers {
             ok: false,
             output,
         };
-        let Some((program, args)) = check.command.split_first() else {
+        if check.command.is_empty() {
             return fail("empty command".to_string());
-        };
-        let child = tokio::process::Command::new(program)
-            .args(args)
-            .current_dir(workspace_root)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn();
-        let child = match child {
-            Ok(child) => child,
-            Err(err) => return fail(format!("could not start: {err}")),
-        };
+        }
         let secs = check.timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS);
-        let output =
-            match tokio::time::timeout(Duration::from_secs(secs), child.wait_with_output()).await {
-                Ok(Ok(output)) => output,
-                Ok(Err(err)) => return fail(format!("failed: {err}")),
-                Err(_) => return fail(format!("timed out after {secs}s")),
-            };
+        let run = ProcessHelpers::run(ProcessRequest {
+            argv: &check.command,
+            cwd: workspace_root,
+            stdin: None,
+            timeout: Duration::from_secs(secs),
+            max_stream_bytes: MAX_STREAM_BYTES,
+        });
+        let output = match run.await {
+            Ok(output) => output,
+            Err(ProcessError::Spawn { source }) => {
+                return fail(format!("could not start: {source}"));
+            }
+            Err(ProcessError::Wait { source }) => return fail(format!("failed: {source}")),
+            Err(ProcessError::TimedOut) => return fail(format!("timed out after {secs}s")),
+        };
         if output.status.success() {
             return CheckRun {
                 component: component.to_string(),
@@ -164,9 +161,11 @@ impl ChecksHelpers {
                 output: String::new(),
             };
         }
-        let mut text = String::from_utf8_lossy(&output.stdout).to_string();
-        text.push_str(&String::from_utf8_lossy(&output.stderr));
-        fail(format!("{}\n{}", output.status, Self::tail(text.trim())))
+        fail(format!(
+            "{}\n{}",
+            output.status,
+            Self::tail(output.text().trim())
+        ))
     }
 
     /// The `[check]` note the model sees for failed runs.

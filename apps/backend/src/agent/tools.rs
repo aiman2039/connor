@@ -20,6 +20,7 @@ use super::sandbox::{Sandbox, WritePolicy};
 use super::todo::TodoHelpers;
 use crate::api::BASELINE_FILE;
 use crate::llm::ToolSpec;
+use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
 use crate::scope::{META_FILE, RepoTrust, ScopeHelpers};
 
 pub(super) const MAX_READ_LINES: usize = 2000;
@@ -493,7 +494,7 @@ impl ToolHelpers {
         gate: Gate,
     ) -> Result<ToolOutcome, String> {
         let argv = Self::argv(input);
-        let Some((program, args)) = argv.split_first() else {
+        let Some(program) = argv.first() else {
             return Err("`argv` must be a non-empty array of strings".to_string());
         };
         if gate == Gate::Check && !Self::auto_allowed(ctx.workspace_root, &argv) {
@@ -507,20 +508,19 @@ impl ToolHelpers {
         let policy = Self::write_policy(ctx);
         let specs_before = (sandbox != Sandbox::None).then(|| policy.spec_files());
         let wrapped = sandbox.wrap(&argv, &policy);
-        let (program_run, args_run) = wrapped.split_first().unwrap_or((program, args));
-        let child = tokio::process::Command::new(program_run)
-            .args(args_run)
-            .current_dir(ctx.workspace_root)
-            // Never the parent's stdin: under `connor acp` it carries JSON-RPC.
-            .stdin(std::process::Stdio::null())
-            .kill_on_drop(true)
-            .output();
-        let output = tokio::time::timeout(COMMAND_TIMEOUT, child)
-            .await
-            .map_err(|_| format!("timed out after {}s", COMMAND_TIMEOUT.as_secs()))?
-            .map_err(|err| format!("cannot run `{program}`: {err}"))?;
-        let mut text = String::from_utf8_lossy(&output.stdout).to_string();
-        text.push_str(&String::from_utf8_lossy(&output.stderr));
+        let output = ProcessHelpers::run(ProcessRequest {
+            argv: &wrapped,
+            cwd: ctx.workspace_root,
+            stdin: None,
+            timeout: COMMAND_TIMEOUT,
+            max_stream_bytes: MAX_STREAM_BYTES,
+        })
+        .await
+        .map_err(|err| match err {
+            ProcessError::TimedOut => format!("timed out after {}s", COMMAND_TIMEOUT.as_secs()),
+            other => format!("cannot run `{program}`: {other}"),
+        })?;
+        let text = output.text();
         let code = output
             .status
             .code()
