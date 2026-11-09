@@ -26,6 +26,7 @@ impl Code {
             Self::C0015 => C0015,
             Self::C0016 => C0016,
             Self::C0017 => C0017,
+            Self::C0018 => C0018,
         }
     }
 }
@@ -595,9 +596,12 @@ with findings; `connor check --all` runs every stage.
 const C0011: &str = r#"C0011: a flow step has no code behind it (open circuit).
 
 A `flow` in `.connor.md` lists steps `<from> -> <to>`. Each endpoint is a component
-folder, or `<folder>.<symbol>` for a symbol in that folder. A step is closed when
-the code has a reference from `from` to `to`. A step between two plain folders also
-closes with a Cargo dependency.
+folder, or `<folder>.<symbol>` for a symbol in that folder. A `->` step is closed when
+non-test code in `from` calls `to`; a `=>` step when non-test code uses the type or
+value `to`. A step between two folders needs such a reference too; a `Cargo.toml`
+dependency alone does not close it. An `emits` symbol needs a reference from a function
+of the flow. A call through a trait is a reference to the trait method, not to an
+implementation: name the trait method, `Trait::method`, in the step.
 
 Why it matters: a flow is a schematic of how the components work together. A step
 with no code behind it is a wire that is not connected. The diagram says something
@@ -630,14 +634,17 @@ Stage: 4 of 4 (flows). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.
 "#;
 
-const C0012: &str = r"C0012: a flow step names a symbol or folder that does not exist.
+const C0012: &str = r"C0012: a flow step or `emits` does not name exactly one symbol.
 
-Each flow step endpoint must name a component folder (a folder with `.connor.jsonc`), and
-an optional symbol defined in that folder. Connor looks up the symbol by name in the
-SCIP index.
+Each flow endpoint must name a component folder (a folder with `.connor.jsonc`), and an
+optional symbol defined in that folder. A method must be written with its type,
+`Type::method`. Connor matches the symbol in the SCIP index, and only code outside tests
+counts. A name that matches several symbols is ambiguous; a name that matches none, or
+only test code, is unknown. `emits` must name a `<folder>.<symbol>`.
 
-Why it matters: a step with an unknown endpoint cannot be checked. It is usually a
-typo or a rename that the spec did not follow.
+Why it matters: a step with an unknown or ambiguous endpoint cannot be checked. It is
+usually a typo or a rename that the spec did not follow, and a bare name can pass by
+matching the wrong function.
 
 Example:
 
@@ -651,11 +658,47 @@ Example:
     error[C0012]: flow `f` step `a.run -> b.missing`: unknown symbol `missing` in `b`
       --> a/.connor.md:4
 
-Fix: use a component folder and a symbol defined in it. After a rename, update the
-step to the new name.
+Fix: use a component folder and one symbol defined in it, qualified when it is a
+method. After a rename, update the step to the new name.
 
 Suppress: you cannot suppress C0012. A step that names nothing must be fixed. An
 `allow` for C0012 gives C0006.
+
+Stage: 4 of 4 (flows). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
+";
+
+const C0018: &str = r"C0018: a flow is not a connected path, or an arrow does not fit its symbols.
+
+A flow is one connected path through the code. Each step must start where the previous
+step ended; write `branch` to leave a point the flow already reached. `->` means a call,
+so both ends must be functions (or component folders). `=>` means the use of a type or
+value, so its target must not be a function. A flow with no steps is also reported.
+
+Why it matters: unconnected steps and a type mention read as a call make a diagram
+look true when the code does not do that sequence.
+
+Example:
+
+    a/.connor.md:
+      ```connor
+      component a
+      uses b
+      flow f
+        a.run -> b.hello
+        a.stop -> b.Config
+      ```
+
+    error[C0018]: flow `f` step `a.stop -> b.Config` does not continue from `b.hello`; start the line with `branch` to leave an earlier point
+      --> a/.connor.md:5
+    error[C0018]: flow `f` step `a.stop -> b.Config`: `b.Config` is not a function; `->` is a call, use `=>` for a type or value
+      --> a/.connor.md:5
+
+Fix: make each step continue from the last one, use `branch` to go back to an earlier
+point, and pick the arrow that matches what the code does.
+
+Suppress: you cannot suppress C0018. A flow with a wrong shape must be fixed. An
+`allow` for C0018 gives C0006.
 
 Stage: 4 of 4 (flows). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.

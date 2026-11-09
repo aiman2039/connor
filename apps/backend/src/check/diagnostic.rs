@@ -83,11 +83,13 @@ pub enum Code {
     C0016,
     /// The search of a `machine` found a dead end, an unreachable state or a broken invariant.
     C0017,
+    /// A flow is not a connected path, or a step's arrow does not fit its symbols.
+    C0018,
 }
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -105,6 +107,7 @@ impl Code {
         Self::C0015,
         Self::C0016,
         Self::C0017,
+        Self::C0018,
     ];
 
     /// The stage that reports this code. C0007 is reported in the later of
@@ -116,7 +119,7 @@ impl Code {
             Self::C0004 | Self::C0005 | Self::C0010 | Self::C0013 | Self::C0015 => {
                 Stage::Dependencies
             }
-            Self::C0011 | Self::C0012 | Self::C0016 | Self::C0017 => Stage::Flows,
+            Self::C0011 | Self::C0012 | Self::C0016 | Self::C0017 | Self::C0018 => Stage::Flows,
         }
     }
 

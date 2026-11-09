@@ -136,11 +136,11 @@ describe('declared flows', () => {
   const flow = {
     name: 'check',
     line: 7,
-    emits: ['report'],
+    emits: [{ event: { folder: 'apps/backend/src/check', symbol: 'CheckReport' }, line: 11 }],
     steps: [
-      { from: { folder: 'apps/cli', symbol: 'execute' }, to: { folder: 'apps/backend/src/check', symbol: 'run' }, line: 8 },
-      { from: { folder: 'apps/backend/src/check', symbol: 'run' }, to: { folder: 'apps/backend/src/scip', symbol: null }, line: 9 },
-      { from: { folder: 'apps/backend', symbol: null }, to: { folder: 'apps/cli', symbol: null }, line: 10 },
+      { from: { folder: 'apps/cli', symbol: 'execute' }, to: { folder: 'apps/backend/src/check', symbol: 'run' }, kind: 'call' as const, line: 8 },
+      { from: { folder: 'apps/backend/src/check', symbol: 'run' }, to: { folder: 'apps/backend/src/scip', symbol: null }, kind: 'call' as const, line: 9 },
+      { from: { folder: 'apps/backend', symbol: null }, to: { folder: 'apps/cli', symbol: null }, kind: 'call' as const, line: 10 },
     ],
   };
 
@@ -334,9 +334,9 @@ describe('overlay edge cases', () => {
       line: 1,
       emits: [],
       steps: [
-        { from: { folder: 'a/x', symbol: 'run' }, to: { folder: 'a/y', symbol: null }, line: 2 },
-        { from: { folder: 'a', symbol: null }, to: { folder: 'b', symbol: 'go' }, line: 3 },
-        { from: { folder: 'b', symbol: null }, to: { folder: 'zz', symbol: null }, line: 4 },
+        { from: { folder: 'a/x', symbol: 'run' }, to: { folder: 'a/y', symbol: null }, kind: 'call' as const, line: 2 },
+        { from: { folder: 'a', symbol: null }, to: { folder: 'b', symbol: 'go' }, kind: 'call' as const, line: 3 },
+        { from: { folder: 'b', symbol: null }, to: { folder: 'zz', symbol: null }, kind: 'call' as const, line: 4 },
       ],
     };
     const open = finding('C0011', '.', 'f', '.connor.md');

@@ -117,8 +117,10 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `acyclic off` | Root component only: turn off the cycle rule (C0015), which is on by default. |
 | `allow <code> <target> reason "<why>"` | Suppress one finding. Use it only for an intentional, temporary exception. |
 | `flow <name>` | Start a flow. The indented lines below it are its steps. |
-| `  <from> -> <to>` | A flow step. Each end is `<folder>` or `<folder>.<symbol>`. Code must call from `from` to `to` (C0011). |
-| `  emits <event>` | A note on the flow. Shown in diagrams; not checked. |
+| `  <from> -> <to>` | A call step. Each end is `<folder>` or `<folder>.<symbol>`; a method is `Type::method`. Non-test code in `from` must call `to` (C0011). |
+| `  <from> => <to>` | A use step: `from` uses the type or value `to` (C0011). |
+| `  branch <from> -> <to>` | A step that leaves a point the flow already reached. Without `branch`, a step must start where the previous step ended (C0018). `=>` is allowed too. |
+| `  emits <folder>.<symbol>` | The flow produces this symbol. It must exist (C0012) and a function of the flow must refer to it (C0011). |
 | `machine <name>` | Start a state machine. The indented lines below it declare it. |
 | `  enum <folder>.<symbol>` | The code enum of the states (its variants in snake_case). |
 | `  table <folder>.<symbol>` | The code table of `(From, Event, To)` entries. |
@@ -156,22 +158,34 @@ allow C0011 open reason "planned flow, built in the next change"
 
 ### Flows
 
-A flow is a short schematic of how components work together. Each step must have real
-code behind it. From `apps/cli/.connor.md`:
+A flow is a short, connected schematic of how components work together: one path through
+the code. Each step starts where the previous step ended; `branch` goes back to a point
+the flow already reached. From `apps/cli/.connor.md`:
 
 ```connor
 component apps/cli
 # (purpose, uses and never lines left out here)
 # `connor check`: the CLI runs the checker stage by stage; the dependency stage loads the SCIP index.
 flow check
-  apps/cli.execute -> apps/backend/src/check.run
-  apps/backend/src/check.run -> apps/backend/src/check.stage_findings
-  apps/backend/src/check.stage_findings -> apps/backend/src/check.code_facts
-  apps/backend/src/check.code_facts -> apps/backend/src/check.load_scip
-  emits report
+  apps/cli.CheckCommand::execute -> apps/backend/src/check.CheckHelpers::run
+  apps/backend/src/check.CheckHelpers::run -> apps/backend/src/check.CheckHelpers::stage_findings
+  apps/backend/src/check.CheckHelpers::stage_findings -> apps/backend/src/check.CheckHelpers::code_facts
+  apps/backend/src/check.CheckHelpers::code_facts -> apps/backend/src/check.DependencyHelpers::load_scip
+  emits apps/backend/src/check.CheckReport
 ```
 
-A step to a symbol that does not exist is C0012. A step with no call behind it is C0011.
+`->` is a call, `=>` is the use of a type or value (for example a `struct`). A method is
+written `Type::method` (for a Rust trait method, the type is the trait); a free function
+may be written bare or with its module (`deps::owner`). A name that matches two
+functions is a finding, and so is a name that only exists in test code.
+
+Only non-test code counts. A call through a trait is a reference to the trait method, not
+to an implementation, so a step for it names the trait method. A `Cargo.toml` line is
+not a call.
+
+A step to a symbol that does not exist or is ambiguous is C0012. A step with no call
+behind it is C0011. A step that does not continue the path, or whose arrow does not fit
+its symbols, is C0018.
 
 ### Machines
 

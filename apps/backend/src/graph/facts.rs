@@ -431,6 +431,7 @@ mod tests {
                 signature: String::new(),
                 kind: "Function".to_string(),
                 callable: true,
+                test: false,
             }],
             ..ScipGraph::default()
         };

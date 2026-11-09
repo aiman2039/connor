@@ -364,8 +364,8 @@ export interface SpecEndpoint {
 export interface SpecFlow {
   name: string;
   line: number;
-  steps: { from: SpecEndpoint; to: SpecEndpoint; line: number }[];
-  emits: string[];
+  steps: { from: SpecEndpoint; to: SpecEndpoint; kind: 'call' | 'type_use'; branch?: boolean; line: number }[];
+  emits: { event: SpecEndpoint; line: number }[];
 }
 
 export interface SpecView {

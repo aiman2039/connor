@@ -19,8 +19,9 @@
 //! never apps/frontend
 //! allow C0004 apps/backend/src/llm reason "migration until v2"
 //! flow check
-//!   apps/cli.execute -> apps/backend/src/check.run
-//!   emits report
+//!   apps/cli.CheckCommand::execute -> apps/backend/src/check.CheckHelpers::run
+//!   apps/backend/src/check.CheckHelpers::run => apps/backend/src/check.CheckReport
+//!   emits apps/backend/src/check.CheckReport
 //! machine run
 //!   enum apps/cli.Phase
 //!   table apps/cli.PHASE_TABLE
@@ -85,13 +86,35 @@ pub struct Flow {
     pub name: String,
     pub line: usize,
     pub steps: Vec<FlowStep>,
-    pub emits: Vec<String>,
+    pub emits: Vec<FlowEmit>,
 }
 
+/// One step of a flow: `[branch] <from> -> <to>` (a call) or `=>` (a type or value use).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FlowStep {
     pub from: Endpoint,
     pub to: Endpoint,
+    pub kind: StepKind,
+    /// `branch`: the step leaves an earlier point of the flow, not the previous step.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub branch: bool,
+    pub line: usize,
+}
+
+/// What a step claims. `~>` (reachable, not direct) is reserved for a later change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepKind {
+    /// `->`: `from` calls `to`.
+    Call,
+    /// `=>`: `from` uses the type or value `to`.
+    TypeUse,
+}
+
+/// `emits <folder>.<symbol>`: the flow produces this symbol.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FlowEmit {
+    pub event: Endpoint,
     pub line: usize,
 }
 
