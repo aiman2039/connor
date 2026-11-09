@@ -17,6 +17,7 @@ mod api;
 mod baseline;
 mod chat;
 mod model;
+mod notify;
 mod render;
 mod sarif;
 mod trace;

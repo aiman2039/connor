@@ -15049,6 +15049,18 @@
         "signature": "pub fn execute(args: &ChatArgs) -> Result<ExitCode, String>"
       },
       {
+        "path": "connor_cli::notify",
+        "kind": "Struct",
+        "name": "TerminalNotify",
+        "signature": "pub struct TerminalNotify"
+      },
+      {
+        "path": "connor_cli::notify::TerminalNotify",
+        "kind": "StaticMethod",
+        "name": "run_ended",
+        "signature": "pub fn run_ended(goal: &str, paused: bool)"
+      },
+      {
         "path": "connor_cli::render",
         "kind": "Struct",
         "name": "FixView",

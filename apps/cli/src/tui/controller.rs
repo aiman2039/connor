@@ -32,6 +32,7 @@ use super::queue::RunOutcome;
 use super::state::{App, Overlay, Popup, Status};
 use super::transcript::{Entry, TokenUse, Transcript};
 use super::tree::TreeHelpers;
+use crate::notify::TerminalNotify;
 
 /// Lines a page key moves.
 const PAGE: isize = 10;
@@ -543,8 +544,18 @@ impl Controller {
         }
         self.app.status.scope = self.scope();
         self.refresh_threads();
+        self.notify_user(&result);
         self.after_history_job(result.is_ok());
         self.after_run(outcome);
+    }
+
+    /// A terminal notification when the run needs the user or finished.
+    fn notify_user(&self, result: &Result<RunEnd, String>) {
+        let paused = matches!(result, Ok(RunEnd::Paused(_)));
+        if paused || matches!(result, Ok(RunEnd::Done(_))) {
+            let goal = self.open.as_ref().map_or("", |o| o.header.goal.as_str());
+            TerminalNotify::run_ended(goal, paused);
+        }
     }
 
     /// How the run ended, for the queue: a cancelled run never sends the queue.
