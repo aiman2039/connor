@@ -8,6 +8,7 @@
 //! The last result of each hook (by event, command and tools filter) is kept in memory for
 //! `/hooks`; it covers the runs of this process only.
 
+use crate::text::{Clip, Limit, TextHelpers};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -297,14 +298,11 @@ impl HookHelpers {
     }
 
     fn cap(text: &str) -> String {
-        if text.len() <= MAX_TEXT_BYTES {
-            return text.to_string();
-        }
-        let cut = (0..=MAX_TEXT_BYTES)
-            .rev()
-            .find(|i| text.is_char_boundary(*i))
-            .unwrap_or(0);
-        format!("{}… [truncated]", &text[..cut])
+        TextHelpers::clip(Clip {
+            text,
+            limit: Limit::Bytes(MAX_TEXT_BYTES),
+            mark: "… [truncated]",
+        })
     }
 }
 

@@ -10,6 +10,7 @@
 
 mod redact;
 
+use crate::text::{Clip, Limit, TextHelpers};
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -302,14 +303,11 @@ impl FeedbackLog {
     }
 
     fn truncate(text: &str) -> String {
-        if text.len() <= MAX_TEXT_BYTES {
-            return text.to_string();
-        }
-        let mut end = MAX_TEXT_BYTES;
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        format!("{}{TRUNCATED_MARK}", &text[..end])
+        TextHelpers::clip(Clip {
+            text,
+            limit: Limit::Bytes(MAX_TEXT_BYTES),
+            mark: TRUNCATED_MARK,
+        })
     }
 
     fn now_ms() -> u64 {

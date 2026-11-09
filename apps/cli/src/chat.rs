@@ -1,6 +1,7 @@
 //! `connor chat`: one message to the agent loop, then exit. `connor tui` is the
 //! interactive session.
 
+use connor_backend::text::{Clip, Limit, TextHelpers};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -565,11 +566,11 @@ impl Render {
 
     fn short(text: &str, max: usize) -> String {
         let one_line = text.trim().replace('\n', " ⏎ ");
-        if one_line.chars().count() <= max {
-            one_line
-        } else {
-            format!("{}…", one_line.chars().take(max).collect::<String>())
-        }
+        TextHelpers::clip(Clip {
+            text: &one_line,
+            limit: Limit::Chars(max),
+            mark: "…",
+        })
     }
 }
 
