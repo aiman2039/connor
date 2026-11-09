@@ -2,6 +2,8 @@
 // a run. Pure helpers; AgentPanel holds the state. Same rules as `connor tui`
 // (apps/cli/src/tui/history.rs, queue.rs).
 
+import { safeStorage } from '../ui/safeStorage.js';
+
 /** localStorage key: this browser's sent messages and commands. */
 export const HISTORY_KEY = 'connor.inputHistory';
 /** Entries kept in this browser. */
@@ -72,14 +74,6 @@ export function saveHistory(list: HistoryEntry[], storage: Pick<Storage, 'setIte
     storage?.setItem(HISTORY_KEY, JSON.stringify(list));
   } catch {
     // Private mode or full storage: the history is just not kept.
-  }
-}
-
-function safeStorage(): Storage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
   }
 }
 
