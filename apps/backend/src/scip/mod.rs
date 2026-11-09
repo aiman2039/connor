@@ -189,6 +189,18 @@ impl ScipIndex {
         self.shared.annotate(statuses)
     }
 
+    /// Raised each time a new graph replaces the last good one (a rescan or a load
+    /// that rebuilt). Callers that derive data from the graph key on it.
+    pub fn generation(&self) -> u64 {
+        self.shared.generation()
+    }
+
+    /// Swaps in an empty graph, as a finished rescan does.
+    #[cfg(test)]
+    pub(crate) fn publish_for_test(&self) {
+        self.shared.install(Arc::default());
+    }
+
     /// True while a watcher rebuilds this index in the background.
     pub fn watching(&self) -> bool {
         self.shared.watching()

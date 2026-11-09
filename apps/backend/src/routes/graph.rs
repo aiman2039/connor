@@ -219,14 +219,16 @@ impl From<VersionedGraph> for GraphApiResponse {
 }
 
 impl RouteHelpers {
-    /// Builds a graph off the async runtime: indexers and git can take minutes on a cold cache.
+    /// Gets a graph off the async runtime: indexers and git can take minutes on a cold cache.
     pub(super) async fn build_graph(
         state: &Arc<SharedState>,
         mode: GraphMode,
     ) -> Result<VersionedGraph, BackendError> {
         let state = Arc::clone(state);
         tokio::task::spawn_blocking(move || {
-            GraphHelpers::build(&state.workspace_root, mode, &state.scip)
+            state
+                .graph_cache
+                .load(&state.workspace_root, mode, &state.scip)
         })
         .await
         .map_err(|err| BackendError::Provider {

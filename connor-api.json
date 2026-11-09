@@ -7241,6 +7241,18 @@
         "signature": "pub workspace_root: String"
       },
       {
+        "path": "connor_backend::graph::cache",
+        "kind": "Struct",
+        "name": "GraphCache",
+        "signature": "pub struct GraphCache"
+      },
+      {
+        "path": "connor_backend::graph::cache::GraphCache",
+        "kind": "Method",
+        "name": "load",
+        "signature": "pub fn load(&self, workspace_root: &Path, mode: GraphMode, scip: &ScipIndex) -> Result<VersionedGraph, BackendError>"
+      },
+      {
         "path": "connor_backend::graph::compare",
         "kind": "Struct",
         "name": "CompareHelpers",
@@ -9475,6 +9487,12 @@
         "kind": "StaticMethod",
         "name": "default_root_scope",
         "signature": "pub fn default_root_scope() -> String"
+      },
+      {
+        "path": "connor_backend::routes::SharedState",
+        "kind": "Field",
+        "name": "graph_cache",
+        "signature": "pub graph_cache: GraphCache"
       },
       {
         "path": "connor_backend::routes::SharedState",
@@ -11891,6 +11909,12 @@
         "kind": "Method",
         "name": "annotate",
         "signature": "pub fn annotate(&self, statuses: Vec<IndexStatus>) -> Vec<LiveIndexStatus>"
+      },
+      {
+        "path": "connor_backend::scip::ScipIndex",
+        "kind": "Method",
+        "name": "generation",
+        "signature": "pub fn generation(&self) -> u64"
       },
       {
         "path": "connor_backend::scip::ScipIndex",
