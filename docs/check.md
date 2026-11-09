@@ -52,7 +52,7 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0011 | A flow step has no code behind it. | Implement the call, or change the step. | Yes (target = flow name) | No |
 | C0012 | A flow step names an unknown folder or symbol. | Fix the name (often after a rename). | No | No |
 | C0013 | A component's public Rust API changed since `connor-api.json`. | Review with `connor api diff`, then `connor api snapshot`. | Yes (target = the component itself) | No |
-| C0014 | Warning: a component owns more than 40 source files or 10,000 lines directly, without tests. It does not fail the check. | Move the code into sub-folders with their own `.connor.jsonc`. | Yes | No |
+| C0014 | Warning: a component owns more than 40 source files or 10,000 lines directly, without tests. It does not fail the check. | Move the code into sub-folders with their own `.connor.jsonc`. `connor init` proposes a split from the imports and moves nothing. | Yes | No |
 
 The `allow` target is the dependency folder for C0003, C0004, C0005 and C0010, the folder
 without `.connor.jsonc` for C0001, the flow name for C0011, and the component folder for

@@ -66,6 +66,8 @@ pub struct FolderLayout {
     /// Folders with a `.connor.jsonc` file, sorted (`.` first).
     pub components: Vec<String>,
     pub uncovered: Vec<Uncovered>,
+    /// Components `connor check` reports as C0014 (and no `allow` covers).
+    pub oversized: Vec<String>,
 }
 
 /// Valid specs of all components, plus how many specs failed to parse.
@@ -105,8 +107,15 @@ impl CheckHelpers {
     pub fn layout(workspace_root: &Path) -> Result<FolderLayout, BackendError> {
         let folders = ComponentHelpers::scan(workspace_root)?;
         let loaded = ComponentHelpers::load(workspace_root, &folders)?;
-        let missing = ComponentHelpers::missing_connor(&folders);
-        let uncovered = AllowHelpers::apply(&loaded.components, missing)
+        let mut raw = ComponentHelpers::missing_connor(&folders);
+        raw.extend(ComponentHelpers::oversized(workspace_root, &folders));
+        let found = AllowHelpers::apply(&loaded.components, raw);
+        let oversized = found
+            .iter()
+            .filter(|d| d.code == Code::C0014)
+            .filter_map(|d| d.target.clone())
+            .collect();
+        let uncovered = found
             .into_iter()
             .filter(|d| d.code == Code::C0001)
             .filter_map(|d| {
@@ -120,6 +129,7 @@ impl CheckHelpers {
         Ok(FolderLayout {
             components: loaded.components.into_iter().map(|c| c.folder).collect(),
             uncovered,
+            oversized,
         })
     }
 

@@ -413,6 +413,36 @@ impl ExplorerHelpers {
         Some(lang.to_string())
     }
 
+    /// Rust, TypeScript and JavaScript files directly in `dir`, sorted, and the
+    /// `(importer, imported)` pairs between them. `None` when `dir` cannot be read.
+    pub fn sibling_imports(dir: &Path) -> Option<(Vec<String>, Vec<(String, String)>)> {
+        let mut files: Vec<String> = std::fs::read_dir(dir)
+            .ok()?
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| {
+                Self::language_for(name)
+                    .is_some_and(|l| matches!(l.as_str(), "Rust" | "TypeScript" | "JavaScript"))
+            })
+            .collect();
+        files.sort();
+        let by_slug: std::collections::HashMap<String, &String> = files
+            .iter()
+            .map(|f| (GraphScanHelpers::slug_for(&Self::join_rel("x", f)), f))
+            .collect();
+        let imports = Self::intra_folder_edges("x", dir, &files)
+            .iter()
+            .filter_map(|e| {
+                Some((
+                    (*by_slug.get(&e.from)?).clone(),
+                    (*by_slug.get(&e.to)?).clone(),
+                ))
+            })
+            .collect();
+        Some((files, imports))
+    }
+
     /// Finds import/dependency lines between sibling files inside one folder.
     fn intra_folder_edges(rel: &str, dir: &Path, files: &[String]) -> Vec<FlowEdge> {
         let mut edges = Vec::new();

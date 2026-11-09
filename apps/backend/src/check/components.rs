@@ -250,7 +250,7 @@ impl ComponentHelpers {
                 message: format!(
                     "component `{folder}` owns {files} source files and {lines} lines (limits: {MAX_OWN_FILES} files, {MAX_OWN_LINES} lines)"
                 ),
-                help: Some("move the code into sub-folders; each one becomes a component".to_string()),
+                help: Some("move the code into sub-folders; each one becomes a component (`connor init` proposes a split)".to_string()),
                 component: Some(folder.to_string()),
                 target: Some(folder.to_string()),
                 stage: Stage::Metadata,

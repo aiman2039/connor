@@ -7,6 +7,7 @@
 //! `.connor.md`, or a confirmed prose refresh of an existing one.
 
 mod spec;
+mod split;
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -19,6 +20,9 @@ use crate::error::BackendError;
 use crate::scip::ScipIndex;
 use crate::scope::{ConnorFolderMeta, META_FILE};
 use crate::spec::{MigrateHelpers, SPEC_FILE};
+
+use split::SplitHelpers;
+pub use split::{SplitGroup, SplitProposal};
 
 pub use spec::{
     ApplyProposal, InitTarget, RefreshAsk, RefreshInput, SpecInitHelpers, SpecProposal,
@@ -57,6 +61,8 @@ pub struct InitPlan {
     pub placeholders: Vec<String>,
     /// Connor folders (`.connor-state/`, `.connor-cache/`) to append to `.gitignore`.
     pub gitignore: Vec<String>,
+    /// Proposed sub-components for oversized components. Nothing is moved.
+    pub splits: Vec<SplitProposal>,
 }
 
 /// A new component's `.connor.jsonc` values.
@@ -86,6 +92,11 @@ impl InitHelpers {
             });
         }
         plan.gitignore = Self::missing_gitignore_lines(workspace_root);
+        plan.splits = layout
+            .oversized
+            .iter()
+            .filter_map(|folder| SplitHelpers::propose(workspace_root, folder))
+            .collect();
         Ok(plan)
     }
 
