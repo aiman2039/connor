@@ -1,13 +1,9 @@
-import { edgeDetails, evidenceFor, type OverlayEdge, type Proposal, type proposalsByVisiblePair } from './chart/chartView.js';
+import { edgeDetails, evidenceFor, statusLabel, type OverlayEdge, type Proposal, type proposalsByVisiblePair } from './chart/chartView.js';
 import { canDrill, hasSymbols } from './chart/componentLevel.js';
 import { EvidenceGroups } from './chart/EvidenceGroups.js';
 import { META_FILE, componentFile } from './files/componentFiles.js';
-import type { FilePreview, FlowEdge, FlowNode, NodeStatus } from './api/types.js';
-
-export interface NodeUi {
-  status: NodeStatus;
-  comments: string[];
-}
+import type { NodeUi } from './chart/nodeUi.js';
+import type { FilePreview, FlowEdge, FlowNode } from './api/types.js';
 
 /** Evidence not already in the grouped list: incoming only for components. */
 function isExtraEvidence(e: FlowEdge, node: FlowNode): boolean {
@@ -200,7 +196,7 @@ export function InspectorTab({
             </div>
             <span className={`status status-${selectedUi.status}`}>
               {selected.kind === 'folder' || selected.kind === 'file'
-                ? selectedUi.status
+                ? statusLabel(selectedUi.status, selected)
                 : (selected.kind ?? 'symbol')}
             </span>
           </div>
@@ -301,7 +297,7 @@ export function InspectorTab({
             <button
               onClick={() =>
                 patchUi(selected.id, {
-                  status: selectedUi.status === 'locked' ? 'draft' : 'locked',
+                  status: selectedUi.status === 'locked' ? selected.status : 'locked',
                 })
               }
             >

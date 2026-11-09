@@ -12203,6 +12203,18 @@
       {
         "path": "connor_backend::scope",
         "kind": "Enum",
+        "name": "ComponentStatus",
+        "signature": "pub enum ComponentStatus"
+      },
+      {
+        "path": "connor_backend::scope",
+        "kind": "Enum",
+        "name": "Freshness",
+        "signature": "pub enum Freshness"
+      },
+      {
+        "path": "connor_backend::scope",
+        "kind": "Enum",
         "name": "HookEvent",
         "signature": "pub enum HookEvent"
       },
@@ -12333,6 +12345,18 @@
         "signature": "pub timeout_secs: Option<u64>"
       },
       {
+        "path": "connor_backend::scope::ComponentStatus",
+        "kind": "EnumMember",
+        "name": "Approved",
+        "signature": "Approved"
+      },
+      {
+        "path": "connor_backend::scope::ComponentStatus",
+        "kind": "EnumMember",
+        "name": "Draft",
+        "signature": "Draft"
+      },
+      {
         "path": "connor_backend::scope::ConnorFolderMeta",
         "kind": "Field",
         "name": "allow",
@@ -12408,7 +12432,7 @@
         "path": "connor_backend::scope::ConnorFolderMeta",
         "kind": "Field",
         "name": "status",
-        "signature": "pub status: Option<String>"
+        "signature": "pub status: Option<ComponentStatus>"
       },
       {
         "path": "connor_backend::scope::ConnorFolderMeta",
@@ -12475,6 +12499,12 @@
         "kind": "Field",
         "name": "folder",
         "signature": "pub folder: String"
+      },
+      {
+        "path": "connor_backend::scope::FlowNode",
+        "kind": "Field",
+        "name": "freshness",
+        "signature": "pub freshness: Freshness"
       },
       {
         "path": "connor_backend::scope::FlowNode",
@@ -12563,14 +12593,8 @@
       {
         "path": "connor_backend::scope::FlowNode",
         "kind": "Field",
-        "name": "stale",
-        "signature": "pub stale: bool"
-      },
-      {
-        "path": "connor_backend::scope::FlowNode",
-        "kind": "Field",
-        "name": "stale_reason",
-        "signature": "pub stale_reason: Option<String>"
+        "name": "status",
+        "signature": "pub status: ComponentStatus"
       },
       {
         "path": "connor_backend::scope::FlowNode",
@@ -12589,6 +12613,42 @@
         "kind": "Field",
         "name": "y",
         "signature": "pub y: f64"
+      },
+      {
+        "path": "connor_backend::scope::Freshness",
+        "kind": "EnumMember",
+        "name": "Fresh",
+        "signature": "Fresh"
+      },
+      {
+        "path": "connor_backend::scope::Freshness",
+        "kind": "EnumMember",
+        "name": "Stale",
+        "signature": "Stale"
+      },
+      {
+        "path": "connor_backend::scope::Freshness",
+        "kind": "EnumMember",
+        "name": "Unreviewed",
+        "signature": "Unreviewed"
+      },
+      {
+        "path": "connor_backend::scope::Freshness",
+        "kind": "Method",
+        "name": "is_stale",
+        "signature": "pub fn is_stale(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::scope::Freshness",
+        "kind": "Method",
+        "name": "stale_reason",
+        "signature": "pub fn stale_reason(&self) -> Option<&str>"
+      },
+      {
+        "path": "connor_backend::scope::Freshness::Stale",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
       },
       {
         "path": "connor_backend::scope::GraphScanHelpers",

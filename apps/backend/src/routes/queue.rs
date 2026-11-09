@@ -20,7 +20,9 @@ use crate::bisect::{
 use crate::config::{CompilePromptInput, ConfigHelpers, HarnessConfig};
 use crate::error::BackendError;
 use crate::llm::{JsonAskInput, ModelClient, StructuredHelpers};
-use crate::scope::{ConnorMetaLock, META_FILE, ScopeHelpers, WriteCheckInput, WriteGateDecision};
+use crate::scope::{
+    ComponentStatus, ConnorMetaLock, META_FILE, ScopeHelpers, WriteCheckInput, WriteGateDecision,
+};
 
 const QUEUE_MAX_TOKENS: u32 = 8_000;
 
@@ -319,7 +321,7 @@ impl QueueHelpers {
                 existing.spec.push(spec_line);
             }
         }
-        existing.status = Some("approved".to_string());
+        existing.status = Some(ComponentStatus::Approved);
         lock.save(&existing)
     }
 
@@ -473,7 +475,7 @@ mod tests {
         assert!(QueueHelpers::submit(&root, &mut thread).unwrap());
         let meta = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
         assert_eq!(meta.spec.len(), 1, "{:?}", meta.spec);
-        assert_eq!(meta.status.as_deref(), Some("approved"));
+        assert_eq!(meta.status, Some(ComponentStatus::Approved));
         let _ = std::fs::remove_dir_all(&root);
     }
 

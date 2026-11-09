@@ -1,5 +1,5 @@
 import { SPEC_FILE, componentFile } from '../files/componentFiles.js';
-import type { CheckCycle, CheckDiagnostic, ComponentIntent, FlowEdge, FlowNode, GraphDiff, SpecFlow, SpecView } from '../api/types.js';
+import type { CheckCycle, CheckDiagnostic, ComponentIntent, FlowEdge, FlowNode, GraphDiff, NodeStatus, SpecFlow, SpecView } from '../api/types.js';
 
 /** Stable identity of a directed edge between two nodes. */
 export function edgeKey(edge: Pick<FlowEdge, 'from' | 'to'>): string {
@@ -493,17 +493,36 @@ export interface RefreshResult {
   failed: { component: string; error: string }[];
 }
 
+type WithFreshness = Pick<FlowNode, 'freshness'>;
+
+const isStale = (node: WithFreshness): boolean => node.freshness.state === 'stale';
+
 /** Folders of the stale nodes, sorted. */
-export function staleFolders(nodes: readonly Pick<FlowNode, 'folder' | 'stale'>[]): string[] {
+export function staleFolders(nodes: readonly Pick<FlowNode, 'folder' | 'freshness'>[]): string[] {
   return nodes
-    .filter((n) => n.stale)
+    .filter(isStale)
     .map((n) => n.folder)
     .sort();
 }
 
 /** True when the Stale overlay is on and the node is not stale (it is drawn faded). */
-export function dimmedForStale(node: Pick<FlowNode, 'stale'>, staleOverlay: boolean): boolean {
-  return staleOverlay && !node.stale;
+export function dimmedForStale(node: WithFreshness, staleOverlay: boolean): boolean {
+  return staleOverlay && !isStale(node);
+}
+
+/** The stale badge of a chart card. `show` is false outside components mode. */
+export function staleBadge({ freshness }: WithFreshness, show: boolean): { stale: boolean; staleReason: string | null } {
+  return freshness.state === 'stale' && show ? { stale: true, staleReason: freshness.reason } : { stale: false, staleReason: null };
+}
+
+/** Why the node is stale, for a menu hint; `null` when it is not. */
+export function staleHint({ freshness }: WithFreshness): string | null {
+  return freshness.state === 'stale' ? `Stale: ${freshness.reason}` : null;
+}
+
+/** Status text for the inspector. A component never reviewed against the code says so. */
+export function statusLabel(status: NodeStatus, { freshness }: WithFreshness): string {
+  return freshness.state === 'unreviewed' ? `${status} · unreviewed` : status;
 }
 
 /** One toast line for a refresh result, and its level. */

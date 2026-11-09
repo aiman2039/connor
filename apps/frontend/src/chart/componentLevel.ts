@@ -133,8 +133,8 @@ export function componentLevel(input: ComponentLevelInput): { nodes: FlowNode[];
         oneLiner: `outside this level · ${c.folder}`,
         paragraph: c.oneLiner,
         spec: [],
-        stale: false,
-        staleReason: null,
+        status: 'draft',
+        freshness: { state: 'unreviewed' },
         childCount: 0,
       });
     }
@@ -172,8 +172,8 @@ export function componentLevel(input: ComponentLevelInput): { nodes: FlowNode[];
       paragraph: `Files under '${path}' that are in no child component.`,
       spec: [],
       kind: OWN_FILES_KIND,
-      stale: false,
-      staleReason: null,
+      status: 'draft',
+      freshness: { state: 'unreviewed' },
       hasConnorFile: false,
       hasAgentsMd: false,
       childCount: ownEntries.length,

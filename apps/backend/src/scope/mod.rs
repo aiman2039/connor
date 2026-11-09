@@ -19,6 +19,42 @@ pub const META_FILE: &str = ".connor.jsonc";
 /// Build output and vendored code, skipped even when not git-ignored.
 const SKIPPED_DIRS: [&str; 2] = ["target", "node_modules"];
 
+/// Whether a human accepted a component's description. Stored in `.connor.jsonc`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ComponentStatus {
+    #[default]
+    Draft,
+    Approved,
+}
+
+/// How a component's description relates to the current code facts.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "lowercase")]
+pub enum Freshness {
+    /// No `factsHash`: the description was never reviewed against the code.
+    #[default]
+    Unreviewed,
+    Fresh,
+    /// The facts changed since the review. `reason` is e.g. "edges 3→4, files changed".
+    Stale {
+        reason: String,
+    },
+}
+
+impl Freshness {
+    pub fn is_stale(&self) -> bool {
+        matches!(self, Self::Stale { .. })
+    }
+
+    pub fn stale_reason(&self) -> Option<&str> {
+        match self {
+            Self::Stale { reason } => Some(reason),
+            Self::Unreviewed | Self::Fresh => None,
+        }
+    }
+}
+
 /// Per-folder `.connor.jsonc` metadata file stored alongside `AGENTS.md`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,7 +65,7 @@ pub struct ConnorFolderMeta {
     #[serde(default)]
     pub spec: Vec<String>,
     #[serde(default)]
-    pub status: Option<String>,
+    pub status: Option<ComponentStatus>,
     #[serde(default)]
     pub declared_deps: Vec<String>,
     #[serde(default)]
@@ -248,11 +284,12 @@ pub struct FlowNode {
     pub spec: Vec<String>,
     pub has_agents_md: bool,
     pub has_connor_file: bool,
-    /// The code facts changed since the description was reviewed (components mode).
-    pub stale: bool,
-    /// Short reason for `stale`, e.g. "edges 3→4, files changed".
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stale_reason: Option<String>,
+    /// `status` from `.connor.jsonc`; `draft` when absent.
+    #[serde(default)]
+    pub status: ComponentStatus,
+    /// The description against the current code facts (components mode).
+    #[serde(default)]
+    pub freshness: Freshness,
     pub x: f64,
     pub y: f64,
     /// `folder`, `file`, or a symbol kind such as `fn`, `struct`, `class`.
@@ -835,8 +872,8 @@ impl GraphScanHelpers {
                 spec,
                 has_agents_md,
                 has_connor_file,
-                stale: false,
-                stale_reason: None,
+                status: meta.status.unwrap_or_default(),
+                freshness: Freshness::default(),
                 x: 0.0,
                 y: 0.0,
                 kind: "folder".to_string(),
@@ -1412,6 +1449,20 @@ mod tests {
             serde_json::to_value(&back).unwrap(),
             serde_json::to_value(&meta).unwrap()
         );
+    }
+
+    #[test]
+    fn connor_meta_status_is_typed() {
+        let root = temp_root("meta-status");
+        write(&root, "a/.connor.jsonc", r#"{ "status": "approved" }"#);
+        let meta = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
+        assert_eq!(meta.status, Some(ComponentStatus::Approved));
+        write(&root, "b/.connor.jsonc", r#"{ "status": "done" }"#);
+        let err = ScopeHelpers::read_connor_meta(&root, "b").unwrap_err();
+        assert!(err.to_string().contains("draft"), "{err}");
+        write(&root, "c/.connor.jsonc", "{}");
+        let meta = ScopeHelpers::read_connor_meta(&root, "c").unwrap().unwrap();
+        assert_eq!(meta.status, None, "an absent status stays absent on disk");
     }
 
     #[test]
