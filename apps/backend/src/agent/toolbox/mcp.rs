@@ -84,30 +84,44 @@ pub struct McpStart<'a> {
 }
 
 /// Whether a configured MCP server runs for a thread.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
 pub enum McpState {
-    Running,
+    Running {
+        /// The tools it gives to the model (after the `tools` allowlist).
+        tools: Vec<String>,
+    },
     /// A run (or `/mcp restart`) is starting the thread's servers now.
     Starting,
     /// Not started yet: servers start with the thread's first run in this process.
     Stopped,
-    /// It did not start, or it exited. `error` says why.
-    Failed,
+    /// It did not start, or it exited.
+    Failed {
+        /// Why: the start error with the end of its stderr.
+        error: String,
+    },
+}
+
+impl McpState {
+    /// The state's name, as sent to the web UI.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Running { .. } => "running",
+            Self::Starting => "starting",
+            Self::Stopped => "stopped",
+            Self::Failed { .. } => "failed",
+        }
+    }
 }
 
 /// One configured MCP server of a thread.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct McpServerState {
     pub name: String,
+    #[serde(flatten)]
     pub state: McpState,
     /// Program and arguments from `.connor.jsonc`.
     pub command: Vec<String>,
-    /// Why it failed (the start error with the end of its stderr), for [`McpState::Failed`].
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-    /// The tools it gives to the model (after the `tools` allowlist); empty unless running.
-    pub tools: Vec<String>,
     /// The `tools` allowlist from `.connor.jsonc`; `None` = all tools.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allowed: Option<Vec<String>>,
@@ -278,27 +292,20 @@ impl McpTools {
         started: Option<&BTreeMap<String, Arc<McpServer>>>,
         error: Option<String>,
     ) -> McpServerState {
-        let (state, error, tools) = match started.map(|s| s.get(name)) {
-            None => (McpState::Starting, None, Vec::new()),
-            Some(Some(server)) if server.is_alive() => (
-                McpState::Running,
-                None,
-                server.tools.iter().map(|t| t.name.to_string()).collect(),
-            ),
-            Some(Some(_)) => (
-                McpState::Failed,
-                Some(error.unwrap_or_else(|| "the server exited".to_string())),
-                Vec::new(),
-            ),
-            Some(None) if error.is_some() => (McpState::Failed, error, Vec::new()),
-            Some(None) => (McpState::Stopped, None, Vec::new()),
+        let state = match started.map(|s| s.get(name)) {
+            None => McpState::Starting,
+            Some(Some(server)) if server.is_alive() => McpState::Running {
+                tools: server.tools.iter().map(|t| t.name.to_string()).collect(),
+            },
+            Some(Some(_)) => McpState::Failed {
+                error: error.unwrap_or_else(|| "the server exited".to_string()),
+            },
+            Some(None) => error.map_or(McpState::Stopped, |error| McpState::Failed { error }),
         };
         McpServerState {
             name: name.to_string(),
             state,
             command: config.command.clone(),
-            error,
-            tools,
             allowed: config.tools.clone(),
         }
     }
@@ -771,14 +778,42 @@ done
         McpTools::reap_idle(Duration::ZERO);
         assert!(alive(&pid), "a run still holds the server");
         let (servers, _) = McpTools::status(start());
-        assert_eq!(servers[0].state, McpState::Running);
+        assert!(matches!(servers[0].state, McpState::Running { .. }));
 
         drop(tools);
         McpTools::reap_idle(IDLE_AFTER);
         let (servers, _) = McpTools::status(start());
-        assert_eq!(servers[0].state, McpState::Running, "recently used");
+        assert!(
+            matches!(servers[0].state, McpState::Running { .. }),
+            "recently used"
+        );
         McpTools::reap_idle(Duration::ZERO);
         assert!(gone(&pid).await, "the idle server is stopped");
+    }
+
+    #[test]
+    fn the_state_is_a_flat_tag_beside_its_data() {
+        let server = |state| McpServerState {
+            name: "docs".to_string(),
+            state,
+            command: vec!["docs-mcp".to_string()],
+            allowed: None,
+        };
+        let running = server(McpState::Running {
+            tools: vec!["search".to_string()],
+        });
+        assert_eq!(
+            serde_json::to_value(running).unwrap(),
+            json!({ "name": "docs", "state": "running", "tools": ["search"], "command": ["docs-mcp"] })
+        );
+        let failed = server(McpState::Failed {
+            error: "bad token".to_string(),
+        });
+        assert_eq!(
+            serde_json::to_value(failed).unwrap(),
+            json!({ "name": "docs", "state": "failed", "error": "bad token", "command": ["docs-mcp"] })
+        );
+        assert_eq!(McpState::Stopped.as_str(), "stopped");
     }
 
     #[tokio::test]
@@ -822,22 +857,21 @@ done
         assert_eq!(notices.len(), 2, "{notices:?}");
         let (servers, _) = McpTools::status(start());
         let fake = &servers[0];
-        assert_eq!(fake.state, McpState::Failed);
         assert!(
-            fake.error.as_deref().unwrap_or("").contains("bad token"),
+            matches!(&fake.state, McpState::Failed { error } if error.contains("bad token")),
             "{fake:?}"
         );
         assert_eq!(servers[1].name, "idle");
-        assert_eq!(servers[1].state, McpState::Failed);
+        assert!(matches!(servers[1].state, McpState::Failed { .. }));
 
         write_meta(true);
         let restarted = McpTools::restart(start(), "fake").await.unwrap();
-        assert_eq!(restarted.state, McpState::Running, "{restarted:?}");
-        assert_eq!(restarted.error, None);
-        assert_eq!(restarted.tools, ["echo"]);
+        let running = McpState::Running {
+            tools: vec!["echo".to_string()],
+        };
+        assert_eq!(restarted.state, running, "{restarted:?}");
         let (servers, _) = McpTools::status(start());
-        assert_eq!(servers[0].state, McpState::Running);
-        assert_eq!(servers[0].tools, ["echo"]);
+        assert_eq!(servers[0].state, running);
 
         let err = McpTools::restart(start(), "nope").await.unwrap_err();
         assert!(err.contains("configured: fake, idle"), "{err}");

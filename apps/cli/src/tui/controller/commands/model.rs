@@ -308,11 +308,7 @@ impl StatusLines {
         } else {
             lines.push("MCP".to_string());
             for server in &s.mcp {
-                let state = serde_json::to_value(server.state)
-                    .ok()
-                    .and_then(|v| v.as_str().map(str::to_string))
-                    .unwrap_or_default();
-                lines.push(format!("  {}  {state}", server.name));
+                lines.push(format!("  {}  {}", server.name, server.state.as_str()));
             }
         }
         lines.extend(s.notes.iter().map(|n| format!("Note       {n}")));

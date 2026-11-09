@@ -123,12 +123,12 @@ function McpSection({ thread, busy }: { thread: AgentThreadView; busy: string })
                 </span>
               </div>
               <span className="mono muted">{s.command.join(' ')}</span>
-              {s.tools.length > 0 ? (
+              {s.state === 'running' && s.tools.length > 0 ? (
                 <span>tools: {s.tools.map((t) => `mcp__${s.name}__${t}`).join(', ')}</span>
               ) : (
                 s.allowed && <span className="muted">allowed tools: {s.allowed.join(', ')}</span>
               )}
-              {s.error && <pre className="inspect-pre">{s.error}</pre>}
+              {s.state === 'failed' && <pre className="inspect-pre">{s.error}</pre>}
               <div className="row">
                 <span className="muted" />
                 <button className="sm" disabled={!!busy || restarting !== ''} onClick={() => void restart(s.name)}>
