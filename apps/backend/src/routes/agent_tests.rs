@@ -1,0 +1,1158 @@
+//! Tests of the agent thread API (`routes/agent.rs`).
+
+use axum::extract::Path as AxumPath;
+
+use super::tests::{call, feedback, git, repo, scripted, write};
+use super::*;
+use crate::llm::{ContentBlock, Message, ModelResponse, Role, ScriptedClient, StopReason, Usage};
+
+fn scripted_turns(turns: Vec<(Vec<ContentBlock>, StopReason)>) -> Result<ModelHandle, String> {
+    let responses = turns
+        .into_iter()
+        .map(|(content, stop)| ModelResponse {
+            message: Message {
+                role: Role::Assistant,
+                content,
+                raw: None,
+            },
+            stop,
+            usage: Usage::default(),
+            notices: Vec::new(),
+        })
+        .collect();
+    Ok(ModelHandle {
+        settings: ModelSettings::new(Provider::Anthropic, Some("test-model".to_string()), "low")
+            .unwrap(),
+        client: Arc::new(ModelClient::Scripted(ScriptedClient::new(responses))),
+    })
+}
+
+#[tokio::test]
+async fn agent_thread_pauses_on_out_of_scope_write_and_resumes() {
+    let root = repo();
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    std::fs::create_dir_all(root.join("b")).unwrap();
+    let write = ContentBlock::ToolUse {
+        id: "c1".to_string(),
+        name: "write_file".to_string(),
+        input: json!({ "path": "b/x.txt", "content": "hi" }),
+    };
+    let done = ContentBlock::Text {
+        text: "done".to_string(),
+    };
+    let state = SharedState::new(
+        root.clone(),
+        scripted_turns(vec![
+            (vec![write], StopReason::ToolUse),
+            (vec![done], StopReason::EndTurn),
+        ]),
+    );
+    let created = RouteHelpers::create_agent_thread(
+        State(Arc::clone(&state)),
+        Json(agent::CreateAgentThreadBody {
+            scope: "a".to_string(),
+            goal: "g".to_string(),
+            worktree: None,
+            provider: None,
+            model: None,
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(
+        (created.scope.as_str(), created.model.as_str()),
+        ("a", "test-model")
+    );
+
+    let paused = RouteHelpers::send_agent_message(
+        State(Arc::clone(&state)),
+        AxumPath(created.id.clone()),
+        Json(agent::AgentSendBody {
+            text: "write b".to_string(),
+            images: Vec::new(),
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(paused.end, "paused");
+    assert!(paused.thread.pending.is_some());
+    assert!(!root.join("b/x.txt").exists());
+
+    let done = RouteHelpers::decide_agent_permission(
+        State(Arc::clone(&state)),
+        AxumPath(created.id.clone()),
+        Json(agent::AgentDecisionBody {
+            decision: crate::agent::Decision::AllowOnce,
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(done.end, "done");
+    assert_eq!(std::fs::read_to_string(root.join("b/x.txt")).unwrap(), "hi");
+    let kinds: Vec<String> = done
+        .thread
+        .transcript
+        .iter()
+        .map(|e| {
+            serde_json::to_value(e).unwrap()["kind"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    assert_eq!(kinds, ["user", "tool_call", "tool_result", "assistant"]);
+
+    let listed = RouteHelpers::list_agent_threads(State(Arc::clone(&state)))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(listed.len(), 1);
+    let reloaded = RouteHelpers::get_agent_thread(State(state), AxumPath(created.id))
+        .await
+        .unwrap()
+        .0;
+    assert!(reloaded.pending.is_none());
+    assert_eq!(reloaded.transcript.len(), 4);
+}
+
+#[tokio::test]
+async fn agent_plan_and_bang_command_routes() {
+    let root = repo();
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    std::fs::write(root.join("a/f.txt"), "x").unwrap();
+    let state = SharedState::new(root.clone(), scripted_turns(vec![]));
+    let created = RouteHelpers::create_agent_thread(
+        State(Arc::clone(&state)),
+        Json(agent::CreateAgentThreadBody {
+            scope: "a".to_string(),
+            goal: "g".to_string(),
+            worktree: Some(false),
+            provider: None,
+            model: None,
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert!(!created.plan && created.todos.is_empty());
+    let id = created.id;
+    let command = |argv: &[&str]| {
+        Json(agent::AgentCommandBody {
+            argv: argv.iter().map(|s| (*s).to_string()).collect(),
+        })
+    };
+
+    let ran = RouteHelpers::run_agent_command(
+        State(Arc::clone(&state)),
+        AxumPath(id.clone()),
+        command(&["ls", "a"]),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(ran.end, "done");
+    // The `[command]` note shows as the command and its result, as it ran.
+    let n = ran.thread.transcript.len();
+    assert!(
+        matches!(
+            &ran.thread.transcript[n - 3..],
+            [
+                agent::TranscriptEntry::User { text },
+                agent::TranscriptEntry::ToolCall { name, .. },
+                agent::TranscriptEntry::ToolResult { content, is_error: false, .. },
+            ] if text == "! ls a" && name == "run_command" && content.contains("exit 0\n")
+        ),
+        "{:?}",
+        ran.thread.transcript
+    );
+
+    let paused = RouteHelpers::run_agent_command(
+        State(Arc::clone(&state)),
+        AxumPath(id.clone()),
+        command(&["touch", "a/new.txt"]),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(paused.end, "paused");
+    assert!(paused.thread.pending.is_some());
+    let resumed = RouteHelpers::decide_agent_permission(
+        State(Arc::clone(&state)),
+        AxumPath(id.clone()),
+        Json(agent::AgentDecisionBody {
+            decision: crate::agent::Decision::AllowOnce,
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(resumed.end, "done");
+    assert!(root.join("a/new.txt").exists());
+
+    let planned = RouteHelpers::set_agent_plan(
+        State(Arc::clone(&state)),
+        AxumPath(id.clone()),
+        Json(agent::AgentPlanBody { on: true }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert!(planned.plan);
+    let refused = RouteHelpers::run_agent_command(
+        State(Arc::clone(&state)),
+        AxumPath(id.clone()),
+        command(&["touch", "a/other.txt"]),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(refused.end, "done");
+    assert!(refused.thread.plan && !root.join("a/other.txt").exists());
+    // The plan mode notice is logged: the reopened thread shows the same lines.
+    assert!(refused.thread.transcript.iter().any(|e| matches!(
+        e,
+        agent::TranscriptEntry::Event { event: crate::agent::AgentEvent::Notice { text } }
+            if text.contains("plan mode is on")
+    )));
+    let reopened = RouteHelpers::get_agent_thread(State(Arc::clone(&state)), AxumPath(id.clone()))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(reopened.transcript, refused.thread.transcript);
+
+    let empty = RouteHelpers::run_agent_command(State(state), AxumPath(id), command(&[]))
+        .await
+        .unwrap_err();
+    assert!(matches!(empty, BackendError::BadRequest { .. }));
+}
+
+#[tokio::test]
+async fn agent_api_needs_a_model_and_a_real_scope() {
+    let state = SharedState::new(repo(), Err("no key".to_string()));
+    let body = || {
+        Json(agent::CreateAgentThreadBody {
+            scope: ".".to_string(),
+            goal: String::new(),
+            worktree: None,
+            provider: None,
+            model: None,
+        })
+    };
+    let err = RouteHelpers::create_agent_thread(State(state), body())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, BackendError::ModelUnavailable { .. }));
+    let state = SharedState::new(repo(), scripted(&[]));
+    let err = RouteHelpers::create_agent_thread(
+        State(state),
+        Json(agent::CreateAgentThreadBody {
+            scope: "nope".to_string(),
+            goal: String::new(),
+            worktree: None,
+            provider: None,
+            model: None,
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, BackendError::BadRequest { .. }));
+}
+
+fn text_reply(text: &str) -> ModelResponse {
+    ModelResponse {
+        message: Message {
+            role: Role::Assistant,
+            content: vec![ContentBlock::Text {
+                text: text.to_string(),
+            }],
+            raw: None,
+        },
+        stop: StopReason::EndTurn,
+        usage: Usage::default(),
+        notices: Vec::new(),
+    }
+}
+
+/// A scripted client for `provider` in the pool; returns it to read its requests.
+fn add_client(state: &SharedState, provider: Provider, replies: &[&str]) -> Arc<ModelClient> {
+    let client = Arc::new(ModelClient::Scripted(ScriptedClient::new(
+        replies.iter().map(|r| text_reply(r)).collect(),
+    )));
+    state.models.insert(provider, Arc::clone(&client));
+    client
+}
+
+fn calls(client: &ModelClient) -> usize {
+    match client {
+        ModelClient::Scripted(s) => s.requests().len(),
+        _ => 0,
+    }
+}
+
+fn create_body(provider: Option<&str>, model: Option<&str>) -> Json<agent::CreateAgentThreadBody> {
+    Json(agent::CreateAgentThreadBody {
+        scope: ".".to_string(),
+        goal: "g".to_string(),
+        worktree: Some(false),
+        provider: provider.map(str::to_string),
+        model: model.map(str::to_string),
+    })
+}
+
+async fn send(
+    state: &Arc<SharedState>,
+    id: &str,
+    text: &str,
+) -> Result<agent::AgentRunResponse, BackendError> {
+    RouteHelpers::send_agent_message(
+        State(Arc::clone(state)),
+        AxumPath(id.to_string()),
+        Json(agent::AgentSendBody {
+            text: text.to_string(),
+            images: Vec::new(),
+        }),
+    )
+    .await
+    .map(|j| j.0)
+}
+
+#[tokio::test]
+async fn images_are_sent_saved_and_served() {
+    use axum::response::IntoResponse;
+    use base64::Engine;
+    let state = SharedState::new(repo(), scripted(&["a picture"]));
+    let created =
+        RouteHelpers::create_agent_thread(State(Arc::clone(&state)), create_body(None, None))
+            .await
+            .unwrap()
+            .0;
+    // A 2x3 PNG header: enough for the type and size checks.
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13];
+    png.extend(b"IHDR");
+    png.extend(2u32.to_be_bytes());
+    png.extend(3u32.to_be_bytes());
+    png.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    let data = base64::engine::general_purpose::STANDARD.encode(&png);
+    let image = |data: String| agent::AgentImageBody {
+        media_type: Some("image/png".to_string()),
+        data,
+        name: Some("shot.png".to_string()),
+    };
+    let bad = RouteHelpers::send_agent_message(
+        State(Arc::clone(&state)),
+        AxumPath(created.id.clone()),
+        Json(agent::AgentSendBody {
+            text: "x".to_string(),
+            images: vec![image(
+                base64::engine::general_purpose::STANDARD.encode("text"),
+            )],
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(bad, BackendError::BadRequest { .. }), "{bad}");
+    let run = RouteHelpers::send_agent_message(
+        State(Arc::clone(&state)),
+        AxumPath(created.id.clone()),
+        Json(agent::AgentSendBody {
+            text: "what is this?".to_string(),
+            images: vec![image(format!("data:image/png;base64,{data}"))],
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(run.end, "done");
+    let agent::TranscriptEntry::Image {
+        sha256,
+        media_type,
+        width,
+        ..
+    } = &run.thread.transcript[0]
+    else {
+        panic!("no image entry: {:?}", run.thread.transcript);
+    };
+    assert_eq!((media_type.as_str(), *width), ("image/png", Some(2)));
+    let served = RouteHelpers::agent_attachment(
+        State(Arc::clone(&state)),
+        AxumPath((created.id.clone(), sha256.clone())),
+    )
+    .await
+    .unwrap()
+    .into_response();
+    assert_eq!(served.headers()["content-type"], "image/png");
+    let body = axum::body::to_bytes(served.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert_eq!(body.as_ref(), png.as_slice());
+    let missing = RouteHelpers::agent_attachment(
+        State(Arc::clone(&state)),
+        AxumPath((created.id.clone(), "0".repeat(64))),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(missing, BackendError::NotFound { .. }));
+}
+
+#[tokio::test]
+async fn thread_runs_on_its_own_provider_and_model() {
+    let state = SharedState::new(repo(), scripted(&[]));
+    let err = RouteHelpers::create_agent_thread(
+        State(Arc::clone(&state)),
+        create_body(Some("openrouter"), Some("openai/gpt-5-nano")),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        BackendError::BadRequest {
+            reason: "no key for openrouter; set OPENROUTER_API_KEY".to_string()
+        }
+        .to_string()
+    );
+
+    let router = add_client(&state, Provider::OpenRouter, &["from openrouter"]);
+    let created = RouteHelpers::create_agent_thread(
+        State(Arc::clone(&state)),
+        create_body(Some("openrouter"), Some("openai/gpt-5-nano")),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(
+        (created.provider.as_str(), created.model.as_str()),
+        ("openrouter", "openai/gpt-5-nano")
+    );
+    let run = send(&state, &created.id, "hi").await.unwrap();
+    assert_eq!(run.end, "done");
+    assert_eq!(calls(&router), 1);
+
+    // The default (provider only → its first curated model when not the default's).
+    let default =
+        RouteHelpers::create_agent_thread(State(Arc::clone(&state)), create_body(None, None))
+            .await
+            .unwrap()
+            .0;
+    assert_eq!(
+        (default.provider.as_str(), default.model.as_str()),
+        ("anthropic", "test-model")
+    );
+    let only_provider = RouteHelpers::create_agent_thread(
+        State(Arc::clone(&state)),
+        create_body(Some("openrouter"), None),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(only_provider.model, "anthropic/claude-sonnet-5-5");
+    let bad = RouteHelpers::create_agent_thread(
+        State(Arc::clone(&state)),
+        create_body(Some("gemini"), None),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(bad, BackendError::BadRequest { .. }));
+}
+
+#[tokio::test]
+async fn model_route_switches_the_client_and_missing_key_is_400() {
+    let state = SharedState::new(repo(), Err("no default".to_string()));
+    let router = add_client(&state, Provider::OpenRouter, &["one"]);
+    let openai = add_client(&state, Provider::OpenAi, &["two"]);
+    let created = RouteHelpers::create_agent_thread(
+        State(Arc::clone(&state)),
+        create_body(Some("openrouter"), Some("google/gemini-2.5-pro")),
+    )
+    .await
+    .unwrap()
+    .0;
+    send(&state, &created.id, "first").await.unwrap();
+
+    let switched = RouteHelpers::set_agent_model(
+        State(Arc::clone(&state)),
+        AxumPath(created.id.clone()),
+        Json(agent::AgentModelBody {
+            provider: "openai".to_string(),
+            model: "gpt-5-mini".to_string(),
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(
+        (switched.provider.as_str(), switched.model.as_str()),
+        ("openai", "gpt-5-mini")
+    );
+    let run = send(&state, &created.id, "second").await.unwrap();
+    assert_eq!(run.thread.model, "gpt-5-mini");
+    assert_eq!((calls(&router), calls(&openai)), (1, 1));
+    // The history goes to the new model as it is.
+    if let ModelClient::Scripted(s) = &*openai {
+        assert_eq!(s.requests()[0].messages.len(), 3);
+    }
+    let listed = RouteHelpers::list_agent_threads(State(Arc::clone(&state)))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(listed[0].header.model, "gpt-5-mini");
+
+    let no_key = RouteHelpers::set_agent_model(
+        State(Arc::clone(&state)),
+        AxumPath(created.id.clone()),
+        Json(agent::AgentModelBody {
+            provider: "anthropic".to_string(),
+            model: "claude-haiku-5-5".to_string(),
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        no_key
+            .to_string()
+            .contains("no key for anthropic; set ANTHROPIC_API_KEY")
+    );
+
+    // A thread saved for a provider that has no key now: the run is a 400.
+    let root = RouteHelpers::canonical_root(&state).unwrap();
+    let store = crate::agent::ThreadStore::new(&root);
+    let (header, _, _) = store.load(&created.id).unwrap();
+    store
+        .set_header(&crate::agent::ThreadHeader {
+            provider: "anthropic".to_string(),
+            model: "claude-haiku-5-5".to_string(),
+            ..header
+        })
+        .unwrap();
+    let err = send(&state, &created.id, "third").await.unwrap_err();
+    assert!(matches!(err, BackendError::BadRequest { .. }));
+    assert!(
+        err.to_string()
+            .contains("no key for anthropic; set ANTHROPIC_API_KEY")
+    );
+}
+
+#[tokio::test]
+async fn effort_route_stores_a_per_thread_effort_and_status_shows_it() {
+    let state = SharedState::new(repo(), scripted(&["hi"]));
+    add_client(&state, Provider::OpenRouter, &[]);
+    let created =
+        RouteHelpers::create_agent_thread(State(Arc::clone(&state)), create_body(None, None))
+            .await
+            .unwrap()
+            .0;
+    assert_eq!(created.effort, None);
+    let effort = |id: &str, effort: &str| {
+        RouteHelpers::set_agent_effort(
+            State(Arc::clone(&state)),
+            AxumPath(id.to_string()),
+            Json(agent::AgentEffortBody {
+                effort: effort.to_string(),
+            }),
+        )
+    };
+    let set = effort(&created.id, "Low").await.unwrap().0;
+    assert_eq!(set.effort.as_deref(), Some("low"));
+    let bad = effort(&created.id, "turbo").await.unwrap_err();
+    assert!(matches!(bad, BackendError::BadRequest { .. }));
+    // Saved on the thread: a reload and a model switch keep it.
+    let root = RouteHelpers::canonical_root(&state).unwrap();
+    let (header, _, _) = crate::agent::ThreadStore::new(&root)
+        .load(&created.id)
+        .unwrap();
+    assert_eq!(header.effort.as_deref(), Some("low"));
+    send(&state, &created.id, "go").await.unwrap();
+
+    let status =
+        RouteHelpers::agent_thread_status(State(Arc::clone(&state)), AxumPath(created.id.clone()))
+            .await
+            .unwrap()
+            .0;
+    assert_eq!(status.effort.as_deref(), Some("low"));
+    assert!(status.effort_set);
+    assert_eq!(status.compact_at_tokens, 150_000);
+
+    // OpenRouter ignores effort, so setting one is refused.
+    let other = RouteHelpers::create_agent_thread(
+        State(Arc::clone(&state)),
+        create_body(Some("openrouter"), Some("openai/gpt-5-nano")),
+    )
+    .await
+    .unwrap()
+    .0;
+    let refused = effort(&other.id, "low").await.unwrap_err();
+    assert!(refused.to_string().contains("no reasoning effort"));
+}
+
+#[tokio::test]
+async fn models_route_lists_keyed_providers_and_the_default() {
+    let state = SharedState::new(repo(), scripted(&[]));
+    add_client(&state, Provider::OpenRouter, &[]);
+    let models = RouteHelpers::list_agent_models(State(state)).await.0;
+    let value = serde_json::to_value(&models).unwrap();
+    assert_eq!(
+        value["default"],
+        json!({ "provider": "anthropic", "model": "test-model" })
+    );
+    assert_eq!(value["providers"], json!(["anthropic", "openrouter"]));
+    assert_eq!(
+        value["available"][0],
+        json!({ "provider": "anthropic", "model": "test-model", "label": "test-model (default)" })
+    );
+    let ids: Vec<&str> = models.available.iter().map(|o| o.model.as_str()).collect();
+    assert!(ids.contains(&"claude-haiku-5-5"));
+    assert!(ids.contains(&"google/gemini-2.5-pro"));
+    assert!(!ids.contains(&"gpt-5"));
+}
+
+#[tokio::test]
+async fn fork_takes_a_model_and_pending_context_is_editable() {
+    let state = SharedState::new(repo(), scripted(&["done"]));
+    add_client(&state, Provider::OpenRouter, &[]);
+    let created =
+        RouteHelpers::create_agent_thread(State(Arc::clone(&state)), create_body(None, None))
+            .await
+            .unwrap()
+            .0;
+    let with_context = RouteHelpers::add_agent_context(
+        State(Arc::clone(&state)),
+        AxumPath(created.id.clone()),
+        Json(agent::AgentMessageBody {
+            text: "node a".to_string(),
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(with_context.pending_context.as_deref(), Some("node a"));
+    let replace = |text: &str| {
+        RouteHelpers::replace_agent_context(
+            State(Arc::clone(&state)),
+            AxumPath(created.id.clone()),
+            Json(agent::AgentContextBody {
+                text: text.to_string(),
+            }),
+        )
+    };
+    let edited = replace("node a and b").await.unwrap().0;
+    assert_eq!(edited.pending_context.as_deref(), Some("node a and b"));
+    let reloaded =
+        RouteHelpers::get_agent_thread(State(Arc::clone(&state)), AxumPath(created.id.clone()))
+            .await
+            .unwrap()
+            .0;
+    assert_eq!(reloaded.pending_context.as_deref(), Some("node a and b"));
+    let removed = replace("").await.unwrap().0;
+    assert_eq!(removed.pending_context, None);
+    let _ = replace("final context").await.unwrap();
+    let run = send(&state, &created.id, "go").await.unwrap();
+    assert_eq!(run.thread.pending_context, None);
+    let first_user = serde_json::to_value(&run.thread.transcript[0]).unwrap();
+    assert_eq!(first_user["text"], "[context] final context");
+
+    let forked = RouteHelpers::fork_agent_thread(
+        State(Arc::clone(&state)),
+        AxumPath(created.id.clone()),
+        Json(agent::AgentForkBody {
+            keep: None,
+            scope: None,
+            goal: None,
+            mode: None,
+            provider: Some("openrouter".to_string()),
+            model: Some("anthropic/claude-haiku-5-5".to_string()),
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(
+        (forked.provider.as_str(), forked.model.as_str()),
+        ("openrouter", "anthropic/claude-haiku-5-5")
+    );
+    let inherited = RouteHelpers::fork_agent_thread(
+        State(Arc::clone(&state)),
+        AxumPath(forked.id.clone()),
+        Json(agent::AgentForkBody {
+            keep: None,
+            scope: None,
+            goal: None,
+            mode: None,
+            provider: None,
+            model: None,
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(inherited.model, "anthropic/claude-haiku-5-5");
+}
+
+#[tokio::test]
+async fn agent_threads_fork_and_take_context() {
+    let root = repo();
+    std::fs::create_dir_all(root.join("a/b")).unwrap();
+    let state = SharedState::new(root, scripted(&["a1"]));
+    let (_, created) = call(
+        Arc::clone(&state),
+        "POST",
+        "/api/agent/threads",
+        Some(json!({ "scope": "a", "goal": "g" })),
+    )
+    .await;
+    let id = created["id"].as_str().unwrap().to_string();
+    let (status, sent) = call(
+        Arc::clone(&state),
+        "POST",
+        &format!("/api/agent/threads/{id}/messages"),
+        Some(json!({ "text": "q1" })),
+    )
+    .await;
+    assert_eq!(status, 200, "{sent}");
+    let fork_at = &sent["thread"]["transcript"][1]["fork_at"];
+    assert_eq!(fork_at, &json!(2));
+    let fork_uri = format!("/api/agent/threads/{id}/fork");
+    let fork = |body: Value| call(Arc::clone(&state), "POST", &fork_uri, Some(body));
+    let (status, forked) = fork(json!({ "keep": 2, "scope": "a/b", "goal": "narrow" })).await;
+    assert_eq!(status, 200, "{forked}");
+    assert_eq!(forked["parent"], json!(id));
+    assert_eq!(
+        (forked["scope"].as_str(), forked["goal"].as_str()),
+        (Some("a/b"), Some("narrow"))
+    );
+    assert_eq!(forked["transcript"].as_array().unwrap().len(), 2);
+    assert_eq!(fork(json!({ "keep": 1 })).await.0, 400);
+    assert_eq!(fork(json!({ "mode": "bogus" })).await.0, 400);
+    assert_eq!(fork(json!({ "scope": "missing" })).await.0, 400);
+    let new_id = forked["id"].as_str().unwrap();
+    let (status, with_context) = call(
+        Arc::clone(&state),
+        "POST",
+        &format!("/api/agent/threads/{new_id}/context"),
+        Some(json!({ "text": "Selected: a/b" })),
+    )
+    .await;
+    assert_eq!(status, 200, "{with_context}");
+    let last = with_context["transcript"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(last["text"], json!("[context] Selected: a/b"));
+    let (_, source) = call(
+        Arc::clone(&state),
+        "GET",
+        &format!("/api/agent/threads/{id}"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        source["transcript"].as_array().unwrap().len(),
+        2,
+        "source unchanged"
+    );
+}
+
+#[tokio::test]
+async fn compact_takes_a_focus_and_context_is_added_and_cleared() {
+    let root = repo();
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    let model = scripted(&["a1", "a2", "SUMMARY"]);
+    let client = model.as_ref().unwrap().client.clone();
+    let state = SharedState::new(root, model);
+    let (_, created) = call(
+        Arc::clone(&state),
+        "POST",
+        "/api/agent/threads",
+        Some(json!({ "scope": "a", "goal": "g" })),
+    )
+    .await;
+    let id = created["id"].as_str().unwrap().to_string();
+    for text in ["q1", "q2"] {
+        let (status, sent) = call(
+            Arc::clone(&state),
+            "POST",
+            &format!("/api/agent/threads/{id}/messages"),
+            Some(json!({ "text": text })),
+        )
+        .await;
+        assert_eq!(status, 200, "{sent}");
+    }
+    let compact_uri = format!("/api/agent/threads/{id}/compact");
+    let (status, compacted) = call(
+        Arc::clone(&state),
+        "POST",
+        &compact_uri,
+        Some(json!({ "focus": "keep the API decisions" })),
+    )
+    .await;
+    assert_eq!(status, 200, "{compacted}");
+    assert_eq!(compacted["thread"]["summary"], json!("SUMMARY"));
+    let event = compacted["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["type"] == "compacted")
+        .unwrap();
+    assert!(event["tokens_before"].is_u64() && event["tokens_after"].is_u64());
+    let ModelClient::Scripted(scripted) = client.as_ref() else {
+        unreachable!()
+    };
+    let request = format!("{:?}", scripted.requests()[2].messages);
+    assert!(request.contains("FOCUS (from the user): keep the API decisions"));
+    // No body still works; the compaction was saved, so nothing is left to compact
+    // (a second model call would fail: the script is empty).
+    let (status, again) = call(Arc::clone(&state), "POST", &compact_uri, None).await;
+    assert_eq!(status, 200, "{again}");
+    // The kept turn, then the logged compaction notice; the second call adds its own.
+    let shown = compacted["thread"]["transcript"].as_array().unwrap();
+    assert_eq!(shown.len(), 3);
+    assert_eq!(shown[2]["event"]["type"], json!("compacted"));
+    let shown_again = again["thread"]["transcript"].as_array().unwrap();
+    assert_eq!(&shown_again[..3], &shown[..]);
+    assert_eq!(
+        shown_again[3]["event"]["text"],
+        json!("nothing to compact: the latest prompt is the first message")
+    );
+
+    let context_uri = format!("/api/agent/threads/{id}/context");
+    for text in ["the API is v2", "keep it small"] {
+        let (status, _) = call(
+            Arc::clone(&state),
+            "POST",
+            &context_uri,
+            Some(json!({ "text": text })),
+        )
+        .await;
+        assert_eq!(status, 200);
+    }
+    let (_, view) = call(
+        Arc::clone(&state),
+        "GET",
+        &format!("/api/agent/threads/{id}"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        view["pendingContext"],
+        json!("the API is v2\n\nkeep it small")
+    );
+    let (status, cleared) = call(
+        Arc::clone(&state),
+        "PUT",
+        &context_uri,
+        Some(json!({ "text": "" })),
+    )
+    .await;
+    assert_eq!(status, 200, "{cleared}");
+    assert_eq!(cleared["pendingContext"], Value::Null);
+}
+
+#[tokio::test]
+async fn change_requests_open_as_scoped_threads_or_are_dismissed() {
+    let root = repo();
+    write(&root, "a/.connor.jsonc", "{}");
+    write(&root, "b/.connor.jsonc", "{}");
+    let ask = ContentBlock::ToolUse {
+        id: "c1".to_string(),
+        name: "request_change".to_string(),
+        input: json!({ "component": "b", "title": "Add y to b", "details": "a needs y" }),
+    };
+    let done = ContentBlock::Text {
+        text: "filed".to_string(),
+    };
+    let state = SharedState::new(
+        root.clone(),
+        scripted_turns(vec![
+            (vec![ask], StopReason::ToolUse),
+            (vec![done], StopReason::EndTurn),
+        ]),
+    );
+    let (_, created) = call(
+        Arc::clone(&state),
+        "POST",
+        "/api/agent/threads",
+        Some(json!({ "scope": "a", "goal": "g" })),
+    )
+    .await;
+    let from = created["id"].as_str().unwrap().to_string();
+    let (status, sent) = call(
+        Arc::clone(&state),
+        "POST",
+        &format!("/api/agent/threads/{from}/messages"),
+        Some(json!({ "text": "go" })),
+    )
+    .await;
+    assert_eq!(status, 200, "{sent}");
+    let list = |query: &'static str| {
+        let state = Arc::clone(&state);
+        async move { call(state, "GET", &format!("/api/requests{query}"), None).await }
+    };
+    let (status, open) = list("?status=open").await;
+    assert_eq!(status, 200, "{open}");
+    let open = open.as_array().unwrap().clone();
+    assert_eq!(open.len(), 1, "{open:?}");
+    let id = open[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(open[0]["from_thread"], json!(from));
+    assert_eq!(open[0]["from_scope"], json!("a"));
+    assert_eq!(open[0]["component"], json!("b"));
+
+    let (status, accepted) = call(
+        Arc::clone(&state),
+        "POST",
+        &format!("/api/requests/{id}/accept"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{accepted}");
+    let thread = &accepted["thread"];
+    assert_eq!(thread["scope"], json!("b"));
+    assert_eq!(thread["goal"], json!("Add y to b"));
+    let note = thread["transcript"][0]["text"].as_str().unwrap();
+    assert!(note.starts_with("[context] Change request `"), "{note}");
+    assert!(note.contains("a needs y"), "{note}");
+    assert_eq!(accepted["request"]["status"], json!("accepted"));
+    assert_eq!(accepted["request"]["thread_id"], thread["id"]);
+    let (_, reloaded) = call(
+        Arc::clone(&state),
+        "GET",
+        &format!("/api/agent/threads/{}", thread["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(reloaded["transcript"][0]["text"], json!(note));
+    assert_eq!(list("?status=open").await.1, json!([]));
+    assert_eq!(
+        list("?status=accepted").await.1.as_array().unwrap().len(),
+        1
+    );
+    let accept_again = call(
+        Arc::clone(&state),
+        "POST",
+        &format!("/api/requests/{id}/accept"),
+        None,
+    )
+    .await;
+    assert_eq!(accept_again.0, 409);
+
+    let other = crate::agent::ChangeRequest::open(crate::agent::NewRequest {
+        from_thread: &from,
+        from_scope: "a",
+        component: "b",
+        title: "Other",
+        details: "",
+    });
+    crate::agent::RequestStore::new(&root).save(&other).unwrap();
+    let dismiss = |id: String| {
+        let state = Arc::clone(&state);
+        async move { call(state, "POST", &format!("/api/requests/{id}/dismiss"), None).await }
+    };
+    let (status, dismissed) = dismiss(other.id.clone()).await;
+    assert_eq!(status, 200, "{dismissed}");
+    assert_eq!(dismissed["status"], json!("dismissed"));
+    assert_eq!(dismiss(other.id.clone()).await.0, 409);
+    assert_eq!(dismiss("nope".to_string()).await.0, 404);
+    assert_eq!(list("?status=open").await.1, json!([]));
+    assert_eq!(list("").await.1.as_array().unwrap().len(), 2);
+    assert_eq!(list("?status=bogus").await.0, 400);
+}
+
+/// A committed git repo with folder `a`; local identity, no signing.
+fn git_repo() -> PathBuf {
+    let root = repo();
+    write(&root, "a/f.txt", "hello\n");
+    git(&root, &["init", "-q"]);
+    git(&root, &["config", "user.email", "t@t"]);
+    git(&root, &["config", "user.name", "t"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "base"]);
+    root.canonicalize().unwrap()
+}
+
+#[tokio::test]
+async fn agent_threads_work_in_their_own_worktree() {
+    let root = git_repo();
+    let write_call = ContentBlock::ToolUse {
+        id: "c1".to_string(),
+        name: "write_file".to_string(),
+        input: json!({ "path": "a/new.txt", "content": "from agent\n" }),
+    };
+    let done = ContentBlock::Text {
+        text: "done".to_string(),
+    };
+    let state = SharedState::new(
+        root.clone(),
+        scripted_turns(vec![
+            (vec![write_call], StopReason::ToolUse),
+            (vec![done], StopReason::EndTurn),
+        ]),
+    );
+    let (status, created) = call(
+        Arc::clone(&state),
+        "POST",
+        "/api/agent/threads",
+        Some(json!({ "scope": "a", "goal": "g" })),
+    )
+    .await;
+    assert_eq!(status, 200, "{created}");
+    let id = created["id"].as_str().unwrap().to_string();
+    let worktree = &created["worktree"];
+    assert_eq!(worktree["branch"], json!(format!("connor/{id}")));
+    assert_eq!(worktree["exists"], json!(true));
+    let dir = root.join(worktree["path"].as_str().unwrap());
+    assert!(dir.join("a/f.txt").is_file(), "full checkout");
+
+    let (status, sent) = call(
+        Arc::clone(&state),
+        "POST",
+        &format!("/api/agent/threads/{id}/messages"),
+        Some(json!({ "text": "write" })),
+    )
+    .await;
+    assert_eq!(status, 200, "{sent}");
+    assert_eq!(sent["end"], json!("done"));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a/new.txt")).unwrap(),
+        "from agent\n"
+    );
+    assert!(!root.join("a/new.txt").exists(), "main tree untouched");
+
+    let (status, diff) = call(
+        Arc::clone(&state),
+        "GET",
+        &format!("/api/agent/threads/{id}/diff"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{diff}");
+    assert_eq!(diff["files"], json!(["a/new.txt"]));
+    assert!(diff["diff"].as_str().unwrap().contains("+from agent"));
+
+    let (status, forked) = call(
+        Arc::clone(&state),
+        "POST",
+        &format!("/api/agent/threads/{id}/fork"),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, 200, "{forked}");
+    let fork_dir = root.join(forked["worktree"]["path"].as_str().unwrap());
+    assert!(
+        !fork_dir.join("a/new.txt").exists(),
+        "uncommitted work stays"
+    );
+    assert!(
+        forked["notices"].to_string().contains("not carried over"),
+        "{forked}"
+    );
+
+    let uri = format!("/api/agent/threads/{id}/worktree");
+    let remove = |body: Value| call(Arc::clone(&state), "POST", &uri, Some(body));
+    let (status, refused) = remove(json!({ "action": "remove" })).await;
+    assert_eq!(status, 409, "{refused}");
+    assert!(dir.is_dir());
+    assert_eq!(remove(json!({ "action": "drop" })).await.0, 400);
+    let (status, removed) = remove(json!({ "action": "remove", "force": true })).await;
+    assert_eq!(status, 200, "{removed}");
+    assert_eq!(removed["worktree"]["exists"], json!(false));
+    assert!(!dir.exists());
+
+    let (status, plain) = call(
+        Arc::clone(&state),
+        "POST",
+        "/api/agent/threads",
+        Some(json!({ "scope": "a", "worktree": false })),
+    )
+    .await;
+    assert_eq!(status, 200, "{plain}");
+    assert_eq!(plain["worktree"], Value::Null);
+    let plain_id = plain["id"].as_str().unwrap();
+    let (status, _) = call(
+        state,
+        "GET",
+        &format!("/api/agent/threads/{plain_id}/diff"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 400);
+}
+
+#[tokio::test]
+async fn non_git_repos_run_threads_in_the_main_tree() {
+    let state = SharedState::new(repo(), scripted(&[]));
+    let (status, created) = call(
+        state,
+        "POST",
+        "/api/agent/threads",
+        Some(json!({ "scope": "." })),
+    )
+    .await;
+    assert_eq!(status, 200, "{created}");
+    assert_eq!(created["worktree"], Value::Null);
+}
+
+#[tokio::test]
+async fn agent_permission_answers_are_logged_without_contents() {
+    let root = repo();
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    let write_call = ContentBlock::ToolUse {
+        id: "c1".to_string(),
+        name: "write_file".to_string(),
+        input: json!({ "path": "b/x.txt", "content": "secret contents" }),
+    };
+    let done = ContentBlock::Text {
+        text: "ok".to_string(),
+    };
+    let state = SharedState::new(
+        root,
+        scripted_turns(vec![
+            (vec![write_call], StopReason::ToolUse),
+            (vec![done], StopReason::EndTurn),
+        ]),
+    );
+    let (status, created) = call(
+        Arc::clone(&state),
+        "POST",
+        "/api/agent/threads",
+        Some(json!({ "scope": "a", "goal": "g" })),
+    )
+    .await;
+    assert_eq!(status, 200, "{created}");
+    let id = created["id"].as_str().unwrap().to_string();
+    let (status, paused) = call(
+        Arc::clone(&state),
+        "POST",
+        &format!("/api/agent/threads/{id}/messages"),
+        Some(json!({ "text": "write b" })),
+    )
+    .await;
+    assert_eq!((status.as_u16(), &paused["end"]), (200, &json!("paused")));
+    let (status, out) = call(
+        Arc::clone(&state),
+        "POST",
+        &format!("/api/agent/threads/{id}/decision"),
+        Some(json!({ "decision": "deny" })),
+    )
+    .await;
+    assert_eq!(status, 200, "{out}");
+    let log = feedback(&state).await;
+    assert_eq!(log["total"], 1, "{log}");
+    let record = &log["records"][0];
+    assert_eq!(
+        (record["source"].clone(), record["decision"].clone()),
+        (json!("agent_permission"), json!("deny"))
+    );
+    assert_eq!(
+        (
+            record["scope"].clone(),
+            record["thread_id"].clone(),
+            record["model"].clone()
+        ),
+        (json!("a"), json!(id), json!("test-model"))
+    );
+    assert_eq!(record["subject"]["kind"], json!("write"));
+    assert_eq!(record["subject"]["path"], json!("b/x.txt"));
+    assert!(!log.to_string().contains("secret contents"));
+}
