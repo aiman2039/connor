@@ -46,7 +46,9 @@ pub use run_phase::{
 pub use runner::{AgentError, AgentRunner, PromptPreview, WrapSource};
 pub use sandbox::Sandbox;
 pub use status::{StatusHelpers, StatusInput, StatusWorktree, ThreadStatus};
-pub use store::{StoreError, ThreadHeader, ThreadLock, ThreadSaver, ThreadStore, ThreadSummary};
+pub use store::{
+    StoreError, ThreadHeader, ThreadLock, ThreadOrigin, ThreadSaver, ThreadStore, ThreadSummary,
+};
 pub use thread::{
     AgentEvent, AgentThread, ChildRef, ContextItem, Decision, DelegationStatus, Pending, RunEnd,
     ThreadNotice, ToolCall, ToolStep,

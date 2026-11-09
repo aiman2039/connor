@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use super::checks::ChecksHelpers;
 use super::runner::{AgentError, AgentRunner};
-use super::store::{StoreError, ThreadHeader, ThreadSaver, ThreadStore};
+use super::store::{StoreError, ThreadHeader, ThreadOrigin, ThreadSaver, ThreadStore};
 use super::thread::{
     AgentEvent, AgentThread, ChildRef, Decision, DelegationStatus, RunEnd, ToolCall,
 };
@@ -235,15 +235,24 @@ impl AgentRunner<'_> {
         Self::check_depth(store, &parent_header)?;
         Self::check_turn_budget(parent, &call.id)?;
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+        // The parent's model, effort and worktree, and nothing else: its title and archived
+        // flag are about the parent.
         let header = ThreadHeader {
             id: id.clone(),
             goal: task.clone(),
+            title: None,
+            provider: parent_header.provider,
+            model: parent_header.model,
+            effort: parent_header.effort,
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
-            parent: Some(parent.id.clone()),
-            delegated_by_call: Some(call.id.clone()),
-            ..parent_header
+            origin: ThreadOrigin::Delegated {
+                parent: parent.id.clone(),
+                call: call.id.clone(),
+            },
+            worktree: parent_header.worktree,
+            archived: false,
         };
         let thread = AgentThread::new(id, component, task.clone());
         Ok(Plan {
@@ -257,11 +266,10 @@ impl AgentRunner<'_> {
     fn check_depth(store: &ThreadStore, header: &ThreadHeader) -> Result<(), String> {
         let mut depth = 0;
         let mut current = header.clone();
-        while current.delegated_by_call.is_some() && depth < DELEGATE_MAX_DEPTH {
+        while let ThreadOrigin::Delegated { parent, .. } = &current.origin
+            && depth < DELEGATE_MAX_DEPTH
+        {
             depth += 1;
-            let Some(parent) = current.parent.as_deref() else {
-                break;
-            };
             match store.header(parent) {
                 Ok(next) => current = next,
                 Err(_) => break,

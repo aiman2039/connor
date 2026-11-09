@@ -151,9 +151,10 @@ impl Controller {
         let header = ThreadHeader {
             id: id.clone(),
             created_ms: Self::now_ms(),
-            parent: Some(source.id.clone()),
+            origin: connor_backend::agent::ThreadOrigin::Forked {
+                parent: source.id.clone(),
+            },
             worktree,
-            delegated_by_call: None,
             ..source.clone()
         };
         let mut fresh = AgentThread::new(id, scope, goal);
@@ -435,7 +436,7 @@ mod tests {
         let new = open_id(&c);
         assert_ne!(new, old);
         let (header, fresh, _) = ThreadStore::new(&root).load(&new).unwrap();
-        assert_eq!(header.parent.as_deref(), Some(old.as_str()));
+        assert_eq!(header.origin.parent(), Some(old.as_str()));
         assert_eq!(fresh.summary.as_deref(), Some("edited summary"));
         assert_eq!((fresh.scope.as_str(), fresh.goal.as_str()), ("a", "g"));
         assert!(fresh.messages.is_empty());

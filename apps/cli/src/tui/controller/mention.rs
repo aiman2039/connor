@@ -373,7 +373,7 @@ mod tests {
         let new = c.app.status.thread_id.clone().unwrap();
         assert_ne!(new, old);
         let (header, fork, _) = ThreadStore::new(&root).load(&new).unwrap();
-        assert_eq!(header.parent.as_deref(), Some(old.as_str()));
+        assert_eq!(header.origin.parent(), Some(old.as_str()));
         assert_eq!(fork.messages.len(), 2);
         let (_, source, _) = ThreadStore::new(&root).load(&old).unwrap();
         assert_eq!(source.messages.len(), 4, "the old thread is unchanged");

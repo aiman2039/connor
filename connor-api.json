@@ -3254,6 +3254,12 @@
       },
       {
         "path": "connor_backend::agent::threads::store",
+        "kind": "Enum",
+        "name": "ThreadOrigin",
+        "signature": "pub enum ThreadOrigin"
+      },
+      {
+        "path": "connor_backend::agent::threads::store",
         "kind": "Struct",
         "name": "ThreadHeader",
         "signature": "pub struct ThreadHeader"
@@ -3387,12 +3393,6 @@
       {
         "path": "connor_backend::agent::threads::store::ThreadHeader",
         "kind": "Field",
-        "name": "delegated_by_call",
-        "signature": "pub delegated_by_call: Option<String>"
-      },
-      {
-        "path": "connor_backend::agent::threads::store::ThreadHeader",
-        "kind": "Field",
         "name": "effort",
         "signature": "pub effort: Option<String>"
       },
@@ -3417,8 +3417,8 @@
       {
         "path": "connor_backend::agent::threads::store::ThreadHeader",
         "kind": "Field",
-        "name": "parent",
-        "signature": "pub parent: Option<String>"
+        "name": "origin",
+        "signature": "pub origin: ThreadOrigin"
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadHeader",
@@ -3455,6 +3455,60 @@
         "kind": "Method",
         "name": "share",
         "signature": "pub fn share(&self) -> std::io::Result<Self>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadOrigin",
+        "kind": "EnumMember",
+        "name": "Delegated",
+        "signature": "Delegated"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadOrigin",
+        "kind": "EnumMember",
+        "name": "Forked",
+        "signature": "Forked"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadOrigin",
+        "kind": "EnumMember",
+        "name": "Root",
+        "signature": "Root"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadOrigin",
+        "kind": "Method",
+        "name": "is_delegated",
+        "signature": "pub fn is_delegated(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadOrigin",
+        "kind": "Method",
+        "name": "parent",
+        "signature": "pub fn parent(&self) -> Option<&str>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadOrigin",
+        "kind": "StaticMethod",
+        "name": "from_fields",
+        "signature": "pub fn from_fields(parent: Option<String>, delegated_by_call: Option<String>) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadOrigin::Delegated",
+        "kind": "Field",
+        "name": "call",
+        "signature": "pub call: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadOrigin::Delegated",
+        "kind": "Field",
+        "name": "parent",
+        "signature": "pub parent: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadOrigin::Forked",
+        "kind": "Field",
+        "name": "parent",
+        "signature": "pub parent: String"
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadSaver",

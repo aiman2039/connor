@@ -49,7 +49,7 @@ impl ThreadExport {
             .map(|e| format!(" (effort {e})"))
             .unwrap_or_default();
         let _ = writeln!(out, "- Model: {} {}{effort}", header.provider, header.model);
-        if let Some(parent) = &header.parent {
+        if let Some(parent) = header.origin.parent() {
             let _ = writeln!(out, "- Parent: `{parent}`");
         }
         if let Some(worktree) = &header.worktree {
