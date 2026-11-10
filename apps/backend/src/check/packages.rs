@@ -6,6 +6,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use super::callgraph::{EffectChain, FnGraph, TransitiveEffects};
 use super::components::{Component, ComponentHelpers};
 use super::deps::DependencyHelpers;
 use super::diagnostic::{Code, Diagnostic};
@@ -59,6 +60,8 @@ pub(super) struct PackageCheck<'a> {
     pub(super) components: &'a [Component],
     pub(super) folders: &'a [&'a str],
     pub(super) graph: &'a ScipGraph,
+    /// The call graph, built on first use: only transitive effect rules read it.
+    pub(super) calls: &'a std::cell::OnceCell<FnGraph>,
 }
 
 pub(super) struct PackageHelpers;
@@ -101,6 +104,18 @@ impl PackageHelpers {
     /// declared package that is not used, C0023 for a forbidden effect (stage 3).
     pub(super) fn check(input: &PackageCheck<'_>) -> Vec<Diagnostic> {
         let sets = Self::effect_sets(input.components);
+        let transitive = std::cell::OnceCell::new();
+        let chains = |component: &str, set: &EffectSet| {
+            transitive
+                .get_or_init(|| {
+                    TransitiveEffects::new(
+                        input.graph,
+                        input.calls.get_or_init(|| FnGraph::new(input.graph)),
+                        input.folders,
+                    )
+                })
+                .chain(component, set)
+        };
         let mut out = Vec::new();
         for (component, spec) in Self::specs(input.components) {
             let rules = &spec.packages;
@@ -115,7 +130,7 @@ impl PackageHelpers {
             out.extend(Self::forbidden(component, rules, &used));
             out.extend(Self::closed_lists(component, rules, &used));
             out.extend(Self::unused(component, rules, &used));
-            out.extend(Self::effects(component, rules, sets, &used));
+            out.extend(Self::effects(component, rules, sets, &used, &chains));
         }
         out
     }
@@ -239,44 +254,67 @@ impl PackageHelpers {
             .collect()
     }
 
-    /// `never effect …`, and every defined effect that `effects` does not list.
+    /// `never effect …`, and every defined effect that `effects` does not list. A
+    /// transitive rule (#687) with no direct use also looks for the shortest chain of calls
+    /// to the effect.
     fn effects(
         component: &str,
         rules: &PackageRules,
         sets: &[EffectSet],
         used: &[Used],
+        chains: &dyn Fn(&str, &EffectSet) -> Option<EffectChain>,
     ) -> Vec<Diagnostic> {
-        let mut forbidden: Vec<(&EffectSet, usize, &str)> = Vec::new();
+        let mut forbidden: Vec<(&EffectSet, usize, &str, bool)> = Vec::new();
         for never in &rules.never_effects {
             if let Some(set) = sets.iter().find(|s| s.name == never.name) {
-                forbidden.push((set, never.line, "its spec forbids it"));
+                forbidden.push((set, never.line, "its spec forbids it", never.transitive));
             }
         }
         if let Some(effects) = &rules.effects {
             for set in sets.iter().filter(|s| !effects.allowed.contains(&s.name)) {
-                if !forbidden.iter().any(|(f, _, _)| f.name == set.name) {
-                    forbidden.push((set, effects.line, "its `effects` list does not name it"));
+                match forbidden.iter_mut().find(|(f, ..)| f.name == set.name) {
+                    Some(entry) => entry.3 |= effects.transitive,
+                    None => forbidden.push((
+                        set,
+                        effects.line,
+                        "its `effects` list does not name it",
+                        effects.transitive,
+                    )),
                 }
             }
         }
+        let help =
+            "move the effect to another component, or `allow C0023 effect:<name> reason \"…\"`";
         forbidden
             .into_iter()
-            .filter_map(|(set, line, why)| {
-                let (member, hit) = set
+            .filter_map(|(set, line, why, transitive)| {
+                let name = &set.name;
+                let direct = set
                     .members
                     .iter()
-                    .find_map(|m| used.iter().find(|u| u.matches(m)).map(|u| (m, u)))?;
-                let name = &set.name;
-                Some(Self::finding(
-                    component,
-                    line,
-                    Code::C0023,
-                    format!(
+                    .find_map(|m| used.iter().find(|u| u.matches(m)).map(|u| (m, u)));
+                let message = match direct {
+                    Some((member, hit)) => format!(
                         "`{component}` has effect `{name}` through `{}`, but {why} ({})",
                         member.text(),
                         hit.at
                     ),
-                    "move the effect to another component, or `allow C0023 effect:<name> reason \"…\"`",
+                    None if transitive => {
+                        let chain = chains(component, set)?;
+                        format!(
+                            "`{component}` has effect `{name}` through `{}` by a chain of calls, but {why}: {}",
+                            chain.member,
+                            chain.text()
+                        )
+                    }
+                    None => return None,
+                };
+                Some(Self::finding(
+                    component,
+                    line,
+                    Code::C0023,
+                    message,
+                    help,
                     &format!("effect:{name}"),
                 ))
             })
@@ -288,12 +326,8 @@ impl PackageHelpers {
     fn used(input: &PackageCheck<'_>, component: &str) -> Vec<Used> {
         let mut out = Manifests::read(input.workspace_root, component);
         for r in input.graph.externals.iter().filter(|r| !r.from_test) {
-            let manager = match r.manager.as_str() {
-                "cargo" => PackageManager::Crate,
-                "npm" => PackageManager::Npm,
-                "python" => PackageManager::Pypi,
-                "gomod" => PackageManager::Go,
-                _ => continue,
+            let Some(manager) = PackageManager::of_scip(&r.manager) else {
+                continue;
             };
             // The cheap test first: only a file inside the component can belong to it.
             let inside = component == "."
@@ -568,6 +602,7 @@ mod tests {
                 components,
                 folders: &folders,
                 graph: &graph,
+                calls: &std::cell::OnceCell::new(),
             }))
             .map(|d| {
                 (

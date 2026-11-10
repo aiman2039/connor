@@ -20,6 +20,17 @@ pub enum PackageManager {
 }
 
 impl PackageManager {
+    /// The manager of a SCIP package manager name (`cargo`, `npm`, `python`, `gomod`).
+    pub fn of_scip(manager: &str) -> Option<Self> {
+        match manager {
+            "cargo" => Some(Self::Crate),
+            "npm" => Some(Self::Npm),
+            "python" => Some(Self::Pypi),
+            "gomod" => Some(Self::Go),
+            _ => None,
+        }
+    }
+
     /// The prefix as written in a spec, without the colon.
     pub fn prefix(self) -> &'static str {
         match self {
@@ -150,6 +161,9 @@ impl PackageRef {
     }
 }
 
+/// The word that makes `effects` and `never effect` transitive (#687).
+pub(super) const TRANSITIVE: &str = "transitive";
+
 /// `effect <name> = <package>, …`: a named set of packages (root spec only).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -166,14 +180,24 @@ pub struct EffectSet {
 pub struct EffectsDecl {
     pub allowed: Vec<String>,
     pub line: usize,
+    /// `effects transitive …`: the functions the component's code calls, in any component,
+    /// count too (#687).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub transitive: bool,
 }
 
-/// One name in `never effect <name>, …`.
+/// One name in `never effect <name>, …` or `never transitive effect <name>, …`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct EffectRef {
     pub name: String,
     pub line: usize,
+    /// `never transitive effect`: a chain of non-test calls into another component that has
+    /// the effect counts too (#687).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub transitive: bool,
 }
 
 /// All third-party rules of one spec.
@@ -218,6 +242,9 @@ impl PackageRules {
         let name = name.trim();
         if !Self::is_effect_name(name) {
             return Err(usage.to_string());
+        }
+        if name == TRANSITIVE {
+            return Err("`transitive` is a keyword, not an effect name".to_string());
         }
         let members = list
             .split(',')

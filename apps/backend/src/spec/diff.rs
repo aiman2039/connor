@@ -138,10 +138,13 @@ impl SpecDiff {
         let effects = rules
             .never_effects
             .iter()
-            .map(|e| format!("never effect {}", e.name));
-        let declared = rules.effects.iter().map(|e| match e.allowed.as_slice() {
-            [] => "effects none".to_string(),
-            allowed => format!("effects {}", allowed.join(", ")),
+            .map(|e| format!("never {}effect {}", Self::transitive(e.transitive), e.name));
+        let declared = rules.effects.iter().map(|e| {
+            let mode = Self::transitive(e.transitive);
+            match e.allowed.as_slice() {
+                [] => format!("effects {mode}none"),
+                allowed => format!("effects {mode}{}", allowed.join(", ")),
+            }
         });
         let sets = rules.effect_sets.iter().map(|set| {
             let members: Vec<String> = set.members.iter().map(|m| m.text()).collect();
@@ -153,6 +156,11 @@ impl SpecDiff {
             .chain(declared)
             .chain(sets)
             .collect()
+    }
+
+    /// `transitive ` for a transitive effect rule (#687), else nothing.
+    fn transitive(on: bool) -> &'static str {
+        if on { "transitive " } else { "" }
     }
 
     /// An `allow` kept in both versions: a later or removed `until` weakens (the exception
@@ -372,6 +380,25 @@ mod tests {
         );
         let diff = SpecDiff::between(Some(&spec("layer a\ntag ui")), &spec(""));
         assert_eq!(diff.weakens, ["removes `layer a`", "removes `tag ui`"]);
+    }
+
+    #[test]
+    fn a_transitive_effect_rule_is_a_new_claim() {
+        let diff = SpecDiff::between(
+            Some(&spec("never effect net\neffects none")),
+            &spec("never transitive effect net\neffects transitive none"),
+        );
+        assert_eq!(
+            diff.tightens,
+            [
+                "adds `effects transitive none`",
+                "adds `never transitive effect net`"
+            ]
+        );
+        assert_eq!(
+            diff.weakens,
+            ["removes `effects none`", "removes `never effect net`"]
+        );
     }
 
     #[test]

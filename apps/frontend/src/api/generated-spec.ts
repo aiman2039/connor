@@ -227,12 +227,22 @@ export type EffectSet = { name: string, members: Array<PackageRef>, line: number
  * `effects none` (empty `allowed`) or `effects net, fs`: the only effects the component's
  * own code may have.
  */
-export type EffectsDecl = { allowed: Array<string>, line: number, };
+export type EffectsDecl = { allowed: Array<string>, line: number, 
+/**
+ * `effects transitive …`: the functions the component's code calls, in any component,
+ * count too (#687).
+ */
+transitive?: boolean, };
 
 /**
- * One name in `never effect <name>, …`.
+ * One name in `never effect <name>, …` or `never transitive effect <name>, …`.
  */
-export type EffectRef = { name: string, line: number, };
+export type EffectRef = { name: string, line: number, 
+/**
+ * `never transitive effect`: a chain of non-test calls into another component that has
+ * the effect counts too (#687).
+ */
+transitive?: boolean, };
 
 /**
  * All third-party rules of one spec.

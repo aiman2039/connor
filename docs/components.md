@@ -116,7 +116,9 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `never crate:<name>, crate:<name>::<module>, npm:<name>, pypi:<name>, go:<path>` | Third-party packages (or modules of one, such as `crate:std::process`, `go:os/exec`) this one must not use (C0021). |
 | `effect <name> = <package>, <package>` | Root component only: a named effect set, for example `effect net = crate:reqwest, crate:std::net, npm:axios`. |
 | `effects none` / `effects <name>, <name>` | The only effects this component's own code may have (C0023). |
+| `effects transitive none` / `effects transitive <name>, <name>` | Same, and the functions its code calls in other components count too (C0023 with the shortest call chain). |
 | `never effect <name>, <name>` | Effects this component's own code must not have (C0023). |
+| `never transitive effect <name>, <name>` | Same, and a chain of non-test calls into another component that has the effect counts too (C0023 with the shortest call chain). |
 | `layer <name>` | The component's layer. Child components without their own `layer` inherit it. The name must be in the root `layers` (C0024). |
 | `tag <name>, <name>` | The component's tags. Child components inherit them. |
 | `layers <top> > <next> > …` | Root component only: the layers from top to bottom. A dependency from a lower layer to a higher one is C0024. |
@@ -207,7 +209,26 @@ effect process = crate:std::process
 `effects none` says the component's own code has no effect from any set; `effects fs`
 permits only `fs`; `never effect net` forbids one. Only the component's own code counts:
 a call into another component that has the effect is not a finding there. Use `never`
-on that component to forbid the chain.
+on that component to forbid the dependency, or a transitive rule to forbid the effect.
+
+`transitive` (#687) follows the calls, as `never <folder>` does and `never direct
+<folder>` does not: `never transitive effect net` and `effects transitive none` also
+forbid an effect that any function the component's code calls has, through any number of
+non-test calls into other components (its own sub-components included). Without
+`transitive` a rule stays direct-only. The finding is C0023 (same target,
+`effect:<name>`) with the shortest chain, one `file:line` per call and the effect's own
+reference last:
+
+```text
+`a` has effect `net` through `crate:std::net` by a chain of calls, but its spec forbids it:
+a/src/lib.rs:2 calls `outer` -> b/src/lib.rs:2 calls `connect` -> b/src/lib.rs:5 uses `std::net`
+```
+
+Connor computes it on the SCIP call graph: the strongly connected components (Tarjan),
+then one bottom-up pass per effect set says which functions reach the effect. A call
+through a trait or a function pointer is a call to the trait method, not to an
+implementation, so a chain through one is not seen. `transitive` is a keyword, not an
+effect name.
 
 ### `allow`
 
