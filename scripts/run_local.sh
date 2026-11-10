@@ -54,7 +54,6 @@ echo
 cargo watch \
   -w Cargo.toml \
   -w apps/backend \
-  -w crates \
   -x "run -p connor-backend" &
 WATCH_PID=$!
 
