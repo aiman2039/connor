@@ -123,3 +123,13 @@ print_stderr = "deny"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# Decoding the SCIP index dominates `connor check` in a debug build (about 20 s unoptimized).
+[profile.dev.package.scip]
+opt-level = 3
+
+[profile.dev.package.protobuf]
+opt-level = 3
+
+[profile.dev.package.protobuf-support]
+opt-level = 3
