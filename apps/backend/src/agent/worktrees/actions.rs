@@ -503,12 +503,15 @@ mod tests {
 
     #[test]
     fn the_end_state_waits_for_the_output_but_not_for_an_escaped_process() {
-        // `set -m` puts the background job in its own process group, so the group kill
-        // does not end it and it keeps the output pipes open. It prints only after the
-        // test creates `go`, so nothing here depends on timing.
+        // The background job leaves for its own process group (perl `setpgrp`, not
+        // `set -m`, whose job control without a terminal sometimes fails with "child
+        // setpgid: Operation not permitted", #743), so the group kill does not end it
+        // and it keeps the output pipes open. It prints only after the test creates
+        // `go`, and the shell exits only after the job wrote `left` from its new group,
+        // so nothing here depends on timing.
         let (_root, dir) = worktree(
             "run-escape",
-            r#"{ "escape": "set -m; (i=0; while [ ! -f go ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done; echo late) & echo early" }"#,
+            r#"{ "escape": "perl -e 'setpgrp(0, 0); open(my $f, \">\", \"left\"); exec @ARGV' sh -c 'i=0; while [ ! -f go ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done; echo late' & while [ ! -f left ]; do sleep 0.01; done; echo early" }"#,
         );
         RunActions::start_with(&dir, "escape", true).unwrap();
         let view = wait_for(&dir, "escape", |v| v.state == RunActionState::Exited);
