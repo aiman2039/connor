@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 
 import { Select } from '../ui/Select.js';
+import { hasLayers, layerModel } from '../layers/layers.js';
 import type { CheckResponse, FlowEdge, FlowNode } from '../api/types.js';
 import { buildDsm, cellKey, instabilityText, isDependency, legendKey, rowNames, stateCounts, type DsmCell, type DsmOrder, type LegendKey } from './dsm.js';
 
@@ -57,6 +58,7 @@ export function DsmView({ nodes, edges, check, checking, onRunCheck, onOpenFile,
           title="Row order"
           options={[
             { value: 'topological', label: 'Order: dependencies first', hint: 'Edges above the diagonal show cycles' },
+            { value: 'layer', label: 'Order: layer', hint: 'Bottom layer first, from the spec layers; a cell above the diagonal goes up', disabled: !hasLayers(layerModel(check?.specs ?? [])) },
             { value: 'name', label: 'Order: name' },
             { value: 'instability', label: 'Order: instability' },
           ]}
@@ -119,7 +121,7 @@ export function DsmView({ nodes, edges, check, checking, onRunCheck, onOpenFile,
                     const c = dsm.cells.get(key);
                     if (row === col) return <td key={to} className="dsm-diag" />;
                     if (!c) return <td key={to} onMouseEnter={() => setHover({ row, col })} onMouseLeave={() => setHover(null)} />;
-                    const up = order === 'topological' && col > row && isDependency(c);
+                    const up = (order === 'topological' || order === 'layer') && col > row && isDependency(c);
                     return (
                       <td
                         key={to}

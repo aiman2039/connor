@@ -44,6 +44,9 @@ interface ChartOptions {
   pane?: { width: number; height: number };
   /** True once a newer layout has started: stop trying alternatives. */
   isStale?: () => boolean;
+  /** Layer view: ELK partition per node id (0 = top). The level is laid out flat, one
+   *  band per partition in layer order. */
+  partitions?: ReadonlyMap<string, number>;
 }
 
 /** Time a dense level may spend on alternatives. */
@@ -96,7 +99,7 @@ function readingGrid(nodes: readonly FlowNode[], card: GridCard, columns: number
 export async function layoutChart(
   nodes: readonly FlowNode[],
   edges: readonly FlowEdge[],
-  { spacing = 'normal', direction = 'DOWN', card, columns, base = '', pane, isStale }: ChartOptions,
+  { spacing = 'normal', direction = 'DOWN', card, columns, base = '', pane, isStale, partitions }: ChartOptions,
 ): Promise<OverviewLayout> {
   const known = new Set(nodes.map((n) => n.id));
   const links = bundleEdges(
@@ -108,11 +111,12 @@ export async function layoutChart(
     const g = groupOf(n.folder, base);
     groups.set(g, [...(groups.get(g) ?? []), n]);
   }
-  const grouped = groups.size > 1 && nodes.length < MAX_GROUPED_CARDS;
-  if (links.length === 0 && !grouped) return readingGrid(sorted, card, Math.max(1, columns), spacing);
+  const layered = Boolean(partitions?.size);
+  const grouped = !layered && groups.size > 1 && nodes.length < MAX_GROUPED_CARDS;
+  if (links.length === 0 && !grouped && !layered) return readingGrid(sorted, card, Math.max(1, columns), spacing);
   // With no links, layered ELK fills rows bottom-up; packing keeps reading order in the frames.
   const packing = { 'elk.algorithm': 'rectpacking', 'elk.spacing.nodeNode': '28' };
-  const packed = links.length === 0;
+  const packed = links.length === 0 && !layered;
   const size = { width: card.width, height: card.height };
   const elk = await loadElk();
   const run = (layering: string, bound: number, cycle: string) =>
@@ -132,6 +136,7 @@ export async function layoutChart(
         'elk.layered.layering.coffmanGraham.layerBound': String(bound),
         'elk.layered.cycleBreaking.strategy': cycle,
         ...(grouped ? { 'elk.hierarchyHandling': 'INCLUDE_CHILDREN' } : {}),
+        ...(layered ? { 'elk.partitioning.activate': 'true' } : {}),
         ...spacingOptions(grouped ? [40, 56, 10, 20] : card.height < 50 ? [16, 24, 4, 8] : [28, 36, 6, 12], spacing),
       },
       children: grouped
@@ -140,13 +145,20 @@ export async function layoutChart(
             layoutOptions: { ...(packed ? packing : {}), 'elk.padding': `[top=${FRAME.top},left=${FRAME.side},bottom=${FRAME.bottom},right=${FRAME.side}]` },
             children: members.map((n) => ({ id: n.id, ...size })),
           }))
-        : sorted.map((n) => ({ id: n.id, ...size })),
+        : sorted.map((n) => ({
+            id: n.id,
+            ...size,
+            ...(layered ? { layoutOptions: { 'elk.partitioning.partition': String(partitions!.get(n.id) ?? 0) } } : {}),
+          })),
       edges: links.map((e) => ({ id: edgeKey(e), sources: [e.from], targets: [e.to] })),
     });
   // ELK throws on some graph and option pairs; such a try is skipped.
   const attempt = (layering: string, bound: number, cycle: string) => run(layering, bound, cycle).catch(() => null);
-  let laidOut = (await attempt('MIN_WIDTH', columns, grouped ? 'GREEDY' : 'MODEL_ORDER')) ?? (await run('NETWORK_SIMPLEX', columns, 'GREEDY'));
-  if (!grouped && pane && nodes.length >= MAX_GROUPED_CARDS && links.length <= DENSE_MAX_LINKS) {
+  // With partitions, the MIN_WIDTH try ran ELK out of memory in a test; the layer view uses NETWORK_SIMPLEX.
+  let laidOut = layered
+    ? await run('NETWORK_SIMPLEX', columns, 'GREEDY')
+    : ((await attempt('MIN_WIDTH', columns, grouped ? 'GREEDY' : 'MODEL_ORDER')) ?? (await run('NETWORK_SIMPLEX', columns, 'GREEDY')));
+  if (!grouped && !layered && pane && nodes.length >= MAX_GROUPED_CARDS && links.length <= DENSE_MAX_LINKS) {
     const fit = (g: typeof laidOut) => Math.min(pane.width / (g.width ?? 1), pane.height / (g.height ?? 1));
     const started = performance.now();
     for (const t of DENSE_TRIES) {

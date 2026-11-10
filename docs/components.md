@@ -121,6 +121,10 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `effect <name> = <package>, <package>` | Root component only: a named effect set, for example `effect net = crate:reqwest, crate:std::net, npm:axios`. |
 | `effects none` / `effects <name>, <name>` | The only effects this component's own code may have (C0023). |
 | `never effect <name>, <name>` | Effects this component's own code must not have (C0023). |
+| `layer <name>` | The component's layer. Child components without their own `layer` inherit it. The name must be in the root `layers` (C0024). |
+| `tag <name>, <name>` | The component's tags. Child components inherit them. |
+| `layers <top> > <next> > …` | Root component only: the layers from top to bottom. A dependency from a lower layer to a higher one is C0024. |
+| `tag <a> never tag <b>` | Root component only: a component tagged `a` must not depend on one tagged `b` (C0024). |
 | `acyclic off` | Root component only: turn off the cycle rule (C0015), which is on by default. |
 | `allow <code> <target> reason "<why>"` | Suppress one finding. Use it only for an intentional, temporary exception. |
 | `flow <name>` | Start a flow. The indented lines below it are its steps. |

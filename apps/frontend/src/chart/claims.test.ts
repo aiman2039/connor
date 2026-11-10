@@ -42,6 +42,8 @@ describe('claimsOverlay', () => {
     expect(edges.find((e) => e.to === 'zz')?.status).toBe('undeclared');
     expect(edges.find((e) => e.to === 'd')?.status).toBe('excepted');
     expect(edges.find((e) => e.to === 'h')?.status).toBe('forbidden');
+    const layered = claimsOverlay([], [], [{ ...diagnostics[0]!, code: 'C0024', target: 'b' }], ['a', 'b']);
+    expect(layered).toEqual([{ from: 'a', to: 'b', status: 'forbidden', pairs: ['a → b'] }]);
   });
 
   it('keeps the code edges the overlay does not cover', () => {

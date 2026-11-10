@@ -5540,6 +5540,12 @@
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0024",
+        "signature": "C0024"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
         "kind": "Method",
         "name": "allowable",
         "signature": "pub fn allowable(self) -> bool"
@@ -14693,6 +14699,12 @@
       {
         "path": "connor_backend::spec",
         "kind": "Struct",
+        "name": "Named",
+        "signature": "pub struct Named"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
         "name": "Spec",
         "signature": "pub struct Spec"
       },
@@ -14707,6 +14719,12 @@
         "kind": "Struct",
         "name": "SpecError",
         "signature": "pub struct SpecError"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
+        "name": "TagRule",
+        "signature": "pub struct TagRule"
       },
       {
         "path": "connor_backend::spec",
@@ -14955,6 +14973,18 @@
         "signature": "pub transitions: Vec<Transition, Global>"
       },
       {
+        "path": "connor_backend::spec::Named",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::Named",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
         "path": "connor_backend::spec::Spec",
         "kind": "Field",
         "name": "acyclic",
@@ -14987,6 +15017,18 @@
       {
         "path": "connor_backend::spec::Spec",
         "kind": "Field",
+        "name": "layer",
+        "signature": "pub layer: Option<Named>"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
+        "name": "layers",
+        "signature": "pub layers: Vec<Named, Global>"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
         "name": "machines",
         "signature": "pub machines: Vec<Machine, Global>"
       },
@@ -15013,6 +15055,18 @@
         "kind": "Field",
         "name": "stability",
         "signature": "pub stability: Stability"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
+        "name": "tag_rules",
+        "signature": "pub tag_rules: Vec<TagRule, Global>"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
+        "name": "tags",
+        "signature": "pub tags: Vec<Named, Global>"
       },
       {
         "path": "connor_backend::spec::Spec",
@@ -15097,6 +15151,24 @@
         "kind": "Method",
         "name": "arrow",
         "signature": "pub fn arrow(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::spec::TagRule",
+        "kind": "Field",
+        "name": "from",
+        "signature": "pub from: String"
+      },
+      {
+        "path": "connor_backend::spec::TagRule",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::TagRule",
+        "kind": "Field",
+        "name": "to",
+        "signature": "pub to: String"
       },
       {
         "path": "connor_backend::spec::Transition",

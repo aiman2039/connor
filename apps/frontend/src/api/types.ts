@@ -461,9 +461,23 @@ export interface SpecFlow {
   emits: { event: SpecEndpoint; line: number }[];
 }
 
+/** A layer or tag name with its line. */
+export interface SpecNamed {
+  name: string;
+  line: number;
+}
+
 export interface SpecView {
   component: string;
   flows: SpecFlow[];
+  /** `layer <name>` (children inherit it). */
+  layer?: SpecNamed;
+  /** `tag <name>, …` (children inherit them). */
+  tags?: SpecNamed[];
+  /** Root only: `layers top > … > bottom`. */
+  layers?: SpecNamed[];
+  /** Root only: `tag a never tag b`. */
+  tag_rules?: { from: string; to: string; line: number }[];
 }
 
 /** A set of components that depend on each other (C0015), not covered by an `allow`. */

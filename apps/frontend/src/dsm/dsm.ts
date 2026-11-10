@@ -1,5 +1,6 @@
 import { claimsOverlay, type OverlayStatus } from '../chart/claims.js';
 import { within } from '../chart/chartView.js';
+import { layerIndex, layerModel } from '../layers/layers.js';
 import type { CheckResponse, FlowEdge, FlowNode } from '../api/types.js';
 
 /** How a cell relates to the spec: a claim status, or `code` (a dependency the check
@@ -29,7 +30,7 @@ export interface DsmMetrics {
   instability: number;
 }
 
-export type DsmOrder = 'topological' | 'name' | 'instability';
+export type DsmOrder = 'topological' | 'layer' | 'name' | 'instability';
 
 export interface Dsm {
   /** Component folders in row (and column) order. */
@@ -79,7 +80,7 @@ export function isCheckedEdge(edge: Pick<FlowEdge, 'kind' | 'inferred'>): boolea
 export function buildDsm(
   nodes: readonly Pick<FlowNode, 'id' | 'folder'>[],
   edges: readonly FlowEdge[],
-  check: Pick<CheckResponse, 'claims' | 'exceptions' | 'diagnostics' | 'cycles'> | null,
+  check: (Pick<CheckResponse, 'claims' | 'exceptions' | 'diagnostics' | 'cycles'> & Partial<Pick<CheckResponse, 'specs'>>) | null,
   order: DsmOrder = 'topological',
 ): Dsm {
   const folderOf = new Map(nodes.map((n) => [n.id, n.folder]));
@@ -131,8 +132,22 @@ export function buildDsm(
       ? all
       : order === 'instability'
         ? [...all].sort((a, b) => metrics.get(a)!.instability - metrics.get(b)!.instability || a.localeCompare(b))
-        : topo;
+        : order === 'layer'
+          ? byLayer(topo, check?.specs ?? [])
+          : topo;
   return { folders, cells, metrics, cyclic };
+}
+
+/** Rows by spec layer, bottom layer first (so allowed, downward uses sit below the
+ *  diagonal); rows with no layer go last. Inside a layer, dependencies first. */
+function byLayer(topo: readonly string[], specs: NonNullable<CheckResponse['specs']>): string[] {
+  const model = layerModel(specs);
+  const rank = (f: string) => {
+    const at = layerIndex(model, f);
+    return at === null ? Number.MAX_SAFE_INTEGER : model.order.length - at;
+  };
+  const position = new Map(topo.map((f, i) => [f, i]));
+  return [...topo].sort((a, b) => rank(a) - rank(b) || position.get(a)! - position.get(b)!);
 }
 
 /** A cell that counts for fan-in, fan-out and order: code the check also counts. A

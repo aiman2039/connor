@@ -97,6 +97,19 @@ describe('buildDsm', () => {
     expect(buildDsm(nodes, edges, null, 'name').folders).toEqual(['app', 'core', 'db', 'ui', 'ui/widgets']);
     expect(buildDsm(nodes, edges, null, 'instability').folders[0]).toBe('db');
   });
+
+  it('orders rows by spec layer, bottom layer first, unlayered last', () => {
+    const named = (name: string) => ({ name, line: 1 });
+    const specs = [
+      { component: '.', flows: [], layers: [named('top'), named('bottom')] },
+      { component: 'app', flows: [], layer: named('top') },
+      { component: 'ui', flows: [], layer: named('top') },
+      { component: 'db', flows: [], layer: named('bottom') },
+    ];
+    const withSpecs = { claims: [], exceptions: [], diagnostics: [], cycles: [], specs };
+    // ui/widgets inherits `top` from ui; core has no layer.
+    expect(buildDsm(nodes, edges, withSpecs, 'layer').folders).toEqual(['db', 'ui/widgets', 'ui', 'app', 'core']);
+  });
 });
 
 describe('dependencyOrder', () => {

@@ -99,11 +99,14 @@ pub enum Code {
     C0022,
     /// An effect the spec forbids (`never effect`, or not in `effects`).
     C0023,
+    /// A dependency goes up the root `layers` order, breaks a root `tag … never tag …`
+    /// rule, or a `layer` names no layer of the root `layers`.
+    C0024,
 }
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -127,6 +130,7 @@ impl Code {
         Self::C0021,
         Self::C0022,
         Self::C0023,
+        Self::C0024,
     ];
 
     /// The stage that reports this code. C0007 is reported in the later of
@@ -144,7 +148,8 @@ impl Code {
             | Self::C0020
             | Self::C0021
             | Self::C0022
-            | Self::C0023 => Stage::Dependencies,
+            | Self::C0023
+            | Self::C0024 => Stage::Dependencies,
             Self::C0011 | Self::C0012 | Self::C0016 | Self::C0017 | Self::C0018 => Stage::Flows,
         }
     }
@@ -177,6 +182,7 @@ impl Code {
                 | Self::C0021
                 | Self::C0022
                 | Self::C0023
+                | Self::C0024
         )
     }
 
