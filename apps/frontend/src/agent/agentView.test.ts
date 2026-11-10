@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { IDLE_RUN, byAttention, runStateReducer, statusPrefix, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip } from './agentView.js';
+import { IDLE_RUN, byAttention, rateLimitText, runStateReducer, statusPrefix, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip } from './agentView.js';
 import type { AgentThreadHeader, AgentThreadStatus, TranscriptEntry } from '../api/types.js';
 
 describe('agent view helpers', () => {
@@ -212,6 +212,16 @@ describe('threadTree', () => {
     expect(statusPrefix({ status: 'error' })).toBe('error · ');
     expect(statusPrefix({ status: 'idle' })).toBe('');
     expect(statusPrefix({})).toBe('');
+  });
+
+  it('adds a rate limit and its reset time in local time', () => {
+    const reset = new Date();
+    reset.setHours(23, 59, 0, 0);
+    const time = reset.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const limit = { status: 429, reset_ms: reset.getTime(), at_ms: 1, message: 'slow down' };
+    expect(statusPrefix({ status: 'error', rate_limit: limit })).toBe(`error · rate limit, resets ${time} · `);
+    expect(rateLimitText({ at_ms: 1, message: '' })).toBe('rate limit · ');
+    expect(rateLimitText(undefined)).toBe('');
   });
 
   it('sorts a flat list by attention, then newest first', () => {

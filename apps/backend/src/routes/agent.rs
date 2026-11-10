@@ -12,9 +12,9 @@ use serde_json::Value;
 
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
-    AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore,
-    CLI_PROVIDER_PREFIX, CliStates, Decision, DisplayHelpers, DisplayItem, ForgeItem, ForgeRef,
-    ForgeStart, ForkHelpers, ForkInput, Gh, HandoffHelpers, NewWorktree, PromptPreview, RunEnd,
+    AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore, CliStates,
+    Decision, DisplayHelpers, DisplayItem, FALLBACK_ENV, ForgeItem, ForgeRef, ForgeStart,
+    ForkHelpers, ForkInput, Gh, HandoffHelpers, ModelFallback, NewWorktree, PromptPreview, RunEnd,
     RunLimits, StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus, ThreadStore,
     ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers, WorktreeScriptHelpers,
 };
@@ -449,13 +449,19 @@ impl RouteHelpers {
             let choice = Self::choose_model(state, model, None)?;
             (choice.provider.as_str().to_string(), choice.model)
         };
+        let setting = LayeredSettings::var(FALLBACK_ENV);
+        let has_key = |p| state.models.has_key(p);
+        let root = Self::canonical_root(state)?;
+        let fallback = ModelFallback::new_thread(&root, &provider, setting.as_deref(), &has_key);
+        let (provider, model) = fallback
+            .as_ref()
+            .map_or((provider, model), |f| (f.provider.clone(), f.model.clone()));
         let scope = ScopeHelpers::normalize_rel_folder(scope);
         if !state.workspace_root.join(&scope).is_dir() {
             return Err(BackendError::BadRequest {
                 reason: format!("scope `{scope}` is not a folder in the repo"),
             });
         }
-        let root = Self::canonical_root(state)?;
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
         let worktree = match (&forge, worktree) {
             (_, Some(false)) => None,
@@ -485,6 +491,7 @@ impl RouteHelpers {
         if let Some(item) = &forge {
             thread.add_context(&ForgeStart::first_message(item));
         }
+        fallback.inspect(|f| f.note(&mut thread));
         ThreadStore::new(&root).create(&header, &thread)?;
         if let Some(item) = &forge
             && let Err(err) = ForgeStart::save(&root, &header.id, item)
@@ -1074,22 +1081,14 @@ impl RouteHelpers {
     ) -> Option<Result<(String, String), BackendError>> {
         let instance = CliStates::instance_of(provider?.trim())?;
         let bad = |reason: String| BackendError::BadRequest { reason };
-        Some((|| {
-            Self::model_lock(provider, None, None)?;
-            let instances = ProviderInstances::load().map_err(|err| bad(err.to_string()))?;
-            let config = instances
-                .get(instance)
-                .ok_or_else(|| bad(format!("no CLI instance `{instance}` is configured")))?;
-            config.launch(&SystemHost).map_err(|reason| {
-                bad(format!(
-                    "CLI instance `{instance}` is unavailable: {reason}"
-                ))
-            })?;
-            Ok((
-                format!("{CLI_PROVIDER_PREFIX}{instance}"),
-                config.config.driver.as_str().to_string(),
-            ))
-        })())
+        if let Err(err) = Self::model_lock(provider, None, None) {
+            return Some(Err(err));
+        }
+        let instances = ProviderInstances::load().map_err(|err| bad(err.to_string()));
+        Some(
+            instances
+                .and_then(|i| ModelFallback::cli_thread(&i, instance, &SystemHost).map_err(bad)),
+        )
     }
 
     /// The client for the thread's provider. A provider without a key is a 400.

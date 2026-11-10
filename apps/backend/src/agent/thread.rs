@@ -8,7 +8,7 @@ use super::run_phase::{RunMachine, RunPhaseView};
 use super::todo::TodoItem;
 use super::tools::Approval;
 use super::turn_gate::TurnGateState;
-use crate::llm::{ContentBlock, Message, Role, StopReason, Usage};
+use crate::llm::{ContentBlock, Message, RateLimit, Role, StopReason, Usage};
 use crate::scope::HookEvent;
 
 /// One scoped conversation. Serializable so it can be saved and resumed.
@@ -87,6 +87,10 @@ pub struct AgentThread {
     /// after the thread moved to it with history (#544). Cleared once a turn sent it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff_seed: Option<String>,
+    /// The rate limit the last run stopped on; cleared when the next run starts. Saved, so
+    /// thread lists show the limit and its reset time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_limit: Option<RateLimit>,
     /// Where the current run is (see [`RunMachine`]). Not saved as a phase: a saved
     /// thread is `Paused` when `pending` is set, else `Idle`. The transitions go into
     /// the thread log for replay.
@@ -120,6 +124,7 @@ impl AgentThread {
             cancel: None,
             turn_gate: None,
             handoff_seed: None,
+            rate_limit: None,
             run: RunMachine::default(),
         }
     }

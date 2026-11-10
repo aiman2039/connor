@@ -35,6 +35,7 @@ export type {
   PreviewFinding,
   PriceRow,
   PrPanel,
+  RateLimit,
   RunActionState,
   RunActionView,
   RunEvent,
@@ -71,6 +72,7 @@ import type {
   EvidenceSummary,
   Freshness,
   ItemState,
+  RateLimit,
   RunPhaseView,
   SettingLock,
   StatementProposal,
@@ -287,6 +289,8 @@ export interface AgentThreadHeader {
   usage?: TokenUsage;
   /** The estimated cost of `usage` at the thread's current model. */
   cost?: CostEstimate;
+  /** The rate limit the last run stopped on, while it holds. */
+  rate_limit?: RateLimit;
 }
 
 export interface TokenUsage {

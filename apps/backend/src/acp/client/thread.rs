@@ -21,7 +21,7 @@ use crate::agent::{
     AgentEvent, AgentThread, CliStates, GateInput, GateVerdict, RunCancel, RunEvent, ThreadHeader,
     TurnGateHelpers, WorktreeHelpers,
 };
-use crate::llm::{ContentBlock, InstanceHost, Message, ProviderInstances, Role};
+use crate::llm::{ContentBlock, InstanceHost, Message, ProviderInstances, RateLimit, Role};
 use crate::scip::ScipIndex;
 
 /// One message to a CLI thread. The caller holds the thread's writer lock and saves the
@@ -63,6 +63,7 @@ impl CliThreadTurn<'_> {
                 .map_err(|err| start(format!("cannot save the CLI state: {err}")))?;
         }
         let baseline = Gate::baseline(self.thread_root).await;
+        self.thread.rate_limit = None;
         self.thread.run.start(false);
         self.thread
             .run
@@ -109,7 +110,17 @@ impl CliThreadTurn<'_> {
             .check(&pass, self.thread, first.clone())
             .await;
         }
+        let limit = Self::limit_of(&end, self.thread);
+        if let Some(limit) = &limit {
+            let notice = AgentEvent::Notice {
+                text: limit.notice(limit.at_ms),
+            };
+            self.thread.note(&notice);
+            let _ = events.send(CliEvent::Agent(notice));
+            self.thread.rate_limit = Some(limit.clone());
+        }
         let event = match &end {
+            _ if limit.is_some() => RunEvent::ModelError,
             Ok(end) if end.cancelled => RunEvent::Cancel,
             Ok(_) => RunEvent::EndTurn,
             Err(_) => RunEvent::ModelError,
@@ -119,6 +130,29 @@ impl CliThreadTurn<'_> {
             .apply(event)
             .map_err(|err| start(err.to_string()))?;
         end
+    }
+}
+
+impl CliThreadTurn<'_> {
+    /// A rate limit the agent reported: in the error, or as its whole reply.
+    fn limit_of(end: &Result<CliTurnEnd, CliError>, thread: &AgentThread) -> Option<RateLimit> {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        match end {
+            Err(err) => RateLimit::from_text(&err.to_string(), now_ms),
+            Ok(end) if end.cancelled => None,
+            Ok(_) => {
+                let last = thread
+                    .messages
+                    .last()
+                    .filter(|m| m.role == Role::Assistant)?;
+                last.content.iter().find_map(|block| match block {
+                    ContentBlock::Text { text } => RateLimit::from_agent_reply(text, now_ms),
+                    _ => None,
+                })
+            }
+        }
     }
 }
 
@@ -247,5 +281,48 @@ impl Gate {
             GateVerdict::Findings(found) => Some(TurnGateHelpers::list(&found)),
             GateVerdict::Unverified(reason) => Some(reason),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::llm::StopReason;
+
+    fn said(text: &str) -> AgentThread {
+        let mut thread = AgentThread::new("t".into(), ".".into(), String::new());
+        thread.messages.push(Message {
+            role: Role::Assistant,
+            content: vec![ContentBlock::Text { text: text.into() }],
+            raw: None,
+        });
+        thread
+    }
+
+    fn ended(cancelled: bool) -> Result<CliTurnEnd, CliError> {
+        Ok(CliTurnEnd {
+            session_id: "s".into(),
+            stop: StopReason::EndTurn,
+            cancelled,
+        })
+    }
+
+    #[test]
+    fn a_cli_limit_comes_from_the_error_or_a_reply_that_says_the_limit_is_used_up() {
+        let none = said("ok");
+        let err = Err(CliError::Protocol {
+            reason: "Claude AI usage limit reached|1794322800".into(),
+        });
+        let limit = CliThreadTurn::limit_of(&err, &none).unwrap();
+        assert_eq!(limit.reset_ms, Some(1_794_322_800_000));
+        let other = Err(CliError::Protocol {
+            reason: "broken pipe".into(),
+        });
+        assert_eq!(CliThreadTurn::limit_of(&other, &none), None);
+        let used_up = said("You've hit your limit · resets 3pm");
+        assert!(CliThreadTurn::limit_of(&ended(false), &used_up).is_some());
+        assert_eq!(CliThreadTurn::limit_of(&ended(true), &used_up), None);
+        let talk = said("I added a rate limit to the handler.");
+        assert_eq!(CliThreadTurn::limit_of(&ended(false), &talk), None);
     }
 }

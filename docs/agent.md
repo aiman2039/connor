@@ -576,6 +576,7 @@ first source that sets it, highest first:
 | `model.provider` | `CONNOR_PROVIDER` | `anthropic` | no |
 | `model.name` | `CONNOR_MODEL` | the provider's default | no |
 | `model.effort` | `CONNOR_EFFORT` | `high` | no |
+| `model.fallback` | `CONNOR_FALLBACK` | `off` (see [Rate limits](#rate-limits-and-fallback)) | no |
 | `notify` | `CONNOR_NOTIFY` | `on` (or `off`, `blocked`, `done`) | no |
 | `notify.os` | `CONNOR_NOTIFY_OS` | `off` (`on`: macOS notifications from `connor serve`) | no |
 | `worktrees` | `CONNOR_WORKTREES` | `on` | no |
@@ -753,7 +754,48 @@ Each one is one account with its own config folder:
   `delegate` and MCP servers from `.connor.jsonc` (the agent uses its own tools and
   config). An edit sent without a diff cannot be checked against `holds` tests.
   `connor acp` (Connor as an editor's agent) does not run CLI threads.
-- Account fallback is not done (it would be opt-in only).
+- Account fallback is opt-in only: see [Rate limits and fallback](#rate-limits-and-fallback).
+
+## Rate limits and fallback
+
+When a provider refuses a model call because a rate limit or quota is hit, the run ends
+with an error (no retry when the provider asks to wait more than a minute) and Connor
+shows the limit and when it resets:
+
+- What counts as a limit: HTTP 429, an error body of type `rate_limit_error`,
+  `rate_limit_exceeded` or `insufficient_quota`, an OpenRouter body with `code: 429`, and
+  on a CLI instance an adapter error that names a rate or usage limit, or a short agent
+  reply that says the limit is used up (`usage limit reached|<time>`, `hit your limit`).
+- The reset time: `retry-after-ms` / `retry-after`, else the latest reset header of an
+  exhausted limit (Anthropic `anthropic-ratelimit-*-reset`, OpenAI
+  `x-ratelimit-reset-*`, OpenRouter `x-ratelimit-reset`), else a time in the CLI's text
+  (`try again in 2 hours`). Without one the notice says "reset time not given".
+- The thread gets a notice line (web and `connor tui`, kept in the thread log):
+  `Rate limit hit (HTTP 429), resets at 2026-11-10 14:05 UTC (in 12 min): …`. The
+  thread's state is `error`; until the limit resets (15 minutes when no reset was given)
+  thread lists show `error · rate limit, resets 14:05` (web, local time) or `rate limit,
+  resets in 12 min` (TUI), `GET /api/agent/attention` and `thread.attention_changed`
+  carry `rate_limit {status?, reset_ms?, at_ms, message}`, and a browser notification says
+  "hit a rate limit". The next run of the thread clears it.
+
+Fallback is off by default. `model.fallback` (`CONNOR_FALLBACK`) lists targets in order,
+comma separated: an API provider (`openrouter`: its first listed model), a provider and
+model (`openai/gpt-5`), or a CLI instance (`cli:claude-home`):
+
+    // ~/.connor/settings.jsonc
+    { "model": { "fallback": "openrouter, cli:claude-home" } }
+
+- Only a new thread moves: when the provider it would start on has a limit
+  that holds now (a thread on it stopped on that limit), it starts on the first target
+  that has a key or can start, is another provider, and is not limited too. The new
+  thread gets a notice that names the limit and says `model.fallback` moved it; it stays
+  on that provider. A running or saved thread never changes its provider.
+- A CLI instance is a target only when its entry in `providers.jsonc` sets
+  `"fallback": true`. Vendor terms limit the use of several subscription accounts to get
+  round their limits (#513), so Connor never moves work to a subscription account unless
+  you allow it per account. Other skipped targets are logged with the reason.
+- Applies to new threads from the web UI and `POST /api/agent/threads` (also `connor
+  thread`), and to `connor tui` (`/new`, `/issue`). `connor chat` does not fall back.
 
 ## Per-thread models
 

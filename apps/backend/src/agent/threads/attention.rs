@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::store::{ThreadRunStatus, ThreadSummary};
+use crate::llm::RateLimit;
 
 impl ThreadRunStatus {
     /// The place in thread lists: `0` = blocked first, `4` = idle last.
@@ -33,6 +34,10 @@ pub struct ThreadAttention {
     pub parent: Option<String>,
     /// Last activity, in ms.
     pub last_ms: u64,
+    /// The rate limit the last run stopped on, while it holds: when it resets.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub rate_limit: Option<RateLimit>,
 }
 
 /// `GET /api/agent/attention`: the threads that are not idle, blocked first, and the
@@ -141,6 +146,7 @@ impl AttentionHelpers {
             label: row.label().map(str::to_string),
             parent: row.header.origin.parent().map(str::to_string),
             last_ms: row.last_ms,
+            rate_limit: row.rate_limit.clone(),
         }
     }
 }
@@ -170,6 +176,7 @@ mod tests {
             status,
             usage: Default::default(),
             cost: Default::default(),
+            rate_limit: None,
         }
     }
 

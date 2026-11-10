@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use connor_backend::agent::{AttentionHelpers, ThreadRunStatus, ThreadSummary};
+use connor_backend::llm::RateLimit;
 
 /// One visible row of the thread list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,7 +74,7 @@ impl TreeHelpers {
         }
     }
 
-    /// The status when it is not idle, `3h ago`, then the scope when it is not `scope`.
+    /// The status when it is not idle, a rate limit and its reset, `3h ago`, then the scope when it is not `scope`.
     fn detail(thread: &ThreadSummary, now_ms: u64, scope: &str) -> String {
         let status = match thread.status {
             ThreadRunStatus::Working => "working · ",
@@ -82,6 +83,18 @@ impl TreeHelpers {
             ThreadRunStatus::Error => "error · ",
             ThreadRunStatus::Idle => "",
         };
+        let limit = match &thread.rate_limit {
+            Some(RateLimit {
+                reset_ms: Some(reset),
+                ..
+            }) => format!(
+                "rate limit, resets in {} · ",
+                RateLimit::span(reset.saturating_sub(now_ms))
+            ),
+            Some(_) => "rate limit · ".to_string(),
+            None => String::new(),
+        };
+        let status = format!("{status}{limit}");
         let ago = Self::ago(now_ms, thread.last_ms);
         match thread.scope.as_deref().filter(|s| *s != scope) {
             Some(own) => format!("{status}{ago} · {own}"),
@@ -122,6 +135,7 @@ mod tests {
     fn row(id: &str, parent: Option<&str>, last_ms: u64) -> ThreadSummary {
         ThreadSummary {
             status: ThreadRunStatus::Idle,
+            rate_limit: None,
             header: ThreadHeader {
                 title: None,
                 id: id.into(),
@@ -220,6 +234,29 @@ mod tests {
             "a blocked fork lifts its root"
         );
         assert_eq!(rows[2].detail, "error · 9h ago");
+    }
+
+    #[test]
+    fn a_rate_limited_thread_shows_when_the_limit_resets() {
+        let limit = |reset_ms| RateLimit {
+            status: Some(429),
+            reset_ms,
+            at_ms: 9 * HOUR,
+            message: "slow down".into(),
+        };
+        let with = |reset_ms| ThreadSummary {
+            status: ThreadRunStatus::Error,
+            rate_limit: Some(limit(reset_ms)),
+            ..row("bad", None, 9 * HOUR)
+        };
+        let threads = [with(Some(10 * HOUR + 12 * 60_000))];
+        let rows = TreeHelpers::rows(&threads, 10 * HOUR, ".");
+        assert_eq!(
+            rows[0].detail,
+            "error · rate limit, resets in 12 min · 1h ago"
+        );
+        let rows = TreeHelpers::rows(&[with(None)], 10 * HOUR, ".");
+        assert_eq!(rows[0].detail, "error · rate limit · 1h ago");
     }
 
     #[test]

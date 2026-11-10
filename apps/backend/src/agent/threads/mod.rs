@@ -4,6 +4,7 @@
 pub(in crate::agent) mod attention;
 pub(in crate::agent) mod cli_state;
 pub(in crate::agent) mod export;
+pub(in crate::agent) mod fallback;
 pub(in crate::agent) mod fork;
 pub(in crate::agent) mod handoff;
 pub(in crate::agent) mod lifecycle;

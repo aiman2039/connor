@@ -23,7 +23,8 @@ export function attentionTitle(base: string, count: number, hidden: boolean): st
 
 /** The line a browser notification shows for one thread. */
 export function attentionBody(thread: AgentThreadHeader): string {
-  const what = thread.status === 'blocked' ? 'needs your approval' : thread.status === 'error' ? 'failed' : 'finished';
+  const failed = thread.rate_limit ? 'hit a rate limit' : 'failed';
+  const what = thread.status === 'blocked' ? 'needs your approval' : thread.status === 'error' ? failed : 'finished';
   return `${threadTitle(thread)} ${what}`;
 }
 

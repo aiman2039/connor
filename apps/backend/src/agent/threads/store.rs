@@ -22,7 +22,7 @@ use crate::agent::run_phase::{RunEvent, RunPhase, RunTransition};
 use crate::agent::thread::{AgentThread, Pending, PendingRecord, ThreadNotice};
 use crate::agent::todo::TodoItem;
 use crate::agent::worktree::{ThreadWorktree, WorktreeHelpers};
-use crate::llm::{ContentBlock, CostEstimate, Message, PriceTable, Role, Usage};
+use crate::llm::{ContentBlock, CostEstimate, Message, PriceTable, RateLimit, Role, Usage};
 use crate::scope::AtomicFile;
 
 /// When the user last saw each thread (`{id: ms}`), beside the thread logs.
@@ -216,6 +216,9 @@ pub struct ThreadSummary {
     pub usage: Usage,
     /// The estimated cost of `usage` at the thread's current model.
     pub cost: CostEstimate,
+    /// The rate limit the last run stopped on, while it still holds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rate_limit: Option<RateLimit>,
 }
 
 /// Where a thread stands (its attention state), for thread lists.
@@ -278,6 +281,7 @@ struct StateBrief {
     transitions: Vec<RunTransition>,
     #[serde(default)]
     usage: Usage,
+    rate_limit: Option<RateLimit>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -328,6 +332,8 @@ struct ThreadState {
     turn_gate: Option<crate::agent::TurnGateState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     handoff_seed: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rate_limit: Option<RateLimit>,
     /// The trailing user message that was not sent yet.
     tail: Option<Message>,
     /// When the record was written, in ms. `0` = an old log.
@@ -464,6 +470,9 @@ impl ThreadStore {
             lines.push_str(&Self::line(&Record::Message {
                 message: message.clone(),
             })?);
+        }
+        for notice in &thread.notices {
+            lines.push_str(&Self::line(&Record::Notice(Box::new(notice.clone())))?);
         }
         lines.push_str(&Self::state_line(thread, final_len)?);
         Self::append_raw(path, &lines)
@@ -603,6 +612,7 @@ impl ThreadStore {
             todos,
             turn_gate,
             handoff_seed,
+            rate_limit,
             tail,
             saved_ms: _,
         } = *state;
@@ -636,6 +646,7 @@ impl ThreadStore {
         thread.todos = todos;
         thread.turn_gate = turn_gate;
         thread.handoff_seed = handoff_seed;
+        thread.rate_limit = rate_limit;
         // Notices of compacted messages went with them into the summary.
         notices.retain(|n| n.at >= compacted_messages);
         thread.notices_saved = notices.len();
@@ -761,6 +772,10 @@ impl ThreadStore {
         };
         let usage = state.as_ref().map_or_else(Usage::default, |s| s.usage);
         let cost = PriceTable::current().estimate(&header.provider, &header.model, usage);
+        let rate_limit = state
+            .as_ref()
+            .and_then(|s| s.rate_limit.clone())
+            .filter(|limit| limit.is_active(Self::now_ms()));
         ThreadSummary {
             last_ms: last_ms.max(header.created_ms),
             header,
@@ -769,6 +784,7 @@ impl ThreadStore {
             status,
             usage,
             cost,
+            rate_limit,
         }
     }
 
@@ -887,6 +903,7 @@ impl ThreadStore {
             todos: thread.todos.clone(),
             turn_gate: thread.turn_gate.clone(),
             handoff_seed: thread.handoff_seed.clone(),
+            rate_limit: thread.rate_limit.clone(),
             tail: thread.messages.get(final_len).cloned(),
             saved_ms: Self::now_ms(),
         })))

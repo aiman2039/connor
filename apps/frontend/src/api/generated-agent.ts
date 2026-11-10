@@ -1,7 +1,7 @@
 // Generated from the Rust API types by `CONNOR_UPDATE_CONTRACTS=1 cargo test -p connor-backend contract`.
 // Do not edit: `cargo test` fails when this file is stale.
 
-import type { CostEstimate, PriceRow, Usage } from './generated-llm';
+import type { CostEstimate, PriceRow, RateLimit, Usage } from './generated-llm';
 
 /**
  * Something only the user can allow.
@@ -112,7 +112,11 @@ parent: string | null,
 /**
  * Last activity, in ms.
  */
-last_ms: number, };
+last_ms: number, 
+/**
+ * The rate limit the last run stopped on, while it holds: when it resets.
+ */
+rate_limit?: RateLimit, };
 
 /**
  * `GET /api/agent/attention`: the threads that are not idle, blocked first, and the

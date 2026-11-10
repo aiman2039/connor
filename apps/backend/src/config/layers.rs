@@ -45,7 +45,7 @@ pub struct SettingKey {
     pub personal: bool,
 }
 
-pub const SETTING_KEYS: [SettingKey; 8] = [
+pub const SETTING_KEYS: [SettingKey; 9] = [
     SettingKey {
         key: "model.provider",
         env: "CONNOR_PROVIDER",
@@ -62,6 +62,12 @@ pub const SETTING_KEYS: [SettingKey; 8] = [
         key: "model.effort",
         env: "CONNOR_EFFORT",
         default: "high",
+        personal: true,
+    },
+    SettingKey {
+        key: "model.fallback",
+        env: "CONNOR_FALLBACK",
+        default: "off",
         personal: true,
     },
     SettingKey {

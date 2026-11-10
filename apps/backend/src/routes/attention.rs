@@ -169,6 +169,7 @@ mod tests {
             status,
             usage: Default::default(),
             cost: Default::default(),
+            rate_limit: None,
         }
     }
 

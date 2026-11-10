@@ -212,6 +212,7 @@ fn declaration_list() -> Vec<Declaration> {
         crate::agent::TodoItem,
         crate::llm::Provider,
         crate::llm::Usage,
+        crate::llm::RateLimit,
         crate::llm::ModelChoice,
         super::AgentModelOption,
         super::AgentModels,
