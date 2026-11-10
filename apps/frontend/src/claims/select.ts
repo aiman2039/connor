@@ -1,13 +1,13 @@
 import type { CheckClaim, CheckException } from '../api/types.js';
 import { visibleOwner, within } from '../chart/chartView.js';
 
-/** Claims under one heading: `uses`, `never`, `flow <name>`, `machine <name>`. */
+/** Claims under one heading: `uses`, `never`, `expose`, `flow <name>`, `machine <name>`. */
 export interface ClaimGroup {
   title: string;
   claims: CheckClaim[];
 }
 
-const KIND_ORDER: Record<CheckClaim['kind'], number> = { uses: 0, never: 1, flow_step: 2, transition: 3 };
+const KIND_ORDER: Record<CheckClaim['kind'], number> = { uses: 0, never: 1, expose: 2, flow_step: 3, transition: 4 };
 
 function groupTitle(claim: CheckClaim): string {
   if (claim.kind === 'flow_step') return `flow ${claim.group ?? ''}`.trim();
@@ -15,7 +15,7 @@ function groupTitle(claim: CheckClaim): string {
   return claim.kind;
 }
 
-/** `claims` in groups, in a fixed order: `uses`, `never`, each flow, each machine (by
+/** `claims` in groups, in a fixed order: `uses`, `never`, `expose`, each flow, each machine (by
  *  name); inside a group by label. */
 export function groupClaims(claims: readonly CheckClaim[]): ClaimGroup[] {
   const sorted = [...claims].sort(

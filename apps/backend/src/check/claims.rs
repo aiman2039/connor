@@ -1,5 +1,5 @@
-//! The claims list: one verdict per spec claim (`uses`, `never`, flow step, machine
-//! transition), from one snapshot. `connor check`, the chart, Mermaid and the TUI read it.
+//! The claims list: one verdict per spec claim (`uses`, `never`, `expose` line, flow step,
+//! machine transition), from one snapshot. `connor check`, the chart, Mermaid and the TUI read it.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -11,7 +11,7 @@ use super::components::{Component, ComponentHelpers};
 use super::deps::Edge;
 use super::diagnostic::{Code, Diagnostic, Stage};
 use crate::scope::{GitHelpers, ScopeHelpers};
-use crate::spec::{ClaimIds, Flow, FlowStep, Machine, SPEC_FILE};
+use crate::spec::{ClaimIds, Exposed, Flow, FlowStep, Machine, SPEC_FILE};
 
 /// What a claim states.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -22,6 +22,8 @@ pub enum ClaimKind {
     Uses,
     /// `never <folder>`.
     Never,
+    /// One `expose <name>, …` line.
+    Expose,
     /// One step of a `flow`.
     FlowStep,
     /// One transition of a `machine`.
@@ -88,7 +90,9 @@ pub struct Claim {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     /// A proven claim's backing references, in order: for a flow step one for `->` and
-    /// `=>`, the shortest chain of calls for `~>`; for a `uses` the smallest reference.
+    /// `=>`, the shortest chain of calls for `~>`; for a `uses` the smallest reference; for
+    /// an `expose` line one use per name from another component. For an `expose` line with
+    /// hidden uses (C0019), those uses.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub witness: Vec<WitnessHop>,
     /// A `never direct` claim: only direct dependencies count, not chains.
@@ -117,7 +121,7 @@ pub struct WitnessHop {
     pub line: u32,
 }
 
-/// Witness paths by flow-step claim id.
+/// Witness paths by flow-step and `expose` claim id.
 pub(super) type Witnesses = BTreeMap<String, Vec<WitnessHop>>;
 
 /// A finding that an `allow` covers, for what it does not show as a claim
@@ -189,7 +193,7 @@ impl ClaimHelpers {
         )
     }
 
-    /// One claim per `uses`, `never`, flow step and machine transition, sorted by component
+    /// One claim per `uses`, `never`, `expose` line, flow step and machine transition, sorted by component
     /// and line, each with its single verdict.
     pub(super) fn build(input: &ClaimsInput<'_>) -> Vec<Claim> {
         let allows = AllowHelpers::reasons(input.components, input.today);
@@ -320,6 +324,9 @@ impl Judge<'_> {
         let folder = component.folder.as_str();
         let file = ComponentHelpers::rel_file(folder, SPEC_FILE);
         let mut out = Vec::new();
+        for (index, line) in ClaimIds::expose_lines(&spec.expose).into_iter().enumerate() {
+            out.push(self.expose_claim(folder, &file, line, index == 0));
+        }
         for flow in &spec.flows {
             for (index, step) in flow.steps.iter().enumerate() {
                 out.push(self.step_claim(folder, &file, flow, step, index));
@@ -461,6 +468,67 @@ impl Judge<'_> {
             detail,
             witness: Vec::new(),
             direct: dep.direct,
+        }
+    }
+
+    /// One `expose` line: violated by a name on it that names no symbol, and (on the first
+    /// line, as no line names them) by a use of a symbol the component does not expose.
+    fn expose_claim(&self, folder: &str, file: &str, line: &[Exposed], first: bool) -> Claim {
+        let at = line.first().map(|e| e.line);
+        let unknown = format!("{folder}|expose|");
+        let findings: Vec<&Diagnostic> = self
+            .input
+            .raw
+            .iter()
+            .filter(|d| d.code == Code::C0019)
+            .filter(|d| match (d.component.as_deref(), d.target.as_deref()) {
+                (Some(c), Some(t)) if c == folder && t.starts_with(&unknown) => d.line == at,
+                (Some(c), Some(t)) => first && t == folder && c != folder,
+                _ => false,
+            })
+            .collect();
+        let id = ClaimIds::expose(folder, line);
+        let (verdict, detail) = if let Some(why) = self.not_run(Stage::Dependencies) {
+            (Verdict::Unchecked { why }, None)
+        } else if let Some(finding) = findings.iter().find(|d| self.allowed(d).is_none()) {
+            let more = findings
+                .iter()
+                .filter(|d| self.allowed(d).is_none())
+                .count()
+                - 1;
+            let tail = if more > 0 {
+                format!(" (+{more} more)")
+            } else {
+                String::new()
+            };
+            (
+                Verdict::Violated,
+                Some(format!("{}{tail}", finding.message)),
+            )
+        } else if let Some(finding) = findings.first() {
+            self.judged(finding, Verdict::Violated)
+        } else {
+            (Verdict::Proven, None)
+        };
+        let witness = match verdict {
+            Verdict::Unchecked { .. } => Vec::new(),
+            _ => self.input.witnesses.get(&id).cloned().unwrap_or_default(),
+        };
+        let names: Vec<&str> = line.iter().map(|e| e.name.as_str()).collect();
+        Claim {
+            id,
+            component: folder.to_string(),
+            kind: ClaimKind::Expose,
+            file: file.to_string(),
+            line: at,
+            from: folder.to_string(),
+            to: folder.to_string(),
+            label: format!("expose {}", names.join(", ")),
+            group: None,
+            verdict,
+            detail,
+            witness,
+            direct: false,
         }
     }
 
@@ -679,6 +747,88 @@ mod tests {
         assert_eq!(*verdict(&claims, "m: i -> w on wait"), Verdict::Proven);
         let ids: std::collections::BTreeSet<&str> = claims.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids.len(), claims.len(), "ids are unique");
+    }
+
+    #[test]
+    fn each_expose_line_is_a_claim() {
+        let components = [
+            component(
+                "a",
+                "component a\nexpose run, Config\nexpose Store\nexpose missing\n",
+            ),
+            component("b", "component b\nuses a\n"),
+            component("c", "component c\nexpose go\n"),
+            component(
+                "d",
+                "component d\nuses c\nallow C0019 c reason \"moving\"\n",
+            ),
+        ];
+        let mut hidden = finding(Code::C0019, "b", "a", 7, "`b` uses `secret` of `a`");
+        hidden.file = "b/lib.rs".to_string();
+        let mut allowed = finding(Code::C0019, "d", "c", 3, "`d` uses `hid` of `c`");
+        allowed.file = "d/lib.rs".to_string();
+        let raw = [
+            hidden,
+            allowed,
+            finding(Code::C0019, "a", "a|expose|missing", 4, "names no symbol"),
+        ];
+        let hop = WitnessHop {
+            from: None,
+            from_name: None,
+            from_folder: Some("b".to_string()),
+            to: "a::secret".to_string(),
+            to_name: "secret".to_string(),
+            to_folder: Some("a".to_string()),
+            file: "b/lib.rs".to_string(),
+            line: 7,
+        };
+        let first = ClaimIds::expose("a", &components[0].spec.as_ref().unwrap().expose[..1]);
+        let witnesses = Witnesses::from([(first.clone(), vec![hop.clone()])]);
+        let run = |stopped_at| {
+            ClaimHelpers::build(&ClaimsInput {
+                components: &components,
+                raw: &raw,
+                edges: Some(&[]),
+                stopped_at,
+                witnesses: &witnesses,
+                today: "2027-01-31",
+            })
+        };
+        let claims = run(None);
+        let expose: Vec<&Claim> = claims
+            .iter()
+            .filter(|c| c.kind == ClaimKind::Expose)
+            .collect();
+        assert_eq!(expose.len(), 4, "{expose:?}");
+        let claim = |label: &str| *expose.iter().find(|c| c.label == label).unwrap();
+        let run_line = claim("expose run, Config");
+        assert_eq!(run_line.id, first);
+        assert_eq!(
+            run_line.verdict,
+            Verdict::Violated,
+            "a hidden use: the first line"
+        );
+        assert_eq!(run_line.witness, [hop], "the hidden use is the witness");
+        assert_eq!((run_line.from.as_str(), run_line.to.as_str()), ("a", "a"));
+        assert_eq!(claim("expose Store").verdict, Verdict::Proven);
+        assert_eq!(claim("expose missing").verdict, Verdict::Violated);
+        assert_eq!(claim("expose missing").line, Some(4));
+        assert_eq!(
+            claim("expose go").verdict,
+            Verdict::Excepted {
+                reason: "moving".to_string(),
+                until: None,
+                issue: None,
+            }
+        );
+        let json = serde_json::to_value(run_line).unwrap();
+        assert_eq!(json["kind"], "expose");
+        assert!(
+            run(Some(Stage::Intent))
+                .iter()
+                .filter(|c| c.kind == ClaimKind::Expose)
+                .all(|c| matches!(c.verdict, Verdict::Unchecked { .. }) && c.witness.is_empty())
+        );
     }
 
     #[test]

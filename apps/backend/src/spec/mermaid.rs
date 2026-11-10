@@ -155,6 +155,7 @@ impl MermaidHelpers {
             };
             if let Some(spec) = specs.iter().find(|s| &s.component == shown) {
                 label.push_str(&Self::layering(spec));
+                label.push_str(&Self::exposing(spec, verdicts));
             }
             let _ = writeln!(out, "  {id}[\"{}\"]", Self::escape(&label));
             ids.insert(shown, id);
@@ -215,6 +216,11 @@ impl MermaidHelpers {
             .map(|u| ClaimIds::uses(c, &u.folder))
             .collect();
         ids.extend(spec.never.iter().map(|n| ClaimIds::never(c, &n.folder)));
+        ids.extend(
+            ClaimIds::expose_lines(&spec.expose)
+                .into_iter()
+                .map(|line| ClaimIds::expose(c, line)),
+        );
         for flow in &spec.flows {
             ids.extend((0..flow.steps.len()).map(|i| ClaimIds::flow_step(c, &flow.name, i)));
         }
@@ -307,6 +313,25 @@ impl MermaidHelpers {
             text.push_str(&format!(" · tag {}", tags.join(", ")));
         }
         text
+    }
+
+    /// ` · expose 3 names` for a component with `expose`, with the worst verdict of its
+    /// `expose` lines when one is not proven: ` · expose 3 names (violated)`.
+    fn exposing(spec: &Spec, verdicts: Option<&MermaidVerdicts>) -> String {
+        if spec.expose.is_empty() {
+            return String::new();
+        }
+        let marks: Vec<&String> = ClaimIds::expose_lines(&spec.expose)
+            .into_iter()
+            .filter_map(|line| verdicts?.get(&ClaimIds::expose(&spec.component, line)))
+            .collect();
+        let mark = marks
+            .iter()
+            .find(|v| v.as_str() == VIOLATED)
+            .or(marks.first())
+            .map_or(String::new(), |v| format!(" ({v})"));
+        let n = spec.expose.len();
+        format!(" · expose {n} name{}{mark}", if n == 1 { "" } else { "s" })
     }
 
     /// Mermaid labels: quotes and angle brackets would break the syntax.
@@ -405,6 +430,25 @@ sequenceDiagram
         // component with a violated claim is marked.
         assert!(text.contains(&format!("linkStyle 1 {RED_LINK}")), "{text}");
         assert!(text.contains(&format!("linkStyle 0 {OPEN_LINK}")), "{text}");
+        assert!(text.contains("class n0 finding"), "{text}");
+    }
+
+    #[test]
+    fn an_expose_list_shows_its_verdict_and_marks_the_component() {
+        let spec =
+            SpecParser::parse_dsl("component a\nexpose run, Config\nexpose Store\n", "a").unwrap();
+        let plain = MermaidHelpers::render(std::slice::from_ref(&spec), None, None);
+        assert!(plain.contains("n0[\"a · expose 3 names\"]"), "{plain}");
+        let mut verdicts = MermaidVerdicts::new();
+        verdicts.insert(
+            ClaimIds::expose("a", &spec.expose[2..]),
+            "violated".to_string(),
+        );
+        let text = MermaidHelpers::render(&[spec], Some(&verdicts), None);
+        assert!(
+            text.contains("n0[\"a · expose 3 names (violated)\"]"),
+            "{text}"
+        );
         assert!(text.contains("class n0 finding"), "{text}");
     }
 

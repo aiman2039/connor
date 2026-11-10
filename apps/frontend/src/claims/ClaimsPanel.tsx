@@ -19,6 +19,7 @@ interface Props {
 const KINDS = [
   { value: 'uses', label: 'uses' },
   { value: 'never', label: 'never' },
+  { value: 'expose', label: 'expose' },
   { value: 'flow_step', label: 'flow step' },
   { value: 'transition', label: 'transition' },
 ];

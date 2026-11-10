@@ -2,24 +2,35 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::claims::{WitnessHop, Witnesses};
 use super::components::{Component, ComponentHelpers};
 use super::deps::DependencyHelpers;
 use super::diagnostic::{Code, Diagnostic, Stage};
 use crate::scip::{ScipGraph, ScipRef, ScipSymbol, SymbolPath};
-use crate::spec::{Exposed, SPEC_FILE};
+use crate::spec::{ClaimIds, Exposed, SPEC_FILE};
 
 pub(super) struct ExposeHelpers;
+
+/// The `expose` findings, and the witness of each `expose` line's claim.
+#[derive(Default)]
+pub(super) struct ExposeOutcome {
+    pub(super) findings: Vec<Diagnostic>,
+    pub(super) witnesses: Witnesses,
+}
 
 impl ExposeHelpers {
     /// C0019: a reference from another component to a symbol that the owner's `expose`
     /// list does not cover (one finding per user, owner and symbol), and an `expose` name
     /// that covers no symbol of its component. A component without `expose` limits nothing.
     /// References from a component's own descendants do not count: they are inside it.
+    ///
+    /// The witness of each `expose` line's claim: the hidden uses (on the first line, as
+    /// no line names them), else one non-test use from another component per name.
     pub(super) fn check(
         components: &[Component],
         folders: &[&str],
         graph: &ScipGraph,
-    ) -> Vec<Diagnostic> {
+    ) -> ExposeOutcome {
         let exposing: BTreeMap<&str, &[Exposed]> = components
             .iter()
             .filter_map(|c| {
@@ -27,22 +38,74 @@ impl ExposeHelpers {
                 (!expose.is_empty()).then_some((c.folder.as_str(), expose))
             })
             .collect();
+        let mut outcome = ExposeOutcome::default();
         if exposing.is_empty() {
-            return Vec::new();
+            return outcome;
         }
-        let mut out = Self::unknown_names(&exposing, folders, graph);
+        outcome.findings = Self::unknown_names(&exposing, folders, graph);
         let by_id: BTreeMap<&str, &ScipSymbol> =
             graph.symbols.iter().map(|s| (s.id.as_str(), s)).collect();
+        let hop = |r: &ScipRef, from: &str, to: &str, path: &SymbolPath| WitnessHop {
+            from: r.from_id.clone(),
+            from_name: r
+                .from_id
+                .as_deref()
+                .and_then(|id| by_id.get(id))
+                .and_then(|s| SymbolPath::parse(&s.symbol))
+                .map(|p| p.short()),
+            from_folder: Some(from.to_string()),
+            to: r.to_id.clone(),
+            to_name: path.short(),
+            to_folder: Some(to.to_string()),
+            file: r.from_file.clone(),
+            line: r.line,
+        };
+        let mut refs: Vec<&ScipRef> = graph.refs.iter().filter(|r| !r.from_test).collect();
+        refs.sort_by(|a, b| (&a.from_file, a.line).cmp(&(&b.from_file, b.line)));
         let mut seen = BTreeSet::new();
+        let mut hidden: Witnesses = BTreeMap::new();
+        let mut used: Witnesses = BTreeMap::new();
         for r in &graph.refs {
             let Some(hit) = Self::hidden(r, &exposing, folders, &by_id) else {
                 continue;
             };
             if seen.insert((hit.from, hit.to, hit.path.short())) {
-                out.push(Self::finding(r, &hit));
+                outcome.findings.push(Self::finding(r, &hit));
+                let id = ClaimIds::expose(hit.to, exposing[hit.to]);
+                hidden
+                    .entry(id)
+                    .or_default()
+                    .push(hop(r, hit.from, hit.to, &hit.path));
             }
         }
-        out
+        let mut named = BTreeSet::new();
+        for r in refs {
+            let Some((from, to, path)) = Self::crossing(r, folders, &by_id) else {
+                continue;
+            };
+            let Some(name) = exposing
+                .get(to)
+                .and_then(|names| names.iter().find(|e| path.is_covered_by(&e.name)))
+            else {
+                continue;
+            };
+            if !named.insert((to, name.name.as_str())) {
+                continue;
+            }
+            let line = ClaimIds::expose_lines(exposing[to])
+                .into_iter()
+                .find(|line| line.iter().any(|e| e.line == name.line));
+            if let Some(line) = line {
+                used.entry(ClaimIds::expose(to, line))
+                    .or_default()
+                    .push(hop(r, from, to, &path));
+            }
+        }
+        for (id, hops) in hidden {
+            used.insert(id, hops);
+        }
+        outcome.witnesses = used;
+        outcome
     }
 
     /// Each component that other components use, with the item names they use today
@@ -252,6 +315,31 @@ mod tests {
             ],
             "`Store` covers `Store::open`; the child `src/b/inner` may use `other`"
         );
+
+        let report = CheckHelpers::run(&dir, &ScipIndex::new(), CheckMode::AllStages).unwrap();
+        let claim = report
+            .claims
+            .iter()
+            .find(|c| c.label == "expose hello, Store, missing")
+            .unwrap();
+        assert_eq!(claim.verdict.name(), "violated");
+        let hops: Vec<(&str, u32, &str)> = claim
+            .witness
+            .iter()
+            .map(|h| (h.file.as_str(), h.line, h.to_name.as_str()))
+            .collect();
+        assert_eq!(hops, [("src/a/mod.rs", 2, "other")], "the hidden use");
+
+        let fine = workspace("expose hello, other, Store");
+        let report = CheckHelpers::run(&fine, &ScipIndex::new(), CheckMode::AllStages).unwrap();
+        let claim = report
+            .claims
+            .iter()
+            .find(|c| c.label == "expose hello, other, Store")
+            .unwrap();
+        assert_eq!(claim.verdict.name(), "proven");
+        let names: Vec<&str> = claim.witness.iter().map(|h| h.to_name.as_str()).collect();
+        assert_eq!(names, ["hello", "other", "Store"], "one use per name");
 
         let open = workspace("");
         assert!(c0019(&open).is_empty(), "no `expose`: no limit");
