@@ -31,6 +31,8 @@ pub use mode::{ShellHelpers, ShellLine};
 
 /// What an argument names, so a surface can offer a picker for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "CommandArgKind"))]
 #[serde(rename_all = "lowercase")]
 pub enum ArgKind {
     /// Free text. As the last argument it takes the rest of the line.
@@ -44,6 +46,8 @@ pub enum ArgKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "CommandArg"))]
 pub struct ArgSpec {
     pub name: &'static str,
     pub kind: ArgKind,
@@ -70,6 +74,7 @@ impl ArgSpec {
 
 /// Where `/help` lists a command. One group per file in this module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum CommandGroup {
     Thread,
@@ -135,6 +140,7 @@ impl Surface {
 
 /// The surfaces that offer a command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Surfaces {
     pub tui: bool,
     pub web: bool,
@@ -151,6 +157,7 @@ impl Surfaces {
 
 /// One command. Build entries with [`CommandSpec::new`] and the `const` setters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CommandSpec {
     /// Without the `/`.
@@ -314,6 +321,7 @@ pub enum CommandError {
 
 /// A group and its `/help` heading, in catalog order.
 #[derive(Clone, Copy, Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct GroupView {
     pub id: CommandGroup,
     pub label: &'static str,
@@ -321,6 +329,7 @@ pub struct GroupView {
 
 /// `GET /api/commands`.
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct CommandCatalog {
     pub groups: Vec<GroupView>,
     pub commands: Vec<&'static CommandSpec>,

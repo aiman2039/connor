@@ -10,6 +10,8 @@ export type {
   ClaimKind,
   ClaimVerdict,
   CodeExplanation,
+  CommandArg,
+  CommandArgKind,
   ComponentIntent,
   ComponentStatus,
   CostEstimate,
@@ -29,12 +31,15 @@ export type {
   ModelPrice,
   NotifySettings,
   PrCheck,
-  SettingLock,
   PrComment,
   PrDraft,
   PreviewFinding,
   PriceRow,
+  PromptPreview,
+  PromptWrapFields,
   PrPanel,
+  QueueCount,
+  QueueSubmitResult,
   RateLimit,
   RunActionState,
   RunActionView,
@@ -44,11 +49,13 @@ export type {
   RuntimeEdge,
   RuntimeReport,
   RunTransition,
+  SettingLock,
   SpecApplied,
   SpecPreview,
   SpecProposal,
   StatementProposal,
   ThreadForge,
+  ThreadQueue,
   TodoItem,
   ToggleDef,
   TrendCommit,
@@ -59,12 +66,12 @@ export type {
 import type {
   AgentWorktree,
   Approval,
-  BlockedTarget,
   CheckCoverage,
   CheckException,
   CheckSnapshot,
   ClaimKind,
   ClaimVerdict,
+  CommandArg,
   ComponentIntent,
   ComponentStatus,
   CostEstimate,
@@ -203,30 +210,6 @@ export interface ReviewItem {
   comments: string[];
   expandedDetail?: string | null;
   targetFiles?: string[];
-}
-
-/** An agent thread's review queue (`/api/agent/threads/{id}/queue`). */
-export interface ThreadQueue {
-  threadId: string;
-  title?: string | null;
-  scope: string;
-  goal: string;
-  items: ReviewItem[];
-  active: number;
-  lastReply?: string | null;
-}
-
-export interface QueueSubmitResult {
-  queue: ThreadQueue;
-  saved: number;
-  blocked?: BlockedTarget | null;
-  /** The `unverified` lines the answers would add; nothing was saved until accepted. */
-  confirm?: StatementProposal | null;
-}
-
-export interface QueueCount {
-  threadId: string;
-  items: number;
 }
 
 export interface UsageLogEntry {
@@ -557,23 +540,6 @@ export interface CheckResponse {
   coverage?: CheckCoverage;
 }
 
-/** POST /api/agent/threads/{id}/preview: what a send would put in front of the model. */
-export interface PromptWrapFields {
-  systemPrefix?: string;
-  systemSuffix?: string;
-  userPrefix?: string;
-  userSuffix?: string;
-}
-
-export interface PromptPreview {
-  userMessage: string;
-  system: string;
-  items: { source: string; tokens: number; rule: boolean }[];
-  totalTokens: number;
-  wraps: { folder: string; prompt: PromptWrapFields }[];
-  promptHooks: string[];
-}
-
 /** POST /api/agent/threads/{id}/fork body. */
 export interface AgentForkBody {
   /** A transcript `fork_at`; omitted = after the last finished turn. */
@@ -598,15 +564,6 @@ export interface ChangeRequest {
   status: 'open' | 'accepted' | 'dismissed';
   /** The thread opened from it (accepted). */
   thread_id?: string;
-}
-
-/** What a slash-command argument names (GET /api/commands). */
-export type CommandArgKind = 'text' | 'thread' | 'model' | 'component' | 'path' | 'command';
-
-export interface CommandArg {
-  name: string;
-  kind: CommandArgKind;
-  required: boolean;
 }
 
 /** One slash command of the catalog shared with the terminal UI. */

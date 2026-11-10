@@ -33,6 +33,8 @@ use crate::spec::StatementProposal;
 
 /// A thread's queue as the UI shows it.
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "ThreadQueue"))]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadQueueView {
     pub thread_id: String,
@@ -116,6 +118,8 @@ pub struct QueueWidenBody {
 
 /// The result of a submit.
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "QueueSubmitResult"))]
 #[serde(rename_all = "camelCase")]
 pub struct QueueSubmitView {
     pub queue: ThreadQueueView,

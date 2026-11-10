@@ -67,6 +67,7 @@ impl CustomCommand {
 
 /// The custom commands for one scope, and why files were skipped.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct CustomCommandSet {
     /// Sorted by name.
     pub commands: Vec<CustomCommand>,
