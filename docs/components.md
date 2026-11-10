@@ -262,7 +262,7 @@ on the check module" is `never apps/backend/src/check`; "Pure: no I/O" is `effec
 
 `connor check` checks that each `by` test exists and runs (C0029, C0030). `connor check
 --evidence` also runs the tests in the agent's sandbox (`cargo test -p <package> --
---exact <path>`, one run per package; `npx vitest run <file> -t <title>`): every test
+--exact <path>`, one run per package; `npx vitest run --configLoader runner --no-cache <file> -t <title>`, so nothing is written to the read-only `node_modules`): every test
 passes → `proven`, one fails → `violated` with C0032 and the end of its output. A pass is
 cached in `.connor-cache/evidence/` while the test, the toolchain files and the sources of
 the component and of the components it depends on are unchanged, so a plain `connor check`
