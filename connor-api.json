@@ -12229,6 +12229,36 @@
         "signature": "pub fn from_vars(effort: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<Self, LlmError>"
       },
       {
+        "path": "connor_backend::llm::child_keys",
+        "kind": "Struct",
+        "name": "ProviderKeys",
+        "signature": "pub struct ProviderKeys"
+      },
+      {
+        "path": "connor_backend::llm::child_keys::ProviderKeys",
+        "kind": "StaticMethod",
+        "name": "adapter_keys",
+        "signature": "pub fn adapter_keys(launch: &CliLaunch) -> Vec<&'static str>"
+      },
+      {
+        "path": "connor_backend::llm::child_keys::ProviderKeys",
+        "kind": "StaticMethod",
+        "name": "file_key_envs",
+        "signature": "pub fn file_key_envs(text: &str) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::llm::child_keys::ProviderKeys",
+        "kind": "StaticMethod",
+        "name": "names",
+        "signature": "pub fn names(file_text: Option<&str>) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::llm::child_keys::ProviderKeys",
+        "kind": "StaticMethod",
+        "name": "protect",
+        "signature": "pub fn protect()"
+      },
+      {
         "path": "connor_backend::llm::default_provider",
         "kind": "Enum",
         "name": "DefaultProvider",
@@ -16823,6 +16853,12 @@
       {
         "path": "connor_backend::scope",
         "kind": "Module",
+        "name": "child_env",
+        "signature": "pub mod child_env"
+      },
+      {
+        "path": "connor_backend::scope",
+        "kind": "Module",
         "name": "git",
         "signature": "pub mod git"
       },
@@ -17749,6 +17785,36 @@
         "kind": "StaticMethod",
         "name": "acquire",
         "signature": "pub fn acquire(workspace_root: &Path, folder: &str) -> Result<Self, BackendError>"
+      },
+      {
+        "path": "connor_backend::scope::child_env",
+        "kind": "Constant",
+        "name": "CONNOR_SECRETS",
+        "signature": "pub const CONNOR_SECRETS: [&str; {const}]"
+      },
+      {
+        "path": "connor_backend::scope::child_env",
+        "kind": "Struct",
+        "name": "ChildEnv",
+        "signature": "pub struct ChildEnv"
+      },
+      {
+        "path": "connor_backend::scope::child_env::ChildEnv",
+        "kind": "StaticMethod",
+        "name": "protect",
+        "signature": "pub fn protect<I, S>(names: I) where I: IntoIterator<Item = S>, S: Into<String>,"
+      },
+      {
+        "path": "connor_backend::scope::child_env::ChildEnv",
+        "kind": "StaticMethod",
+        "name": "protected",
+        "signature": "pub fn protected() -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::scope::child_env::ChildEnv",
+        "kind": "StaticMethod",
+        "name": "scrub",
+        "signature": "pub fn scrub(command: &mut Command) -> &mut Command"
       },
       {
         "path": "connor_backend::scope::git",
