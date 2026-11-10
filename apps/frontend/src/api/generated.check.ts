@@ -5,6 +5,7 @@
 import type * as Gen from './generated';
 import type {
   AgentEvent,
+  ChildProgress,
   AgentForkBody,
   AgentModelChoice,
   AgentModels,
@@ -83,6 +84,7 @@ export type GeneratedFitsHandWritten = [
   // Agent threads: the UI reads a few event kinds and keeps a catch-all for the rest, and
   // marks fields optional that the server always sends.
   Fits<Gen.AgentEvent, AgentEvent>,
+  Fits<Gen.ChildProgress, ChildProgress>,
   Fits<Gen.TranscriptEntry, TranscriptEntry>,
   Fits<Gen.AgentThreadView, AgentThreadView>,
   Fits<Gen.MentionsResponse, MentionsResponse>,

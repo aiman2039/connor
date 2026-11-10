@@ -761,8 +761,10 @@ impl Render {
                     Out::line(&format!("  {} {}", item.status.mark(), item.text));
                 }
             }
-            // The pieces are written by `LiveLine`; the phase is not shown.
-            AgentEvent::MessageDelta { .. }
+            // The pieces are written by `LiveLine`; the phase and a child's progress (the
+            // TUI and the web show it as one status line) are not shown.
+            AgentEvent::DelegateProgress { .. }
+            | AgentEvent::MessageDelta { .. }
             | AgentEvent::ReasoningDelta { .. }
             | AgentEvent::StreamReset
             | AgentEvent::Phase(_) => {}

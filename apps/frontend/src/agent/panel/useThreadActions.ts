@@ -13,7 +13,7 @@ import { isPhaseEvent, publishPhase } from '../../machines/livePhase.js';
 import { removeStored } from '../../ui/safeStorage.js';
 import { describeError } from '../../ui/toasts.js';
 import { waitForRun } from '../agentRun.js';
-import { NO_LIVE_REPLY, clip, isStreamPiece, liveReplySaved, liveReplyStep, runNotes, threadTitle, unloggedSkips, type LiveReply } from '../agentView.js';
+import { NO_LIVE_REPLY, childLineStep, clip, isStreamPiece, liveReplySaved, liveReplyStep, runNotes, threadTitle, unloggedSkips, type LiveReply } from '../agentView.js';
 import { queueAfterRun, queuePush, runOutcome, type QueuedMessage, type RunOutcome } from '../composerInput.js';
 import { imageBodies } from '../imageAttach.js';
 import { parseMentions } from '../mentions.js';
@@ -64,6 +64,8 @@ export function useThreadActions(c: ActionInputs) {
   const [live, setLive] = useState<LiveReply>(NO_LIVE_REPLY);
   const liveRef = useRef<LiveReply>(NO_LIVE_REPLY);
   const liveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** What the child of a running `delegate` call does now, as one status line. */
+  const [childLine, setChildLine] = useState<string | null>(null);
   /** The message sent during a run; sent when the run ends. */
   const [queued, setQueued] = useState<QueuedMessage | null>(null);
   const queuedRef = useRef<QueuedMessage | null>(null);
@@ -224,6 +226,7 @@ export function useThreadActions(c: ActionInputs) {
       }
     } finally {
       showLive(NO_LIVE_REPLY);
+      setChildLine(null);
       dispatchRun({ type: 'run-end' });
       runningRef.current = false;
       // The run may have filed change requests or started delegated threads.
@@ -261,8 +264,10 @@ export function useThreadActions(c: ActionInputs) {
         liveTimer.current = null;
         setLive(liveRef.current);
       }, LIVE_FLUSH_MS);
+      setChildLine((line) => childLineStep(line, event));
     }
-    if (isStreamPiece(event) || refreshTimer.current) return;
+    // A piece or a child's progress changes nothing that is saved.
+    if (isStreamPiece(event) || event.type === 'delegate_progress' || refreshTimer.current) return;
     refreshTimer.current = setTimeout(() => {
       refreshTimer.current = null;
       void api
@@ -532,6 +537,7 @@ export function useThreadActions(c: ActionInputs) {
     setDeleting,
     runningRef,
     live,
+    childLine,
     queued,
     setQueue,
     pickModel,

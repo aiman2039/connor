@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::cancel::RunCancel;
-use super::run_phase::{RunMachine, RunPhaseView};
-use super::todo::TodoItem;
+use super::run_phase::{RunMachine, RunPhase, RunPhaseView};
+use super::todo::{TodoItem, TodoStatus};
 use super::tools::Approval;
 use super::turn_gate::TurnGateState;
 use crate::llm::{ContentBlock, Message, RateLimit, Role, StopReason, Usage};
@@ -538,6 +538,49 @@ impl DelegationStatus {
     }
 }
 
+/// What the child thread of a running `delegate` call does now, for the caller's stream.
+/// For display only: it is not saved, and the caller's model never gets it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ChildProgress {
+    /// Model calls of the child's run so far (this `delegate` call or its resume).
+    pub steps: usize,
+    pub phase: RunPhase,
+    /// The tool the child runs now.
+    pub tool: Option<String>,
+    /// Finished items and all items of the child's todo list (0 of 0: no list).
+    pub todos_done: usize,
+    pub todos_total: usize,
+}
+
+impl ChildProgress {
+    pub(super) fn set_todos(&mut self, items: &[TodoItem]) {
+        self.todos_total = items.len();
+        self.todos_done = items
+            .iter()
+            .filter(|item| item.status == TodoStatus::Done)
+            .count();
+    }
+
+    /// One short line (CLI, TUI): `step 3 · read_file · todo 2/5`.
+    pub fn label(&self) -> String {
+        let doing = match (&self.tool, self.phase) {
+            (Some(tool), _) => tool.as_str(),
+            (None, RunPhase::CallingModel) => "thinking",
+            (None, RunPhase::RunningTools) => "running tools",
+            (None, RunPhase::Paused) => "waiting for approval",
+            (None, RunPhase::Ended) => "ended",
+            (None, RunPhase::Idle) => "starting",
+        };
+        let todos = if self.todos_total > 0 {
+            format!(" · todo {}/{}", self.todos_done, self.todos_total)
+        } else {
+            String::new()
+        };
+        format!("step {} · {doing}{todos}", self.steps)
+    }
+}
+
 /// How a run call returned. Serialized into the run response with `end` as its tag
 /// (`done`, `paused`, `step_limit`, `blocked`, `cancelled`) and its data beside the tag.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -632,12 +675,22 @@ pub enum AgentEvent {
         child_thread: Option<String>,
     },
     /// A `delegate` call started, paused, or finished a child thread. The child's own
-    /// events are in its transcript, not in this stream.
+    /// events (messages, tool calls and results) stay in its transcript; this stream gets
+    /// only these events and, while the child runs, `DelegateProgress`.
     Delegated {
         tool_call_id: String,
         child_thread: String,
         component: String,
         status: DelegationStatus,
+    },
+    /// What the child of a running `delegate` call does now: model calls, phase, active
+    /// tool, todo count. For display only: it is not saved, and the caller's model gets
+    /// only the child's last message and summary line when the call ends.
+    DelegateProgress {
+        tool_call_id: String,
+        child_thread: String,
+        component: String,
+        progress: ChildProgress,
     },
     ScopeChanged {
         scope: String,
@@ -721,6 +774,7 @@ impl AgentEvent {
             | Self::MessageDelta { .. }
             | Self::ReasoningDelta { .. }
             | Self::StreamReset
+            | Self::DelegateProgress { .. }
             | Self::ToolCall { .. }
             | Self::ToolResult { .. }
             | Self::PermissionRequest { .. }

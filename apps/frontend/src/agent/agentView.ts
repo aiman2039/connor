@@ -1,6 +1,6 @@
 import { usageShort } from '../api/cost.js';
 import { compactedNote, prunedNote } from '../commands/historyCommands.js';
-import type { AgentEvent, AgentRunResponse, AgentThreadHeader, AgentThreadStatus, Approval, ChangeRequest, FlowNode, PromptPreview, PromptWrapFields, RateLimit, TranscriptEntry } from '../api/types.js';
+import type { AgentEvent, AgentRunResponse, AgentThreadHeader, AgentThreadStatus, Approval, ChangeRequest, ChildProgress, FlowNode, PromptPreview, PromptWrapFields, RateLimit, TranscriptEntry } from '../api/types.js';
 
 /** Scope folder for an agent thread opened on a node: folders scope to themselves, files to their folder. */
 export function scopeForNode(node: Pick<FlowNode, 'kind' | 'folder'>): string {
@@ -319,6 +319,24 @@ export function delegationOf(
 export function delegationLine(d: Delegation): string {
   const mark = { running: '…', ok: '✓', failed: '✗' }[d.outcome];
   return `→ delegated to ${d.component}${d.child ? ` (thread ${d.child.id})` : ''} ${mark}`;
+}
+
+/** The live status line of a running `delegate` call's child:
+ * `⇢ a/c (thread abc): step 3 · read_file · todo 2/5`. */
+export function childProgressLine(event: { component: string; child_thread: string; progress: ChildProgress }): string {
+  const p = event.progress;
+  const doing = p.tool ?? { idle: 'starting', calling_model: 'thinking', running_tools: 'running tools', paused: 'waiting for approval', ended: 'ended' }[p.phase];
+  const todos = p.todos_total > 0 ? ` · todo ${p.todos_done}/${p.todos_total}` : '';
+  return `⇢ ${event.component} (thread ${event.child_thread}): step ${p.steps} · ${doing}${todos}`;
+}
+
+/** The child status line after `event`: a progress event sets it; the delegation's own
+ * events (started, paused, done, failed) clear it. */
+export function childLineStep(line: string | null, event: AgentEvent): string | null {
+  if (event.type === 'delegated') return null;
+  if (event.type !== 'delegate_progress') return line;
+  const e = event as Extract<AgentEvent, { type: 'delegate_progress' }>;
+  return e.progress && typeof e.progress === 'object' && typeof e.component === 'string' ? childProgressLine(e) : line;
 }
 
 /** CSS class per unified-diff line, for colouring the worktree diff. */

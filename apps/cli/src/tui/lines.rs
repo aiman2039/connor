@@ -41,6 +41,17 @@ impl LineHelpers {
     /// entry: it cannot be selected, and the full message replaces it.
     fn live(transcript: &Transcript, width: usize) -> Vec<Line<'static>> {
         let mut lines = Vec::new();
+        if let Some(child) = &transcript.live.child {
+            lines.extend(
+                Self::wrap(child, width.saturating_sub(2))
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, l)| {
+                        let mark = if i == 0 { "⇢ " } else { "  " };
+                        Line::styled(format!("{mark}{l}"), Style::new().fg(Color::Magenta))
+                    }),
+            );
+        }
         if !transcript.live.reasoning.trim().is_empty() {
             let thought = Style::new()
                 .fg(Color::DarkGray)
@@ -203,6 +214,19 @@ mod tests {
         assert_eq!(text[1], "  thought 4");
         assert_eq!(text[6..], ["  thought 9", "connor ›", "  Hi th"]);
         assert_eq!(laid.starts, [0]);
+
+        t.live = super::super::transcript::LiveReply {
+            child: Some("delegated `a/c` (thread c9): step 2 · read_file".into()),
+            ..Default::default()
+        };
+        let laid = LineHelpers::layout(&t, 60);
+        assert_eq!(
+            laid.lines[before..]
+                .iter()
+                .map(Line::to_string)
+                .collect::<Vec<_>>(),
+            ["⇢ delegated `a/c` (thread c9): step 2 · read_file"]
+        );
     }
 
     #[test]
