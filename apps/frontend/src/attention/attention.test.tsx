@@ -17,6 +17,7 @@ const report: AttentionReport = {
   error: 2,
   done: 0,
   working: 1,
+  stalled: 0,
 };
 
 describe('attention list', () => {
@@ -42,7 +43,7 @@ describe('attention list', () => {
       'Working 1',
     ]);
     expect(html).toMatch(/class="attention-item active"[^>]*><span class="attention-label">Index docs<\/span><span class="attention-age">2m ago</);
-    const empty = renderToStaticMarkup(<AttentionList report={{ threads: [], blocked: 0, error: 0, done: 0, working: 0 }} nowMs={0} activeId={undefined} onPick={() => undefined} />);
+    const empty = renderToStaticMarkup(<AttentionList report={{ threads: [], blocked: 0, error: 0, done: 0, working: 0, stalled: 0 }} nowMs={0} activeId={undefined} onPick={() => undefined} />);
     expect(empty).toContain('Nothing needs you.');
   });
 });

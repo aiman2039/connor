@@ -31,7 +31,7 @@ const rail = (tab: DrawerTab) =>
       onRefreshThreads={noop}
       injectedFiles={[]}
       compiledPrompt=""
-      attention={{ threads: [{ id: 'a', status: 'blocked', label: 'goal a', parent: null, last_ms: 0 }], blocked: 1, error: 0, done: 0, working: 0 }}
+      attention={{ threads: [{ id: 'a', status: 'blocked', label: 'goal a', parent: null, last_ms: 0 }], blocked: 1, error: 0, done: 0, working: 0, stalled: 0 }}
       nowMs={0}
       onNewThread={noop}
       onPage={noop}
