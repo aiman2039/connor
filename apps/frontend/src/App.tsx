@@ -1380,11 +1380,11 @@ export default function App() {
     }
   }
 
-  /** Accepts the current code facts of `node` without changing its description. */
+  /** The owner's approval of `node`: stores the current code facts and sets `approved`. */
   async function markFactsReviewed(node: FlowNode) {
     try {
-      await api.approveFacts(node.folder);
-      notify(`Marked facts of ${node.folder} as reviewed`);
+      const result = await api.approveFacts(node.folder);
+      notify(`Approved ${node.folder}${result.changes ? ` (changed since the last approval: ${result.changes})` : ''}`);
       await loadGraphMode('components');
     } catch (e) {
       notifyError(e);
@@ -1471,8 +1471,8 @@ export default function App() {
         onSelect: () => void refreshDescriptions([node.folder]),
       },
       {
-        label: 'Mark facts as reviewed',
-        hint: 'The description still matches the code; clear the stale badge',
+        label: 'Approve',
+        hint: 'The description matches the code: store the current code facts and set status approved (as `connor approve`)',
         disabled: !isFolder || graphMode !== 'components',
         onSelect: () => void markFactsReviewed(node),
       },

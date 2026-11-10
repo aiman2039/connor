@@ -127,6 +127,43 @@ fn stdout(out: &Output) -> String {
 }
 
 #[test]
+fn approve_stores_the_facts_and_prints_what_changed() {
+    let dir = fixture(&[
+        (".connor.jsonc", VALID),
+        ("a/.connor.jsonc", VALID),
+        ("a/package.json", "{}"),
+    ]);
+    let root = dir.to_str().unwrap();
+    let out = connor(&["approve", "--root", root]);
+    assert_eq!(out.status.code(), Some(2), "nothing named");
+    let out = connor(&["approve", "a", "--root", root]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        stdout(&out),
+        "approved a (first approval)\n1 component(s) approved\n"
+    );
+    std::fs::write(
+        dir.join("a/package.json"),
+        "{ \"dependencies\": { \"zod\": \"3\" } }",
+    )
+    .unwrap();
+    let check = connor(&["check", "--root", root]);
+    assert!(
+        stdout(&check).contains("warning[C0027]: approved, but the code facts changed since: 1 new package (`npm|dependencies|zod`)"),
+        "{}",
+        stdout(&check)
+    );
+    let out = connor(&["approve", "--all", "--root", root]);
+    assert_eq!(
+        stdout(&out),
+        "approved . (first approval)\napproved a (since the last approval: 1 new package (`npm|dependencies|zod`))\n2 component(s) approved\n"
+    );
+    let meta = std::fs::read_to_string(dir.join("a/.connor.jsonc")).unwrap();
+    assert!(meta.contains("\"status\": \"approved\""), "{meta}");
+    assert!(meta.contains("\"factsHash\""), "{meta}");
+}
+
+#[test]
 fn clean_repo_exits_0() {
     let dir = fixture(&[
         (".connor.jsonc", VALID),

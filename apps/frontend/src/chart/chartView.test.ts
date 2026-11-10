@@ -451,9 +451,13 @@ describe('stale components', () => {
   });
 
   it('shows the badge and its reason only for stale nodes in components mode', () => {
-    expect(staleBadge({ freshness: stale }, true)).toEqual({ stale: true, staleReason: 'edges 1→2' });
-    expect(staleBadge({ freshness: stale }, false)).toEqual({ stale: false, staleReason: null });
-    expect(staleBadge({ freshness: unreviewed }, true)).toEqual({ stale: false, staleReason: null });
+    expect(staleBadge({ freshness: stale }, true)).toEqual({ stale: true, staleReason: 'edges 1→2', reviewed: false });
+    expect(staleBadge({ freshness: stale }, false)).toEqual({ stale: false, staleReason: null, reviewed: false });
+    expect(staleBadge({ freshness: unreviewed }, true)).toEqual({ stale: false, staleReason: null, reviewed: false });
+    const fresh = { state: 'fresh' } as const;
+    expect(staleBadge({ freshness: fresh, status: 'approved' }, true).reviewed).toBe(true);
+    expect(staleBadge({ freshness: fresh, status: 'draft' }, true).reviewed).toBe(false);
+    expect(staleBadge({ freshness: fresh, status: 'approved' }, false).reviewed).toBe(false);
   });
 
   it('gives a hint only for stale nodes', () => {

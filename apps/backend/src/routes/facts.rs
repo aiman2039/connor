@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{ExpandNodePayload, ReviseBody, RouteHelpers, SharedState};
+use crate::check::CheckHelpers;
 use crate::config::HarnessConfig;
 use crate::error::BackendError;
 use crate::graph::{FactsHelpers, GraphMode, VersionedGraph};
@@ -38,28 +39,36 @@ struct RefreshedMeta<'a> {
     one_liner: String,
     paragraph: String,
     spec: Vec<String>,
-    facts_hash: &'a str,
 }
 
 impl RouteHelpers {
-    /// Stores the component's current facts fingerprint as reviewed, without asking the
-    /// model. The component is fresh afterwards.
+    /// The owner's approval from the chart, as `connor approve`: stores the component's
+    /// current facts fingerprint and facts list and sets `status: approved`. The
+    /// component is fresh afterwards.
     pub(super) async fn approve_facts(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<ApproveFactsBody>,
     ) -> Result<Json<Value>, BackendError> {
-        let graph = Self::build_graph(&state, GraphMode::Components).await?;
-        let (node, facts_hash) = Self::component_facts(&graph, &body.component)?;
-        let lock = ConnorMetaLock::acquire(&state.workspace_root, &node.folder)?;
-        let existing = lock.read()?.unwrap_or_default();
-        lock.save(&ConnorFolderMeta {
-            facts_hash: Some(facts_hash.clone()),
-            ..existing
-        })?;
+        let worker = Arc::clone(&state);
+        let component = body.component.clone();
+        let approvals = tokio::task::spawn_blocking(move || {
+            CheckHelpers::approve(&worker.workspace_root, &worker.scip, &[component])
+        })
+        .await
+        .map_err(|err| BackendError::Provider {
+            reason: format!("approve task failed: {err}"),
+        })??;
+        let approval = approvals
+            .into_iter()
+            .next()
+            .ok_or_else(|| BackendError::NotFound {
+                item: format!("component '{}'", body.component),
+            })?;
         Ok(Json(json!({
             "ok": true,
-            "component": node.folder,
-            "factsHash": facts_hash,
+            "component": approval.folder,
+            "factsHash": approval.fingerprint,
+            "changes": approval.changes,
         })))
     }
 
@@ -116,10 +125,11 @@ impl RouteHelpers {
         components: Option<&[String]>,
     ) -> Result<Vec<&'a FlowNode>, BackendError> {
         match components {
+            // A refreshed draft stays stale until the owner approves it; it is not asked again.
             None => Ok(graph
                 .nodes
                 .iter()
-                .filter(|n| n.freshness.is_stale())
+                .filter(|n| n.freshness.is_stale() && n.status == ComponentStatus::Approved)
                 .collect()),
             Some(list) => list
                 .iter()
@@ -134,10 +144,6 @@ impl RouteHelpers {
         graph: &VersionedGraph,
         node: &FlowNode,
     ) -> Result<(), String> {
-        let facts_hash = graph
-            .facts
-            .get(&node.id)
-            .ok_or_else(|| "no facts for this component".to_string())?;
         let body = ReviseBody {
             goal: String::new(),
             config: HarnessConfig::default(),
@@ -162,7 +168,6 @@ impl RouteHelpers {
                 one_liner: revised.one_liner,
                 paragraph: revised.paragraph,
                 spec: revised.spec,
-                facts_hash,
             },
         )
         .map_err(|err| err.to_string())
@@ -196,7 +201,6 @@ impl RouteHelpers {
             one_liner,
             paragraph,
             spec,
-            facts_hash,
         } = refreshed;
         let lock = ConnorMetaLock::acquire(&state.workspace_root, folder)?;
         let existing = lock.read()?.unwrap_or_default();
@@ -207,9 +211,9 @@ impl RouteHelpers {
             one_liner: (!in_spec).then(|| one_liner.clone()),
             paragraph: Some(paragraph.clone()),
             spec: spec.clone(),
-            // The human approves the new text.
+            // The owner approves the new text (`connor approve`, the chart); until then the
+            // stored approval (`factsHash`, `facts`) stays as it was.
             status: Some(ComponentStatus::Draft),
-            facts_hash: Some((*facts_hash).to_string()),
             ..existing
         })
     }
@@ -273,19 +277,32 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["changes"], Value::Null, "first approval");
         let meta = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
         assert_eq!(meta.facts_hash.as_deref(), body["factsHash"].as_str());
+        assert_eq!(meta.status, Some(ComponentStatus::Approved));
+        assert!(meta.facts.is_some(), "the facts list is stored");
         assert_eq!(meta.declared_deps, ["b"], "other fields are kept");
         assert_eq!(
             node(&graph(&state).await, "a")["freshness"],
             json!({ "state": "fresh" })
         );
 
+        // A new file is not a fact; a new package is.
         write(&root, "a/more.md", "more");
+        assert_eq!(
+            node(&graph(&state).await, "a")["freshness"]["state"],
+            "fresh"
+        );
+        write(
+            &root,
+            "a/package.json",
+            r#"{ "dependencies": { "zod": "3" } }"#,
+        );
         let after = graph(&state).await;
         assert_eq!(
             node(&after, "a")["freshness"],
-            json!({ "state": "stale", "reason": "files 1→2" })
+            json!({ "state": "stale", "reason": "1 new package (`npm|dependencies|zod`)" })
         );
         assert_eq!(node(&after, "b")["freshness"]["state"], "unreviewed");
 
@@ -343,12 +360,14 @@ mod tests {
         assert_eq!(meta.one_liner.as_deref(), Some("Reads notes"));
         assert_eq!(meta.paragraph.as_deref(), Some("New para"));
         assert_eq!(meta.status, Some(ComponentStatus::Draft));
+        // The model's text is not an approval: the stored fingerprint stays.
+        assert!(meta.facts_hash.as_deref().unwrap().starts_with("edges:0:"));
         let after = graph(&state).await;
-        assert_eq!(node(&after, "a")["freshness"]["state"], "fresh");
+        assert_eq!(node(&after, "a")["freshness"]["state"], "stale");
         assert_eq!(node(&after, "a")["status"], "draft");
         assert_eq!(node(&after, "a")["oneLiner"], "Reads notes");
 
-        // Nothing stale: nothing is asked.
+        // The refreshed draft waits for the owner: nothing is asked again.
         let (status, body) = call(state, "POST", "/api/graph/refresh", Some(json!({}))).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["refreshed"], json!([]));

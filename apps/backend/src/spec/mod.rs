@@ -143,16 +143,20 @@ pub struct Spec {
 pub enum Requirement {
     /// `require allow until`: every `allow` needs an `until` date (else C0006).
     AllowUntil,
+    /// `require reviewed`: an approved component whose code facts changed since the
+    /// approval fails the check (C0028 instead of the warning C0027).
+    Reviewed,
 }
 
 impl Requirement {
     /// Every rule.
-    pub const ALL: [Self; 1] = [Self::AllowUntil];
+    pub const ALL: [Self; 2] = [Self::AllowUntil, Self::Reviewed];
 
     /// The rule as written after `require`.
     pub fn text(self) -> &'static str {
         match self {
             Self::AllowUntil => "allow until",
+            Self::Reviewed => "reviewed",
         }
     }
 }

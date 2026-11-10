@@ -501,13 +501,12 @@ impl GraphHelpers {
         for node in &mut nodes {
             node.loc = Self::count_loc(&workspace_root.join(&node.folder), 0);
         }
-        // Facts are read from the final, sorted edge list.
         Self::normalize(&mut nodes, &mut edges);
+        // The facts are the ones `connor check` reviews (C0027), not the chart's edges.
         let facts = FactsHelpers::annotate(FactsInput {
             workspace_root,
             nodes: &mut nodes,
-            edges: &edges,
-            scip: loaded.as_deref().ok(),
+            scip,
         });
         Ok(((nodes, edges, source, warning), facts))
     }

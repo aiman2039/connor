@@ -5341,6 +5341,12 @@
       {
         "path": "connor_backend::check",
         "kind": "Struct",
+        "name": "Approval",
+        "signature": "pub struct Approval"
+      },
+      {
+        "path": "connor_backend::check",
+        "kind": "Struct",
         "name": "CheckHelpers",
         "signature": "pub struct CheckHelpers"
       },
@@ -5375,6 +5381,24 @@
         "signature": "pub struct Uncovered"
       },
       {
+        "path": "connor_backend::check::Approval",
+        "kind": "Field",
+        "name": "changes",
+        "signature": "pub changes: Option<String>"
+      },
+      {
+        "path": "connor_backend::check::Approval",
+        "kind": "Field",
+        "name": "fingerprint",
+        "signature": "pub fingerprint: String"
+      },
+      {
+        "path": "connor_backend::check::Approval",
+        "kind": "Field",
+        "name": "folder",
+        "signature": "pub folder: String"
+      },
+      {
         "path": "connor_backend::check::CheckHelpers",
         "kind": "StaticMethod",
         "name": "api_drift",
@@ -5389,8 +5413,20 @@
       {
         "path": "connor_backend::check::CheckHelpers",
         "kind": "StaticMethod",
+        "name": "approve",
+        "signature": "pub fn approve(workspace_root: &Path, scip: &ScipIndex, components: &[String]) -> Result<Vec<Approval>, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::CheckHelpers",
+        "kind": "StaticMethod",
         "name": "claims_summary",
         "signature": "pub fn claims_summary(claims: &[Claim]) -> String"
+      },
+      {
+        "path": "connor_backend::check::CheckHelpers",
+        "kind": "StaticMethod",
+        "name": "component_facts",
+        "signature": "pub fn component_facts(workspace_root: &Path, scip: &ScipIndex) -> Result<std::collections::BTreeMap<String, ComponentFacts>, BackendError>"
       },
       {
         "path": "connor_backend::check::CheckHelpers",
@@ -5433,6 +5469,12 @@
         "kind": "StaticMethod",
         "name": "migrate_specs",
         "signature": "pub fn migrate_specs(workspace_root: &Path) -> Result<Vec<String>, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::CheckHelpers",
+        "kind": "StaticMethod",
+        "name": "review_changes",
+        "signature": "pub fn review_changes(stored_hash: &str, stored: Option<&crate::scope::ApprovedFacts>, now: &ComponentFacts) -> String"
       },
       {
         "path": "connor_backend::check::CheckHelpers",
@@ -6372,6 +6414,18 @@
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0027",
+        "signature": "C0027"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0028",
+        "signature": "C0028"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
         "kind": "Method",
         "name": "allowable",
         "signature": "pub fn allowable(self) -> bool"
@@ -6645,6 +6699,24 @@
         "kind": "Field",
         "name": "title",
         "signature": "pub title: Option<String>"
+      },
+      {
+        "path": "connor_backend::check::review",
+        "kind": "Struct",
+        "name": "ComponentFacts",
+        "signature": "pub struct ComponentFacts"
+      },
+      {
+        "path": "connor_backend::check::review::ComponentFacts",
+        "kind": "Field",
+        "name": "facts",
+        "signature": "pub facts: ApprovedFacts"
+      },
+      {
+        "path": "connor_backend::check::review::ComponentFacts",
+        "kind": "Field",
+        "name": "fingerprint",
+        "signature": "pub fingerprint: String"
       },
       {
         "path": "connor_backend::check::scoped",
@@ -8887,18 +8959,6 @@
         "signature": "pub fn describe_edges(id: &str, edges: &[FlowEdge]) -> Vec<String>"
       },
       {
-        "path": "connor_backend::graph::facts::FactsHelpers",
-        "kind": "StaticMethod",
-        "name": "stale_reason",
-        "signature": "pub fn stale_reason(stored: &str, current: &str) -> Option<String>"
-      },
-      {
-        "path": "connor_backend::graph::facts::FactsInput",
-        "kind": "Field",
-        "name": "edges",
-        "signature": "pub edges: &'a [FlowEdge]"
-      },
-      {
         "path": "connor_backend::graph::facts::FactsInput",
         "kind": "Field",
         "name": "nodes",
@@ -8908,7 +8968,7 @@
         "path": "connor_backend::graph::facts::FactsInput",
         "kind": "Field",
         "name": "scip",
-        "signature": "pub scip: Option<&'a ScipGraph>"
+        "signature": "pub scip: &'a ScipIndex"
       },
       {
         "path": "connor_backend::graph::facts::FactsInput",
@@ -14959,6 +15019,12 @@
       {
         "path": "connor_backend::scope",
         "kind": "Struct",
+        "name": "ApprovedFacts",
+        "signature": "pub struct ApprovedFacts"
+      },
+      {
+        "path": "connor_backend::scope",
+        "kind": "Struct",
         "name": "ComponentCheck",
         "signature": "pub struct ComponentCheck"
       },
@@ -15065,6 +15131,24 @@
         "signature": "pub until: Option<String>"
       },
       {
+        "path": "connor_backend::scope::ApprovedFacts",
+        "kind": "Field",
+        "name": "items",
+        "signature": "pub items: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::scope::ApprovedFacts",
+        "kind": "Field",
+        "name": "packages",
+        "signature": "pub packages: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::scope::ApprovedFacts",
+        "kind": "Field",
+        "name": "uses",
+        "signature": "pub uses: Vec<String, Global>"
+      },
+      {
         "path": "connor_backend::scope::ComponentCheck",
         "kind": "Field",
         "name": "command",
@@ -15111,6 +15195,12 @@
         "kind": "Field",
         "name": "declared_deps",
         "signature": "pub declared_deps: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::scope::ConnorFolderMeta",
+        "kind": "Field",
+        "name": "facts",
+        "signature": "pub facts: Option<ApprovedFacts>"
       },
       {
         "path": "connor_backend::scope::ConnorFolderMeta",
@@ -15645,6 +15735,12 @@
         "kind": "StaticMethod",
         "name": "remove_meta_keys",
         "signature": "pub fn remove_meta_keys(raw: &str, keys: &[&str]) -> Result<String, String>"
+      },
+      {
+        "path": "connor_backend::scope::ScopeHelpers",
+        "kind": "StaticMethod",
+        "name": "review_field_changed",
+        "signature": "pub fn review_field_changed(old: Option<&str>, new: &str) -> Option<&'static str>"
       },
       {
         "path": "connor_backend::scope::ScopeHelpers",
@@ -16301,6 +16397,12 @@
         "kind": "EnumMember",
         "name": "AllowUntil",
         "signature": "AllowUntil"
+      },
+      {
+        "path": "connor_backend::spec::Requirement",
+        "kind": "EnumMember",
+        "name": "Reviewed",
+        "signature": "Reviewed"
       },
       {
         "path": "connor_backend::spec::Requirement",
@@ -17115,6 +17217,42 @@
         "kind": "Field",
         "name": "root",
         "signature": "pub root: Option<PathBuf>"
+      },
+      {
+        "path": "connor_cli::approve",
+        "kind": "Struct",
+        "name": "ApproveArgs",
+        "signature": "pub struct ApproveArgs"
+      },
+      {
+        "path": "connor_cli::approve",
+        "kind": "Struct",
+        "name": "ApproveCommand",
+        "signature": "pub struct ApproveCommand"
+      },
+      {
+        "path": "connor_cli::approve::ApproveArgs",
+        "kind": "Field",
+        "name": "all",
+        "signature": "pub all: bool"
+      },
+      {
+        "path": "connor_cli::approve::ApproveArgs",
+        "kind": "Field",
+        "name": "components",
+        "signature": "pub components: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::approve::ApproveArgs",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: Option<PathBuf>"
+      },
+      {
+        "path": "connor_cli::approve::ApproveCommand",
+        "kind": "StaticMethod",
+        "name": "execute",
+        "signature": "pub fn execute(args: &ApproveArgs) -> Result<ExitCode, String>"
       },
       {
         "path": "connor_cli::baseline",

@@ -41,6 +41,8 @@ export interface BriefNodeData {
   /** The code facts changed since the description was reviewed. */
   stale: boolean;
   staleReason: string | null;
+  /** Approved, and the code facts match the approval. */
+  reviewed?: boolean;
   /** Faded by an overlay (Stale: not stale). */
   dimmed: boolean;
   direction: 'DOWN' | 'RIGHT';
@@ -148,6 +150,11 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         {d.stale && (
           <span className="brief-stale" title={`Description may be out of date: ${d.staleReason ?? 'facts changed'}`}>
             stale
+          </span>
+        )}
+        {d.reviewed && (
+          <span className="brief-reviewed" title="Approved; the code facts match the approval">
+            ✓
           </span>
         )}
       </div>

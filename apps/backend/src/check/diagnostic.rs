@@ -107,11 +107,16 @@ pub enum Code {
     /// `.connor.jsonc` `oneLiner` and the spec `purpose` differ; `purpose` is the source
     /// (a warning).
     C0026,
+    /// An approved component whose code facts changed since the approval, or that has no
+    /// `factsHash` (a warning).
+    C0027,
+    /// C0027 under the root `require reviewed`: an error.
+    C0028,
 }
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 28] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -138,6 +143,8 @@ impl Code {
         Self::C0024,
         Self::C0025,
         Self::C0026,
+        Self::C0027,
+        Self::C0028,
     ];
 
     /// The stage that reports this code. C0007 is reported in the later of
@@ -158,7 +165,9 @@ impl Code {
             | Self::C0021
             | Self::C0022
             | Self::C0023
-            | Self::C0024 => Stage::Dependencies,
+            | Self::C0024
+            | Self::C0027
+            | Self::C0028 => Stage::Dependencies,
             Self::C0011 | Self::C0012 | Self::C0016 | Self::C0017 | Self::C0018 => Stage::Flows,
         }
     }
@@ -192,12 +201,17 @@ impl Code {
                 | Self::C0022
                 | Self::C0023
                 | Self::C0024
+                | Self::C0027
+                | Self::C0028
         )
     }
 
     /// True when findings with this code are reported but do not fail the check.
     pub fn is_warning(self) -> bool {
-        matches!(self, Self::C0014 | Self::C0020 | Self::C0025 | Self::C0026)
+        matches!(
+            self,
+            Self::C0014 | Self::C0020 | Self::C0025 | Self::C0026 | Self::C0027
+        )
     }
 }
 

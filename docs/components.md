@@ -24,13 +24,14 @@ JSON with comments. Only `title` is required.
 | `oneLiner` | string | One sentence. Optional: the `purpose` in `.connor.md` is the source of the summary line, and `oneLiner` is read only when the spec has no `purpose`. When both exist and differ, `connor check` gives the warning C0026 and `--fix` removes `oneLiner`. `connor init` does not write it. |
 | `paragraph` | string | Longer description, shown in the UI. |
 | `spec` | string[] | Short statements about the component, shown in the UI. Not checked. |
-| `status` | string | `draft` (written by `connor init` or by the model) or `approved`. Any other value is an error. The web UI shows it. |
+| `status` | string | `draft` (written by `connor init` or by the model) or `approved` (only by the owner: `connor approve` or Approve in the chart). Any other value is an error. The web UI shows it. An agent can never change it, not even with approval. |
 | `rules` | string[] | Rules sent to the agent every turn, for threads scoped here or below. |
 | `prompt` | object | `systemPrefix`, `systemSuffix`, `userPrefix`, `userSuffix`: text put around the system prompt and around each of your messages. Root first, joined by a blank line. |
 | `hooks` | object[] | Commands run on agent events. See [agent.md](agent.md#hooks). |
 | `checks` | object[] | Commands run after an agent turn that wrote here. See [agent.md](agent.md#component-checks). |
 | `mcp` | object | MCP servers for the agent. See [agent.md](agent.md#mcp-servers). |
-| `factsHash` | string | Fingerprint of the code facts the description was reviewed against. When the code changes, the UI marks the component stale. Written by Connor; do not edit by hand. |
+| `factsHash` | string | Fingerprint of the code facts the description was approved against: the component's real dependencies, its top-level public Rust items and its manifest packages (the facts `connor check` computes). When they change, the chart marks the card stale and `connor check` gives C0027 for an approved component. Written by `connor approve` / the chart; an agent can never change it. |
+| `facts` | object | `{ uses, items, packages }`: the facts behind `factsHash`, so C0027 and the chart name what changed ("2 new dependencies (`a`, `b`)"). Written with `factsHash`. |
 | `inferredEdges` | object[] | Model-proposed edges that you approved or rejected in the UI. Written by Connor. |
 | `declaredDeps`, `allow` | | Old format. Use `.connor.md` instead (C0009). `connor spec migrate` moves them. |
 
@@ -127,6 +128,7 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `acyclic off` | Root component only: turn off the cycle rule (C0015), which is on by default. |
 | `allow <code> <target> reason "<why>" [until YYYY-MM-DD] [issue #<n>]` | Suppress one finding. Use it only for an intentional, temporary exception. After the `until` day it expires: the finding comes back with the warning C0025. |
 | `require allow until` | Root component only: every `allow` needs an `until` (else C0006). |
+| `require reviewed` | Root component only: an approved component whose code facts changed since the approval fails the check (C0028 instead of the warning C0027). |
 | `flow <name>` | Start a flow. The indented lines below it are its steps. |
 | `  <from> -> <to>` | A call step. Each end is `<folder>` or `<folder>.<symbol>`; a method is `Type::method`. Non-test code in `from` must call `to` (C0011). |
 | `  <from> => <to>` | A use step: `from` uses the type or value `to` (C0011). |

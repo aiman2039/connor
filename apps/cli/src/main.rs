@@ -13,11 +13,13 @@
 //! `init`: 0 = ok (remaining findings are printed as next steps), 2 = could not run.
 //! `api diff`: 0 = no drift, 1 = drift, 2 = no baseline or could not run.
 //! `trace import`: 0 = ok, 2 = could not run.
+//! `approve`: 0 = approved, 2 = no component named or could not run.
 //! `hooks install` / `hooks uninstall`: 0 = ok, 2 = refused (a hook Connor did not write,
 //! an untrusted repo) or could not run.
 //! `thread …`: see [`thread`] (0 ok, 1 error, 2 could not run, 3 blocked, 4 timeout, 5 busy).
 
 mod api;
+mod approve;
 mod baseline;
 mod chat;
 mod hooks;
@@ -37,6 +39,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use api::{ApiCommand, ApiCommands};
+use approve::{ApproveArgs, ApproveCommand};
 use baseline::{BaselineRun, BaselineSource};
 use chat::{ChatArgs, ChatCommand};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -112,6 +115,10 @@ enum Commands {
     /// Runtime traces: calls observed between components in `tracing` JSON lines.
     #[command(subcommand)]
     Trace(TraceCommands),
+    /// Approve component descriptions against the code: store the current facts
+    /// fingerprint and facts list in `.connor.jsonc` and set `status: approved`. Prints
+    /// what changed since the last approval. Only for the owner, never for an agent.
+    Approve(ApproveArgs),
     /// Git hooks that run `connor check`: install (default pre-push) or uninstall.
     #[command(subcommand)]
     Hooks(HooksCommands),
@@ -281,6 +288,7 @@ fn main() -> ExitCode {
         }
         Commands::Api(command) => ApiCommand::execute(&command),
         Commands::Trace(command) => TraceCommand::execute(&command),
+        Commands::Approve(args) => ApproveCommand::execute(&args),
         Commands::Hooks(command) => HooksCommand::execute(&command),
         Commands::Thread(args) => ThreadCommand::execute(&args),
     };
