@@ -1,10 +1,15 @@
 //! Parses one `machine` block. The draft has optional fields while the lines arrive;
-//! [`MachineDraft::finish`] turns it into a [`Machine`] with every field present.
+//! [`MachineDraft::finish`] turns it into a [`Machine`] with every field present, or into a
+//! [`Composition`] when the block has `compose` lines.
 
 use std::collections::BTreeSet;
 
+use super::compose::parse_bound;
 use super::parser::SpecParser;
-use super::{Endpoint, Invariant, Machine, SpecError, Transition};
+use super::{
+    Composition, Endpoint, Invariant, Machine, MachineRef, PropertyKind, SpecError, StateProperty,
+    Transition,
+};
 
 impl Machine {
     /// Every state the block mentions.
@@ -29,6 +34,12 @@ fn known_states<'a>(
         .collect()
 }
 
+/// A finished `machine` block.
+pub(super) enum MachineBlock {
+    Machine(Machine),
+    Composition(Composition),
+}
+
 /// A `machine` block while its lines are read.
 pub(super) struct MachineDraft {
     pub(super) name: String,
@@ -39,6 +50,9 @@ pub(super) struct MachineDraft {
     terminal: Vec<String>,
     transitions: Vec<Transition>,
     invariants: Vec<Invariant>,
+    compose: Vec<MachineRef>,
+    properties: Vec<StateProperty>,
+    bound: Option<usize>,
 }
 
 impl MachineDraft {
@@ -52,6 +66,9 @@ impl MachineDraft {
             terminal: Vec::new(),
             transitions: Vec::new(),
             invariants: Vec::new(),
+            compose: Vec::new(),
+            properties: Vec::new(),
+            bound: None,
         }
     }
 
@@ -69,10 +86,28 @@ impl MachineDraft {
                 }
             }
             "invariant" => self.invariants.push(Self::invariant(rest, line)?),
+            "compose" => {
+                for name in rest.split(',') {
+                    let machine = MachineRef::parse(name).ok_or_else(|| {
+                        "expected `compose <machine>, <folder>.<machine>`".to_string()
+                    })?;
+                    self.compose.push(machine);
+                }
+            }
+            "always" | "eventually" => {
+                let kind = if keyword == "always" {
+                    PropertyKind::Always
+                } else {
+                    PropertyKind::Eventually
+                };
+                self.properties
+                    .push(StateProperty::parse(kind, rest, line)?);
+            }
+            "bound" => self.bound = Some(parse_bound(rest)?),
             _ if text.contains("->") => self.transitions.push(Self::transition(text, line)?),
             _ => {
                 return Err(
-                    "expected `enum`, `table`, `initial`, `terminal`, `invariant`, or `<from> -> <to> on <event>`"
+                    "expected `enum`, `table`, `initial`, `terminal`, `invariant`, `compose`, `always`, `eventually`, `bound`, or `<from> -> <to> on <event>`"
                         .to_string(),
                 );
             }
@@ -81,7 +116,75 @@ impl MachineDraft {
     }
 
     /// Checks the block is complete and each state and event is consistent.
-    pub(super) fn finish(self) -> Result<Machine, Vec<SpecError>> {
+    pub(super) fn finish(self) -> Result<MachineBlock, Vec<SpecError>> {
+        if self.compose.is_empty() {
+            self.finish_machine().map(MachineBlock::Machine)
+        } else {
+            self.finish_composition().map(MachineBlock::Composition)
+        }
+    }
+
+    /// A block with `compose`: no states of its own; properties name composed machines.
+    fn finish_composition(self) -> Result<Composition, Vec<SpecError>> {
+        let mut errors = Vec::new();
+        let name = self.name;
+        let mut error = |line: usize, message: String| {
+            errors.push(SpecError {
+                line,
+                column: 1,
+                message,
+            });
+        };
+        let own = self.states_enum.is_some()
+            || self.table.is_some()
+            || self.initial.is_some()
+            || !self.terminal.is_empty()
+            || !self.transitions.is_empty()
+            || !self.invariants.is_empty();
+        if own {
+            error(
+                self.line,
+                format!(
+                    "machine `{name}` has `compose`: it cannot have `enum`, `table`, `initial`, `terminal`, transitions or `invariant`"
+                ),
+            );
+        }
+        let mut names = BTreeSet::new();
+        for machine in &self.compose {
+            if !names.insert(machine.name.as_str()) {
+                error(
+                    self.line,
+                    format!("machine `{name}` composes `{}` twice", machine.name),
+                );
+            }
+        }
+        for property in &self.properties {
+            for atom in property.any.iter().flatten() {
+                if !names.contains(atom.machine.as_str()) {
+                    error(
+                        property.line,
+                        format!(
+                            "`{}` names `{}`, which machine `{name}` does not compose",
+                            property.statement(),
+                            atom.machine
+                        ),
+                    );
+                }
+            }
+        }
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+        Ok(Composition {
+            name,
+            line: self.line,
+            machines: self.compose,
+            properties: self.properties,
+            bound: self.bound,
+        })
+    }
+
+    fn finish_machine(self) -> Result<Machine, Vec<SpecError>> {
         let mut errors = Vec::new();
         let at = self.line;
         let mut error = |line: usize, message: String| {
@@ -122,6 +225,21 @@ impl MachineDraft {
                     ),
                 );
             }
+        }
+        if let Some(property) = self.properties.first() {
+            error(
+                property.line,
+                format!(
+                    "`always`, `eventually` and `bound` need `compose`: machine `{name}` composes nothing"
+                ),
+            );
+        } else if self.bound.is_some() {
+            error(
+                at,
+                format!(
+                    "`always`, `eventually` and `bound` need `compose`: machine `{name}` composes nothing"
+                ),
+            );
         }
         let known = known_states(initial.as_deref(), &self.terminal, &self.transitions);
         for invariant in &self.invariants {

@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use super::expiry::AllowTail;
 use super::holds::HoldsDraft;
 use super::layers::LayerDraft;
-use super::machine::MachineDraft;
+use super::machine::{MachineBlock, MachineDraft};
 use super::markdown::SpecMarkdown;
 use super::{
     EffectRef, EffectsDecl, Endpoint, EntryPoint, Exposed, Flow, FlowEmit, FlowStep, FolderRef,
@@ -671,7 +671,7 @@ impl SpecParser {
         for (line, message) in self.packages.problems(&component) {
             self.error(line, 1, &message);
         }
-        let machines = self.finish_machines();
+        let (machines, compositions) = self.finish_machines();
         if self.errors.is_empty() {
             Ok(Spec {
                 component,
@@ -684,6 +684,7 @@ impl SpecParser {
                 allows: self.allows,
                 flows: self.flows,
                 machines,
+                compositions,
                 acyclic: self.acyclic.is_none_or(|(on, _)| on),
                 stability: self.stability.unwrap_or_default(),
                 packages: self.packages,
@@ -703,10 +704,11 @@ impl SpecParser {
         }
     }
 
-    /// Validates each machine; a name used twice is an error.
-    fn finish_machines(&mut self) -> Vec<Machine> {
+    /// Validates each machine and composition; a name used twice is an error.
+    fn finish_machines(&mut self) -> (Vec<Machine>, Vec<super::Composition>) {
         let mut names = BTreeSet::new();
         let mut machines = Vec::new();
+        let mut compositions = Vec::new();
         for draft in std::mem::take(&mut self.machines) {
             if !names.insert(draft.name.clone()) {
                 self.error(
@@ -717,11 +719,12 @@ impl SpecParser {
                 continue;
             }
             match draft.finish() {
-                Ok(machine) => machines.push(machine),
+                Ok(MachineBlock::Machine(machine)) => machines.push(machine),
+                Ok(MachineBlock::Composition(composition)) => compositions.push(composition),
                 Err(errors) => self.errors.extend(errors),
             }
         }
-        machines
+        (machines, compositions)
     }
 
     fn error(&mut self, line: usize, column: usize, message: &str) {

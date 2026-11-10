@@ -18541,6 +18541,12 @@
       {
         "path": "connor_backend::spec",
         "kind": "Enum",
+        "name": "PropertyKind",
+        "signature": "pub enum PropertyKind"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Enum",
         "name": "Requirement",
         "signature": "pub enum Requirement"
       },
@@ -18561,6 +18567,12 @@
         "kind": "Struct",
         "name": "ClaimIds",
         "signature": "pub struct ClaimIds"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
+        "name": "Composition",
+        "signature": "pub struct Composition"
       },
       {
         "path": "connor_backend::spec",
@@ -18643,6 +18655,12 @@
       {
         "path": "connor_backend::spec",
         "kind": "Struct",
+        "name": "MachineRef",
+        "signature": "pub struct MachineRef"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
         "name": "Named",
         "signature": "pub struct Named"
       },
@@ -18675,6 +18693,18 @@
         "kind": "Struct",
         "name": "SpecError",
         "signature": "pub struct SpecError"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
+        "name": "StateAtom",
+        "signature": "pub struct StateAtom"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
+        "name": "StateProperty",
+        "signature": "pub struct StateProperty"
       },
       {
         "path": "connor_backend::spec",
@@ -18747,6 +18777,36 @@
         "kind": "StaticMethod",
         "name": "uses",
         "signature": "pub fn uses(component: &str, folder: &str) -> String"
+      },
+      {
+        "path": "connor_backend::spec::Composition",
+        "kind": "Field",
+        "name": "bound",
+        "signature": "pub bound: Option<usize>"
+      },
+      {
+        "path": "connor_backend::spec::Composition",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::Composition",
+        "kind": "Field",
+        "name": "machines",
+        "signature": "pub machines: Vec<MachineRef, Global>"
+      },
+      {
+        "path": "connor_backend::spec::Composition",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::spec::Composition",
+        "kind": "Field",
+        "name": "properties",
+        "signature": "pub properties: Vec<StateProperty, Global>"
       },
       {
         "path": "connor_backend::spec::Endpoint",
@@ -19115,6 +19175,18 @@
         "signature": "pub transitions: Vec<Transition, Global>"
       },
       {
+        "path": "connor_backend::spec::MachineRef",
+        "kind": "Field",
+        "name": "folder",
+        "signature": "pub folder: Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::MachineRef",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
         "path": "connor_backend::spec::Named",
         "kind": "Field",
         "name": "line",
@@ -19125,6 +19197,18 @@
         "kind": "Field",
         "name": "name",
         "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::spec::PropertyKind",
+        "kind": "EnumMember",
+        "name": "Always",
+        "signature": "Always"
+      },
+      {
+        "path": "connor_backend::spec::PropertyKind",
+        "kind": "EnumMember",
+        "name": "Eventually",
+        "signature": "Eventually"
       },
       {
         "path": "connor_backend::spec::Quote",
@@ -19221,6 +19305,12 @@
         "kind": "Field",
         "name": "component",
         "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
+        "name": "compositions",
+        "signature": "pub compositions: Vec<Composition, Global>"
       },
       {
         "path": "connor_backend::spec::Spec",
@@ -19409,6 +19499,48 @@
         "signature": "Unstable"
       },
       {
+        "path": "connor_backend::spec::StateAtom",
+        "kind": "Field",
+        "name": "machine",
+        "signature": "pub machine: String"
+      },
+      {
+        "path": "connor_backend::spec::StateAtom",
+        "kind": "Field",
+        "name": "negated",
+        "signature": "pub negated: bool"
+      },
+      {
+        "path": "connor_backend::spec::StateAtom",
+        "kind": "Field",
+        "name": "state",
+        "signature": "pub state: String"
+      },
+      {
+        "path": "connor_backend::spec::StateProperty",
+        "kind": "Field",
+        "name": "any",
+        "signature": "pub any: Vec<Vec<StateAtom, Global>, Global>"
+      },
+      {
+        "path": "connor_backend::spec::StateProperty",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: PropertyKind"
+      },
+      {
+        "path": "connor_backend::spec::StateProperty",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::StateProperty",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
         "path": "connor_backend::spec::StepKind",
         "kind": "EnumMember",
         "name": "Call",
@@ -19491,6 +19623,36 @@
         "kind": "Field",
         "name": "text",
         "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::spec::compose::Composition",
+        "kind": "Constant",
+        "name": "DEFAULT_BOUND",
+        "signature": "pub const DEFAULT_BOUND: usize"
+      },
+      {
+        "path": "connor_backend::spec::compose::Composition",
+        "kind": "Constant",
+        "name": "MAX_BOUND",
+        "signature": "pub const MAX_BOUND: usize"
+      },
+      {
+        "path": "connor_backend::spec::compose::Composition",
+        "kind": "Method",
+        "name": "bound",
+        "signature": "pub fn bound(&self) -> usize"
+      },
+      {
+        "path": "connor_backend::spec::compose::MachineRef",
+        "kind": "Method",
+        "name": "text",
+        "signature": "pub fn text(&self) -> String"
+      },
+      {
+        "path": "connor_backend::spec::compose::StateProperty",
+        "kind": "Method",
+        "name": "statement",
+        "signature": "pub fn statement(&self) -> String"
       },
       {
         "path": "connor_backend::spec::diff",
@@ -23351,6 +23513,12 @@
       {
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
+        "name": "SpecComposition",
+        "signature": "type SpecComposition = { name: string, line: number, machines: Array<SpecMachineRef>, properties: Array<SpecStateProperty>, /** * `bound <n>`: the most states the check visits; [`Composition::DEFAULT_BOUND`] when * not written. */ bound?: number, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-spec",
+        "kind": "TypeAlias",
         "name": "SpecEdit",
         "signature": "type SpecEdit = { \"kind\": \"add_uses\", target: string, } | { \"kind\": \"remove_uses\", target: string, } | { \"kind\": \"add_never\", target: string, } | { \"kind\": \"remove_never\", target: string, } | { \"kind\": \"set_layer\", layer: string | null, } | { \"kind\": \"add_tag\", tag: string, } | { \"kind\": \"remove_tag\", tag: string, } | { \"kind\": \"add_expose\", name: string, } | { \"kind\": \"remove_expose\", name: string, } | { \"kind\": \"set_effects\", effects: Array<string>, } | { \"kind\": \"add_allow\", code: string, target: string, reason: string, until?: string, } | { \"kind\": \"remove_allow\", code: string, target: string, } | { \"kind\": \"to_unverified\", text: string, reason: string, } | { \"kind\": \"to_holds\", text: string, by: Array<string>, }"
       },
@@ -23453,8 +23621,20 @@
       {
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
+        "name": "SpecMachineRef",
+        "signature": "type SpecMachineRef = { folder?: string, name: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-spec",
+        "kind": "TypeAlias",
         "name": "SpecNamed",
         "signature": "type SpecNamed = { name: string, line: number, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-spec",
+        "kind": "TypeAlias",
+        "name": "SpecPropertyKind",
+        "signature": "type SpecPropertyKind = \"always\" | \"eventually\""
       },
       {
         "path": "apps/frontend/src/api/generated-spec",
@@ -23473,6 +23653,18 @@
         "kind": "TypeAlias",
         "name": "SpecStability",
         "signature": "type SpecStability = \"stable\" | \"unstable\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-spec",
+        "kind": "TypeAlias",
+        "name": "SpecStateAtom",
+        "signature": "type SpecStateAtom = { machine: string, state: string, negated: boolean, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-spec",
+        "kind": "TypeAlias",
+        "name": "SpecStateProperty",
+        "signature": "type SpecStateProperty = { kind: SpecPropertyKind, /** * The expression as written. */ text: string, /** * True when one of the groups has every atom true. */ any: Array<Array<SpecStateAtom>>, line: number, }"
       },
       {
         "path": "apps/frontend/src/api/generated-spec",
@@ -23502,7 +23694,7 @@
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
         "name": "SpecView",
-        "signature": "type SpecView = { component: string, purpose: string | null, uses: Array<SpecFolderRef>, never: Array<SpecFolderRef>, /** * `expose <name>, …`: the only symbols other components may use. Empty: no limit. */ expose: Array<SpecExposed>, /** * `generated <name>, … by \"<what makes them>\"`: symbols a build script or a macro * makes, so the index (built without them, #619) does not have them. `flow` and * `expose` accept them as claims that are not checked against code. */ generated?: Array<SpecGenerated>, /** * `forbid unsafe, panic, index, blocking_in_async`: constructs the component's * non-test Rust code must not have (C0035). */ forbids?: Array<SpecForbid>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, /** * False when the root spec says `acyclic off` (no C0015 findings). */ acyclic: boolean, /** * `stability stable|unstable`; stable when not written. */ stability: SpecStability, /** * Third-party packages and effects. */ packages?: PackageRules, /** * `layer <name>`: the component's layer. Child components inherit it. */ layer?: SpecNamed, /** * `tag <name>, …`: the component's tags. Child components inherit them. */ tags?: Array<SpecNamed>, /** * Root only, `layers app > service > domain`: the layers from top to bottom. A * component may depend on its own layer and the layers below it. */ layers?: Array<SpecNamed>, /** * Root only, `tag ui never tag infra`. */ tag_rules?: Array<SpecTagRule>, /** * Root only, `require <rule>`: opt-in rules for every component. */ requires?: Array<SpecRequired>, /** * `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a * job). With the root `require flows for entries`, a flow must start at each one. */ entries?: Array<SpecEntry>, /** * `guard <from> -> <sink> via <gate>`: must-pass-through invariants (#686). */ guards?: Array<SpecGuard>, /** * `holds \"<text>\"` statements with the tests that prove them. */ holds?: Array<SpecHolds>, /** * `unverified \"<text>\" reason \"<why>\"` statements: true, but nothing proves them yet. */ unverified?: Array<SpecUnverified>, }"
+        "signature": "type SpecView = { component: string, purpose: string | null, uses: Array<SpecFolderRef>, never: Array<SpecFolderRef>, /** * `expose <name>, …`: the only symbols other components may use. Empty: no limit. */ expose: Array<SpecExposed>, /** * `generated <name>, … by \"<what makes them>\"`: symbols a build script or a macro * makes, so the index (built without them, #619) does not have them. `flow` and * `expose` accept them as claims that are not checked against code. */ generated?: Array<SpecGenerated>, /** * `forbid unsafe, panic, index, blocking_in_async`: constructs the component's * non-test Rust code must not have (C0035). */ forbids?: Array<SpecForbid>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, /** * `machine` blocks with `compose`: machines checked together (C0017). */ compositions?: Array<SpecComposition>, /** * False when the root spec says `acyclic off` (no C0015 findings). */ acyclic: boolean, /** * `stability stable|unstable`; stable when not written. */ stability: SpecStability, /** * Third-party packages and effects. */ packages?: PackageRules, /** * `layer <name>`: the component's layer. Child components inherit it. */ layer?: SpecNamed, /** * `tag <name>, …`: the component's tags. Child components inherit them. */ tags?: Array<SpecNamed>, /** * Root only, `layers app > service > domain`: the layers from top to bottom. A * component may depend on its own layer and the layers below it. */ layers?: Array<SpecNamed>, /** * Root only, `tag ui never tag infra`. */ tag_rules?: Array<SpecTagRule>, /** * Root only, `require <rule>`: opt-in rules for every component. */ requires?: Array<SpecRequired>, /** * `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a * job). With the root `require flows for entries`, a flow must start at each one. */ entries?: Array<SpecEntry>, /** * `guard <from> -> <sink> via <gate>`: must-pass-through invariants (#686). */ guards?: Array<SpecGuard>, /** * `holds \"<text>\"` statements with the tests that prove them. */ holds?: Array<SpecHolds>, /** * `unverified \"<text>\" reason \"<why>\"` statements: true, but nothing proves them yet. */ unverified?: Array<SpecUnverified>, }"
       },
       {
         "path": "apps/frontend/src/api/generated-spec",

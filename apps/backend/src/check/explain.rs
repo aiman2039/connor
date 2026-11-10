@@ -281,6 +281,20 @@ const C0017: &str = r#"C0017: the search of a `machine` found a problem.
   * a `terminal` state that has a transition out;
   * a broken `invariant`, with a shortest counterexample path.
 
+A `machine` block with `compose <m1>, <m2>` runs the named machines side by side (a machine
+of another component is `<folder>.<name>`). An event that more than one of them knows
+happens in all of them at once, so it can happen only when each of them can take it.
+stateright searches the composed states breadth first and finds, each with a shortest trace:
+
+  * a deadlock (two or more machines): no event can happen and not every machine is terminal;
+  * a broken `always <expr>`: a reachable state where the expression is false;
+  * a broken `eventually <expr>`: a run that stops (no event can happen) and never passed a
+    state where the expression is true. A run that loops forever is not a break.
+
+An expression is atoms `<machine>.<state>`, each with an optional `not`, joined by `and`
+(binds first) and `or`. The search stops at `bound <n>` states (default 100000, at most
+1000000); when it stops before it saw every state, the finding says "bounded at <n> states".
+
 Example:
 
     machine run
@@ -293,7 +307,13 @@ Example:
 
     error[C0017]: machine `run`: dead end: state `stuck` cannot reach a terminal state
 
-Fix: add the missing transition, remove the state, or correct the invariant.
+    machine session
+      compose run, apps/cli.cli_run
+      always not run.done or cli_run.idle
+
+    error[C0017]: machine `session`: `always not run.done or cli_run.idle` is broken: (run.idle, cli_run.idle) -start-> (run.busy, cli_run.busy) -finish-> (run.done, cli_run.busy)
+
+Fix: add the missing transition, remove the state, or correct the invariant or property.
 
 Suppress: only for an intentional, temporary state.
 

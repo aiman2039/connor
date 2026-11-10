@@ -280,6 +280,25 @@
         {
           "type": "object",
           "properties": {
+            "threads": {
+              "type": "number"
+            },
+            "tool_call_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "threads_waiting"
+            }
+          },
+          "required": [
+            "threads",
+            "tool_call_id",
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "scope": {
               "type": "string"
             },
@@ -1667,6 +1686,9 @@
             }
           ]
         },
+        "tier": {
+          "$ref": "#/$defs/EvidenceTier"
+        },
         "to": {
           "type": "string"
         },
@@ -2829,6 +2851,14 @@
         "failed",
         "notRun",
         "passed"
+      ],
+      "x-direction": "reply"
+    },
+    "EvidenceTier": {
+      "enum": [
+        "example",
+        "property",
+        "proof"
       ],
       "x-direction": "reply"
     },
@@ -5586,6 +5616,39 @@
       ],
       "x-direction": "reply"
     },
+    "SpecComposition": {
+      "type": "object",
+      "properties": {
+        "bound": {
+          "type": "number"
+        },
+        "line": {
+          "type": "number"
+        },
+        "machines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpecMachineRef"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "properties": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpecStateProperty"
+          }
+        }
+      },
+      "required": [
+        "line",
+        "machines",
+        "name",
+        "properties"
+      ],
+      "x-direction": "reply"
+    },
     "SpecEdit": {
       "anyOf": [
         {
@@ -5949,6 +6012,21 @@
             "kind",
             "title"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "endpoint": {
+              "$ref": "#/$defs/SpecEndpoint"
+            },
+            "kind": {
+              "const": "kani"
+            }
+          },
+          "required": [
+            "endpoint",
+            "kind"
+          ]
         }
       ],
       "x-direction": "reply"
@@ -6236,6 +6314,21 @@
       ],
       "x-direction": "reply"
     },
+    "SpecMachineRef": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "x-direction": "reply"
+    },
     "SpecNamed": {
       "type": "object",
       "properties": {
@@ -6279,6 +6372,13 @@
         "after",
         "before",
         "removed"
+      ],
+      "x-direction": "reply"
+    },
+    "SpecPropertyKind": {
+      "enum": [
+        "always",
+        "eventually"
       ],
       "x-direction": "reply"
     },
@@ -6357,6 +6457,56 @@
       "enum": [
         "stable",
         "unstable"
+      ],
+      "x-direction": "reply"
+    },
+    "SpecStateAtom": {
+      "type": "object",
+      "properties": {
+        "machine": {
+          "type": "string"
+        },
+        "negated": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "machine",
+        "negated",
+        "state"
+      ],
+      "x-direction": "reply"
+    },
+    "SpecStateProperty": {
+      "type": "object",
+      "properties": {
+        "any": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/SpecStateAtom"
+            }
+          }
+        },
+        "kind": {
+          "$ref": "#/$defs/SpecPropertyKind"
+        },
+        "line": {
+          "type": "number"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "any",
+        "kind",
+        "line",
+        "text"
       ],
       "x-direction": "reply"
     },
@@ -6446,6 +6596,12 @@
         },
         "component": {
           "type": "string"
+        },
+        "compositions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpecComposition"
+          }
         },
         "entries": {
           "type": "array",

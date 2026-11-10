@@ -8,6 +8,7 @@ mod baseline;
 mod callgraph;
 mod claims;
 mod components;
+mod compose;
 mod coverage;
 mod cycles;
 mod deps;

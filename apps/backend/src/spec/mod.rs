@@ -46,6 +46,7 @@
 //! ````
 
 mod arrows;
+mod compose;
 mod diff;
 mod editor;
 mod edits;
@@ -156,6 +157,10 @@ pub struct Spec {
     pub allows: Vec<SpecAllow>,
     pub flows: Vec<Flow>,
     pub machines: Vec<Machine>,
+    /// `machine` blocks with `compose`: machines checked together (C0017).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<Composition>>", optional))]
+    pub compositions: Vec<Composition>,
     /// False when the root spec says `acyclic off` (no C0015 findings).
     pub acyclic: bool,
     /// `stability stable|unstable`; stable when not written.
@@ -609,6 +614,69 @@ pub struct Invariant {
     pub to: String,
     pub via: Option<String>,
     pub line: usize,
+}
+
+/// A `machine` block with `compose`: machines that run side by side and take a shared
+/// event together (each machine that knows the event must take it at once). `connor check`
+/// model-checks its `always` and `eventually` properties with stateright (C0017).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "SpecComposition"))]
+pub struct Composition {
+    pub name: String,
+    pub line: usize,
+    pub machines: Vec<MachineRef>,
+    pub properties: Vec<StateProperty>,
+    /// `bound <n>`: the most states the check visits; [`Composition::DEFAULT_BOUND`] when
+    /// not written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub bound: Option<usize>,
+}
+
+/// `compose` names: `<machine>` in the same component or `<folder>.<machine>`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "SpecMachineRef"))]
+pub struct MachineRef {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub folder: Option<String>,
+    pub name: String,
+}
+
+/// `always <expr>` or `eventually <expr>`. The expression is `or` of `and` of atoms
+/// `[not] <machine>.<state>`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "SpecStateProperty"))]
+pub struct StateProperty {
+    pub kind: PropertyKind,
+    /// The expression as written.
+    pub text: String,
+    /// True when one of the groups has every atom true.
+    pub any: Vec<Vec<StateAtom>>,
+    pub line: usize,
+}
+
+/// `always`: every reachable state. `eventually`: every run that stops passes a state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "SpecPropertyKind"))]
+#[serde(rename_all = "snake_case")]
+pub enum PropertyKind {
+    Always,
+    Eventually,
+}
+
+/// `[not] <machine>.<state>`: the machine is (not) in the state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "SpecStateAtom"))]
+pub struct StateAtom {
+    pub machine: String,
+    pub state: String,
+    pub negated: bool,
 }
 
 /// `folder` or `folder.symbol` (root: `.` or `.symbol`).

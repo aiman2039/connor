@@ -151,6 +151,10 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `  <from> -> <to> on <event>` | One transition. A state may have one transition per event. |
 | `  invariant <from> -> <to> via <state>` | Every path from `from` to `to` passes through `state`. |
 | `  invariant never <from> -> <to>` | No path from `from` reaches `to`. |
+| `  compose <machine>, <folder>.<machine>` | Instead of the lines above: check these machines together. A shared event happens in each machine that knows it at once (C0017). |
+| `  always <expr>` | In a `compose` block: the expression is true in every reachable composed state. |
+| `  eventually <expr>` | In a `compose` block: every run that stops passes a state where the expression is true. |
+| `  bound <n>` | In a `compose` block: the most states the search visits (default 100000, at most 1000000). |
 
 A component never needs to list its own child folders in `uses`.
 
@@ -368,6 +372,30 @@ machine agent_run
   terminal ended
   paused -> running_tools on decision
   invariant paused -> calling_model via running_tools
+```
+
+A `machine` block with `compose` checks machines together (#692). It has no states of its
+own. The composed machines run side by side; an event that more than one of them knows
+happens in all of them at once, so it can happen only when each of them can take it. A
+machine of another component is `<folder>.<machine>`. The stateright model checker (a Rust
+library, no JVM) searches the composed states breadth first and reports as C0017, with a
+shortest trace:
+
+- a deadlock (two or more machines): no event can happen and not every machine is terminal;
+- a broken `always <expr>`: a reachable state where the expression is false;
+- a broken `eventually <expr>`: a run that stops and never passed a state where the
+  expression is true. A run that loops forever is not a break (no fairness rules).
+
+An expression is atoms `<machine>.<state>`, each with an optional `not`, joined by `and`
+(binds first) and `or`. A search that stops at `bound <n>` states before it saw every
+state is a C0017 finding too: "bounded at <n> states". A trace longer than 12 states shows
+its first and last 4 states. Adding a composed machine, a property or a higher `bound`
+tightens the spec.
+
+```connor
+machine agent_run_ends
+  compose agent_run
+  eventually agent_run.ended
 ```
 
 `connor spec mermaid` draws each machine as a state diagram. The agent refuses a

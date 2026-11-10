@@ -1,0 +1,7 @@
+// Composed machine checks (JSONC)
+{
+  "title": "compose",
+  "paragraph": "Part of `connor check` (#692). Resolves the composed machines (same component or `<folder>.<machine>`), builds one stateright model per goal, and searches it breadth first with one thread, so a break comes with a shortest trace. `eventually` keeps a met flag in the state, so runs that join are not mixed up. A search that stops at the `bound` before it saw every state says so.",
+  "status": "draft",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "check::compose"]}]
+}

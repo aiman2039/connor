@@ -21,6 +21,10 @@ generated?: Array<SpecGenerated>,
  */
 forbids?: Array<SpecForbid>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, 
 /**
+ * `machine` blocks with `compose`: machines checked together (C0017).
+ */
+compositions?: Array<SpecComposition>, 
+/**
  * False when the root spec says `acyclic off` (no C0015 findings).
  */
 acyclic: boolean, 
@@ -224,6 +228,47 @@ export type SpecTransition = { from: string, to: string, event: string, line: nu
  * `invariant never <from> -> <to>`: no path exists (`via` is `None`).
  */
 export type SpecInvariant = { from: string, to: string, via: string | null, line: number, };
+
+/**
+ * A `machine` block with `compose`: machines that run side by side and take a shared
+ * event together (each machine that knows the event must take it at once). `connor check`
+ * model-checks its `always` and `eventually` properties with stateright (C0017).
+ */
+export type SpecComposition = { name: string, line: number, machines: Array<SpecMachineRef>, properties: Array<SpecStateProperty>, 
+/**
+ * `bound <n>`: the most states the check visits; [`Composition::DEFAULT_BOUND`] when
+ * not written.
+ */
+bound?: number, };
+
+/**
+ * `compose` names: `<machine>` in the same component or `<folder>.<machine>`.
+ */
+export type SpecMachineRef = { folder?: string, name: string, };
+
+/**
+ * `always <expr>` or `eventually <expr>`. The expression is `or` of `and` of atoms
+ * `[not] <machine>.<state>`.
+ */
+export type SpecStateProperty = { kind: SpecPropertyKind, 
+/**
+ * The expression as written.
+ */
+text: string, 
+/**
+ * True when one of the groups has every atom true.
+ */
+any: Array<Array<SpecStateAtom>>, line: number, };
+
+/**
+ * `always`: every reachable state. `eventually`: every run that stops passes a state.
+ */
+export type SpecPropertyKind = "always" | "eventually";
+
+/**
+ * `[not] <machine>.<state>`: the machine is (not) in the state.
+ */
+export type SpecStateAtom = { machine: string, state: string, negated: boolean, };
 
 /**
  * `folder` or `folder.symbol` (root: `.` or `.symbol`).
