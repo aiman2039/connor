@@ -619,8 +619,9 @@ impl ScipHelpers {
         .collect();
         type Package = Option<(String, String, Vec<String>)>;
         let mut external_of: BTreeMap<&str, Package> = BTreeMap::new();
-        let mut externals: BTreeMap<(String, String, String, Vec<String>, bool, u32), u32> =
-            BTreeMap::new();
+        // (file, manager, package, path, test, scope in test code) -> first line.
+        type ExternalKey = (String, String, String, Vec<String>, bool, u32);
+        let mut externals: BTreeMap<ExternalKey, u32> = BTreeMap::new();
         type CallKey = (String, String, String, Vec<String>);
         let mut calls: BTreeMap<CallKey, (String, u32)> = BTreeMap::new();
         let callers = Callers {

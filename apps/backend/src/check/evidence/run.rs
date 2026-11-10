@@ -441,18 +441,17 @@ impl Runs {
                     out.push((*target, result));
                 }
                 TestTarget::Kani { dir, harness } => {
-                    let result = match &kani_missing {
-                        Some(why) => TestResult::NotRun(why.clone()),
-                        None => {
-                            let argv: Vec<String> = ["cargo", "kani", "--harness", harness]
-                                .iter()
-                                .map(ToString::to_string)
-                                .collect();
-                            match runner.run(&argv, &workspace_root.join(dir), RUN_TIMEOUT) {
-                                Ok(run) if run.success => TestResult::Passed,
-                                Ok(run) => TestResult::Failed(Self::tail(&run.text)),
-                                Err(err) => TestResult::Failed(err),
-                            }
+                    let result = if let Some(why) = &kani_missing {
+                        TestResult::NotRun(why.clone())
+                    } else {
+                        let argv: Vec<String> = ["cargo", "kani", "--harness", harness]
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect();
+                        match runner.run(&argv, &workspace_root.join(dir), RUN_TIMEOUT) {
+                            Ok(run) if run.success => TestResult::Passed,
+                            Ok(run) => TestResult::Failed(Self::tail(&run.text)),
+                            Err(err) => TestResult::Failed(err),
                         }
                     };
                     out.push((*target, result));
