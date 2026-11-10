@@ -38,11 +38,13 @@ import {
 import { hasLayers, layerModel, layerPartitions, upwardEdges } from './layers/layers.js';
 import { OVERLAY_STYLE, boundaryCount, boundaryMarks, claimsOverlay, placeClaims, uncoveredEdges } from './chart/claims.js';
 import { ChartLegend } from './lens/ChartLegend.js';
-import { COMPARE_STYLE, FLOW_STEP_STYLE, chartLegend } from './lens/legend.js';
+import { COMPARE_STYLE, FLOW_STEP_STYLE } from './lens/legend.js';
+import { ChartToolbar } from './lens/ChartToolbar.js';
+import { LENSES, lensLegend, lensView } from './lens/lens.js';
+import { useLens } from './lens/useLens.js';
 import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, runtimeOverlay, runtimeSummary } from './chart/runtimeView.js';
-import { HistoryControls } from './chart/HistoryControls.js';
 import { FlowPlayback } from './flowplay/FlowPlayback.js';
-import { ThreadControls, useThreadMapData } from './threadmap/ThreadControls.js';
+import { useThreadMapData } from './threadmap/ThreadControls.js';
 import { THREAD_EDGE_STYLE, threadEdgeLabel, threadMap, threadMark, threadSummary } from './threadmap/threadMap.js';
 import { playbackSteps, stepEmphasis } from './flowplay/playback.js';
 import { trendByFolder, type TrendSeries } from './chart/trend.js';
@@ -257,7 +259,9 @@ export default function App() {
   const [byLayer, setByLayer] = useState(false);
   const layers = useMemo(() => layerModel(checkData?.specs ?? []), [checkData]);
   const layersKnown = hasLayers(layers);
-  const [showViolations, setShowViolations] = useState(true);
+  const paneRef = useRef<HTMLDivElement>(null);
+  /** The lens: what the edge colors mean (one at a time; components view only). */
+  const [lens, setLens] = useLens(paneRef, graphMode === 'components');
   /** Boundaries: mark the cards a proven `never` of the selected card covers. */
   const [showBoundaries, setShowBoundaries] = useState(true);
   /** The snapshot of the graph on screen, to compare with the check's. */
@@ -280,7 +284,6 @@ export default function App() {
   const [runtimeData, setRuntimeData] = useState<RuntimeReport | null>(null);
   /** Runtime compare: mark runtime edges the specs do not declare in `uses`. */
   const [runtimeCompare, setRuntimeCompare] = useState(false);
-  const traceInputRef = useRef<HTMLInputElement>(null);
   const [compareBase, setCompareBase] = useState('HEAD~10');
   /** Findings per commit from saved check runs (History: Trend); `null` when off. */
   const [trendData, setTrendData] = useState<FindingsTrend | null>(null);
@@ -435,20 +438,6 @@ export default function App() {
   const [hoverId, setHoverId] = useState<string | null>(null);
   /** Stubs for components outside the drilled folder: `auto` hides them on dense levels. */
   const [outsidePref, setOutsidePref] = useState<OutsidePref>('auto');
-  const activeOverlays = [
-    (routeFrom || routePath) && 'route',
-    roleFilter.size > 0 && 'role',
-    selectedFlow && 'flow',
-    overlayThread && 'thread',
-    diffData && 'compare',
-    heatData && 'heat',
-    trendData && 'trend',
-    runtimeData && 'runtime',
-    showViolations && 'violations',
-    byLayer && graphMode === 'components' && 'layer',
-    showStale && graphMode === 'components' && 'stale',
-    traceOrder.length > 0 && 'trace',
-  ].filter((x): x is string => Boolean(x));
   const routeNodes = useMemo(() => new Set(routePath ?? []), [routePath]);
   const routeEdges = useMemo(() => pathEdgeKeys(routePath ?? []), [routePath]);
 
@@ -720,15 +709,19 @@ export default function App() {
 
   // The check overlay is on by default in the components view, so load its data once.
   useEffect(() => {
-    if (graphMode === 'components' && showViolations && !checkData && !checking) void refreshCheck();
-  }, [graphMode, showViolations, checkData, checking]);
+    if (graphMode === 'components' && (lens === 'rules' || lens === 'flow') && !checkData && !checking) void refreshCheck();
+  }, [graphMode, lens, checkData, checking]);
 
-  async function toggleViolations() {
-    if (showViolations) {
-      setShowViolations(false);
+
+  /** Route: the next clicked node is the target; a second press cancels. */
+  function toggleRoute() {
+    if (routeFrom) {
+      setRouteFrom(null);
       return;
     }
-    if (await refreshCheck()) setShowViolations(true);
+    setRoutePath(null);
+    setRouteFrom(selectedId);
+    notify('Route: click the target node.');
   }
 
   function clearTrace() {
@@ -990,19 +983,20 @@ export default function App() {
     showDataFlowEdges,
   ]);
 
-  // Violations overlay (components view): declared vs real dependencies, per visible node.
-  const overlayActive = showViolations && checkData !== null && graphMode === 'components';
   const visibleFolders = useMemo(() => visibleNodes.map((n) => n.folder), [visibleNodes]);
   /** Layer view: ELK partition per visible node, and the edges that go up a layer. */
   const layerParts = useMemo(
     () => (byLayer && layersKnown && graphMode === 'components' ? layerPartitions(visibleNodes, layers) : null),
     [byLayer, layersKnown, graphMode, visibleNodes, layers],
   );
-  const overlayEdges = useMemo(
-    () => (overlayActive ? claimsOverlay(checkData.claims, checkData.exceptions, checkData.diagnostics, visibleFolders, checkData.cycles) : []),
-    [overlayActive, checkData, visibleFolders],
+  const checkEdges = useMemo(
+    () =>
+      checkData && graphMode === 'components'
+        ? claimsOverlay(checkData.claims, checkData.exceptions, checkData.diagnostics, visibleFolders, checkData.cycles)
+        : null,
+    [checkData, graphMode, visibleFolders],
   );
-  const flowView = useMemo(() => {
+  const flowAll = useMemo(() => {
     if (!selectedFlow || !checkData || graphMode !== 'components') return null;
     for (const spec of checkData.specs) {
       for (const flow of spec.flows) {
@@ -1017,30 +1011,41 @@ export default function App() {
     }
     return null;
   }, [selectedFlow, checkData, graphMode, visibleFolders]);
-  const flowCurrent = flowView && flowStep !== null && flowStep < flowView.steps.length ? flowStep : null;
   const threadData = useThreadMapData(overlayThread, agentThreads, notifyError);
-  const threadView = useMemo(
+  const threadAll = useMemo(
     () => (threadData && graphMode === 'components' ? threadMap(threadData, visibleFolders) : null),
     [threadData, graphMode, visibleFolders],
   );
-  const heat = useMemo(
-    () => (heatData && graphMode === 'components' ? heatByFolder(heatData.components, visibleFolders) : new Map<string, number>()),
-    [heatData, graphMode, visibleFolders],
-  );
-  const trendSeries = useMemo(
-    () => (trendData && graphMode === 'components' ? trendByFolder(trendData, visibleFolders) : new Map<string, TrendSeries>()),
-    [trendData, graphMode, visibleFolders],
-  );
-  const diffView = useMemo(
+  const diffAll = useMemo(
     () => (diffData && graphMode === 'components' ? compareOverlay(diffData, visibleFolders) : null),
     [diffData, graphMode, visibleFolders],
   );
-  const runtimeView = useMemo(
+  const runtimeAll = useMemo(
     () =>
       runtimeData && graphMode === 'components'
         ? runtimeOverlay(runtimeData.edges, visibleFolders, runtimeCompare ? (checkData?.intents ?? null) : null)
         : null,
     [runtimeData, runtimeCompare, checkData, graphMode, visibleFolders],
+  );
+  // The lens picks what is drawn; switching it keeps the layout, selection and drill level.
+  const view = lensView(graphMode === 'components' ? lens : 'structure', {
+    check: checkEdges,
+    flow: flowAll,
+    compare: diffAll,
+    runtime: runtimeAll,
+    thread: threadAll,
+  });
+  const overlayActive = view.check !== null && checkData !== null;
+  const overlayEdges = view.check ?? [];
+  const { flow: flowView, compare: diffView, runtime: runtimeView, thread: threadView } = view;
+  const flowCurrent = flowView && flowStep !== null && flowStep < flowView.steps.length ? flowStep : null;
+  const heat = useMemo(
+    () => (heatData && view.shade ? heatByFolder(heatData.components, visibleFolders) : new Map<string, number>()),
+    [heatData, view.shade, visibleFolders],
+  );
+  const trendSeries = useMemo(
+    () => (trendData && view.shade ? trendByFolder(trendData, visibleFolders) : new Map<string, TrendSeries>()),
+    [trendData, view.shade, visibleFolders],
   );
   const folderById = useMemo(() => new Map(nodes.map((n) => [n.id, n.folder])), [nodes]);
   const proposals = useMemo(
@@ -1169,7 +1174,6 @@ export default function App() {
   /** Home: back to the top-level components, nothing selected, whole graph in view. Overlays stay. */
   const flowRef = useRef<ReactFlowInstance | null>(null);
   flowRef.current = flowInstance;
-  const paneRef = useRef<HTMLDivElement>(null);
   /** Fits the view after a layout, a panel resize or Home. Set on each render. */
   const fitChartRef = useRef<(duration: number) => void>(() => {});
   function goHome() {
@@ -1510,12 +1514,15 @@ export default function App() {
       setSelectedEdge(null);
       setSelectedId(idOf(action.folder) ?? null);
       center([idOf(action.folder)]);
-    } else if (action.kind === 'flow') setSelectedFlow(action.flow);
+    } else if (action.kind === 'flow') {
+      setSelectedFlow(action.flow);
+      setLens('flow');
+    }
     else if (action.kind === 'clear-role') setRoleFilter(new Set());
     else if (action.kind === 'unhide') setHiddenIds(new Set());
     else {
       if (action.kind === 'boundary') {
-        setShowViolations(true);
+        setLens('rules');
         setShowBoundaries(true);
       }
       toRoot(action.folder);
@@ -1543,7 +1550,7 @@ export default function App() {
     { label: 'Reset positions', hint: 'Forget moved nodes and lay out fresh', onSelect: () => void resetPositions() },
     { label: 'Fit view', onSelect: () => void flowInstance?.fitView({ padding: 0.18, maxZoom: 1.15, duration: 250 }) },
     { separator: true },
-    { label: `${showViolations ? 'Hide' : 'Show'} violations`, disabled: graphMode !== 'components', onSelect: () => void toggleViolations() },
+    ...LENSES.map((l, i) => ({ label: `Lens: ${l.label}`, hint: `${i + 1}`, disabled: graphMode !== 'components' || l.id === lens, onSelect: () => setLens(l.id) })),
     { label: `${heatData ? 'Hide' : 'Show'} change heat`, disabled: graphMode !== 'components', onSelect: toggleHeat },
     { label: 'Dependency matrix', disabled: graphMode !== 'components', onSelect: toggleMatrix },
     { label: `${diffData ? 'Hide' : 'Show'} compare with ${compareBase}`, disabled: graphMode !== 'components', onSelect: toggleCompare },
@@ -1729,7 +1736,7 @@ export default function App() {
         upstream: focus?.incoming.has(n.id) ?? false,
         onRoute: routeNodes.has(n.id),
         ...staleBadge(n, graphMode === 'components'),
-        dimmed: (graphMode === 'components' && dimmedForStale(n, showStale)) || (dense && focus !== null && !focus.nodes.has(n.id) && !boundaries.has(n.folder)) || (searchDim !== null && !searchDim.has(n.id)),
+        dimmed: (graphMode === 'components' && dimmedForStale(n, showStale && view.shade)) || (dense && focus !== null && !focus.nodes.has(n.id) && !boundaries.has(n.folder)) || (searchDim !== null && !searchDim.has(n.id)),
         dense: nodeDetail !== 'full',
         cardSize: { width: card.width, height: card.height },
         fanIn: nodeDegrees.get(n.id)?.in ?? 0,
@@ -2212,239 +2219,68 @@ export default function App() {
                     </button>
                   </div>
                 </Popover>
-                <Popover
-                  label={activeOverlays.length ? `Overlays · ${activeOverlays.length}` : 'Overlays'}
-                  title={activeOverlays.length ? `Overlays on: ${activeOverlays.join(', ')}` : 'Overlays'}
-                  on={activeOverlays.length > 0}
-                  className="overlays"
-                >
-                  <div className="overlay-grid">
-                    <span className="overlay-label">Route</span>
-                    <div className="overlay-row">
-                      <button
-                        className={routeFrom ? 'on' : ''}
-                        disabled={!selectedId && !routeFrom}
-                        title="Highlight the shortest dependency route from the selected node to the next node you click"
-                        onClick={() => {
-                          if (routeFrom) {
-                            setRouteFrom(null);
-                            return;
-                          }
-                          setRoutePath(null);
-                          setRouteFrom(selectedId);
-                          notify('Route: click the target node.');
-                        }}
-                      >
-                        {routeFrom ? 'Pick target…' : 'Route'}
-                      </button>
-                      {routePath && <button onClick={() => setRoutePath(null)}>Clear route</button>}
-                    </div>
-
-                    <span className="overlay-label">Role</span>
-                    <Select
-                      value={roleFilter.size === 1 ? [...roleFilter][0]! : ''}
-                      disabled={graphMode !== 'components' || rolesOf(nodes).length <= 1}
-                      title="Show only components with this role"
-                      aria-label="Role filter"
-                      options={[{ value: '', label: 'Role: all' }, ...rolesOf(nodes).map((r) => ({ value: r, label: r }))]}
-                      onChange={(v) => setRoleFilter(v ? new Set([v]) : new Set())}
-                    />
-
-                    <span className="overlay-label">Outside</span>
-                    <Select
-                      value={outsidePref}
-                      disabled={graphMode !== 'components' || level.kind === 'root'}
-                      title="Stubs for components outside this folder. Auto hides them on dense levels."
-                      aria-label="Outside components"
-                      options={[
-                        { value: 'auto', label: `Outside: auto (${hideOutside ? 'hidden' : 'shown'})` },
-                        { value: 'show', label: 'Outside: show' },
-                        { value: 'hide', label: 'Outside: hide' },
-                      ]}
-                      onChange={(v) => setOutsidePref(v as OutsidePref)}
-                    />
-
-                    <span className="overlay-label">Flow</span>
-                    <Select
-                      value={selectedFlow}
-                      disabled={graphMode !== 'components'}
-                      title="Draw a flow declared in a .connor.md"
-                      aria-label="Flow"
-                      onFocus={() => {
+                <ChartToolbar
+                  lens={lens}
+                  onLens={setLens}
+                  enabled={graphMode === 'components'}
+                  filters={{
+                    route: { picking: Boolean(routeFrom), shown: Boolean(routePath), canStart: Boolean(selectedId), onToggle: toggleRoute, onClear: () => setRoutePath(null) },
+                    role: { value: roleFilter.size === 1 ? [...roleFilter][0]! : '', roles: rolesOf(nodes), disabled: graphMode !== 'components' || rolesOf(nodes).length <= 1, onChange: (v) => setRoleFilter(v ? new Set([v]) : new Set()) },
+                    outside: { value: outsidePref, hidden: hideOutside, disabled: graphMode !== 'components' || level.kind === 'root', onChange: setOutsidePref },
+                    layer: {
+                      on: byLayer,
+                      disabled: graphMode !== 'components' || (checkData !== null && !layersKnown),
+                      title: checkData && !layersKnown ? 'No layers: add `layers top > … > bottom` to the root .connor.md and `layer <name>` to components' : 'Lay the components out by their spec layer (top to bottom); dependencies that go up are red',
+                      onToggle: toggleByLayer,
+                    },
+                    trace: { canRun: traceable(selected) && graphMode !== 'files', shown: traceOrder.length > 0, onRun: () => void runTrace(), onClear: clearTrace },
+                  }}
+                  controls={{
+                    rules: { checking, onRecheck: () => void refreshCheck(), boundariesOn, boundariesEnabled: overlayActive, onBoundaries: () => setShowBoundaries((v) => !v) },
+                    flow: {
+                      value: selectedFlow,
+                      options: (checkData?.specs ?? []).flatMap((spec) => spec.flows.map((flow) => ({ value: flowKey(spec, flow), label: `${spec.component}: ${flow.name}` }))),
+                      loading: checking && !checkData,
+                      onFocus: () => {
                         if (!checkData && !checking) void refreshCheck();
-                      }}
-                      options={[
-                        { value: '', label: checking && !checkData ? 'Loading flows…' : 'Flow: none' },
-                        ...(checkData?.specs ?? []).flatMap((spec) =>
-                          spec.flows.map((flow) => ({
-                            value: flowKey(spec, flow),
-                            label: `${spec.component}: ${flow.name}`,
-                          })),
-                        ),
-                      ]}
-                      onChange={(v) => {
+                      },
+                      onChange: (v) => {
                         setSelectedFlow(v);
                         setFlowStep(null);
-                      }}
-                    />
-
-                    <ThreadControls
-                      threads={agentThreads}
-                      value={overlayThread}
-                      disabled={graphMode !== 'components'}
-                      onChange={setOverlayThread}
-                      onRefresh={() => void refreshAgentThreads()}
-                    />
-
-                    <span className="overlay-label">Compare</span>
-                    <div className="input-group">
-                      <input
-                        className="compare-base"
-                        value={compareBase}
-                        disabled={graphMode !== 'components'}
-                        title="Base revision for Compare (e.g. HEAD~10, a sha, a branch)"
-                        aria-label="Compare base revision"
-                        onChange={(e) => setCompareBase(e.target.value)}
-                      />
-                      <button
-                        className={diffData ? 'on' : ''}
-                        disabled={graphMode !== 'components' || !compareBase.trim()}
-                        title="Diff the components graph at the base revision with the working tree"
-                        onClick={toggleCompare}
-                      >
-                        Compare
-                      </button>
-                    </div>
-
-                    <HistoryControls
-                      trend={trendData}
-                      disabled={graphMode !== 'components'}
-                      onToggle={toggleTrend}
-                      pick={trendPick}
-                      onPick={pickCommit}
-                    />
-
-                    <span className="overlay-label">Shade</span>
-                    <div className="overlay-row">
-                      <button
-                        className={heatData ? 'on' : ''}
-                        disabled={graphMode !== 'components'}
-                        title="Shade components by files changed in the last 10 commits plus uncommitted work"
-                        onClick={toggleHeat}
-                      >
-                        Heat
-                      </button>
-                      <button
-                        className={showViolations ? 'on' : ''}
-                        disabled={checking || graphMode !== 'components'}
-                        onClick={() => void toggleViolations()}
-                        title="Overlay `connor check` on the edges; the legend under the chart says what each color means"
-                      >
-                        {checking ? 'Checking…' : 'Violations'}
-                      </button>
-                      <button
-                        className={boundariesOn ? 'on' : ''}
-                        aria-pressed={boundariesOn}
-                        disabled={!overlayActive}
-                        onClick={() => setShowBoundaries((v) => !v)}
-                        title="Select a card to mark its proven `never` rules: red hatched = it never reaches that card (dashed: `never direct`), grey `never →` (⊘ on small cards) = that card never reaches it"
-                      >
-                        Boundaries
-                      </button>
-                    </div>
-
-                    <span className="overlay-label">Layer</span>
-                    <div className="overlay-row">
-                      <button
-                        className={byLayer ? 'on' : ''}
-                        aria-pressed={byLayer}
-                        disabled={graphMode !== 'components' || (checkData !== null && !layersKnown)}
-                        title={
-                          checkData && !layersKnown
-                            ? 'No layers: add `layers top > … > bottom` to the root .connor.md and `layer <name>` to components'
-                            : 'Lay the components out by their spec layer (top to bottom); dependencies that go up are red'
-                        }
-                        onClick={toggleByLayer}
-                      >
-                        By layer
-                      </button>
-                    </div>
-
-                    <span className="overlay-label">Stale</span>
-                    <div className="overlay-row">
-                      <button
-                        className={showStale ? 'on' : ''}
-                        aria-pressed={showStale}
-                        disabled={graphMode !== 'components'}
-                        title="Fade components whose code facts did not change since their description was reviewed"
-                        onClick={() => setShowStale((v) => !v)}
-                      >
-                        Stale
-                      </button>
-                      <button
-                        disabled={graphMode !== 'components' || staleList.length === 0 || Boolean(busy)}
-                        title={staleList.length ? `Ask the model to rewrite: ${staleList.join(', ')}` : 'No stale components'}
-                        onClick={() => void refreshDescriptions()}
-                      >
-                        Refresh stale ({staleList.length})
-                      </button>
-                    </div>
-
-                    <span className="overlay-label">Runtime</span>
-                    <div className="overlay-row">
-                      <input
-                        ref={traceInputRef}
-                        type="file"
-                        accept=".jsonl,.json,.log,.ndjson,application/x-ndjson,application/json,text/plain"
-                        hidden
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = '';
-                          if (file) loadTrace(file);
-                        }}
-                      />
-                      <button
-                        className={runtimeData ? 'on' : ''}
-                        disabled={graphMode !== 'components' || Boolean(busy)}
-                        title="Load a JSON-lines trace from tracing_subscriber (fmt().json().with_span_list(true).with_file(true)) and draw the calls seen between components"
-                        onClick={() => traceInputRef.current?.click()}
-                      >
-                        Load trace…
-                      </button>
-                      <button
-                        className={runtimeCompare ? 'on' : ''}
-                        aria-pressed={runtimeCompare}
-                        disabled={graphMode !== 'components' || checking}
-                        title="Mark runtime edges that the caller's .connor.md does not declare in `uses` (red = undeclared at runtime)"
-                        onClick={() => void toggleRuntimeCompare()}
-                      >
-                        Undeclared
-                      </button>
-                      {runtimeData && (
-                        <button
-                          onClick={() => {
-                            setRuntimeData(null);
-                            setRuntimeCompare(false);
-                          }}
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </div>
-
-                    <span className="overlay-label">Trace</span>
-                    <div className="overlay-row">
-                      <button
-                        onClick={() => void runTrace()}
-                        disabled={!traceable(selected) || graphMode === 'files'}
-                        title="Walk calls and data flow from the selected node"
-                      >
-                        Trace
-                      </button>
-                      {traceOrder.length > 0 && <button onClick={() => clearTrace()}>Clear trace</button>}
-                    </div>
-                  </div>
-                </Popover>
+                      },
+                    },
+                    thread: { threads: agentThreads, value: overlayThread, onChange: setOverlayThread, onRefresh: () => void refreshAgentThreads() },
+                    change: {
+                      base: compareBase,
+                      onBase: setCompareBase,
+                      compareOn: diffData !== null,
+                      onCompare: toggleCompare,
+                      trend: trendData,
+                      onTrend: toggleTrend,
+                      trendPick,
+                      onPick: pickCommit,
+                      heatOn: heatData !== null,
+                      onHeat: toggleHeat,
+                      staleOn: showStale,
+                      onStale: () => setShowStale((v) => !v),
+                      staleList,
+                      onRefreshStale: () => void refreshDescriptions(),
+                      busy: Boolean(busy),
+                    },
+                    runtime: {
+                      loaded: runtimeData !== null,
+                      onLoad: loadTrace,
+                      undeclaredOn: runtimeCompare,
+                      onUndeclared: () => void toggleRuntimeCompare(),
+                      onClear: () => {
+                        setRuntimeData(null);
+                        setRuntimeCompare(false);
+                      },
+                      busy: Boolean(busy),
+                      checking,
+                    },
+                  }}
+                />
                 <span className="toolbar-sep" aria-hidden="true" />
                 <Popover label="Layout" title="Arrange the chart" alignRight>
                   <div className="popover-rows">
@@ -2774,18 +2610,7 @@ export default function App() {
                 {overlayActive && claimCount > 0 && claimPlacements && <ClaimsFooter claims={checkData.claims} placements={claimPlacements} onPick={openClaims} />}
                 {boundariesOn && !boundaryOf && ` · ${boundaryCount(checkData.claims, visibleFolders)} boundaries (select a card)`}
               </span>
-              <ChartLegend
-                groups={chartLegend({
-                  check: overlayActive ? overlayEdges : null,
-                  flow: flowView?.edges ?? null,
-                  compare: diffView?.edges ?? null,
-                  runtime: runtimeView,
-                  thread: threadView?.edges ?? null,
-                  code: overview && depEdges.length > 0,
-                  proposals: proposals.size,
-                  upward: upward?.size ?? 0,
-                })}
-              />
+              <ChartLegend groups={lensLegend(view, { code: overview && depEdges.length > 0, proposals: proposals.size, upward: upward?.size ?? 0 })} />
               <span className="canvas-foot-right">
                 {selectedIds.size > 1 && `${selectedIds.size} selected`}
                 <button

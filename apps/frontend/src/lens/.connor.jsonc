@@ -1,6 +1,6 @@
-// Chart lens: the legend of the edges on screen and the finding codes on check edges.
+// Chart lens: one active overlay, its controls, the legend of the edges on screen, and finding codes on check edges.
 {
   "title": "connor-frontend-lens",
-  "oneLiner": "Chart lens: the legend of the edges on screen and the finding codes on check edges.",
+  "oneLiner": "Chart lens: one active overlay, its controls, the legend of the edges on screen, and finding codes on check edges.",
   "status": "draft"
 }
