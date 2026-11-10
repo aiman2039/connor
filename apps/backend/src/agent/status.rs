@@ -178,7 +178,8 @@ mod tests {
     #[test]
     fn the_status_carries_the_run_phase_after_apply() {
         use crate::agent::{RUN_PHASE_ENUM, RunEvent, RunPhase, RunTransition};
-        let root = std::env::temp_dir();
+        // An empty folder: the status scans the root for components (turn gate).
+        let root = crate::scope::TestRepo::new("status-phase");
         let mut thread = AgentThread::new("t1".to_string(), "a".to_string(), "g".to_string());
         thread.run.apply(RunEvent::Send).unwrap();
         let s = StatusHelpers::thread(StatusInput {
