@@ -8,10 +8,16 @@ export type AppTab = 'workspace' | 'providers' | 'usage' | 'settings';
 interface Props {
   activeTab: AppTab;
   setActiveTab: (tab: AppTab) => void;
-  /** The scope shown in the switch (already in display form). */
-  scope: string;
-  /** The scope switch: opens the Threads panel. */
+  /** `repo / branch` from the health reply (`repoLabel`); '' before it answers. */
+  repo: string;
+  /** The open thread's scope (display form), or null at the repo root. */
+  scope: string | null;
+  /** The repo button: opens the Threads panel. */
   onScope: () => void;
+  /** The search field: opens the ⌘K command palette. */
+  onSearch: () => void;
+  /** Threads that wait for the user (the bell); the bell opens the Threads panel. */
+  attention: number;
   /** Providers and Usage read the usage again when opened. */
   onRefreshUsage: () => void;
   health: string;
@@ -26,17 +32,20 @@ interface Props {
   busy: boolean;
 }
 
-/** The top bar: brand and scope switch, page tabs, health and graph badges. */
-export function TopBar({ activeTab, setActiveTab, scope, onScope, onRefreshUsage, health, healthState, modelAnswered, gateOff, source, graphCommit, onRescan, busy }: Props) {
+/** The top bar (#666): serif brand, `repo / branch`, page tabs, the search field (⌘K),
+ *  health, gate and index badges, the attention bell and Settings. */
+export function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch, attention, onRefreshUsage, health, healthState, modelAnswered, gateOff, source, graphCommit, onRescan, busy }: Props) {
   const reachable = serverReachable(healthState);
   return (
     <header className="topbar">
+      <div className="topbar-left">
       <div className="brand">
         <span className="logo">◈</span>
-        <span>Connor</span>
+        <span className="brand-name">Connor</span>
         <span className="brand-sep" aria-hidden="true">/</span>
-        <button className="scope-switch" title="Change scope: open the Threads panel" onClick={onScope}>
-          {scope}
+        <button className="scope-switch" title={`${repo || 'Repository'}${scope ? ` · thread scope ${scope}` : ''}: open the Threads panel`} onClick={onScope}>
+          <span className="repo-label">{repo || 'repo'}</span>
+          {scope && <span className="scope-label">· {scope}</span>}
           <Icon name="chevronDown" size={11} />
         </button>
       </div>
@@ -66,6 +75,12 @@ export function TopBar({ activeTab, setActiveTab, scope, onScope, onRefreshUsage
           Settings
         </button>
       </nav>
+      </div>
+      <button className="topbar-search" title="Search commands (⌘K)" onClick={onSearch}>
+        <Icon name="search" size={13} />
+        <span className="topbar-search-text">Search or run a command…</span>
+        <kbd>⌘K</kbd>
+      </button>
       <div className="actions">
         <span className={`status-item${healthClass(healthState)}`} title={health || 'Checking health…'}>
           <span className={`health${healthClass(healthState)}`} />
@@ -88,6 +103,23 @@ export function TopBar({ activeTab, setActiveTab, scope, onScope, onRefreshUsage
           </button>
         )}
         {graphCommit && <span className="badge mono">{graphCommit.slice(0, 8)}</span>}
+        <button
+          className="icon ghost topbar-icon"
+          title={attention ? `${attention} thread${attention === 1 ? '' : 's'} need you: open the Threads panel` : 'No thread needs you'}
+          aria-label={`Notifications${attention ? `: ${attention}` : ''}`}
+          onClick={onScope}
+        >
+          <Icon name="bell" />
+          {attention > 0 && <span className="topbar-count">{attention}</span>}
+        </button>
+        <button
+          className={`icon ghost topbar-icon${activeTab === 'settings' ? ' on' : ''}`}
+          title="Settings"
+          aria-label="Settings"
+          onClick={() => setActiveTab('settings')}
+        >
+          <Icon name="gear" />
+        </button>
       </div>
     </header>
   );

@@ -1,4 +1,4 @@
-import type { EdgeMark, FlowEdge } from '../../api/types.js';
+import type { AgentThreadHeader, EdgeMark, FlowEdge } from '../../api/types.js';
 
 /** The `Show edges` toggles, in order: each hides the edges known only from that source. */
 export const SHOW_MARKS: readonly { mark: EdgeMark; label: string; title: string }[] = [
@@ -59,4 +59,9 @@ export function chartSummary(s: { components: number; layers: number; edges: num
 /** The zoom as a whole percent. */
 export function zoomPercent(zoom: number): string {
   return `${Math.round(zoom * 100)}%`;
+}
+
+/** Threads that wait for the user: blocked, error or done (the top bar's bell). */
+export function attentionCount(threads: readonly Pick<AgentThreadHeader, 'status'>[]): number {
+  return threads.filter((t) => t.status === 'blocked' || t.status === 'error' || t.status === 'done').length;
 }

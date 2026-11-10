@@ -15,6 +15,8 @@ const PATHS = {
   panelRight: 'M2.5 3.5h11v9h-11zM10 3.5v9',
   scan: 'M13 8a5 5 0 1 1-1.5-3.5L13 6M13 2.5V6H9.5',
   search: 'M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM10.3 10.3L13.5 13.5',
+  bell: 'M4 11V7a4 4 0 0 1 8 0v4l1.2 1.5H2.8zM6.5 14h3',
+  gear: 'M8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6L5 5M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4',
 } as const;
 
 export type IconName = keyof typeof PATHS;

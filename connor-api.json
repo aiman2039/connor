@@ -10595,6 +10595,12 @@
       {
         "path": "connor_backend::graph::GraphHelpers",
         "kind": "StaticMethod",
+        "name": "branch",
+        "signature": "pub fn branch(workspace_root: &Path) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::graph::GraphHelpers",
+        "kind": "StaticMethod",
         "name": "build",
         "signature": "pub fn build(workspace_root: &Path, mode: GraphMode, scip: &ScipIndex) -> Result<VersionedGraph, BackendError>"
       },
@@ -21552,7 +21558,7 @@
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
         "name": "HealthReply",
-        "signature": "type HealthReply = { ok: boolean, workspaceRoot: string, model: ModelHealth, turnGate: TurnGateView, }"
+        "signature": "type HealthReply = { ok: boolean, workspaceRoot: string, /** * The checked-out branch of the workspace root; absent when HEAD is detached or the * root is not in git. */ branch?: string, model: ModelHealth, turnGate: TurnGateView, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -30679,6 +30685,12 @@
       {
         "path": "apps/frontend/src/workspace/health",
         "kind": "Function",
+        "name": "repoLabel",
+        "signature": "function repoLabel(workspaceRoot: string, branch: string | null | undefined): string"
+      },
+      {
+        "path": "apps/frontend/src/workspace/health",
+        "kind": "Function",
         "name": "serverReachable",
         "signature": "function serverReachable(state: HealthState): boolean"
       },
@@ -30994,7 +31006,7 @@
         "path": "apps/frontend/src/workspace/toolbar/TopBar",
         "kind": "Function",
         "name": "TopBar",
-        "signature": "function TopBar({ activeTab, setActiveTab, scope, onScope, onRefreshUsage, health, healthState, modelAnswered, gateOff, source, graphCommit, onRescan, busy }: Props)"
+        "signature": "function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch, attention, onRefreshUsage, health, healthState, modelAnswered, gateOff, source, graphCommit, onRescan, busy }: Props)"
       },
       {
         "path": "apps/frontend/src/workspace/toolbar/TopBar",
@@ -31043,6 +31055,12 @@
         "kind": "Constant",
         "name": "SHOW_MARKS",
         "signature": "const SHOW_MARKS: readonly { mark: EdgeMark; label: string; title: string }[]"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/headerModel",
+        "kind": "Function",
+        "name": "attentionCount",
+        "signature": "function attentionCount(threads: readonly Pick<AgentThreadHeader, 'status'>[]): number"
       },
       {
         "path": "apps/frontend/src/workspace/toolbar/headerModel",

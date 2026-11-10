@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { TopBar } from './TopBar.js';
 import { GRAPH_VIEWS, graphView, ViewSwitch } from './ViewSwitch.js';
 import { paletteCommands, RESCAN_COMMAND } from '../usePreviews.js';
+import { attentionCount } from './headerModel.js';
 
 const noop = () => {};
 
@@ -29,8 +30,11 @@ describe('canvas toolbar (#656)', () => {
       <TopBar
         activeTab="workspace"
         setActiveTab={noop}
-        scope="repo"
+        repo="connor / main"
+        scope={null}
         onScope={noop}
+        onSearch={noop}
+        attention={0}
         onRefreshUsage={noop}
         health="ok"
         healthState="ok"
@@ -51,5 +55,37 @@ describe('canvas toolbar (#656)', () => {
     const other = { ...RESCAN_COMMAND, name: 'claims', aliases: [] };
     expect(paletteCommands([other]).map((c) => c.name)).toEqual(['claims', 'rescan']);
     expect(paletteCommands([RESCAN_COMMAND]).map((c) => c.name)).toEqual(['rescan']);
+  });
+
+  it('shows the serif brand, repo / branch, the search field, the bell count and Settings (#666)', () => {
+    const html = renderToStaticMarkup(
+      <TopBar
+        activeTab="workspace"
+        setActiveTab={noop}
+        repo="connor / main"
+        scope="apps/frontend"
+        onScope={noop}
+        onSearch={noop}
+        attention={2}
+        onRefreshUsage={noop}
+        health="ok"
+        healthState="ok"
+        modelAnswered
+        gateOff={null}
+        source="repo-static"
+        graphCommit="1a2b3c4d5e"
+        onRescan={noop}
+        busy={false}
+      />,
+    );
+    expect(html).toContain('<span class="brand-name">Connor</span>');
+    expect(html).toContain('connor / main');
+    expect(html).toContain('· apps/frontend');
+    expect(html).toContain('Search or run a command…');
+    expect(html).toContain('<kbd>⌘K</kbd>');
+    expect(html).toContain('aria-label="Notifications: 2"');
+    expect(html).toContain('aria-label="Settings"');
+    expect(html).toContain('Folder scan only');
+    expect(attentionCount([{ status: 'blocked' }, { status: 'done' }, { status: 'working' }, { status: 'idle' }, { status: 'error' }])).toBe(3);
   });
 });

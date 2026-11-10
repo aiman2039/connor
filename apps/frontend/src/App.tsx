@@ -81,7 +81,7 @@ import { CanvasChips } from './workspace/CanvasChips.js';
 import { Dock, type RightTab } from './workspace/Dock.js';
 import { graphView, ViewSwitch, type GraphView } from './workspace/toolbar/ViewSwitch.js';
 import { ChartHeader } from './workspace/toolbar/ChartHeader.js';
-import { ALL_MARKS, chartSummary, markedPairs, toggleMark } from './workspace/toolbar/headerModel.js';
+import { ALL_MARKS, attentionCount, chartSummary, markedPairs, toggleMark } from './workspace/toolbar/headerModel.js';
 import { fitChart, useElkLayout, useFitEffects, useLayoutState, usePaneSize } from './workspace/useChartLayout.js';
 
 export default function App() {
@@ -619,7 +619,9 @@ export default function App() {
       <TopBar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
-        scope={displayScope(activeScopeFolder)}
+        scope={activeScopeFolder === '.' ? null : displayScope(activeScopeFolder)}
+        onSearch={() => setPaletteOpen(true)}
+        attention={attentionCount(visibleAgentThreads)}
         onScope={() => {
           setActiveTab('workspace');
           setDrawerOpen(true);
