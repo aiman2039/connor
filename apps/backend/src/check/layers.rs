@@ -177,6 +177,8 @@ mod tests {
             file: format!("{from}/lib.rs"),
             line: Some(2),
             via: "calls `f()`".to_string(),
+            to_id: "f".to_string(),
+            to_name: "f".to_string(),
         }
     }
 

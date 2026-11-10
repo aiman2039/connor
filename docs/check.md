@@ -171,10 +171,13 @@ or the code could not be read, with the reason in `why`. A claim is one of `prov
 A `never direct` claim has `"direct": true` (the field is absent on other claims).
 
 A proven flow step has a `witness`: the references that back it, in call order. A `->` or
-`=>` step has one, a `~>` step the shortest chain of calls. Each hop has `from` and `to`
-(node ids, the same as the graph's; `from` is absent for code outside a function),
-`fromName` and `toName` (`Type::method`), `fromFolder` and `toFolder` (the owning
-components), and `file` and `line` of the reference:
+`=>` step has one, a `~>` step the shortest chain of calls. A proven `uses` has one: the
+smallest code reference (`file`, then `line`) from the component to the folder, or the
+Cargo dependency when no code reference exists (`to` and `toName` are then the package
+name). Its `from` and `fromName` are absent. It is the same on every run of the same
+code. Each hop has `from` and `to` (node ids, the same as the graph's; `from` is absent
+for code outside a function), `fromName` and `toName` (`Type::method`), `fromFolder` and
+`toFolder` (the owning components), and `file` and `line` of the reference:
 
     {"id": "apps/cli|flow|check|0", "kind": "flow_step", "verdict": {"state": "proven"},
      "witness": [{"from": "…", "fromName": "CheckCommand::execute", "fromFolder": "apps/cli",

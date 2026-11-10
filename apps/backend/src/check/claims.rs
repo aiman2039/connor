@@ -80,8 +80,8 @@ pub struct Claim {
     /// Evidence (a code reference) or the finding's message.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
-    /// A proven flow step: the references that back it, in order (one for `->` and `=>`,
-    /// the shortest chain of calls for `~>`).
+    /// A proven claim's backing references, in order: for a flow step one for `->` and
+    /// `=>`, the shortest chain of calls for `~>`; for a `uses` the smallest reference.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub witness: Vec<WitnessHop>,
     /// A `never direct` claim: only direct dependencies count, not chains.
@@ -357,6 +357,7 @@ impl Judge<'_> {
 
     fn uses_claim(&self, folder: &str, dep: &super::components::Declared, file: &str) -> Claim {
         let target = dep.folder.as_str();
+        let mut witness = Vec::new();
         let (verdict, detail) = if let Some(finding) =
             self.findings(folder, &[Code::C0003], target).next()
         {
@@ -370,6 +371,7 @@ impl Judge<'_> {
                 .input
                 .edges
                 .and_then(|edges| edges.iter().find(|e| e.from == folder && e.to == target));
+            witness.extend(evidence.map(Self::uses_witness));
             (
                 Verdict::Proven,
                 evidence.map(|e| format!("{}:{} {}", e.file, e.line.unwrap_or_default(), e.via)),
@@ -387,8 +389,23 @@ impl Judge<'_> {
             group: None,
             verdict,
             detail,
-            witness: Vec::new(),
+            witness,
             direct: false,
+        }
+    }
+
+    /// The one reference that backs a proven `uses`: the dependency's evidence (the
+    /// smallest `file:line`; line 1 for a Cargo dependency with no known line).
+    fn uses_witness(edge: &Edge) -> WitnessHop {
+        WitnessHop {
+            from: None,
+            from_name: None,
+            from_folder: Some(edge.from.clone()),
+            to: edge.to_id.clone(),
+            to_name: edge.to_name.clone(),
+            to_folder: Some(edge.to.clone()),
+            file: edge.file.clone(),
+            line: edge.line.map_or(1, |line| line as u32),
         }
     }
 
@@ -653,6 +670,37 @@ mod tests {
         let json = serde_json::to_value(&claims).unwrap();
         assert!(json[0].get("direct").is_none(), "false is left out");
         assert_eq!(json[1]["direct"], true);
+    }
+
+    #[test]
+    fn a_proven_uses_has_the_same_witness_on_every_run() {
+        let components = [component("a", "component a\nuses d\n")];
+        let edges = [Edge {
+            from: "a".to_string(),
+            to: "d".to_string(),
+            file: "a/src/lib.rs".to_string(),
+            line: Some(4),
+            via: "calls `w()`".to_string(),
+            to_id: "d::w".to_string(),
+            to_name: "w".to_string(),
+        }];
+        let run = || {
+            ClaimHelpers::build(&ClaimsInput {
+                components: &components,
+                raw: &[],
+                edges: Some(&edges),
+                stopped_at: None,
+                witnesses: &Witnesses::new(),
+            })
+        };
+        let claims = run();
+        assert_eq!(claims[0].verdict, Verdict::Proven);
+        let hop = &claims[0].witness;
+        assert_eq!(hop.len(), 1, "{claims:?}");
+        assert_eq!((hop[0].file.as_str(), hop[0].line), ("a/src/lib.rs", 4));
+        assert_eq!(hop[0].to_name, "w");
+        assert_eq!(hop[0].to_folder.as_deref(), Some("d"));
+        assert_eq!(run(), claims, "two runs give the same witness");
     }
 
     #[test]

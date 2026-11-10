@@ -406,7 +406,8 @@ export interface CheckClaim {
   group?: string;
   verdict: ClaimVerdict;
   detail?: string;
-  /** A proven flow step: the references that back it, in call order. */
+  /** A proven claim: the references that back it, in call order (a flow step's call
+   *  chain; a `uses`: the smallest reference). */
   witness?: WitnessHop[];
   /** A `never direct` claim (chains through other components do not count). */
   direct?: boolean;

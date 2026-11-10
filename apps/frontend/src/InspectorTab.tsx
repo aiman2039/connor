@@ -6,6 +6,7 @@ import { isUnexposed, unexposedUses } from './chart/exposure.js';
 import { META_FILE, componentFile } from './files/componentFiles.js';
 import type { NodeUi } from './chart/nodeUi.js';
 import type { CheckDiagnostic, FilePreview, FlowEdge, FlowNode } from './api/types.js';
+import { RulesSection, type RulesContext } from './claims/RulesSection.js';
 
 /** Evidence not already in the grouped list: incoming only for components. */
 function isExtraEvidence(e: FlowEdge, node: FlowNode): boolean {
@@ -25,6 +26,8 @@ interface Props {
   overlayEdges: OverlayEdge[];
   /** Findings of the last check run (C0019 marks uses of symbols that are not exposed). */
   diagnostics: CheckDiagnostic[];
+  /** The check run behind the `Rules` section of a card or an edge. */
+  rules: RulesContext;
   proposals: ReturnType<typeof proposalsByVisiblePair>;
   graphCommit: string;
   level: { kind: string; nodes: FlowNode[] };
@@ -55,6 +58,7 @@ export function InspectorTab({
   edges,
   overlayEdges,
   diagnostics,
+  rules,
   proposals,
   graphCommit,
   level,
@@ -173,12 +177,7 @@ export function InspectorTab({
                 </div>
               );
             })()}
-            {spec && spec.pairs.length > 1 && (
-              <div className="inspector-section">
-                <h4>Spec pairs</h4>
-                <ul className="evidence-list">{spec.pairs.map((p) => <li key={p} className="mono">{p}</li>)}</ul>
-              </div>
-            )}
+            {from?.kind === 'folder' && to?.kind === 'folder' && <RulesSection rules={rules} target={{ edge: { from: from.folder, to: to.folder } }} />}
           </div>
         );
       })()}
@@ -278,6 +277,8 @@ export function InspectorTab({
               />
             </div>
           )}
+
+          {selected.kind === 'folder' && <RulesSection rules={rules} target={{ folder: selected.folder }} />}
 
           {selected.spec.length > 0 && (
             <div className="inspector-section">
