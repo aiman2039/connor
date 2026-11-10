@@ -78,6 +78,14 @@ export function initialModel(
 }
 
 /** A free-text model id for `provider`, or null when it is empty or has spaces. */
+/** Why the managed settings refuse `choice` (its provider or model id differs from a
+ * locked `model.provider` / `model.name`); null when it is free. */
+export function lockReason(models: Pick<AgentModels, 'locks'> | null, choice: AgentModelChoice): string | null {
+  const wanted: Record<string, string> = { 'model.provider': choice.provider, 'model.name': choice.model };
+  const lock = (models?.locks ?? []).find((l) => l.key in wanted && wanted[l.key] !== l.value);
+  return lock ? `${lock.key} is ${lock.value}: ${lock.reason}` : null;
+}
+
 export function customModel(provider: string, raw: string): AgentModelChoice | null {
   const model = raw.trim();
   if (!provider || !model || /\s/.test(model)) return null;

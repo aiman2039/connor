@@ -8783,6 +8783,12 @@
       {
         "path": "connor_backend::config::layers",
         "kind": "Struct",
+        "name": "SettingLock",
+        "signature": "pub struct SettingLock"
+      },
+      {
+        "path": "connor_backend::config::layers",
+        "kind": "Struct",
         "name": "SettingOrigin",
         "signature": "pub struct SettingOrigin"
       },
@@ -8861,6 +8867,18 @@
       {
         "path": "connor_backend::config::layers::LayeredSettings",
         "kind": "StaticMethod",
+        "name": "locks",
+        "signature": "pub fn locks() -> Vec<SettingLock>"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "StaticMethod",
+        "name": "model_conflict",
+        "signature": "pub fn model_conflict(provider: Option<&str>, model: Option<&str>, effort: Option<&str>) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "StaticMethod",
         "name": "var",
         "signature": "pub fn var(name: &str) -> Option<String>"
       },
@@ -8917,6 +8935,24 @@
         "kind": "Field",
         "name": "personal",
         "signature": "pub personal: bool"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingLock",
+        "kind": "Field",
+        "name": "key",
+        "signature": "pub key: String"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingLock",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingLock",
+        "kind": "Field",
+        "name": "value",
+        "signature": "pub value: String"
       },
       {
         "path": "connor_backend::config::layers::SettingOrigin",
@@ -13799,6 +13835,12 @@
         "kind": "Field",
         "name": "instances",
         "signature": "pub instances: Vec<InstanceStatus, Global>"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentModels",
+        "kind": "Field",
+        "name": "locks",
+        "signature": "pub locks: Vec<SettingLock, Global>"
       },
       {
         "path": "connor_backend::routes::agent::AgentModels",

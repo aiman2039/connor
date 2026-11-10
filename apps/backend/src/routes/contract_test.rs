@@ -134,6 +134,7 @@ fn typescript() -> String {
         crate::agent::ThreadAttention,
         crate::agent::AttentionReport,
         crate::config::NotifySettings,
+        crate::config::SettingLock,
         crate::agent::StatusWorktree,
         crate::agent::RunPhaseView,
         crate::agent::RunTransition,

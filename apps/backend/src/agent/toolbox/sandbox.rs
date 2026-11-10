@@ -7,7 +7,8 @@
 //! - Neither available: commands run unsandboxed and the caller says so.
 //!
 //! A write policy also protects files that decide what Connor runs or allows: component
-//! specs, `.git`, `.connor-state` and the API baseline stay read-only inside a writable
+//! specs, `.git`, `.connor-state`, the API baseline and the repo-local settings file
+//! (`.connor/settings.local.jsonc`, it may set worktree scripts) stay read-only inside a writable
 //! scope. Seatbelt denies them by path. Bubblewrap can only re-bind paths that exist, so
 //! a new spec file or baseline is found by comparing [`WritePolicy::spec_files`] after
 //! the command.
@@ -22,6 +23,7 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 use crate::api::BASELINE_FILE;
+use crate::config::LOCAL_FILE;
 use crate::scope::{META_FILE, RepoTrust, SECRET_NAME_PREFIX, ScopeHelpers};
 use crate::spec::SPEC_FILE;
 
@@ -206,7 +208,7 @@ pub struct WritePolicy {
 
 impl WritePolicy {
     /// Spec files (`.connor.jsonc`, `.connor.md`) in the scope today, and the API baseline
-    /// when it exists.
+    /// and the repo-local settings file (it may set worktree scripts) when they exist.
     pub fn spec_files(&self) -> BTreeSet<PathBuf> {
         let mut files: BTreeSet<PathBuf> = ignore::WalkBuilder::new(&self.scope)
             .standard_filters(false)
@@ -219,9 +221,11 @@ impl WritePolicy {
             .filter(|entry| entry.file_name() == META_FILE || entry.file_name() == SPEC_FILE)
             .map(ignore::DirEntry::into_path)
             .collect();
-        let baseline = self.root.join(BASELINE_FILE);
-        if baseline.exists() {
-            files.insert(baseline);
+        for file in [BASELINE_FILE, LOCAL_FILE] {
+            let path = self.root.join(file);
+            if path.exists() {
+                files.insert(path);
+            }
         }
         files
     }
@@ -349,10 +353,11 @@ impl WritePolicy {
             .collect();
         let secrets = self.secret_regex();
         format!(
-            "(deny file-write* (regex #\"{specs}\") (subpath {}) (subpath {}) (literal {}))(allow file-write* {})(deny file-read-data file-write-unlink (regex #\"{secrets}\"))",
+            "(deny file-write* (regex #\"{specs}\") (subpath {}) (subpath {}) (literal {}) (literal {}))(allow file-write* {})(deny file-read-data file-write-unlink (regex #\"{secrets}\"))",
             path(".git"),
             path(".connor-state"),
             path(BASELINE_FILE),
+            path(LOCAL_FILE),
             scratch.join(" ")
         )
     }
@@ -580,6 +585,7 @@ mod tests {
             ".git",
             ".connor-state",
             "connor-api.json",
+            ".connor/settings.local.jsonc",
             "a/.connor.jsonc",
             "a/.connor.md",
         ] {
@@ -610,6 +616,12 @@ mod tests {
         std::fs::write(root.join("connor-api.json"), "{}").unwrap();
         assert_eq!(policy.remove_new_spec_files(&before), ["connor-api.json"]);
         assert!(!root.join("connor-api.json").exists());
+        let local = root.join(LOCAL_FILE);
+        std::fs::remove_file(&local).unwrap();
+        let before = policy.spec_files();
+        std::fs::write(&local, "{ \"scripts\": { \"setup\": \"x\" } }").unwrap();
+        assert_eq!(policy.remove_new_spec_files(&before), [LOCAL_FILE]);
+        assert!(!local.exists());
     }
 
     /// A repo outside the temp folder with one of each protected path and a spec file in
@@ -619,11 +631,18 @@ mod tests {
             .join("../../target/sandbox-tests")
             .join(format!("protected-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        for folder in ["a", ".git/hooks", ".connor-state/threads", "target"] {
+        for folder in [
+            "a",
+            ".git/hooks",
+            ".connor-state/threads",
+            "target",
+            ".connor",
+        ] {
             std::fs::create_dir_all(dir.join(folder)).unwrap();
         }
         for file in [
             "connor-api.json",
+            ".connor/settings.local.jsonc",
             "a/.connor.jsonc",
             "a/.connor.md",
             "target/.connor.jsonc",
@@ -663,6 +682,7 @@ mod tests {
             ".git/config",
             ".connor-state/threads/t.jsonl",
             "connor-api.json",
+            ".connor/settings.local.jsonc",
         ] {
             assert!(!try_write(denied), "{denied} was written");
         }

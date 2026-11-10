@@ -69,6 +69,7 @@ file. On a small Rust workspace:
     created AGENTS.md
     added .connor-state/ to .gitignore
     added .connor-cache/ to .gitignore
+    added .connor/settings.local.jsonc to .gitignore
     7 file(s) created; run `connor check`
     next steps:
       - replace the placeholder `purpose` in .connor.md
@@ -91,11 +92,13 @@ Replace each `TODO: one line` with a real sentence. See [components.md](componen
 ### 2. Ignore Connor's local state
 
 Connor writes an index cache to `.connor-cache/` and threads, worktrees and logs to
-`.connor-state/`. `init` adds them to `.gitignore` (it creates the file when needed and
-adds only the lines that are missing):
+`.connor-state/`. Your own settings for this repo go in `.connor/settings.local.jsonc`
+(see [agent.md](agent.md) "Settings"). `init` adds all three to `.gitignore` (it creates
+the file when needed and adds only the lines that are missing):
 
     added .connor-state/ to .gitignore
     added .connor-cache/ to .gitignore
+    added .connor/settings.local.jsonc to .gitignore
 
 `init --dry-run` lists them as `would add …`.
 

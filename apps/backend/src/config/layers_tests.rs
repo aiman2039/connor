@@ -174,3 +174,60 @@ fn sources_put_env_after_managed() {
         ]
     );
 }
+
+#[test]
+fn notify_object_sets_kinds_and_os() {
+    let (home, repo) = setup(
+        &[(
+            USER_FILE,
+            "{ \"notify\": { \"kinds\": \"blocked\", \"os\": true } }",
+        )],
+        &[],
+    );
+    let settings = LayeredSettings::load(Some(&home), &repo).unwrap();
+    let notify = settings.resolve(key("notify"), &no_env);
+    assert_eq!(notify.value.as_deref(), Some("blocked"));
+    let os = settings.resolve(key("notify.os"), &no_env);
+    assert_eq!(
+        (os.value.as_deref(), os.origin.layer),
+        (Some("on"), SettingsLayer::User)
+    );
+    let env = |n: &str| (n == "CONNOR_NOTIFY_OS").then(|| "off".to_string());
+    assert_eq!(
+        settings.resolve(key("notify.os"), &env).value.as_deref(),
+        Some("off")
+    );
+    let (home, repo) = setup(&[], &[(SHARED_FILE, "{ \"notify\": { \"os\": true } }")]);
+    let settings = LayeredSettings::load(Some(&home), &repo).unwrap();
+    let os = settings.resolve(key("notify.os"), &no_env);
+    assert_eq!(os.value, None, "a per-machine key");
+}
+
+#[test]
+fn managed_locks_name_each_key_and_refuse_other_values() {
+    let managed = "{ \"model\": { \"provider\": \"anthropic\", \"effort\": \"low\" } }";
+    let (home, repo) = setup(&[(MANAGED_FILE, managed)], &[]);
+    let settings = LayeredSettings::load(Some(&home), &repo).unwrap();
+    let locks = settings.managed_locks();
+    let keys: Vec<_> = locks
+        .iter()
+        .map(|l| (l.key.as_str(), l.value.as_str()))
+        .collect();
+    assert_eq!(
+        keys,
+        [("model.provider", "anthropic"), ("model.effort", "low")]
+    );
+    assert!(locks[0].reason.starts_with("locked by managed settings ("));
+    assert_eq!(settings.conflict("model.provider", " anthropic "), None);
+    let reason = settings
+        .conflict("model.provider", "cli:claude-work")
+        .unwrap();
+    assert!(
+        reason.contains("`model.provider` is locked to `anthropic` by managed settings"),
+        "{reason}"
+    );
+    assert_eq!(settings.conflict("model.name", "gpt-5"), None, "not locked");
+    let (home, repo) = setup(&[], &[]);
+    let free = LayeredSettings::load(Some(&home), &repo).unwrap();
+    assert!(free.managed_locks().is_empty());
+}
