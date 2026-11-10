@@ -178,6 +178,8 @@ impl CheckHelpers {
             .iter()
             .filter(|d| d.code == Code::C0014)
             .filter_map(|d| d.target.clone())
+            // A finding for one big file has the file as its target, not a component.
+            .filter(|target| loaded.components.iter().any(|c| &c.folder == target))
             .collect();
         let uncovered = found
             .into_iter()
@@ -744,13 +746,77 @@ mod tests {
             ("big_test.rs", big.as_str()),
         ]);
         let report = run(&dir);
-        assert_eq!(codes(&report), [(Code::C0014, ".connor.jsonc", None)]);
+        // The test file is not counted, neither for the component nor as one big file.
+        assert_eq!(
+            codes(&report),
+            [
+                (Code::C0014, ".connor.jsonc", None),
+                (Code::C0014, "big.rs", None)
+            ]
+        );
         assert!(
             report.diagnostics[0]
                 .message
                 .contains("1 source files and 10001 lines")
         );
         assert!(!report.failed());
+        let layout = CheckHelpers::layout(&dir).unwrap();
+        assert_eq!(layout.oversized, ["."]);
+    }
+
+    #[test]
+    fn file_over_1500_lines_warns_and_passes() {
+        let dir = fixture(&[
+            (".connor.jsonc", SPEC_ROOT),
+            ("web/.connor.jsonc", SPEC_ROOT),
+            ("web/big.ts", &"x\n".repeat(1_501)),
+            ("web/ok.ts", &"x\n".repeat(1_500)),
+            ("web/big.test.ts", &"x\n".repeat(2_000)),
+            ("web/style.css", &"x\n".repeat(2_000)),
+        ]);
+        let report = run(&dir);
+        assert_eq!(codes(&report), [(Code::C0014, "web/big.ts", None)]);
+        let finding = &report.diagnostics[0];
+        assert_eq!(
+            finding.message,
+            "file `web/big.ts` has 1501 lines (limit: 1500 lines)"
+        );
+        assert_eq!(finding.component.as_deref(), Some("web"));
+        assert!(!report.failed());
+        assert!(CheckHelpers::layout(&dir).unwrap().oversized.is_empty());
+    }
+
+    #[test]
+    fn rust_file_counts_lines_before_cfg_test() {
+        let code = "x\n".repeat(1_400);
+        let tests = "y\n".repeat(500);
+        let dir = fixture(&[
+            (".connor.jsonc", SPEC_ROOT),
+            (
+                "lib.rs",
+                &format!("{code}#[cfg(test)]\nmod tests {{\n{tests}}}\n"),
+            ),
+            ("big.rs", &format!("{}#[cfg(test)]\n", "x\n".repeat(1_501))),
+        ]);
+        let report = run(&dir);
+        assert_eq!(codes(&report), [(Code::C0014, "big.rs", None)]);
+    }
+
+    #[test]
+    fn allow_silences_one_big_file() {
+        let big = "x\n".repeat(1_501);
+        let dir = fixture(&[
+            (".connor.jsonc", SPEC_ROOT),
+            ("web/.connor.jsonc", SPEC_ROOT),
+            (
+                "web/.connor.md",
+                &md("component web\nallow C0014 web/a.ts reason \"generated\"\n"),
+            ),
+            ("web/a.ts", &big),
+            ("web/b.ts", &big),
+        ]);
+        let report = run(&dir);
+        assert_eq!(codes(&report), [(Code::C0014, "web/b.ts", None)]);
     }
 
     #[test]

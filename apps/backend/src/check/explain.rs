@@ -162,21 +162,31 @@ const C0014: &str = r#"C0014: a component owns too much code directly (warning).
 Connor counts the source files of a component that are not in a child component,
 without tests. More than 40 files or 10,000 lines gives this warning.
 
+Connor also gives this warning for each one of these source files that has more than
+1,500 lines. Source files have the extensions rs, ts, tsx, mts, cts, js, jsx, mjs, cjs,
+py and go (not CSS). Test files (`.test.`, `.spec.`, `_test.`) do not count. In a Rust
+file, only the lines before the first `#[cfg(test)]` line count.
+
 Why it matters: a component is the unit that the chart, the rules and scoped agents
-work with. One that holds this much code tells them little about its structure.
+work with. One that holds this much code tells them little about its structure. One
+very large file is hard to read and to change in parallel.
 
 Example:
 
     warning[C0014]: component `web` owns 90 source files and 13453 lines
       --> web/.connor.jsonc
 
+    warning[C0014]: file `web/src/App.tsx` has 2703 lines (limit: 1500 lines)
+      --> web/src/App.tsx
+
 Fix: move the code into sub-folders. Each folder with source files needs its own
-`.connor.jsonc`; `connor init` drafts them.
+`.connor.jsonc`; `connor init` drafts them. Split a large file into smaller modules.
 
 Suppress: you can suppress this finding. Add the `allow` to the `.connor.md` of the
-component:
+component. The target is the component folder, or the repo-relative path of one file:
 
     allow C0014 web reason "generated client"
+    allow C0014 web/src/schema.ts reason "generated types"
 
 Stage: 1 of 4 (metadata). This warning does not fail the check or stop later stages.
 "#;
