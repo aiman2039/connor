@@ -41,6 +41,8 @@ export interface AgentScopeRequest {
   threadId?: string;
   /** Ask whether to start a new thread or continue an existing one. */
   ask?: boolean;
+  /** Open the new-thread dialog (scope, goal, model) instead of starting one. */
+  newThread?: boolean;
 }
 
 /** A command from the ⌘K palette: run `line`, or put it in the composer for its arguments. */
@@ -54,6 +56,8 @@ export interface AgentCommandRequest {
 interface Props {
   /** Set by "Agent here" on a node: start a new thread with this scope. */
   request: AgentScopeRequest | null;
+  /** The panel handled `request` (by its nonce): a remount must not run it again. */
+  onRequestDone?: (nonce: number) => void;
   /** The app's active thread (the Threads drawer, the Queue tab, the Thread lens); the
    * panel opens it, and reports each thread it opens with `onActiveThread`. */
   activeThreadId?: string | null;
@@ -81,7 +85,7 @@ interface Props {
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ onModelCall, request, activeThreadId = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onOpenQueue }: Props) {
+export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onOpenQueue }: Props) {
   const core = useAgentThread();
   const { threads, thread, notes, busy, running, error, setError, showError, setNotes, setThread, models, refreshModels, mainId, setMainId, listed, requests, refreshRequests, refreshList } = core;
   const views = useCenterViews(thread !== null, onCenterChange);
@@ -190,6 +194,12 @@ export function AgentPanel({ onModelCall, request, activeThreadId = null, onActi
 
   useEffect(() => {
     if (!request) return;
+    onRequestDone?.(request.nonce);
+    if (request.newThread) {
+      // The panel may have just mounted: the model list is read first.
+      void refreshModels().then((m) => setNewDraft({ scope: request.scope, goal: request.goal, model: keyOf(initialModel(m ?? models, threadModel)) }));
+      return;
+    }
     if (request.threadId) {
       void open(request.threadId);
       return;

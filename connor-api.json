@@ -19418,7 +19418,7 @@
         "path": "apps/frontend/src/agent/AgentPanel",
         "kind": "Function",
         "name": "AgentPanel",
-        "signature": "function AgentPanel({ onModelCall, request, activeThreadId = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onOpenQueue }: Props)"
+        "signature": "function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onOpenQueue }: Props)"
       },
       {
         "path": "apps/frontend/src/agent/AgentPanel",
@@ -19467,6 +19467,12 @@
         "kind": "Field",
         "name": "goal",
         "signature": "goal: string"
+      },
+      {
+        "path": "apps/frontend/src/agent/AgentPanel::AgentScopeRequest",
+        "kind": "Field",
+        "name": "newThread",
+        "signature": "newThread?: boolean"
       },
       {
         "path": "apps/frontend/src/agent/AgentPanel::AgentScopeRequest",
@@ -22575,6 +22581,12 @@
         "signature": "usage?: TokenUsage"
       },
       {
+        "path": "apps/frontend/src/api/types::AgentThreadHeader",
+        "kind": "Field",
+        "name": "worktree",
+        "signature": "worktree?: ThreadWorktree"
+      },
+      {
         "path": "apps/frontend/src/api/types::AgentThreadView",
         "kind": "Field",
         "name": "contextTokens",
@@ -23967,6 +23979,104 @@
         "kind": "Field",
         "name": "title",
         "signature": "title: string"
+      }
+    ],
+    "apps/frontend/src/attention": [
+      {
+        "path": "apps/frontend/src/attention/AttentionList",
+        "kind": "Function",
+        "name": "AttentionList",
+        "signature": "function AttentionList({ report, nowMs, activeId, onPick }: Props)"
+      },
+      {
+        "path": "apps/frontend/src/attention/groups",
+        "kind": "Constant",
+        "name": "ATTENTION_GROUPS",
+        "signature": "const ATTENTION_GROUPS"
+      },
+      {
+        "path": "apps/frontend/src/attention/groups",
+        "kind": "Function",
+        "name": "attentionGroups",
+        "signature": "function attentionGroups(report: AttentionReport | null, nowMs: number): AttentionGroup[]"
+      },
+      {
+        "path": "apps/frontend/src/attention/groups",
+        "kind": "Interface",
+        "name": "AttentionGroup",
+        "signature": "interface AttentionGroup"
+      },
+      {
+        "path": "apps/frontend/src/attention/groups",
+        "kind": "Interface",
+        "name": "AttentionItem",
+        "signature": "interface AttentionItem"
+      },
+      {
+        "path": "apps/frontend/src/attention/groups",
+        "kind": "TypeAlias",
+        "name": "AttentionStatus",
+        "signature": "type AttentionStatus = (typeof ATTENTION_GROUPS)[number]['status']"
+      },
+      {
+        "path": "apps/frontend/src/attention/groups::AttentionGroup",
+        "kind": "Field",
+        "name": "count",
+        "signature": "count: number"
+      },
+      {
+        "path": "apps/frontend/src/attention/groups::AttentionGroup",
+        "kind": "Field",
+        "name": "hint",
+        "signature": "hint: string"
+      },
+      {
+        "path": "apps/frontend/src/attention/groups::AttentionGroup",
+        "kind": "Field",
+        "name": "items",
+        "signature": "items: AttentionItem[]"
+      },
+      {
+        "path": "apps/frontend/src/attention/groups::AttentionGroup",
+        "kind": "Field",
+        "name": "status",
+        "signature": "status: AttentionStatus"
+      },
+      {
+        "path": "apps/frontend/src/attention/groups::AttentionGroup",
+        "kind": "Field",
+        "name": "title",
+        "signature": "title: string"
+      },
+      {
+        "path": "apps/frontend/src/attention/groups::AttentionItem",
+        "kind": "Field",
+        "name": "age",
+        "signature": "age: string"
+      },
+      {
+        "path": "apps/frontend/src/attention/groups::AttentionItem",
+        "kind": "Field",
+        "name": "id",
+        "signature": "id: string"
+      },
+      {
+        "path": "apps/frontend/src/attention/groups::AttentionItem",
+        "kind": "Field",
+        "name": "label",
+        "signature": "label: string"
+      },
+      {
+        "path": "apps/frontend/src/attention/groups::AttentionItem",
+        "kind": "Field",
+        "name": "parent",
+        "signature": "parent: string | null"
+      },
+      {
+        "path": "apps/frontend/src/attention/useAttention",
+        "kind": "Function",
+        "name": "useAttention",
+        "signature": "function useAttention(): { report: AttentionReport | null; nowMs: number }"
       }
     ],
     "apps/frontend/src/chart": [
@@ -29954,13 +30064,25 @@
         "path": "apps/frontend/src/workspace/Drawer",
         "kind": "Function",
         "name": "Drawer",
-        "signature": "function Drawer({ open, setOpen, tab, setTab, resize, files, threads, activeThreadId, queueCounts, statusOf, onPickThread, onRefreshThreads, injectedFiles, compiledPrompt }: Props)"
+        "signature": "function Drawer(p: Props)"
+      },
+      {
+        "path": "apps/frontend/src/workspace/Drawer",
+        "kind": "Function",
+        "name": "worktreeThreads",
+        "signature": "function worktreeThreads(threads: readonly AgentThreadHeader[]): AgentThreadHeader[]"
       },
       {
         "path": "apps/frontend/src/workspace/Drawer",
         "kind": "TypeAlias",
         "name": "DrawerTab",
-        "signature": "type DrawerTab = 'files' | 'threads'"
+        "signature": "type DrawerTab = 'files' | 'threads' | 'worktrees'"
+      },
+      {
+        "path": "apps/frontend/src/workspace/Drawer",
+        "kind": "TypeAlias",
+        "name": "RailPage",
+        "signature": "type RailPage = 'workspace' | 'providers' | 'usage' | 'settings'"
       },
       {
         "path": "apps/frontend/src/workspace/LayoutPopover",
@@ -30945,6 +31067,12 @@
         "kind": "Function",
         "name": "useFilePreview",
         "signature": "function useFilePreview(selected: FlowNode | null)"
+      },
+      {
+        "path": "apps/frontend/src/workspace/usePreviews",
+        "kind": "Function",
+        "name": "useNewThreadKey",
+        "signature": "function useNewThreadKey(onNew: () => void)"
       },
       {
         "path": "apps/frontend/src/workspace/usePreviews",

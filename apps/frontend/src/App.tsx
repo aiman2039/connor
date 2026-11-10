@@ -56,7 +56,8 @@ import { useClaimsFilter } from './claims/useClaimsFilter.js';
 import { PendingStatements, StatementApproval, useProposedStatements } from './claims/StatementApproval.js';
 import { useChartOverlays } from './workspace/useChartOverlays.js';
 import { useGraphActions, useGraphData } from './workspace/useGraphActions.js';
-import { copyText, paletteCommands, useAgentRequest, useCommandPalette, useFilePreview, usePromptPreview } from './workspace/usePreviews.js';
+import { copyText, paletteCommands, useAgentRequest, useCommandPalette, useFilePreview, useNewThreadKey, usePromptPreview } from './workspace/usePreviews.js';
+import { useAttention } from './attention/useAttention.js';
 import { freshUi } from './chart/nodeUi.js';
 import { canDrill, childComponents, hasSymbols, ownerComponent } from './chart/componentLevel.js';
 import { TopBar, type AppTab } from './workspace/toolbar/TopBar.js';
@@ -150,6 +151,15 @@ export default function App() {
   /** Nodes hidden from the canvas with "Hide". */
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const agent = useAgentRequest<AgentScopeRequest>(() => setRightTab('agent'));
+  /** The left rail's Attention list. */
+  const attention = useAttention();
+  /** `New thread` (rail button, ⌘N): the Agent tab's new-thread dialog. */
+  const newThread = () => {
+    setActiveTab('workspace');
+    setDockOpen(true);
+    agent.ask({ scope: '.', goal: '', newThread: true });
+  };
+  useNewThreadKey(newThread);
   const { commandCatalog, paletteOpen, setPaletteOpen, agentCommand, runPaletteCommand } = useCommandPalette({
     openClaims: () => openClaims({}),
     showAgent: () => {
@@ -675,6 +685,10 @@ export default function App() {
             onRefreshThreads={() => void refreshAgentThreads()}
             injectedFiles={injectedFiles}
             compiledPrompt={compiledPrompt}
+            attention={attention.report}
+            nowMs={attention.nowMs}
+            onNewThread={newThread}
+            onPage={setActiveTab}
           />
 
           <section className="canvas-col">
@@ -995,6 +1009,7 @@ export default function App() {
               {rightTab === 'agent' && (
                 <AgentPanel
                   request={agent.request}
+                  onRequestDone={agent.done}
                   activeThreadId={activeThreadId}
                   onActiveThread={setActiveThreadId}
                   modelLabel={modelLabel}

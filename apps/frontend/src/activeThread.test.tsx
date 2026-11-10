@@ -28,6 +28,10 @@ describe('one active thread', () => {
         onRefreshThreads={noop}
         injectedFiles={[]}
         compiledPrompt=""
+        attention={null}
+        nowMs={0}
+        onNewThread={noop}
+        onPage={noop}
       />,
     );
     const rows = [...html.matchAll(/<button class="(thread-item[^"]*)"[^>]*><span class="thread-title">([^<]*)</g)].map((m) => [m[1], m[2]]);

@@ -1,5 +1,6 @@
 import { get, getText, post, put, request } from './http.js';
 import type {
+  AttentionReport,
   NotifySettings,
   RefreshResult,
   AgentDecision,
@@ -116,6 +117,8 @@ export const api = {
   usage: () =>
     get<UsageReply>('/api/usage'),
   agentThreads: () => get<AgentThreadHeader[]>('/api/agent/threads'),
+  /** The needs-you queue: threads that are not idle or archived, with a count per state. */
+  agentAttention: () => get<AttentionReport>('/api/agent/attention'),
   markAgentThreadSeen: (id: string) => post<OkReply>(`/api/agent/threads/${id}/seen`, {}),
   notifySettings: () => get<NotifySettings>('/api/agent/notify'),
   createAgentThread: (scope: string, goal: string, model?: AgentModelChoice) =>

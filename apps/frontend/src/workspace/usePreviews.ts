@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/api.js';
 import type { CommandCatalog, CommandSpec, FilePreview, FlowNode, HarnessConfig } from '../api/types.js';
 import { needsArgs } from '../commands/commands.js';
@@ -123,7 +123,25 @@ export function useAgentRequest<T extends { nonce: number }>(showAgent: () => vo
     setRequest({ ...r, nonce: Date.now() } as T);
     showAgent();
   };
-  return { request, ask };
+  /** The panel handled the request: it must not run again when the Agent tab opens again. */
+  const done = useCallback((nonce: number) => setRequest((r) => (r?.nonce === nonce ? null : r)), []);
+  return { request, ask, done };
+}
+
+/** ⌘N (Ctrl+N off macOS): `onNew`. Browsers that keep the key for a new window never send it. */
+export function useNewThreadKey(onNew: () => void) {
+  const latest = useRef(onNew);
+  latest.current = onNew;
+  useEffect(() => {
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+    const key = (e: KeyboardEvent) => {
+      if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'n') return;
+      e.preventDefault();
+      latest.current();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
 }
 
 /** Copies `text` to the clipboard and says so. */
