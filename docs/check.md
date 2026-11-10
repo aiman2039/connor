@@ -366,6 +366,16 @@ adds a folder that is under `never`. `--dry-run` and `--fix-uses` need `--fix`.
 
 Findings that need a person are listed at the end, for example `needs a human: 1 (C0010: 1)`.
 
+### With a model: `connor init --auto`
+
+`connor init --auto` runs `--fix --fix-uses`, then lets a model fill the specs and repair
+the spec findings the run itself caused. `connor check` (all stages) decides each line: a
+proposed rule is kept only when the check gives no new finding with it. The run never
+adds `allow`, never turns a rule off, never writes `connor-coverage.json` or
+`connor-api.json`, and never repairs a finding where the code breaks a rule; it lists
+those with their `--explain` hint and exits 1. See
+[components.md](components.md#connor-init---auto).
+
 ## Public API baseline
 
 `connor-api.json` at the repo root holds the approved public Rust items of each component.

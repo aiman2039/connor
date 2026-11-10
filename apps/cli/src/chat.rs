@@ -371,28 +371,34 @@ impl ChatCommand {
         Ok(header)
     }
 
+    /// A client that answers with the turns of a script file (`--scripted`, tests): a
+    /// JSON array of `{ "content": [blocks], "stop": "end_turn" }`, in order.
+    pub(crate) fn scripted_client(path: &Path) -> Result<Arc<ModelClient>, String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
+        let turns: Vec<ScriptedTurn> =
+            serde_json::from_str(&text).map_err(|err| format!("invalid script: {err}"))?;
+        let responses = turns
+            .into_iter()
+            .map(|turn| ModelResponse {
+                message: Message {
+                    role: Role::Assistant,
+                    content: turn.content,
+                    raw: None,
+                },
+                stop: turn.stop,
+                usage: Usage::default(),
+                notices: Vec::new(),
+            })
+            .collect();
+        Ok(Arc::new(ModelClient::Scripted(ScriptedClient::new(
+            responses,
+        ))))
+    }
+
     fn client(args: &ChatArgs, header: &ThreadHeader) -> Result<Arc<ModelClient>, String> {
         if let Some(path) = &args.scripted {
-            let text = std::fs::read_to_string(path)
-                .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
-            let turns: Vec<ScriptedTurn> =
-                serde_json::from_str(&text).map_err(|err| format!("invalid script: {err}"))?;
-            let responses = turns
-                .into_iter()
-                .map(|turn| ModelResponse {
-                    message: Message {
-                        role: Role::Assistant,
-                        content: turn.content,
-                        raw: None,
-                    },
-                    stop: turn.stop,
-                    usage: Usage::default(),
-                    notices: Vec::new(),
-                })
-                .collect();
-            return Ok(Arc::new(ModelClient::Scripted(ScriptedClient::new(
-                responses,
-            ))));
+            return Self::scripted_client(path);
         }
         let account = ApiAccount::parse(&header.provider)
             .ok_or_else(|| format!("unknown provider `{}` in thread", header.provider))?;
