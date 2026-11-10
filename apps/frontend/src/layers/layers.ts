@@ -1,5 +1,6 @@
 import { visibleOwner } from '../chart/chartView.js';
 import type { FlowEdge, SpecView } from '../api/types.js';
+import { isCountedEdge } from '../counted/counted.js';
 
 /** The root `layers` order and each component's own `layer`, from the check's specs. */
 export interface LayerModel {
@@ -39,8 +40,8 @@ export function layerPartitions(
   return new Map(nodes.map((n) => [n.id, layerIndex(model, n.folder) ?? model.order.length]));
 }
 
-/** Edges that go up: from a lower layer to a higher one (both known). Only resolved code
- *  edges count, as in `connor check`: not import-name or HTTP text matches. */
+/** Edges that go up: from a lower layer to a higher one (both known). Only edges that
+ *  `connor check` counts: not import-name, HTTP path or model edges. */
 export function upwardEdges(
   edges: readonly Pick<FlowEdge, 'from' | 'to' | 'kind' | 'inferred'>[],
   partitions: ReadonlyMap<string, number>,
@@ -48,7 +49,7 @@ export function upwardEdges(
 ): Set<string> {
   const out = new Set<string>();
   for (const e of edges) {
-    if ((e.kind !== 'data-flow' && e.kind !== 'dependency') || e.inferred) continue;
+    if (!isCountedEdge(e)) continue;
     const from = partitions.get(e.from);
     const to = partitions.get(e.to);
     if (from === undefined || to === undefined || from >= layers || to >= layers) continue;

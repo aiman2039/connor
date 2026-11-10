@@ -64,7 +64,7 @@ export function lensLegend(
     { edges: readonly { change: CompareChange }[] },
     { edges: readonly Pick<ThreadEdge, 'kind'>[] }
   >,
-  extras: { code: boolean; proposals: number; upward: number },
+  extras: { code: boolean; proposals: number; upward: number; uncounted?: number },
 ): LegendGroup[] {
   return chartLegend({
     check: view.check,

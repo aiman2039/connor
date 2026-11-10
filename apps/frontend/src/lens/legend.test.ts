@@ -32,6 +32,7 @@ describe('chartLegend', () => {
       code: true,
       proposals: 1,
       upward: 2,
+      uncounted: 3,
     });
     expect(groups.map((g) => [g.title, g.rows.map((r) => r.key)])).toEqual([
       ['Flow', ['open']],
@@ -39,7 +40,7 @@ describe('chartLegend', () => {
       ['Runtime', ['seen', 'undeclared']],
       ['Thread', ['request']],
       ['Code', ['out', 'in', 'other']],
-      ['Other', ['proposed', 'upward']],
+      ['Other', ['uncounted', 'proposed', 'upward']],
     ]);
   });
 

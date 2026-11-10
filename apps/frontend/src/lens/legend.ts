@@ -45,7 +45,8 @@ const STRUCTURE_STYLE: Record<'out' | 'in' | 'other', Style> = {
   other: { color: 'var(--edge-idle)', label: 'other' },
 };
 
-const EXTRA_STYLE: Record<'proposed' | 'upward', Style> = {
+const EXTRA_STYLE: Record<'uncounted' | 'proposed' | 'upward', Style> = {
+  uncounted: { color: 'var(--edge-idle)', dash: '5 4', label: 'not counted by check (import name, HTTP path, model edge)' },
   proposed: { color: 'var(--edge-proposal)', dash: '3 4', label: 'proposed by the model' },
   upward: { color: 'var(--danger)', label: 'goes up a layer' },
 };
@@ -69,6 +70,8 @@ export interface LegendInputs {
   code: boolean;
   proposals: number;
   upward: number;
+  /** Drawn code edges that `connor check` does not count (faint, never red). */
+  uncounted?: number;
 }
 
 /** One group per overlay that draws something, listing only the kinds on screen. */
@@ -83,6 +86,7 @@ export function chartLegend(inputs: LegendInputs): LegendGroup[] {
     {
       title: 'Other',
       rows: legendRows(EXTRA_STYLE, [
+        ...((inputs.uncounted ?? 0) > 0 ? (['uncounted'] as const) : []),
         ...(inputs.proposals > 0 ? (['proposed'] as const) : []),
         ...(inputs.upward > 0 ? (['upward'] as const) : []),
       ]),

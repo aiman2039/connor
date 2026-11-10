@@ -120,19 +120,24 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     reviewed. "Refresh stale" asks the model to rewrite stale descriptions (saved as
     `draft`).
   - Trace: walk calls and data flow from the selected node.
+- **Chart follows check**: only edges `connor check` counts (resolved SCIP references and
+  manifest lines) can show a violation. Edges it does not count (an import name, an HTTP
+  path, a model edge such as backend `serves` frontend, approved or not) are drawn faint and
+  dashed and never red, in the chart, the "By layer" view and the matrix.
 - **Legend** (under the chart): what each edge color means, one group per overlay that
-  draws something (Check, Flow, Compare, Runtime, Thread, the plain code edges, model
-  proposals, edges that go up a layer), listing only the kinds on screen.
+  draws something (Check, Flow, Compare, Runtime, Thread, the plain code edges, edges the
+  check does not count, model proposals, edges that go up a layer), listing only the kinds
+  on screen.
 - **Matrix** (toolbar or canvas menu "Dependency matrix", components view): a dependency
   structure matrix of all components in place of the chart. Row uses column; a cell counts
   the symbols that cross (calls plus types, HTTP routes, a manifest line counts 1). Cells
   are colored by `connor check` (run when the matrix opens): green = declared `uses`, red =
   undeclared, bold red = forbidden by `never`, amber = declared but unused, allowed or
   unchecked, red = part of a cycle, grey = code the check does not judge (a parent into its
-  own child), faint italic = a name match the check does not count (an import name or an
-  HTTP path). Each row shows fan-in (In), fan-out (Out) and instability `Out / (In + Out)`
+  own child), faint italic = an edge the check does not count (an import name, an HTTP
+  path or a model edge). Each row shows fan-in (In), fan-out (Out) and instability `Out / (In + Out)`
   over the dependencies `connor check` counts; a declared but unused `uses`, a parent into
-  its own child and a name match do not count. Row order:
+  its own child and an edge the check does not count do not count. Row order:
   dependencies first (the default; a cell above the diagonal is outlined and shows a cycle,
   cycle members are last with red names), layer (bottom layer first from the spec layers,
   so a cell above the diagonal goes up; off without layers), name, or instability. Click a cell for its
