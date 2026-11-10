@@ -94,7 +94,11 @@ impl TreeHelpers {
             Some(_) => "rate limit · ".to_string(),
             None => String::new(),
         };
-        let status = format!("{status}{limit}");
+        let stalled = thread
+            .stalled_secs
+            .map(|secs| format!("stalled {} · ", RateLimit::span(secs * 1000)))
+            .unwrap_or_default();
+        let status = format!("{status}{stalled}{limit}");
         let ago = Self::ago(now_ms, thread.last_ms);
         match thread.scope.as_deref().filter(|s| *s != scope) {
             Some(own) => format!("{status}{ago} · {own}"),
@@ -136,6 +140,7 @@ mod tests {
         ThreadSummary {
             status: ThreadRunStatus::Idle,
             rate_limit: None,
+            stalled_secs: None,
             header: ThreadHeader {
                 title: None,
                 id: id.into(),
@@ -257,6 +262,17 @@ mod tests {
         );
         let rows = TreeHelpers::rows(&[with(None)], 10 * HOUR, ".");
         assert_eq!(rows[0].detail, "error · rate limit · 1h ago");
+    }
+
+    #[test]
+    fn a_stalled_run_shows_how_long_it_has_been_quiet() {
+        let stalled = ThreadSummary {
+            status: ThreadRunStatus::Working,
+            stalled_secs: Some(180),
+            ..row("run", None, 9 * HOUR)
+        };
+        let rows = TreeHelpers::rows(&[stalled], 10 * HOUR, ".");
+        assert_eq!(rows[0].detail, "working · stalled 3 min · 1h ago");
     }
 
     #[test]

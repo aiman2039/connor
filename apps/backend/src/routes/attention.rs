@@ -2,7 +2,8 @@
 //!
 //! The stream looks again when a run on this server starts or ends or a thread is seen,
 //! and every [`ATTENTION_TICK`] for changes made by other processes (`connor tui`,
-//! `connor chat`).
+//! `connor chat`). A run that turns stalled (or goes on after a stall) is a change too,
+//! found by the tick.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;
@@ -28,12 +29,15 @@ pub(super) const EVENT_ATTENTION_CHANGED: &str = "thread.attention_changed";
 /// How often the stream looks again without a signal.
 const ATTENTION_TICK: Duration = Duration::from_secs(5);
 
+/// What a look keeps of a thread: its state, and whether its run is stalled.
+type Look = (ThreadRunStatus, bool);
+
 /// Follows the attention states of the threads: the event stream and the OS notifier.
 pub(super) struct Watch {
     state: Arc<SharedState>,
     changes: watch::Receiver<u64>,
     /// The state of each thread at the last look.
-    last: BTreeMap<String, ThreadRunStatus>,
+    last: BTreeMap<String, Look>,
     /// Changes found and not sent yet.
     queue: VecDeque<ThreadAttention>,
 }
@@ -91,6 +95,9 @@ impl RouteHelpers {
                     Some(_) => ThreadRunStatus::Blocked,
                     None => ThreadRunStatus::Working,
                 };
+                if row.status == ThreadRunStatus::Working {
+                    row.stalled_secs = state.agent_runs.stalled_secs(&row.header.id);
+                }
             }
         }
         Ok(rows)
@@ -120,25 +127,29 @@ impl RouteHelpers {
         Some((Ok(event), watch))
     }
 
-    fn attention_states(state: &SharedState) -> BTreeMap<String, ThreadRunStatus> {
+    fn attention_states(state: &SharedState) -> BTreeMap<String, Look> {
         let rows = Self::thread_rows(state).unwrap_or_default();
         Self::attention_diff(&BTreeMap::new(), &rows).0
     }
 
-    /// The state of each listed thread, and the threads whose state differs from `last`
-    /// (a thread new since `last` counts when it is not idle).
+    /// The state of each listed thread, and the threads whose state (or stalled flag)
+    /// differs from `last` (a thread new since `last` counts when it is not idle).
     fn attention_diff(
-        last: &BTreeMap<String, ThreadRunStatus>,
+        last: &BTreeMap<String, Look>,
         rows: &[ThreadSummary],
-    ) -> (BTreeMap<String, ThreadRunStatus>, Vec<ThreadAttention>) {
+    ) -> (BTreeMap<String, Look>, Vec<ThreadAttention>) {
         let mut next = BTreeMap::new();
         let mut changed = Vec::new();
         for row in rows.iter().filter(|r| !r.header.archived) {
-            let before = last.get(&row.header.id).copied();
-            if before.unwrap_or(ThreadRunStatus::Idle) != row.status {
+            let now = (row.status, row.stalled_secs.is_some());
+            let before = last
+                .get(&row.header.id)
+                .copied()
+                .unwrap_or((ThreadRunStatus::Idle, false));
+            if before != now {
                 changed.push(AttentionHelpers::attention(row));
             }
-            next.insert(row.header.id.clone(), row.status);
+            next.insert(row.header.id.clone(), now);
         }
         (next, changed)
     }
@@ -170,13 +181,17 @@ mod tests {
             usage: Default::default(),
             cost: Default::default(),
             rate_limit: None,
+            stalled_secs: None,
         }
     }
 
     #[test]
     fn a_diff_names_each_thread_whose_state_changed() {
         use ThreadRunStatus as S;
-        let last = BTreeMap::from([("a".to_string(), S::Working), ("b".to_string(), S::Idle)]);
+        let last = BTreeMap::from([
+            ("a".to_string(), (S::Working, false)),
+            ("b".to_string(), (S::Idle, false)),
+        ]);
         let mut archived = row("x", S::Blocked);
         archived.header.archived = true;
         let rows = [
@@ -192,5 +207,22 @@ mod tests {
         assert_eq!(next.len(), 4, "archived threads are left out");
         let (_, again) = RouteHelpers::attention_diff(&next, &rows);
         assert!(again.is_empty(), "no change, no event");
+    }
+
+    #[test]
+    fn a_run_that_stalls_is_a_change_but_its_growing_idle_time_is_not() {
+        use ThreadRunStatus as S;
+        let working = [row("a", S::Working)];
+        let (last, _) = RouteHelpers::attention_diff(&BTreeMap::new(), &working);
+        let mut stalled = row("a", S::Working);
+        stalled.stalled_secs = Some(130);
+        let (last, changed) = RouteHelpers::attention_diff(&last, &[stalled.clone()]);
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0].stalled_secs, Some(130));
+        stalled.stalled_secs = Some(135);
+        let (last, again) = RouteHelpers::attention_diff(&last, &[stalled]);
+        assert!(again.is_empty(), "still stalled: no new event");
+        let (_, resumed) = RouteHelpers::attention_diff(&last, &working);
+        assert_eq!(resumed[0].stalled_secs, None, "events came again");
     }
 }

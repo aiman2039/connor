@@ -567,9 +567,22 @@ Commands: `list [--json] [--all]`, `new "<prompt>" [--scope] [--no-worktree]`,
 `read <id> [--last N] [--json]`, `approve <id> [--always]`, `deny <id>`, and `events`
 (one JSON line per state change, from `GET /api/agent/attention/events`).
 
+`new` and `prompt` take `--wait [--until done|idle|blocked] [--timeout <secs>] [--json]`:
+start the run, wait as `wait` does, then print the assistant's reply (`new` prints the
+id first; the state and a pending request go to stderr). With `--json` the output is one
+object `{"id", "status", "reply", "pending", "stalled_secs"}` (`reply` is null when the
+last message is not the assistant's). The exit code is `wait`'s: 0 done, 1 error, 3
+blocked (with `pending`), 4 timed out.
+
+    out=$(connor thread new "Add a test for parse_args" --scope apps/cli --wait --timeout 900 --json)
+
+A stalled run (see docs/agent.md "Stalled runs") stays `working`: `list` adds
+`[stalled 3 min]`, `wait` writes `stalled: thread … has sent no event for …` to stderr
+once and keeps waiting (`--timeout` still applies).
+
 Exit codes: 0 ok; 1 the run ended in `error`, nothing to approve, or `--until blocked`
 saw the run end; 2 could not run; 3 the thread is blocked on an approval (`prompt`
-refuses then); 4 `wait` timed out; 5 a run is in progress.
+refuses then); 4 `wait` (or `--wait`) timed out; 5 a run is in progress.
 
 The token comes from `CONNOR_URL` (its `?token=`) or `CONNOR_TOKEN`, never from a
 command argument. The client sends it only to loopback hosts and ignores proxy settings.

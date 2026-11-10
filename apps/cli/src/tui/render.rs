@@ -1,7 +1,7 @@
 //! Draws [`App`] into a frame. Reads state only.
 
 use connor_backend::agent::{Approval, TodoStatus};
-use connor_backend::llm::PriceTable;
+use connor_backend::llm::{PriceTable, RateLimit};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -290,6 +290,12 @@ impl Render {
         ];
         if let Some(reason) = &status.gate_off {
             parts.insert(0, format!("gate off: {reason}"));
+        }
+        if let Some(secs) = status.stalled_secs {
+            parts.insert(
+                0,
+                format!("stalled: no events for {}", RateLimit::span(secs * 1000)),
+            );
         }
         if status.cancelling {
             parts.insert(0, "cancelling…".to_string());
@@ -596,6 +602,7 @@ mod tests {
             thread_id: Some("t1".into()),
             running: false,
             cancelling: false,
+            stalled_secs: None,
             plan: false,
             gate_off: None,
             priced: None,

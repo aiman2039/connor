@@ -117,13 +117,21 @@ last_ms: number,
 /**
  * The rate limit the last run stopped on, while it holds: when it resets.
  */
-rate_limit?: RateLimit, };
+rate_limit?: RateLimit, 
+/**
+ * A `working` run with no event for this many seconds (see [`STALL_AFTER`]).
+ */
+stalled_secs?: number, };
 
 /**
  * `GET /api/agent/attention`: the threads that are not idle, blocked first, and the
  * count per state. Archived threads are left out.
  */
-export type AttentionReport = { threads: Array<ThreadAttention>, blocked: number, error: number, done: number, working: number, };
+export type AttentionReport = { threads: Array<ThreadAttention>, blocked: number, error: number, done: number, working: number, 
+/**
+ * The `working` threads that are stalled (counted in `working` too).
+ */
+stalled: number, };
 
 export type StatusWorktree = { 
 /**
@@ -648,7 +656,12 @@ cost: CostEstimate,
 /**
  * The rate limit the last run stopped on, while it still holds.
  */
-rate_limit?: RateLimit, id: string, 
+rate_limit?: RateLimit, 
+/**
+ * Seconds a `working` run has gone without an event, once past the stall limit
+ * (`RunHeartbeat`). Set by the frontend that runs it, like `working`.
+ */
+stalled_secs?: number, id: string, 
 /**
  * Re-sent to the model every turn (`/goal` changes it from the next model call).
  */

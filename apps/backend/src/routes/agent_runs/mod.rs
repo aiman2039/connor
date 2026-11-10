@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use axum::Json;
 use axum::extract::{Path as AxumPath, State};
@@ -26,7 +27,7 @@ use super::agent::{
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
     AgentError, AgentEvent, AgentRunner, AgentThread, AttachmentStore, DecideInput, NewImage,
-    RunCancel, RunEnd, RunLimits, ThreadHeader, ThreadLock, ThreadSaver, ThreadStore,
+    RunCancel, RunEnd, RunHeartbeat, RunLimits, ThreadHeader, ThreadLock, ThreadSaver, ThreadStore,
     WorktreeHelpers,
 };
 use crate::error::BackendError;
@@ -81,6 +82,25 @@ impl AgentRuns {
         self.lock().contains_key(id)
     }
 
+    /// Seconds the thread's run has gone without an event, once it counts as stalled;
+    /// `None` without a run or while events come.
+    pub(crate) fn stalled_secs(&self, id: &str) -> Option<u64> {
+        let live = self.get(id)?;
+        let mut log = live.lock();
+        if self.cli_asks.approval(id).is_some() {
+            log.heartbeat.touch(Instant::now());
+            return None;
+        }
+        log.heartbeat.stalled_secs(Instant::now())
+    }
+
+    /// The user answered a waiting request: the wait does not count as a stall.
+    fn answered(&self, id: &str) {
+        if let Some(live) = self.get(id) {
+            live.lock().heartbeat.touch(Instant::now());
+        }
+    }
+
     fn get(&self, id: &str) -> Option<Arc<LiveRun>> {
         self.lock().get(id).cloned()
     }
@@ -97,12 +117,23 @@ struct LiveRun {
     changed: watch::Sender<u64>,
 }
 
-#[derive(Default)]
 struct RunLog {
     events: Vec<AgentEvent>,
     /// The last event's data, set once: `AgentRunResponse` without `events`, or
     /// [`AgentRunFailed`].
     end: Option<String>,
+    /// When the run last showed progress (thread lists flag a stalled run).
+    heartbeat: RunHeartbeat,
+}
+
+impl Default for RunLog {
+    fn default() -> Self {
+        Self {
+            events: Vec::new(),
+            end: None,
+            heartbeat: RunHeartbeat::new(Instant::now()),
+        }
+    }
 }
 
 /// What [`LiveRun::next`] found at a position of the run.
@@ -125,7 +156,10 @@ impl LiveRun {
     }
 
     fn push(&self, event: AgentEvent) {
-        self.lock().events.push(event);
+        let mut log = self.lock();
+        log.heartbeat.note(&event, Instant::now());
+        log.events.push(event);
+        drop(log);
         self.changed.send_modify(|version| *version += 1);
     }
 
@@ -267,6 +301,7 @@ impl RouteHelpers {
         if let AgentInput::Decision(decision) = &input
             && state.agent_runs.cli_asks.answer(&id, *decision)
         {
+            state.agent_runs.answered(&id);
             let (root, header, thread) = Self::read_thread(&state, &id)?;
             let mut thread = Self::view(&root, &header, &thread);
             thread.running = true;

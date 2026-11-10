@@ -102,6 +102,7 @@ mod tests {
             parent: None,
             last_ms: 1,
             rate_limit: None,
+            stalled_secs: None,
         }
     }
 

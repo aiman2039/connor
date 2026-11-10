@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { IDLE_RUN, NO_LIVE_REPLY, byAttention, childLineStep, childProgressLine, isStreamPiece, liveReasoningTail, liveReplySaved, liveReplyStep, rateLimitText, runStateReducer, statusPrefix, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip } from './agentView.js';
+import { IDLE_RUN, NO_LIVE_REPLY, byAttention, childLineStep, childProgressLine, isStreamPiece, liveReasoningTail, liveReplySaved, liveReplyStep, rateLimitText, runStateReducer, stalledText, statusPrefix, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip } from './agentView.js';
 import type { AgentEvent, AgentThreadHeader, AgentThreadStatus, TranscriptEntry } from '../api/types.js';
 
 describe('agent view helpers', () => {
@@ -212,6 +212,11 @@ describe('threadTree', () => {
     expect(statusPrefix({ status: 'error' })).toBe('error · ');
     expect(statusPrefix({ status: 'idle' })).toBe('');
     expect(statusPrefix({})).toBe('');
+  });
+
+  it('says how long a stalled run has been quiet', () => {
+    expect(statusPrefix({ status: 'working', stalled_secs: 150 })).toBe('working · stalled 3 min · ');
+    expect(stalledText(45)).toBe('stalled 45 s');
   });
 
   it('adds a rate limit and its reset time in local time', () => {

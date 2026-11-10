@@ -112,6 +112,7 @@ mod tests {
             usage,
             cost: PriceTable::builtin().estimate(provider, model, usage),
             rate_limit: None,
+            stalled_secs: None,
         }
     }
 

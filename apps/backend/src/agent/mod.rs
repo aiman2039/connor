@@ -33,7 +33,9 @@ pub use attachments::{
     ATTACHMENTS_DIR, AttachmentError, AttachmentHelpers, AttachmentStore, MAX_IMAGE_BYTES,
     MAX_IMAGES_PER_MESSAGE, NewImage,
 };
-pub use attention::{AttentionHelpers, AttentionReport, ThreadAttention};
+pub use attention::{
+    AttentionHelpers, AttentionReport, RunHeartbeat, STALL_AFTER, STALL_AFTER_TOOL, ThreadAttention,
+};
 pub use cancel::RunCancel;
 pub use checks::{CheckRun, ChecksHelpers};
 pub use cli_state::{CLI_PROVIDER_PREFIX, CliRunState, CliStateReport, CliStates, CliThreadRecord};

@@ -4,7 +4,11 @@
 //! Exit codes: 0 = ok; 1 = the run ended in `error` (`wait`), nothing to approve, or
 //! `wait --until blocked` saw the run end without asking; 2 = could not run (no server,
 //! refused token, unknown thread); 3 = the thread is blocked on an approval; 4 = `wait`
-//! timed out; 5 = a run is in progress (`prompt`, `approve`, `deny`).
+//! timed out; 5 = a run is in progress (`prompt`, `approve`, `deny`). `new --wait` and
+//! `prompt --wait` end with the code of `wait`.
+//!
+//! A stalled run (no event past the server's limit) stays `working`: `list` and `wait`
+//! say so, nothing stops it.
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -14,6 +18,8 @@ use clap::{Subcommand, ValueEnum};
 use futures_util::StreamExt;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
+
+use connor_backend::llm::RateLimit;
 
 use crate::server::{Server, ServerError};
 
@@ -55,9 +61,16 @@ pub enum ThreadCommands {
         /// Work in the main tree instead of a new git worktree.
         #[arg(long)]
         no_worktree: bool,
+        #[command(flatten)]
+        wait: WaitAfter,
     },
     /// Send a message. Refused (exit 3) while the thread waits for an approval.
-    Prompt { id: String, text: String },
+    Prompt {
+        id: String,
+        text: String,
+        #[command(flatten)]
+        wait: WaitAfter,
+    },
     /// Wait until the thread reaches a state. Prints the state.
     Wait {
         id: String,
@@ -91,8 +104,26 @@ pub enum ThreadCommands {
     Events,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+/// `--wait` on `new` and `prompt`: start, wait and read in one command.
+#[derive(clap::Args, Default)]
+pub struct WaitAfter {
+    /// Wait for the run, then print the reply (exit codes as `wait`).
+    #[arg(long)]
+    wait: bool,
+    /// With `--wait`: the state to wait for (as `wait --until`).
+    #[arg(long, value_enum, default_value_t = Until::Done, requires = "wait")]
+    until: Until,
+    /// With `--wait`: give up after this many seconds (exit 4).
+    #[arg(long, requires = "wait")]
+    timeout: Option<u64>,
+    /// With `--wait`: one JSON object `{id, status, reply, pending, stalled_secs}`.
+    #[arg(long, requires = "wait")]
+    json: bool,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
 pub enum Until {
+    #[default]
     Done,
     Idle,
     Blocked,
@@ -127,10 +158,16 @@ impl ThreadCommand {
                 prompt,
                 scope,
                 no_worktree,
-            } => Self::new_thread(server, prompt, scope, *no_worktree).await,
-            ThreadCommands::Prompt { id, text } => Self::prompt(server, id, text).await,
+                wait,
+            } => Self::new_thread(server, prompt, scope, *no_worktree, wait).await,
+            ThreadCommands::Prompt { id, text, wait } => Self::prompt(server, id, text, wait).await,
             ThreadCommands::Wait { id, until, timeout } => {
-                Self::wait(server, id, *until, timeout.map(Duration::from_secs)).await
+                let (code, row) =
+                    Self::wait(server, id, *until, timeout.map(Duration::from_secs)).await?;
+                if code != EXIT_TIMEOUT {
+                    Self::out(&Self::text(&row, "status"));
+                }
+                Ok(code)
             }
             ThreadCommands::Read { id, last, json } => Self::read(server, id, *last, *json).await,
             ThreadCommands::Approve { id, always } => {
@@ -169,7 +206,23 @@ impl ThreadCommand {
             .find(|t| !t.trim().is_empty())
             .unwrap_or_default();
         let scope = row["scope"].as_str().unwrap_or("-");
-        format!("{}  {:<8} {scope}  {label}", text("id"), text("status"))
+        let stalled = Self::stalled(row)
+            .map(|secs| format!("  [stalled {}]", RateLimit::span(secs * 1000)))
+            .unwrap_or_default();
+        format!(
+            "{}  {:<8} {scope}  {label}{stalled}",
+            text("id"),
+            text("status")
+        )
+    }
+
+    /// Seconds a `working` run has sent no event, once the server calls it stalled.
+    fn stalled(row: &Value) -> Option<u64> {
+        row["stalled_secs"].as_u64()
+    }
+
+    fn text(row: &Value, key: &str) -> String {
+        row[key].as_str().unwrap_or_default().to_string()
     }
 
     async fn new_thread(
@@ -177,6 +230,7 @@ impl ThreadCommand {
         prompt: &str,
         scope: &str,
         no_worktree: bool,
+        wait: &WaitAfter,
     ) -> Result<u8, ServerError> {
         let mut body = json!({ "scope": scope, "goal": prompt });
         if no_worktree {
@@ -185,11 +239,18 @@ impl ThreadCommand {
         let view = server.post("/api/agent/threads", body).await?;
         let id = view["id"].as_str().unwrap_or_default().to_string();
         Self::start_message(server, &id, prompt).await?;
-        Self::out(&id);
-        Ok(0)
+        if !wait.json {
+            Self::out(&id);
+        }
+        Self::wait_after(server, &id, wait).await
     }
 
-    async fn prompt(server: &Server, id: &str, text: &str) -> Result<u8, ServerError> {
+    async fn prompt(
+        server: &Server,
+        id: &str,
+        text: &str,
+        wait: &WaitAfter,
+    ) -> Result<u8, ServerError> {
         match Self::status(server, id).await?.as_str() {
             "blocked" => {
                 Self::err(&format!(
@@ -204,8 +265,50 @@ impl ThreadCommand {
             Err(ServerError::Status { status, .. }) if status == StatusCode::CONFLICT => {
                 Ok(Self::busy(id))
             }
-            other => other.map(|()| 0),
+            Err(err) => Err(err),
+            Ok(()) => Self::wait_after(server, id, wait).await,
         }
+    }
+
+    /// `--wait`: waits as `wait` does, then prints the reply (and the pending request
+    /// when blocked). Without `--wait`: nothing, exit 0.
+    async fn wait_after(server: &Server, id: &str, wait: &WaitAfter) -> Result<u8, ServerError> {
+        if !wait.wait {
+            return Ok(0);
+        }
+        let limit = wait.timeout.map(Duration::from_secs);
+        let (code, row) = Self::wait(server, id, wait.until, limit).await?;
+        let view = server.get(&format!("/api/agent/threads/{id}")).await?;
+        let status = Self::text(&row, "status");
+        let reply = Self::reply(&view);
+        if wait.json {
+            let result = json!({
+                "id": id,
+                "status": status,
+                "reply": reply,
+                "pending": view["pending"],
+                "stalled_secs": row["stalled_secs"],
+            });
+            Self::out(&result.to_string());
+            return Ok(code);
+        }
+        Self::err(&status);
+        if let Some(reply) = reply.filter(|_| code != EXIT_TIMEOUT) {
+            Self::out(&reply);
+        }
+        if !view["pending"].is_null() {
+            Self::err(&format!(
+                "blocked: thread {id} waits for an approval: {}",
+                view["pending"]
+            ));
+        }
+        Ok(code)
+    }
+
+    /// The assistant's reply: the last message when the assistant wrote it.
+    fn reply(view: &Value) -> Option<String> {
+        let last = Self::messages(view, 1).pop()?;
+        (last["role"] == "assistant").then(|| last["text"].as_str().unwrap_or_default().to_string())
     }
 
     async fn start_message(server: &Server, id: &str, text: &str) -> Result<(), ServerError> {
@@ -216,22 +319,36 @@ impl ThreadCommand {
             .map(|_| ())
     }
 
+    /// Waits for the state; the exit code and the thread's last list row. Says once on
+    /// stderr when the run stalls (it goes on waiting).
     async fn wait(
         server: &Server,
         id: &str,
         until: Until,
         timeout: Option<Duration>,
-    ) -> Result<u8, ServerError> {
+    ) -> Result<(u8, Value), ServerError> {
         let started = Instant::now();
+        let mut warned = false;
         loop {
-            let status = Self::status(server, id).await?;
+            let row = Self::row(server, id).await?;
+            let status = Self::text(&row, "status");
             if let WaitStep::Stop(code) = Self::wait_step(until, &status) {
-                Self::out(&status);
-                return Ok(code);
+                return Ok((code, row));
+            }
+            match Self::stalled(&row) {
+                Some(secs) if !warned => {
+                    warned = true;
+                    Self::err(&format!(
+                        "stalled: thread {id} has sent no event for {}; still waiting",
+                        RateLimit::span(secs * 1000)
+                    ));
+                }
+                Some(_) => {}
+                None => warned = false,
             }
             if timeout.is_some_and(|limit| started.elapsed() >= limit) {
                 Self::err(&format!("timed out: thread {id} is still {status}"));
-                return Ok(EXIT_TIMEOUT);
+                return Ok((EXIT_TIMEOUT, row));
             }
             tokio::time::sleep(WAIT_TICK).await;
         }
@@ -344,11 +461,15 @@ impl ThreadCommand {
 
     /// The thread's state from the thread list.
     async fn status(server: &Server, id: &str) -> Result<String, ServerError> {
+        Ok(Self::text(&Self::row(server, id).await?, "status"))
+    }
+
+    /// The thread's row of the thread list.
+    async fn row(server: &Server, id: &str) -> Result<Value, ServerError> {
         Self::rows(server)
             .await?
-            .iter()
+            .into_iter()
             .find(|r| r["id"].as_str() == Some(id))
-            .and_then(|r| r["status"].as_str().map(str::to_string))
             .ok_or_else(|| ServerError::Unreachable(format!("no thread `{id}` on this server")))
     }
 
@@ -464,6 +585,7 @@ mod tests {
         let command = ThreadCommands::Prompt {
             id: "t1".into(),
             text: "go on".into(),
+            wait: WaitAfter::default(),
         };
         assert_eq!(
             ThreadCommand::run(&server, &command).await.unwrap(),
@@ -486,6 +608,7 @@ mod tests {
         let prompt = |id: &str| ThreadCommands::Prompt {
             id: id.into(),
             text: "go on".into(),
+            wait: WaitAfter::default(),
         };
         assert_eq!(ThreadCommand::run(&server, &prompt("t1")).await.unwrap(), 0);
         assert_eq!(
@@ -499,5 +622,93 @@ mod tests {
                 .unwrap()
                 .contains(&"POST /api/agent/threads/t1/start token=tok".to_string())
         );
+    }
+
+    #[tokio::test]
+    async fn new_with_wait_starts_waits_and_returns_the_reply() {
+        let (url, seen) = fake_server(|method, path| {
+            match (method, path) {
+            ("POST", "/api/agent/threads") => (200, r#"{"id":"t1"}"#.into()),
+            ("POST", "/api/agent/threads/t1/start") => (202, r#"{"running":true}"#.into()),
+            ("GET", "/api/agent/threads") => (200, r#"[{"id":"t1","status":"done"}]"#.into()),
+            ("GET", "/api/agent/threads/t1") => (
+                200,
+                r#"{"pending":null,"transcript":[{"kind":"user","text":"hi"},{"kind":"assistant","text":"done it"}]}"#
+                    .into(),
+            ),
+            _ => (500, r#"{"error":"unexpected"}"#.into()),
+        }
+        });
+        let server = Server::connect(Some(&url)).unwrap();
+        let command = ThreadCommands::New {
+            prompt: "hi".into(),
+            scope: ".".into(),
+            no_worktree: false,
+            wait: WaitAfter {
+                wait: true,
+                json: true,
+                ..WaitAfter::default()
+            },
+        };
+        assert_eq!(ThreadCommand::run(&server, &command).await.unwrap(), 0);
+        let reply = ThreadCommand::reply(&json!({ "transcript": [
+            { "kind": "user", "text": "hi" }, { "kind": "assistant", "text": "done it" }
+        ]}));
+        assert_eq!(reply.as_deref(), Some("done it"));
+        assert_eq!(
+            ThreadCommand::reply(&json!({ "transcript": [{ "kind": "user", "text": "hi" }] })),
+            None,
+            "no reply after the prompt yet"
+        );
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [
+                "POST /api/agent/threads token=tok",
+                "POST /api/agent/threads/t1/start token=tok",
+                "GET /api/agent/threads token=tok",
+                "GET /api/agent/threads/t1 token=tok",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn prompt_with_wait_exits_3_when_the_run_blocks() {
+        let (url, _) = fake_server(|method, path| match (method, path) {
+            ("POST", "/api/agent/threads/t1/start") => (202, r#"{"running":true}"#.into()),
+            ("GET", "/api/agent/threads") => (200, r#"[{"id":"t1","status":"idle"}]"#.into()),
+            ("GET", "/api/agent/threads/t1") => (
+                200,
+                r#"{"pending":{"tool":"write_file"},"transcript":[]}"#.into(),
+            ),
+            _ => (500, r#"{"error":"unexpected"}"#.into()),
+        });
+        let server = Server::connect(Some(&url)).unwrap();
+        let wait = |until| WaitAfter {
+            wait: true,
+            until,
+            ..WaitAfter::default()
+        };
+        let command = ThreadCommands::Prompt {
+            id: "t1".into(),
+            text: "go".into(),
+            wait: wait(Until::Idle),
+        };
+        assert_eq!(ThreadCommand::run(&server, &command).await.unwrap(), 0);
+        // The row says idle here; `wait_step` maps blocked to 3 (tested above).
+        assert_eq!(
+            ThreadCommand::wait_step(Until::Done, "blocked"),
+            WaitStep::Stop(EXIT_BLOCKED)
+        );
+    }
+
+    #[test]
+    fn a_stalled_run_says_so_in_the_list() {
+        let row = json!({"id": "t1", "status": "working", "scope": "apps/cli", "goal": "g", "stalled_secs": 150});
+        assert_eq!(
+            ThreadCommand::row_line(&row),
+            "t1  working  apps/cli  g  [stalled 3 min]"
+        );
+        let healthy = json!({"id": "t1", "status": "working", "scope": "apps/cli", "goal": "g"});
+        assert!(!ThreadCommand::row_line(&healthy).contains("stalled"));
     }
 }
