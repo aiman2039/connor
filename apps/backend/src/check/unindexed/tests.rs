@@ -81,6 +81,7 @@ fn rules_of_not_indexed_components_are_unchecked_not_proven() {
         detail: None,
         witness: Vec::new(),
         direct: false,
+        tier: None,
     };
     let mut claims = vec![
         claim(ClaimKind::Uses, Verdict::Proven),

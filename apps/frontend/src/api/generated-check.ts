@@ -82,6 +82,11 @@ failed: number,
 notRun: number, };
 
 /**
+ * The evidence tier of a `holds` claim.
+ */
+export type EvidenceTier = "example" | "property" | "proof";
+
+/**
  * The findings of one check run on one commit.
  */
 export type HistoryEntry = { 
@@ -195,7 +200,12 @@ witness?: Array<WitnessHop>,
 /**
  * A `never direct` claim: only direct dependencies count, not chains.
  */
-direct?: boolean, };
+direct?: boolean, 
+/**
+ * A `holds` claim whose every `by` line names a usable test: how strong its strongest
+ * test is (`example`, `property`, `proof`). Absent on other claims.
+ */
+tier?: EvidenceTier, };
 
 /**
  * A finding that an `allow` covers, for what it does not show as a claim

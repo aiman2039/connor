@@ -7635,6 +7635,12 @@
       {
         "path": "connor_backend::check::claims::Claim",
         "kind": "Field",
+        "name": "tier",
+        "signature": "pub tier: Option<EvidenceTier>"
+      },
+      {
+        "path": "connor_backend::check::claims::Claim",
+        "kind": "Field",
         "name": "to",
         "signature": "pub to: String"
       },
@@ -8835,6 +8841,36 @@
         "kind": "Field",
         "name": "text",
         "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::check::evidence::tier",
+        "kind": "Enum",
+        "name": "EvidenceTier",
+        "signature": "pub enum EvidenceTier"
+      },
+      {
+        "path": "connor_backend::check::evidence::tier::EvidenceTier",
+        "kind": "EnumMember",
+        "name": "Example",
+        "signature": "Example"
+      },
+      {
+        "path": "connor_backend::check::evidence::tier::EvidenceTier",
+        "kind": "EnumMember",
+        "name": "Proof",
+        "signature": "Proof"
+      },
+      {
+        "path": "connor_backend::check::evidence::tier::EvidenceTier",
+        "kind": "EnumMember",
+        "name": "Property",
+        "signature": "Property"
+      },
+      {
+        "path": "connor_backend::check::evidence::tier::EvidenceTier",
+        "kind": "Method",
+        "name": "name",
+        "signature": "pub fn name(self) -> &'static str"
       }
     ],
     "apps/backend/src/check/unindexed": [
@@ -18631,6 +18667,12 @@
       {
         "path": "connor_backend::spec::EvidenceTest",
         "kind": "EnumMember",
+        "name": "Kani",
+        "signature": "Kani"
+      },
+      {
+        "path": "connor_backend::spec::EvidenceTest",
+        "kind": "EnumMember",
         "name": "Symbol",
         "signature": "Symbol"
       },
@@ -18639,6 +18681,12 @@
         "kind": "EnumMember",
         "name": "Titled",
         "signature": "Titled"
+      },
+      {
+        "path": "connor_backend::spec::EvidenceTest::Kani",
+        "kind": "Field",
+        "name": "endpoint",
+        "signature": "pub endpoint: Endpoint"
       },
       {
         "path": "connor_backend::spec::EvidenceTest::Symbol",
@@ -22158,7 +22206,7 @@
         "path": "apps/frontend/src/api/generated-check",
         "kind": "TypeAlias",
         "name": "CheckClaim",
-        "signature": "type CheckClaim = { /** * Stable across runs: component, kind and a key that does not depend on lines. */ id: string, component: string, kind: ClaimKind, file: string, line: number | null, /** * The source folder of the claim (`uses`/`never`: the component; a step: its `from`). */ from: string, /** * The target folder. */ to: string, /** * Short text for one line: `uses apps/backend`, `check: a.f -> b.g`. */ label: string, /** * The flow or machine name. */ group?: string, verdict: ClaimVerdict, /** * Evidence (a code reference) or the finding's message. */ detail?: string, /** * A proven claim's backing references, in order: for a flow step one for `->` and * `=>`, the shortest chain of calls for `~>`; for a `uses` the smallest reference; for * an `expose` line one use per name from another component. For an `expose` line with * hidden uses (C0019), those uses. */ witness?: Array<WitnessHop>, /** * A `never direct` claim: only direct dependencies count, not chains. */ direct?: boolean, }"
+        "signature": "type CheckClaim = { /** * Stable across runs: component, kind and a key that does not depend on lines. */ id: string, component: string, kind: ClaimKind, file: string, line: number | null, /** * The source folder of the claim (`uses`/`never`: the component; a step: its `from`). */ from: string, /** * The target folder. */ to: string, /** * Short text for one line: `uses apps/backend`, `check: a.f -> b.g`. */ label: string, /** * The flow or machine name. */ group?: string, verdict: ClaimVerdict, /** * Evidence (a code reference) or the finding's message. */ detail?: string, /** * A proven claim's backing references, in order: for a flow step one for `->` and * `=>`, the shortest chain of calls for `~>`; for a `uses` the smallest reference; for * an `expose` line one use per name from another component. For an `expose` line with * hidden uses (C0019), those uses. */ witness?: Array<WitnessHop>, /** * A `never direct` claim: only direct dependencies count, not chains. */ direct?: boolean, /** * A `holds` claim whose every `by` line names a usable test: how strong its strongest * test is (`example`, `property`, `proof`). Absent on other claims. */ tier?: EvidenceTier, }"
       },
       {
         "path": "apps/frontend/src/api/generated-check",
@@ -22231,6 +22279,12 @@
         "kind": "TypeAlias",
         "name": "EvidenceSummary",
         "signature": "type EvidenceSummary = { /** * Statements whose every test passed at the current code (run now or cached). */ passed: number, /** * Statements with a test that failed in this run (C0032). */ failed: number, /** * Statements with no result at the current code: evidence not run, or stale. */ notRun: number, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-check",
+        "kind": "TypeAlias",
+        "name": "EvidenceTier",
+        "signature": "type EvidenceTier = \"example\" | \"property\" | \"proof\""
       },
       {
         "path": "apps/frontend/src/api/generated-check",
@@ -22932,7 +22986,7 @@
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
         "name": "SpecEvidenceTest",
-        "signature": "type SpecEvidenceTest = { \"kind\": \"symbol\", endpoint: SpecEndpoint, } | { \"kind\": \"titled\", file: string, title: string, }"
+        "signature": "type SpecEvidenceTest = { \"kind\": \"symbol\", endpoint: SpecEndpoint, } | { \"kind\": \"titled\", file: string, title: string, } | { \"kind\": \"kani\", endpoint: SpecEndpoint, }"
       },
       {
         "path": "apps/frontend/src/api/generated-spec",
@@ -23377,6 +23431,12 @@
         "kind": "TypeAlias",
         "name": "AgentThreadStatus",
         "signature": "type AgentThreadStatus = 'working' | 'blocked' | 'idle' | 'done' | 'error'"
+      },
+      {
+        "path": "apps/frontend/src/api/types",
+        "kind": "TypeAlias",
+        "name": "EvidenceTier",
+        "signature": "type EvidenceTier = 'example' | 'property' | 'proof'"
       },
       {
         "path": "apps/frontend/src/api/types",
@@ -23929,6 +23989,12 @@
         "kind": "Field",
         "name": "line",
         "signature": "line: number | null"
+      },
+      {
+        "path": "apps/frontend/src/api/types::CheckClaim",
+        "kind": "Field",
+        "name": "tier",
+        "signature": "tier?: EvidenceTier"
       },
       {
         "path": "apps/frontend/src/api/types::CheckClaim",
@@ -27207,6 +27273,12 @@
         "kind": "Function",
         "name": "claimNote",
         "signature": "function claimNote(claim: Pick<CheckClaim, 'verdict' | 'detail' | 'witness'>): string"
+      },
+      {
+        "path": "apps/frontend/src/claims/ClaimList",
+        "kind": "Function",
+        "name": "tierTitle",
+        "signature": "function tierTitle(claim: Pick<CheckClaim, 'tier'>): string"
       },
       {
         "path": "apps/frontend/src/claims/ClaimsPanel",

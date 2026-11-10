@@ -156,6 +156,7 @@ fn declaration_list() -> Vec<Declaration> {
         crate::check::ClaimKind,
         crate::check::WitnessHop,
         crate::check::EvidenceSummary,
+        crate::check::EvidenceTier,
         crate::check::HistoryEntry,
         crate::check::TrendCommit,
         crate::check::FindingsTrend,

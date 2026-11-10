@@ -29,7 +29,7 @@ impl EvidenceGuard {
             };
             for holds in &spec.holds {
                 let changed = holds.by.iter().any(|evidence| match &evidence.test {
-                    EvidenceTest::Symbol { endpoint } => {
+                    EvidenceTest::Symbol { endpoint } | EvidenceTest::Kani { endpoint } => {
                         let inside = rel.starts_with(&format!("{}/", endpoint.folder))
                             || endpoint.folder == ".";
                         let name = endpoint

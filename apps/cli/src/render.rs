@@ -164,8 +164,11 @@ impl RenderHelpers {
                 Verdict::Unchecked { why } => format!(": {why}"),
                 _ => String::new(),
             };
+            let tier = claim
+                .tier
+                .map_or(String::new(), |t| format!(" [{}]", t.name()));
             out.push_str(&format!(
-                "  {} {}: `{}`{note} ({at})\n",
+                "  {} {}: `{}`{tier}{note} ({at})\n",
                 claim.verdict.name(),
                 claim.component,
                 claim.label

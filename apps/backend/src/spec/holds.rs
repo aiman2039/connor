@@ -63,8 +63,8 @@ impl HoldsDraft {
         }
     }
 
-    /// An indented line under the last `holds`: `by <folder>.<test>` or
-    /// `by <file> "<test title>"`.
+    /// An indented line under the last `holds`: `by <folder>.<test>`,
+    /// `by <file> "<test title>"` or `by kani <folder>.<harness>`.
     pub fn by_line(&mut self, line: usize, text: &str) -> Result<(), String> {
         let Some(holds) = self.holds.last_mut() else {
             return Err("indented line outside a `flow`, `machine` or `holds`".to_string());
@@ -76,7 +76,7 @@ impl HoldsDraft {
             );
         };
         let test = Self::test(rest.trim()).ok_or_else(|| {
-            "expected `by <folder>.<test>` (a Rust test, e.g. `a/src.tests::keeps_x`) or `by <file> \"<test title>\"` (a vitest test)".to_string()
+            "expected `by <folder>.<test>` (a Rust test, e.g. `a/src.tests::keeps_x`), `by <file> \"<test title>\"` (a vitest test) or `by kani <folder>.<harness>` (a Kani proof)".to_string()
         })?;
         let evidence = Evidence { test, line };
         if holds.by.iter().any(|e| e.test == evidence.test) {
@@ -87,6 +87,11 @@ impl HoldsDraft {
     }
 
     fn test(rest: &str) -> Option<EvidenceTest> {
+        if let Some(harness) = rest.strip_prefix("kani ") {
+            let endpoint = SpecParser::endpoint(harness.trim())?;
+            endpoint.symbol.as_ref()?;
+            return Some(EvidenceTest::Kani { endpoint });
+        }
         if let Some((file, title)) = rest.split_once(char::is_whitespace) {
             let (title, tail) = SpecParser::quoted(title.trim())?;
             let file = SpecParser::folder(file)?;
@@ -384,12 +389,32 @@ mod tests {
                 assert_eq!(endpoint.folder, "a");
                 assert_eq!(endpoint.symbol.as_deref(), Some("tests::keeps_file"));
             }
-            other @ EvidenceTest::Titled { .. } => panic!("{other:?}"),
+            other => panic!("{other:?}"),
         }
         assert_eq!(holds.by[1].text(), "a/web/x.test.ts \"keeps the file\"");
         assert_eq!(holds.by[1].line, 4);
         assert_eq!(spec.unverified[0].reason, "needs a benchmark");
         assert_eq!(spec.uses[0].folder, "b");
+    }
+
+    #[test]
+    fn parses_kani_evidence() {
+        let spec = SpecParser::parse_dsl(
+            "component a\nholds \"x\"\n  by kani a.proofs::no_overflow\n  by kani a\n",
+            "a",
+        );
+        assert!(spec.is_err(), "a harness needs a name: {spec:?}");
+        let spec = SpecParser::parse_dsl(
+            "component a\nholds \"x\"\n  by kani a.proofs::no_overflow\n",
+            "a",
+        )
+        .unwrap();
+        let by = &spec.holds[0].by[0];
+        assert!(
+            matches!(&by.test, EvidenceTest::Kani { endpoint } if endpoint.folder == "a" && endpoint.symbol.as_deref() == Some("proofs::no_overflow")),
+            "{by:?}"
+        );
+        assert_eq!(by.text(), "kani a.proofs::no_overflow");
     }
 
     #[test]

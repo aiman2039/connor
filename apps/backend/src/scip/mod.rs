@@ -126,7 +126,8 @@ pub struct ScipGraph {
     pub not_indexed: Vec<MissingIndex>,
     /// References to symbols defined outside the workspace (crates, the standard library,
     /// npm packages other than the indexed project's own), one per file, package, path and
-    /// test flag.
+    /// test flag; in test code one per function too (the smallest function, closure or
+    /// arrow function that holds it).
     pub externals: Vec<ExternalRef>,
     /// Non-test references to third-party symbols from inside a function: one per function,
     /// package and path, at its first line. Transitive effects read them (#687).
@@ -173,7 +174,8 @@ pub struct ExternalRef {
     pub path: Vec<String>,
     /// The reference is in test code.
     pub from_test: bool,
-    /// 1-based line of the first such reference in `from_file`.
+    /// 1-based line of the first such reference in `from_file` (in test code: in its
+    /// function).
     pub line: u32,
 }
 
@@ -254,11 +256,24 @@ struct FileSpans {
     tests: Vec<(u32, u32)>,
     /// The whole file is test code (by its path, or declared as `#[cfg(test)] mod x;`).
     all_test: bool,
+    /// Line ranges of every function, closure and arrow function, named or not.
+    scopes: Vec<(u32, u32)>,
 }
 
 impl FileSpans {
     fn is_test(&self, line: u32) -> bool {
         self.all_test || self.tests.iter().any(|(s, e)| *s <= line && line <= *e)
+    }
+
+    /// The first line of the smallest function that holds `line`, else `line`: test code
+    /// keeps one external reference per function (a vitest `it` callback included), so
+    /// the evidence check can tell which test uses a package.
+    fn scope_of(&self, line: u32) -> u32 {
+        self.scopes
+            .iter()
+            .filter(|(s, e)| *s <= line && line <= *e)
+            .min_by_key(|(s, e)| e - s)
+            .map_or(line, |(s, _)| *s)
     }
 }
 
@@ -604,7 +619,7 @@ impl ScipHelpers {
         .collect();
         type Package = Option<(String, String, Vec<String>)>;
         let mut external_of: BTreeMap<&str, Package> = BTreeMap::new();
-        let mut externals: BTreeMap<(String, String, String, Vec<String>, bool), u32> =
+        let mut externals: BTreeMap<(String, String, String, Vec<String>, bool, u32), u32> =
             BTreeMap::new();
         type CallKey = (String, String, String, Vec<String>);
         let mut calls: BTreeMap<CallKey, (String, u32)> = BTreeMap::new();
@@ -655,8 +670,9 @@ impl ScipHelpers {
                                 })
                                 .or_insert((file.clone(), line));
                         }
+                        let scope = if from_test { spans.scope_of(line) } else { 0 };
                         externals
-                            .entry((file.clone(), manager, package, path, from_test))
+                            .entry((file.clone(), manager, package, path, from_test, scope))
                             .and_modify(|first: &mut u32| *first = (*first).min(line))
                             .or_insert(line);
                     }
@@ -700,7 +716,7 @@ impl ScipHelpers {
         graph.externals = externals
             .into_iter()
             .map(
-                |((from_file, manager, package, path, from_test), line)| ExternalRef {
+                |((from_file, manager, package, path, from_test, _), line)| ExternalRef {
                     from_file,
                     manager,
                     package,
@@ -864,6 +880,25 @@ impl ScipHelpers {
                 .and_then(text),
             _ => None,
         };
+        if matches!(
+            node.kind(),
+            "function_item"
+                | "closure_expression"
+                | "arrow_function"
+                | "function_expression"
+                | "function"
+                | "function_declaration"
+                | "method_definition"
+                | "method_declaration"
+                | "function_definition"
+                | "func_literal"
+                | "lambda"
+        ) {
+            out.scopes.push((
+                node.start_position().row as u32 + 1,
+                node.end_position().row as u32 + 1,
+            ));
+        }
         if let Some(name) = name {
             out.fns.push(FnSpan {
                 name: name.to_string(),

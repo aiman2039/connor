@@ -141,6 +141,7 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `holds "<statement>"` | A behaviour of the component. The indented `by` lines below it name the tests that prove it (C0029, C0030). |
 | `  by <folder>.<test>` | A Rust test function of the component or a child: `apps/backend/src/init.tests::keeps_existing_file`. It must have `#[test]` (or `#[tokio::test]`) and not be `#[ignore]`d. |
 | `  by <file> "<test title>"` | A vitest test: `apps/frontend/src/chart/claims.test.ts "draws no edge"`. |
+| `  by kani <folder>.<harness>` | A Kani bounded model-checking harness of the component or a child: a function with `#[kani::proof]` (usually behind `#[cfg(kani)]`), named by its name or `module::name`. `connor check --evidence` runs `cargo kani --harness <harness>` in the crate folder; without `cargo-kani` the claim stays `unchecked`. |
 | `unverified "<statement>" reason "<why>"` | A statement that no test proves yet. The reason is required and says what is missing. |
 | `machine <name>` | Start a state machine. The indented lines below it declare it. |
 | `  enum <folder>.<symbol>` | The code enum of the states (its variants in snake_case). |

@@ -24,10 +24,12 @@ test that proves it:
 
 A Rust test is `<folder>.<path>`: the folder is a component, the path is the test
 function, qualified as far as needed (`tests::name`). A TypeScript (vitest) test is
-`<file> "<title>"`, because vitest titles are strings, not symbols. Connor reports
-C0029 for a `by` line when:
+`<file> "<title>"`, because vitest titles are strings, not symbols. A Kani harness is
+`kani <folder>.<harness>`: a function with `#[kani::proof]`. Connor reports C0029 for a
+`by` line when:
 
   - the name is unknown, or means more than one function (qualify it);
+  - a `kani` harness has no `#[kani::proof]` attribute;
   - the function is not a test: it has no `#[test]` (or `#[tokio::test]`) attribute;
   - the test is `#[ignore]`d, or behind a `#[cfg(...)]` other than `cfg(test)`;
   - the file is not a test file, or no `it` / `test` call has that title, or the call
@@ -117,7 +119,8 @@ const C0032: &str = r#"C0032: a `holds` evidence test fails.
 
 `connor check --evidence` runs the `by` tests of every `holds` statement (Rust tests with
 `cargo test -p <package> -- --exact <path>`, one run per package; vitest tests with
-`npx vitest run <file> -t <title>`) through the agent's sandbox: the repo is read-only
+`npx vitest run <file> -t <title>`; Kani harnesses with `cargo kani --harness <harness>`,
+only when `cargo-kani` is installed, else `unchecked`) through the agent's sandbox: the repo is read-only
 except `target` and the toolchain caches. A test that fails, is ignored or
 does not build gives C0032 at its `by` line, with the end of its output. Every `by` test
 that passes at the current code makes the statement `proven`; a test with no result is

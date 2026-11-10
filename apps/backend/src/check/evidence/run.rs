@@ -16,7 +16,7 @@ use super::super::diagnostic::{Code, Diagnostic, Stage};
 use crate::scope::RepoTrust;
 use crate::spec::{ClaimIds, Holds, SPEC_FILE};
 
-/// Time limit for one `cargo test` or `vitest` run.
+/// Time limit for one `cargo test`, `vitest` or `cargo kani` run.
 const RUN_TIMEOUT: Duration = Duration::from_mins(15);
 /// Output kept per failed test.
 const TAIL_BYTES: usize = 2_000;
@@ -72,6 +72,8 @@ pub(in crate::check) enum TestTarget {
         file: String,
         title: String,
     },
+    /// `cargo kani --harness <harness>` in `dir` (the folder with the crate's `Cargo.toml`).
+    Kani { dir: String, harness: String },
 }
 
 /// The tests of each statement, by claim id: (`by` line, target).
@@ -117,6 +119,7 @@ impl TestTarget {
         match self {
             Self::Rust { path, .. } => path.clone(),
             Self::Vitest { dir, file, title } => format!("{dir}/{file} \"{title}\""),
+            Self::Kani { harness, .. } => format!("kani {harness}"),
         }
     }
 }
@@ -139,6 +142,8 @@ pub(in crate::check) struct EvidenceOutcome {
     pub(in crate::check) proven: BTreeSet<String>,
     /// Why a statement's evidence did not run, by claim id.
     pub(in crate::check) not_run: BTreeMap<String, String>,
+    /// The evidence tier of each statement whose every test is usable, by claim id.
+    pub(in crate::check) tiers: BTreeMap<String, super::EvidenceTier>,
 }
 
 /// One statement whose tests are all usable.
@@ -173,7 +178,9 @@ impl EvidenceHelpers {
             }
         }
         if let EvidenceMode::Run { runner, .. } = input.mode {
-            for (target, result) in Runs::execute(input.workspace_root, runner.as_ref(), &to_run) {
+            let kani = Runs::kani_missing(&to_run);
+            let ran = Runs::execute(input.workspace_root, runner.as_ref(), &to_run, kani);
+            for (target, result) in ran {
                 if result == TestResult::Passed {
                     let folder = statements
                         .iter()
@@ -401,10 +408,21 @@ impl<'a> KeyBuilder<'a> {
 struct Runs;
 
 impl Runs {
+    /// Why Kani harnesses cannot run here (#633: a missing tool is `unchecked`, never a
+    /// failure); `None` when `cargo-kani` is on `PATH` or no harness is to run.
+    fn kani_missing(targets: &[&TestTarget]) -> Option<String> {
+        let any = targets.iter().any(|t| matches!(t, TestTarget::Kani { .. }));
+        (any && which::which("cargo-kani").is_err()).then(|| {
+            "evidence not run: cargo-kani is not installed (`cargo install --locked kani-verifier && cargo kani setup`)".to_string()
+        })
+    }
+
+    /// Runs `targets`; Kani harnesses are not run (only marked) when `kani_missing` says why.
     fn execute<'t>(
         workspace_root: &Path,
         runner: &dyn EvidenceRunner,
         targets: &[&'t TestTarget],
+        kani_missing: Option<String>,
     ) -> Vec<(&'t TestTarget, TestResult)> {
         let mut out = Vec::new();
         let mut packages: BTreeMap<&str, Vec<&'t TestTarget>> = BTreeMap::new();
@@ -419,6 +437,23 @@ impl Runs {
                         Ok(run) if run.success => TestResult::Passed,
                         Ok(run) => TestResult::Failed(Self::tail(&run.text)),
                         Err(err) => TestResult::Failed(err),
+                    };
+                    out.push((*target, result));
+                }
+                TestTarget::Kani { dir, harness } => {
+                    let result = match &kani_missing {
+                        Some(why) => TestResult::NotRun(why.clone()),
+                        None => {
+                            let argv: Vec<String> = ["cargo", "kani", "--harness", harness]
+                                .iter()
+                                .map(ToString::to_string)
+                                .collect();
+                            match runner.run(&argv, &workspace_root.join(dir), RUN_TIMEOUT) {
+                                Ok(run) if run.success => TestResult::Passed,
+                                Ok(run) => TestResult::Failed(Self::tail(&run.text)),
+                                Err(err) => TestResult::Failed(err),
+                            }
+                        }
                     };
                     out.push((*target, result));
                 }
@@ -440,7 +475,7 @@ impl Runs {
             .iter()
             .filter_map(|t| match t {
                 TestTarget::Rust { path, .. } => Some(path.as_str()),
-                TestTarget::Vitest { .. } => None,
+                TestTarget::Vitest { .. } | TestTarget::Kani { .. } => None,
             })
             .collect();
         let mut argv: Vec<String> = ["cargo", "test", "-p", package, "--", "--exact"]

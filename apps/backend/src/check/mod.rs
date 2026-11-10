@@ -45,7 +45,9 @@ pub use cycles::{Cycle, CycleEdge};
 use deps::DependencyHelpers;
 pub use diagnostic::{Code, Diagnostic, Stage};
 use drift::DriftHelpers;
-pub use evidence::{EvidenceGuard, EvidenceMode, EvidenceRunner, EvidenceSummary, RunOutput};
+pub use evidence::{
+    EvidenceGuard, EvidenceMode, EvidenceRunner, EvidenceSummary, EvidenceTier, RunOutput,
+};
 use evidence::{HoldsHelpers, StageExtras, StatementClaims};
 use exposed::ExposeHelpers;
 use flows::FlowHelpers;

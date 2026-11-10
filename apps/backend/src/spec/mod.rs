@@ -234,6 +234,9 @@ pub enum EvidenceTest {
     Symbol { endpoint: Endpoint },
     /// `by <file> "<title>"`: a TypeScript (vitest) test, by file and title.
     Titled { file: String, title: String },
+    /// `by kani <folder>.<harness>`: a Kani bounded model-checking harness
+    /// (`#[kani::proof]`), run with `cargo kani --harness`.
+    Kani { endpoint: Endpoint },
 }
 
 impl Evidence {
@@ -242,6 +245,7 @@ impl Evidence {
         match &self.test {
             EvidenceTest::Symbol { endpoint } => endpoint.text(),
             EvidenceTest::Titled { file, title } => format!("{file} {}", Quote::text(title)),
+            EvidenceTest::Kani { endpoint } => format!("kani {}", endpoint.text()),
         }
     }
 }

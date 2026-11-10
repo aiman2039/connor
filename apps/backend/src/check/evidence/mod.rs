@@ -1,17 +1,22 @@
 //! `holds` statements: each `by` line must name one test of the component (or a child)
 //! that runs. C0030 for a `holds` with no `by` line (stage 2), C0029 for a `by` line with
 //! no usable test (stage 4, it needs the index). Whether the tests pass is not checked here.
+//! Each usable test has a tier (`example`, `property`, `proof`); see [`EvidenceTier`].
 
 mod claims;
 pub(super) mod explain;
 mod guard;
+mod kani;
 mod run;
+mod tier;
 
 pub use claims::EvidenceSummary;
 pub(super) use claims::{StatementClaims, StatementInput};
 pub use guard::EvidenceGuard;
+use kani::KaniHarnesses;
 use run::{EvidenceHelpers, EvidenceOutcome, EvidenceRun, Targets, TestTarget};
 pub use run::{EvidenceMode, EvidenceRunner, RunOutput};
+pub use tier::EvidenceTier;
 
 use super::claims::{WitnessHop, Witnesses};
 use super::components::{Component, ComponentHelpers};
@@ -29,6 +34,8 @@ struct HoldsOutcome {
     witnesses: Witnesses,
     /// How to run each usable test, by statement claim id.
     targets: Targets,
+    /// The tier of each statement whose every test is usable, by claim id.
+    tiers: std::collections::BTreeMap<String, EvidenceTier>,
 }
 
 /// What the flow stage gives the claims: witness paths and the evidence results.
@@ -55,6 +62,7 @@ impl StageExtras {
 struct Usable {
     hop: WitnessHop,
     target: TestTarget,
+    tier: EvidenceTier,
 }
 
 pub(super) struct HoldsHelpers;
@@ -93,7 +101,7 @@ impl HoldsHelpers {
         extras: &mut StageExtras,
     ) -> Vec<Diagnostic> {
         let mut outcome = Self::usable_tests(input);
-        let evidence = EvidenceHelpers::run(&EvidenceRun {
+        let mut evidence = EvidenceHelpers::run(&EvidenceRun {
             workspace_root: input.workspace_root,
             components: input.components,
             edges,
@@ -101,6 +109,7 @@ impl HoldsHelpers {
             mode: &extras.mode,
         });
         outcome.findings.extend(evidence.findings.iter().cloned());
+        evidence.tiers = std::mem::take(&mut outcome.tiers);
         extras.witnesses.extend(outcome.witnesses);
         extras.evidence = evidence;
         outcome.findings
@@ -113,6 +122,7 @@ impl HoldsHelpers {
             findings: Vec::new(),
             witnesses: Witnesses::new(),
             targets: Targets::new(),
+            tiers: std::collections::BTreeMap::new(),
         };
         for component in input.components {
             let Some(spec) = &component.spec else {
@@ -121,9 +131,11 @@ impl HoldsHelpers {
             let file = ComponentHelpers::rel_file(&component.folder, SPEC_FILE);
             for holds in &spec.holds {
                 let (mut tests, mut targets) = (Vec::new(), Vec::new());
+                let mut tier: Option<EvidenceTier> = None;
                 for evidence in &holds.by {
                     match Self::usable(input, &component.folder, evidence) {
                         Ok(usable) => {
+                            tier = tier.max(Some(usable.tier));
                             tests.push(usable.hop);
                             targets.push((evidence.line, usable.target));
                         }
@@ -137,6 +149,9 @@ impl HoldsHelpers {
                     }
                 }
                 let id = ClaimIds::statement(&component.folder, &holds.text);
+                if let Some(tier) = tier.filter(|_| tests.len() == holds.by.len()) {
+                    out.tiers.insert(id.clone(), tier);
+                }
                 out.targets.insert(id.clone(), targets);
                 out.witnesses.insert(id, tests);
             }
@@ -160,7 +175,7 @@ impl HoldsHelpers {
                 holds.text,
                 evidence.text()
             ),
-            help: Some("name a test function of this component or a child (`folder.tests::name`), or a vitest test (`by <file> \"<title>\"`); if no test proves it yet, write `unverified \"…\" reason \"…\"`".to_string()),
+            help: Some("name a test function of this component or a child (`folder.tests::name`), a vitest test (`by <file> \"<title>\"`) or a Kani harness (`by kani folder.<harness>`); if no test proves it yet, write `unverified \"…\" reason \"…\"`".to_string()),
             component: Some(folder.to_string()),
             target: Some(holds.text.clone()),
             stage: Stage::Flows,
@@ -178,7 +193,40 @@ impl HoldsHelpers {
             EvidenceTest::Titled { file, title } => {
                 Self::titled_test(input, component, file, title)
             }
+            EvidenceTest::Kani { endpoint } => Self::kani_harness(input, component, endpoint),
         }
+    }
+
+    /// A `#[kani::proof]` harness of the component or a child: the `proof` tier.
+    fn kani_harness(
+        input: &HoldsCheck<'_>,
+        component: &str,
+        endpoint: &Endpoint,
+    ) -> Result<Usable, String> {
+        let folder = endpoint.folder.as_str();
+        if !input.folders.contains(&folder) {
+            return Err(format!("names `{folder}`, which is not a component"));
+        }
+        Self::within(component, folder)?;
+        let name = endpoint.symbol.as_deref().unwrap_or_default();
+        let harness = KaniHarnesses::find(input.workspace_root, input.folders, folder, name)?;
+        Ok(Usable {
+            hop: WitnessHop {
+                from: None,
+                from_name: None,
+                from_folder: None,
+                to: format!("kani {}", endpoint.text()),
+                to_name: name.to_string(),
+                to_folder: Some(folder.to_string()),
+                file: harness.file,
+                line: harness.line,
+            },
+            target: TestTarget::Kani {
+                dir: harness.crate_dir,
+                harness: name.to_string(),
+            },
+            tier: EvidenceTier::Proof,
+        })
     }
 
     /// The component itself or a child component.
@@ -221,7 +269,9 @@ impl HoldsHelpers {
         }
         let target = TestTarget::rust(&symbol.symbol)
             .ok_or_else(|| format!("names `{name}`, whose package the index does not name"))?;
+        let (start, end) = attributes.lines;
         Ok(Usable {
+            tier: EvidenceTier::of_test(input.graph, &symbol.file, start, end),
             hop: WitnessHop {
                 from: None,
                 from_name: None,
@@ -286,6 +336,12 @@ impl HoldsHelpers {
             .map_err(|_| format!("names `{file}`, which does not exist"))?;
         match TitledTests::find(&source, title) {
             Some((TitledState::Runs, line)) => Ok(Usable {
+                tier: EvidenceTier::of_test(
+                    input.graph,
+                    file,
+                    line,
+                    TitledTests::last_line(&source, line),
+                ),
                 hop: WitnessHop {
                     from: None,
                     from_name: None,
@@ -309,6 +365,8 @@ impl HoldsHelpers {
 /// The attributes on one Rust function, from tree-sitter.
 struct TestAttributes {
     texts: Vec<String>,
+    /// 1-based lines of the function with its attributes: first and last.
+    lines: (u32, u32),
 }
 
 impl TestAttributes {
@@ -322,22 +380,30 @@ impl TestAttributes {
         let tree = parser.parse(source, None)?;
         let function = Self::function_at(tree.root_node(), line.checked_sub(1)? as usize)?;
         let mut texts = Vec::new();
+        let mut start = function.start_position().row;
         let mut node = function.prev_sibling();
         while let Some(current) = node {
             match current.kind() {
-                "attribute_item" => texts.push(
-                    current
-                        .utf8_text(source.as_bytes())
-                        .ok()?
-                        .split_whitespace()
-                        .collect::<String>(),
-                ),
+                "attribute_item" => {
+                    start = current.start_position().row;
+                    texts.push(
+                        current
+                            .utf8_text(source.as_bytes())
+                            .ok()?
+                            .split_whitespace()
+                            .collect::<String>(),
+                    );
+                }
                 "line_comment" | "block_comment" => {}
                 _ => break,
             }
             node = current.prev_sibling();
         }
-        Some(Self { texts })
+        let end = function.end_position().row;
+        Some(Self {
+            texts,
+            lines: (start as u32 + 1, end as u32 + 1),
+        })
     }
 
     fn function_at(node: tree_sitter::Node<'_>, row: usize) -> Option<tree_sitter::Node<'_>> {
@@ -412,6 +478,36 @@ enum TitledState {
 struct TitledTests;
 
 impl TitledTests {
+    /// The last 1-based line of the call that starts on `line` (the `it(…)` with its
+    /// callback), from tree-sitter; `line` when no call starts there.
+    fn last_line(source: &str, line: u32) -> u32 {
+        let mut parser = tree_sitter::Parser::new();
+        if parser
+            .set_language(&tree_sitter_typescript::LANGUAGE_TSX.into())
+            .is_err()
+        {
+            return line;
+        }
+        let Some(tree) = parser.parse(source, None) else {
+            return line;
+        };
+        let row = line.saturating_sub(1) as usize;
+        let mut best: Option<usize> = None;
+        let mut stack = vec![tree.root_node()];
+        while let Some(node) = stack.pop() {
+            if node.start_position().row > row || node.end_position().row < row {
+                continue;
+            }
+            if node.kind() == "call_expression" && node.start_position().row == row {
+                let end = node.end_position().row;
+                best = Some(best.map_or(end, |b| b.max(end)));
+            }
+            let mut cursor = node.walk();
+            stack.extend(node.children(&mut cursor));
+        }
+        best.map_or(line, |end| end as u32 + 1)
+    }
+
     /// The state and 1-based line of the `it` / `test` call whose title is `title`.
     fn find(source: &str, title: &str) -> Option<(TitledState, u32)> {
         for quote in ['"', '\'', '`'] {
@@ -637,5 +733,57 @@ mod tests {
             "{lines:?}"
         );
         assert!(found.iter().all(|d| d.code == Code::C0029));
+    }
+
+    #[test]
+    fn each_statement_has_the_tier_of_its_strongest_test() {
+        let dir = crate::scope::TestRepo::new("holds-tiers");
+        std::fs::create_dir_all(dir.join("a/web")).unwrap();
+        std::fs::create_dir_all(dir.join("a/src")).unwrap();
+        std::fs::write(
+            dir.join("a/web/x.test.ts"),
+            "it('plain', () => {\n  expect(1).toBe(1);\n});\nit('prop', () => {\n  fc.assert(fc.property(fc.integer(), (n) => n === n));\n});\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("a/src/lib.rs"),
+            "#[cfg(kani)]\nmod proofs {\n    #[kani::proof]\n    fn no_overflow() {}\n}\n",
+        )
+        .unwrap();
+        let components = [component(
+            "a",
+            "component a\nholds \"plain\"\n  by a/web/x.test.ts \"plain\"\nholds \"prop\"\n  by a/web/x.test.ts \"plain\"\n  by a/web/x.test.ts \"prop\"\nholds \"proof\"\n  by a/web/x.test.ts \"plain\"\n  by kani a.proofs::no_overflow\nholds \"broken\"\n  by kani a.gone\n  by a/web/x.test.ts \"prop\"\n",
+        )];
+        let graph = crate::scip::ScipGraph {
+            externals: vec![crate::scip::ExternalRef {
+                from_file: "a/web/x.test.ts".to_string(),
+                manager: "npm".to_string(),
+                package: "fast-check".to_string(),
+                path: vec!["assert".to_string()],
+                from_test: true,
+                line: 5,
+            }],
+            ..crate::scip::ScipGraph::default()
+        };
+        let outcome = HoldsHelpers::usable_tests(&HoldsCheck {
+            workspace_root: &dir,
+            components: &components,
+            folders: &["a"],
+            graph: &graph,
+        });
+        let tier = |text: &str| outcome.tiers.get(&ClaimIds::statement("a", text)).copied();
+        assert_eq!(tier("plain"), Some(EvidenceTier::Example));
+        assert_eq!(tier("prop"), Some(EvidenceTier::Property));
+        assert_eq!(tier("proof"), Some(EvidenceTier::Proof));
+        assert_eq!(tier("broken"), None, "a `by` line names no usable test");
+        let hop = &outcome.witnesses[&ClaimIds::statement("a", "proof")][1];
+        assert_eq!((hop.file.as_str(), hop.line), ("a/src/lib.rs", 4));
+        assert_eq!(outcome.findings.len(), 1, "{:?}", outcome.findings);
+        assert!(
+            outcome.findings[0]
+                .message
+                .contains("no `#[kani::proof]` harness `gone`")
+        );
+        assert_eq!(TitledTests::last_line("it('x', () => {\n\n});\n", 1), 3);
     }
 }
