@@ -224,6 +224,20 @@
           ],
           "additionalProperties": false
         }
+      },
+      {
+        "name": "connor_check",
+        "description": "Run `connor check` (every stage) on the files as they are now and return the findings of one component and the components inside it: errors first, then warnings. Without `component`, the component that holds your scope. It changes no files. The first run builds the code index and can take a minute; later runs reuse it until the sources change.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "component": {
+              "type": "string",
+              "description": "Repo-relative component folder (one with `.connor.jsonc`)"
+            }
+          },
+          "additionalProperties": false
+        }
       }
     ],
     "max_tokens": 16000

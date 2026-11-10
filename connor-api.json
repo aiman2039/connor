@@ -5311,6 +5311,12 @@
     ],
     "apps/backend/src/agent/toolbox": [
       {
+        "path": "connor_backend::agent::toolbox::check_tool",
+        "kind": "Struct",
+        "name": "CheckToolHelpers",
+        "signature": "pub struct CheckToolHelpers"
+      },
+      {
         "path": "connor_backend::agent::toolbox::evidence",
         "kind": "Struct",
         "name": "SandboxedEvidence",

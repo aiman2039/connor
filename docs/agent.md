@@ -41,6 +41,7 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 | `request_change` | Ask for a change in another component. |
 | `delegate` | Hand a task to a sub-agent in a child component. |
 | `todo` | Keep a checklist for a task with several steps (see [Todo list](#todo-list)). |
+| `connor_check` | Run `connor check` (every stage) on the files as they are now and get the findings of one component and the components inside it (`component`, default: the one that holds the scope). Changes no files; refused in plan mode, because building the index runs indexers. |
 
 `run_command` runs these without asking (matched on argv): `cargo check`, `cargo test`,
 `cargo clippy`, `cargo build`, `cargo fmt --check`, `connor check`, `git status`,
@@ -63,7 +64,7 @@ While it is on:
   project code (build scripts, proc macros, indexers) is left out, so `cargo check`,
   `cargo clippy`, `cargo test`, `cargo build`, `cargo run` and `connor check` are refused.
 - Everything else is refused **without asking**: `write_file`, `edit_file`,
-  `request_change`, `delegate`, MCP tools, and other commands. "Allow always" grants do
+  `request_change`, `delegate`, `connor_check`, MCP tools, and other commands. "Allow always" grants do
   not bypass it. The model gets an error result that says plan mode is on and that it
   should propose a plan.
 - The system prompt gets a `plan mode` part: read, do not change, finish with a plan
