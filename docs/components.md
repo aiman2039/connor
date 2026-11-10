@@ -131,6 +131,7 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `require flows for entries` | Root component only: a flow step must name each HTTP route handler and each `entry` (else C0033). See "Spec coverage" in [check.md](check.md). |
 | `require boundary` / `layer` / `expose` / `effects` / `holds` | Root component only: every component but the root needs a `never`, a `layer` (its own or a parent's), an `expose` (only when a component other than its descendants and ancestors uses it: the uses `expose` limits), an `effects`, or a `holds`/`unverified` line (else C0034). Gaps listed in `connor-coverage.json` (`connor check --update-coverage`) do not fail. |
 | `entry <folder>.<symbol>` | An entry point that is not an HTTP route (a CLI command, a job). `connor check -v` counts it with the routes; under `require flows for entries` a flow must name it (C0033). |
+| `guard <from> -> <sink> via <gate>` | Every non-test call path from `from` to `sink` passes through `gate` (#686); else C0036 with the shortest bypass. Each end is `<folder>` (every function in it, sub-components included) or `<folder>.<symbol>` (a function, or every method of a type). See "Guards" below. |
 | `flow <name>` | Start a flow. The indented lines below it are its steps. |
 | `  <from> -> <to>` | A call step. Each end is `<folder>` or `<folder>.<symbol>`; a method is `Type::method`. Non-test code in `from` must call `to` (C0011). |
 | `  <from> => <to>` | A use step: `from` uses the type or value `to` (C0011). |
@@ -230,6 +231,32 @@ then one bottom-up pass per effect set says which functions reach the effect. A 
 through a trait or a function pointer is a call to the trait method, not to an
 implementation, so a chain through one is not seen. `transitive` is a keyword, not an
 effect name.
+
+### Guards
+
+`guard <from> -> <sink> via <gate>` states a must-pass-through rule: every non-test call
+path from `from` to `sink` goes through `gate`. `flow` proves that one path exists;
+`guard` proves that no path skips the gate.
+
+```connor
+component apps/backend/src/agent
+# Hook commands are read from `.connor.jsonc` only after the repo-trust check.
+guard apps/backend/src/agent.HookHelpers -> apps/backend/src/scope.ScopeHelpers::read_connor_meta via apps/backend/src/agent.HookHelpers::collect_sourced
+```
+
+Connor removes the gate functions from the non-test SCIP call graph (built once per
+check, in `petgraph`) and searches breadth first from `from`. If it still reaches `sink`,
+the guard is violated (C0036) and the message has the shortest such chain, one
+`file:line` per call. If not, the guard is `proven`, and its witness is the shortest
+path through the gate. With no path at all it is also `proven`, and its `detail` says
+so. Nothing runs: the search reads the cached index and takes milliseconds. Each guard
+is a claim (kind `guard`) on the chart, drawn from `from`'s folder to `sink`'s folder.
+
+A gate is a function on the path: `sink` must be called by the gate or by a function it
+calls. A check that returns before its caller makes the call (`if !trusted { return };
+spawn()`) is not on the path to `spawn`; name as gate the function that does both. A
+call through a trait or a function pointer reaches the trait method, not an
+implementation. Adding a guard is `Tightens:` in the approval.
 
 ### `allow`
 

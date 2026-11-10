@@ -16,12 +16,12 @@ use crate::spec::{
 const SHOWN_CANDIDATES: usize = 3;
 
 /// An endpoint resolved against the components and the SCIP index.
-struct Resolved<'a> {
-    folder: &'a str,
+pub(super) struct Resolved<'a> {
+    pub(super) folder: &'a str,
     /// The one symbol the name means; `None` for a component-level endpoint.
-    symbol: Option<&'a ScipSymbol>,
+    pub(super) symbol: Option<&'a ScipSymbol>,
     /// The `generated` line the name rests on, when the index has no such symbol.
-    declared: Option<&'a Generated>,
+    pub(super) declared: Option<&'a Generated>,
 }
 
 /// What a name means in a component.
@@ -31,13 +31,15 @@ enum Target<'a> {
 }
 
 /// What the whole SCIP graph gives every flow check, built once.
-struct CodeIndex<'a> {
-    graph: &'a ScipGraph,
+pub(super) struct CodeIndex<'a> {
+    pub(super) graph: &'a ScipGraph,
     folders: &'a [&'a str],
     calls: CallGraph<'a>,
     by_id: BTreeMap<&'a str, &'a ScipSymbol>,
     /// The spec of each component, for its `generated` names.
     specs: BTreeMap<&'a str, &'a Spec>,
+    /// The symbols each component owns (no modules, fields or parameters), built once.
+    by_owner: std::cell::OnceCell<BTreeMap<&'a str, Vec<&'a ScipSymbol>>>,
 }
 
 /// What backs a step that has no finding.
@@ -95,16 +97,7 @@ impl FlowHelpers {
         folders: &[&str],
         graph: &ScipGraph,
     ) -> FlowOutcome {
-        let code = CodeIndex {
-            graph,
-            folders,
-            calls: CallGraph::new(&graph.refs),
-            by_id: graph.symbols.iter().map(|s| (s.id.as_str(), s)).collect(),
-            specs: components
-                .iter()
-                .filter_map(|c| Some((c.folder.as_str(), c.spec.as_ref()?)))
-                .collect(),
-        };
+        let code = CodeIndex::new(components, folders, graph);
         let mut outcome = FlowOutcome {
             findings: Vec::new(),
             witnesses: Witnesses::new(),
@@ -473,27 +466,7 @@ impl<'a> FlowCheck<'a, '_> {
 
     /// The witness path in the words of the claims list.
     fn witness(&self, path: &[&ScipRef]) -> Vec<WitnessHop> {
-        let folder =
-            |file: &str| DependencyHelpers::owner(self.code.folders, file).map(str::to_string);
-        let name = |id: &str| {
-            self.code
-                .by_id
-                .get(id)
-                .and_then(|s| SymbolPath::parse(&s.symbol))
-                .map(|p| p.short())
-        };
-        path.iter()
-            .map(|r| WitnessHop {
-                from: r.from_id.clone(),
-                from_name: r.from_id.as_deref().and_then(name),
-                from_folder: folder(&r.from_file),
-                to: r.to_id.clone(),
-                to_name: name(&r.to_id).unwrap_or_else(|| r.callee_name.clone()),
-                to_folder: folder(&r.to_file),
-                file: r.from_file.clone(),
-                line: r.line,
-            })
-            .collect()
+        self.code.witness(path)
     }
 
     fn starts_at(&self, end: &Resolved<'_>, r: &ScipRef) -> bool {
@@ -523,7 +496,48 @@ impl<'a> FlowCheck<'a, '_> {
 }
 
 impl<'a> CodeIndex<'a> {
-    fn resolve(&self, endpoint: &Endpoint) -> Result<Resolved<'a>, String> {
+    pub(super) fn new(
+        components: &'a [Component],
+        folders: &'a [&'a str],
+        graph: &'a ScipGraph,
+    ) -> Self {
+        Self {
+            graph,
+            folders,
+            calls: CallGraph::new(&graph.refs),
+            by_id: graph.symbols.iter().map(|s| (s.id.as_str(), s)).collect(),
+            specs: components
+                .iter()
+                .filter_map(|c| Some((c.folder.as_str(), c.spec.as_ref()?)))
+                .collect(),
+            by_owner: std::cell::OnceCell::new(),
+        }
+    }
+
+    /// Witness hops of a call path, with short names and owning folders.
+    pub(super) fn witness(&self, path: &[&ScipRef]) -> Vec<WitnessHop> {
+        let folder = |file: &str| DependencyHelpers::owner(self.folders, file).map(str::to_string);
+        let name = |id: &str| {
+            self.by_id
+                .get(id)
+                .and_then(|s| SymbolPath::parse(&s.symbol))
+                .map(|p| p.short())
+        };
+        path.iter()
+            .map(|r| WitnessHop {
+                from: r.from_id.clone(),
+                from_name: r.from_id.as_deref().and_then(name),
+                from_folder: folder(&r.from_file),
+                to: r.to_id.clone(),
+                to_name: name(&r.to_id).unwrap_or_else(|| r.callee_name.clone()),
+                to_folder: folder(&r.to_file),
+                file: r.from_file.clone(),
+                line: r.line,
+            })
+            .collect()
+    }
+
+    pub(super) fn resolve(&self, endpoint: &Endpoint) -> Result<Resolved<'a>, String> {
         let Some(folder) = self.folders.iter().copied().find(|f| *f == endpoint.folder) else {
             return Err(format!("`{}` is not a component", endpoint.folder));
         };
@@ -542,17 +556,31 @@ impl<'a> CodeIndex<'a> {
     }
 
     /// The symbols of `folder` (no modules, fields or parameters), with their paths.
-    fn owned(&self, folder: &str) -> Vec<(&'a ScipSymbol, SymbolPath)> {
-        self.graph
-            .symbols
-            .iter()
-            .filter(|s| {
-                !matches!(
+    pub(super) fn owned(&self, folder: &str) -> Vec<(&'a ScipSymbol, SymbolPath)> {
+        let by_owner = self.by_owner.get_or_init(|| {
+            let mut owner_of: BTreeMap<&str, Option<&'a str>> = BTreeMap::new();
+            let mut out: BTreeMap<&'a str, Vec<&'a ScipSymbol>> = BTreeMap::new();
+            for s in &self.graph.symbols {
+                if matches!(
                     s.kind.as_str(),
                     "Module" | "Field" | "Parameter" | "TypeParameter"
-                ) && DependencyHelpers::owner(self.folders, &s.file) == Some(folder)
-            })
-            .filter_map(|s| SymbolPath::parse(&s.symbol).map(|path| (s, path)))
+                ) {
+                    continue;
+                }
+                let owner = *owner_of
+                    .entry(s.file.as_str())
+                    .or_insert_with(|| DependencyHelpers::owner(self.folders, &s.file));
+                if let Some(owner) = owner {
+                    out.entry(owner).or_default().push(s);
+                }
+            }
+            out
+        });
+        by_owner
+            .get(folder)
+            .into_iter()
+            .flatten()
+            .filter_map(|s| SymbolPath::parse(&s.symbol).map(|path| (*s, path)))
             .collect()
     }
 

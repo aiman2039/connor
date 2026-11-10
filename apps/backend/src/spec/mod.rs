@@ -88,6 +88,11 @@ impl ClaimIds {
         format!("{component}|never|{folder}")
     }
 
+    /// A `guard` line, by its text.
+    pub fn guard(component: &str, guard: &Guard) -> String {
+        format!("{component}|guard|{}", guard.text())
+    }
+
     pub fn flow_step(component: &str, flow: &str, index: usize) -> String {
         format!("{component}|flow|{flow}|{index}")
     }
@@ -185,6 +190,10 @@ pub struct Spec {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(as = "Option<Vec<EntryPoint>>", optional))]
     pub entries: Vec<EntryPoint>,
+    /// `guard <from> -> <sink> via <gate>`: must-pass-through invariants (#686).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<Guard>>", optional))]
+    pub guards: Vec<Guard>,
     /// `holds "<text>"` statements with the tests that prove them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(as = "Option<Vec<Holds>>", optional))]
@@ -264,6 +273,31 @@ impl Quote {
 pub struct EntryPoint {
     pub endpoint: Endpoint,
     pub line: usize,
+}
+
+/// `guard <from> -> <sink> via <gate>` (#686): every non-test call path from `from` to
+/// `sink` passes through `gate`. Each end is a folder (every function in it) or a
+/// `folder.symbol` (a function, or every method of a type).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "SpecGuard"))]
+pub struct Guard {
+    pub from: Endpoint,
+    pub sink: Endpoint,
+    pub gate: Endpoint,
+    pub line: usize,
+}
+
+impl Guard {
+    /// As written in a spec, without the keyword: `a.f -> b.g via c.h`.
+    pub fn text(&self) -> String {
+        format!(
+            "{} -> {} via {}",
+            self.from.text(),
+            self.sink.text(),
+            self.gate.text()
+        )
+    }
 }
 
 /// One opt-in rule of the root spec.
