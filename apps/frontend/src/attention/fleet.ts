@@ -22,6 +22,11 @@ export function fleetCards(threads: readonly AgentThreadHeader[]): FleetCard[] {
     .map((thread) => ({ thread, children: shown.filter((c) => nested(c) && c.parent === thread.id) }));
 }
 
+/** The working threads `lead` started (#657): what "Stop children" cancels. */
+export function workingChildren(threads: readonly AgentThreadHeader[], lead: string): AgentThreadHeader[] {
+  return threads.filter((t) => t.spawned_by_call && t.parent === lead && t.status === 'working' && !t.archived);
+}
+
 /** The card's change line: `3 files changed`, `no changes`, or `no worktree`. */
 export function changedLine(thread: Pick<AgentThreadHeader, 'worktree'>, files: number | null | undefined): string {
   if (!thread.worktree) return 'no worktree';

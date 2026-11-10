@@ -556,7 +556,7 @@ export type AgentEvent = { "type": "message", text: string, } | { "type": "messa
 /**
  * The delegated thread that asks (the call is the parent's `delegate` call).
  */
-child_thread?: string, } | { "type": "delegated", tool_call_id: string, child_thread: string, component: string, status: DelegationStatus, } | { "type": "delegate_progress", tool_call_id: string, child_thread: string, component: string, progress: ChildProgress, } | { "type": "scope_changed", scope: string, } | { "type": "context", items: Array<ContextItem>, total_tokens: number, } | { "type": "compacted", summary: string, removed_messages: number, 
+child_thread?: string, } | { "type": "delegated", tool_call_id: string, child_thread: string, component: string, status: DelegationStatus, } | { "type": "delegate_progress", tool_call_id: string, child_thread: string, component: string, progress: ChildProgress, } | { "type": "threads_waiting", tool_call_id: string, threads: number, } | { "type": "scope_changed", scope: string, } | { "type": "context", items: Array<ContextItem>, total_tokens: number, } | { "type": "compacted", summary: string, removed_messages: number, 
 /**
  * Estimated tokens of the summary and the history before and after.
  */

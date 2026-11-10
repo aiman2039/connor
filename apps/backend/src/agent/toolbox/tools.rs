@@ -79,7 +79,8 @@ const PLAN_TOOLS: &[&str] = &[
     "load_rules",
     "todo",
     SCIP_TOOL,
-    // A lead thread's reads and its wait (#657); `spawn_thread` is refused.
+    // A lead thread's reads and its wait (#657); `spawn_thread` and `prompt_thread` are
+    // refused.
     "list_threads",
     "read_thread",
     "wait_threads",
@@ -354,7 +355,9 @@ impl ToolHelpers {
                 .await
                 .map(|text| ToolOutcome::ok(Self::cap(text))),
             "delegate" | "todo" | "spawn_thread" | "list_threads" | "read_thread"
-            | "wait_threads" => Err(format!("`{name}` runs only inside the agent loop")),
+            | "wait_threads" | "prompt_thread" => {
+                Err(format!("`{name}` runs only inside the agent loop"))
+            }
             other => Err(format!("unknown tool `{other}`")),
         };
         result.unwrap_or_else(ToolOutcome::error)

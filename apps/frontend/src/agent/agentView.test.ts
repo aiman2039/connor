@@ -400,5 +400,14 @@ describe('the live status of a delegated child', () => {
     const line = childLineStep(null, progress(1, null));
     expect(childLineStep(line, { type: 'usage', usage: {} })).toBe(line);
     expect(childLineStep(line, { type: 'delegated', tool_call_id: 'd1', child_thread: 'c9', component: 'a/c', status: 'done' })).toBeNull();
+    expect(childLineStep(line, { type: 'tool_result', id: 'x', content: '', is_error: false })).toBe(line);
+  });
+
+  it('shows waiting on N threads while a lead waits, until the result (#657)', () => {
+    const waiting = childLineStep(null, { type: 'threads_waiting', tool_call_id: 'w1', threads: 3 });
+    expect(waiting).toBe('⏳ waiting on 3 threads');
+    expect(childLineStep(null, { type: 'threads_waiting', tool_call_id: 'w1', threads: 1 })).toBe('⏳ waiting on 1 thread');
+    expect(childLineStep(waiting, { type: 'usage', usage: {} })).toBe(waiting);
+    expect(childLineStep(waiting, { type: 'tool_result', id: 'w1', content: 'wait ended', is_error: false })).toBeNull();
   });
 });

@@ -748,6 +748,13 @@ pub enum AgentEvent {
         component: String,
         progress: ChildProgress,
     },
+    /// A lead's `wait_threads` call (#657) waits on `threads` of its threads, with no
+    /// model call. For display only ("waiting on N threads"): not saved; the call's
+    /// result ends it.
+    ThreadsWaiting {
+        tool_call_id: String,
+        threads: usize,
+    },
     ScopeChanged {
         scope: String,
     },
@@ -831,6 +838,7 @@ impl AgentEvent {
             | Self::ReasoningDelta { .. }
             | Self::StreamReset
             | Self::DelegateProgress { .. }
+            | Self::ThreadsWaiting { .. }
             | Self::ToolCall { .. }
             | Self::ToolResult { .. }
             | Self::PermissionRequest { .. }

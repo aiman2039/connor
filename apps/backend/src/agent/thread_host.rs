@@ -1,7 +1,7 @@
 //! The host of a lead thread's children (#657).
 //!
 //! A lead thread (header `orchestrate`, set only by the user) gets the tools
-//! `spawn_thread`, `list_threads`, `read_thread` and `wait_threads`. A child's run must
+//! `spawn_thread`, `list_threads`, `read_thread`, `wait_threads` and `prompt_thread`. A child's run must
 //! outlive the lead's tool call, so it needs a long-lived process: the frontend that runs
 //! the lead passes a [`ThreadHost`] to the runner (`AgentRunner::threads`). Only
 //! `connor serve` does (`routes`); without a host the tools are not offered.
@@ -46,6 +46,11 @@ pub trait ThreadHost: Send + Sync {
     /// Saves the child (with its own worktree) and starts its run in the background.
     /// Returns once the run started; the run goes on after the call.
     fn spawn(&self, spawn: ThreadSpawn) -> HostFuture<'_, Result<SpawnedThread, String>>;
+
+    /// Starts a run of the saved child `id` with `prompt` as its next message. The caller
+    /// checked that the child is not working or blocked; a run that started since is
+    /// refused. Returns once the run started.
+    fn prompt(&self, id: &str, prompt: String) -> HostFuture<'_, Result<(), String>>;
 
     /// Thread list rows, with `working` and `stalled_secs` for the runs of this host.
     fn rows(&self) -> Result<Vec<ThreadSummary>, String>;

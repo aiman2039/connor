@@ -121,8 +121,9 @@ export const api = {
   agentAttention: () => get<AttentionReport>('/api/agent/attention'),
   markAgentThreadSeen: (id: string) => post<OkReply>(`/api/agent/threads/${id}/seen`, {}),
   notifySettings: () => get<NotifySettings>('/api/agent/notify'),
-  createAgentThread: (scope: string, goal: string, model?: AgentModelChoice) =>
-    post<AgentThreadView>('/api/agent/threads', { scope, goal, ...(model ?? {}) }),
+  /** `orchestrate`: a lead thread (#657), which may start and follow threads; only set here. */
+  createAgentThread: (scope: string, goal: string, model?: AgentModelChoice, orchestrate?: boolean) =>
+    post<AgentThreadView>('/api/agent/threads', { scope, goal, ...(model ?? {}), ...(orchestrate ? { orchestrate: true } : {}) }),
   /** `/issue`: a new thread from a GitHub issue or pull request (`123`, `#123`, `owner/repo#123`, URL). */
   createAgentThreadFromIssue: (scope: string, issue: string, model?: AgentModelChoice) =>
     post<AgentThreadView>('/api/agent/threads', { scope, issue, ...(model ?? {}) }),

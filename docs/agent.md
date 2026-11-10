@@ -41,7 +41,7 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 | `load_rules` | Load the rules of a folder below the scope before working there. |
 | `request_change` | Ask for a change in another component. |
 | `delegate` | Hand a task to a sub-agent in a child component. |
-| `spawn_thread`, `list_threads`, `read_thread`, `wait_threads` | A lead thread only (in `connor serve`): start threads on components and follow them (see [Lead threads](#lead-threads-spawn_thread-657)). |
+| `spawn_thread`, `list_threads`, `read_thread`, `wait_threads`, `prompt_thread` | A lead thread only (in `connor serve`): start threads on components and follow them (see [Lead threads](#lead-threads-spawn_thread-657)). |
 | `todo` | Keep a checklist for a task with several steps (see [Todo list](#todo-list)). |
 | `scip_query` | Ask the code index (SCIP) of the thread's checkout: `query` = `definitions`, `callers`, `callees` or `references` of `symbol` (`name` or `Type::name`), with `path` (only symbols defined there), `cross_component` (only uses in another component) and `limit`. Each line has file:line and the component that owns the file; files in the scope come first. It reads the index that is already on disk (the worktree's, or the main checkout's for the same sources) and never runs an indexer: an index of older sources is used and the result says so. `refresh: true` builds a current index first; plan mode refuses that form. |
 | `connor_check` | Run `connor check` (every stage) on the files as they are now and get the findings of one component and the components inside it (`component`, default: the one that holds the scope). Changes no files; refused in plan mode, because building the index runs indexers. |
@@ -96,7 +96,7 @@ While it is on:
   `cargo clippy`, `cargo test`, `cargo build`, `cargo run`, `connor check` and the
   TypeScript verify commands (`tsc --noEmit`, `vitest run`, `eslint`) are refused.
 - Everything else is refused **without asking**: `write_file`, `edit_file`,
-  `request_change`, `delegate`, `spawn_thread`, `connor_check`, `scip_query` with `refresh`, MCP tools, and other commands. "Allow always" grants do
+  `request_change`, `delegate`, `spawn_thread`, `prompt_thread`, `connor_check`, `scip_query` with `refresh`, MCP tools, and other commands. "Allow always" grants do
   not bypass it. The model gets an error result that says plan mode is on and that it
   should propose a plan.
 - The system prompt gets a `plan mode` part: read, do not change, finish with a plan
@@ -490,8 +490,10 @@ A lead thread starts other threads and follows them. It is the in-app form of
 `connor thread new/list/read/wait`.
 
 - Opt-in: the header flag `orchestrate`. Only the user sets it, when the thread is made:
-  `POST /api/agent/threads {"orchestrate": true}` or `connor thread new --orchestrate`. No
-  tool, repo file or setting sets or changes it. Only a root thread (no `parent`) is a lead.
+  the web New thread dialog's "Lead thread" switch, `/orchestrate [goal]` in the web
+  composer (a new lead in the current scope), `POST /api/agent/threads {"orchestrate":
+  true}` or `connor thread new --orchestrate`. No tool, repo file or setting sets or
+  changes it. Only a root thread (no `parent`) is a lead.
 - Host: `connor serve` only. A child's run must outlive the lead's tool call, so the
   frontend passes a host to the runner (`AgentRunner::threads`, the `ThreadHost` trait in
   `agent/thread_host.rs`, implemented by `routes/thread_host.rs`). `connor chat`,
@@ -515,25 +517,37 @@ A lead thread starts other threads and follows them. It is the in-app form of
     `GET /api/agent/attention/events` (a run here starts or ends, a thread is seen) and
     every 5 s. `ids` default: the working children. `timeout_secs` is at most 900
     (`STALL_AFTER_TOOL`, so a waiting lead is not flagged stalled). No model call is made
-    while it waits; a cancel of the lead ends the wait at once.
+    while it waits; a cancel of the lead ends the wait at once. While it waits, the run
+    sends `threads_waiting { tool_call_id, threads }` (display only, not saved): the web
+    Agent panel and `connor tui` show "waiting on N threads" until the call's result.
+  - `prompt_thread { id, prompt }`: a follow-up message to a child that is done, idle or
+    ended with an error; its run starts in the background (`ThreadHost::prompt`) and the
+    call returns at once. Refused while the child works, while it waits for the user's
+    approval (the lead cannot answer a request; only `POST …/decision` does), for an
+    archived child, and for a thread the lead did not start.
 - Limits (constants, not settings): 5 children working or waiting for approval at once
-  per lead; 10 `spawn_thread` calls per user turn; depth 1 (a child is never a lead; it
+  per lead (`prompt_thread` too: the child it runs counts); 10 `spawn_thread` and
+  `prompt_thread` calls together per user turn; depth 1 (a child is never a lead; it
   keeps `delegate` with its own limits). A new child must not overlap an active child
-  (not idle or archived): neither may be the other or inside it (`.` holds all).
+  (not idle or archived): neither may be the other or inside it (`.` holds all). A
+  prompted child must not overlap another active child either.
 - Approvals: a child is a normal thread. Its requests go to the user: attention state
   `blocked`, a notification, the Fleet board (the child sits under its lead), and
   `connor thread approve`. A blocked child does not mark the lead blocked, and the lead
   runs on. The lead has no approve, deny or grant tool, and "allow always" grants are per
   thread. `list_threads`, `read_thread` and `wait_threads` show a blocked child and its
   request, so the lead can tell the user what to approve.
-- Plan mode: `list_threads`, `read_thread` and `wait_threads` run; `spawn_thread` is
-  refused.
+- Plan mode: `list_threads`, `read_thread` and `wait_threads` run; `spawn_thread` and
+  `prompt_thread` are refused.
+- Stop: Stop on the lead stops only the lead. The Fleet card of a lead with working
+  children has "Stop children": after the user confirms, it cancels each working child
+  the lead spawned (`POST …/cancel`); blocked children keep their requests, and the lead
+  runs on.
 - Connor never merges a child. Each child's branch reaches main only through the user
   ("Apply to main checkout", `git merge`, or a pull request).
 - Restart: children are saved threads; their runs end with `connor serve`, and nothing
   resumes by itself. The lead's open `wait_threads` call is answered "interrupted".
-- Later (#657): `prompt_thread`, a parked wait that holds no run slot, per-child model
-  choice, "Stop children" in Fleet, the web New-thread toggle and `/orchestrate`, TUI
+- Later (#657): a parked wait that holds no run slot, per-child model choice, TUI
   hosting, and a cost cap.
 
 ## Change requests

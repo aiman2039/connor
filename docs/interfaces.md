@@ -484,6 +484,7 @@ in progress". In the web UI, type `/` at the start of the agent composer, or pre
 | --- | --- |
 | `/help [command]` | list commands and keys (TUI overlay; web: the Commands center view), or one command |
 | `/new [goal]` | new thread in the current scope (same as `n`), with an optional goal |
+| `/orchestrate [goal]` | web only: new lead thread (#657) in the current scope, as New thread's "Lead thread" switch; it may start and follow threads (`spawn_thread`, `prompt_thread`, …; docs/agent.md "Lead threads"). Fleet's "Stop children" cancels its working threads |
 | `/fork` | fork the open thread after its last finished reply (same as `f`) |
 | `/clear` | clear the visible transcript only; the thread and its history stay (open it again to see all) |
 | `/threads` (`/resume`) | TUI: focus the thread list; web: open the thread picker |

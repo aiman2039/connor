@@ -47,11 +47,34 @@ impl ServeThreads {
             branch: header.worktree.map(|wt| wt.branch),
         })
     }
+
+    async fn follow_up(&self, id: &str, prompt: String) -> Result<(), BackendError> {
+        let lock = self.state.agent_lock(id).await;
+        // A run that started since the lead looked (the user, another call) keeps it.
+        let Ok(guard) = lock.try_lock_owned() else {
+            return Err(RouteHelpers::run_in_progress(id));
+        };
+        let input = AgentInput::Message {
+            text: prompt,
+            images: Vec::new(),
+        };
+        let _run = RouteHelpers::launch_run(&self.state, id, input, guard)?;
+        Ok(())
+    }
 }
 
 impl ThreadHost for ServeThreads {
     fn spawn(&self, spawn: ThreadSpawn) -> HostFuture<'_, Result<SpawnedThread, String>> {
         Box::pin(async move { self.start(spawn).await.map_err(|err| err.to_string()) })
+    }
+
+    fn prompt(&self, id: &str, prompt: String) -> HostFuture<'_, Result<(), String>> {
+        let id = id.to_string();
+        Box::pin(async move {
+            self.follow_up(&id, prompt)
+                .await
+                .map_err(|err| err.to_string())
+        })
     }
 
     fn rows(&self) -> Result<Vec<ThreadSummary>, String> {

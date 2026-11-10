@@ -18,6 +18,8 @@ export interface NewDraft {
   goal: string;
   /** `provider|model`. */
   model: string;
+  /** A lead thread (#657): it may start and follow threads in `connor serve`. */
+  orchestrate?: boolean;
 }
 
 /** "Agent with this selection": start a new thread or continue one. */

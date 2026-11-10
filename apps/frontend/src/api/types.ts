@@ -459,6 +459,8 @@ export type AgentEvent =
   | { type: 'stream_reset' }
   /** What the child of a running `delegate` call does now (display only). */
   | { type: 'delegate_progress'; tool_call_id: string; child_thread: string; component: string; progress: ChildProgress }
+  /** A lead's `wait_threads` call waits on `threads` threads (#657; display only). */
+  | { type: 'threads_waiting'; tool_call_id: string; threads: number }
   /** The run machine took a transition. */
   | ({ type: 'phase' } & RunPhaseView)
   | { type: string; [key: string]: unknown };

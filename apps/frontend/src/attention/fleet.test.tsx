@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentThreadHeader, AgentThreadStatus } from '../api/types.js';
 import { FleetBoard } from './FleetBoard.js';
-import { changedLine, fleetCards } from './fleet.js';
+import { changedLine, fleetCards, workingChildren } from './fleet.js';
 
 const t = (id: string, status: AgentThreadStatus, more: Partial<AgentThreadHeader> = {}): AgentThreadHeader => ({
   id,
@@ -71,5 +71,37 @@ describe('fleet board', () => {
     const working = html.slice(html.lastIndexOf('data-testid="fleet-card"'));
     expect(working).not.toContain('Approve once');
     expect(working).toContain('>Open<');
+  });
+});
+
+describe('fleet stop children (#657)', () => {
+  const threads = [
+    t('lead', 'working', { orchestrate: true }),
+    t('k1', 'working', { parent: 'lead', spawned_by_call: 'c1' }),
+    t('k2', 'working', { parent: 'lead', spawned_by_call: 'c2' }),
+    t('k3', 'blocked', { parent: 'lead', spawned_by_call: 'c3' }),
+    t('d1', 'working', { parent: 'lead', delegated_by_call: 'c4' }),
+    t('solo', 'working'),
+  ];
+  const board = (confirmStop?: string) =>
+    renderToStaticMarkup(
+      <FleetBoard threads={threads} activeId={null} nowMs={1} onOpen={() => undefined} onClose={() => undefined} onChanged={() => undefined} details={{}} confirmStop={confirmStop} />,
+    );
+
+  it('cancels only the working threads the lead spawned', () => {
+    expect(workingChildren(threads, 'lead').map((c) => c.id)).toEqual(['k1', 'k2']);
+    expect(workingChildren(threads, 'solo')).toEqual([]);
+  });
+
+  it('offers Stop children on a lead with working children, and asks to confirm first', () => {
+    const html = board();
+    expect(html.match(/>Stop children</g)).toHaveLength(1);
+    expect(html).not.toContain('The lead runs on');
+    const confirm = board('lead');
+    expect(confirm).toContain('Stop 2 working threads this lead started? The lead runs on.');
+    expect(confirm).toMatch(/role="alertdialog" aria-label="Stop children"/);
+    expect(confirm).toContain('>Stop 2</button>');
+    expect(confirm).toContain('>Cancel</button>');
+    expect(confirm).not.toContain('>Stop children<');
   });
 });
