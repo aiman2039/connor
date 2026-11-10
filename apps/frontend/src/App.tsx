@@ -58,6 +58,8 @@ import { useChartOverlays } from './workspace/useChartOverlays.js';
 import { useGraphActions, useGraphData } from './workspace/useGraphActions.js';
 import { copyText, paletteCommands, useAgentRequest, useCommandPalette, useFilePreview, useNewThreadKey, usePromptPreview } from './workspace/usePreviews.js';
 import { useAttention } from './attention/useAttention.js';
+import { FleetBoard } from './attention/FleetBoard.js';
+import { inspectorTab } from './workspace/Dock.js';
 import { freshUi } from './chart/nodeUi.js';
 import { canDrill, childComponents, hasSymbols, ownerComponent } from './chart/componentLevel.js';
 import { TopBar, type AppTab } from './workspace/toolbar/TopBar.js';
@@ -93,8 +95,10 @@ export default function App() {
   const { rootNodes, rootEdges, rootDeclared, rootGraph, graphModeRef, graphMode, ui, patchUi, source, graphCommit } = graph;
   const [busy, setBusy] = useState('');
   const { toasts, setToasts, notify, notifyError, dismissToast } = useToasts();
-  const [rightTab, setRightTab] = useState<RightTab>('queue');
-  const nav = useNavigation({ graphModeRef, rootGraph, rootDeclared, setBusy, notify, notifyError, showInspector: () => setRightTab('inspector') });
+  const [rightTab, setRightTab] = useState<RightTab>('agent');
+  /** A chart pick shows the Inspector, except over an Agent tab that waits for an approval. */
+  const showInspectorRef = useRef(() => setRightTab('inspector'));
+  const nav = useNavigation({ graphModeRef, rootGraph, rootDeclared, setBusy, notify, notifyError, showInspector: () => showInspectorRef.current() });
   const { level, setLevel, trail, levelCache, selectedId, setSelectedId, treeSelected, setTreeSelected, selectedIds, setSelectedIds, selectedEdge, setSelectedEdge } = nav;
   const { chartLimit, setChartLimit, revealedIds, setRevealedIds, goToTrailIndex, drillIntoNode, openFromTree, openFileAt } = nav;
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('files');
@@ -175,6 +179,15 @@ export default function App() {
   const { agentThreads, threadQueue, blockedTarget, refreshAgentThreads, selectQueueThread, openQueueAtScope, submitQueue } = queue;
 
   const activeScopeFolder = threadQueue?.scope ?? '.';
+  const activeBlocked = agentThreads.some((t) => t.id === activeThreadId && t.status === 'blocked');
+  showInspectorRef.current = () => setRightTab((tab) => inspectorTab(tab, activeBlocked));
+  /** The Fleet / Needs-You board in the center pane. */
+  const [fleetOpen, setFleetOpen] = useState(false);
+  const openFleet = () => {
+    setActiveTab('workspace');
+    setFleetOpen(true);
+    void refreshAgentThreads();
+  };
   const visibleAgentThreads = byAttention(agentThreads.filter((t) => !t.archived && !t.delegated_by_call));
 
   // Root shows the component skeleton; every drilled level replaces it with real folder contents.
@@ -688,7 +701,12 @@ export default function App() {
             attention={attention.report}
             nowMs={attention.nowMs}
             onNewThread={newThread}
-            onPage={setActiveTab}
+            onFleet={openFleet}
+            fleetOpen={fleetOpen}
+            onPage={(page) => {
+              setActiveTab(page);
+              if (page === 'workspace') setFleetOpen(false);
+            }}
           />
 
           <section className="canvas-col">
@@ -832,7 +850,21 @@ export default function App() {
               noSession={healthState === 'auth'}
             />
 
-            {agentCenterOpen ? (
+            {fleetOpen ? (
+              <FleetBoard
+                threads={agentThreads}
+                activeId={activeThreadId}
+                nowMs={attention.nowMs}
+                onOpen={(id) => {
+                  setActiveThreadId(id);
+                  setRightTab('agent');
+                  setDockOpen(true);
+                  setFleetOpen(false);
+                }}
+                onClose={() => setFleetOpen(false)}
+                onChanged={() => void refreshAgentThreads()}
+              />
+            ) : agentCenterOpen ? (
               <div ref={setAgentCenterSlot} className="agent-center-slot" />
             ) : machineCenter ?? (matrixOn && graphMode === 'components' ? (
               <DsmView
@@ -1020,6 +1052,7 @@ export default function App() {
                   onOpenFile={openFileAt}
                   onOpenOnChart={openOnChart}
                   onShowClaims={() => openClaims({})}
+                  onShowFleet={openFleet}
                   onOpenQueue={(q) => void queue.openQueueForThread(q)}
                   onModelCall={() => void refreshHealth()}
                 />

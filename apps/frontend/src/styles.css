@@ -5808,3 +5808,100 @@ button.topbar-icon {
   line-height: 15px;
 }
 
+
+.attention-stalled {
+  flex: none;
+  font-size: var(--fs-sm);
+  color: var(--danger);
+}
+
+/* ---------- Fleet / Needs-You board (#661) ---------- */
+
+.fleet {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fleet-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.fleet-head h2 {
+  margin: 0;
+  font-size: var(--fs-lg, 16px);
+}
+.fleet-head .icon {
+  margin-left: auto;
+}
+.fleet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.fleet-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fleet-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.fleet-card.child {
+  margin-left: 18px;
+}
+.fleet-card.active {
+  border-color: var(--accent);
+}
+.fleet-card.state-blocked {
+  border-left: 3px solid var(--warn);
+}
+.fleet-card.state-error {
+  border-left: 3px solid var(--danger);
+}
+.fleet-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.fleet-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--ink);
+}
+.fleet-age,
+.fleet-meta {
+  font-size: var(--fs-sm);
+  color: var(--faint);
+}
+.fleet-pending {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: var(--fs-sm);
+  color: var(--warn);
+}
+.fleet-actions {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.fleet-diff pre {
+  max-height: 260px;
+  overflow: auto;
+  font-size: var(--fs-sm);
+}

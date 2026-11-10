@@ -132,6 +132,7 @@ impl Controller {
             }
             (PickKind::Queue, 'b') => self.split_item(&id, None),
             (PickKind::Queue, 's') => self.submit_queue(SubmitChoice::Plain),
+            (PickKind::Fleet, _) => self.fleet_key(&id, key),
             _ => Ok(()),
         }
     }

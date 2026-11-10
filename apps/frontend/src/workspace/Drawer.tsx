@@ -33,6 +33,9 @@ interface Props {
   nowMs: number;
   /** `New thread` (⌘N): the new-thread dialog in the Agent tab. */
   onNewThread: () => void;
+  /** The Fleet / Needs-You board (center pane); `fleetOpen` marks it in the nav. */
+  onFleet: () => void;
+  fleetOpen: boolean;
   /** The pages of the app (Chart is the workspace). */
   onPage: (page: RailPage) => void;
 }
@@ -80,6 +83,10 @@ export function Drawer(p: Props) {
 
       <nav className="rail-nav" aria-label="Workspace">
         {view('threads', 'Threads', threads.length)}
+        <button className={`rail-item${p.fleetOpen ? ' active' : ''}`} onClick={p.onFleet} title="Every thread that needs you or works, with Approve once, Deny, Diff and Open">
+          <span>Fleet</span>
+          {p.attention && <span className="tab-count">{p.attention.blocked + p.attention.error + p.attention.done + p.attention.working}</span>}
+        </button>
         <button className="rail-item" onClick={() => p.onPage('workspace')}>
           Chart
         </button>

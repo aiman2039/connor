@@ -19418,7 +19418,7 @@
         "path": "apps/frontend/src/agent/AgentPanel",
         "kind": "Function",
         "name": "AgentPanel",
-        "signature": "function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onOpenQueue }: Props)"
+        "signature": "function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue }: Props)"
       },
       {
         "path": "apps/frontend/src/agent/AgentPanel",
@@ -20512,7 +20512,7 @@
         "path": "apps/frontend/src/agent/panel/commandHandlers",
         "kind": "TypeAlias",
         "name": "CommandInputs",
-        "signature": "type CommandInputs = ActionInputs & ThreadActions & { /** `/threads`: each increment opens the thread picker. */ setThreadPicker: (update: (n: number) => number) => void; setShowArchived: (on: boolean) => void; setRewindOpen: (open: boolean) => void; onOpenFile?: (path: string, line: number) => void; onShowClaims?: () => void; onOpenQueue?: (request: QueueRequest) => void; }"
+        "signature": "type CommandInputs = ActionInputs & ThreadActions & { /** `/threads`: each increment opens the thread picker. */ setThreadPicker: (update: (n: number) => number) => void; setShowArchived: (on: boolean) => void; setRewindOpen: (open: boolean) => void; onOpenFile?: (path: string, line: number) => void; onShowClaims?: () => void; onShowFleet?: () => void; onOpenQueue?: (request: QueueRequest) => void; }"
       },
       {
         "path": "apps/frontend/src/agent/panel/panelLogic",
@@ -23989,6 +23989,60 @@
         "signature": "function AttentionList({ report, nowMs, activeId, onPick }: Props)"
       },
       {
+        "path": "apps/frontend/src/attention/FleetBoard",
+        "kind": "Function",
+        "name": "FleetBoard",
+        "signature": "function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChanged, details }: Props)"
+      },
+      {
+        "path": "apps/frontend/src/attention/FleetBoard",
+        "kind": "Interface",
+        "name": "CardDetail",
+        "signature": "interface CardDetail"
+      },
+      {
+        "path": "apps/frontend/src/attention/FleetBoard::CardDetail",
+        "kind": "Field",
+        "name": "diff",
+        "signature": "diff?: WorktreeDiff | null"
+      },
+      {
+        "path": "apps/frontend/src/attention/FleetBoard::CardDetail",
+        "kind": "Field",
+        "name": "pending",
+        "signature": "pending?: Approval | null"
+      },
+      {
+        "path": "apps/frontend/src/attention/fleet",
+        "kind": "Function",
+        "name": "changedLine",
+        "signature": "function changedLine(thread: Pick<AgentThreadHeader, 'worktree'>, files: number | null | undefined): string"
+      },
+      {
+        "path": "apps/frontend/src/attention/fleet",
+        "kind": "Function",
+        "name": "fleetCards",
+        "signature": "function fleetCards(threads: readonly AgentThreadHeader[]): FleetCard[]"
+      },
+      {
+        "path": "apps/frontend/src/attention/fleet",
+        "kind": "Interface",
+        "name": "FleetCard",
+        "signature": "interface FleetCard"
+      },
+      {
+        "path": "apps/frontend/src/attention/fleet::FleetCard",
+        "kind": "Field",
+        "name": "children",
+        "signature": "children: AgentThreadHeader[]"
+      },
+      {
+        "path": "apps/frontend/src/attention/fleet::FleetCard",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "thread: AgentThreadHeader"
+      },
+      {
         "path": "apps/frontend/src/attention/groups",
         "kind": "Constant",
         "name": "ATTENTION_GROUPS",
@@ -23999,6 +24053,12 @@
         "kind": "Function",
         "name": "attentionGroups",
         "signature": "function attentionGroups(report: AttentionReport | null, nowMs: number): AttentionGroup[]"
+      },
+      {
+        "path": "apps/frontend/src/attention/groups",
+        "kind": "Function",
+        "name": "stalledText",
+        "signature": "function stalledText(secs: number): string"
       },
       {
         "path": "apps/frontend/src/attention/groups",
@@ -24071,6 +24131,12 @@
         "kind": "Field",
         "name": "parent",
         "signature": "parent: string | null"
+      },
+      {
+        "path": "apps/frontend/src/attention/groups::AttentionItem",
+        "kind": "Field",
+        "name": "stalled",
+        "signature": "stalled?: string"
       },
       {
         "path": "apps/frontend/src/attention/useAttention",
@@ -30053,6 +30119,12 @@
         "kind": "Function",
         "name": "Dock",
         "signature": "function Dock({ open, tab, setTab, resize, queueCount, blocked, onAllowOnce, onWiden, onDeny, children }: Props)"
+      },
+      {
+        "path": "apps/frontend/src/workspace/Dock",
+        "kind": "Function",
+        "name": "inspectorTab",
+        "signature": "function inspectorTab(current: RightTab, agentBlocked: boolean): RightTab"
       },
       {
         "path": "apps/frontend/src/workspace/Dock",

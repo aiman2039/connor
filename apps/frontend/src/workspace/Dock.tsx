@@ -5,6 +5,12 @@ import { Resizer } from '../ui/Resizer.js';
 
 export type RightTab = 'queue' | 'agent' | 'inspector' | 'claims';
 
+/** The tab a chart pick (node or edge) shows: the Inspector, unless the Agent tab is open
+ * on a thread that waits for an approval (the pick must not hide the question). */
+export function inspectorTab(current: RightTab, agentBlocked: boolean): RightTab {
+  return current === 'agent' && agentBlocked ? 'agent' : 'inspector';
+}
+
 const TABS: { id: RightTab; label: string }[] = [
   { id: 'queue', label: 'Queue' },
   { id: 'agent', label: 'Agent' },

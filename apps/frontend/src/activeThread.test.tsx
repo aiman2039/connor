@@ -31,6 +31,8 @@ describe('one active thread', () => {
         attention={null}
         nowMs={0}
         onNewThread={noop}
+        onFleet={noop}
+        fleetOpen={false}
         onPage={noop}
       />,
     );

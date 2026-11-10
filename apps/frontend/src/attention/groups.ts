@@ -17,6 +17,15 @@ export interface AttentionItem {
   /** `5m ago` and the like, from the thread's last activity. */
   age: string;
   parent: string | null;
+  /** `stalled 6m` for a working run that sent no event past the server's limit. */
+  stalled?: string;
+}
+
+/** `stalled 45s`, `stalled 6m`, `stalled 2h` from the server's `stalled_secs`. */
+export function stalledText(secs: number): string {
+  if (secs < 60) return `stalled ${secs}s`;
+  if (secs < 3600) return `stalled ${Math.floor(secs / 60)}m`;
+  return `stalled ${Math.floor(secs / 3600)}h`;
 }
 
 export interface AttentionGroup {
@@ -32,7 +41,13 @@ export interface AttentionGroup {
  * and its threads (newest first, as the server sends them), each with its age. */
 export function attentionGroups(report: AttentionReport | null, nowMs: number): AttentionGroup[] {
   if (!report) return [];
-  const item = (t: ThreadAttention): AttentionItem => ({ id: t.id, label: t.label ?? 'Empty thread', age: timeAgo(nowMs, t.last_ms), parent: t.parent });
+  const item = (t: ThreadAttention): AttentionItem => ({
+    id: t.id,
+    label: t.label ?? 'Empty thread',
+    age: timeAgo(nowMs, t.last_ms),
+    parent: t.parent,
+    stalled: t.stalled_secs ? stalledText(t.stalled_secs) : undefined,
+  });
   return ATTENTION_GROUPS.map((g) => ({
     ...g,
     count: report[g.status],

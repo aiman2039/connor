@@ -1,0 +1,31 @@
+import type { AgentThreadHeader, AgentThreadStatus } from '../api/types.js';
+import { byAttention } from '../agent/agentView.js';
+
+/** The states the Fleet board shows: every thread that is not idle. */
+const ON_BOARD: ReadonlySet<AgentThreadStatus> = new Set(['blocked', 'error', 'done', 'working']);
+
+export interface FleetCard {
+  thread: AgentThreadHeader;
+  /** Delegated sub-agents of this thread that are on the board, under their parent. */
+  children: AgentThreadHeader[];
+}
+
+/** The Fleet board's cards: the threads that need the user or work (not idle, not
+ * archived), by attention then newest; a delegated child sits under its parent when the
+ * parent is a card, else it is a card of its own. */
+export function fleetCards(threads: readonly AgentThreadHeader[]): FleetCard[] {
+  const shown = byAttention(threads.filter((t) => !t.archived && ON_BOARD.has(t.status ?? 'idle')));
+  const ids = new Set(shown.map((t) => t.id));
+  const nested = (t: AgentThreadHeader) => Boolean(t.delegated_by_call && t.parent && t.parent !== t.id && ids.has(t.parent));
+  return shown
+    .filter((t) => !nested(t))
+    .map((thread) => ({ thread, children: shown.filter((c) => nested(c) && c.parent === thread.id) }));
+}
+
+/** The card's change line: `3 files changed`, `no changes`, or `no worktree`. */
+export function changedLine(thread: Pick<AgentThreadHeader, 'worktree'>, files: number | null | undefined): string {
+  if (!thread.worktree) return 'no worktree';
+  if (files === undefined || files === null) return 'changes: …';
+  if (files === 0) return 'no changes';
+  return `${files} file${files === 1 ? '' : 's'} changed`;
+}

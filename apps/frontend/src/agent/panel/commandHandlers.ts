@@ -24,6 +24,7 @@ export type CommandInputs = ActionInputs &
     setRewindOpen: (open: boolean) => void;
     onOpenFile?: (path: string, line: number) => void;
     onShowClaims?: () => void;
+    onShowFleet?: () => void;
     onOpenQueue?: (request: QueueRequest) => void;
   };
 
@@ -36,7 +37,7 @@ export function commandHandlers(c: CommandInputs): Record<string, (args: string[
   const { setCenter, setDiffView, setConnorView, setInspectView, setSummaryEdit, setInput } = c;
   const { setClearedAt, setContextBox, setReview, setProvidersFocus, setDeleting, setThreadPicker, setShowArchived, setRewindOpen } = c;
   const { openHelp, startThread, startFromIssue, fork, pickModel, run, saveContext, removeWorktree, acceptRequest, dismissRequest, open, sendReview, queueCommand, showInspect, showProviders, archiveThread, setPlan, runInit } = c;
-  const { onOpenFile, onShowClaims, onOpenQueue } = c;
+  const { onOpenFile, onShowClaims, onShowFleet, onOpenQueue } = c;
   return {
     // Thread group (#265)
     help: (args) => openHelp(args[0]),
@@ -326,6 +327,7 @@ export function commandHandlers(c: CommandInputs): Record<string, (args: string[
     },
     components: () => showInspect('components'),
     claims: () => onShowClaims?.(),
+    fleet: () => onShowFleet?.(),
     feedback: () => showInspect('feedback'),
     goal: (args) => {
       if (!thread) return;

@@ -66,6 +66,8 @@ pub enum PickKind {
     Delete,
     /// `/terminal-setup`: Enter adds the lines to the terminal's config file.
     TerminalSetup,
+    /// `/fleet`: Enter opens the thread, `a` approves once, `d` denies, `v` shows its diff.
+    Fleet,
 }
 
 /// `/login`: the masked key prompt. Holds only what the screen shows (never the key).

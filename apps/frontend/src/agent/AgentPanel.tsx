@@ -78,6 +78,8 @@ interface Props {
   onOpenOnChart?: (folder: string) => void;
   /** Opens the Claims tab beside the inspector (`/claims`). */
   onShowClaims?: () => void;
+  /** `/fleet`: the Fleet / Needs-You board in the center pane. */
+  onShowFleet?: () => void;
   /** `/bisect`: opens the Queue tab for a scope (and asks the model for items). */
   onOpenQueue?: (request: QueueRequest) => void;
   /** A model call ended, so the status in the top bar may have changed. */
@@ -85,7 +87,7 @@ interface Props {
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onOpenQueue }: Props) {
+export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue }: Props) {
   const core = useAgentThread();
   const { threads, thread, notes, busy, running, error, setError, showError, setNotes, setThread, models, refreshModels, mainId, setMainId, listed, requests, refreshRequests, refreshList } = core;
   const views = useCenterViews(thread !== null, onCenterChange);
@@ -219,7 +221,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);
 
-  const commandHandlers = buildCommandHandlers({ ...inputs, ...actions, setThreadPicker, setShowArchived, setRewindOpen, onOpenFile, onShowClaims, onOpenQueue });
+  const commandHandlers = buildCommandHandlers({ ...inputs, ...actions, setThreadPicker, setShowArchived, setRewindOpen, onOpenFile, onShowClaims, onShowFleet, onOpenQueue });
 
   /** A `!` line: run the command through the agent's gate, or send `!!text` as `!text`. */
   function submitBang(text: string, line: NonNullable<ReturnType<typeof parseBang>>) {
