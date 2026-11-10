@@ -52,7 +52,8 @@ The root `.connor.md` can ask every component (the root itself is exempt) for a 
 
   - `require boundary`: a `never` line (a folder, `never crate:…`, `never effect …`);
   - `require layer`: a `layer` line, its own or one of a component above it;
-  - `require expose`: an `expose` line, for each component another component `uses`;
+  - `require expose`: an `expose` line, for each component that another component `uses`,
+    not counting its own descendants and ancestors (an `expose` line does not limit them);
   - `require effects`: an `effects` line;
   - `require holds`: a `holds` or `unverified` line.
 

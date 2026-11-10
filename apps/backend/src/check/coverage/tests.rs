@@ -38,6 +38,24 @@ fn without_require_lines_gaps_are_counted_not_reported() {
 }
 
 #[test]
+fn expose_is_asked_only_of_components_used_from_outside_their_family() {
+    let components = [
+        component(".", "component ."),
+        component("a", "component a\nuses a/b"),
+        component("a/b", "component a/b\nuses a"),
+        component("a/b/c", "component a/b/c\nuses a/b"),
+        component("d", "component d\nuses a/b/c"),
+    ];
+    let rules = CoverageHelpers::components(&components);
+    let expose = rule(&rules, "expose");
+    assert_eq!(
+        expose.totals.keys().collect::<Vec<_>>(),
+        ["a/b/c"],
+        "uses from a descendant or an ancestor are inside the component: no `expose` limits them"
+    );
+}
+
+#[test]
 fn require_boundary_fails_a_component_without_never() {
     let components = [
         component(".", "component .\nrequire boundary"),
