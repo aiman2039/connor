@@ -275,6 +275,412 @@ entry: HistoryEntry | null, };
 export type FindingsTrend = { commits: Array<TrendCommit>, };
 
 /**
+ * Stable rule codes. A diagnostic fails the check unless allowed; [`Code::is_warning`]
+ * codes are reported and do not fail it.
+ */
+export type CheckCode = "C0001" | "C0002" | "C0003" | "C0004" | "C0005" | "C0006" | "C0007" | "C0008" | "C0009" | "C0010" | "C0011" | "C0012" | "C0013" | "C0014" | "C0015" | "C0016" | "C0017" | "C0018" | "C0019" | "C0020" | "C0021" | "C0022" | "C0023" | "C0024" | "C0025" | "C0026" | "C0027" | "C0028" | "C0029" | "C0030" | "C0031" | "C0032" | "C0033" | "C0034";
+
+/**
+ * One finding. Field order defines the sort order: file, line, code, message.
+ */
+export type CheckDiagnostic = { 
+/**
+ * Repo-relative path, `/`-separated.
+ */
+file: string, 
+/**
+ * 1-based line, when known.
+ */
+line: number | null, code: CheckCode, message: string, help: string | null, 
+/**
+ * Component whose `.connor.jsonc` may hold an `allow` for this finding.
+ */
+component: string | null, 
+/**
+ * What the finding is about, matched against `allow.target`.
+ */
+target: string | null, 
+/**
+ * The stage that reports the finding (1 to 4).
+ */
+stage: number, };
+
+/**
+ * The single verdict of a claim.
+ */
+export type ClaimVerdict = { "state": "proven" } | { "state": "violated" } | { "state": "open" } | { "state": "excepted", reason: string, until?: string, issue?: string, } | { "state": "unchecked", why: string, };
+
+/**
+ * One claim of a component's spec, with its verdict.
+ */
+export type CheckClaim = { 
+/**
+ * Stable across runs: component, kind and a key that does not depend on lines.
+ */
+id: string, component: string, kind: ClaimKind, file: string, line: number | null, 
+/**
+ * The source folder of the claim (`uses`/`never`: the component; a step: its `from`).
+ */
+from: string, 
+/**
+ * The target folder.
+ */
+to: string, 
+/**
+ * Short text for one line: `uses apps/backend`, `check: a.f -> b.g`.
+ */
+label: string, 
+/**
+ * The flow or machine name.
+ */
+group?: string, verdict: ClaimVerdict, 
+/**
+ * Evidence (a code reference) or the finding's message.
+ */
+detail?: string, 
+/**
+ * A proven claim's backing references, in order: for a flow step one for `->` and
+ * `=>`, the shortest chain of calls for `~>`; for a `uses` the smallest reference; for
+ * an `expose` line one use per name from another component. For an `expose` line with
+ * hidden uses (C0019), those uses.
+ */
+witness?: Array<WitnessHop>, 
+/**
+ * A `never direct` claim: only direct dependencies count, not chains.
+ */
+direct?: boolean, };
+
+/**
+ * A finding that an `allow` covers, for what it does not show as a claim
+ * (an allowed undeclared dependency has no `uses` claim).
+ */
+export type CheckException = { code: CheckCode, component: string, target: string, reason: string, 
+/**
+ * The last day the `allow` covers the finding.
+ */
+until?: string, 
+/**
+ * The issue that tracks the end of the exception.
+ */
+issue?: string, file: string, line: number | null, };
+
+/**
+ * One real dependency inside a cycle, with its first evidence.
+ */
+export type CycleEdge = { from: string, to: string, file: string, line: number | null, via: string, };
+
+/**
+ * A set of components that depend on each other. `members` and `edges` are sorted.
+ */
+export type CheckCycle = { 
+/**
+ * `cycle-<8 hex>`, stable while the members stay the same. The `allow` target.
+ */
+id: string, members: Array<string>, edges: Array<CycleEdge>, };
+
+/**
+ * One entry point or component a coverage rule does not cover.
+ */
+export type CoverageGap = { 
+/**
+ * Where to look: the route's file, the `entry` line's spec, or the component's spec.
+ */
+file: string, line: number | null, 
+/**
+ * The component an `allow` for the gap goes into.
+ */
+component: string, 
+/**
+ * The `allow` target: the handler symbol (`Type::method`) or the rule.
+ */
+target: string, 
+/**
+ * In words: `GET /api/check -> run_check`, `entry apps/cli.Run::run`, or the component.
+ */
+label: string, 
+/**
+ * The coverage baseline records this gap, so it is not a finding.
+ */
+baselined: boolean, };
+
+/**
+ * One coverage rule: how many entry points or components the specs cover.
+ */
+export type CoverageRule = { 
+/**
+ * As written after `require`: `flows for entries`, `boundary`, ….
+ */
+rule: string, 
+/**
+ * The root spec has the `require` line, so a gap not in the baseline is a finding.
+ */
+required: boolean, covered: number, total: number, 
+/**
+ * The entry points or components the rule does not cover, sorted.
+ */
+gaps: Array<CoverageGap>, };
+
+/**
+ * The coverage of one check run, rule by rule (`flows for entries` only when the flow
+ * stage ran).
+ */
+export type CheckCoverage = { rules: Array<CoverageRule>, };
+
+/**
+ * The declared dependencies of one component, from its spec or `.connor.jsonc`.
+ */
+export type ComponentIntent = { component: string, 
+/**
+ * The file the intent comes from: `.connor.md`, else `.connor.jsonc`.
+ */
+file: string, uses: Array<string>, never: Array<string>, };
+
+/**
+ * `connor check` for the chart overlays: findings, each component's declared intent,
+ * the parsed specs, and the claims with their verdicts.
+ */
+export type CheckResponse = { diagnostics: Array<CheckDiagnostic>, intents: Array<ComponentIntent>, specs: Array<SpecView>, cycles: Array<CheckCycle>, evidence: EvidenceSummary, claims: Array<CheckClaim>, exceptions: Array<CheckException>, snapshot: CheckSnapshot, coverage: CheckCoverage, index: Array<LiveIndexStatus>, 
+/**
+ * Set by `?component=` or `?scope=`: the component whose findings the reply keeps.
+ */
+component?: string, };
+
+/**
+ * A parsed spec. Every item keeps its 1-based line for diagnostics.
+ */
+export type SpecView = { component: string, purpose: string | null, uses: Array<SpecFolderRef>, never: Array<SpecFolderRef>, 
+/**
+ * `expose <name>, …`: the only symbols other components may use. Empty: no limit.
+ */
+expose: Array<SpecExposed>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, 
+/**
+ * False when the root spec says `acyclic off` (no C0015 findings).
+ */
+acyclic: boolean, 
+/**
+ * `stability stable|unstable`; stable when not written.
+ */
+stability: SpecStability, 
+/**
+ * Third-party packages and effects.
+ */
+packages?: PackageRules, 
+/**
+ * `layer <name>`: the component's layer. Child components inherit it.
+ */
+layer?: SpecNamed, 
+/**
+ * `tag <name>, …`: the component's tags. Child components inherit them.
+ */
+tags?: Array<SpecNamed>, 
+/**
+ * Root only, `layers app > service > domain`: the layers from top to bottom. A
+ * component may depend on its own layer and the layers below it.
+ */
+layers?: Array<SpecNamed>, 
+/**
+ * Root only, `tag ui never tag infra`.
+ */
+tag_rules?: Array<SpecTagRule>, 
+/**
+ * Root only, `require <rule>`: opt-in rules for every component.
+ */
+requires?: Array<SpecRequired>, 
+/**
+ * `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a
+ * job). With the root `require flows for entries`, a flow must start at each one.
+ */
+entries?: Array<SpecEntry>, 
+/**
+ * `holds "<text>"` statements with the tests that prove them.
+ */
+holds?: Array<SpecHolds>, 
+/**
+ * `unverified "<text>" reason "<why>"` statements: true, but nothing proves them yet.
+ */
+unverified?: Array<SpecUnverified>, };
+
+/**
+ * `holds "<text>"` and its indented `by` lines: a behaviour of the component and the
+ * tests that prove it.
+ */
+export type SpecHolds = { text: string, by: Array<SpecEvidence>, line: number, };
+
+/**
+ * One `by` line of a `holds`.
+ */
+export type SpecEvidence = { test: SpecEvidenceTest, line: number, };
+
+/**
+ * The test a `by` line names.
+ */
+export type SpecEvidenceTest = { "kind": "symbol", endpoint: SpecEndpoint, } | { "kind": "titled", file: string, title: string, };
+
+/**
+ * `unverified "<text>" reason "<why>"`.
+ */
+export type SpecUnverified = { text: string, reason: string, line: number, };
+
+/**
+ * `entry <folder>.<symbol>`: an entry point that is not an HTTP route.
+ */
+export type SpecEntry = { endpoint: SpecEndpoint, line: number, };
+
+/**
+ * One opt-in rule of the root spec.
+ */
+export type SpecRequirement = "allow_until" | "reviewed" | "flows_for_entries" | "boundary" | "layer" | "expose" | "effects" | "holds";
+
+/**
+ * `require <rule>` and its line.
+ */
+export type SpecRequired = { rule: SpecRequirement, line: number, };
+
+/**
+ * How a public API change of the component is reported (C0013 or C0020).
+ */
+export type SpecStability = "stable" | "unstable";
+
+/**
+ * A name with its line: a layer or a tag.
+ */
+export type SpecNamed = { name: string, line: number, };
+
+/**
+ * `tag <from> never tag <to>`: a component tagged `from` must not depend on one tagged `to`.
+ */
+export type SpecTagRule = { from: string, to: string, line: number, };
+
+export type SpecFolderRef = { folder: string, line: number, 
+/**
+ * `never direct <folder>`: forbids only a direct dependency, not a chain.
+ */
+direct?: boolean, };
+
+/**
+ * One `expose` name: a symbol of the component (`run`, `Type`, `Type::method`, `module`).
+ * It also exposes the members of a type and the items of a module it names.
+ */
+export type SpecExposed = { name: string, line: number, };
+
+/**
+ * `allow <code> <target> reason "<text>" [until YYYY-MM-DD] [issue #<n>]`.
+ */
+export type SpecAllow = { code: string, target: string, reason: string, 
+/**
+ * Last day the allow covers its finding (UTC); after it, the allow is expired.
+ */
+until?: string, 
+/**
+ * The issue that tracks the end of the exception: `#123` or a link.
+ */
+issue?: string, line: number, };
+
+export type SpecFlow = { name: string, line: number, steps: Array<SpecFlowStep>, emits: Array<SpecFlowEmit>, };
+
+/**
+ * One step of a flow: `[branch] <from> -> <to>` (a call), `=>` (a type or value use) or
+ * `~> <to> [within <n>]` (a chain of calls).
+ */
+export type SpecFlowStep = { from: SpecEndpoint, to: SpecEndpoint, kind: SpecStepKind, 
+/**
+ * `branch`: the step leaves an earlier point of the flow, not the previous step.
+ */
+branch?: boolean, 
+/**
+ * `within <n>` of a `~>` step; `None` means [`FlowStep::DEFAULT_HOPS`].
+ */
+within?: number, line: number, };
+
+/**
+ * What a step claims.
+ */
+export type SpecStepKind = "call" | "type_use" | "reach";
+
+/**
+ * `emits <folder>.<symbol>`: the flow produces this symbol.
+ */
+export type SpecFlowEmit = { event: SpecEndpoint, line: number, };
+
+/**
+ * A `machine` block: one state machine, compared with its enum and transition table in
+ * the code and searched exhaustively (dead ends, unreachable states, invariant breaks).
+ */
+export type SpecMachine = { name: string, line: number, 
+/**
+ * The code enum; states are its variants in snake_case.
+ */
+states_enum: SpecEndpoint, 
+/**
+ * The code table of `(From, Event, To)` entries.
+ */
+table: SpecEndpoint, initial: string, terminal: Array<string>, transitions: Array<SpecTransition>, invariants: Array<SpecInvariant>, };
+
+/**
+ * `<from> -> <to> on <event>`.
+ */
+export type SpecTransition = { from: string, to: string, event: string, line: number, };
+
+/**
+ * `invariant <from> -> <to> via <state>`: every path passes through `state`.
+ * `invariant never <from> -> <to>`: no path exists (`via` is `None`).
+ */
+export type SpecInvariant = { from: string, to: string, via: string | null, line: number, };
+
+/**
+ * `folder` or `folder.symbol` (root: `.` or `.symbol`).
+ */
+export type SpecEndpoint = { folder: string, symbol: string | null, };
+
+/**
+ * Where a third-party package comes from.
+ */
+export type PackageManager = "crate" | "npm";
+
+/**
+ * `crate:<name>[::<module>…]` or `npm:<name>`.
+ */
+export type PackageRef = { manager: PackageManager, name: string, 
+/**
+ * Module path inside the package (`crate:std::fs` -> `["fs"]`); empty for all of it.
+ */
+path?: Array<string>, line: number, };
+
+/**
+ * `effect <name> = <package>, …`: a named set of packages (root spec only).
+ */
+export type EffectSet = { name: string, members: Array<PackageRef>, line: number, };
+
+/**
+ * `effects none` (empty `allowed`) or `effects net, fs`: the only effects the component's
+ * own code may have.
+ */
+export type EffectsDecl = { allowed: Array<string>, line: number, };
+
+/**
+ * One name in `never effect <name>, …`.
+ */
+export type EffectRef = { name: string, line: number, };
+
+/**
+ * All third-party rules of one spec.
+ */
+export type PackageRules = { 
+/**
+ * `uses crate:…` / `uses npm:…`: once a component lists one package of a kind, every
+ * package of that kind it depends on must be listed.
+ */
+uses: Array<PackageRef>, 
+/**
+ * `never crate:…` / `never npm:…`.
+ */
+never: Array<PackageRef>, 
+/**
+ * `effect <name> = …` (root spec only).
+ */
+effect_sets: Array<EffectSet>, effects: EffectsDecl | null, never_effects: Array<EffectRef>, };
+
+/**
  * `GET /api/check/explain/{code}`: the page of `connor check --explain <code>`.
  */
 export type CodeExplanation = { 

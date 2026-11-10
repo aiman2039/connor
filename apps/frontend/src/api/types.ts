@@ -1,14 +1,19 @@
-// Types that match the Rust API types come from `generated.ts` (see `apps/backend/src/routes/contract.rs`).
+// Types that match the Rust API types come from `generated.ts` (see `apps/backend/src/routes/contract_test.rs`).
 // The others are hand-written; `generated.check.ts` keeps them in step with the server.
 export type {
   AgentWorktree,
   Approval,
   BlockedTarget,
+  CheckCoverage,
+  CheckException,
   CheckSnapshot,
   ClaimKind,
+  ClaimVerdict,
   CodeExplanation,
-  StatementProposal,
+  ComponentIntent,
   ComponentStatus,
+  CoverageGap,
+  CoverageRule,
   CustomCommand,
   EvidenceSummary,
   FilePreview,
@@ -23,19 +28,20 @@ export type {
   PrCheck,
   PrComment,
   PrDraft,
-  PrPanel,
   PreviewFinding,
+  PrPanel,
+  RunActionState,
+  RunActionView,
   RunEvent,
   RunPhase,
   RunPhaseView,
-  RunTransition,
   RuntimeEdge,
-  RunActionState,
-  RunActionView,
   RuntimeReport,
+  RunTransition,
   SpecApplied,
   SpecPreview,
   SpecProposal,
+  StatementProposal,
   ThreadForge,
   TodoItem,
   TrendCommit,
@@ -46,15 +52,19 @@ import type {
   AgentWorktree,
   Approval,
   BlockedTarget,
+  CheckCoverage,
+  CheckException,
   CheckSnapshot,
   ClaimKind,
+  ClaimVerdict,
+  ComponentIntent,
   ComponentStatus,
-  StatementProposal,
   CustomCommand,
   EvidenceSummary,
   Freshness,
   ItemState,
   RunPhaseView,
+  StatementProposal,
   TodoItem,
   TurnGateView,
 } from './generated';
@@ -424,21 +434,6 @@ export interface CheckDiagnostic {
   target: string | null;
 }
 
-export interface ComponentIntent {
-  component: string;
-  file: string;
-  uses: string[];
-  never: string[];
-}
-
-/** One verdict per claim. */
-export type ClaimVerdict =
-  | { state: 'proven' }
-  | { state: 'violated' }
-  | { state: 'open' }
-  | { state: 'excepted'; reason: string; until?: string; issue?: string }
-  | { state: 'unchecked'; why: string };
-
 /** One claim of a spec, with its verdict (see `docs/check.md`). */
 export interface CheckClaim {
   id: string;
@@ -472,20 +467,6 @@ export interface WitnessHop {
   toFolder?: string | null;
   file: string;
   line: number;
-}
-
-/** A finding covered by an `allow`. */
-export interface CheckException {
-  code: string;
-  component: string;
-  target: string;
-  reason: string;
-  /** The last day (`YYYY-MM-DD`) the `allow` covers the finding. */
-  until?: string;
-  /** The issue that tracks the end of the exception (`#123` or a link). */
-  issue?: string;
-  file: string;
-  line: number | null;
 }
 
 export interface SpecEndpoint {
@@ -539,35 +520,6 @@ export interface CheckCycle {
   id: string;
   members: string[];
   edges: { from: string; to: string }[];
-}
-
-/** An entry point or component that a coverage rule does not cover. */
-export interface CoverageGap {
-  file: string;
-  line: number | null;
-  /** The component an `allow` for the gap goes into. */
-  component: string;
-  /** The `allow` target: the handler symbol or the rule. */
-  target: string;
-  /** `GET /api/check -> run_check`, `entry apps/cli.Run::run`, or the component. */
-  label: string;
-  /** `connor-coverage.json` records it, so it is not a finding. */
-  baselined: boolean;
-}
-
-/** One coverage rule: `flows for entries`, `boundary`, `layer`, `expose`, `effects`, `holds`. */
-export interface CoverageRule {
-  rule: string;
-  /** The root spec says `require <rule>`. */
-  required: boolean;
-  covered: number;
-  total: number;
-  gaps: CoverageGap[];
-}
-
-/** What the specs cover (`connor check -v`). `flows for entries` only when stage 4 ran. */
-export interface CheckCoverage {
-  rules: CoverageRule[];
 }
 
 export interface CheckResponse {
