@@ -8,8 +8,9 @@
 //! Neither indexer builds or runs the project's code (#619):
 //! - `scip-python` (pyright) only parses. Without `--environment` it runs `pip` with the
 //!   `python` on `PATH` to list installed packages, which starts that interpreter and any
-//!   `.pth` file of its site-packages; Connor passes an empty environment file instead,
-//!   so no Python process starts.
+//!   `.pth` file of its site-packages; Connor writes the environment file itself instead,
+//!   from the `*.dist-info` folders (`METADATA`, `RECORD`) of the virtual environments in
+//!   the project folder, read as text, so no Python process starts.
 //! - `scip-go` loads packages with `go list`. `GOTOOLCHAIN=local` stops a `toolchain`
 //!   line in `go.mod` from downloading and running another Go; `CGO_ENABLED=0` keeps cgo
 //!   and the C compiler out (no `#cgo` flags of the repo run). `go list` may still fetch
@@ -36,7 +37,9 @@ pub(super) const SCIP_PYTHON_PACKAGE: &str = "@sourcegraph/scip-python";
 /// The Go module of the Go indexer's program.
 pub(super) const SCIP_GO_MODULE: &str = "github.com/sourcegraph/scip-go/cmd/scip-go";
 /// Part of the Python and Go index keys: a change in how Connor runs them rebuilds.
-pub(super) const KEY_TAG: &str = "langs-v1";
+pub(super) const KEY_TAG: &str = "langs-v2";
+/// The module scip-go names the Go standard library with.
+const GO_STDLIB_MODULE: &str = "github.com/golang/go/src";
 /// Environment for `scip-go`: no other toolchain, no cgo.
 pub(super) const GO_ENV: [(&str, &str); 2] = [("GOTOOLCHAIN", "local"), ("CGO_ENABLED", "0")];
 
@@ -97,6 +100,76 @@ impl LangIndexers {
         }
     }
 
+    /// The index key tag of `kind`: [`KEY_TAG`], and for Python the installed packages
+    /// (their `*.dist-info` folder names carry name and version), so an install rebuilds.
+    pub(super) fn key_tag(workspace_root: &Path, kind: &IndexerKind) -> String {
+        match kind {
+            IndexerKind::Python { project } => {
+                let installed: Vec<String> =
+                    PythonEnvironment::dist_infos(&workspace_root.join(project))
+                        .iter()
+                        .filter_map(|d| Some(d.file_name()?.to_string_lossy().into_owned()))
+                        .collect();
+                format!("{KEY_TAG}\n{}", installed.join(","))
+            }
+            _ => KEY_TAG.to_string(),
+        }
+    }
+
+    /// The package an index names its own code with (`manager` as in SCIP symbols): the
+    /// `--project-name` of `scip-python`, the `module` of `go.mod` for `scip-go`.
+    pub(super) fn own_package(
+        workspace_root: &Path,
+        prefix: &str,
+        manager: &str,
+    ) -> Option<String> {
+        let dir = workspace_root.join(prefix);
+        match manager {
+            "python" if PYTHON_MANIFESTS.iter().any(|m| dir.join(m).is_file()) => {
+                Some(Self::project_name(&dir))
+            }
+            "gomod" => {
+                let text = std::fs::read_to_string(dir.join("go.mod")).ok()?;
+                text.lines().find_map(|line| {
+                    let module = line.trim().strip_prefix("module")?;
+                    module.starts_with(char::is_whitespace).then(|| {
+                        module
+                            .split("//")
+                            .next()
+                            .unwrap_or("")
+                            .trim()
+                            .trim_matches('"')
+                            .to_string()
+                    })
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// The `--project-name` of a Python project: its folder name.
+    pub(super) fn project_name(project_dir: &Path) -> String {
+        project_dir
+            .canonicalize()
+            .ok()
+            .and_then(|dir| dir.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "root".to_string())
+    }
+
+    /// The package of a `scip-go` external symbol: its module, or for the standard
+    /// library the package path (`net/http`), taken from the symbol's first descriptor.
+    pub(super) fn go_package(module: &str, symbol: &str) -> String {
+        if module != GO_STDLIB_MODULE {
+            return module.to_string();
+        }
+        let descriptors = symbol.splitn(5, ' ').nth(4).unwrap_or("");
+        let path = match descriptors.strip_prefix('`') {
+            Some(rest) => rest.split('`').next(),
+            None => descriptors.split(['/', '#', '.', '(']).next(),
+        };
+        path.filter(|p| !p.is_empty()).unwrap_or("std").to_string()
+    }
+
     /// `~/go/bin/scip-go`: where `go install` puts it when `GOBIN` is unset.
     fn go_bin() -> Option<PathBuf> {
         let home = std::env::var_os("HOME")?;
@@ -122,7 +195,7 @@ impl LangIndexers {
     }
 
     /// Program and arguments (without `--output`) and environment of one run, in the
-    /// project folder. `environment` is the empty package list for `scip-python`.
+    /// project folder. `environment` is the package list for `scip-python`.
     pub(super) fn command(
         kind: &IndexerKind,
         bin: String,
@@ -158,14 +231,110 @@ impl LangIndexers {
     }
 }
 
-/// An empty `scip-python` environment (`[]`) in a new file under the temp folder, never
-/// in the repo. Removed on drop.
+/// The packages installed in a Python project's virtual environments, read from files.
+pub(super) struct PythonEnvironment;
+
+impl PythonEnvironment {
+    /// `site-packages` of each virtual environment directly in the project folder (a
+    /// folder with `pyvenv.cfg`, such as `.venv`): `lib/python3.*/site-packages` or
+    /// `Lib/site-packages`.
+    fn site_packages(project_dir: &Path) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for venv in Self::children(project_dir) {
+            if !venv.join("pyvenv.cfg").is_file() {
+                continue;
+            }
+            for lib in Self::children(&venv.join("lib")) {
+                let python = lib
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("python"));
+                if python && lib.join("site-packages").is_dir() {
+                    out.push(lib.join("site-packages"));
+                }
+            }
+            if venv.join("Lib/site-packages").is_dir() {
+                out.push(venv.join("Lib/site-packages"));
+            }
+        }
+        out
+    }
+
+    fn children(dir: &Path) -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir())
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// Every `*.dist-info` folder of the project's virtual environments, sorted.
+    pub(super) fn dist_infos(project_dir: &Path) -> Vec<PathBuf> {
+        Self::site_packages(project_dir)
+            .iter()
+            .flat_map(|site| Self::children(site))
+            .filter(|dir| dir.extension().is_some_and(|e| e == "dist-info"))
+            .collect()
+    }
+
+    /// The `scip-python` environment: `[{"name", "version", "files"}]`, one entry per
+    /// installed distribution, `files` its `.py`/`.pyi` files relative to `site-packages`
+    /// (from `RECORD`). A distribution without a `Name` in `METADATA` is left out.
+    pub(super) fn packages(project_dir: &Path) -> serde_json::Value {
+        let mut out = Vec::new();
+        for dist in Self::dist_infos(project_dir) {
+            let metadata = std::fs::read_to_string(dist.join("METADATA")).unwrap_or_default();
+            let field = |key: &str| {
+                metadata
+                    .lines()
+                    .take_while(|line| !line.is_empty())
+                    .find_map(|line| line.strip_prefix(key)?.strip_prefix(':'))
+                    .map(|v| v.trim().to_string())
+            };
+            let Some(name) = field("Name") else {
+                continue;
+            };
+            let record = std::fs::read_to_string(dist.join("RECORD")).unwrap_or_default();
+            let files: Vec<String> = record
+                .lines()
+                .filter_map(Self::record_path)
+                .filter(|path| {
+                    (path.ends_with(".py") || path.ends_with(".pyi"))
+                        && !path.starts_with("../")
+                        && !path.starts_with('/')
+                })
+                .collect();
+            out.push(serde_json::json!({
+                "name": name,
+                "version": field("Version").unwrap_or_default(),
+                "files": files,
+            }));
+        }
+        serde_json::Value::Array(out)
+    }
+
+    /// The path of one `RECORD` line (`path,hash,size`; the path may be quoted).
+    fn record_path(line: &str) -> Option<String> {
+        let path = match line.strip_prefix('"') {
+            Some(rest) => rest.split('"').next()?,
+            None => line.split(',').next()?,
+        };
+        (!path.is_empty()).then(|| path.to_string())
+    }
+}
+
+/// A `scip-python` environment in a new file under the temp folder, never in the repo.
+/// Removed on drop.
 pub(super) struct EnvironmentFile {
     path: PathBuf,
 }
 
 impl EnvironmentFile {
-    pub(super) fn create() -> Result<Self, String> {
+    /// The environment of the project in `project_dir` ([`PythonEnvironment::packages`]).
+    pub(super) fn create(project_dir: &Path) -> Result<Self, String> {
         let path = std::env::temp_dir().join(format!(
             "connor-scip-python-env-{}-{}.json",
             std::process::id(),
@@ -178,7 +347,9 @@ impl EnvironmentFile {
             .create_new(true)
             .open(&path)
             .map_err(|err| format!("cannot create {}: {err}", path.display()))?;
-        std::io::Write::write_all(&mut file, b"[]\n")
+        let mut body = PythonEnvironment::packages(project_dir).to_string();
+        body.push('\n');
+        std::io::Write::write_all(&mut file, body.as_bytes())
             .map_err(|err| format!("cannot write {}: {err}", path.display()))?;
         Ok(Self { path })
     }
@@ -228,6 +399,89 @@ mod tests {
     }
 
     #[test]
+    fn the_python_environment_is_read_from_dist_info_files() {
+        let dir = repo(&[
+            ".venv/pyvenv.cfg",
+            "scripts/not-a-venv/lib/python3.12/site-packages/x-1.dist-info/METADATA",
+        ]);
+        let site = dir.join(".venv/lib/python3.12/site-packages");
+        let dist = site.join("requests-2.31.0.dist-info");
+        std::fs::create_dir_all(&dist).unwrap();
+        std::fs::write(
+            dist.join("METADATA"),
+            "Metadata-Version: 2.1\nName: requests\nVersion: 2.31.0\n\nName: not a header\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dist.join("RECORD"),
+            "requests/__init__.py,sha256=x,1\n\"requests/a,b.py\",,\nrequests-2.31.0.dist-info/METADATA,,\n../../../bin/x.py,,\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(site.join("broken-1.dist-info")).unwrap();
+        assert_eq!(
+            PythonEnvironment::packages(&dir),
+            serde_json::json!([{
+                "name": "requests",
+                "version": "2.31.0",
+                "files": ["requests/__init__.py", "requests/a,b.py"],
+            }]),
+            "only the venv's packages, never a path outside site-packages"
+        );
+        let python = IndexerKind::Python {
+            project: ".".to_string(),
+        };
+        let tag = LangIndexers::key_tag(&dir, &python);
+        assert_eq!(
+            tag,
+            format!("{KEY_TAG}\nbroken-1.dist-info,requests-2.31.0.dist-info")
+        );
+        let env = EnvironmentFile::create(&dir).unwrap();
+        let written: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(env.path()).unwrap()).unwrap();
+        assert_eq!(written[0]["name"], "requests");
+    }
+
+    #[test]
+    fn go_and_python_packages_of_external_symbols() {
+        assert_eq!(
+            LangIndexers::go_package(
+                "github.com/golang/go/src",
+                "scip-go gomod github.com/golang/go/src go1.22 `net/http`/Get()."
+            ),
+            "net/http"
+        );
+        assert_eq!(
+            LangIndexers::go_package(
+                "github.com/golang/go/src",
+                "scip-go gomod github.com/golang/go/src go1.22 fmt/Println()."
+            ),
+            "fmt"
+        );
+        assert_eq!(
+            LangIndexers::go_package(
+                "github.com/pkg/errors",
+                "scip-go gomod github.com/pkg/errors v0.9.1 `github.com/pkg/errors`/New()."
+            ),
+            "github.com/pkg/errors"
+        );
+        let dir = repo(&["svc/pyproject.toml"]);
+        std::fs::write(
+            dir.join("go.mod"),
+            "// header\nmodule example.com/m // the module\n\ngo 1.22\n",
+        )
+        .unwrap();
+        assert_eq!(
+            LangIndexers::own_package(&dir, "", "gomod").as_deref(),
+            Some("example.com/m")
+        );
+        assert_eq!(
+            LangIndexers::own_package(&dir, "svc", "python").as_deref(),
+            Some("svc")
+        );
+        assert_eq!(LangIndexers::own_package(&dir, "", "python"), None);
+    }
+
+    #[test]
     fn a_missing_indexer_names_its_install_command() {
         let python = IndexerKind::Python {
             project: "svc".to_string(),
@@ -249,7 +503,8 @@ mod tests {
 
     #[test]
     fn commands_never_start_project_code() {
-        let env = EnvironmentFile::create().unwrap();
+        let empty = TestRepo::new("scip-langs-empty");
+        let env = EnvironmentFile::create(&empty).unwrap();
         assert_eq!(std::fs::read_to_string(env.path()).unwrap(), "[]\n");
         let python = IndexerKind::Python {
             project: ".".to_string(),

@@ -173,13 +173,13 @@ impl IndexCacheHelpers {
             .map(|project| IndexerKind::Python { project });
         let go = go.into_iter().map(|module| IndexerKind::Go { module });
         for kind in python.chain(go) {
-            plans.push(Self::lang_plan(&sources, kind));
+            plans.push(Self::lang_plan(workspace_root, &sources, kind));
         }
         plans
     }
 
     /// A Python or Go index: label `python <project>` / `go <module>`.
-    fn lang_plan(sources: &SourceMap, kind: IndexerKind) -> IndexPlan {
+    fn lang_plan(workspace_root: &Path, sources: &SourceMap, kind: IndexerKind) -> IndexPlan {
         let (lang, short, folder) = match &kind {
             IndexerKind::Go { module } => ("go", "go", module.clone()),
             IndexerKind::Python { project } => ("python", "py", project.clone()),
@@ -192,7 +192,11 @@ impl IndexCacheHelpers {
         };
         IndexPlan {
             label: format!("{lang} {folder}"),
-            key: SourceHelpers::lang_key(sources, &kind, langs::KEY_TAG),
+            key: SourceHelpers::lang_key(
+                sources,
+                &kind,
+                &LangIndexers::key_tag(workspace_root, &kind),
+            ),
             dir_name: format!("{short}-{name}"),
             prefix: if folder == "." { String::new() } else { folder },
             kind,
@@ -501,19 +505,15 @@ impl IndexCacheHelpers {
         } else {
             "scip-python"
         };
+        let project_dir = workspace_root.join(project);
         // Kept until the run ends; removed on drop.
         let environment = match plan.kind {
             IndexerKind::Python { .. } => {
-                Some(langs::EnvironmentFile::create().map_err(IndexError::failed)?)
+                Some(langs::EnvironmentFile::create(&project_dir).map_err(IndexError::failed)?)
             }
             _ => None,
         };
-        let project_dir = workspace_root.join(project);
-        let name = project_dir
-            .canonicalize()
-            .ok()
-            .and_then(|dir| dir.file_name().map(|n| n.to_string_lossy().into_owned()))
-            .unwrap_or_else(|| "root".to_string());
+        let name = LangIndexers::project_name(&project_dir);
         LangIndexers::command(
             &plan.kind,
             bin,

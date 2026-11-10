@@ -12,6 +12,11 @@ pub enum PackageManager {
     Crate,
     /// `npm:<name>`: an npm package.
     Npm,
+    /// `pypi:<name>`: a Python distribution (the standard library is `python-stdlib`).
+    Pypi,
+    /// `go:<path>`: a Go module, or a standard library package (`go:net/http`). A rule
+    /// covers the paths below it (`go:net` covers `net/http`).
+    Go,
 }
 
 impl PackageManager {
@@ -20,11 +25,35 @@ impl PackageManager {
         match self {
             Self::Crate => "crate",
             Self::Npm => "npm",
+            Self::Pypi => "pypi",
+            Self::Go => "go",
+        }
+    }
+
+    /// `name` as this manager compares names: Cargo treats `-` and `_` alike, PyPI also
+    /// `.` and case (PEP 503).
+    pub fn normal(self, name: &str) -> String {
+        match self {
+            Self::Crate => name.replace('-', "_"),
+            Self::Pypi => {
+                let mut out = String::new();
+                for c in name.chars() {
+                    if matches!(c, '-' | '_' | '.') {
+                        if !out.ends_with('-') {
+                            out.push('-');
+                        }
+                    } else {
+                        out.push(c.to_ascii_lowercase());
+                    }
+                }
+                out
+            }
+            Self::Npm | Self::Go => name.to_string(),
         }
     }
 }
 
-/// `crate:<name>[::<module>…]` or `npm:<name>`.
+/// `crate:<name>[::<module>…]`, `npm:<name>`, `pypi:<name>` or `go:<path>`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PackageRef {
@@ -38,12 +67,16 @@ pub struct PackageRef {
 }
 
 impl PackageRef {
-    /// True when `text` starts like a package (`crate:` or `npm:`), valid or not.
+    /// True when `text` starts like a package (`crate:`, `npm:`, `pypi:` or `go:`), valid
+    /// or not.
     pub fn looks_like(text: &str) -> bool {
-        text.starts_with("crate:") || text.starts_with("npm:")
+        ["crate:", "npm:", "pypi:", "go:"]
+            .iter()
+            .any(|prefix| text.starts_with(prefix))
     }
 
-    /// Parses `crate:serde`, `crate:std::fs` or `npm:@scope/name`.
+    /// Parses `crate:serde`, `crate:std::fs`, `npm:@scope/name`, `pypi:requests` or
+    /// `go:github.com/pkg/errors`.
     pub fn parse(text: &str, line: usize) -> Option<Self> {
         let text = text.trim();
         if let Some(rest) = text.strip_prefix("crate:") {
@@ -62,13 +95,25 @@ impl PackageRef {
                 line,
             });
         }
-        let name = text.strip_prefix("npm:")?;
+        let (manager, name, extra) = if let Some(name) = text.strip_prefix("npm:") {
+            (PackageManager::Npm, name, &['@', '/'][..])
+        } else if let Some(name) = text.strip_prefix("pypi:") {
+            (PackageManager::Pypi, name, &[][..])
+        } else {
+            let name = text.strip_prefix("go:")?;
+            let clean = !name.starts_with('/') && !name.ends_with('/') && !name.contains("//");
+            (
+                PackageManager::Go,
+                name,
+                if clean { &['/', '~'][..] } else { &[][..] },
+            )
+        };
         let valid = !name.is_empty()
-            && name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '@' | '/'));
+            && name.chars().all(|c| {
+                c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') || extra.contains(&c)
+            });
         valid.then(|| Self {
-            manager: PackageManager::Npm,
+            manager,
             name: name.to_string(),
             path: Vec::new(),
             line,
@@ -85,14 +130,23 @@ impl PackageRef {
         out
     }
 
-    /// True when both name one package. Cargo treats `-` and `_` in names alike.
+    /// True when this rule names package `name` (see [`PackageManager::normal`]); a `go:`
+    /// rule also names the paths below it.
     pub fn same_package(&self, manager: PackageManager, name: &str) -> bool {
-        self.manager == manager && Self::normal(&self.name) == Self::normal(name)
+        if self.manager != manager {
+            return false;
+        }
+        let (rule, name) = (manager.normal(&self.name), manager.normal(name));
+        rule == name
+            || (manager == PackageManager::Go
+                && name
+                    .strip_prefix(&rule)
+                    .is_some_and(|rest| rest.starts_with('/')))
     }
 
     /// `name` with `-` written as `_`, the way Cargo compares crate names.
     pub fn normal(name: &str) -> String {
-        name.replace('-', "_")
+        PackageManager::Crate.normal(name)
     }
 }
 
@@ -262,7 +316,31 @@ mod tests {
                 .unwrap()
                 .same_package(PackageManager::Crate, "serde_json")
         );
-        for bad in ["crate:", "crate:a::", "npm:", "npm:a b", "pip:x"] {
+        let requests = PackageRef::parse("pypi:Requests_OAuthlib", 1).unwrap();
+        assert_eq!(requests.manager, PackageManager::Pypi);
+        assert!(requests.same_package(PackageManager::Pypi, "requests-oauthlib"));
+        assert!(requests.same_package(PackageManager::Pypi, "requests.oauthlib"));
+        let net = PackageRef::parse("go:net", 1).unwrap();
+        assert_eq!(net.text(), "go:net");
+        assert!(net.same_package(PackageManager::Go, "net/http"));
+        assert!(!net.same_package(PackageManager::Go, "netip"));
+        let errors = PackageRef::parse("go:github.com/pkg/errors", 1).unwrap();
+        assert!(errors.same_package(PackageManager::Go, "github.com/pkg/errors"));
+        assert!(!errors.same_package(PackageManager::Pypi, "github.com/pkg/errors"));
+        for bad in [
+            "crate:",
+            "crate:a::",
+            "npm:",
+            "npm:a b",
+            "pip:x",
+            "pypi:",
+            "pypi:a/b",
+            "go:",
+            "go:/x",
+            "go:x/",
+            "go:a//b",
+            "go:a::b",
+        ] {
             assert!(PackageRef::parse(bad, 1).is_none(), "{bad}");
         }
     }

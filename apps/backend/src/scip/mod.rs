@@ -21,6 +21,7 @@ pub use cache::IndexStatus;
 use cache::{IndexCacheHelpers, IndexError, IndexPlan};
 pub use cached::CachedGraph;
 pub use descriptor::SymbolPath;
+use langs::LangIndexers;
 pub(crate) use no_build::NoBuild;
 pub use routes::{RouteDef, RouteHelpers};
 use serde::Serialize;
@@ -159,7 +160,8 @@ pub struct ExternalRef {
     pub from_file: String,
     /// The package manager of the SCIP symbol (`cargo`, `npm`, `python`, `gomod`).
     pub manager: String,
-    /// The package name (`serde`, `std`, `@xyflow/react`).
+    /// The package name (`serde`, `std`, `@xyflow/react`, `requests`). For `gomod`, the
+    /// module path, or the package path for the Go standard library (`net/http`).
     pub package: String,
     /// The symbol's path inside the package, outermost first (`["fs", "read_to_string"]`).
     pub path: Vec<String>,
@@ -532,8 +534,22 @@ impl ScipHelpers {
         }
 
         // External symbol -> (manager, package, path), parsed once per symbol. The project's
-        // own npm package is not third-party: scip-typescript names some local types with it.
-        let own = Self::own_npm_package(workspace_root, prefix);
+        // own package is not third-party: scip-typescript names some local types with it,
+        // and a scip-python or scip-go index may name files it did not index.
+        let own: Vec<(&str, String)> = [
+            ("npm", Self::own_npm_package(workspace_root, prefix)),
+            (
+                "python",
+                LangIndexers::own_package(workspace_root, prefix, "python"),
+            ),
+            (
+                "gomod",
+                LangIndexers::own_package(workspace_root, prefix, "gomod"),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(manager, name)| Some((manager, name?)))
+        .collect();
         type Package = Option<(String, String, Vec<String>)>;
         let mut external_of: BTreeMap<&str, Package> = BTreeMap::new();
         let mut externals: BTreeMap<(String, String, String, Vec<String>, bool), u32> =
@@ -548,12 +564,19 @@ impl ScipHelpers {
                     let package = external_of
                         .entry(occ.symbol.as_str())
                         .or_insert_with(|| {
-                            let (manager, package) = ExternalRef::package_of(&occ.symbol)
-                                .filter(|&(m, p)| m != "npm" || own.as_deref() != Some(p))?;
+                            let (manager, package) =
+                                ExternalRef::package_of(&occ.symbol).filter(|&(m, p)| {
+                                    !own.iter().any(|(om, on)| *om == m && on == p)
+                                })?;
                             let path = SymbolPath::parse(&occ.symbol)
                                 .map(|p| p.segments)
                                 .unwrap_or_default();
-                            Some((manager.to_string(), package.to_string(), path))
+                            let package = if manager == "gomod" {
+                                LangIndexers::go_package(package, &occ.symbol)
+                            } else {
+                                package.to_string()
+                            };
+                            Some((manager.to_string(), package, path))
                         })
                         .clone();
                     if let (Some((manager, package, path)), Some(line0)) =
@@ -703,6 +726,8 @@ impl ScipHelpers {
             "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" => {
                 tree_sitter_typescript::LANGUAGE_TSX.into()
             }
+            "py" | "pyi" => tree_sitter_python::LANGUAGE.into(),
+            "go" => tree_sitter_go::LANGUAGE.into(),
             _ => return out,
         };
         if parser.set_language(&language).is_err() {
@@ -752,9 +777,12 @@ impl ScipHelpers {
             )
         };
         let name = match node.kind() {
-            "function_item" | "function_declaration" | "method_definition" => {
-                node.child_by_field_name("name").and_then(text)
-            }
+            // Rust, TypeScript and Go functions, TypeScript and Go methods, Python `def`.
+            "function_item"
+            | "function_declaration"
+            | "method_definition"
+            | "method_declaration"
+            | "function_definition" => node.child_by_field_name("name").and_then(text),
             // `const f = () => ...` and `{ f: () => ... }` are named by their binding.
             "variable_declarator" => node
                 .child_by_field_name("value")
@@ -913,6 +941,176 @@ mod tests {
         assert_eq!(
             ScipHelpers::ts_indexer_with(&dir, &dir.join("web"), None, &NpmInstaller),
             Some(dir.join("node_modules/.bin/scip-typescript"))
+        );
+    }
+
+    /// A hand-written index of one document, as scip-python or scip-go would write it
+    /// (neither indexer is needed): `(line, symbol, definition)` occurrences.
+    fn one_document(path: &str, occurrences: &[(i32, &str, bool)]) -> scip::types::Index {
+        scip::types::Index {
+            documents: vec![scip::types::Document {
+                relative_path: path.to_string(),
+                occurrences: occurrences
+                    .iter()
+                    .map(|(line, symbol, def)| scip::types::Occurrence {
+                        range: vec![*line, 4, 8],
+                        symbol: (*symbol).to_string(),
+                        symbol_roles: i32::from(*def),
+                        ..Default::default()
+                    })
+                    .collect(),
+                // Both indexers list what a document defines, kind unset.
+                symbols: occurrences
+                    .iter()
+                    .filter(|(_, _, def)| *def)
+                    .map(|(_, symbol, _)| scip::types::SymbolInformation {
+                        symbol: (*symbol).to_string(),
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    fn callers(graph: &ScipGraph) -> Vec<(String, u32, String)> {
+        let name = |id: &str| {
+            graph
+                .symbols
+                .iter()
+                .find(|s| s.id == id)
+                .map(|s| s.name.clone())
+                .unwrap_or_default()
+        };
+        graph
+            .refs
+            .iter()
+            .map(|r| {
+                (
+                    r.from_id.as_deref().map(name).unwrap_or_default(),
+                    r.line,
+                    name(&r.to_id),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn python_references_have_callers_and_pypi_packages() {
+        let dir = crate::scope::TestRepo::new("scip-python-graph");
+        std::fs::create_dir_all(dir.join("svc/app")).unwrap();
+        std::fs::write(
+            dir.join("svc/pyproject.toml"),
+            "[project]\nname = \"svc\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("svc/app/views.py"),
+            "import requests\n\ndef helper():\n    return 1\n\nclass View:\n    @staticmethod\n    def get(self):\n        requests.get(\"x\")\n        return helper()\n\nhelper()\n",
+        )
+        .unwrap();
+        let helper = "scip-python python svc 0.1 `app.views`/helper().";
+        let get = "scip-python python svc 0.1 `app.views`/View#get().";
+        let index = one_document(
+            "app/views.py",
+            &[
+                (
+                    0,
+                    "scip-python python requests 2.31.0 requests/__init__:",
+                    false,
+                ),
+                (2, helper, true),
+                (7, get, true),
+                (
+                    8,
+                    "scip-python python requests 2.31.0 `requests.api`/get().",
+                    false,
+                ),
+                (
+                    8,
+                    "scip-python python svc 0.1 `app.other`/missing().",
+                    false,
+                ),
+                (9, helper, false),
+                (11, helper, false),
+                (
+                    11,
+                    "scip-python python python-stdlib 3.11 builtins/print().",
+                    false,
+                ),
+            ],
+        );
+        let graph = ScipHelpers::graph_from_index(&dir, &index, "svc");
+        assert_eq!(
+            callers(&graph),
+            [("get".to_string(), 10, "helper".to_string())],
+            "a module-level call in the same file has no caller and is left out"
+        );
+        let packages: Vec<(&str, &str, u32)> = graph
+            .externals
+            .iter()
+            .map(|e| (e.manager.as_str(), e.package.as_str(), e.line))
+            .collect();
+        assert_eq!(
+            packages,
+            [
+                ("python", "python-stdlib", 12),
+                ("python", "requests", 1),
+                ("python", "requests", 9),
+            ],
+            "the project's own package is local code"
+        );
+    }
+
+    #[test]
+    fn go_references_have_callers_and_module_packages() {
+        let dir = crate::scope::TestRepo::new("scip-go-graph");
+        std::fs::write(dir.join("go.mod"), "module example.com/m\n\ngo 1.22\n").unwrap();
+        std::fs::write(
+            dir.join("main.go"),
+            "package main\n\nimport \"net/http\"\n\ntype S struct{}\n\nfunc (s *S) Serve() {\n\thelper()\n\thttp.Get(\"x\")\n}\n\nfunc helper() {}\n\nfunc main() {\n\terrors.New(\"x\")\n}\n",
+        )
+        .unwrap();
+        let serve = "scip-go gomod example.com/m 0.1 `example.com/m`/S#Serve().";
+        let helper = "scip-go gomod example.com/m 0.1 `example.com/m`/helper().";
+        let index = one_document(
+            "main.go",
+            &[
+                (6, serve, true),
+                (7, helper, false),
+                (
+                    8,
+                    "scip-go gomod github.com/golang/go/src go1.22 `net/http`/Get().",
+                    false,
+                ),
+                (11, helper, true),
+                (
+                    14,
+                    "scip-go gomod github.com/pkg/errors v0.9.1 `github.com/pkg/errors`/New().",
+                    false,
+                ),
+                (
+                    14,
+                    "scip-go gomod example.com/m 0.1 `example.com/m/gen`/Made().",
+                    false,
+                ),
+            ],
+        );
+        let graph = ScipHelpers::graph_from_index(&dir, &index, "");
+        assert_eq!(
+            callers(&graph),
+            [("Serve".to_string(), 8, "helper".to_string())]
+        );
+        let packages: Vec<(&str, &str)> = graph
+            .externals
+            .iter()
+            .map(|e| (e.manager.as_str(), e.package.as_str()))
+            .collect();
+        assert_eq!(
+            packages,
+            [("gomod", "github.com/pkg/errors"), ("gomod", "net/http")],
+            "the module's own symbols are local code"
         );
     }
 
