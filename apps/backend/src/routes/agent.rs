@@ -845,6 +845,27 @@ impl RouteHelpers {
         Ok(Json(diff))
     }
 
+    /// Components and declared dependencies (`uses`) the thread's worktree added or removed
+    /// against its base commit, uncommitted changes included. The chart's thread overlay
+    /// draws them.
+    pub(super) async fn agent_thread_compare(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+    ) -> Result<Json<crate::graph::GraphDiff>, BackendError> {
+        let (root, header, _) = Self::read_thread(&state, &id)?;
+        let worktree = Self::require_worktree(&header)?;
+        let dir = root.join(&worktree.path);
+        if !dir.is_dir() {
+            return Err(BackendError::BadRequest {
+                reason: format!("the worktree of thread `{id}` was removed"),
+            });
+        }
+        let base = worktree.base.clone();
+        let diff =
+            Self::off_loop(move || crate::graph::CompareHelpers::compare(&dir, &base)).await??;
+        Ok(Json(diff))
+    }
+
     /// Acts on the thread's worktree. `remove` deletes the folder and keeps the branch; it
     /// refuses uncommitted changes unless `force`.
     pub(super) async fn agent_thread_worktree(

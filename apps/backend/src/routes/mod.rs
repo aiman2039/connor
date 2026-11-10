@@ -321,6 +321,10 @@ impl RouteHelpers {
             )
             .route("/agent/threads/{id}/diff", get(Self::agent_thread_diff))
             .route(
+                "/agent/threads/{id}/compare",
+                get(Self::agent_thread_compare),
+            )
+            .route(
                 "/agent/threads/{id}/worktree",
                 post(Self::agent_thread_worktree),
             )

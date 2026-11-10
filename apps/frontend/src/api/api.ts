@@ -111,6 +111,8 @@ export const api = {
   addAgentContext: (id: string, text: string) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/context`, { text }),
   agentDiff: (id: string) => get<WorktreeDiff>(`/api/agent/threads/${id}/diff`),
+  /** Components and `uses` the thread's worktree added or removed against its base. */
+  agentCompare: (id: string) => get<GraphDiff>(`/api/agent/threads/${id}/compare`),
   /** The `@` picker: files best first, the scope's first (the thread's worktree when given). */
   files: (query: string, scope: string, thread?: string) =>
     get<{ files: string[] }>(

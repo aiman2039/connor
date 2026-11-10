@@ -41,6 +41,8 @@ import { claimsOverlay, placeClaims, placementSummary, uncoveredEdges, verdictSu
 import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, runtimeOverlay, runtimeSummary } from './chart/runtimeView.js';
 import { HistoryControls } from './chart/HistoryControls.js';
 import { FlowPlayback } from './flowplay/FlowPlayback.js';
+import { ThreadControls, useThreadMapData } from './threadmap/ThreadControls.js';
+import { THREAD_EDGE_STYLE, threadEdgeLabel, threadMap, threadMark, threadSummary } from './threadmap/threadMap.js';
 import { playbackSteps, stepEmphasis } from './flowplay/playback.js';
 import { trendByFolder, type TrendSeries } from './chart/trend.js';
 import {
@@ -277,6 +279,8 @@ export default function App() {
   const [selectedFlow, setSelectedFlow] = useState('');
   /** Flow playback: the picked step of the selected flow; `null` = all steps. */
   const [flowStep, setFlowStep] = useState<number | null>(null);
+  /** Thread overlay: the agent thread shown on the chart; '' for none. */
+  const [overlayThread, setOverlayThread] = useState('');
   /** Component roles to show; empty = all. */
   const [roleFilter, setRoleFilter] = useState<Set<string>>(new Set());
   /** Change heat (git); `null` when off. */
@@ -445,6 +449,7 @@ export default function App() {
     (routeFrom || routePath) && 'route',
     roleFilter.size > 0 && 'role',
     selectedFlow && 'flow',
+    overlayThread && 'thread',
     diffData && 'compare',
     heatData && 'heat',
     trendData && 'trend',
@@ -1023,6 +1028,11 @@ export default function App() {
     return null;
   }, [selectedFlow, checkData, graphMode, visibleFolders]);
   const flowCurrent = flowView && flowStep !== null && flowStep < flowView.steps.length ? flowStep : null;
+  const threadData = useThreadMapData(overlayThread, agentThreads, notifyError);
+  const threadView = useMemo(
+    () => (threadData && graphMode === 'components' ? threadMap(threadData, visibleFolders) : null),
+    [threadData, graphMode, visibleFolders],
+  );
   const heat = useMemo(
     () => (heatData && graphMode === 'components' ? heatByFolder(heatData.components, visibleFolders) : new Map<string, number>()),
     [heatData, graphMode, visibleFolders],
@@ -1691,6 +1701,7 @@ export default function App() {
         trend: trendSeries.get(n.folder),
         added: diffView?.addedNodes.has(n.folder) ?? false,
         inFlow: flowView?.nodes.has(n.folder) ?? false,
+        thread: threadView ? threadMark(threadView, n.folder) : undefined,
         direction: layoutDir,
         detail: nodeDetail,
         onDrillIn: () => openCard(n),
@@ -1806,6 +1817,24 @@ export default function App() {
       },
     ];
   });
+  const threadRfEdges: Edge[] = (threadView?.edges ?? []).flatMap((t) => {
+    const source = nodeIdByFolder.get(t.from);
+    const target = nodeIdByFolder.get(t.to);
+    if (!source || !target) return [];
+    const style = THREAD_EDGE_STYLE[t.kind];
+    return [
+      {
+        id: `thread-${t.kind}-${t.from}-${t.to}`,
+        source,
+        target,
+        label: threadEdgeLabel(t),
+        type: edgeType,
+        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: style.color },
+        style: { stroke: style.color, strokeWidth: 2.2, strokeDasharray: style.dash },
+        className: `thread-edge thread-${t.kind}`,
+      },
+    ];
+  });
   const runtimeRfEdges: Edge[] = (runtimeView ?? []).flatMap((r) => {
     const source = nodeIdByFolder.get(r.from);
     const target = nodeIdByFolder.get(r.to);
@@ -1843,7 +1872,7 @@ export default function App() {
     ];
   });
   const upward = layerParts ? upwardEdges(visibleEdges, layerParts, layers.order.length) : null;
-  const canvasEdges: Edge[] = [...rfEdges, ...overlayRfEdges, ...flowRfEdges, ...diffRfEdges, ...runtimeRfEdges, ...proposalRfEdges].map(
+  const canvasEdges: Edge[] = [...rfEdges, ...overlayRfEdges, ...flowRfEdges, ...threadRfEdges, ...diffRfEdges, ...runtimeRfEdges, ...proposalRfEdges].map(
     (e) =>
       upward?.has(`${e.source}→${e.target}`) && !(selectedEdge && e.source === selectedEdge.from && e.target === selectedEdge.to)
         ? {
@@ -2218,6 +2247,14 @@ export default function App() {
                         setSelectedFlow(v);
                         setFlowStep(null);
                       }}
+                    />
+
+                    <ThreadControls
+                      threads={agentThreads}
+                      value={overlayThread}
+                      disabled={graphMode !== 'components'}
+                      onChange={setOverlayThread}
+                      onRefresh={() => void refreshAgentThreads()}
                     />
 
                     <span className="overlay-label">Compare</span>
@@ -2685,6 +2722,7 @@ export default function App() {
                     {' · check out of date'}
                   </span>
                 )}
+                {threadView && ` · ${threadSummary(threadView)}`}
                 {overlayActive && claimCount > 0 && ` · claims: ${verdictSummary(checkData.claims)} · ${claimPlaces}`}
               </span>
               {overview && depEdges.length > 0 && !overlayActive && !flowView && !diffView && !runtimeView && (

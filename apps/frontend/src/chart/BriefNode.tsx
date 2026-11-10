@@ -28,6 +28,8 @@ export interface BriefNodeData {
   added: boolean;
   /** Part of the declared flow drawn on the chart. */
   inFlow: boolean;
+  /** Thread overlay: holds the thread's scope, has files its worktree changed, or both. */
+  thread?: 'scope' | 'touched' | 'both';
   /** The selected node depends on this one (focus). */
   upstream: boolean;
   /** On the highlighted route. */
@@ -109,7 +111,7 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         ...(d.heat > 0 ? { boxShadow: `inset 0 0 0 999px rgba(240, 120, 60, ${(0.08 + d.heat * 0.32).toFixed(2)})` } : {}),
         ...(d.cardSize ? { width: d.cardSize.width, height: d.cardSize.height, overflow: 'hidden' } : {}),
       }}
-      className={`brief-node${d.dense ? ' dense' : compact ? ' compact' : ''}${d.cardSize && d.cardSize.height < 50 ? ' tight' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}${d.dimmed ? ' dimmed' : ''}`}
+      className={`brief-node${d.dense ? ' dense' : compact ? ' compact' : ''}${d.cardSize && d.cardSize.height < 50 ? ' tight' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.thread ? ` thread-${d.thread}` : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}${d.dimmed ? ' dimmed' : ''}`}
     >
       <Handle type="target" position={targetPos} />
       <div className="brief-head">

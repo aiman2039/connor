@@ -4614,3 +4614,14 @@ th.dsm-hot {
 .flow-witness-none {
   color: var(--faint);
 }
+
+/* Thread overlay (#383): the card of the thread's scope, and cards its worktree changed. */
+.brief-node.thread-scope,
+.brief-node.thread-both {
+  box-shadow: 0 0 0 3px var(--accent-line);
+}
+
+.brief-node.thread-touched,
+.brief-node.thread-both {
+  border-color: var(--warn);
+}
