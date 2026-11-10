@@ -165,27 +165,23 @@ impl IndexCacheHelpers {
     ) -> Result<(scip::types::Index, IndexStatus), String> {
         let started = Instant::now();
         let target = Self::file(workspace_root, plan);
-        let cached = target.is_file();
-        if !cached {
-            Self::build(workspace_root, plan, &target)?;
-        }
-        let (index, from_cache) = match Self::read(&target) {
-            Ok(index) => {
-                if cached {
+        let (index, from_cache) = if target.is_file() {
+            match Self::read(&target) {
+                Ok(index) => {
                     Self::touch(&target);
+                    (index, true)
                 }
-                (index, cached)
+                Err(reason) => {
+                    tracing::warn!(
+                        "{}: cached index is unreadable ({reason}); rebuilding",
+                        plan.label
+                    );
+                    let _ = std::fs::remove_file(&target);
+                    (Self::fresh(workspace_root, plan, &target)?, false)
+                }
             }
-            Err(reason) if cached => {
-                tracing::warn!(
-                    "{}: cached index is unreadable ({reason}); rebuilding",
-                    plan.label
-                );
-                let _ = std::fs::remove_file(&target);
-                Self::build(workspace_root, plan, &target)?;
-                (Self::read(&target)?, false)
-            }
-            Err(reason) => return Err(format!("{}: {reason}", plan.label)),
+        } else {
+            (Self::fresh(workspace_root, plan, &target)?, false)
         };
         let status = IndexStatus {
             indexer: plan.label.clone(),
@@ -194,6 +190,48 @@ impl IndexCacheHelpers {
             from_cache,
         };
         Ok((index, status))
+    }
+
+    /// Runs the indexer into the cache file `target` and decodes it.
+    fn fresh(
+        workspace_root: &Path,
+        plan: &IndexPlan,
+        target: &Path,
+    ) -> Result<scip::types::Index, String> {
+        let out = Self::build_target(plan, target);
+        Self::build(workspace_root, plan, &out)?;
+        let index = Self::read(&out).map_err(|reason| format!("{}: {reason}", plan.label));
+        if out != target {
+            let _ = std::fs::remove_file(&out);
+        }
+        index
+    }
+
+    /// `target`, or a temp file used once when the cache folder cannot be written: a
+    /// `connor check` run by an agent command, whose sandbox keeps `.connor-cache`
+    /// read-only so that no command can plant an index the turn gate would trust.
+    fn build_target(plan: &IndexPlan, target: &Path) -> PathBuf {
+        if target.parent().is_some_and(Self::writable) {
+            return target.to_path_buf();
+        }
+        std::env::temp_dir().join(format!(
+            "connor-index-{}-{}-{}.scip",
+            plan.dir_name,
+            plan.key,
+            std::process::id()
+        ))
+    }
+
+    /// True when a file can be made in `dir` (created if missing). The probe ends in
+    /// `.tmp`, so [`Self::prune`] removes one a crash leaves.
+    fn writable(dir: &Path) -> bool {
+        if std::fs::create_dir_all(dir).is_err() {
+            return false;
+        }
+        let probe = dir.join(format!("probe.{}.tmp", std::process::id()));
+        let made = std::fs::write(&probe, b"").is_ok();
+        let _ = std::fs::remove_file(&probe);
+        made
     }
 
     /// Decodes an index file. An empty file or one without metadata counts as corrupt:
@@ -511,6 +549,30 @@ mod tests {
         };
         std::fs::create_dir_all(IndexCacheHelpers::cache_root(dir).join(&plan.dir_name)).unwrap();
         plan
+    }
+
+    /// A sandboxed `connor check` cannot write the cache folder: the index it builds goes
+    /// to a temp file instead, so the check still runs and nothing lands in the cache.
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_cache_builds_into_a_temp_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = fixture("read-only-cache", &[]);
+        let plan = plan_in(&dir, "k");
+        let target = IndexCacheHelpers::file(&dir, &plan);
+        assert_eq!(IndexCacheHelpers::build_target(&plan, &target), target);
+        let folder = target.parent().unwrap();
+        assert_eq!(
+            std::fs::read_dir(folder).unwrap().count(),
+            0,
+            "probe removed"
+        );
+        let set = |mode| std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode));
+        set(0o555).unwrap();
+        let out = IndexCacheHelpers::build_target(&plan, &target);
+        set(0o755).unwrap();
+        assert!(out.starts_with(std::env::temp_dir()), "{}", out.display());
+        assert!(!out.starts_with(&*dir), "{}", out.display());
     }
 
     /// The hang must end at the time limit, with the whole process group gone and no

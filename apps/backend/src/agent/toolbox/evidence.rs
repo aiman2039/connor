@@ -1,6 +1,6 @@
 //! Runs `holds` evidence tests through the same OS sandbox as the agent's commands: the
-//! repo is read-only except `target` and `.connor-cache`; temp dirs and the toolchain
-//! caches are writable. With no sandbox on the machine the tests run unsandboxed.
+//! repo is read-only except `target` (a test cannot write `.connor-cache`, where its own
+//! pass is kept); temp dirs and the toolchain caches are writable. With no sandbox on the machine the tests run unsandboxed.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -51,6 +51,7 @@ impl SandboxedEvidence {
 
 impl EvidenceRunner for SandboxedEvidence {
     fn run(&self, argv: &[String], cwd: &Path, timeout: Duration) -> Result<RunOutput, String> {
+        // A scope the policy keeps read-only: the tests get no writable repo folder but `target`.
         let policy = ToolHelpers::policy(&self.root, self.root.join(".connor-cache"));
         let wrapped = Sandbox::detect().wrap(argv, &policy);
         let output = ProcessHelpers::run_blocking(ProcessRequest {

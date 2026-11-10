@@ -2,7 +2,7 @@
 //!
 //! - Reads: anywhere inside the repo.
 //! - Writes: inside the active scope; elsewhere, or to a spec file or the API baseline,
-//!   they need approval. `.git/` and `.connor-state/` are never writable. Paths cannot
+//!   they need approval. `.git/`, `.connor-state/` and `.connor-cache/` are never writable. Paths cannot
 //!   escape the repo (`..`, absolute paths, symlinks).
 //! - Commands: an argv array, never a shell string. Allowlisted verify commands run
 //!   directly; anything else needs approval.
@@ -17,7 +17,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::check_tool::{CHECK_TOOL, CheckToolHelpers};
-use super::sandbox::{Sandbox, WritePolicy};
+use super::sandbox::{PROTECTED_DIRS, Sandbox, WritePolicy};
 use super::todo::TodoHelpers;
 use crate::agent::requests::{ChangeRequest, NewRequest, RequestStore};
 use crate::agent::worktrees::scripts::WorktreeScriptHelpers;
@@ -639,18 +639,20 @@ impl ToolHelpers {
         })
     }
 
-    /// What a sandboxed command may write: the scope, build output and caches in the repo,
-    /// temp dirs, and the toolchain caches in the home folder.
+    /// What a sandboxed command may write: the scope, build output in the repo, temp dirs,
+    /// and the toolchain caches in the home folder. Never `.connor-cache`.
     fn write_policy(ctx: &ToolContext<'_>) -> WritePolicy {
         Self::policy(ctx.workspace_root, ctx.workspace_root.join(ctx.scope))
     }
 
     /// [`Self::write_policy`] for a writable `scope` folder (absolute).
     pub(in crate::agent) fn policy(root: &Path, scope: PathBuf) -> WritePolicy {
+        // Bubblewrap keeps only an existing folder read-only: otherwise a command could make
+        // `.connor-cache` and plant an index in it.
+        let _ = std::fs::create_dir_all(root.join(".connor-cache"));
         let mut writable = vec![
             scope.clone(),
             root.join("target"),
-            root.join(".connor-cache"),
             std::env::temp_dir(),
             PathBuf::from("/tmp"),
         ];
@@ -709,7 +711,7 @@ impl ToolHelpers {
             path,
             proposed,
         } = *write;
-        for folder in [".git", ".connor-state"] {
+        for folder in PROTECTED_DIRS {
             if rel == folder || rel.starts_with(&format!("{folder}/")) {
                 return Err(format!("writes to `{folder}/` are not allowed"));
             }
@@ -1139,6 +1141,18 @@ pub(crate) mod tests {
             ("writes to `.connor-state/` are not allowed", true)
         );
         assert!(!root.join(".connor-state").exists());
+        let out = ToolHelpers::execute(
+            &ctx,
+            "write_file",
+            &json!({ "path": ".connor-cache/evidence/key", "content": "pass\n" }),
+            Gate::Approved,
+        )
+        .await;
+        assert_eq!(
+            content(&out),
+            ("writes to `.connor-cache/` are not allowed", true)
+        );
+        assert!(!root.join(".connor-cache/evidence").exists());
         let out = run(
             &root,
             ".",
