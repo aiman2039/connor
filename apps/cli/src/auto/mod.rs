@@ -7,14 +7,21 @@
 //! 4. The rule pass ([`rules`]): the model's `never`, `effects` and `layer` lines and
 //!    `expose` from today's uses, each kept only when `connor check` passes with it
 //!    ([`gate`]).
+//! 5. The repair loop ([`repair`]): findings in spec lines the run wrote, and coverage
+//!    gaps of the components it filled, go back to the model for up to `max_rounds`
+//!    rounds; a change is kept only when the check passes with it.
 //!
 //! This component never calls a model itself: the CLI hands it a [`JsonAsker`]. It writes
 //! only `.connor.md` files (and what `connor init` / `--fix` write), never source code,
-//! and never `status`, `factsHash` or `facts`. A dry run keeps every change in a [`Draft`].
+//! never `status`, `factsHash` or `facts`, never `allow` and never a baseline. A dry run
+//! keeps every change in a [`Draft`].
 
 mod draft;
 mod gate;
 mod populate;
+mod repair;
+#[cfg(test)]
+mod repair_tests;
 mod rules;
 #[cfg(test)]
 mod rules_tests;
@@ -34,8 +41,13 @@ pub use draft::Draft;
 use gate::Gate;
 use populate::Populate;
 pub use populate::PopulateOutcome;
+use repair::Repair;
+pub use repair::RepairOutcome;
 use rules::Rules;
 pub use rules::RulesOutcome;
+
+/// Repair rounds when the user names no other number.
+pub const DEFAULT_ROUNDS: usize = 3;
 
 /// One question whose answer must be a JSON object.
 #[derive(Clone, Debug)]
@@ -59,6 +71,8 @@ pub struct AutoInput<'a> {
     pub dry_run: bool,
     /// Only this component folder and the components inside it.
     pub component: Option<&'a str>,
+    /// Repair rounds at most (0: no repair).
+    pub max_rounds: usize,
 }
 
 /// What the run did.
@@ -71,10 +85,25 @@ pub struct AutoOutcome {
     pub populate: PopulateOutcome,
     /// The proposed rule lines kept and dropped.
     pub rules: RulesOutcome,
+    pub repair: RepairOutcome,
     /// Notes for the user (steps a dry run cannot take).
     pub notes: Vec<String>,
     /// The findings `connor check` reports at the end.
     pub findings: Vec<Diagnostic>,
+}
+
+impl AutoOutcome {
+    /// True when an error finding is left (warnings do not count).
+    pub fn failed(&self) -> bool {
+        self.findings.iter().any(|d| !d.code.is_warning())
+    }
+}
+
+/// What `connor init` and the mechanical fixes did.
+struct Bootstrap {
+    created: Vec<String>,
+    fixed: Vec<String>,
+    notes: Vec<String>,
 }
 
 pub struct AutoInit;
@@ -87,42 +116,17 @@ impl AutoInit {
             scip,
             dry_run,
             component,
+            max_rounds,
         } = *input;
-        let err = |e: connor_backend::error::BackendError| e.to_string();
         let mut draft = Draft::new(root, dry_run);
-        let mut notes = Vec::new();
-        let plan = InitHelpers::plan(root, scip).map_err(err)?;
-        if !dry_run {
-            InitHelpers::write(root, &plan).map_err(err)?;
-        }
-        for file in &plan.files {
-            draft.record(&file.path, None, &file.content);
-        }
-        let created: Vec<String> = plan.files.iter().map(|f| f.path.clone()).collect();
-        let mut fixed = Vec::new();
-        if dry_run && plan.files.iter().any(|f| f.path.ends_with(META_FILE)) {
-            notes.push(
-                "dry run: the new components exist only after `connor init` writes them; run without --dry-run to fill them".to_string(),
-            );
-        } else {
-            let report = CheckHelpers::run(root, scip, CheckMode::AllStages).map_err(err)?;
-            let fixes = FixHelpers::plan(root, scip, &report, FixOptions { add_uses: true })
-                .map_err(err)?;
-            if !dry_run {
-                FixHelpers::write(root, &fixes).map_err(err)?;
-            }
-            for change in &fixes.changes {
-                draft.record(&change.path, change.before.clone(), &change.after);
-            }
-            fixed = fixes
-                .fixed
-                .iter()
-                .map(|f| format!("[{}] {}: {}", f.code, f.file, f.change))
-                .collect();
-        }
-        let components = CheckHelpers::component_list(root).map_err(err)?;
+        let Bootstrap {
+            created,
+            fixed,
+            notes,
+        } = Self::bootstrap(root, scip, &mut draft)?;
+        let components = CheckHelpers::component_list(root).map_err(|e| e.to_string())?;
         let folders: Vec<&str> = components.iter().map(|c| c.folder.as_str()).collect();
-        let edges = CheckHelpers::dependencies(root, scip, &folders).map_err(err)?;
+        let edges = CheckHelpers::dependencies(root, scip, &folders).map_err(|e| e.to_string())?;
         let populate = Populate {
             root,
             asker,
@@ -134,19 +138,71 @@ impl AutoInit {
         let gate = Gate { root, scip };
         let mut findings = gate.findings(&draft, &[])?;
         let names: Vec<String> = components.iter().map(|c| c.folder.clone()).collect();
-        let rules = Rules {
+        let rules_pass = Rules {
             gate: &gate,
             folders: &names,
+        };
+        let rules = rules_pass.run(&mut draft, &mut findings, &populate.proposals)?;
+        let repair = Repair {
+            gate: &gate,
+            rules: &rules_pass,
+            asker,
+            filled: &populate.filled,
+            max_rounds,
         }
-        .run(&mut draft, &mut findings, &populate.proposals)?;
+        .run(&mut draft, &mut findings)?;
         Ok(AutoOutcome {
             draft,
             created,
             fixed,
             populate,
             rules,
+            repair,
             notes,
             findings,
+        })
+    }
+
+    /// `connor init`, then `connor check --fix --fix-uses` (not in a dry run that would
+    /// create components: they do not exist yet).
+    fn bootstrap(root: &Path, scip: &ScipIndex, draft: &mut Draft) -> Result<Bootstrap, String> {
+        let err = |e: connor_backend::error::BackendError| e.to_string();
+        let dry_run = draft.dry_run();
+        let plan = InitHelpers::plan(root, scip).map_err(err)?;
+        if !dry_run {
+            InitHelpers::write(root, &plan).map_err(err)?;
+        }
+        for file in &plan.files {
+            draft.record(&file.path, None, &file.content);
+        }
+        let created: Vec<String> = plan.files.iter().map(|f| f.path.clone()).collect();
+        if dry_run && plan.files.iter().any(|f| f.path.ends_with(META_FILE)) {
+            return Ok(Bootstrap {
+                created,
+                fixed: Vec::new(),
+                notes: vec![
+                    "dry run: the new components exist only after `connor init` writes them; run without --dry-run to fill them".to_string(),
+                ],
+            });
+        }
+        let report = CheckHelpers::run(root, scip, CheckMode::AllStages).map_err(err)?;
+        let fixes =
+            FixHelpers::plan(root, scip, &report, FixOptions { add_uses: true }).map_err(err)?;
+        if !dry_run {
+            FixHelpers::write(root, &fixes).map_err(err)?;
+        }
+        for change in &fixes.changes {
+            draft.record(&change.path, change.before.clone(), &change.after);
+        }
+        let fixed = fixes
+            .fixed
+            .iter()
+            .map(|f| format!("[{}] {}: {}", f.code, f.file, f.change))
+            .collect();
+        Ok(Bootstrap {
+            created,
+            fixed,
+            notes: Vec::new(),
         })
     }
 }

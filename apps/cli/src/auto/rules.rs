@@ -65,7 +65,7 @@ impl Rules<'_> {
     /// The lines of `proposal` that may go to the check: the model's lines of the allowed
     /// kinds, and `expose` from today's uses. Each, added alone, must parse and make the
     /// spec stricter; lines that conflict with each other are sorted out by the gate.
-    fn screen(
+    pub(super) fn screen(
         &self,
         draft: &Draft,
         proposal: &Proposal,

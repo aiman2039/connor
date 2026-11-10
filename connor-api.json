@@ -20920,6 +20920,12 @@
     "apps/cli/src/auto": [
       {
         "path": "connor_cli::auto",
+        "kind": "Constant",
+        "name": "DEFAULT_ROUNDS",
+        "signature": "pub const DEFAULT_ROUNDS: usize"
+      },
+      {
+        "path": "connor_cli::auto",
         "kind": "Struct",
         "name": "Ask",
         "signature": "pub struct Ask"
@@ -20987,6 +20993,12 @@
       {
         "path": "connor_cli::auto::AutoInput",
         "kind": "Field",
+        "name": "max_rounds",
+        "signature": "pub max_rounds: usize"
+      },
+      {
+        "path": "connor_cli::auto::AutoInput",
+        "kind": "Field",
         "name": "root",
         "signature": "pub root: &'a Path"
       },
@@ -21035,8 +21047,20 @@
       {
         "path": "connor_cli::auto::AutoOutcome",
         "kind": "Field",
+        "name": "repair",
+        "signature": "pub repair: RepairOutcome"
+      },
+      {
+        "path": "connor_cli::auto::AutoOutcome",
+        "kind": "Field",
         "name": "rules",
         "signature": "pub rules: RulesOutcome"
+      },
+      {
+        "path": "connor_cli::auto::AutoOutcome",
+        "kind": "Method",
+        "name": "failed",
+        "signature": "pub fn failed(&self) -> bool"
       },
       {
         "path": "connor_cli::auto::JsonAsker",
@@ -21049,6 +21073,12 @@
         "kind": "Struct",
         "name": "Draft",
         "signature": "pub struct Draft"
+      },
+      {
+        "path": "connor_cli::auto::draft::Draft",
+        "kind": "Method",
+        "name": "before",
+        "signature": "pub fn before(&self, path: &str) -> Option<String>"
       },
       {
         "path": "connor_cli::auto::draft::Draft",
@@ -21151,6 +21181,12 @@
         "kind": "Method",
         "name": "findings",
         "signature": "pub fn findings(&self, draft: &Draft, candidates: &[Spec]) -> Result<Vec<Diagnostic>, String>"
+      },
+      {
+        "path": "connor_cli::auto::gate::Gate<'_>",
+        "kind": "Method",
+        "name": "remove",
+        "signature": "pub fn remove( &self, draft: &mut Draft, findings: &mut Vec<Diagnostic>, folder: &str, lines: &[String] ) -> Result<Option<String>, String>"
       },
       {
         "path": "connor_cli::auto::gate::Gate<'_>",
@@ -21265,6 +21301,90 @@
         "kind": "Field",
         "name": "statements",
         "signature": "pub statements: usize"
+      },
+      {
+        "path": "connor_cli::auto::repair",
+        "kind": "Struct",
+        "name": "Repair",
+        "signature": "pub struct Repair<'a>"
+      },
+      {
+        "path": "connor_cli::auto::repair",
+        "kind": "Struct",
+        "name": "RepairOutcome",
+        "signature": "pub struct RepairOutcome"
+      },
+      {
+        "path": "connor_cli::auto::repair::Repair",
+        "kind": "Field",
+        "name": "asker",
+        "signature": "pub asker: &'a (dyn JsonAsker + 'static)"
+      },
+      {
+        "path": "connor_cli::auto::repair::Repair",
+        "kind": "Field",
+        "name": "filled",
+        "signature": "pub filled: &'a [String]"
+      },
+      {
+        "path": "connor_cli::auto::repair::Repair",
+        "kind": "Field",
+        "name": "gate",
+        "signature": "pub gate: &'a Gate<'a>"
+      },
+      {
+        "path": "connor_cli::auto::repair::Repair",
+        "kind": "Field",
+        "name": "max_rounds",
+        "signature": "pub max_rounds: usize"
+      },
+      {
+        "path": "connor_cli::auto::repair::Repair",
+        "kind": "Field",
+        "name": "rules",
+        "signature": "pub rules: &'a Rules<'a>"
+      },
+      {
+        "path": "connor_cli::auto::repair::Repair<'_>",
+        "kind": "Method",
+        "name": "repairable",
+        "signature": "pub fn repairable(&self, draft: &Draft, findings: &[Diagnostic]) -> Vec<Diagnostic>"
+      },
+      {
+        "path": "connor_cli::auto::repair::Repair<'_>",
+        "kind": "Method",
+        "name": "run",
+        "signature": "pub fn run(&self, draft: &mut Draft, findings: &mut Vec<Diagnostic>) -> Result<RepairOutcome, String>"
+      },
+      {
+        "path": "connor_cli::auto::repair::RepairOutcome",
+        "kind": "Field",
+        "name": "asks",
+        "signature": "pub asks: usize"
+      },
+      {
+        "path": "connor_cli::auto::repair::RepairOutcome",
+        "kind": "Field",
+        "name": "dropped",
+        "signature": "pub dropped: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::auto::repair::RepairOutcome",
+        "kind": "Field",
+        "name": "kept",
+        "signature": "pub kept: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::auto::repair::RepairOutcome",
+        "kind": "Field",
+        "name": "left",
+        "signature": "pub left: Vec<Diagnostic, Global>"
+      },
+      {
+        "path": "connor_cli::auto::repair::RepairOutcome",
+        "kind": "Field",
+        "name": "rounds",
+        "signature": "pub rounds: usize"
       },
       {
         "path": "connor_cli::auto::rules",

@@ -11,7 +11,8 @@
 //! `acp`: 0 = the editor closed the connection, 2 = could not run.
 //! `providers`: 0 = listed, 2 = the instances file is not valid.
 //! `init`: 0 = ok (remaining findings are printed as next steps), 2 = could not run.
-//! `init --auto`: 0 = ok (remaining findings are printed as next steps), 2 = could not run.
+//! `init --auto`: 0 = `connor check` passes at the end (warnings may be left), 1 = error
+//! findings are left (listed with their `--explain` hint), 2 = could not run.
 //! `api diff`: 0 = no drift, 1 = drift, 2 = no baseline or could not run.
 //! `trace import`: 0 = ok, 2 = could not run.
 //! `approve`: 0 = approved, 2 = no component named or could not run.
@@ -265,13 +266,17 @@ struct InitArgs {
     dry_run: bool,
     /// Then a model fills each component's `.connor.md`: the prose sections, its
     /// invariants as `unverified` lines, and rule lines (`never`, `effects`, `layer`,
-    /// `expose`) kept only when `connor check` passes with them. Writes only spec files;
-    /// commits nothing.
+    /// `expose`) kept only when `connor check` passes with them; then repair rounds for
+    /// the spec findings it caused. Writes only spec files; never `allow`, never a
+    /// baseline; commits nothing.
     #[arg(long)]
     auto: bool,
     /// With `--auto`: only this component folder and the components inside it.
     #[arg(long, requires = "auto")]
     component: Option<String>,
+    /// With `--auto`: repair rounds at most (default 3; 0: no repair).
+    #[arg(long, requires = "auto")]
+    max_rounds: Option<usize>,
     /// With `--auto`: ask this CLI provider instance (`connor providers`) instead of an API
     /// provider.
     #[arg(long, requires = "auto", conflicts_with_all = ["provider", "model", "effort"])]
@@ -586,6 +591,7 @@ impl InitCommand {
             dry_run,
             auto,
             component,
+            max_rounds,
             instance,
             llm,
         } = args;
@@ -596,6 +602,7 @@ impl InitCommand {
                 root: &root,
                 dry_run: *dry_run,
                 component: component.as_deref(),
+                max_rounds: max_rounds.unwrap_or(auto::DEFAULT_ROUNDS),
                 instance: instance.as_deref(),
                 model: llm,
             });

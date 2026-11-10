@@ -473,6 +473,8 @@ fn init_auto_without_a_key_fails_before_writing() {
     assert!(err.contains("need `--auto`"), "{err}");
     let out = connor(&["init", "--component", "b", "--root", root]);
     assert_eq!(out.status.code(), Some(2));
+    let out = connor(&["init", "--max-rounds", "1", "--root", root]);
+    assert_eq!(out.status.code(), Some(2));
     assert!(!dir.join(".connor.jsonc").exists());
 }
 
