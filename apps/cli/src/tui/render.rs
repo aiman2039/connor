@@ -470,7 +470,7 @@ impl Render {
     }
 
     /// The request in words, and what "always" means for it.
-    fn describe(approval: &Approval) -> (String, &'static str) {
+    pub(super) fn describe(approval: &Approval) -> (String, &'static str) {
         match approval {
             Approval::Write { path, reason } => {
                 (format!("Write `{path}`: {reason}"), "widen the scope")

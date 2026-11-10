@@ -1,4 +1,4 @@
-//! Connor group (#269): requests, check, scope.
+//! Connor group (#269): requests, check, scope, fleet.
 //!
 //! All three only read until the user picks an action. `/requests accept` opens a new
 //! thread and `/scope revoke` changes the open thread, so each surface makes those two
@@ -37,5 +37,14 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "Shows the thread's scope, the components from the root down to it, what the agent may write without asking, and the remembered approvals (folders, commands, MCP tools). `/scope revoke <item>` forgets one (its number in the list, or its text); revoking a folder narrows the scope back. The scope widens only when you choose \"allow always\" on a write.",
     )
     .needs_thread()
+    .read_only(),
+    CommandSpec::new(
+        "fleet",
+        CommandGroup::Connor,
+        "Every thread that needs you or works, with approve, deny, diff and open",
+    )
+    .details(
+        "The Fleet / Needs-You board: blocked, error, done and working threads (delegated ones under their parent) with goal, scope, provider and model, the pending request, the files changed and stalled runs. Terminal: Enter opens a thread, `a` approves its request once, `d` denies it, `v` shows its diff. Web: the board in the center pane with Approve once, Deny, Diff and Open.",
+    )
     .read_only(),
 ];

@@ -1020,19 +1020,25 @@ impl Controller {
             .collect()
     }
 
+    /// The open thread's row says `working` (and stalled) while its run goes on here.
+    fn mark_running(&self, threads: &mut [ThreadSummary]) {
+        let current = self.open.as_ref().map(|o| o.header.id.as_str());
+        if self.app.status.running
+            && let Some(row) = threads
+                .iter_mut()
+                .find(|t| Some(t.header.id.as_str()) == current)
+        {
+            row.status = ThreadRunStatus::Working;
+            row.stalled_secs = self.app.status.stalled_secs;
+        }
+    }
+
     fn refresh_threads(&mut self) {
         self.listed_at = std::time::Instant::now();
         let mut threads = self.store.summaries().unwrap_or_default();
         let current = self.open.as_ref().map(|o| o.header.id.clone());
         self.notify_background(&threads, current.as_deref());
-        if self.app.status.running
-            && let Some(row) = threads
-                .iter_mut()
-                .find(|t| Some(&t.header.id) == current.as_ref())
-        {
-            row.status = ThreadRunStatus::Working;
-            row.stalled_secs = self.app.status.stalled_secs;
-        }
+        self.mark_running(&mut threads);
         // Archived threads are hidden unless `/archive show`; the open one stays listed.
         threads.retain(|t| {
             self.show_archived || !t.header.archived || Some(&t.header.id) == current.as_ref()

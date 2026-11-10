@@ -21,11 +21,13 @@ export function AttentionList({ report, nowMs, activeId, onPick }: Props) {
         <div key={g.status} className={`attention-group state-${g.status}`}>
           <div className="attention-title" title={g.hint}>
             <span>{g.title}</span>
+            {g.status === 'working' && report?.stalled ? <span className="attention-stalled">{report.stalled} stalled</span> : null}
             <span className="tab-count">{g.count}</span>
           </div>
           {g.items.map((item) => (
             <button key={item.id} className={`attention-item${item.id === activeId ? ' active' : ''}`} title={item.id} onClick={() => onPick(item.id)}>
               <span className="attention-label">{item.label}</span>
+              {item.stalled && <span className="attention-stalled">{item.stalled}</span>}
               <span className="attention-age">{item.age}</span>
             </button>
           ))}

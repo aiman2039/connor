@@ -4,6 +4,7 @@
 
 mod account;
 mod connor;
+mod fleet;
 mod history;
 mod input;
 mod inspect;

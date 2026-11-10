@@ -34,6 +34,8 @@ const rail = (tab: DrawerTab) =>
       attention={{ threads: [{ id: 'a', status: 'blocked', label: 'goal a', parent: null, last_ms: 0 }], blocked: 1, error: 0, done: 0, working: 0, stalled: 0 }}
       nowMs={0}
       onNewThread={noop}
+      onFleet={noop}
+      fleetOpen={false}
       onPage={noop}
     />,
   );
@@ -45,7 +47,7 @@ describe('left rail', () => {
     const nav = [...html.matchAll(/<button class="rail-item[^"]*"[^>]*><span>([^<]+)<\/span>(?:<span class="tab-count">(\d+)<\/span>)?|<button class="rail-item"[^>]*>([^<]+)</g)].map((m) =>
       m[3] ?? (m[2] ? `${m[1]} ${m[2]}` : m[1]),
     );
-    expect(nav).toEqual(['Threads 3', 'Chart', 'Worktrees 2', 'Files', 'Providers', 'Usage', 'Settings']);
+    expect(nav).toEqual(['Threads 3', 'Fleet 1', 'Chart', 'Worktrees 2', 'Files', 'Providers', 'Usage', 'Settings']);
     expect(html).toContain('aria-label="Attention"');
     expect(html).toContain('Needs your OK');
   });

@@ -31,6 +31,7 @@ impl Controller {
                 "unknown `/requests {other}`; use `/requests`, `/requests accept <id>` or `/requests dismiss <id>`"
             )),
             ("check", _) => self.start_check(cmd.arg(0)),
+            ("fleet", _) => self.fleet_command(),
             ("scope", None) => self.show_scope(),
             ("scope", Some("revoke")) => self.revoke_grant(Self::needs(rest, "item")?),
             ("scope", Some(other)) => Err(format!(
@@ -53,6 +54,7 @@ impl Controller {
             PickKind::Components => self.start_in_component(&id),
             PickKind::Delete => self.confirm_delete(&id),
             PickKind::TerminalSetup => self.write_terminal_setup(),
+            PickKind::Fleet => self.fleet_open(&id),
             PickKind::ReviewFindings => self.show_review_snippet(&id),
             PickKind::Queue => Err(
                 "pick an option with 1-9, `b` splits the item, `s` submits the batch".to_string(),
@@ -60,14 +62,17 @@ impl Controller {
         }
     }
 
-    /// `d` in an overlay: dismiss the request.
+    /// `d` in an overlay: dismiss the request, or deny a fleet thread's request.
     pub(in crate::tui::controller) fn overlay_dismiss(&mut self) -> Result<(), String> {
-        let Some((PickKind::Requests, item)) = self.app.overlay.as_ref().and_then(|v| v.picked())
-        else {
+        let Some((kind, item)) = self.app.overlay.as_ref().and_then(|v| v.picked()) else {
             return Ok(());
         };
         let id = item.id.clone();
-        self.dismiss_request(&id)
+        match kind {
+            PickKind::Requests => self.dismiss_request(&id),
+            PickKind::Fleet => self.fleet_key(&id, 'd'),
+            _ => Ok(()),
+        }
     }
 
     /// Shows a finished `/check`. Called on every tick.
