@@ -231,3 +231,19 @@ fn managed_locks_name_each_key_and_refuse_other_values() {
     let free = LayeredSettings::load(Some(&home), &repo).unwrap();
     assert!(free.managed_locks().is_empty());
 }
+
+#[test]
+fn only_the_user_can_let_connor_fetch_tools() {
+    let fetch = "{ \"tools\": { \"fetch\": true } }";
+    let (home, repo) = setup(&[], &[(SHARED_FILE, fetch), (LOCAL_FILE, fetch)]);
+    let settings = LayeredSettings::load(Some(&home), &repo).unwrap();
+    let resolved = settings.resolve(key("tools.fetch"), &no_env);
+    assert_eq!(resolved.value, None, "a repo file turned fetching on");
+    assert_eq!(resolved.shown(), "ask");
+    assert_eq!(resolved.ignored.len(), 2);
+    assert!(resolved.ignored[0].reason.contains("user-level"));
+    let (home, repo) = setup(&[(USER_FILE, fetch)], &[]);
+    let settings = LayeredSettings::load(Some(&home), &repo).unwrap();
+    let resolved = settings.resolve(key("tools.fetch"), &no_env);
+    assert_eq!(resolved.value.as_deref(), Some("on"));
+}

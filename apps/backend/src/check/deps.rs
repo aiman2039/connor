@@ -186,19 +186,57 @@ impl DependencyHelpers {
         }
     }
 
+    /// The full graph: fails when any index is missing or failed. For what writes a
+    /// baseline from the code (`connor approve`, `connor api`).
     pub(super) fn load_scip(
         workspace_root: &Path,
         scip: &ScipIndex,
     ) -> Result<std::sync::Arc<ScipGraph>, BackendError> {
-        let hint = "install rust-analyzer (`rustup component add rust-analyzer`) and run `npm install` in the frontend";
+        Self::load_graph(workspace_root, scip, false)
+    }
+
+    /// The graph without the indexes whose indexer is not installed (`graph.not_indexed`
+    /// lists them; `connor check` reports their code as not indexed). Fails when an
+    /// installed indexer fails.
+    pub(super) fn load_scip_partial(
+        workspace_root: &Path,
+        scip: &ScipIndex,
+    ) -> Result<std::sync::Arc<ScipGraph>, BackendError> {
+        Self::load_graph(workspace_root, scip, true)
+    }
+
+    fn load_graph(
+        workspace_root: &Path,
+        scip: &ScipIndex,
+        allow_missing: bool,
+    ) -> Result<std::sync::Arc<ScipGraph>, BackendError> {
         let graph = scip
             .load(workspace_root)
             .map_err(|err| BackendError::Index {
-                reason: format!("{err}; {hint}"),
+                reason: err.to_string(),
             })?;
-        if !graph.warnings.is_empty() {
+        // Each problem with its own fix, one per line: a missing indexer names the
+        // commands that install it, nothing about the indexers that are there.
+        let failed: Vec<String> = graph
+            .warnings
+            .iter()
+            .filter_map(
+                |w| match graph.not_indexed.iter().find(|m| &m.reason == w) {
+                    Some(_) if allow_missing => None,
+                    Some(missing) => {
+                        let mut text = missing.reason.clone();
+                        for line in &missing.fix.install {
+                            text.push_str(&format!("\n  install: {line}"));
+                        }
+                        Some(text)
+                    }
+                    None => Some(w.clone()),
+                },
+            )
+            .collect();
+        if !failed.is_empty() {
             return Err(BackendError::Index {
-                reason: format!("{}; {hint}", graph.warnings.join("; ")),
+                reason: failed.join("\n"),
             });
         }
         Ok(graph)

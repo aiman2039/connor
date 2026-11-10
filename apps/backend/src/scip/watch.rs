@@ -74,7 +74,9 @@ impl IndexRunner for ScipRunner {
     }
 
     fn build(&self, plan: &IndexPlan) -> Result<IndexStatus, String> {
-        IndexCacheHelpers::load(&self.root, plan).map(|(_, status)| status)
+        IndexCacheHelpers::load(&self.root, plan)
+            .map(|(_, status)| status)
+            .map_err(|err| err.reason)
     }
 
     fn has_index(&self, plan: &IndexPlan) -> bool {

@@ -1,0 +1,8 @@
+// Code not indexed because its indexer is not installed (JSONC)
+{
+  "title": "unindexed",
+  "oneLiner": "Code an indexer did not index because it is not installed: its rules are unverified, never passing.",
+  "paragraph": "Part of `connor check` (#633). Maps each skipped index to the components that own its code, leaves out the findings only that code could disprove (a declared use not seen, a flow step not found, an unused `allow` of a code stage), and marks the unbacked claims of those components `unchecked`.",
+  "status": "draft",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "check::unindexed"]}]
+}

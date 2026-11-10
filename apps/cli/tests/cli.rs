@@ -812,3 +812,117 @@ fn verbose_lists_allows_that_end_soon() {
         stdout(&later)
     );
 }
+
+/// `connor` with a temp home and a `PATH` without `scip-typescript` (no terminal, so it
+/// cannot ask).
+fn without_scip_typescript(home: &std::path::Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_connor"))
+        .env("HOME", home)
+        .env("PATH", "/usr/bin:/bin")
+        .env_remove("CONNOR_FETCH_TOOLS")
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// A TypeScript project `web` with `node_modules` but no `scip-typescript`, and a folder `lib`.
+const TS_REPO: &[(&str, &str)] = &[
+    ("web/package.json", "{ \"description\": \"The web app\" }"),
+    ("web/tsconfig.json", "{}"),
+    ("web/node_modules/.keep", ""),
+    ("web/src/a.ts", "export const a = 1;\n"),
+    ("lib/package.json", "{}"),
+];
+
+#[test]
+fn a_missing_ts_indexer_never_fails_init_or_check() {
+    let dir = fixture(TS_REPO);
+    let home = fixture(&[]);
+    let root = dir.to_str().unwrap();
+    let init = without_scip_typescript(&home, &["init", "--root", root]);
+    assert_eq!(init.status.code(), Some(0), "{init:?}");
+    let warning = String::from_utf8_lossy(&init.stderr).to_string();
+    assert_eq!(
+        warning,
+        "warning: scip-typescript not found for web; its components are not indexed: web\n\
+         \x20 install one of:\n\
+         \x20   npm install -g @sourcegraph/scip-typescript\n\
+         \x20   cd web && npm install --save-dev @sourcegraph/scip-typescript\n\
+         \x20 or let Connor fetch a pinned copy:   connor init --fetch-tools\n\
+         \x20 or skip TypeScript indexing:         connor init --skip-index typescript\n\
+         \x20 until then the dependency, flow and expose rules of these components are unverified, not passing\n"
+    );
+
+    // A declared use the missing index cannot show is unverified, not C0005.
+    std::fs::write(
+        dir.join("web/.connor.md"),
+        "# web\n\n```connor\ncomponent web\npurpose \"The web app\"\nuses lib\n```\n",
+    )
+    .unwrap();
+    let check = without_scip_typescript(&home, &["check", "--all", "--root", root]);
+    assert_eq!(check.status.code(), Some(2), "{check:?}");
+    let text = stdout(&check);
+    assert!(
+        text.starts_with("unverified: 3 components, no findings; some code was not indexed"),
+        "{text}"
+    );
+    assert!(!text.contains("C0005"), "{text}");
+    let json = without_scip_typescript(&home, &["check", "--format", "json", "--root", root]);
+    assert_eq!(json.status.code(), Some(2));
+    let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(value["notIndexed"][0]["components"][0], "web");
+    let uses = value["claims"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["component"] == "web" && c["kind"] == "uses")
+        .unwrap();
+    assert_eq!(uses["verdict"]["state"], "unchecked", "{uses}");
+    // No terminal and no `--fetch-tools`: nothing was downloaded or remembered.
+    assert!(!home.join(".connor/tools").exists());
+}
+
+#[test]
+fn skip_index_asks_nothing_and_never_passes() {
+    let dir = fixture(TS_REPO);
+    let home = fixture(&[]);
+    let root = dir.to_str().unwrap();
+    let init = without_scip_typescript(
+        &home,
+        &["init", "--skip-index", "typescript", "--root", root],
+    );
+    assert_eq!(init.status.code(), Some(0), "{init:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&init.stderr),
+        "note: TypeScript indexing skipped (`--skip-index typescript`); not indexed: web (their rules are unverified)\n"
+    );
+    let check = without_scip_typescript(
+        &home,
+        &["check", "--skip-index", "typescript", "--root", root],
+    );
+    assert_eq!(
+        check.status.code(),
+        Some(2),
+        "a skipped index is never a pass: {check:?}"
+    );
+    assert!(
+        stdout(&check).starts_with("unverified: "),
+        "{}",
+        stdout(&check)
+    );
+    // The user-level setting does the same; a repo file cannot.
+    std::fs::create_dir_all(home.join(".connor")).unwrap();
+    std::fs::write(
+        home.join(".connor/settings.jsonc"),
+        "{ \"index\": { \"skip\": \"typescript\" } }",
+    )
+    .unwrap();
+    let setting = without_scip_typescript(&home, &["check", "--root", root]);
+    assert!(
+        String::from_utf8_lossy(&setting.stderr).starts_with("note: TypeScript indexing skipped")
+    );
+    let bad = without_scip_typescript(&home, &["check", "--skip-index", "go", "--root", root]);
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("invalid value 'go'"));
+    assert!(!home.join(".connor/tools").exists());
+}

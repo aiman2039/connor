@@ -25,6 +25,7 @@ mod reach;
 mod review;
 mod scoped;
 mod transitive;
+mod unindexed;
 
 use std::path::Path;
 
@@ -55,6 +56,8 @@ pub use review::ComponentFacts;
 use review::{FactsInput, ReviewHelpers};
 pub use scoped::{CheckTarget, ComponentFindings, TouchedFindings};
 use transitive::TransitiveHelpers;
+pub use unindexed::NotIndexed;
+use unindexed::UnindexedHelpers;
 
 use crate::api::{ApiBaseline, ApiHelpers};
 use crate::error::BackendError;
@@ -81,6 +84,9 @@ pub struct CheckReport {
     pub snapshot: Snapshot,
     /// What the specs cover, rule by rule (`connor check -v`, the chart).
     pub coverage: Coverage,
+    /// Indexes not built because their indexer is not installed, with the components
+    /// they cover. Their rules are unchecked, so the run did not verify everything.
+    pub not_indexed: Vec<NotIndexed>,
 }
 
 /// How many stages one check run reports.
@@ -144,6 +150,12 @@ impl CheckReport {
     pub fn failed(&self) -> bool {
         self.diagnostics.iter().any(|d| !d.code.is_warning())
     }
+
+    /// True when some code was not indexed (an indexer is not installed): the run did not
+    /// verify the rules of those components.
+    pub fn unverified(&self) -> bool {
+        !self.not_indexed.is_empty()
+    }
 }
 
 impl CheckHelpers {
@@ -206,7 +218,7 @@ impl CheckHelpers {
         scip: &ScipIndex,
         folders: &[&str],
     ) -> Result<Vec<(String, String)>, BackendError> {
-        let graph = DependencyHelpers::load_scip(workspace_root, scip)?;
+        let graph = DependencyHelpers::load_scip_partial(workspace_root, scip)?;
         let edges = DependencyHelpers::collect(workspace_root, &graph, folders)?;
         Ok(edges.into_iter().map(|e| (e.from, e.to)).collect())
     }
@@ -383,7 +395,13 @@ impl CheckHelpers {
                 &mut extras,
                 &mut coverage,
             )?);
+            let affected = cache
+                .as_ref()
+                .map(|facts| UnindexedHelpers::components(&facts.not_indexed))
+                .unwrap_or_default();
+            raw.retain(|d| !UnindexedHelpers::unverifiable(d, &affected));
             reported = Self::reported(&components, &raw, stage, today);
+            reported.retain(|d| !UnindexedHelpers::unverifiable(d, &affected));
             if Self::stops(*mode, stage, &reported) {
                 stopped_at = Some(stage);
                 break;
@@ -400,6 +418,11 @@ impl CheckHelpers {
             today,
         });
         StatementClaims::apply(&mut claims, &extras.evidence);
+        let not_indexed = cache
+            .as_ref()
+            .map(|facts| facts.not_indexed.clone())
+            .unwrap_or_default();
+        UnindexedHelpers::mark_claims(&mut claims, &not_indexed);
         let exceptions = ClaimHelpers::exceptions(&components, &raw, today);
         let fingerprint = cache
             .as_ref()
@@ -417,6 +440,7 @@ impl CheckHelpers {
             index: cache
                 .map(|facts| facts.graph.index.clone())
                 .unwrap_or_default(),
+            not_indexed,
         })
     }
 
@@ -625,17 +649,19 @@ impl CheckHelpers {
         if let Some(facts) = cache.take() {
             return Ok(cache.insert(facts));
         }
-        let graph = DependencyHelpers::load_scip(input.workspace_root, input.scip)?;
+        let graph = DependencyHelpers::load_scip_partial(input.workspace_root, input.scip)?;
         let edges = DependencyHelpers::collect(input.workspace_root, &graph, &input.folders)?;
         let cycles = if CycleHelpers::enabled(input.components) {
             CycleHelpers::find(&edges)
         } else {
             Vec::new()
         };
+        let not_indexed = UnindexedHelpers::of(&graph, &input.folders);
         Ok(cache.insert(CodeFacts {
             graph,
             edges,
             cycles,
+            not_indexed,
         }))
     }
 
@@ -695,6 +721,8 @@ struct CodeFacts {
     edges: Vec<deps::Edge>,
     /// Empty when the root spec says `acyclic off`.
     cycles: Vec<Cycle>,
+    /// Indexes whose indexer is not installed, and the components they cover.
+    not_indexed: Vec<NotIndexed>,
 }
 
 #[cfg(test)]

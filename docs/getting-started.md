@@ -12,9 +12,21 @@ Connor is alpha. Commands and file formats can change.
 
 - `scip-typescript`, for `connor check` on TypeScript code. Connor looks for
   `node_modules/.bin/scip-typescript` in the TypeScript project folder or a parent folder
-  inside the repo, then on `PATH`. Add it as a dev dependency and install:
+  inside the repo, then on `PATH`, then in `~/.connor/tools`. Your repo does not need it as
+  a dependency: in a terminal, `connor check` and `connor init` offer once to download the
+  pinned version (0.4.0) with your npm into `~/.connor/tools/scip-typescript/0.4.0`
+  (nothing in the repo changes). Without a terminal, pass `--fetch-tools` or set
+  `{ "tools": { "fetch": "on" } }` in `~/.connor/settings.jsonc`. Or install it yourself:
 
-      npm install --save-dev @sourcegraph/scip-typescript
+      npm install --prefix ~/.connor/tools/scip-typescript/0.4.0 @sourcegraph/scip-typescript@0.4.0
+
+  The project needs its `node_modules` (`npm ci`) for imports to resolve.
+
+A missing indexer never stops `connor init` or `connor check`: the code it covers is
+reported as not indexed and the rules of those components as unverified (`connor check`
+exits 2). The warning lists, one per line, the commands that install what is missing,
+`--fetch-tools`, and `--skip-index typescript|rust` to skip that indexer on purpose. See
+[troubleshooting.md](troubleshooting.md#warning--not-found-its-components-are-not-indexed).
 
 - An API key for the agent (`connor chat`, `connor tui`, `connor acp`, the agent panel).
   `connor check` and `connor init` need no key. See [agent.md](agent.md#providers).

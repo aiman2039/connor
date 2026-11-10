@@ -77,7 +77,14 @@ impl CheckToolHelpers {
         if total > MAX_LISTED {
             text.push_str(&format!("\n… and {} more", total - MAX_LISTED));
         }
-        if !current {
+        for missing in &found.not_indexed {
+            text.push_str(&format!(
+                "\nNot indexed, so the rules of {} are unverified: {}",
+                missing.components.join(", "),
+                missing.describe()
+            ));
+        }
+        if !current && found.not_indexed.is_empty() {
             text.push_str("\nThe sources changed while the check ran, so this result may be stale; run it again.");
         }
         text

@@ -1,0 +1,554 @@
+//! A pinned `scip-typescript` that Connor fetches once into `~/.connor/tools` (#633), for a
+//! repo that does not list it as a dev dependency. The user's own npm installs it into
+//! Connor's folder: never into the repo's `package.json` or `node_modules`.
+//!
+//! Lookup order for a TypeScript project: the repo's `node_modules/.bin`, `PATH`, then the
+//! fetched copy. Fetching needs a yes: the prompt in a terminal, `--fetch-tools`, or
+//! `tools.fetch: on` in `~/.connor/settings.jsonc` (a user-level key: no repo file can set
+//! it). Nothing else ever downloads.
+
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::Duration;
+
+use super::cache::IndexerKind;
+use super::worktree::WorktreeIndexHelpers;
+use super::{SCIP_TYPESCRIPT_VERSION, ScipHelpers};
+use crate::process::{MAX_STREAM_BYTES, ProcessHelpers, ProcessRequest};
+use crate::scope::RepoTrust;
+
+/// The npm package of the TypeScript indexer.
+pub const SCIP_TYPESCRIPT_PACKAGE: &str = "@sourcegraph/scip-typescript";
+/// The tool's folder under the home folder; one subfolder per version.
+const TOOLS_DIR: &str = ".connor/tools/scip-typescript";
+/// The program inside a version folder.
+const BIN: &str = "node_modules/.bin/scip-typescript";
+const INSTALL_TIMEOUT: Duration = Duration::from_mins(10);
+
+/// A language whose indexer `--skip-index` can turn off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum IndexLanguage {
+    Rust,
+    Typescript,
+}
+
+impl IndexLanguage {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "rust" => Some(Self::Rust),
+            "typescript" | "ts" => Some(Self::Typescript),
+            _ => None,
+        }
+    }
+
+    /// The name `--skip-index` takes.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Rust => "rust",
+            Self::Typescript => "typescript",
+        }
+    }
+
+    /// The name in a sentence: `Rust`, `TypeScript`.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Rust => "Rust",
+            Self::Typescript => "TypeScript",
+        }
+    }
+
+    pub(super) fn of(kind: &IndexerKind) -> Self {
+        match kind {
+            IndexerKind::Rust => Self::Rust,
+            IndexerKind::Ts { .. } => Self::Typescript,
+        }
+    }
+
+    /// The language of an index label (`rust`, `ts <project>`).
+    pub fn of_label(label: &str) -> Self {
+        if label == "rust" {
+            Self::Rust
+        } else {
+            Self::Typescript
+        }
+    }
+}
+
+/// The indexers this process skips (`--skip-index`, `index.skip`): they never run, and
+/// the code they cover is reported as not indexed, never as passing.
+pub struct IndexSkip;
+
+static SKIP: OnceLock<Vec<IndexLanguage>> = OnceLock::new();
+
+impl IndexSkip {
+    /// Sets the skipped languages of this process (the CLI, once at start).
+    pub fn configure(languages: Vec<IndexLanguage>) {
+        let _ = SKIP.set(languages);
+    }
+
+    /// `typescript,rust` (the `index.skip` setting): the known names, the unknown ones.
+    pub fn parse_list(text: &str) -> (Vec<IndexLanguage>, Vec<String>) {
+        let mut known = Vec::new();
+        let mut unknown = Vec::new();
+        for name in text.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+            match IndexLanguage::parse(name) {
+                Some(language) => known.push(language),
+                None => unknown.push(name.to_string()),
+            }
+        }
+        (known, unknown)
+    }
+
+    pub fn skips_language(language: IndexLanguage) -> bool {
+        SKIP.get().is_some_and(|skip| skip.contains(&language))
+    }
+
+    pub(super) fn skips(kind: &IndexerKind) -> bool {
+        Self::skips_language(IndexLanguage::of(kind))
+    }
+}
+
+/// When Connor may fetch the pinned `scip-typescript`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FetchPolicy {
+    /// Ask once in a terminal (`connor check`, `connor init`); never fetch elsewhere.
+    Ask,
+    /// Fetch without asking: `--fetch-tools`, or `tools.fetch: on` in the user settings.
+    Always,
+    /// Never fetch and never ask: `tools.fetch: off`.
+    Never,
+}
+
+impl FetchPolicy {
+    /// The `tools.fetch` setting: `on`, `off`, anything else is `ask`.
+    pub fn from_setting(value: Option<&str>) -> Self {
+        match value.map(str::trim) {
+            Some("on") => Self::Always,
+            Some("off") => Self::Never,
+            _ => Self::Ask,
+        }
+    }
+}
+
+/// Installs an npm package under a folder. The real one runs npm; tests use a fake.
+pub trait ToolInstaller {
+    /// Installs `package` (`name@version`) so that its programs land in
+    /// `<prefix>/node_modules/.bin`.
+    fn install(&self, prefix: &Path, package: &str) -> Result<(), String>;
+}
+
+/// `npm install --prefix <prefix> <package>` with the user's npm, run in `prefix` (so no
+/// `.npmrc` of the repo applies) with install scripts off.
+pub struct NpmInstaller;
+
+impl ToolInstaller for NpmInstaller {
+    fn install(&self, prefix: &Path, package: &str) -> Result<(), String> {
+        let prefix_arg = prefix
+            .to_str()
+            .ok_or_else(|| format!("path is not UTF-8: {}", prefix.display()))?;
+        let argv: Vec<String> = [
+            "npm",
+            "install",
+            "--prefix",
+            prefix_arg,
+            "--ignore-scripts",
+            "--no-audit",
+            "--no-fund",
+            "--loglevel=error",
+            package,
+        ]
+        .map(String::from)
+        .to_vec();
+        let output = ProcessHelpers::run_blocking(ProcessRequest {
+            argv: &argv,
+            cwd: prefix,
+            stdin: None,
+            env: &[],
+            timeout: INSTALL_TIMEOUT,
+            max_stream_bytes: MAX_STREAM_BYTES,
+        })
+        .map_err(|err| format!("cannot run npm: {err}"))?;
+        if output.status.success() {
+            return Ok(());
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let tail: Vec<&str> = stderr.lines().rev().take(3).collect();
+        Err(format!(
+            "npm install failed ({}): {}",
+            output.status,
+            tail.into_iter().rev().collect::<Vec<_>>().join(" | ")
+        ))
+    }
+}
+
+/// What the terminal offer did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FetchOutcome {
+    /// Fetched; the program's path.
+    Fetched(PathBuf),
+    /// The user said no; remembered, so later runs do not ask again.
+    Declined,
+    /// The user said yes, but the install failed.
+    Failed(String),
+}
+
+/// Where the fetched tools live and whether Connor may fetch them.
+#[derive(Clone, Debug)]
+pub struct ScipTools {
+    home: PathBuf,
+    policy: FetchPolicy,
+}
+
+static GLOBAL: OnceLock<ScipTools> = OnceLock::new();
+
+impl ScipTools {
+    pub fn new(home: &Path, policy: FetchPolicy) -> Self {
+        Self {
+            home: home.to_path_buf(),
+            policy,
+        }
+    }
+
+    /// Sets the tools of this process (the CLI, once at start). Without it (tests) the
+    /// fetched copy is never looked up and nothing is fetched.
+    pub fn configure(tools: Self) {
+        let _ = GLOBAL.set(tools);
+    }
+
+    pub fn global() -> Option<&'static Self> {
+        GLOBAL.get()
+    }
+
+    pub fn policy(&self) -> FetchPolicy {
+        self.policy
+    }
+
+    /// `npm install --prefix ~/.connor/tools/scip-typescript/<version> …`: the command that
+    /// fetches the pinned copy by hand.
+    pub fn install_command() -> String {
+        format!(
+            "npm install --prefix ~/{TOOLS_DIR}/{SCIP_TYPESCRIPT_VERSION} {}",
+            Self::package()
+        )
+    }
+
+    /// The folder of the pinned version.
+    pub fn dir(&self) -> PathBuf {
+        self.home.join(TOOLS_DIR).join(SCIP_TYPESCRIPT_VERSION)
+    }
+
+    /// The fetched program, when it is there.
+    pub fn installed(&self) -> Option<PathBuf> {
+        Some(self.dir().join(BIN)).filter(|bin| bin.is_file())
+    }
+
+    /// True when the user said no to fetching this version.
+    pub fn declined(&self) -> bool {
+        self.declined_file().is_file()
+    }
+
+    /// Remembers a no, so later runs do not ask again.
+    pub fn decline(&self) -> Result<(), String> {
+        let file = self.declined_file();
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)
+                .map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
+        }
+        std::fs::write(&file, "declined; delete this file to be asked again\n")
+            .map_err(|err| format!("cannot write {}: {err}", file.display()))
+    }
+
+    fn declined_file(&self) -> PathBuf {
+        self.home
+            .join(TOOLS_DIR)
+            .join(format!("declined-{SCIP_TYPESCRIPT_VERSION}"))
+    }
+
+    fn package() -> String {
+        format!("{SCIP_TYPESCRIPT_PACKAGE}@{SCIP_TYPESCRIPT_VERSION}")
+    }
+
+    /// Installs the pinned version into a temp folder beside [`Self::dir`] and renames it
+    /// on success, so a failed or interrupted install never leaves a copy that looks
+    /// usable. Returns the program.
+    pub fn fetch(&self, installer: &dyn ToolInstaller) -> Result<PathBuf, String> {
+        if let Some(bin) = self.installed() {
+            return Ok(bin);
+        }
+        let dir = self.dir();
+        let parent = dir.parent().unwrap_or(&self.home).to_path_buf();
+        std::fs::create_dir_all(&parent)
+            .map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
+        let tmp = parent.join(format!(
+            "{SCIP_TYPESCRIPT_VERSION}.{}.tmp",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp)
+            .map_err(|err| format!("cannot create {}: {err}", tmp.display()))?;
+        let installed = installer
+            .install(&tmp, &Self::package())
+            .and_then(|()| {
+                if tmp.join(BIN).is_file() {
+                    Ok(())
+                } else {
+                    Err(format!("the install made no `{BIN}`"))
+                }
+            })
+            .and_then(|()| match std::fs::rename(&tmp, &dir) {
+                Ok(()) => Ok(()),
+                // Another process fetched it first.
+                Err(_) if dir.join(BIN).is_file() => Ok(()),
+                Err(err) => Err(format!(
+                    "cannot move the install to {}: {err}",
+                    dir.display()
+                )),
+            });
+        let _ = std::fs::remove_dir_all(&tmp);
+        installed.map(|()| dir.join(BIN))
+    }
+
+    /// The indexer when the repo has none and `PATH` has none: the fetched copy, or a new
+    /// fetch when the policy says [`FetchPolicy::Always`]. Never asks.
+    pub(super) fn indexer(&self, installer: &dyn ToolInstaller) -> Option<PathBuf> {
+        if let Some(bin) = self.installed() {
+            return Some(bin);
+        }
+        if self.policy != FetchPolicy::Always {
+            return None;
+        }
+        self.fetch(installer)
+            .inspect_err(|err| tracing::warn!("cannot fetch scip-typescript: {err}"))
+            .ok()
+    }
+
+    /// The TypeScript projects of a trusted repo that have a `node_modules` but no
+    /// `scip-typescript` in it or on `PATH`: the ones the fetched copy would index.
+    pub fn projects_needing_fetch(workspace_root: &Path) -> Vec<String> {
+        if !RepoTrust::is_trusted(workspace_root)
+            || IndexSkip::skips_language(IndexLanguage::Typescript)
+        {
+            return Vec::new();
+        }
+        ScipHelpers::ts_projects(workspace_root)
+            .into_iter()
+            .filter(|project| {
+                let dir = workspace_root.join(project);
+                WorktreeIndexHelpers::has_modules(workspace_root, project)
+                    && ScipHelpers::repo_or_path_indexer(workspace_root, &dir).is_none()
+            })
+            .collect()
+    }
+
+    /// The terminal offer, at most once: when the policy is [`FetchPolicy::Ask`], no copy
+    /// is fetched, the user has not said no before, and `projects` need one. `ask` shows
+    /// the question and returns the answer. `None` when nothing was asked.
+    pub fn offer(
+        &self,
+        projects: &[String],
+        ask: &mut dyn FnMut(&str) -> bool,
+        installer: &dyn ToolInstaller,
+    ) -> Option<FetchOutcome> {
+        if self.policy != FetchPolicy::Ask
+            || projects.is_empty()
+            || self.installed().is_some()
+            || self.declined()
+        {
+            return None;
+        }
+        let names: Vec<String> = projects.iter().map(|p| format!("`{p}`")).collect();
+        let question = format!(
+            "scip-typescript is not installed for {}, so Connor cannot index that TypeScript code.\nDownload {} once with your npm into ~/{TOOLS_DIR}/{SCIP_TYPESCRIPT_VERSION} (used for every repo; nothing in the repo changes)? [y/N] ",
+            names.join(", "),
+            Self::package()
+        );
+        if !ask(&question) {
+            return Some(match self.decline() {
+                Ok(()) => FetchOutcome::Declined,
+                Err(err) => FetchOutcome::Failed(err),
+            });
+        }
+        Some(match self.fetch(installer) {
+            Ok(bin) => FetchOutcome::Fetched(bin),
+            Err(err) => FetchOutcome::Failed(err),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+    use crate::scope::TestRepo;
+
+    /// Writes the program where npm would, and counts its calls. No network.
+    #[derive(Default)]
+    struct FakeInstaller {
+        calls: Cell<u32>,
+        fail: bool,
+    }
+
+    impl ToolInstaller for FakeInstaller {
+        fn install(&self, prefix: &Path, package: &str) -> Result<(), String> {
+            self.calls.set(self.calls.get() + 1);
+            assert_eq!(
+                package,
+                format!("@sourcegraph/scip-typescript@{SCIP_TYPESCRIPT_VERSION}")
+            );
+            if self.fail {
+                return Err("offline".to_string());
+            }
+            let bin = prefix.join(BIN);
+            std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+            std::fs::write(bin, "#!/bin/sh\n").unwrap();
+            Ok(())
+        }
+    }
+
+    fn projects() -> Vec<String> {
+        vec!["web".to_string()]
+    }
+
+    #[test]
+    fn a_fetch_lands_in_the_tools_folder_of_the_pinned_version() {
+        let home = TestRepo::new("tools-home");
+        let tools = ScipTools::new(&home, FetchPolicy::Ask);
+        assert_eq!(tools.installed(), None);
+        let installer = FakeInstaller::default();
+        let bin = tools.fetch(&installer).unwrap();
+        assert_eq!(
+            bin,
+            home.join(format!(
+                ".connor/tools/scip-typescript/{SCIP_TYPESCRIPT_VERSION}/node_modules/.bin/scip-typescript"
+            ))
+        );
+        assert_eq!(tools.installed(), Some(bin.clone()));
+        // Found, not fetched again; no temp folder is left.
+        assert_eq!(tools.fetch(&installer).unwrap(), bin);
+        assert_eq!(installer.calls.get(), 1);
+        let left: Vec<_> = std::fs::read_dir(home.join(TOOLS_DIR))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(left, [SCIP_TYPESCRIPT_VERSION]);
+    }
+
+    #[test]
+    fn a_failed_install_leaves_nothing_usable() {
+        let home = TestRepo::new("tools-fail");
+        let tools = ScipTools::new(&home, FetchPolicy::Always);
+        let installer = FakeInstaller {
+            fail: true,
+            ..FakeInstaller::default()
+        };
+        assert!(tools.fetch(&installer).unwrap_err().contains("offline"));
+        assert_eq!(tools.installed(), None);
+        assert!(!tools.dir().exists());
+        assert_eq!(tools.indexer(&installer), None);
+    }
+
+    #[test]
+    fn without_a_yes_nothing_is_downloaded() {
+        let home = TestRepo::new("tools-noninteractive");
+        let installer = FakeInstaller::default();
+        for policy in [FetchPolicy::Ask, FetchPolicy::Never] {
+            let tools = ScipTools::new(&home, policy);
+            assert_eq!(tools.indexer(&installer), None, "{policy:?}");
+        }
+        assert_eq!(installer.calls.get(), 0);
+        let never = ScipTools::new(&home, FetchPolicy::Never);
+        let mut asked = false;
+        let outcome = never.offer(
+            &projects(),
+            &mut |_| {
+                asked = true;
+                true
+            },
+            &installer,
+        );
+        assert_eq!(outcome, None);
+        assert!(!asked, "`tools.fetch: off` asks nothing");
+        assert!(!home.join(".connor").exists());
+        // An explicit yes (`--fetch-tools`, `tools.fetch: on`) fetches without asking.
+        let always = ScipTools::new(&home, FetchPolicy::Always);
+        assert!(always.indexer(&installer).is_some());
+        assert_eq!(installer.calls.get(), 1);
+    }
+
+    #[test]
+    fn the_terminal_asks_once_and_remembers_a_no() {
+        let home = TestRepo::new("tools-prompt");
+        let tools = ScipTools::new(&home, FetchPolicy::Ask);
+        let installer = FakeInstaller::default();
+        let mut questions = Vec::new();
+        let outcome = tools.offer(
+            &projects(),
+            &mut |q| {
+                questions.push(q.to_string());
+                false
+            },
+            &installer,
+        );
+        assert_eq!(outcome, Some(FetchOutcome::Declined));
+        assert!(questions[0].contains("`web`"), "{}", questions[0]);
+        assert!(questions[0].contains("[y/N]"));
+        // Asked no more after a no.
+        let again = tools.offer(&projects(), &mut |_| panic!("asked twice"), &installer);
+        assert_eq!(again, None);
+        assert_eq!(installer.calls.get(), 0);
+        assert!(tools.declined());
+    }
+
+    #[test]
+    fn a_yes_fetches_and_later_runs_do_not_ask() {
+        let home = TestRepo::new("tools-yes");
+        let tools = ScipTools::new(&home, FetchPolicy::Ask);
+        let installer = FakeInstaller::default();
+        let outcome = tools.offer(&projects(), &mut |_| true, &installer);
+        let Some(FetchOutcome::Fetched(bin)) = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert!(bin.is_file());
+        assert_eq!(tools.indexer(&installer), Some(bin));
+        let again = tools.offer(&projects(), &mut |_| panic!("asked again"), &installer);
+        assert_eq!(again, None);
+        assert_eq!(installer.calls.get(), 1);
+        // Nothing to ask about: no project needs it.
+        let fresh = TestRepo::new("tools-none");
+        let none = ScipTools::new(&fresh, FetchPolicy::Ask);
+        assert_eq!(none.offer(&[], &mut |_| panic!("asked"), &installer), None);
+    }
+
+    #[test]
+    fn skip_index_names_parse() {
+        assert_eq!(
+            IndexSkip::parse_list("typescript, rust,,"),
+            (
+                vec![IndexLanguage::Typescript, IndexLanguage::Rust],
+                Vec::new()
+            )
+        );
+        assert_eq!(
+            IndexSkip::parse_list("ts,go"),
+            (vec![IndexLanguage::Typescript], vec!["go".to_string()])
+        );
+        assert_eq!(
+            IndexLanguage::of_label("ts apps/web"),
+            IndexLanguage::Typescript
+        );
+        assert_eq!(IndexLanguage::of_label("rust").name(), "rust");
+    }
+
+    #[test]
+    fn the_setting_names_the_policy() {
+        assert_eq!(FetchPolicy::from_setting(Some("on")), FetchPolicy::Always);
+        assert_eq!(FetchPolicy::from_setting(Some("off")), FetchPolicy::Never);
+        assert_eq!(FetchPolicy::from_setting(Some("ask")), FetchPolicy::Ask);
+        assert_eq!(FetchPolicy::from_setting(None), FetchPolicy::Ask);
+        assert!(ScipTools::install_command().starts_with(
+            "npm install --prefix ~/.connor/tools/scip-typescript/0.4.0 @sourcegraph/scip-typescript@0.4.0"
+        ));
+    }
+}
