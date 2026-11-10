@@ -23906,7 +23906,7 @@
         "path": "apps/frontend/src/archview/InspectorBlocks",
         "kind": "Function",
         "name": "ArchBlock",
-        "signature": "function ArchBlock({ title, children }: { title: string; children: ReactNode })"
+        "signature": "function ArchBlock({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode })"
       },
       {
         "path": "apps/frontend/src/archview/InspectorBlocks",
