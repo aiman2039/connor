@@ -18,6 +18,7 @@ use crate::spec::SPEC_FILE;
 
 /// One real dependency inside a cycle, with its first evidence.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct CycleEdge {
     pub from: String,
     pub to: String,
@@ -28,6 +29,8 @@ pub struct CycleEdge {
 
 /// A set of components that depend on each other. `members` and `edges` are sorted.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "CheckCycle"))]
 pub struct Cycle {
     /// `cycle-<8 hex>`, stable while the members stay the same. The `allow` target.
     pub id: String,

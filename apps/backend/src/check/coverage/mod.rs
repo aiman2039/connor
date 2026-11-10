@@ -27,6 +27,8 @@ pub const COVERAGE_FILE: &str = "connor-coverage.json";
 
 /// One coverage rule: how many entry points or components the specs cover.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "CoverageRule"))]
 #[serde(rename_all = "camelCase")]
 pub struct RuleCoverage {
     /// As written after `require`: `flows for entries`, `boundary`, ….
@@ -41,6 +43,7 @@ pub struct RuleCoverage {
 
 /// One entry point or component a coverage rule does not cover.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CoverageGap {
     /// Where to look: the route's file, the `entry` line's spec, or the component's spec.
@@ -59,6 +62,8 @@ pub struct CoverageGap {
 /// The coverage of one check run, rule by rule (`flows for entries` only when the flow
 /// stage ran).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "CheckCoverage"))]
 #[serde(rename_all = "camelCase")]
 pub struct Coverage {
     pub rules: Vec<RuleCoverage>,

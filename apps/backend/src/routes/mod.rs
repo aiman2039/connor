@@ -2,11 +2,14 @@ mod account;
 mod agent;
 mod agent_runs;
 #[cfg(test)]
+#[path = "agent_test.rs"]
 mod agent_tests;
 mod assets;
 mod attention;
+mod check_reply;
 mod commands;
 #[cfg(test)]
+#[path = "contract_test.rs"]
 mod contract;
 mod errors;
 mod facts;
@@ -34,6 +37,7 @@ mod usage;
 pub use account::{ProviderView, ProvidersView};
 pub use agent::{AgentModelOption, AgentModels};
 pub use assets::AssetHelpers;
+use check_reply::CheckReply;
 pub use gate::AccessGate;
 use grants::CheckQuery;
 pub use graph::{
@@ -438,7 +442,7 @@ impl RouteHelpers {
     async fn run_check(
         State(state): State<Arc<SharedState>>,
         Query(query): Query<CheckQuery>,
-    ) -> Result<Json<Value>, BackendError> {
+    ) -> Result<Json<CheckReply>, BackendError> {
         let target = query.target();
         let worker = Arc::clone(&state);
         let report = tokio::task::spawn_blocking(move || {
@@ -481,7 +485,7 @@ impl RouteHelpers {
                 coverage,
             },
         );
-        reply["component"] = json!(found.component);
+        reply.component = Some(found.component);
         Ok(Json(reply))
     }
 
@@ -491,7 +495,7 @@ impl RouteHelpers {
     async fn run_evidence(
         State(state): State<Arc<SharedState>>,
         Json(query): Json<CheckQuery>,
-    ) -> Result<Json<Value>, BackendError> {
+    ) -> Result<Json<CheckReply>, BackendError> {
         if !crate::scope::RepoTrust::is_trusted(&state.workspace_root) {
             return Err(BackendError::BadRequest {
                 reason: crate::scope::RepoTrust::refusal(&state.workspace_root),
@@ -519,37 +523,9 @@ impl RouteHelpers {
         Ok(Json(Self::check_reply(&state, report)))
     }
 
-    fn check_reply(state: &SharedState, report: crate::check::CheckReport) -> Value {
-        let intents: Vec<Value> = report
-            .components
-            .iter()
-            .filter_map(|c| {
-                let intent = c.intent()?;
-                Some(json!({
-                    "component": c.folder,
-                    "file": intent.file,
-                    "uses": intent.uses.iter().map(|d| d.folder.clone()).collect::<Vec<_>>(),
-                    "never": intent.never.iter().map(|d| d.folder.clone()).collect::<Vec<_>>(),
-                }))
-            })
-            .collect();
-        let specs: Vec<&crate::spec::Spec> = report
-            .components
-            .iter()
-            .filter_map(|c| c.spec.as_ref())
-            .collect();
-        json!({
-            "diagnostics": report.diagnostics,
-            "intents": intents,
-            "specs": specs,
-            "cycles": report.cycles,
-            "evidence": crate::check::EvidenceSummary::of(&report.claims),
-            "claims": report.claims,
-            "exceptions": report.exceptions,
-            "snapshot": report.snapshot,
-            "coverage": report.coverage,
-            "index": state.scip.annotate(report.index),
-        })
+    fn check_reply(state: &SharedState, report: crate::check::CheckReport) -> CheckReply {
+        let index = state.scip.annotate(report.index.clone());
+        CheckReply::new(report, index)
     }
 
     /// One structured ask against the default model, with the client the pool gives now.
@@ -755,6 +731,7 @@ mod tests {
             .await
             .unwrap()
             .0;
+        let out = serde_json::to_value(out).unwrap();
         let a = out["intents"]
             .as_array()
             .unwrap()

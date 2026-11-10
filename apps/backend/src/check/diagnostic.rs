@@ -48,6 +48,8 @@ impl Serialize for Stage {
 /// Stable rule codes. A diagnostic fails the check unless allowed; [`Code::is_warning`]
 /// codes are reported and do not fail it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "CheckCode"))]
 pub enum Code {
     /// A folder has a package manifest or source files but no `.connor.jsonc` file.
     C0001,
@@ -261,6 +263,8 @@ impl Diagnostic {
 
 /// One finding. Field order defines the sort order: file, line, code, message.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "CheckDiagnostic"))]
 #[serde(rename_all = "camelCase")]
 pub struct Diagnostic {
     /// Repo-relative path, `/`-separated.
@@ -274,6 +278,7 @@ pub struct Diagnostic {
     pub component: Option<String>,
     /// What the finding is about, matched against `allow.target`.
     pub target: Option<String>,
-    /// The stage that reports the finding.
+    /// The stage that reports the finding (1 to 4).
+    #[cfg_attr(test, ts(type = "number"))]
     pub stage: Stage,
 }

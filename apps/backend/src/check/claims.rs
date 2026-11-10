@@ -38,6 +38,8 @@ pub enum ClaimKind {
 
 /// The single verdict of a claim.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "ClaimVerdict"))]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum Verdict {
     /// The code matches the claim.
@@ -51,8 +53,10 @@ pub enum Verdict {
     Excepted {
         reason: String,
         #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
         until: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
         issue: Option<String>,
     },
     /// The claim could not be checked.
@@ -74,6 +78,8 @@ impl Verdict {
 
 /// One claim of a component's spec, with its verdict.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "CheckClaim"))]
 #[serde(rename_all = "camelCase")]
 pub struct Claim {
     /// Stable across runs: component, kind and a key that does not depend on lines.
@@ -90,19 +96,23 @@ pub struct Claim {
     pub label: String,
     /// The flow or machine name.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub group: Option<String>,
     pub verdict: Verdict,
     /// Evidence (a code reference) or the finding's message.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub detail: Option<String>,
     /// A proven claim's backing references, in order: for a flow step one for `->` and
     /// `=>`, the shortest chain of calls for `~>`; for a `uses` the smallest reference; for
     /// an `expose` line one use per name from another component. For an `expose` line with
     /// hidden uses (C0019), those uses.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<WitnessHop>>", optional))]
     pub witness: Vec<WitnessHop>,
     /// A `never direct` claim: only direct dependencies count, not chains.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub direct: bool,
 }
 
@@ -133,6 +143,8 @@ pub(super) type Witnesses = BTreeMap<String, Vec<WitnessHop>>;
 /// A finding that an `allow` covers, for what it does not show as a claim
 /// (an allowed undeclared dependency has no `uses` claim).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "CheckException"))]
 #[serde(rename_all = "camelCase")]
 pub struct Exception {
     pub code: Code,
@@ -141,9 +153,11 @@ pub struct Exception {
     pub reason: String,
     /// The last day the `allow` covers the finding.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub until: Option<String>,
     /// The issue that tracks the end of the exception.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub issue: Option<String>,
     pub file: String,
     pub line: Option<usize>,
