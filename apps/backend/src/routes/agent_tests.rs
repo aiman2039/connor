@@ -1420,3 +1420,56 @@ async fn agent_permission_answers_are_logged_without_contents() {
     assert_eq!(record["subject"]["path"], json!("b/x.txt"));
     assert!(!log.to_string().contains("secret contents"));
 }
+
+#[tokio::test]
+async fn an_approval_in_a_background_thread_reports_it_blocked() {
+    use axum::response::IntoResponse;
+    use futures_util::StreamExt;
+    let root = repo();
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    let write_call = ContentBlock::ToolUse {
+        id: "c1".to_string(),
+        name: "write_file".to_string(),
+        input: json!({ "path": "b/x.txt", "content": "x" }),
+    };
+    let state = SharedState::new(
+        root.to_path_buf(),
+        scripted_turns(vec![(vec![write_call], StopReason::ToolUse)]),
+    );
+    let (_, created) = call(
+        Arc::clone(&state),
+        "POST",
+        "/api/agent/threads",
+        Some(json!({ "scope": "a", "goal": "g" })),
+    )
+    .await;
+    let id = created["id"].as_str().unwrap().to_string();
+    let events = RouteHelpers::agent_attention_events(State(Arc::clone(&state)))
+        .await
+        .into_response();
+    let mut body = events.into_body().into_data_stream();
+    let (status, paused) = call(
+        Arc::clone(&state),
+        "POST",
+        &format!("/api/agent/threads/{id}/messages"),
+        Some(json!({ "text": "write b" })),
+    )
+    .await;
+    assert_eq!((status.as_u16(), &paused["end"]), (200, &json!("paused")));
+    let mut text = String::new();
+    let blocked = format!(r#""id":"{id}","status":"blocked""#);
+    while !text.contains(&blocked) {
+        let chunk = tokio::time::timeout(std::time::Duration::from_secs(10), body.next())
+            .await
+            .expect("an attention event")
+            .unwrap()
+            .unwrap();
+        text.push_str(&String::from_utf8_lossy(&chunk));
+    }
+    assert!(text.contains("event: thread.attention_changed"), "{text}");
+    let (status, report) = call(state, "GET", "/api/agent/attention", None).await;
+    assert_eq!(status, 200, "{report}");
+    assert_eq!(report["blocked"], 1, "{report}");
+    assert_eq!(report["threads"][0]["id"], json!(id));
+    assert_eq!(report["threads"][0]["status"], json!("blocked"));
+}

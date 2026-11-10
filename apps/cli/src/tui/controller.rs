@@ -145,7 +145,13 @@ pub struct Controller {
     secret: Option<commands::SecretInput>,
     /// `/archive show`: the thread list includes archived threads.
     show_archived: bool,
+    /// When the thread list was last read; it is read again every [`LIST_REFRESH`] so
+    /// threads run by other processes show their state.
+    listed_at: std::time::Instant,
 }
+
+/// How often the thread list is read again without a change here.
+const LIST_REFRESH: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl Controller {
     pub fn new(input: ControllerInput) -> Self {
@@ -204,6 +210,7 @@ impl Controller {
             clipboard: Box::new(SystemClipboard),
             secret: None,
             show_archived: false,
+            listed_at: std::time::Instant::now(),
         };
         controller.app.status = controller.status();
         controller.app.transcript.notice(format!(
@@ -246,6 +253,14 @@ impl Controller {
         self.poll_mcp_restart();
         self.poll_init();
         self.poll_review();
+        if self.listed_at.elapsed() >= LIST_REFRESH {
+            let selected = self.app.selected_thread().map(str::to_string);
+            self.refresh_threads();
+            if let Some(id) = selected {
+                let rows = std::mem::take(&mut self.app.threads);
+                self.app.set_threads(rows, Some(&id));
+            }
+        }
     }
 
     /// Waits for one bridge message and applies it (tests).
@@ -810,6 +825,7 @@ impl Controller {
     }
 
     fn refresh_threads(&mut self) {
+        self.listed_at = std::time::Instant::now();
         let mut threads = self.store.summaries().unwrap_or_default();
         let current = self.open.as_ref().map(|o| o.header.id.clone());
         if self.app.status.running

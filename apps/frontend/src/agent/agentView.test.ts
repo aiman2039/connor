@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { IDLE_RUN, runStateReducer, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip } from './agentView.js';
-import type { AgentThreadHeader, TranscriptEntry } from '../api/types.js';
+import { IDLE_RUN, byAttention, runStateReducer, statusPrefix, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip } from './agentView.js';
+import type { AgentThreadHeader, AgentThreadStatus, TranscriptEntry } from '../api/types.js';
 
 describe('agent view helpers', () => {
   it('scopes folders to themselves and files to their folder', () => {
@@ -189,6 +189,26 @@ describe('threadTree', () => {
     const t = (id: string, created_ms: number, parent?: string) => ({ id, goal: id, provider: 'p', model: 'm', created_ms, parent });
     const tree = threadTree([t('old', 1), t('main', 2), t('fork', 3, 'main'), t('fork2', 4, 'fork'), t('new', 5), t('orphan', 6, 'gone')], 'main');
     expect(tree.map((n) => `${n.depth}:${n.thread.id}`)).toEqual(['0:main', '1:fork', '2:fork2', '0:orphan', '0:new', '0:old']);
+  });
+
+  it('puts threads that need the user first: blocked, error, done, working, then idle', () => {
+    const t = (id: string, last_ms: number, status: AgentThreadStatus, parent?: string) => ({ id, goal: id, provider: 'p', model: 'm', created_ms: 1, last_ms, status, parent });
+    const tree = threadTree(
+      [t('main', 9, 'idle'), t('run', 8, 'working'), t('fin', 7, 'done'), t('old', 1, 'idle'), t('ask', 1, 'blocked', 'old'), t('bad', 2, 'error')],
+      'main',
+    );
+    expect(tree.map((n) => n.thread.id)).toEqual(['old', 'ask', 'bad', 'fin', 'run', 'main']);
+  });
+
+  it('prefixes a row with its state unless idle', () => {
+    expect(statusPrefix({ status: 'error' })).toBe('error · ');
+    expect(statusPrefix({ status: 'idle' })).toBe('');
+    expect(statusPrefix({})).toBe('');
+  });
+
+  it('sorts a flat list by attention, then newest first', () => {
+    const t = (id: string, last_ms: number, status?: AgentThreadStatus) => ({ id, goal: id, provider: 'p', model: 'm', created_ms: 1, last_ms, status });
+    expect(byAttention([t('a', 9), t('b', 1, 'done'), t('c', 5, 'blocked'), t('d', 3, 'done')]).map((x) => x.id)).toEqual(['c', 'd', 'b', 'a']);
   });
 });
 

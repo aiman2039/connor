@@ -5,6 +5,7 @@
 import type * as Gen from './generated';
 import type {
   AgentModelChoice,
+  AgentThreadStatus,
   AgentModels,
   ChangeRequest,
   FlowEdge,
@@ -33,4 +34,5 @@ export type GeneratedFitsHandWritten = [
   Fits<Gen.ThreadStatus, ThreadStatus>,
   Fits<Gen.ChangeRequest, ChangeRequest>,
   Fits<Gen.WitnessHop, WitnessHop>,
+  Fits<Gen.ThreadRunStatus, AgentThreadStatus>,
 ];

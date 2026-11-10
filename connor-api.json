@@ -3301,6 +3301,114 @@
     ],
     "apps/backend/src/agent/threads": [
       {
+        "path": "connor_backend::agent::threads::attention",
+        "kind": "Struct",
+        "name": "AttentionHelpers",
+        "signature": "pub struct AttentionHelpers"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention",
+        "kind": "Struct",
+        "name": "AttentionReport",
+        "signature": "pub struct AttentionReport"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention",
+        "kind": "Struct",
+        "name": "ThreadAttention",
+        "signature": "pub struct ThreadAttention"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention::AttentionHelpers",
+        "kind": "StaticMethod",
+        "name": "attention",
+        "signature": "pub fn attention(row: &ThreadSummary) -> ThreadAttention"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention::AttentionHelpers",
+        "kind": "StaticMethod",
+        "name": "report",
+        "signature": "pub fn report(rows: &[ThreadSummary]) -> AttentionReport"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention::AttentionHelpers",
+        "kind": "StaticMethod",
+        "name": "roll_up",
+        "signature": "pub fn roll_up(rows: &mut [ThreadSummary])"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention::AttentionHelpers",
+        "kind": "StaticMethod",
+        "name": "subtree_ranks",
+        "signature": "pub fn subtree_ranks(rows: &[ThreadSummary]) -> HashMap<&str, u8>"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention::AttentionReport",
+        "kind": "Field",
+        "name": "blocked",
+        "signature": "pub blocked: usize"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention::AttentionReport",
+        "kind": "Field",
+        "name": "done",
+        "signature": "pub done: usize"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention::AttentionReport",
+        "kind": "Field",
+        "name": "error",
+        "signature": "pub error: usize"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention::AttentionReport",
+        "kind": "Field",
+        "name": "threads",
+        "signature": "pub threads: Vec<ThreadAttention, Global>"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention::AttentionReport",
+        "kind": "Field",
+        "name": "working",
+        "signature": "pub working: usize"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention::ThreadAttention",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention::ThreadAttention",
+        "kind": "Field",
+        "name": "label",
+        "signature": "pub label: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention::ThreadAttention",
+        "kind": "Field",
+        "name": "last_ms",
+        "signature": "pub last_ms: u64"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention::ThreadAttention",
+        "kind": "Field",
+        "name": "parent",
+        "signature": "pub parent: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention::ThreadAttention",
+        "kind": "Field",
+        "name": "status",
+        "signature": "pub status: ThreadRunStatus"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention::ThreadRunStatus",
+        "kind": "Method",
+        "name": "rank",
+        "signature": "pub fn rank(self) -> u8"
+      },
+      {
         "path": "connor_backend::agent::threads::export",
         "kind": "Struct",
         "name": "ThreadExport",
@@ -3785,6 +3893,12 @@
         "kind": "EnumMember",
         "name": "Done",
         "signature": "Done"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadRunStatus",
+        "kind": "EnumMember",
+        "name": "Error",
+        "signature": "Error"
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadRunStatus",

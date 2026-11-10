@@ -225,7 +225,8 @@ export type TranscriptEntry =
   /** An attached image; the file is at `GET …/attachments/{sha256}`. */
   | { kind: 'image'; sha256: string; media_type: string; name?: string | null; width?: number | null; height?: number | null; bytes: number };
 
-export type AgentThreadStatus = 'working' | 'blocked' | 'idle' | 'done';
+/** A thread's attention state; `done` and `error` last until the thread is opened. */
+export type AgentThreadStatus = 'working' | 'blocked' | 'idle' | 'done' | 'error';
 
 export interface AgentThreadHeader {
   id: string;
