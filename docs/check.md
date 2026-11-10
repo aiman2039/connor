@@ -475,6 +475,15 @@ owning component's `.connor.md` (see [components.md](components.md)): `flow` and
 then accept them as claims that are not checked against code. Connor still reads nothing
 under `target/`.
 
+The Rust index is built per Cargo package: an edit re-indexes the edited package and the
+local packages that depend on it, not the whole workspace. Connor gives `rust-analyzer` a
+`rust-project.json` it generates from `cargo metadata` (in a temp folder), so in this mode
+`rust-analyzer` runs no `cargo` for the project at all. Each package's index is cached in
+`.connor-cache/scip/rust-crates/`. The result has the same symbols and references as one
+`rust-analyzer scip .` run, which is still used for an untrusted repo, off Unix, or when
+`cargo metadata` fails. On this repo an `apps/cli` edit took 15.5 s instead of 29 s for an
+`apps/backend` edit and 43 s cold (2026-11-10, a heavily loaded machine).
+
 ## In CI
 
 This repo runs `connor check` in `.github/workflows/ci.yml` (job `connor-check`) with

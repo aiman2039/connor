@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use super::langs::{self, LangIndexers};
 use super::no_build::{ConfigFile, NoBuild};
+use super::rust_crates::{CRATES_DIR, RustCrates};
 use super::sources::{SourceHelpers, SourceMap};
 use super::tools::{IndexLanguage, IndexSkip};
 use super::worktree::WorktreeIndexHelpers;
@@ -203,18 +204,19 @@ impl IndexCacheHelpers {
         }
     }
 
+    /// One Rust index, keyed per package when it can be built per package (#645).
     fn rust_plan(workspace_root: &Path, sources: &SourceMap) -> IndexPlan {
+        let tag = format!(
+            "{} {}",
+            Self::rust_analyzer_version(workspace_root),
+            NoBuild::KEY_TAG
+        );
+        let key = RustCrates::plan(workspace_root, sources, &tag)
+            .map_or_else(|| SourceHelpers::rust_key(sources, &tag), |plan| plan.key);
         IndexPlan {
             kind: IndexerKind::Rust,
             label: "rust".to_string(),
-            key: SourceHelpers::rust_key(
-                sources,
-                &format!(
-                    "{} {}",
-                    Self::rust_analyzer_version(workspace_root),
-                    NoBuild::KEY_TAG
-                ),
-            ),
+            key,
             dir_name: "rust".to_string(),
             prefix: String::new(),
         }
@@ -396,7 +398,7 @@ impl IndexCacheHelpers {
 
     /// True when a file can be made in `dir` (created if missing). The probe ends in
     /// `.tmp`, so [`Self::prune`] removes one a crash leaves.
-    fn writable(dir: &Path) -> bool {
+    pub(super) fn writable(dir: &Path) -> bool {
         if std::fs::create_dir_all(dir).is_err() {
             return false;
         }
@@ -423,7 +425,7 @@ impl IndexCacheHelpers {
     }
 
     /// Marks a cache hit as recently used, so pruning keeps the last used previous key.
-    fn touch(path: &Path) {
+    pub(super) fn touch(path: &Path) {
         if let Ok(file) = std::fs::File::options().append(true).open(path) {
             let _ = file.set_modified(SystemTime::now());
         }
@@ -443,26 +445,22 @@ impl IndexCacheHelpers {
                 if which::which("rust-analyzer").is_err() {
                     return Err(IndexError::no_rust_analyzer(None));
                 }
-                // Kept until the run ends; removed on drop.
-                let config = ConfigFile::create().map_err(IndexError::failed)?;
-                NoBuild::rust_analyzer_argv(config.path())
-                    .and_then(|argv| {
-                        Self::run_indexer(IndexerRun {
-                            argv,
-                            env: NoBuild::env(),
-                            cwd: workspace_root,
-                            target,
-                            timeout: INDEXER_TIMEOUT,
-                        })
-                    })
-                    .map_err(|err| {
-                        // A rustup proxy without the component.
-                        if RUSTUP_MISSING.iter().any(|text| err.contains(text)) {
-                            IndexError::no_rust_analyzer(Some(&err))
-                        } else {
-                            IndexError::failed(format!("rust-analyzer scip: {err}"))
-                        }
-                    })
+                let run = match RustCrates::remembered(&plan.key) {
+                    Some(crates) => RustCrates::build(workspace_root, &crates, target),
+                    None => ConfigFile::create().and_then(|config| {
+                        // `config` is kept until the run ends; removed on drop.
+                        let argv = NoBuild::rust_analyzer_argv(config.path())?;
+                        Self::run_rust_analyzer(argv, workspace_root, target)
+                    }),
+                };
+                run.map_err(|err| {
+                    // A rustup proxy without the component.
+                    if RUSTUP_MISSING.iter().any(|text| err.contains(text)) {
+                        IndexError::no_rust_analyzer(Some(&err))
+                    } else {
+                        IndexError::failed(format!("rust-analyzer scip: {err}"))
+                    }
+                })
             }
             IndexerKind::Ts { project } => {
                 let project_dir = workspace_root.join(project);
@@ -532,6 +530,22 @@ impl IndexCacheHelpers {
         .map_err(|err| IndexError::failed(format!("{program} in `{project}`: {err}")))
     }
 
+    /// Runs `rust-analyzer` (`argv` without `--output`) into `target` with the
+    /// [`NoBuild`] environment.
+    pub(super) fn run_rust_analyzer(
+        argv: Vec<String>,
+        cwd: &Path,
+        target: &Path,
+    ) -> Result<(), String> {
+        Self::run_indexer(IndexerRun {
+            argv,
+            env: NoBuild::env(),
+            cwd,
+            target,
+            timeout: INDEXER_TIMEOUT,
+        })
+    }
+
     fn utf8(path: &Path) -> Result<String, String> {
         path.to_str()
             .map(str::to_string)
@@ -598,7 +612,11 @@ impl IndexCacheHelpers {
     /// previous key, so switching branches back and forth stays fast.
     pub fn prune(workspace_root: &Path, plans: &[IndexPlan]) {
         let root = Self::cache_root(workspace_root);
-        let current: BTreeSet<&str> = plans.iter().map(|p| p.dir_name.as_str()).collect();
+        let mut current: BTreeSet<&str> = plans.iter().map(|p| p.dir_name.as_str()).collect();
+        if plans.iter().any(|p| p.kind == IndexerKind::Rust) {
+            current.insert(CRATES_DIR);
+            RustCrates::prune(&root);
+        }
         if let Ok(read) = std::fs::read_dir(&root) {
             for entry in read.flatten() {
                 let name = entry.file_name().to_string_lossy().to_string();

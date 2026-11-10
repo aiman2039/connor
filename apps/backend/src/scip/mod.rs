@@ -5,6 +5,7 @@ mod descriptor;
 mod langs;
 mod no_build;
 mod routes;
+mod rust_crates;
 mod sources;
 mod test_modules;
 mod tools;
