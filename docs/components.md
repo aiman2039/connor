@@ -174,7 +174,8 @@ workspace. Connor reads the component's own `Cargo.toml` and `package.json` (not
 non-test references from the component's code to symbols the index does not define. A
 component without its own manifest is checked against those references only. `std`,
 `core`, `alloc`, `proc_macro`, `test`, `typescript` and `@types/*` never need a `uses`
-entry.
+entry, and neither does the TypeScript project's own package (the `name` in its
+`package.json`), which scip-typescript uses for some local types.
 
 ```connor
 component crates/core
