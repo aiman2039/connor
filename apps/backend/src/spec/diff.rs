@@ -35,6 +35,7 @@ impl SpecDiff {
             &Self::invariants(new),
             Direction::Tighten,
         );
+        diff.expose(old, new);
         if old.acyclic && !new.acyclic {
             diff.weakens.push("acyclic off".to_string());
         } else if !old.acyclic && new.acyclic {
@@ -53,6 +54,23 @@ impl SpecDiff {
             text.push_str(&format!("\nWeakens: {}", self.weakens.join("; ")));
         }
         text
+    }
+
+    /// An empty `expose` list exposes everything: the first name tightens and removing the
+    /// last one weakens. Between two non-empty lists, one more name weakens.
+    fn expose(&mut self, old: &Spec, new: &Spec) {
+        let names = |spec: &Spec| -> BTreeSet<String> {
+            spec.expose
+                .iter()
+                .map(|e| format!("expose {}", e.name))
+                .collect()
+        };
+        let direction = if old.expose.is_empty() || new.expose.is_empty() {
+            Direction::Tighten
+        } else {
+            Direction::Loosen
+        };
+        self.claims(&names(old), &names(new), direction);
     }
 
     /// Sorts `old` and `new` claims into the two sides. `adding` says what one more claim
@@ -130,6 +148,7 @@ impl SpecDiff {
             purpose: None,
             uses: Vec::new(),
             never: Vec::new(),
+            expose: Vec::new(),
             allows: Vec::new(),
             flows: Vec::new(),
             machines: Vec::new(),
@@ -178,6 +197,24 @@ mod tests {
         let same = SpecDiff::between(Some(&new), &new);
         assert_eq!(same, SpecDiff::default());
         assert!(same.describe().is_empty());
+    }
+
+    #[test]
+    fn the_first_expose_tightens_and_more_names_weaken() {
+        let open = spec("");
+        let one = spec("expose run");
+        let two = spec("expose run, Config");
+        assert_eq!(
+            SpecDiff::between(Some(&open), &one).tightens,
+            ["adds `expose run`"]
+        );
+        assert_eq!(
+            SpecDiff::between(Some(&one), &open).weakens,
+            ["removes `expose run`"]
+        );
+        let more = SpecDiff::between(Some(&one), &two);
+        assert_eq!(more.weakens, ["adds `expose Config`"]);
+        assert!(more.tightens.is_empty());
     }
 
     #[test]

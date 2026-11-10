@@ -223,7 +223,7 @@ impl DependencyHelpers {
 
     /// Why a reference is a dependency, e.g. "uses constant `META_FILE`"; `None` for
     /// references that do not count (fields, modules, locals).
-    fn via(r: &ScipRef) -> Option<String> {
+    pub(super) fn via(r: &ScipRef) -> Option<String> {
         let name = &r.callee_name;
         let kind = r.callee_kind.as_str();
         if r.callee_callable {

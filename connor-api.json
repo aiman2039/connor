@@ -4623,6 +4623,12 @@
       {
         "path": "connor_backend::check::CheckHelpers",
         "kind": "StaticMethod",
+        "name": "expose_proposal",
+        "signature": "pub fn expose_proposal(workspace_root: &Path, scip: &ScipIndex) -> Result<std::collections::BTreeMap<String, Vec<String>>, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::CheckHelpers",
+        "kind": "StaticMethod",
         "name": "layout",
         "signature": "pub fn layout(workspace_root: &Path) -> Result<FolderLayout, BackendError>"
       },
@@ -5417,6 +5423,12 @@
         "kind": "EnumMember",
         "name": "C0018",
         "signature": "C0018"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0019",
+        "signature": "C0019"
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
@@ -13357,8 +13369,20 @@
       {
         "path": "connor_backend::scip::descriptor::SymbolPath",
         "kind": "Method",
+        "name": "is_covered_by",
+        "signature": "pub fn is_covered_by(&self, name: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::scip::descriptor::SymbolPath",
+        "kind": "Method",
         "name": "is_named_by",
         "signature": "pub fn is_named_by(&self, name: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::scip::descriptor::SymbolPath",
+        "kind": "Method",
+        "name": "item",
+        "signature": "pub fn item(&self) -> &str"
       },
       {
         "path": "connor_backend::scip::descriptor::SymbolPath",
@@ -14351,6 +14375,12 @@
       {
         "path": "connor_backend::spec",
         "kind": "Struct",
+        "name": "Exposed",
+        "signature": "pub struct Exposed"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
         "name": "Flow",
         "signature": "pub struct Flow"
       },
@@ -14449,6 +14479,18 @@
         "kind": "Method",
         "name": "text",
         "signature": "pub fn text(&self) -> String"
+      },
+      {
+        "path": "connor_backend::spec::Exposed",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::Exposed",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
       },
       {
         "path": "connor_backend::spec::Flow",
@@ -14653,6 +14695,12 @@
         "kind": "Field",
         "name": "component",
         "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
+        "name": "expose",
+        "signature": "pub expose: Vec<Exposed, Global>"
       },
       {
         "path": "connor_backend::spec::Spec",
@@ -15081,6 +15129,12 @@
       {
         "path": "connor_cli::api::ApiCommands",
         "kind": "EnumMember",
+        "name": "Expose",
+        "signature": "Expose"
+      },
+      {
+        "path": "connor_cli::api::ApiCommands",
+        "kind": "EnumMember",
         "name": "Snapshot",
         "signature": "Snapshot"
       },
@@ -15092,6 +15146,18 @@
       },
       {
         "path": "connor_cli::api::ApiCommands::Diff",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: Option<PathBuf>"
+      },
+      {
+        "path": "connor_cli::api::ApiCommands::Expose",
+        "kind": "Field",
+        "name": "components",
+        "signature": "pub components: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::api::ApiCommands::Expose",
         "kind": "Field",
         "name": "root",
         "signature": "pub root: Option<PathBuf>"

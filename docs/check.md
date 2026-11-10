@@ -25,7 +25,7 @@ The check runs four stages in order and stops after the first stage with finding
 | --- | --- | --- |
 | 1 | metadata | C0001, C0002, C0008, C0009 |
 | 2 | intent | C0003, C0006, C0007 |
-| 3 | dependencies | C0004, C0005, C0010, C0013, C0015 |
+| 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019 |
 | 4 | flows | C0011, C0012, C0016, C0017, C0018 |
 
 `connor check --all` runs every stage and reports every finding.
@@ -57,8 +57,9 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0016 | A `machine` block and its enum or transition table differ. | Change the block or the code so they match. | Yes (target = machine name) | No |
 | C0017 | The search of a `machine` found a dead end, an unreachable state, a terminal state with a way out, or a broken invariant. | Fix the transitions or the invariant. | Yes (target = machine name) | No |
 | C0018 | A flow is not a connected path, has no steps, or an arrow does not fit its symbols (`->` and `~>` need functions, `=>` a type or value). | Chain the steps, use `branch`, or pick the right arrow. | No | No |
+| C0019 | Another component uses a symbol that the owner's `expose` list leaves out (one finding per user, owner and symbol), or an `expose` name names no symbol outside tests. The edge inspector of the chart shows these uses in red. | Use an exposed symbol, or add the symbol or its type to `expose`. `connor api expose` proposes a list. | Yes (target = the owner folder, in the user's `.connor.md`) | No |
 
-The `allow` target is the dependency folder for C0003, C0004, C0005 and C0010, the folder
+The `allow` target is the dependency folder for C0003, C0004, C0005, C0010 and C0019, the folder
 without `.connor.jsonc` for C0001, the flow name for C0011, the machine name for C0016 and
 C0017, the component folder for C0013, and the cycle id from the finding for C0015:
 
@@ -259,6 +260,14 @@ Without the file there are no C0013 findings.
 
 When the change is intended, run `connor api snapshot` and commit `connor-api.json` with
 the code change.
+
+`connor api expose [<folder>…]` prints, for each component that other components use, the
+item names they use today (the type for a method or field). Copy a line into the
+component's `.connor.md` to start an `expose` list (C0019):
+
+    $ connor api expose apps/backend/src/api
+    apps/backend/src/api
+      expose ApiBaseline, ApiHelpers, BASELINE_FILE, ComponentDrift
 
 ## Trust
 

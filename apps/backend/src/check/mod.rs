@@ -12,6 +12,7 @@ mod deps;
 mod diagnostic;
 mod drift;
 mod explain;
+mod exposed;
 mod flows;
 mod list;
 mod machines;
@@ -32,6 +33,7 @@ pub use cycles::{Cycle, CycleEdge};
 use deps::DependencyHelpers;
 pub use diagnostic::{Code, Diagnostic, Stage};
 use drift::DriftHelpers;
+use exposed::ExposeHelpers;
 use flows::FlowHelpers;
 pub use list::ComponentSummary;
 use machines::{MachineCheck, MachineHelpers};
@@ -182,6 +184,23 @@ impl CheckHelpers {
         Ok(ApiHelpers::surface(&graph, &names))
     }
 
+    /// Blocking: each component that other components use, with the item names they use
+    /// today: a first `expose` list (`connor api expose`).
+    pub fn expose_proposal(
+        workspace_root: &Path,
+        scip: &ScipIndex,
+    ) -> Result<std::collections::BTreeMap<String, Vec<String>>, BackendError> {
+        let folders = ComponentHelpers::scan(workspace_root)?;
+        let loaded = ComponentHelpers::load(workspace_root, &folders)?;
+        let names: Vec<&str> = loaded
+            .components
+            .iter()
+            .map(|c| c.folder.as_str())
+            .collect();
+        let graph = DependencyHelpers::load_scip(workspace_root, scip)?;
+        Ok(ExposeHelpers::proposal(&names, &graph))
+    }
+
     /// Each component folder and its declared `uses` (from `.connor.md`, else `.connor.jsonc`
     /// `declaredDeps`). No indexers; cheap enough to run on an old checkout.
     pub fn declared(workspace_root: &Path) -> Result<Vec<(String, Vec<String>)>, BackendError> {
@@ -326,6 +345,11 @@ impl CheckHelpers {
                 )?);
                 out.extend(CycleHelpers::findings(&facts.cycles));
                 out.extend(TransitiveHelpers::check(input.components, &facts.edges));
+                out.extend(ExposeHelpers::check(
+                    input.components,
+                    &input.folders,
+                    &facts.graph,
+                ));
                 out
             }
             Stage::Flows => {
