@@ -381,7 +381,8 @@ impl CheckHelpers {
     }
 
     /// Raw findings (before `allow`) that `stage` adds. Stage 1 findings come from loading
-    /// the components, so it adds none here. The flow stage also fills `witnesses`.
+    /// the components, so it adds none here. The dependency (`expose`) and flow stages also
+    /// fill `witnesses`.
     fn stage_findings(
         input: &StageInput<'_>,
         stage: Stage,
@@ -407,11 +408,9 @@ impl CheckHelpers {
                 out.extend(CycleHelpers::findings(&facts.cycles));
                 out.extend(TransitiveHelpers::check(input.components, &facts.edges));
                 out.extend(LayerHelpers::check(input.components, &facts.edges));
-                out.extend(ExposeHelpers::check(
-                    input.components,
-                    &input.folders,
-                    &facts.graph,
-                ));
+                let expose = ExposeHelpers::check(input.components, &input.folders, &facts.graph);
+                out.extend(expose.findings);
+                witnesses.extend(expose.witnesses);
                 out.extend(PackageHelpers::check(&PackageCheck {
                     workspace_root: input.workspace_root,
                     components: input.components,
@@ -423,7 +422,7 @@ impl CheckHelpers {
             Stage::Flows => {
                 let facts = Self::code_facts(input, cache)?;
                 let flows = FlowHelpers::check(input.components, &input.folders, &facts.graph);
-                *witnesses = flows.witnesses;
+                witnesses.extend(flows.witnesses);
                 let mut out = flows.findings;
                 out.extend(MachineHelpers::check(&MachineCheck {
                     workspace_root: input.workspace_root,

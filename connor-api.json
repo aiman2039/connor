@@ -5277,6 +5277,12 @@
       {
         "path": "connor_backend::check::claims::ClaimKind",
         "kind": "EnumMember",
+        "name": "Expose",
+        "signature": "Expose"
+      },
+      {
+        "path": "connor_backend::check::claims::ClaimKind",
+        "kind": "EnumMember",
         "name": "FlowStep",
         "signature": "FlowStep"
       },
@@ -15115,6 +15121,18 @@
         "kind": "Struct",
         "name": "Transition",
         "signature": "pub struct Transition"
+      },
+      {
+        "path": "connor_backend::spec::ClaimIds",
+        "kind": "StaticMethod",
+        "name": "expose",
+        "signature": "pub fn expose(component: &str, line: &[Exposed]) -> String"
+      },
+      {
+        "path": "connor_backend::spec::ClaimIds",
+        "kind": "StaticMethod",
+        "name": "expose_lines",
+        "signature": "pub fn expose_lines(expose: &[Exposed]) -> Vec<&[Exposed]>"
       },
       {
         "path": "connor_backend::spec::ClaimIds",

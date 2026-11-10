@@ -178,6 +178,7 @@ per check:
 | --- | --- | --- | --- | --- |
 | `uses` | `uses <folder>` | code depends on the folder | no code depends on it (C0005) | not a component (C0003) |
 | `never` | `never <folder>` | no dependency reaches it | - | a real dependency reaches it (C0010) |
+| `expose` | one `expose <name>, …` line | no other component uses a symbol the component does not expose | - | a name on the line names no symbol, or (first line only) another component uses a hidden symbol (C0019) |
 | `flow_step` | one flow step | a non-test reference exists (`~>`: a chain of calls) | no reference (C0011) | unknown name, ambiguous name, or wrong shape (C0012, C0018) |
 | `transition` | one `machine` transition | it is in the code table | - | it differs from the code (C0016, C0017) |
 
@@ -194,7 +195,9 @@ A proven flow step has a `witness`: the references that back it, in call order. 
 smallest code reference (`file`, then `line`) from the component to the folder, or the
 Cargo dependency when no code reference exists (`to` and `toName` are then the package
 name). Its `from` and `fromName` are absent. It is the same on every run of the same
-code. Each hop has `from` and `to` (node ids, the same as the graph's; `from` is absent
+code. An `expose` line has one hop per name on it that another component uses (the
+smallest reference); when another component uses a hidden symbol, the first line's
+witness is those uses instead, so a violated `expose` shows where. Each hop has `from` and `to` (node ids, the same as the graph's; `from` is absent
 for code outside a function), `fromName` and `toName` (`Type::method`), `fromFolder` and
 `toFolder` (the owning components), and `file` and `line` of the reference:
 

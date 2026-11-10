@@ -84,6 +84,17 @@ impl ClaimIds {
             t.from, t.event, t.to
         )
     }
+
+    /// One `expose` line, by the first name on it.
+    pub fn expose(component: &str, line: &[Exposed]) -> String {
+        let first = line.first().map_or("", |e| e.name.as_str());
+        format!("{component}|expose|{first}")
+    }
+
+    /// `expose` names (in spec order), one slice per line.
+    pub fn expose_lines(expose: &[Exposed]) -> Vec<&[Exposed]> {
+        expose.chunk_by(|a, b| a.line == b.line).collect()
+    }
 }
 
 /// File name of a component's spec, beside its `.connor.jsonc`.

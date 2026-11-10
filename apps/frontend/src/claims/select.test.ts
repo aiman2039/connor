@@ -12,6 +12,7 @@ const claims: CheckClaim[] = [
   claim({ id: 'f2', kind: 'flow_step', from: 'a/x', to: 'b', group: 'zeta', component: 'a', label: 'zeta: a/x.f -> b.g' }),
   claim({ id: 't1', kind: 'transition', from: 'a', to: 'a', group: 'm', label: 'm: i -> d on go' }),
   claim({ id: 'n1', kind: 'never', from: 'a', to: 'c', label: 'never c' }),
+  claim({ id: 'e1', kind: 'expose', from: 'a', to: 'a', label: 'expose run, Config', verdict: { state: 'violated' } }),
   claim({ id: 'u2', kind: 'uses', from: 'a', to: 'c', label: 'uses c', verdict: { state: 'excepted', reason: 'migration' } }),
   claim({ id: 'u1', kind: 'uses', from: 'a', to: 'b', label: 'uses b' }),
   claim({ id: 'f1', kind: 'flow_step', from: 'a', to: 'b/y', group: 'alpha', component: 'a', label: 'alpha: a.f -> b/y.g' }),
@@ -23,13 +24,13 @@ const claims: CheckClaim[] = [
 describe('claimsForCard', () => {
   it('lists the claims of the component and of the components inside it, in a fixed order', () => {
     const groups = claimsForCard(claims, 'a');
-    expect(groups.map((g) => g.title)).toEqual(['uses', 'never', 'flow alpha', 'flow zeta', 'machine m']);
+    expect(groups.map((g) => g.title)).toEqual(['uses', 'never', 'expose', 'flow alpha', 'flow zeta', 'machine m']);
     expect(groups[0]!.claims.map((c) => c.id)).toEqual(['u1', 'i1', 'u2']);
     // `ab` is not inside `a`, and `b`'s claims are not `a`'s.
     const ids = groups.flatMap((g) => g.claims.map((c) => c.id));
     expect(ids).not.toContain('ab');
     expect(ids).not.toContain('o1');
-    expect(ids).toHaveLength(7);
+    expect(ids).toHaveLength(8);
   });
 
   it('the root card lists every claim once', () => {
