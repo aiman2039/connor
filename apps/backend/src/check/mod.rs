@@ -729,6 +729,9 @@ struct CodeFacts {
 }
 
 #[cfg(test)]
+mod rust_index_test;
+
+#[cfg(test)]
 mod tests {
 
     use super::*;

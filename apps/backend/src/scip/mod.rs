@@ -6,6 +6,8 @@ mod langs;
 mod no_build;
 mod routes;
 mod rust_crates;
+#[cfg(test)]
+pub(crate) mod rust_crates_fixture;
 mod sources;
 mod test_modules;
 mod tools;
