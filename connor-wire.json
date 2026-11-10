@@ -1729,7 +1729,8 @@
         "C0032",
         "C0033",
         "C0034",
-        "C0035"
+        "C0035",
+        "C0036"
       ],
       "x-direction": "reply"
     },
@@ -2057,6 +2058,7 @@
         "expose",
         "flow_step",
         "transition",
+        "guard",
         "holds",
         "unverified",
         "forbid"
@@ -6107,6 +6109,30 @@
       ],
       "x-direction": "reply"
     },
+    "SpecGuard": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/SpecEndpoint"
+        },
+        "gate": {
+          "$ref": "#/$defs/SpecEndpoint"
+        },
+        "line": {
+          "type": "number"
+        },
+        "sink": {
+          "$ref": "#/$defs/SpecEndpoint"
+        }
+      },
+      "required": [
+        "from",
+        "gate",
+        "line",
+        "sink"
+      ],
+      "x-direction": "reply"
+    },
     "SpecHolds": {
       "type": "object",
       "properties": {
@@ -6449,6 +6475,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/SpecGenerated"
+          }
+        },
+        "guards": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpecGuard"
           }
         },
         "holds": {
