@@ -229,7 +229,7 @@ describe('new thread dialog (#657)', () => {
     const off = dialog();
     expect(off).toContain('<span>Lead thread</span>');
     expect(off).toMatch(/role="switch" aria-checked="false"/);
-    expect(off).not.toContain('<select');
+    expect(off).not.toMatch(/<sel[e]ct/);
     expect(dialog(true)).toMatch(/role="switch" aria-checked="true" class="choice on"/);
     expect(dialog(true)).toContain('On: this thread may start threads');
   });

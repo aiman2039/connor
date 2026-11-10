@@ -2553,6 +2553,12 @@
       {
         "path": "connor_backend::agent::thread::AgentEvent",
         "kind": "EnumMember",
+        "name": "ThreadsWaiting",
+        "signature": "ThreadsWaiting"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent",
+        "kind": "EnumMember",
         "name": "Todo",
         "signature": "Todo"
       },
@@ -2777,6 +2783,18 @@
         "kind": "Field",
         "name": "steps",
         "signature": "pub steps: usize"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::ThreadsWaiting",
+        "kind": "Field",
+        "name": "threads",
+        "signature": "pub threads: usize"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::ThreadsWaiting",
+        "kind": "Field",
+        "name": "tool_call_id",
+        "signature": "pub tool_call_id: String"
       },
       {
         "path": "connor_backend::agent::thread::AgentEvent::Todo",
@@ -3413,6 +3431,12 @@
         "kind": "TraitMethod",
         "name": "changes",
         "signature": "pub fn changes(&self) -> watch::Receiver<u64>"
+      },
+      {
+        "path": "connor_backend::agent::thread_host::ThreadHost",
+        "kind": "TraitMethod",
+        "name": "prompt",
+        "signature": "pub fn prompt(&self, id: &str, prompt: String) -> HostFuture<'_, Result<(), String>>"
       },
       {
         "path": "connor_backend::agent::thread_host::ThreadHost",
@@ -20407,6 +20431,12 @@
       {
         "path": "apps/frontend/src/agent/agentView",
         "kind": "Function",
+        "name": "waitingLine",
+        "signature": "function waitingLine(threads: number): string"
+      },
+      {
+        "path": "apps/frontend/src/agent/agentView",
+        "kind": "Function",
         "name": "wrapChip",
         "signature": "function wrapChip(preview: Pick<PromptPreview, 'wraps'> | null): string | null"
       },
@@ -21333,6 +21363,12 @@
       {
         "path": "apps/frontend/src/agent/panel/panelLogic::NewDraft",
         "kind": "Field",
+        "name": "orchestrate",
+        "signature": "orchestrate?: boolean"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/panelLogic::NewDraft",
+        "kind": "Field",
         "name": "scope",
         "signature": "scope: string"
       },
@@ -21582,7 +21618,7 @@
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
         "name": "AgentEvent",
-        "signature": "type AgentEvent = { \"type\": \"message\", text: string, } | { \"type\": \"message_delta\", text: string, } | { \"type\": \"reasoning_delta\", text: string, } | { \"type\": \"stream_reset\" } | { \"type\": \"tool_call\", id: string, name: string, input: unknown, } | { \"type\": \"tool_result\", id: string, content: string, is_error: boolean, } | { \"type\": \"permission_request\", tool_call_id: string, approval: Approval, /** * The delegated thread that asks (the call is the parent's `delegate` call). */ child_thread?: string, } | { \"type\": \"delegated\", tool_call_id: string, child_thread: string, component: string, status: DelegationStatus, } | { \"type\": \"delegate_progress\", tool_call_id: string, child_thread: string, component: string, progress: ChildProgress, } | { \"type\": \"scope_changed\", scope: string, } | { \"type\": \"context\", items: Array<ContextItem>, total_tokens: number, } | { \"type\": \"compacted\", summary: string, removed_messages: number, /** * Estimated tokens of the summary and the history before and after. */ tokens_before: number, tokens_after: number, } | { \"type\": \"pruned\", results: number, chars_before: number, chars_after: number, } | { \"type\": \"hook\", event: HookEvent, command: string, outcome: string, text: string | null, } | { \"type\": \"notice\", text: string, } | { \"type\": \"check\", run: CheckRun, } | { \"type\": \"todo\", items: Array<TodoItem>, } | { \"type\": \"usage\", usage: Usage, } | { \"type\": \"done\", stop: StopReason, } | { \"type\": \"step_limit\", steps: number, } | { \"type\": \"phase\" } & RunPhaseView"
+        "signature": "type AgentEvent = { \"type\": \"message\", text: string, } | { \"type\": \"message_delta\", text: string, } | { \"type\": \"reasoning_delta\", text: string, } | { \"type\": \"stream_reset\" } | { \"type\": \"tool_call\", id: string, name: string, input: unknown, } | { \"type\": \"tool_result\", id: string, content: string, is_error: boolean, } | { \"type\": \"permission_request\", tool_call_id: string, approval: Approval, /** * The delegated thread that asks (the call is the parent's `delegate` call). */ child_thread?: string, } | { \"type\": \"delegated\", tool_call_id: string, child_thread: string, component: string, status: DelegationStatus, } | { \"type\": \"delegate_progress\", tool_call_id: string, child_thread: string, component: string, progress: ChildProgress, } | { \"type\": \"threads_waiting\", tool_call_id: string, threads: number, } | { \"type\": \"scope_changed\", scope: string, } | { \"type\": \"context\", items: Array<ContextItem>, total_tokens: number, } | { \"type\": \"compacted\", summary: string, removed_messages: number, /** * Estimated tokens of the summary and the history before and after. */ tokens_before: number, tokens_after: number, } | { \"type\": \"pruned\", results: number, chars_before: number, chars_after: number, } | { \"type\": \"hook\", event: HookEvent, command: string, outcome: string, text: string | null, } | { \"type\": \"notice\", text: string, } | { \"type\": \"check\", run: CheckRun, } | { \"type\": \"todo\", items: Array<TodoItem>, } | { \"type\": \"usage\", usage: Usage, } | { \"type\": \"done\", stop: StopReason, } | { \"type\": \"step_limit\", steps: number, } | { \"type\": \"phase\" } & RunPhaseView"
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -23046,7 +23082,7 @@
         "path": "apps/frontend/src/api/types",
         "kind": "TypeAlias",
         "name": "AgentEvent",
-        "signature": "type AgentEvent = | { type: 'notice'; text: string } | { type: 'scope_changed'; scope: string } | { type: 'step_limit'; steps: number } | { type: 'hook'; event: string; command: string; outcome: string; text: string | null } | { type: 'done'; stop: unknown } /** A piece of the reply (or of the model's reasoning) while the model call streams. */ | { type: 'message_delta' | 'reasoning_delta'; text: string } /** The stream broke and the model call starts again: the pieces so far are void. */ | { type: 'stream_reset' } /** What the child of a running `delegate` call does now (display only). */ | { type: 'delegate_progress'; tool_call_id: string; child_thread: string; component: string; progress: ChildProgress } /** The run machine took a transition. */ | ({ type: 'phase' } & RunPhaseView) | { type: string; [key: string]: unknown }"
+        "signature": "type AgentEvent = | { type: 'notice'; text: string } | { type: 'scope_changed'; scope: string } | { type: 'step_limit'; steps: number } | { type: 'hook'; event: string; command: string; outcome: string; text: string | null } | { type: 'done'; stop: unknown } /** A piece of the reply (or of the model's reasoning) while the model call streams. */ | { type: 'message_delta' | 'reasoning_delta'; text: string } /** The stream broke and the model call starts again: the pieces so far are void. */ | { type: 'stream_reset' } /** What the child of a running `delegate` call does now (display only). */ | { type: 'delegate_progress'; tool_call_id: string; child_thread: string; component: string; progress: ChildProgress } /** A lead's `wait_threads` call waits on `threads` threads (#657; display only). */ | { type: 'threads_waiting'; tool_call_id: string; threads: number } /** The run machine took a transition. */ | ({ type: 'phase' } & RunPhaseView) | { type: string; [key: string]: unknown }"
       },
       {
         "path": "apps/frontend/src/api/types",
@@ -24922,7 +24958,7 @@
         "path": "apps/frontend/src/attention/FleetBoard",
         "kind": "Function",
         "name": "FleetBoard",
-        "signature": "function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChanged, details }: Props)"
+        "signature": "function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChanged, details, confirmStop }: Props)"
       },
       {
         "path": "apps/frontend/src/attention/FleetBoard",
@@ -24953,6 +24989,12 @@
         "kind": "Function",
         "name": "fleetCards",
         "signature": "function fleetCards(threads: readonly AgentThreadHeader[]): FleetCard[]"
+      },
+      {
+        "path": "apps/frontend/src/attention/fleet",
+        "kind": "Function",
+        "name": "workingChildren",
+        "signature": "function workingChildren(threads: readonly AgentThreadHeader[], lead: string): AgentThreadHeader[]"
       },
       {
         "path": "apps/frontend/src/attention/fleet",
