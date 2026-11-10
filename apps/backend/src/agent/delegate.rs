@@ -36,7 +36,9 @@ use crate::llm::{ContentBlock, Role, StopReason};
 pub(super) const DELEGATE_MAX_STEPS: usize = 20;
 /// Delegated threads may nest this deep: a child may delegate once more.
 pub(super) const DELEGATE_MAX_DEPTH: usize = 2;
-/// `delegate` calls per user turn of one thread.
+/// `delegate` calls per user turn of one thread, and so the most children that run at the
+/// same time. Fixed, not a layered setting: a repo's `.connor.jsonc` could otherwise
+/// raise how many children write in the worktree at once.
 pub(super) const DELEGATE_MAX_PER_TURN: usize = 3;
 /// The child's final message is cut to this many characters in the caller's result.
 const RESULT_CHARS: usize = 8_000;
@@ -55,12 +57,14 @@ pub(super) enum DelegateEnd {
 }
 
 /// A decision of the caller for the child that paused its `delegate` call: `approval` is
-/// the request the user answered.
+/// the request the user answered. `decision: None` only picks the child up again (a
+/// child that paused alongside the one the caller asked first): its current request,
+/// or its result when the user answered in the child itself.
 #[derive(Clone, Copy)]
 pub(super) struct ResumeChild<'a> {
     pub(super) child: &'a ChildRef,
     pub(super) approval: &'a Approval,
-    pub(super) decision: Decision,
+    pub(super) decision: Option<Decision>,
 }
 
 impl DelegateEnd {
@@ -159,8 +163,7 @@ impl AgentRunner<'_> {
             let store = ThreadStore::for_thread_root(self.workspace_root);
             match resume {
                 Some(resume) => {
-                    self.resume_child(&store, parent, call, resume, on_event)
-                        .await
+                    Box::pin(self.resume_child(&store, parent, call, resume, on_event)).await
                 }
                 None => self.start_child(&store, parent, call, on_event).await,
             }
@@ -247,6 +250,15 @@ impl AgentRunner<'_> {
                 Ok(RunEnd::Done(StopReason::EndTurn)),
                 on_event,
             );
+        };
+        let Some(decision) = decision else {
+            return DelegateEnd::Paused {
+                approval: pending.approval().clone(),
+                child: ChildRef {
+                    id: child.id.clone(),
+                    call_id: Some(pending.head().id.clone()),
+                },
+            };
         };
         if !child.still_asks(pending, approval) {
             // The child moved on to another request: the decision was not for that one.

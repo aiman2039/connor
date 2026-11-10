@@ -288,6 +288,38 @@ pub struct ToolStep {
     pub rest: Vec<ToolCall>,
     /// Results of the calls of this step that already ran.
     pub results: Vec<ContentBlock>,
+    /// Calls of `rest` that already ran alongside `head` (disjoint `delegate` calls run
+    /// at the same time): done, or waiting on their own paused child.
+    pub ahead: Vec<Ahead>,
+}
+
+/// A later call of a paused step that ran at the same time as its head.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Ahead {
+    /// Its result, kept for its place in call order.
+    Done { result: ContentBlock },
+    /// Its child thread paused too; the caller asks this after the head.
+    Waiting {
+        call: String,
+        child: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        child_call: Option<String>,
+        approval: Approval,
+    },
+}
+
+impl Ahead {
+    /// The id of the call (in `rest`) this is for.
+    pub fn call_id(&self) -> &str {
+        match self {
+            Self::Done {
+                result: ContentBlock::ToolResult { tool_use_id, .. },
+            } => tool_use_id,
+            Self::Done { .. } => "",
+            Self::Waiting { call, .. } => call,
+        }
+    }
 }
 
 /// What a paused run waits for. One kind of wait per variant, and a wait always has a
@@ -385,6 +417,9 @@ pub(crate) struct PendingRecord {
     user_command: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     turn_gate: bool,
+    /// See [`ToolStep::ahead`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    ahead: Vec<Ahead>,
 }
 
 impl From<Pending> for PendingRecord {
@@ -394,12 +429,13 @@ impl From<Pending> for PendingRecord {
                 head,
                 rest,
                 results,
+                ahead,
             } = step;
-            (std::iter::once(head).chain(rest).collect(), results)
+            (std::iter::once(head).chain(rest).collect(), results, ahead)
         };
         match pending {
             Pending::Agent { step: s, approval } => {
-                let (calls, results) = step(s);
+                let (calls, results, ahead) = step(s);
                 Self {
                     calls,
                     results,
@@ -408,6 +444,7 @@ impl From<Pending> for PendingRecord {
                     child_call: None,
                     user_command: false,
                     turn_gate: false,
+                    ahead,
                 }
             }
             Pending::Child {
@@ -415,7 +452,7 @@ impl From<Pending> for PendingRecord {
                 approval,
                 child,
             } => {
-                let (calls, results) = step(s);
+                let (calls, results, ahead) = step(s);
                 Self {
                     calls,
                     results,
@@ -424,6 +461,7 @@ impl From<Pending> for PendingRecord {
                     child_call: child.call_id,
                     user_command: false,
                     turn_gate: false,
+                    ahead,
                 }
             }
             Pending::UserCommand { call, approval } => Self {
@@ -434,6 +472,7 @@ impl From<Pending> for PendingRecord {
                 child_call: None,
                 user_command: true,
                 turn_gate: false,
+                ahead: Vec::new(),
             },
             Pending::TurnGate { call, approval } => Self {
                 calls: vec![call],
@@ -443,6 +482,7 @@ impl From<Pending> for PendingRecord {
                 child_call: None,
                 user_command: false,
                 turn_gate: true,
+                ahead: Vec::new(),
             },
         }
     }
@@ -461,6 +501,7 @@ impl TryFrom<PendingRecord> for Pending {
             child_call,
             user_command,
             turn_gate,
+            ahead,
         } = record;
         let mut calls = calls.into_iter();
         let head = calls
@@ -468,7 +509,11 @@ impl TryFrom<PendingRecord> for Pending {
             .ok_or_else(|| "a pending record has no tool call".to_string())?;
         let rest: Vec<ToolCall> = calls.collect();
         if turn_gate {
-            return if rest.is_empty() && results.is_empty() && child_thread.is_none() {
+            return if rest.is_empty()
+                && results.is_empty()
+                && child_thread.is_none()
+                && ahead.is_empty()
+            {
                 Ok(Self::TurnGate {
                     call: head,
                     approval,
@@ -478,7 +523,11 @@ impl TryFrom<PendingRecord> for Pending {
             };
         }
         if user_command {
-            return if rest.is_empty() && results.is_empty() && child_thread.is_none() {
+            return if rest.is_empty()
+                && results.is_empty()
+                && child_thread.is_none()
+                && ahead.is_empty()
+            {
                 Ok(Self::UserCommand {
                     call: head,
                     approval,
@@ -487,10 +536,17 @@ impl TryFrom<PendingRecord> for Pending {
                 Err("a `!cmd` record has extra calls, results or a child".to_string())
             };
         }
+        if ahead
+            .iter()
+            .any(|a| !rest.iter().any(|call| call.id == a.call_id()))
+        {
+            return Err("a pending record has a result for a call it does not have".to_string());
+        }
         let step = ToolStep {
             head,
             rest,
             results,
+            ahead,
         };
         let child = child_thread.map(|id| ChildRef {
             id,
