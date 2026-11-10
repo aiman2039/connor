@@ -5597,3 +5597,79 @@ th.dsm-hot {
     display: none;
   }
 }
+
+/* ---------- Top bar (#666): serif brand, repo / branch, search, icons ---------- */
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  overflow: hidden;
+}
+.topbar-left > .brand {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.topbar-left > .nav-tabs {
+  flex: none;
+}
+.scope-switch .repo-label,
+.scope-switch .scope-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.brand .brand-name {
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.1px;
+}
+.scope-switch .scope-label {
+  color: var(--muted);
+  font-weight: 400;
+}
+button.topbar-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: min(320px, 24vw);
+  padding: 5px 10px;
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  color: var(--faint);
+}
+button.topbar-search:hover {
+  background: var(--bg);
+  border-color: var(--accent-line);
+  color: var(--muted);
+}
+.topbar-search-text {
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.topbar-search kbd {
+  font-family: var(--mono);
+  font-size: var(--fs-mono);
+  color: var(--faint);
+}
+button.topbar-icon {
+  position: relative;
+}
+.topbar-count {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+}
+

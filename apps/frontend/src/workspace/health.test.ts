@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { healthClass, healthText, serverReachable } from './health.js';
+import { healthClass, healthText, repoLabel, serverReachable } from './health.js';
 
 describe('health', () => {
   it('names each health state the way the top bar shows it', () => {
@@ -21,5 +21,11 @@ describe('health', () => {
     expect(serverReachable('auth')).toBe(false);
     expect(serverReachable('down')).toBe(false);
     expect(serverReachable('ok')).toBe(true);
+  });
+
+  it('names the repo by the last folder of the root, then the branch', () => {
+    expect(repoLabel('/home/me/connor', 'main')).toBe('connor / main');
+    expect(repoLabel('/home/me/connor/', undefined)).toBe('connor');
+    expect(repoLabel('C:\\src\\connor', null)).toBe('connor');
   });
 });

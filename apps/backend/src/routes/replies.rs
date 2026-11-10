@@ -58,6 +58,11 @@ pub(crate) struct ModelHealth {
 pub(crate) struct HealthReply {
     pub(crate) ok: bool,
     pub(crate) workspace_root: String,
+    /// The checked-out branch of the workspace root; absent when HEAD is detached or the
+    /// root is not in git.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub(crate) branch: Option<String>,
     pub(crate) model: ModelHealth,
     pub(crate) turn_gate: TurnGateView,
 }
@@ -246,9 +251,10 @@ mod tests {
             on: false,
             reason: Some("off".to_string()),
         };
-        let reply = |last_call, last_error| HealthReply {
+        let reply = |last_call: Option<LastCall>, last_error| HealthReply {
             ok: true,
             workspace_root: "/r".to_string(),
+            branch: last_call.map(|_| "main".to_string()),
             model: ModelHealth {
                 ok: false,
                 detail: "no key".to_string(),
@@ -261,6 +267,10 @@ mod tests {
             value(reply(None, None)),
             json!({ "ok": true, "workspaceRoot": "/r",
                 "model": { "ok": false, "detail": "no key" }, "turnGate": gate })
+        );
+        assert_eq!(
+            value(reply(Some(LastCall::Failed), Some("down".to_string())))["branch"],
+            json!("main")
         );
         assert_eq!(
             value(reply(Some(LastCall::Failed), Some("down".to_string())))["model"],

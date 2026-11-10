@@ -431,9 +431,15 @@ impl RouteHelpers {
             Some(Err(reason)) => (Some(LastCall::Failed), Some(reason)),
             None => (None, None),
         };
+        let root = state.workspace_root.clone();
+        let branch = tokio::task::spawn_blocking(move || crate::graph::GraphHelpers::branch(&root))
+            .await
+            .ok()
+            .flatten();
         Json(HealthReply {
             ok: true,
             workspace_root: state.workspace_root.display().to_string(),
+            branch,
             model: ModelHealth {
                 ok,
                 detail,

@@ -180,6 +180,17 @@ impl GraphHelpers {
             .unwrap_or_else(|| "unknown".to_string())
     }
 
+    /// The checked-out branch; `None` when HEAD is detached or the root is not in git.
+    pub fn branch(workspace_root: &Path) -> Option<String> {
+        crate::scope::GitHelpers::command(workspace_root)
+            .args(["symbolic-ref", "--quiet", "--short", "HEAD"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty())
+    }
+
     /// Sorts and dedups. Same input always gives byte-identical JSON.
     fn normalize(nodes: &mut Vec<FlowNode>, edges: &mut Vec<FlowEdge>) {
         nodes.sort_by(|a, b| a.id.cmp(&b.id));
@@ -1301,6 +1312,27 @@ pub struct LayoutSaveInput {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn branch_names_the_checked_out_branch_and_none_when_detached() {
+        let dir = crate::scope::TestRepo::new("graph-branch");
+        assert_eq!(GraphHelpers::branch(&dir), None);
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&dir)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}");
+        };
+        run(&["init", "-q", "-b", "trunk"]);
+        run(&["config", "user.email", "t@t"]);
+        run(&["config", "user.name", "t"]);
+        run(&["commit", "-q", "--allow-empty", "-m", "one"]);
+        assert_eq!(GraphHelpers::branch(&dir).as_deref(), Some("trunk"));
+        run(&["checkout", "-q", "--detach"]);
+        assert_eq!(GraphHelpers::branch(&dir), None);
+    }
 
     fn fixture() -> crate::scope::TestRepo {
         let dir = crate::scope::TestRepo::new("graph-test");

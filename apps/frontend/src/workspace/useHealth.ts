@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/api.js';
 import type { AgentModels, UsageLogEntry, UsageReport } from '../api/types.js';
+import { repoLabel } from './health.js';
 
 /** The dot next to the graph pill: '' while the first answer is pending. */
 export type HealthState = 'ok' | 'no-model' | 'model-error' | 'auth' | 'down' | '';
@@ -13,10 +14,13 @@ export function useHealth() {
   const [modelAnswered, setModelAnswered] = useState(false);
   /** Why the turn-end gate is off; null when it is on or not known yet. */
   const [gateOff, setGateOff] = useState<string | null>(null);
+  /** `repo / branch` of the workspace root; '' before the first answer. */
+  const [repo, setRepo] = useState('');
 
   const refreshHealth = useCallback(async () => {
     try {
       const h = await api.health();
+      setRepo(repoLabel(h.workspaceRoot, h.branch));
       setModelLabel(h.model.ok ? h.model.detail : `unavailable: ${h.model.detail}`);
       setModelAnswered(h.model.lastCall === 'ok');
       setGateOff(h.turnGate && !h.turnGate.on ? (h.turnGate.reason ?? 'unknown') : null);
@@ -41,7 +45,7 @@ export function useHealth() {
     return () => window.clearInterval(timer);
   }, [refreshHealth]);
 
-  return { health, modelLabel, healthState, modelAnswered, gateOff, refreshHealth };
+  return { health, modelLabel, healthState, modelAnswered, gateOff, repo, refreshHealth };
 }
 
 /** Token usage per scoped turn and per provider instance, and the models the queue can pick from. */

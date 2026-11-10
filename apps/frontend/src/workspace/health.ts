@@ -28,3 +28,9 @@ export function healthText(state: HealthState, answered: boolean): string {
 export function serverReachable(state: HealthState): boolean {
   return state !== 'auth' && state !== 'down';
 }
+
+/** The repo button text: the last folder of the workspace root, then ` / branch`. */
+export function repoLabel(workspaceRoot: string, branch: string | null | undefined): string {
+  const repo = workspaceRoot.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || workspaceRoot;
+  return branch ? `${repo} / ${branch}` : repo;
+}

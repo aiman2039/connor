@@ -61,6 +61,12 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   `−`, the zoom percent (click: 100%) and `+` replace the React Flow buttons.
 - **Graph view**: Components, Matrix, Files, Functions (Matrix is the dependency matrix
   of the components view, below). **Edges**: which edge kinds to draw (Deps, Data, Tree).
+- **Top bar** (#666): the brand in serif, the `repo / branch` button (the last folder of
+  the workspace root and its checked-out branch from `GET /api/health` `branch`, absent
+  when HEAD is detached; with the open thread's scope when it is not the root; it opens
+  the Threads panel), the page tabs, a search field that opens the ⌘K palette, the
+  health, gate and index badges, the graph commit, a bell with the count of threads that
+  need the user (blocked, error, done; it opens the Threads panel) and a Settings icon.
 - **Rescan**: the index badge in the top bar (`Code index ready` / `Folder scan only`)
   scans the repository again; so does `rescan` in the ⌘K palette.
 - **Lens** (components view): one segmented control (a themed Select on a narrow

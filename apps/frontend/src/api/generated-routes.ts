@@ -196,7 +196,12 @@ lastError?: string, };
 /**
  * `GET /api/health`.
  */
-export type HealthReply = { ok: boolean, workspaceRoot: string, model: ModelHealth, turnGate: TurnGateView, };
+export type HealthReply = { ok: boolean, workspaceRoot: string, 
+/**
+ * The checked-out branch of the workspace root; absent when HEAD is detached or the
+ * root is not in git.
+ */
+branch?: string, model: ModelHealth, turnGate: TurnGateView, };
 
 /**
  * `GET /api/config/defaults`: the toggles of the harness config and its default.

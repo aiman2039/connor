@@ -2325,6 +2325,12 @@
       {
         "path": "connor_backend::agent::thread",
         "kind": "Enum",
+        "name": "Ahead",
+        "signature": "pub enum Ahead"
+      },
+      {
+        "path": "connor_backend::agent::thread",
+        "kind": "Enum",
         "name": "Decision",
         "signature": "pub enum Decision"
       },
@@ -2965,6 +2971,54 @@
         "signature": "pub fn new(id: String, scope: String, goal: String) -> Self"
       },
       {
+        "path": "connor_backend::agent::thread::Ahead",
+        "kind": "EnumMember",
+        "name": "Done",
+        "signature": "Done"
+      },
+      {
+        "path": "connor_backend::agent::thread::Ahead",
+        "kind": "EnumMember",
+        "name": "Waiting",
+        "signature": "Waiting"
+      },
+      {
+        "path": "connor_backend::agent::thread::Ahead",
+        "kind": "Method",
+        "name": "call_id",
+        "signature": "pub fn call_id(&self) -> &str"
+      },
+      {
+        "path": "connor_backend::agent::thread::Ahead::Done",
+        "kind": "Field",
+        "name": "result",
+        "signature": "pub result: ContentBlock"
+      },
+      {
+        "path": "connor_backend::agent::thread::Ahead::Waiting",
+        "kind": "Field",
+        "name": "approval",
+        "signature": "pub approval: Approval"
+      },
+      {
+        "path": "connor_backend::agent::thread::Ahead::Waiting",
+        "kind": "Field",
+        "name": "call",
+        "signature": "pub call: String"
+      },
+      {
+        "path": "connor_backend::agent::thread::Ahead::Waiting",
+        "kind": "Field",
+        "name": "child",
+        "signature": "pub child: String"
+      },
+      {
+        "path": "connor_backend::agent::thread::Ahead::Waiting",
+        "kind": "Field",
+        "name": "child_call",
+        "signature": "pub child_call: Option<String>"
+      },
+      {
         "path": "connor_backend::agent::thread::ChildProgress",
         "kind": "Field",
         "name": "phase",
@@ -3239,6 +3293,12 @@
         "kind": "Field",
         "name": "name",
         "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::thread::ToolStep",
+        "kind": "Field",
+        "name": "ahead",
+        "signature": "pub ahead: Vec<Ahead, Global>"
       },
       {
         "path": "connor_backend::agent::thread::ToolStep",
@@ -10489,6 +10549,12 @@
         "kind": "StaticMethod",
         "name": "archify_json",
         "signature": "pub fn archify_json(graph: &VersionedGraph) -> Value"
+      },
+      {
+        "path": "connor_backend::graph::GraphHelpers",
+        "kind": "StaticMethod",
+        "name": "branch",
+        "signature": "pub fn branch(workspace_root: &Path) -> Option<String>"
       },
       {
         "path": "connor_backend::graph::GraphHelpers",
@@ -21408,7 +21474,7 @@
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
         "name": "HealthReply",
-        "signature": "type HealthReply = { ok: boolean, workspaceRoot: string, model: ModelHealth, turnGate: TurnGateView, }"
+        "signature": "type HealthReply = { ok: boolean, workspaceRoot: string, /** * The checked-out branch of the workspace root; absent when HEAD is detached or the * root is not in git. */ branch?: string, model: ModelHealth, turnGate: TurnGateView, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -30535,6 +30601,12 @@
       {
         "path": "apps/frontend/src/workspace/health",
         "kind": "Function",
+        "name": "repoLabel",
+        "signature": "function repoLabel(workspaceRoot: string, branch: string | null | undefined): string"
+      },
+      {
+        "path": "apps/frontend/src/workspace/health",
+        "kind": "Function",
         "name": "serverReachable",
         "signature": "function serverReachable(state: HealthState): boolean"
       },
@@ -30850,7 +30922,7 @@
         "path": "apps/frontend/src/workspace/toolbar/TopBar",
         "kind": "Function",
         "name": "TopBar",
-        "signature": "function TopBar({ activeTab, setActiveTab, scope, onScope, onRefreshUsage, health, healthState, modelAnswered, gateOff, source, graphCommit, onRescan, busy }: Props)"
+        "signature": "function TopBar({ activeTab, setActiveTab, repo, scope, onScope, onSearch, attention, onRefreshUsage, health, healthState, modelAnswered, gateOff, source, graphCommit, onRescan, busy }: Props)"
       },
       {
         "path": "apps/frontend/src/workspace/toolbar/TopBar",
@@ -30899,6 +30971,12 @@
         "kind": "Constant",
         "name": "SHOW_MARKS",
         "signature": "const SHOW_MARKS: readonly { mark: EdgeMark; label: string; title: string }[]"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/headerModel",
+        "kind": "Function",
+        "name": "attentionCount",
+        "signature": "function attentionCount(threads: readonly Pick<AgentThreadHeader, 'status'>[]): number"
       },
       {
         "path": "apps/frontend/src/workspace/toolbar/headerModel",
