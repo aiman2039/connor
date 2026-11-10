@@ -42,6 +42,8 @@ pub struct ExploreInput<'a> {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "ExploredLevel"))]
 #[serde(rename_all = "camelCase")]
 pub struct ExplorerLevel {
     pub path: String,

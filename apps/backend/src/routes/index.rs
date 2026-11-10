@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
-use serde_json::{Value, json};
 
 use super::{RouteHelpers, SharedState};
 
@@ -25,10 +24,12 @@ impl RouteHelpers {
 
     /// Each SCIP index: key, timing, cache use, and whether it is stale, rebuilding or
     /// failed its last background rebuild. Never waits for a build.
-    pub(super) async fn index_status(State(state): State<Arc<SharedState>>) -> Json<Value> {
-        Json(json!({
-            "watching": state.scip.watching(),
-            "indexes": state.scip.status(),
-        }))
+    pub(super) async fn index_status(
+        State(state): State<Arc<SharedState>>,
+    ) -> Json<super::replies::IndexReply> {
+        Json(super::replies::IndexReply {
+            watching: state.scip.watching(),
+            indexes: state.scip.status(),
+        })
     }
 }

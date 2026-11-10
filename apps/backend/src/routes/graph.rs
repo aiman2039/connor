@@ -10,6 +10,10 @@ use axum::extract::{Query, State};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::replies::{
+    CompiledPrompt, ExpandReply, FallbackWarning, FileSaved, InferReply, LayoutPoint, LayoutReply,
+    LayoutSaved, OkReply, RejectedEdge, ReviseReply, RevisedNode,
+};
 use super::usage::{RecordUsageInput, UsageHelpers};
 use super::{RouteHelpers, SharedState};
 use crate::config::{CompilePromptInput, ConfigHelpers, HarnessConfig};
@@ -298,23 +302,23 @@ impl RouteHelpers {
     pub(super) async fn get_layout(
         State(state): State<Arc<SharedState>>,
         Query(query): Query<GraphQuery>,
-    ) -> Json<Value> {
+    ) -> Json<LayoutReply> {
         let mode = GraphMode::parse(query.mode.as_deref());
         let positions = GraphHelpers::load_layout(&state.workspace_root, mode);
-        Json(json!({
-            "mode": mode.as_str(),
-            "positions": positions
-                .iter()
-                .map(|(id, (x, y))| (id.clone(), json!({ "x": x, "y": y })))
-                .collect::<serde_json::Map<_, _>>(),
-        }))
+        Json(LayoutReply {
+            mode: mode.as_str().to_string(),
+            positions: positions
+                .into_iter()
+                .map(|(id, (x, y))| (id, LayoutPoint { x, y }))
+                .collect(),
+        })
     }
 
     pub(super) async fn save_layout(
         State(state): State<Arc<SharedState>>,
         Query(query): Query<GraphQuery>,
         Json(body): Json<LayoutSaveInput>,
-    ) -> Result<Json<Value>, BackendError> {
+    ) -> Result<Json<LayoutSaved>, BackendError> {
         let mode = GraphMode::parse(query.mode.as_deref());
         let graph = Self::build_graph(&state, mode).await?;
         let valid_ids: BTreeSet<String> = graph.nodes.into_iter().map(|n| n.id).collect();
@@ -336,7 +340,10 @@ impl RouteHelpers {
         .map_err(|err| BackendError::Provider {
             reason: format!("layout save task failed: {err}"),
         })??;
-        Ok(Json(json!({ "ok": true, "mode": mode.as_str() })))
+        Ok(Json(LayoutSaved {
+            ok: true,
+            mode: mode.as_str().to_string(),
+        }))
     }
 
     pub(super) async fn explore_level(
@@ -355,7 +362,7 @@ impl RouteHelpers {
     pub(super) async fn propose_edges(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<ProposeEdgesBody>,
-    ) -> Result<Json<Value>, BackendError> {
+    ) -> Result<Json<InferReply>, BackendError> {
         let from = ScopeHelpers::normalize_rel_folder(&body.folder);
         let components: BTreeSet<String> =
             crate::check::CheckHelpers::declared(&state.workspace_root)?
@@ -382,7 +389,7 @@ impl RouteHelpers {
             components.iter().cloned().collect::<Vec<_>>().join(", ")
         );
         let mut valid: Vec<crate::scope::InferredEdgeMeta> = Vec::new();
-        let mut rejected: Vec<Value> = Vec::new();
+        let mut rejected: Vec<RejectedEdge> = Vec::new();
         for round in 0..2 {
             let reply = Self::ask_model(&state, system, &user, &schema)
                 .await
@@ -419,7 +426,7 @@ impl RouteHelpers {
                         valid.push(p);
                     }
                 } else {
-                    rejected.push(json!({ "edge": p, "errors": errors }));
+                    rejected.push(RejectedEdge { edge: p, errors });
                 }
             }
             if rejected.is_empty() || round == 1 {
@@ -431,9 +438,11 @@ impl RouteHelpers {
             );
         }
         let added = crate::graph::InferredHelpers::store(&state.workspace_root, &from, &valid)?;
-        Ok(Json(
-            json!({ "added": added, "proposals": valid, "rejected": rejected }),
-        ))
+        Ok(Json(InferReply {
+            added,
+            proposals: valid,
+            rejected,
+        }))
     }
 
     /// Line-numbered source files of a component (not its child components), capped.
@@ -491,7 +500,7 @@ impl RouteHelpers {
     pub(super) async fn decide_inferred(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<DecideInferredBody>,
-    ) -> Result<Json<Value>, BackendError> {
+    ) -> Result<Json<OkReply>, BackendError> {
         let edge = crate::graph::InferredHelpers::decide(
             &state.workspace_root,
             &body.folder,
@@ -501,7 +510,7 @@ impl RouteHelpers {
         )?;
         let from = ScopeHelpers::normalize_rel_folder(&body.folder);
         Self::record_inferred_decision(&state.workspace_root, &from, &edge);
-        Ok(Json(json!({ "ok": true })))
+        Ok(Json(OkReply::DONE))
     }
 
     pub(super) async fn compare_graph(
@@ -566,9 +575,9 @@ impl RouteHelpers {
     pub(super) async fn file_save(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<FileSaveBody>,
-    ) -> Result<Json<Value>, BackendError> {
+    ) -> Result<Json<FileSaved>, BackendError> {
         let sha = ExplorerHelpers::save(&state.workspace_root, &body.path, &body.text, &body.sha)?;
-        Ok(Json(json!({ "sha": sha })))
+        Ok(Json(FileSaved { sha }))
     }
 
     pub(super) async fn file_preview(
@@ -585,7 +594,7 @@ impl RouteHelpers {
     pub(super) async fn compile_prompt(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<CompileBody>,
-    ) -> Json<Value> {
+    ) -> Json<CompiledPrompt> {
         let raw_chain =
             ScopeHelpers::collect_agents_chain(&state.workspace_root, &body.scope_folder);
         let pairs: Vec<(String, String)> = raw_chain
@@ -598,10 +607,10 @@ impl RouteHelpers {
             scope_folder: &body.scope_folder,
             agents_chain: &pairs,
         });
-        Json(json!({
-            "prompt": prompt,
-            "injectedAgentsFiles": raw_chain.into_iter().map(|(p, _, _)| p).collect::<Vec<_>>(),
-        }))
+        Json(CompiledPrompt {
+            prompt,
+            injected_agents_files: raw_chain.into_iter().map(|(p, _, _)| p).collect(),
+        })
     }
 
     pub(super) async fn generate_graph(
@@ -696,7 +705,7 @@ impl RouteHelpers {
     pub(super) async fn expand_node(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<ExpandBody>,
-    ) -> Json<Value> {
+    ) -> Json<ExpandReply> {
         let base_folder = body
             .node
             .folder
@@ -743,10 +752,11 @@ impl RouteHelpers {
                         .map(ChildSpec::from_json)
                         .collect();
                     if !children.is_empty() {
-                        return Json(json!({
-                            "nodes": Self::child_nodes(&base_folder, &children),
-                            "source": "model",
-                        }));
+                        return Json(ExpandReply {
+                            nodes: Self::child_nodes(&base_folder, &children),
+                            source: "model".to_string(),
+                            warning: None,
+                        });
                     }
                     warning = Some("model proposed no sub-components".to_string());
                 }
@@ -754,11 +764,11 @@ impl RouteHelpers {
             }
         }
         let children = Self::deterministic_children(&body.node.title);
-        Json(json!({
-            "nodes": Self::child_nodes(&base_folder, &children),
-            "source": "deterministic",
-            "warning": warning,
-        }))
+        Json(ExpandReply {
+            nodes: Self::child_nodes(&base_folder, &children),
+            source: "deterministic".to_string(),
+            warning: Some(FallbackWarning(warning)),
+        })
     }
 
     /// The fixed proposal used for `mock` and when the model fails.
@@ -851,7 +861,7 @@ impl RouteHelpers {
     pub(super) async fn revise_node(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<ReviseBody>,
-    ) -> Result<Json<Value>, BackendError> {
+    ) -> Result<Json<ReviseReply>, BackendError> {
         if let Some(folder) = &body.node.folder {
             ScopeHelpers::check_folder_in_repo(&state.workspace_root, folder)?;
         }
@@ -885,17 +895,17 @@ impl RouteHelpers {
                 ..existing
             })?;
         }
-        Ok(Json(json!({
-            "node": {
-                "title": revised.title,
-                "oneLiner": shown_summary,
-                "paragraph": revised.paragraph,
-                "spec": body.node.spec,
+        Ok(Json(ReviseReply {
+            node: RevisedNode {
+                title: revised.title,
+                one_liner: shown_summary,
+                paragraph: revised.paragraph,
+                spec: body.node.spec,
             },
-            "statements": statements,
-            "source": source,
-            "warning": warning,
-        })))
+            statements,
+            source: source.to_string(),
+            warning,
+        }))
     }
 
     /// The model's revision, or the deterministic one (`mock`, or the model failed).
@@ -1062,8 +1072,9 @@ mod tests {
             .0;
         assert!(graph.source.starts_with("model"), "{:?}", graph.warning);
         let health = RouteHelpers::health(State(state)).await;
-        assert_eq!(health.0["model"]["ok"], true);
-        assert!(!health.0.to_string().contains("sk-test-login"));
+        let health = super::super::tests::body(&health);
+        assert_eq!(health["model"]["ok"], true);
+        assert!(!health.to_string().contains("sk-test-login"));
     }
 
     #[tokio::test]
@@ -1111,6 +1122,7 @@ mod tests {
         )
         .await
         .0;
+        let out = serde_json::to_value(out).unwrap();
         assert_eq!(out["source"], "model");
         let folders: Vec<&str> = out["nodes"]
             .as_array()
@@ -1135,6 +1147,7 @@ mod tests {
         )
         .await
         .0;
+        let out = serde_json::to_value(out).unwrap();
         assert_eq!(out["source"], "deterministic");
         assert_eq!(out["warning"], "model unavailable: no key");
         assert_eq!(out["nodes"].as_array().unwrap().len(), 2);
@@ -1161,6 +1174,7 @@ mod tests {
         .await
         .unwrap()
         .0;
+        let out = serde_json::to_value(out).unwrap();
         assert_eq!(
             out["statements"]["purpose"],
             json!({ "old": "Old summary", "new": "New summary", "file": "core/.connor.md" })
@@ -1214,6 +1228,7 @@ mod tests {
         .await
         .unwrap()
         .0;
+        let out = serde_json::to_value(out).unwrap();
         // Without a spec the summary is `oneLiner`; it waits for the user too.
         assert_eq!(
             (out["source"].as_str(), out["node"]["oneLiner"].as_str()),
@@ -1300,6 +1315,7 @@ mod tests {
         .await
         .unwrap()
         .0;
+        let out = serde_json::to_value(out).unwrap();
         assert_eq!(out["added"], 1, "{out}");
         assert_eq!(out["rejected"], json!([]));
         let meta = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();

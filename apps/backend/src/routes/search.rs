@@ -28,6 +28,7 @@ pub struct SearchQuery {
 
 /// One symbol definition.
 #[derive(Debug, Serialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct SymbolHit {
     pub name: String,
     /// SCIP kind (`Function`, `Struct`, …); `UnspecifiedKind` for TypeScript.
@@ -39,6 +40,8 @@ pub struct SymbolHit {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "RepoSearch"))]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResponse {
     /// Repo-relative folders, best first.

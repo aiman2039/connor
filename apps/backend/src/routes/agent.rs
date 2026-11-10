@@ -391,10 +391,10 @@ impl RouteHelpers {
     pub(super) async fn mark_agent_thread_seen(
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
-    ) -> Result<Json<serde_json::Value>, BackendError> {
+    ) -> Result<Json<super::replies::OkReply>, BackendError> {
         ThreadStore::new(&state.workspace_root).mark_seen(&id);
         state.agent_runs.touch();
-        Ok(Json(serde_json::json!({ "ok": true })))
+        Ok(Json(super::replies::OkReply::DONE))
     }
 
     pub(super) async fn create_agent_thread(

@@ -49,6 +49,7 @@ export type {
   StatementProposal,
   ThreadForge,
   TodoItem,
+  ToggleDef,
   TrendCommit,
   TurnGateView,
   UsageReport,
@@ -74,16 +75,9 @@ import type {
   SettingLock,
   StatementProposal,
   TodoItem,
+  ToggleDef,
   TurnGateView,
 } from './generated';
-
-export interface ToggleDef {
-  id: string;
-  label: string;
-  desc: string;
-  prompt: string;
-  defaultOn: boolean;
-}
 
 export const RULES: ToggleDef[] = [
   { id: 'one-by-one', label: 'One-by-one / bisect review', desc: 'Presents items one at a time in a staged queue until you submit all.', prompt: 'Break decisions and plans into discrete items for one-by-one review. Never dump bulk lists without structured items.', defaultOn: true },
