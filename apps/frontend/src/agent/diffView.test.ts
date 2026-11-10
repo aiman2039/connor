@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { filterDiffFiles, splitDiff, worktreeAction, worktreeLines } from './diffView.js';
+import { filterDiffFiles, splitDiff, splitRows, worktreeAction, worktreeLines, type SplitRow } from './diffView.js';
 
 const DIFF = `diff --git a/a/f.txt b/a/f.txt
 index ce01362..5ea2ed4 100644
@@ -37,6 +37,51 @@ describe('splitDiff', () => {
 
   it('is empty for no changes', () => {
     expect(splitDiff('')).toEqual([]);
+  });
+});
+
+describe('splitRows', () => {
+  const row = (r: SplitRow) => (r.kind === 'full' ? r.cell.text : [r.left?.text ?? null, r.right?.text ?? null]);
+
+  it('puts removed lines next to the added lines after them and context on both sides', () => {
+    const part = splitDiff(`diff --git a/x b/x
+--- a/x
++++ b/x
+@@ -1,4 +1,4 @@
+ keep
+-old 1
+-old 2
++new 1
+ tail
+-gone
+\\ No newline at end of file
+`)[0];
+    expect(splitRows(part).map(row)).toEqual([
+      'diff --git a/x b/x',
+      '--- a/x',
+      '+++ b/x',
+      '@@ -1,4 +1,4 @@',
+      [' keep', ' keep'],
+      ['-old 1', '+new 1'],
+      ['-old 2', null],
+      [' tail', ' tail'],
+      ['-gone', null],
+      '\\ No newline at end of file',
+    ]);
+  });
+
+  it('keeps each line index so comments land on the same line in both modes', () => {
+    const part = splitDiff(DIFF)[0];
+    const indices = splitRows(part).flatMap((r) => (r.kind === 'full' ? [r.cell.index] : [r.left?.index, r.right?.index]));
+    expect(new Set(indices.filter((i) => i !== undefined))).toEqual(new Set(part.lines.map((_, i) => i)));
+  });
+
+  it('starts a new pair run when a removed line follows added ones', () => {
+    const part = splitDiff('diff --git a/y b/y\n@@ -1,2 +1,2 @@\n-a\n+b\n-c\n+d\n')[0];
+    expect(splitRows(part).map(row).slice(2)).toEqual([
+      ['-a', '+b'],
+      ['-c', '+d'],
+    ]);
   });
 });
 

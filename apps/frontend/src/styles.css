@@ -2676,28 +2676,6 @@ button.sm.agent-queued-drop {
   min-width: 0;
   font-size: var(--fs-sm);
 }
-.agent-diff {
-  display: grid;
-  gap: 6px;
-  max-height: 360px;
-  overflow: auto;
-  padding: 8px 10px;
-  background: var(--bg);
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius);
-}
-.agent-diff ul {
-  margin: 0;
-  padding-left: 16px;
-  font-size: var(--fs-sm);
-}
-.agent-diff pre {
-  margin: 0;
-  font-family: var(--mono);
-  font-size: var(--fs-mono);
-  white-space: pre;
-  overflow-x: auto;
-}
 .diff-add {
   color: var(--ok);
 }
@@ -2781,6 +2759,26 @@ button.sm.agent-queued-drop {
   background: transparent;
   border: 0;
   border-radius: 0;
+}
+/* Split mode: old lines on the left, new lines on the right; each side scrolls its long lines away. */
+.diff-split-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 8px;
+}
+.diff-split-row > .diff-row {
+  min-width: 0;
+  overflow: hidden;
+}
+.diff-split-row > .diff-row .diff-code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.diff-split-empty {
+  background: var(--panel);
+}
+.diff-mode {
+  flex: none;
 }
 button.diff-gutter:hover {
   color: var(--accent);
@@ -2929,6 +2927,44 @@ button.pill.context.on {
 textarea.agent-selection {
   width: 100%;
   resize: vertical;
+}
+
+/* The center tab bar (#658): shown while a view covers the chart. */
+.center-tabs {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 0 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.center-tabs .center-back {
+  align-self: center;
+  margin-right: 8px;
+}
+button.center-tab {
+  flex: none;
+  min-height: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+}
+button.center-tab:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ink);
+}
+button.center-tab.on {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+button.center-tab:disabled {
+  opacity: 0.45;
 }
 
 /* Agent views in the center pane (in place of the chart). */

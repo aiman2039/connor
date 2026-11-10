@@ -19,6 +19,13 @@ The page has three areas. Both side panels can be resized and hidden.
 The graph of the repo. "Graph view" switches between `components`, `files` and
 `functions`.
 
+While another view covers the chart (Diff, Editor, Review, Fleet, an agent view, a state
+machine or the matrix), a tab bar on top names it: `Chart | Diff | Editor | Review | Fleet`
+(plus the open view when it is another one). **Back to Chart**, the Chart tab or Esc
+returns to the chart. Diff is the open thread's worktree diff (the same view as `/diff` and
+the worktree row's Diff), Review shows the thread's last `/review` or runs one, Editor
+opens the last file again.
+
 - Click a node to select it; double-click to drill in. Right-click a node, an edge or the
   canvas for a menu ("Agent with this edge…", "Show edge details", "Open <file:line>",
   Arrange, Reset positions, Fit view, …).
@@ -450,7 +457,7 @@ in progress". In the web UI, type `/` at the start of the agent composer, or pre
 | `/clear` | clear the visible transcript only; the thread and its history stay (open it again to see all) |
 | `/threads` (`/resume`) | TUI: focus the thread list; web: open the thread picker |
 | `/quit` (`/exit`) | TUI only: quit (same as `q`) |
-| `/diff [path]` | the thread's worktree diff against its base: file list with +/- counts and the colored diff (TUI overlay; web: the Diff center view); `path` keeps one file or folder; also during a run |
+| `/diff [path]` | the thread's worktree diff against its base: file list with +/- counts and the colored diff (TUI overlay; web: the Diff center view, Unified or Split side by side, line comments in both); `path` keeps one file or folder; also during a run |
 | `/worktree` | path, branch, base commit, whether the folder exists, uncommitted files, and the merge command |
 | `/worktree merge-command` | `git merge connor/<id>` (TUI: printed; web: copied). Connor never merges |
 | `/worktree remove [--force]` | delete the worktree folder, keep the branch; refuses uncommitted changes without `--force`, during a run, and for a delegated thread |
