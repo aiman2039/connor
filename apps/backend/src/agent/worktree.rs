@@ -5,6 +5,10 @@
 //!
 //! Worktrees are used only when the workspace root is the git top-level and HEAD has a
 //! commit. `CONNOR_WORKTREES=off` turns them off for new threads.
+//!
+//! A worktree starts from a commit, so spec files (`.connor.md`, `.connor.jsonc`) with
+//! uncommitted changes in the main checkout are not in it. Their paths are noted when the
+//! worktree is made, and the thread gets one notice at its first run (#648).
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -21,6 +25,21 @@ pub const WORKTREES_DIR: &str = ".connor-state/worktrees";
 const MAX_DIFF_BYTES: usize = 2_000_000;
 /// A git command still running after this is killed.
 const GIT_TIMEOUT: Duration = Duration::from_mins(2);
+/// Folder under [`WORKTREES_DIR`] with one note per new worktree whose main checkout had
+/// uncommitted spec files; the note goes when the thread has its notice.
+const SPEC_NOTES_DIR: &str = ".uncommitted-specs";
+/// The notice names this many paths, then counts the rest.
+const SPEC_NOTICE_PATHS: usize = 8;
+
+/// The spec files that had uncommitted changes in the main checkout when a worktree was
+/// made, so the worktree does not have those changes.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct SpecNote {
+    /// The commit the worktree started from.
+    base: String,
+    /// Repo-relative, sorted.
+    paths: Vec<String>,
+}
 
 /// Where a thread works. Stored in the thread header.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,7 +170,95 @@ impl WorktreeHelpers {
                 &worktree.base,
             ],
         )?;
+        Self::note_uncommitted_specs(root, thread_id, &worktree.base);
         Ok(Some(worktree))
+    }
+
+    /// Spec files (`.connor.md`, `.connor.jsonc`) with uncommitted changes in the checkout
+    /// at `dir`, repo-relative and sorted. New (untracked) and deleted ones count; ignored
+    /// ones do not.
+    pub fn uncommitted_specs(dir: &Path) -> Result<Vec<String>, WorktreeError> {
+        let status = Self::git(
+            dir,
+            &[
+                "status",
+                "--porcelain",
+                "-z",
+                "--untracked-files=all",
+                "--",
+                ":(glob)**/.connor.md",
+                ":(glob)**/.connor.jsonc",
+            ],
+        )?;
+        let mut paths = Self::status_paths(&status);
+        paths.sort();
+        paths.dedup();
+        Ok(paths)
+    }
+
+    /// Saves the note for the new worktree `thread_id` when the main checkout has
+    /// uncommitted spec files. A failure only gives a log line: the worktree is made.
+    fn note_uncommitted_specs(root: &Path, thread_id: &str, base: &str) {
+        let paths = match Self::uncommitted_specs(root) {
+            Ok(paths) if paths.is_empty() => return,
+            Ok(paths) => paths,
+            Err(err) => {
+                tracing::warn!("cannot look for uncommitted spec files: {err}");
+                return;
+            }
+        };
+        let note = SpecNote {
+            base: base.to_string(),
+            paths,
+        };
+        let file = Self::spec_note_path(root, thread_id);
+        let saved = serde_json::to_vec(&note)
+            .map_err(|err| err.to_string())
+            .and_then(|bytes| {
+                crate::scope::AtomicFile::write(&file, &bytes).map_err(|err| err.to_string())
+            });
+        if let Err(err) = saved {
+            tracing::warn!("cannot save {}: {err}", file.display());
+        }
+    }
+
+    fn spec_note_path(root: &Path, thread_id: &str) -> PathBuf {
+        root.join(WORKTREES_DIR)
+            .join(SPEC_NOTES_DIR)
+            .join(format!("{thread_id}.json"))
+    }
+
+    /// The notice for the thread whose worktree is `thread_root`: the main checkout had
+    /// uncommitted spec files when the worktree was made. Given once: the note is removed.
+    /// `None` outside a thread worktree and when there is no note.
+    pub fn take_spec_notice(thread_root: &Path) -> Option<String> {
+        let main = Self::main_root(thread_root);
+        if main == thread_root {
+            return None;
+        }
+        let file = Self::spec_note_path(&main, &thread_root.file_name()?.to_string_lossy());
+        let text = std::fs::read_to_string(&file).ok()?;
+        let _ = std::fs::remove_file(&file);
+        let note: SpecNote = serde_json::from_str(&text).ok()?;
+        Some(Self::spec_notice(&note))
+    }
+
+    fn spec_notice(note: &SpecNote) -> String {
+        let shown: Vec<String> = note
+            .paths
+            .iter()
+            .take(SPEC_NOTICE_PATHS)
+            .map(|path| format!("`{path}`"))
+            .collect();
+        let more = match note.paths.len().saturating_sub(SPEC_NOTICE_PATHS) {
+            0 => String::new(),
+            more => format!(" and {more} more"),
+        };
+        let base: String = note.base.chars().take(12).collect();
+        format!(
+            "Warning: the main checkout has uncommitted spec changes, and this thread's worktree does not have them (it starts from commit {base}): {}{more}. The agent, the turn gate and `connor check` in this thread use the committed specs. To use the changes, commit them in the main checkout and start a new thread, or start the thread without a worktree (`--no-worktree`).",
+            shown.join(", ")
+        )
     }
 
     /// The main repo root for a thread root: `<root>` for `<root>/.connor-state/worktrees/<id>`,
@@ -215,15 +322,20 @@ impl WorktreeHelpers {
     /// git checkout.
     pub fn changed_paths(dir: &Path) -> Result<Vec<String>, WorktreeError> {
         let status = Self::git(dir, &["status", "--porcelain", "-z"])?;
+        Ok(Self::status_paths(&status))
+    }
+
+    /// The paths of `git status --porcelain -z`; a rename or copy gives its new path.
+    fn status_paths(status: &str) -> Vec<String> {
         let mut fields = status.split('\0').filter(|f| !f.is_empty());
         let mut paths = Vec::new();
         while let Some(entry) = fields.next() {
             if entry.starts_with('R') || entry.starts_with('C') {
                 fields.next();
             }
-            paths.push(entry[3..].to_string());
+            paths.extend(entry.get(3..).map(str::to_string));
         }
-        Ok(paths)
+        paths
     }
 
     /// Entries of `git status --porcelain -z`; a rename or copy has one more path field.
@@ -334,7 +446,9 @@ impl WorktreeHelpers {
             Self::prune(root)?;
         }
         if let Some(id) = Path::new(&worktree.path).file_name() {
-            WorktreeScriptHelpers::forget(root, &id.to_string_lossy());
+            let id = id.to_string_lossy();
+            WorktreeScriptHelpers::forget(root, &id);
+            let _ = std::fs::remove_file(Self::spec_note_path(root, &id));
         }
         Ok(())
     }
@@ -515,6 +629,95 @@ pub(crate) mod tests {
 
     pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
         WorktreeHelpers::git(dir, args).unwrap()
+    }
+
+    fn new_worktree(root: &Path, id: &str) -> (ThreadWorktree, PathBuf) {
+        let worktree = WorktreeHelpers::create(NewWorktree {
+            root,
+            thread_id: id,
+            from: None,
+        })
+        .unwrap()
+        .unwrap();
+        let dir = WorktreeHelpers::thread_root(root, Some(&worktree)).unwrap();
+        (worktree, dir)
+    }
+
+    #[test]
+    fn a_new_worktree_gives_one_notice_for_uncommitted_specs_of_the_main_checkout() {
+        let root = git_repo("spec-notice");
+        // Changed, new and deleted spec files, in the root and below it; other files and
+        // ignored spec files do not count.
+        std::fs::write(root.join("b/.connor.md"), "# b\n").unwrap();
+        std::fs::write(root.join("b/.connor.jsonc"), "{}").unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "b specs"]);
+        std::fs::write(root.join(".connor.jsonc"), "{ \"title\": \"New\" }").unwrap();
+        std::fs::write(root.join("a/.connor.md"), "# a\n").unwrap();
+        std::fs::create_dir_all(root.join("new/deep")).unwrap();
+        std::fs::write(root.join("new/deep/.connor.jsonc"), "{}").unwrap();
+        std::fs::remove_file(root.join("b/.connor.md")).unwrap();
+        std::fs::write(root.join("a/f.txt"), "changed\n").unwrap();
+        std::fs::write(root.join("a/notes.connor.md"), "not a spec file\n").unwrap();
+        assert_eq!(
+            WorktreeHelpers::uncommitted_specs(&root).unwrap(),
+            [
+                ".connor.jsonc",
+                "a/.connor.md",
+                "b/.connor.md",
+                "new/deep/.connor.jsonc"
+            ]
+        );
+        let (worktree, dir) = new_worktree(&root, "t1");
+        // The worktree has the committed specs only.
+        assert!(!dir.join("a/.connor.md").exists());
+        assert!(dir.join("b/.connor.md").exists());
+        let notice = WorktreeHelpers::take_spec_notice(&dir).unwrap();
+        assert!(notice.starts_with("Warning: the main checkout has uncommitted spec changes"));
+        assert!(
+            notice.contains(
+                "`.connor.jsonc`, `a/.connor.md`, `b/.connor.md`, `new/deep/.connor.jsonc`."
+            ),
+            "{notice}"
+        );
+        assert!(notice.contains(&worktree.base[..12]), "{notice}");
+        assert!(
+            !notice.contains("f.txt") && !notice.contains("notes"),
+            "{notice}"
+        );
+        // Once per worktree; never for the main checkout.
+        assert_eq!(WorktreeHelpers::take_spec_notice(&dir), None);
+        assert_eq!(WorktreeHelpers::take_spec_notice(&root), None);
+        // The note is not a change of the main checkout.
+        assert!(!git(&root, &["status", "--porcelain"]).contains(".connor-state"));
+    }
+
+    #[test]
+    fn a_clean_main_checkout_gives_no_spec_notice_and_a_removed_worktree_no_note() {
+        let root = git_repo("spec-clean");
+        std::fs::write(root.join("a/f.txt"), "changed\n").unwrap();
+        let (_, dir) = new_worktree(&root, "t1");
+        assert!(!root.join(WORKTREES_DIR).join(SPEC_NOTES_DIR).exists());
+        assert_eq!(WorktreeHelpers::take_spec_notice(&dir), None);
+        // A worktree removed before its first run takes its note with it.
+        std::fs::write(root.join("a/.connor.md"), "# a\n").unwrap();
+        let (worktree, _) = new_worktree(&root, "t2");
+        let note = WorktreeHelpers::spec_note_path(&root, "t2");
+        assert!(note.is_file());
+        WorktreeHelpers::remove(&root, &worktree, false).unwrap();
+        assert!(!note.exists());
+    }
+
+    #[test]
+    fn a_long_list_of_spec_files_is_cut_in_the_notice() {
+        let note = SpecNote {
+            base: "0123456789abcdef0123".to_string(),
+            paths: (0..11).map(|n| format!("c{n:02}/.connor.md")).collect(),
+        };
+        let notice = WorktreeHelpers::spec_notice(&note);
+        assert!(notice.contains("`c07/.connor.md` and 3 more. "), "{notice}");
+        assert!(!notice.contains("c08"), "{notice}");
+        assert!(notice.contains("commit 0123456789ab)"), "{notice}");
     }
 
     #[test]

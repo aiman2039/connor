@@ -3663,6 +3663,12 @@
       {
         "path": "connor_backend::agent::worktree::WorktreeHelpers",
         "kind": "StaticMethod",
+        "name": "take_spec_notice",
+        "signature": "pub fn take_spec_notice(thread_root: &Path) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
         "name": "thread_root",
         "signature": "pub fn thread_root(root: &Path, worktree: Option<&ThreadWorktree>) -> Result<PathBuf, WorktreeError>"
       },
@@ -3671,6 +3677,12 @@
         "kind": "StaticMethod",
         "name": "uncommitted",
         "signature": "pub fn uncommitted(root: &Path, worktree: &ThreadWorktree) -> Result<usize, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "uncommitted_specs",
+        "signature": "pub fn uncommitted_specs(dir: &Path) -> Result<Vec<String>, WorktreeError>"
       }
     ],
     "apps/backend/src/agent/forge": [

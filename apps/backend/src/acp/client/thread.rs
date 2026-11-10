@@ -76,6 +76,12 @@ impl CliThreadTurn<'_> {
             }],
             raw: None,
         });
+        // A new worktree lacks the uncommitted spec files of the main checkout (#648).
+        if let Some(text) = WorktreeHelpers::take_spec_notice(self.thread_root) {
+            let notice = AgentEvent::Notice { text };
+            self.thread.note(&notice);
+            let _ = events.send(CliEvent::Agent(notice));
+        }
         let pass = Pass {
             launch: &launch,
             scope: &scope,

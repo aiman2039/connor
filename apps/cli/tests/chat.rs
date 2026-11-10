@@ -632,3 +632,51 @@ fn issue_starts_a_thread_with_the_issue_as_goal_and_first_message() {
     let bad = chat_env(&dir, &["--issue", "nope"], "", &gh_env);
     assert_ne!(bad.status.code(), Some(0));
 }
+
+/// #648: a worktree starts from a commit, so the thread says which uncommitted spec
+/// files of the main checkout it does not have.
+#[test]
+fn a_worktree_thread_warns_about_uncommitted_specs_of_the_main_checkout() {
+    let dir = git_repo();
+    std::fs::write(dir.join("b/.connor.md"), "# b\n").unwrap();
+    let done = serde_json::json!([
+        { "content": [{ "type": "text", "text": "done" }], "stop": "end_turn" }
+    ]);
+    let file = script(&dir, "s.json", &done);
+    let out = chat(&dir, &["--scripted", file.to_str().unwrap(), "hi"], "");
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(
+        text.contains("Warning: the main checkout has uncommitted spec changes"),
+        "{text}"
+    );
+    assert!(text.contains("`b/.connor.md`"), "{text}");
+    // It is in the thread log, once: a later turn does not repeat it.
+    let id = thread_id(&out);
+    let again = chat(
+        &dir,
+        &[
+            "--resume",
+            &id,
+            "--scripted",
+            file.to_str().unwrap(),
+            "more",
+        ],
+        "",
+    );
+    assert_eq!(again.status.code(), Some(0), "{}", stdout(&again));
+    let log = std::fs::read_to_string(dir.join(format!(".connor-state/threads/{id}.jsonl")));
+    let log = log.unwrap_or_default();
+    assert_eq!(log.matches("uncommitted spec changes").count(), 1, "{log}");
+    // A thread in the main tree sees the files, so it gets no warning.
+    let plain = chat(
+        &dir,
+        &["--no-worktree", "--scripted", file.to_str().unwrap(), "x"],
+        "",
+    );
+    assert!(
+        !stdout(&plain).contains("uncommitted spec"),
+        "{}",
+        stdout(&plain)
+    );
+}

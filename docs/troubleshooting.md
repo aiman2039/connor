@@ -157,6 +157,15 @@ longer need it.
 Threads work in a worktree made from `HEAD` when the thread starts. Commit the change,
 then start a new thread (or use `--no-worktree`).
 
+Connor tells you: when a thread gets a worktree and the main checkout has uncommitted
+`.connor.md` or `.connor.jsonc` changes (new and deleted files count), the thread shows
+one notice at its first run, in `connor chat`, `connor tui` and the web UI, and keeps it
+in its log:
+
+    Warning: the main checkout has uncommitted spec changes, and this thread's worktree does not have them (it starts from commit 80f81b24f375): `apps/api/.connor.md`, `.connor.jsonc`. The agent, the turn gate and `connor check` in this thread use the committed specs. To use the changes, commit them in the main checkout and start a new thread, or start the thread without a worktree (`--no-worktree`).
+
+Connor does not copy the changes into the worktree and does not commit them for you.
+
 ## `a model is required for the openrouter provider`
 
 OpenAI and OpenRouter have no default model. Pass `--model`, or set both `CONNOR_PROVIDER`
