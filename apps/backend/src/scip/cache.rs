@@ -11,6 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 use protobuf::Message;
 use serde::Serialize;
 
+use super::no_build::{ConfigFile, NoBuild};
 use super::sources::{SourceHelpers, SourceMap};
 use super::worktree::WorktreeIndexHelpers;
 use super::{SCIP_TYPESCRIPT_VERSION, ScipHelpers};
@@ -65,6 +66,7 @@ pub struct IndexStatus {
 struct IndexerRun<'a> {
     /// Program and arguments, without `--output`.
     argv: Vec<String>,
+    env: Vec<(String, String)>,
     cwd: &'a Path,
     target: &'a Path,
     timeout: Duration,
@@ -91,7 +93,14 @@ impl IndexCacheHelpers {
         IndexPlan {
             kind: IndexerKind::Rust,
             label: "rust".to_string(),
-            key: SourceHelpers::rust_key(sources, &Self::rust_analyzer_version(workspace_root)),
+            key: SourceHelpers::rust_key(
+                sources,
+                &format!(
+                    "{} {}",
+                    Self::rust_analyzer_version(workspace_root),
+                    NoBuild::KEY_TAG
+                ),
+            ),
             dir_name: "rust".to_string(),
             prefix: String::new(),
         }
@@ -283,13 +292,21 @@ impl IndexCacheHelpers {
                 .map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
         }
         match &plan.kind {
-            IndexerKind::Rust => Self::run_indexer(IndexerRun {
-                argv: ["rust-analyzer", "scip", "."].map(String::from).to_vec(),
-                cwd: workspace_root,
-                target,
-                timeout: INDEXER_TIMEOUT,
-            })
-            .map_err(|err| format!("rust-analyzer scip: {err}")),
+            IndexerKind::Rust => {
+                // Kept until the run ends; removed on drop.
+                let config = ConfigFile::create()?;
+                NoBuild::rust_analyzer_argv(config.path())
+                    .and_then(|argv| {
+                        Self::run_indexer(IndexerRun {
+                            argv,
+                            env: NoBuild::env(),
+                            cwd: workspace_root,
+                            target,
+                            timeout: INDEXER_TIMEOUT,
+                        })
+                    })
+                    .map_err(|err| format!("rust-analyzer scip: {err}"))
+            }
             IndexerKind::Ts { project } => {
                 let project_dir = workspace_root.join(project);
                 let Some(bin) = ScipHelpers::ts_indexer(workspace_root, &project_dir) else {
@@ -301,6 +318,7 @@ impl IndexCacheHelpers {
                 let run = Self::utf8(&bin).and_then(|bin| {
                     Self::run_indexer(IndexerRun {
                         argv: vec![bin, "index".to_string()],
+                        env: Vec::new(),
                         cwd: &project_dir,
                         target,
                         timeout: INDEXER_TIMEOUT,
@@ -323,6 +341,7 @@ impl IndexCacheHelpers {
     fn run_indexer(run: IndexerRun<'_>) -> Result<(), String> {
         let IndexerRun {
             mut argv,
+            env,
             cwd,
             target,
             timeout,
@@ -341,7 +360,7 @@ impl IndexCacheHelpers {
             argv: &argv,
             cwd,
             stdin: None,
-            env: &[],
+            env: &env,
             timeout,
             max_stream_bytes: MAX_STREAM_BYTES,
         });
@@ -605,6 +624,7 @@ mod tests {
         let started = Instant::now();
         let err = IndexCacheHelpers::run_indexer(IndexerRun {
             argv: ["sh", "-c", script].map(String::from).to_vec(),
+            env: Vec::new(),
             cwd: &dir,
             target: &target,
             timeout: Duration::from_secs(1),

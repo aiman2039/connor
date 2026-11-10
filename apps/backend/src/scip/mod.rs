@@ -1,6 +1,7 @@
 mod background;
 mod cache;
 mod descriptor;
+mod no_build;
 mod routes;
 mod sources;
 mod test_modules;
@@ -16,6 +17,7 @@ pub use background::LiveIndexStatus;
 pub use cache::IndexStatus;
 use cache::{IndexCacheHelpers, IndexPlan};
 pub use descriptor::SymbolPath;
+pub(crate) use no_build::NoBuild;
 pub use routes::{RouteDef, RouteHelpers};
 use test_modules::TestModules;
 

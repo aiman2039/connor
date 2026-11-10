@@ -516,6 +516,8 @@ impl GraphHelpers {
         let Ok(output) = Command::new("cargo")
             .args(["metadata", "--no-deps", "--format-version", "1"])
             .current_dir(workspace_root)
+            // Never a `rustc` or wrapper named in the repo's `.cargo/config.toml` (#619).
+            .envs(crate::scip::NoBuild::ENV)
             .output()
         else {
             return Vec::new();
