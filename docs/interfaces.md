@@ -176,6 +176,15 @@ when there are unsaved changes).
 Tabs: **Queue** (One-by-One review items), **Agent**, **Inspector** (details of the
 selected node or edge).
 
+The **Inspector** has a **Rules** section with the spec claims from `connor check`. For a
+component card: the claims of the component and of the components inside it, grouped as
+`uses`, `never`, each flow and each machine, sorted by label. For an edge between two
+component cards: the claims whose two ends roll up to the edge, and the allowed findings
+with no claim of their own (an allowed C0004). A row shows the verdict, the claim (click:
+opens the `.connor.md` at its line), the detail, the `allow` reason or the reason it is
+unchecked, and for a proven `uses` or flow step the witness call sites (click: opens the
+code). Before the first check run the section shows **Run the check**.
+
 The **Agent** tab:
 
 - Thread list, "New thread" (scope, goal, provider and model), and the fork button. The

@@ -19,6 +19,10 @@ pub(super) struct Edge {
     pub line: Option<usize>,
     /// Short reason, e.g. "calls `hello()`".
     pub via: String,
+    /// Graph node id of the used symbol; the package name for a Cargo dependency.
+    pub to_id: String,
+    /// Name of the used symbol or package.
+    pub to_name: String,
 }
 
 pub(super) struct DependencyHelpers;
@@ -201,9 +205,10 @@ impl DependencyHelpers {
     }
 
     /// Calls, type references, and constant / static / enum variant references that
-    /// cross a component boundary.
+    /// cross a component boundary, sorted by `(file, line)`: the evidence kept per pair
+    /// (and the witness of a proven `uses`) is the smallest one, the same on every run.
     fn scip_edges(folders: &[&str], graph: &ScipGraph) -> Vec<Edge> {
-        graph
+        let mut edges: Vec<Edge> = graph
             .refs
             .iter()
             .filter_map(|r| {
@@ -216,9 +221,13 @@ impl DependencyHelpers {
                     file: r.from_file.clone(),
                     line: Some(r.line as usize),
                     via,
+                    to_id: r.to_id.clone(),
+                    to_name: r.callee_name.clone(),
                 })
             })
-            .collect()
+            .collect();
+        edges.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
+        edges
     }
 
     /// Why a reference is a dependency, e.g. "uses constant `META_FILE`"; `None` for
@@ -321,6 +330,8 @@ impl DependencyHelpers {
                         file: manifest.clone(),
                         line: Self::manifest_line(&manifest_text, dep_name),
                         via: format!("Cargo dependency `{dep_name}`"),
+                        to_id: dep_name.to_string(),
+                        to_name: dep_name.to_string(),
                     });
                 }
             }
@@ -410,6 +421,8 @@ mod tests {
             file: format!("{from}/src/lib.rs"),
             line: Some(1),
             via: "calls `f()`".to_string(),
+            to_id: "f".to_string(),
+            to_name: "f".to_string(),
         }
     }
 
@@ -451,8 +464,8 @@ mod tests {
         assert_eq!(
             pairs,
             [
-                ("a", "b", "calls `hello()`"),
                 ("a/inner", "a", "uses type `parent`"),
+                ("a", "b", "calls `hello()`"),
             ]
         );
     }
@@ -486,6 +499,27 @@ mod tests {
                 (".", "uses enum variant `C0004`"),
             ]
         );
+    }
+
+    #[test]
+    fn the_smallest_reference_is_the_evidence_of_a_pair() {
+        let at = |file: &str, line: u32, name: &str| ScipRef {
+            line,
+            ..scip_ref(file, "b/y.rs", name, true)
+        };
+        let graph = ScipGraph {
+            refs: vec![
+                at("a/z.rs", 1, "late"),
+                at("a/x.rs", 9, "second"),
+                at("a/x.rs", 4, "first"),
+            ],
+            ..ScipGraph::default()
+        };
+        let edges =
+            DependencyHelpers::first_per_pair(DependencyHelpers::scip_edges(&FOLDERS, &graph));
+        assert_eq!(edges.len(), 1);
+        assert_eq!((edges[0].file.as_str(), edges[0].line), ("a/x.rs", Some(4)));
+        assert_eq!(edges[0].to_name, "first");
     }
 
     #[test]

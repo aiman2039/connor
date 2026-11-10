@@ -2892,6 +2892,7 @@ export default function App() {
                   edges={edges}
                   overlayEdges={overlayEdges}
                   diagnostics={checkData?.diagnostics ?? []}
+                  rules={{ check: checkData, checking, visible: visibleFolders, runCheck: () => void refreshCheck(), onOpen: openFileAt }}
                   proposals={proposals}
                   graphCommit={graphCommit}
                   level={level}
