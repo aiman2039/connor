@@ -134,8 +134,15 @@ impl LiveRun {
         self.changed.send_modify(|version| *version += 1);
     }
 
+    /// The run's events for its response, without the pieces of streamed model calls
+    /// (the full messages are there).
     fn events(&self) -> Vec<AgentEvent> {
-        self.lock().events.clone()
+        self.lock()
+            .events
+            .iter()
+            .filter(|event| !event.is_stream_piece())
+            .cloned()
+            .collect()
     }
 
     /// The event at position `at`, or the end once every event is read.

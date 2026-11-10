@@ -18,6 +18,7 @@ mod replay;
 mod retry;
 mod scripted;
 mod settings;
+mod sse;
 mod structured;
 
 use serde::{Deserialize, Serialize};
@@ -215,6 +216,17 @@ pub struct ModelResponse {
     pub notices: Vec<String>,
 }
 
+/// A piece of a reply while it streams. For display only: the reply the loop uses and
+/// saves is the [`ModelResponse`] at the end of the call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModelDelta {
+    Text(String),
+    /// Thinking or reasoning text, when the provider shows it.
+    Reasoning(String),
+    /// The stream broke and the call starts again: the pieces sent so far are void.
+    Reset,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum LlmError {
     #[error("invalid model settings: {reason}")]
@@ -264,6 +276,23 @@ impl ModelClient {
             Self::Scripted(client) => client.complete(request),
             Self::Replay(client) => client.complete(request),
             Self::Recording(client) => client.complete(request).await,
+        }
+    }
+
+    /// [`Self::complete`] with the reply streamed: `on_delta` gets the text and reasoning
+    /// pieces as they arrive. The response is the same as without a stream. A scripted
+    /// client sends the pieces it was given; a replay sends none.
+    pub async fn stream(
+        &self,
+        request: &ModelRequest<'_>,
+        on_delta: &mut (dyn FnMut(ModelDelta) + Send),
+    ) -> Result<ModelResponse, LlmError> {
+        match self {
+            Self::OpenAi(client) => client.stream(request, on_delta).await,
+            Self::Anthropic(client) => client.stream(request, on_delta).await,
+            Self::Scripted(client) => client.stream(request, on_delta),
+            Self::Replay(client) => client.complete(request),
+            Self::Recording(client) => client.stream(request, on_delta).await,
         }
     }
 
@@ -351,7 +380,12 @@ impl HttpHelpers {
         policy: &RetryPolicy,
     ) -> Result<Value, LlmError> {
         let text = RetryHelpers::send(request.json(body), url, policy).await?;
-        let value: Value = serde_json::from_str(&text).map_err(|err| LlmError::Decode {
+        Self::decode(url, &text)
+    }
+
+    /// The JSON body of a 2xx reply; a rate limit named in it is an error.
+    pub(crate) fn decode(url: &str, text: &str) -> Result<Value, LlmError> {
+        let value: Value = serde_json::from_str(text).map_err(|err| LlmError::Decode {
             reason: format!("{err}: {text}"),
         })?;
         match RateLimit::from_json(&value, std::time::SystemTime::now()) {

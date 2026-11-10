@@ -599,6 +599,19 @@ pub enum AgentEvent {
     Message {
         text: String,
     },
+    /// A piece of the assistant's text while the model call streams. For display only:
+    /// the full text follows as `Message`, and no piece is saved or sent to the model.
+    MessageDelta {
+        text: String,
+    },
+    /// A piece of the model's reasoning (thinking) while the model call streams, when the
+    /// provider shows it. For display only, like `MessageDelta`.
+    ReasoningDelta {
+        text: String,
+    },
+    /// The stream broke and the model call starts again: the pieces sent since the last
+    /// `Message`, tool call or phase change are void.
+    StreamReset,
     ToolCall {
         id: String,
         name: String,
@@ -681,6 +694,15 @@ pub enum AgentEvent {
 }
 
 impl AgentEvent {
+    /// `true` for the pieces of a model call that streams (`MessageDelta`,
+    /// `ReasoningDelta`, `StreamReset`): shown live, never kept after the call.
+    pub fn is_stream_piece(&self) -> bool {
+        matches!(
+            self,
+            Self::MessageDelta { .. } | Self::ReasoningDelta { .. } | Self::StreamReset
+        )
+    }
+
     /// `true` for the events the frontends show as a notice line: these go into the
     /// thread log. Messages and tool calls are in the messages; usage and the todo list
     /// in the state record; context receipts and permission requests are not kept.
@@ -696,6 +718,9 @@ impl AgentEvent {
             | Self::StepLimit { .. } => true,
             Self::Done { stop } => matches!(stop, StopReason::MaxTokens | StopReason::Refusal(_)),
             Self::Message { .. }
+            | Self::MessageDelta { .. }
+            | Self::ReasoningDelta { .. }
+            | Self::StreamReset
             | Self::ToolCall { .. }
             | Self::ToolResult { .. }
             | Self::PermissionRequest { .. }

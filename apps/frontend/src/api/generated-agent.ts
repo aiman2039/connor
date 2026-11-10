@@ -426,7 +426,7 @@ export type DelegationStatus = "started" | "paused" | "done" | "failed";
 /**
  * Progress of a run, shaped like ACP `session/update` so an ACP frontend can map it 1:1.
  */
-export type AgentEvent = { "type": "message", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, content: string, is_error: boolean, } | { "type": "permission_request", tool_call_id: string, approval: Approval, 
+export type AgentEvent = { "type": "message", text: string, } | { "type": "message_delta", text: string, } | { "type": "reasoning_delta", text: string, } | { "type": "stream_reset" } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, content: string, is_error: boolean, } | { "type": "permission_request", tool_call_id: string, approval: Approval, 
 /**
  * The delegated thread that asks (the call is the parent's `delegate` call).
  */

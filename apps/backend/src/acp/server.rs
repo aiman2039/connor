@@ -114,7 +114,7 @@ impl AcpServer {
                     let task_cx = cx.clone();
                     // The turn waits for permission answers: run it outside the dispatch loop.
                     cx.spawn(async move {
-                        let result = Handlers::prompt(&shared, request, task_cx).await;
+                        let result = Box::pin(Handlers::prompt(&shared, request, task_cx)).await;
                         responder.respond_with_result(result)
                     })
                 },

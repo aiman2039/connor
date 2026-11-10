@@ -1,11 +1,14 @@
 //! OpenAI Responses API adapter (`POST /v1/responses`), stateless (`store: false`).
 //! Output items (including encrypted reasoning) are replayed verbatim as input items.
+//! [`OpenAiClient::stream`] reads the reply as server-sent events; the last event holds the
+//! full response, so the raw turn is the same as without a stream ([`OpenAiStream`]).
 
 use serde_json::{Value, json};
 
+use super::sse::{SseHelpers, StreamAssembler};
 use super::{
-    ContentBlock, HttpHelpers, LlmError, Message, ModelRequest, ModelResponse, Provider, RawTurn,
-    Role, StopReason, Usage,
+    ContentBlock, HttpHelpers, LlmError, Message, ModelDelta, ModelRequest, ModelResponse,
+    Provider, RawTurn, Role, StopReason, Usage,
 };
 
 const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
@@ -112,14 +115,104 @@ impl OpenAiClient {
     pub async fn complete(&self, request: &ModelRequest<'_>) -> Result<ModelResponse, LlmError> {
         let provider = self.config.provider;
         let body = OpenAiMapping::request_body(request, provider);
+        let value = HttpHelpers::post_json(self.builder(), &self.url, &body)
+            .await
+            .map_err(|err| HttpHelpers::image_error(request, err))?;
+        OpenAiMapping::parse_response(&value, provider)
+    }
+
+    /// [`Self::complete`] over a stream: `on_delta` gets the text and reasoning pieces as
+    /// they arrive; the response is the full one the stream ends with.
+    pub async fn stream(
+        &self,
+        request: &ModelRequest<'_>,
+        on_delta: &mut (dyn FnMut(ModelDelta) + Send),
+    ) -> Result<ModelResponse, LlmError> {
+        let provider = self.config.provider;
+        let mut body = OpenAiMapping::request_body(request, provider);
+        body["stream"] = json!(true);
+        let value = SseHelpers::post::<OpenAiStream>(self.builder(), &self.url, &body, on_delta)
+            .await
+            .map_err(|err| HttpHelpers::image_error(request, err))?;
+        OpenAiMapping::parse_response(&value, provider)
+    }
+
+    fn builder(&self) -> reqwest::RequestBuilder {
         let mut builder = self.http.post(&self.url).bearer_auth(&self.config.api_key);
         for (name, value) in &self.config.headers {
             builder = builder.header(*name, value);
         }
-        let value = HttpHelpers::post_json(builder, &self.url, &body)
-            .await
-            .map_err(|err| HttpHelpers::image_error(request, err))?;
-        OpenAiMapping::parse_response(&value, provider)
+        builder
+    }
+}
+
+/// Reads a Responses stream: the delta events are shown, and `response.completed` (or
+/// `response.incomplete`) carries the full response. A server that leaves `output` out of
+/// that event gets it from the `response.output_item.done` events.
+#[derive(Default)]
+struct OpenAiStream {
+    response: Option<Value>,
+    /// Finished output items by `output_index`.
+    items: std::collections::BTreeMap<u64, Value>,
+    /// True once a reasoning piece was shown: the next summary part starts a new paragraph.
+    reasoned: bool,
+}
+
+impl StreamAssembler for OpenAiStream {
+    fn event(
+        &mut self,
+        data: &Value,
+        on_delta: &mut (dyn FnMut(ModelDelta) + Send),
+    ) -> Result<(), Value> {
+        let delta = || HttpHelpers::str_field(data, "delta");
+        match data.get("type").and_then(Value::as_str) {
+            Some("response.output_text.delta") => on_delta(ModelDelta::Text(delta())),
+            Some("response.reasoning_summary_text.delta" | "response.reasoning_text.delta") => {
+                self.reasoned = true;
+                on_delta(ModelDelta::Reasoning(delta()));
+            }
+            Some("response.reasoning_summary_part.added") if self.reasoned => {
+                on_delta(ModelDelta::Reasoning("\n\n".to_string()));
+            }
+            Some("response.output_item.done") => {
+                if let (Some(index), Some(item)) = (
+                    data.get("output_index").and_then(Value::as_u64),
+                    data.get("item"),
+                ) {
+                    self.items.insert(index, item.clone());
+                }
+            }
+            Some("response.completed" | "response.incomplete") => {
+                self.response = Some(data.get("response").cloned().unwrap_or_else(|| json!({})));
+            }
+            Some("response.failed") => {
+                return Err(json!({ "error": data.pointer("/response/error") }));
+            }
+            Some("error") => return Err(data.clone()),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn done(&self) -> bool {
+        self.response.is_some()
+    }
+
+    fn finish(self) -> Value {
+        let Self {
+            response,
+            items,
+            reasoned: _,
+        } = self;
+        let mut response = response.unwrap_or_else(|| json!({}));
+        let empty = response
+            .get("output")
+            .and_then(Value::as_array)
+            .is_none_or(Vec::is_empty);
+        if empty && !items.is_empty() {
+            response["output"] = items.into_values().collect();
+        }
+        response
     }
 }
 
@@ -560,6 +653,134 @@ mod tests {
                 .unwrap()
                 .stop,
             StopReason::Refusal("no".to_string())
+        );
+    }
+
+    fn stream_events(output: &Value, in_last_event: bool) -> Vec<Value> {
+        let items = output.as_array().unwrap();
+        let mut events = vec![
+            json!({ "type": "response.created", "response": { "status": "in_progress", "output": [] } }),
+            json!({ "type": "response.reasoning_summary_part.added", "summary_index": 0 }),
+            json!({ "type": "response.reasoning_summary_text.delta", "delta": "Plan." }),
+            json!({ "type": "response.reasoning_summary_part.added", "summary_index": 1 }),
+            json!({ "type": "response.reasoning_summary_text.delta", "delta": "Read." }),
+            json!({ "type": "response.output_text.delta", "output_index": 1, "delta": "let me " }),
+            json!({ "type": "response.output_text.delta", "output_index": 1, "delta": "look" }),
+            json!({ "type": "response.function_call_arguments.delta", "output_index": 2, "delta": "{\"path\"" }),
+        ];
+        // Out of order on purpose: the index decides the place.
+        for (index, item) in items.iter().enumerate().rev() {
+            events.push(
+                json!({ "type": "response.output_item.done", "output_index": index, "item": item }),
+            );
+        }
+        events.push(json!({ "type": "response.completed", "response": {
+            "status": "completed",
+            "output": if in_last_event { output.clone() } else { json!([]) },
+            "usage": { "input_tokens": 120, "output_tokens": 30, "input_tokens_details": { "cached_tokens": 100 } },
+        } }));
+        events
+    }
+
+    #[test]
+    fn stream_events_give_the_deltas_and_the_full_response() {
+        let output = json!([
+            { "type": "reasoning", "id": "rs_2", "encrypted_content": "e2", "summary": [{ "type": "summary_text", "text": "Plan." }, { "type": "summary_text", "text": "Read." }] },
+            { "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "let me look" }] },
+            { "type": "function_call", "call_id": "call_9", "name": "read_file", "arguments": "{\"path\":\"b.rs\"}" },
+        ]);
+        for in_last_event in [true, false] {
+            let mut stream = OpenAiStream::default();
+            let mut deltas = Vec::new();
+            for event in stream_events(&output, in_last_event) {
+                assert!(!stream.done());
+                stream.event(&event, &mut |d| deltas.push(d)).unwrap();
+            }
+            assert!(stream.done());
+            assert_eq!(
+                deltas,
+                [
+                    ModelDelta::Reasoning("Plan.".to_string()),
+                    ModelDelta::Reasoning("\n\n".to_string()),
+                    ModelDelta::Reasoning("Read.".to_string()),
+                    ModelDelta::Text("let me ".to_string()),
+                    ModelDelta::Text("look".to_string()),
+                ]
+            );
+            let response =
+                OpenAiMapping::parse_response(&stream.finish(), Provider::OpenAi).unwrap();
+            assert_eq!(response.stop, StopReason::ToolUse);
+            assert_eq!(response.usage.cache_read_tokens, 100);
+            assert_eq!(
+                response.message.raw,
+                Some(RawTurn {
+                    provider: Provider::OpenAi,
+                    items: output.as_array().unwrap().clone(),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn stream_failures_are_errors_and_a_cut_reply_is_max_tokens() {
+        let mut stream = OpenAiStream::default();
+        let failed = json!({ "type": "response.failed", "response": { "error": { "code": "rate_limit_exceeded", "message": "slow" } } });
+        assert_eq!(
+            stream.event(&failed, &mut |_| {}),
+            Err(json!({ "error": { "code": "rate_limit_exceeded", "message": "slow" } }))
+        );
+        let error = json!({ "type": "error", "code": "server_error", "message": "x" });
+        assert_eq!(stream.event(&error, &mut |_| {}), Err(error.clone()));
+
+        let cut = json!({ "type": "response.incomplete", "response": { "status": "incomplete", "incomplete_details": { "reason": "max_output_tokens" }, "output": [] } });
+        stream.event(&cut, &mut |_| {}).unwrap();
+        assert!(stream.done());
+        let response = OpenAiMapping::parse_response(&stream.finish(), Provider::OpenAi).unwrap();
+        assert_eq!(response.stop, StopReason::MaxTokens);
+    }
+
+    /// A local server stands in for the API: the client asks for a stream, shows the
+    /// pieces, and returns the full turn.
+    #[tokio::test]
+    async fn the_client_streams_a_turn_end_to_end() {
+        use crate::llm::sse::tests::{serve, sse_body, sse_reply};
+        let output = json!([
+            { "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "let me look" }] },
+        ]);
+        let body = format!(
+            "{}data: [DONE]\n\n",
+            sse_body(&stream_events(&output, true))
+        );
+        let (base, hits) = serve(vec![sse_reply(&body)]);
+        let config = OpenAiConfig::resolve(
+            Provider::OpenAi,
+            &vars(&[("OPENAI_API_KEY", "k"), ("OPENAI_BASE_URL", &base)]),
+        )
+        .unwrap();
+        let messages = vec![text(Role::User, "hello")];
+        let mut deltas = Vec::new();
+        let response = OpenAiClient::new(config)
+            .unwrap()
+            .stream(
+                &ModelRequest {
+                    model: "gpt-test",
+                    system: "S",
+                    messages: &messages,
+                    tools: &[],
+                    max_tokens: 100,
+                },
+                &mut |d| deltas.push(d),
+            )
+            .await
+            .unwrap();
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(deltas.len(), 5);
+        assert_eq!(response.stop, StopReason::EndTurn);
+        assert_eq!(
+            response.message.content,
+            vec![ContentBlock::Text {
+                text: "let me look".to_string()
+            }]
         );
     }
 

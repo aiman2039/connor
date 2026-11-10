@@ -234,7 +234,12 @@ impl Transcript {
             )),
             // Shown as the checklist above the input (the controller keeps it); the
             // context receipt is in the context view (`c`); the run phase is not shown.
-            AgentEvent::Todo { .. } | AgentEvent::Context { .. } | AgentEvent::Phase(_) => {}
+            AgentEvent::Todo { .. }
+            | AgentEvent::Context { .. }
+            | AgentEvent::MessageDelta { .. }
+            | AgentEvent::ReasoningDelta { .. }
+            | AgentEvent::StreamReset
+            | AgentEvent::Phase(_) => {}
         }
     }
 

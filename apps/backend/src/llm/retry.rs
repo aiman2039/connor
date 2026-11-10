@@ -3,6 +3,9 @@
 //! The body of a reply is read in full before anything looks at it. A failure therefore
 //! never leaves part of a reply in use, and a retry starts clean. A reply that was read in
 //! full is never retried, even when it cannot be decoded.
+//!
+//! A streamed call ([`RetryHelpers::open`]) is retried the same way until the header of a
+//! 2xx reply arrives. `super::sse` decides what happens when the stream breaks after that.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -67,6 +70,12 @@ struct Failure {
     hint: RetryHint,
 }
 
+/// A 2xx reply: read in full, or open with its body unread.
+enum Reply {
+    Text(String),
+    Open(reqwest::Response),
+}
+
 pub(super) struct RetryHelpers;
 
 impl RetryHelpers {
@@ -76,13 +85,45 @@ impl RetryHelpers {
         url: &str,
         policy: &RetryPolicy,
     ) -> Result<String, LlmError> {
+        match Self::run(request, url, policy, true).await? {
+            Reply::Text(text) => Ok(text),
+            Reply::Open(response) => response.text().await.map_err(|err| LlmError::Transport {
+                url: url.to_string(),
+                reason: err.to_string(),
+            }),
+        }
+    }
+
+    /// Sends `request` up to the policy's limit and returns a 2xx reply with its body
+    /// unread (a stream). A non-2xx reply is read in full and handled as in [`Self::send`].
+    pub(super) async fn open(
+        request: reqwest::RequestBuilder,
+        url: &str,
+        policy: &RetryPolicy,
+    ) -> Result<reqwest::Response, LlmError> {
+        match Self::run(request, url, policy, false).await? {
+            Reply::Open(response) => Ok(response),
+            Reply::Text(_) => Err(LlmError::Decode {
+                reason: "the reply was read in full where a stream was asked for".to_string(),
+            }),
+        }
+    }
+
+    async fn run(
+        request: reqwest::RequestBuilder,
+        url: &str,
+        policy: &RetryPolicy,
+        whole: bool,
+    ) -> Result<Reply, LlmError> {
         let mut attempt = 0;
         loop {
             let Some(current) = request.try_clone() else {
-                return Self::attempt(request, url).await.map_err(|f| f.error);
+                return Self::attempt(request, url, whole)
+                    .await
+                    .map_err(|f| f.error);
             };
-            let failure = match Self::attempt(current, url).await {
-                Ok(text) => return Ok(text),
+            let failure = match Self::attempt(current, url, whole).await {
+                Ok(reply) => return Ok(reply),
                 Err(failure) => failure,
             };
             let Some(delay) = policy.delay(&failure.hint, attempt) else {
@@ -98,12 +139,20 @@ impl RetryHelpers {
         }
     }
 
-    async fn attempt(request: reqwest::RequestBuilder, url: &str) -> Result<String, Failure> {
+    /// One try. `whole`: read the body of a 2xx reply too; else leave it unread.
+    async fn attempt(
+        request: reqwest::RequestBuilder,
+        url: &str,
+        whole: bool,
+    ) -> Result<Reply, Failure> {
         let response = request
             .send()
             .await
             .map_err(|err| Self::transport_failure(url, &err))?;
         let status = response.status();
+        if status.is_success() && !whole {
+            return Ok(Reply::Open(response));
+        }
         let now = SystemTime::now();
         let hint = Self::status_hint(status.as_u16(), response.headers(), now);
         let headers = response.headers().clone();
@@ -112,7 +161,7 @@ impl RetryHelpers {
             .await
             .map_err(|err| Self::transport_failure(url, &err))?;
         if status.is_success() {
-            return Ok(text);
+            return Ok(Reply::Text(text));
         }
         let error = match RateLimit::from_http(status.as_u16(), &headers, &text, now) {
             Some(limit) => LlmError::RateLimited {

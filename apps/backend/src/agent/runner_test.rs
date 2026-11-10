@@ -323,6 +323,138 @@ async fn a_cancel_stops_a_slow_model_call_and_keeps_the_message() {
     assert_eq!(f.thread.messages[0].role, Role::User);
 }
 
+/// The pieces of a streamed call reach the frontend in order, before the full message.
+/// They are not saved: the thread and the next request are the same as without them.
+#[tokio::test]
+async fn stream_pieces_are_shown_live_and_never_saved_or_sent_to_the_model() {
+    use crate::llm::ModelDelta;
+    let replies = || vec![call("c1", "list_dir", json!({ "path": "a" })), text("done")];
+    let mut plain = Fixture::new(replies());
+    assert_eq!(plain.send("go").await, RunEnd::Done(StopReason::EndTurn));
+
+    let mut f = Fixture::new(Vec::new());
+    f.client = ModelClient::Scripted(ScriptedClient::with_deltas(
+        replies(),
+        vec![
+            vec![
+                ModelDelta::Reasoning("look ".to_string()),
+                ModelDelta::Reasoning(String::new()),
+                ModelDelta::Text("par".to_string()),
+                ModelDelta::Reset,
+            ],
+            vec![
+                ModelDelta::Text("do".to_string()),
+                ModelDelta::Text("ne".to_string()),
+            ],
+        ],
+    ));
+    assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
+
+    let pieces: Vec<&AgentEvent> = f.events.iter().filter(|e| e.is_stream_piece()).collect();
+    let piece = |text: &str| AgentEvent::MessageDelta {
+        text: text.to_string(),
+    };
+    assert_eq!(
+        pieces,
+        [
+            &AgentEvent::ReasoningDelta {
+                text: "look ".to_string()
+            },
+            &piece("par"),
+            &AgentEvent::StreamReset,
+            &piece("do"),
+            &piece("ne"),
+        ]
+    );
+    let at = |event: &AgentEvent| f.events.iter().position(|e| e == event).unwrap();
+    assert!(
+        at(&piece("ne"))
+            < at(&AgentEvent::Message {
+                text: "done".to_string()
+            })
+    );
+    assert!(f.thread.notices.iter().all(|n| !n.event.is_stream_piece()));
+    // Without the pieces, the run is the run of a client that does not stream.
+    let rest: Vec<&AgentEvent> = f.events.iter().filter(|e| !e.is_stream_piece()).collect();
+    assert_eq!(rest, plain.events.iter().collect::<Vec<_>>());
+    assert_eq!(f.thread.messages, plain.thread.messages);
+    assert_eq!(f.thread.notices, plain.thread.notices);
+    let sent = |f: &Fixture| -> Vec<Vec<Message>> {
+        f.requests().into_iter().map(|r| r.messages).collect()
+    };
+    assert_eq!(sent(&f), sent(&plain));
+}
+
+/// The server sends the start of a stream and then nothing: the pieces are shown, a cancel
+/// ends the run at once, and the half reply is not kept.
+#[tokio::test]
+async fn a_cancel_stops_a_model_call_in_the_middle_of_its_stream() {
+    use std::io::{Read as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}/v1", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for mut stream in listener.incoming().flatten() {
+            let _ = stream.read(&mut [0u8; 8192]);
+            let events = [
+                json!({ "type": "message_start", "message": { "model": "m", "content": [], "usage": { "input_tokens": 1 } } }),
+                json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } }),
+                json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "half a re" } }),
+            ];
+            let body = events.iter().fold(String::new(), |mut out, e| {
+                out.push_str(&format!("data: {e}\n\n"));
+                out
+            });
+            let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n";
+            let _ = stream.write_all(format!("{head}{body}").as_bytes());
+            let _ = stream.flush();
+            // Kept open: the stream never ends.
+            held.push(stream);
+        }
+    });
+    let client = ModelClient::Anthropic(
+        crate::llm::AnthropicClient::from_vars("low", &|name| match name {
+            "ANTHROPIC_API_KEY" => Some("k".to_string()),
+            "ANTHROPIC_BASE_URL" => Some(base.clone()),
+            _ => None,
+        })
+        .unwrap(),
+    );
+    let mut f = Fixture::new(Vec::new());
+    let cancel = RunCancel::new();
+    f.thread.cancel = Some(cancel.clone());
+    let started = std::time::Instant::now();
+    let mut events = Vec::new();
+    // The cancel comes when the piece is on screen, so it is in the middle of the stream.
+    let stop = cancel.clone();
+    let end = AgentRunner {
+        client: &client,
+        ..runner(&f.client, &f.root, &f.config)
+    }
+    .send(&mut f.thread, "go", &mut |event| {
+        if matches!(event, AgentEvent::MessageDelta { .. }) {
+            stop.cancel();
+        }
+        events.push(event);
+    })
+    .await
+    .unwrap();
+    assert_eq!(end, RunEnd::Cancelled);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert!(events.contains(&AgentEvent::MessageDelta {
+        text: "half a re".to_string()
+    }));
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Message { .. }))
+    );
+    assert_eq!(f.thread.run.phase(), crate::agent::RunPhase::Ended);
+    // Only the user's prompt: no part of the half reply is in the thread.
+    assert_eq!(f.thread.messages.len(), 1);
+    assert_eq!(f.thread.messages[0].role, Role::User);
+}
+
 #[tokio::test]
 async fn a_rate_limit_ends_the_run_with_its_reset_time_in_the_thread_and_its_list_row() {
     use std::io::{Read as _, Write as _};
