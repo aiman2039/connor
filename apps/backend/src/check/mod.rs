@@ -324,6 +324,33 @@ impl CheckHelpers {
         options: &CheckOptions,
         spec: Option<&crate::spec::Spec>,
     ) -> Result<CheckReport, BackendError> {
+        let specs = spec.map(std::slice::from_ref).unwrap_or_default();
+        Self::run_specs(workspace_root, scip, options, specs)
+    }
+
+    /// [`CheckHelpers::run`], reading each of `specs` instead of its component's
+    /// `.connor.md` (a dry run of `connor init --auto`). A spec of a folder that is not a
+    /// component is ignored.
+    pub fn run_overlay(
+        workspace_root: &Path,
+        scip: &ScipIndex,
+        mode: CheckMode,
+        specs: &[crate::spec::Spec],
+    ) -> Result<CheckReport, BackendError> {
+        let options = CheckOptions {
+            mode,
+            today: SpecDate::today(),
+            evidence: EvidenceMode::Cached,
+        };
+        Self::run_specs(workspace_root, scip, &options, specs)
+    }
+
+    fn run_specs(
+        workspace_root: &Path,
+        scip: &ScipIndex,
+        options: &CheckOptions,
+        specs: &[crate::spec::Spec],
+    ) -> Result<CheckReport, BackendError> {
         let CheckOptions { mode, today, .. } = options;
         let folders = ComponentHelpers::scan(workspace_root)?;
         let loaded = ComponentHelpers::load(workspace_root, &folders)?;
@@ -331,9 +358,10 @@ impl CheckHelpers {
         raw.extend(ComponentHelpers::oversized(workspace_root, &folders));
         raw.extend(loaded.diagnostics);
         let mut components = loaded.components;
-        let preview = spec.map(|s| &s.component);
-        if let Some(c) = components.iter_mut().find(|c| preview == Some(&c.folder)) {
-            c.spec = spec.cloned();
+        for spec in specs {
+            if let Some(c) = components.iter_mut().find(|c| c.folder == spec.component) {
+                c.spec = Some(spec.clone());
+            }
         }
         let input = StageInput {
             workspace_root,

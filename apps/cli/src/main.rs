@@ -11,6 +11,7 @@
 //! `acp`: 0 = the editor closed the connection, 2 = could not run.
 //! `providers`: 0 = listed, 2 = the instances file is not valid.
 //! `init`: 0 = ok (remaining findings are printed as next steps), 2 = could not run.
+//! `init --auto`: 0 = ok (remaining findings are printed as next steps), 2 = could not run.
 //! `api diff`: 0 = no drift, 1 = drift, 2 = no baseline or could not run.
 //! `trace import`: 0 = ok, 2 = could not run.
 //! `approve`: 0 = approved, 2 = no component named or could not run.
@@ -24,10 +25,12 @@
 
 mod api;
 mod approve;
+mod auto;
 mod baseline;
 mod chat;
 mod config;
 mod hooks;
+mod init_auto;
 mod instance;
 mod model;
 mod notify;
@@ -111,6 +114,7 @@ enum Commands {
     Providers,
     /// Bootstrap an existing repo: a `.connor.jsonc` and `.connor.md` for the root and every
     /// folder `connor check` reports as C0001, plus a root AGENTS.md. Never overwrites.
+    /// `--auto` then has a model fill every component's `.connor.md`.
     Init(InitArgs),
     /// Serve the web UI and API on 127.0.0.1 and print the URL to open (with a session token).
     Serve(ServeArgs),
@@ -256,9 +260,22 @@ struct InitArgs {
     /// Repo root. Default: git top-level of the current directory, else the current directory.
     #[arg(long)]
     root: Option<PathBuf>,
-    /// Print the files to create; write nothing.
+    /// Print the files to create (with `--auto`: the diff); write nothing.
     #[arg(long)]
     dry_run: bool,
+    /// Then a model fills each component's `.connor.md`: the prose sections and its
+    /// invariants as `unverified` lines. Writes only spec files; commits nothing.
+    #[arg(long)]
+    auto: bool,
+    /// With `--auto`: only this component folder and the components inside it.
+    #[arg(long, requires = "auto")]
+    component: Option<String>,
+    /// With `--auto`: ask this CLI provider instance (`connor providers`) instead of an API
+    /// provider.
+    #[arg(long, requires = "auto", conflicts_with_all = ["provider", "model", "effort"])]
+    instance: Option<String>,
+    #[command(flatten)]
+    llm: model::ModelArgs,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -562,9 +579,34 @@ struct InitCommand;
 
 impl InitCommand {
     fn execute(args: &InitArgs) -> Result<ExitCode, String> {
-        let InitArgs { root, dry_run } = args;
+        let InitArgs {
+            root,
+            dry_run,
+            auto,
+            component,
+            instance,
+            llm,
+        } = args;
         let root = RootHelpers::resolve(root.as_deref())?;
         TrustGate::ensure(&root)?;
+        if *auto {
+            return init_auto::InitAutoCommand::execute(&init_auto::InitAutoArgs {
+                root: &root,
+                dry_run: *dry_run,
+                component: component.as_deref(),
+                instance: instance.as_deref(),
+                model: llm,
+            });
+        }
+        if [
+            llm.provider.is_some(),
+            llm.model.is_some(),
+            llm.effort.is_some(),
+        ]
+        .contains(&true)
+        {
+            return Err("`--provider`, `--model` and `--effort` need `--auto`".to_string());
+        }
         let scip = ScipIndex::new();
         let plan = InitHelpers::plan(&root, &scip).map_err(|err| err.to_string())?;
         if *dry_run {

@@ -6201,6 +6201,12 @@
       {
         "path": "connor_backend::check::CheckHelpers",
         "kind": "StaticMethod",
+        "name": "run_overlay",
+        "signature": "pub fn run_overlay(workspace_root: &Path, scip: &ScipIndex, mode: CheckMode, specs: &[crate::spec::Spec]) -> Result<CheckReport, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::CheckHelpers",
+        "kind": "StaticMethod",
         "name": "run_preview",
         "signature": "pub fn run_preview(workspace_root: &Path, scip: &ScipIndex, options: &CheckOptions, spec: Option<&crate::spec::Spec>) -> Result<CheckReport, BackendError>"
       },
@@ -9787,6 +9793,12 @@
       {
         "path": "connor_backend::fix::FixHelpers",
         "kind": "StaticMethod",
+        "name": "file_diff",
+        "signature": "pub fn file_diff(path: &str, before: Option<&str>, after: &str) -> String"
+      },
+      {
+        "path": "connor_backend::fix::FixHelpers",
+        "kind": "StaticMethod",
         "name": "plan",
         "signature": "pub fn plan(workspace_root: &Path, scip: &ScipIndex, report: &CheckReport, options: FixOptions) -> Result<FixPlan, BackendError>"
       },
@@ -10681,6 +10693,12 @@
         "kind": "StaticMethod",
         "name": "apply",
         "signature": "pub fn apply(workspace_root: &Path, apply: &ApplyProposal) -> Result<String, BackendError>"
+      },
+      {
+        "path": "connor_backend::init::spec::SpecInitHelpers",
+        "kind": "StaticMethod",
+        "name": "component_files",
+        "signature": "pub fn component_files(workspace_root: &Path, folder: &str) -> Vec<String>"
       },
       {
         "path": "connor_backend::init::spec::SpecInitHelpers",
@@ -20373,6 +20391,272 @@
         "kind": "StaticMethod",
         "name": "ensure",
         "signature": "pub fn ensure(root: &Path) -> Result<(), String>"
+      }
+    ],
+    "apps/cli/src/auto": [
+      {
+        "path": "connor_cli::auto",
+        "kind": "Struct",
+        "name": "Ask",
+        "signature": "pub struct Ask"
+      },
+      {
+        "path": "connor_cli::auto",
+        "kind": "Struct",
+        "name": "AutoInit",
+        "signature": "pub struct AutoInit"
+      },
+      {
+        "path": "connor_cli::auto",
+        "kind": "Struct",
+        "name": "AutoInput",
+        "signature": "pub struct AutoInput<'a>"
+      },
+      {
+        "path": "connor_cli::auto",
+        "kind": "Struct",
+        "name": "AutoOutcome",
+        "signature": "pub struct AutoOutcome"
+      },
+      {
+        "path": "connor_cli::auto",
+        "kind": "Trait",
+        "name": "JsonAsker",
+        "signature": "pub trait JsonAsker"
+      },
+      {
+        "path": "connor_cli::auto::Ask",
+        "kind": "Field",
+        "name": "schema",
+        "signature": "pub schema: Value"
+      },
+      {
+        "path": "connor_cli::auto::Ask",
+        "kind": "Field",
+        "name": "system",
+        "signature": "pub system: String"
+      },
+      {
+        "path": "connor_cli::auto::Ask",
+        "kind": "Field",
+        "name": "user",
+        "signature": "pub user: String"
+      },
+      {
+        "path": "connor_cli::auto::AutoInit",
+        "kind": "StaticMethod",
+        "name": "run",
+        "signature": "pub fn run(input: &AutoInput<'_>, asker: &dyn JsonAsker) -> Result<AutoOutcome, String>"
+      },
+      {
+        "path": "connor_cli::auto::AutoInput",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: Option<&'a str>"
+      },
+      {
+        "path": "connor_cli::auto::AutoInput",
+        "kind": "Field",
+        "name": "dry_run",
+        "signature": "pub dry_run: bool"
+      },
+      {
+        "path": "connor_cli::auto::AutoInput",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: &'a Path"
+      },
+      {
+        "path": "connor_cli::auto::AutoInput",
+        "kind": "Field",
+        "name": "scip",
+        "signature": "pub scip: &'a ScipIndex"
+      },
+      {
+        "path": "connor_cli::auto::AutoOutcome",
+        "kind": "Field",
+        "name": "created",
+        "signature": "pub created: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::auto::AutoOutcome",
+        "kind": "Field",
+        "name": "draft",
+        "signature": "pub draft: Draft"
+      },
+      {
+        "path": "connor_cli::auto::AutoOutcome",
+        "kind": "Field",
+        "name": "findings",
+        "signature": "pub findings: Vec<Diagnostic, Global>"
+      },
+      {
+        "path": "connor_cli::auto::AutoOutcome",
+        "kind": "Field",
+        "name": "fixed",
+        "signature": "pub fixed: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::auto::AutoOutcome",
+        "kind": "Field",
+        "name": "notes",
+        "signature": "pub notes: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::auto::AutoOutcome",
+        "kind": "Field",
+        "name": "populate",
+        "signature": "pub populate: PopulateOutcome"
+      },
+      {
+        "path": "connor_cli::auto::JsonAsker",
+        "kind": "TraitMethod",
+        "name": "ask",
+        "signature": "pub fn ask(&self, ask: &Ask) -> Result<Value, String>"
+      },
+      {
+        "path": "connor_cli::auto::draft",
+        "kind": "Struct",
+        "name": "Draft",
+        "signature": "pub struct Draft"
+      },
+      {
+        "path": "connor_cli::auto::draft::Draft",
+        "kind": "Method",
+        "name": "changed",
+        "signature": "pub fn changed(&self) -> Vec<&str>"
+      },
+      {
+        "path": "connor_cli::auto::draft::Draft",
+        "kind": "Method",
+        "name": "diff",
+        "signature": "pub fn diff(&self) -> String"
+      },
+      {
+        "path": "connor_cli::auto::draft::Draft",
+        "kind": "Method",
+        "name": "dry_run",
+        "signature": "pub fn dry_run(&self) -> bool"
+      },
+      {
+        "path": "connor_cli::auto::draft::Draft",
+        "kind": "Method",
+        "name": "read",
+        "signature": "pub fn read(&self, path: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_cli::auto::draft::Draft",
+        "kind": "Method",
+        "name": "record",
+        "signature": "pub fn record(&mut self, path: &str, before: Option<String>, after: &str)"
+      },
+      {
+        "path": "connor_cli::auto::draft::Draft",
+        "kind": "Method",
+        "name": "specs",
+        "signature": "pub fn specs(&self) -> Vec<Spec>"
+      },
+      {
+        "path": "connor_cli::auto::draft::Draft",
+        "kind": "Method",
+        "name": "write",
+        "signature": "pub fn write(&mut self, path: &str, text: &str) -> Result<bool, String>"
+      },
+      {
+        "path": "connor_cli::auto::draft::Draft",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(root: &Path, dry_run: bool) -> Self"
+      },
+      {
+        "path": "connor_cli::auto::draft::Draft",
+        "kind": "StaticMethod",
+        "name": "spec_folder",
+        "signature": "pub fn spec_folder(path: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_cli::auto::draft::Draft",
+        "kind": "StaticMethod",
+        "name": "spec_path",
+        "signature": "pub fn spec_path(folder: &str) -> String"
+      },
+      {
+        "path": "connor_cli::auto::populate",
+        "kind": "Struct",
+        "name": "Populate",
+        "signature": "pub struct Populate<'a>"
+      },
+      {
+        "path": "connor_cli::auto::populate",
+        "kind": "Struct",
+        "name": "PopulateOutcome",
+        "signature": "pub struct PopulateOutcome"
+      },
+      {
+        "path": "connor_cli::auto::populate::Populate",
+        "kind": "Field",
+        "name": "asker",
+        "signature": "pub asker: &'a (dyn JsonAsker + 'static)"
+      },
+      {
+        "path": "connor_cli::auto::populate::Populate",
+        "kind": "Field",
+        "name": "components",
+        "signature": "pub components: &'a [ComponentSummary]"
+      },
+      {
+        "path": "connor_cli::auto::populate::Populate",
+        "kind": "Field",
+        "name": "edges",
+        "signature": "pub edges: &'a [(String, String)]"
+      },
+      {
+        "path": "connor_cli::auto::populate::Populate",
+        "kind": "Field",
+        "name": "only",
+        "signature": "pub only: Option<&'a str>"
+      },
+      {
+        "path": "connor_cli::auto::populate::Populate",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: &'a Path"
+      },
+      {
+        "path": "connor_cli::auto::populate::Populate<'_>",
+        "kind": "Method",
+        "name": "run",
+        "signature": "pub fn run(&self, draft: &mut Draft) -> Result<PopulateOutcome, String>"
+      },
+      {
+        "path": "connor_cli::auto::populate::PopulateOutcome",
+        "kind": "Field",
+        "name": "asks",
+        "signature": "pub asks: usize"
+      },
+      {
+        "path": "connor_cli::auto::populate::PopulateOutcome",
+        "kind": "Field",
+        "name": "filled",
+        "signature": "pub filled: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::auto::populate::PopulateOutcome",
+        "kind": "Field",
+        "name": "refreshed",
+        "signature": "pub refreshed: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::auto::populate::PopulateOutcome",
+        "kind": "Field",
+        "name": "skipped",
+        "signature": "pub skipped: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::auto::populate::PopulateOutcome",
+        "kind": "Field",
+        "name": "statements",
+        "signature": "pub statements: usize"
       }
     ],
     "apps/cli/src/tui": [

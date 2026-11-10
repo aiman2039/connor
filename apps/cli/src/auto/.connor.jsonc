@@ -1,0 +1,6 @@
+// connor init --auto metadata (JSONC)
+{
+  "title": "init --auto",
+  "status": "draft",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-cli", "--bin", "connor", "auto::"]}]
+}
