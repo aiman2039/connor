@@ -8,7 +8,7 @@ import { setupApi } from './commands/setupCommands.js';
 
 /** CodeMirror is large; load the editor only when a file opens. */
 const FileEditor = lazy(() => import('./files/FileEditor.js'));
-import { scopeForNode } from './agent/agentView.js';
+import { byAttention, scopeForNode } from './agent/agentView.js';
 import { ContextMenu, type MenuItem } from './ui/ContextMenu.js';
 import {
   applySelect,
@@ -409,7 +409,7 @@ export default function App() {
   const [graphCommit, setGraphCommit] = useState('');
 
   const activeScopeFolder = threadQueue?.scope ?? '.';
-  const visibleAgentThreads = agentThreads.filter((t) => !t.archived && !t.delegated_by_call);
+  const visibleAgentThreads = byAttention(agentThreads.filter((t) => !t.archived && !t.delegated_by_call));
 
   // Root shows the component skeleton; every drilled level replaces it with real folder contents.
   const nodes = level.kind === 'root' ? rootNodes : level.nodes;
@@ -2120,6 +2120,7 @@ export default function App() {
                       >
                         <span className="thread-title">{t.title || t.goal || t.preview || t.id}</span>
                         <span className="thread-meta">
+                          {t.status && t.status !== 'idle' ? `${t.status} · ` : ''}
                           {displayScope(t.scope ?? '.')} · {queueCounts[t.id] ?? 0} items
                         </span>
                       </button>

@@ -29,7 +29,7 @@ import { InitProposalView } from './InitProposalView.js';
 import { customRunPlan, initNote, parseInitArg, setupApi, type SpecProposal } from '../commands/setupCommands.js';
 import { Icon } from '../ui/Icon.js';
 import { Select } from '../ui/Select.js';
-import { waitForRun } from './agentRun.js';
+import { followAttention, waitForRun } from './agentRun.js';
 import { isPhaseEvent, publishPhase, publishThread } from '../machines/livePhase.js';
 import type { AgentDecision, AgentEvent, AgentModelChoice, AgentModels, AgentRunResponse, AgentRunStarted, AgentThreadHeader, AgentThreadView, ChangeRequest, ImageBody, CommandCatalog, CommandSpec, PromptPreview, WorktreeDiff } from '../api/types.js';
 
@@ -456,16 +456,14 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     void refreshList();
   }, [refreshList]);
 
-  // Thread status (working, blocked, done) changes while other runs go on.
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      api
-        .agentThreads()
-        .then(setThreads)
-        .catch(() => undefined);
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, []);
+  // Thread status (working, blocked, done, error) changes while other runs go on: the
+  // server sends `thread.attention_changed`; (re)connecting reads the list once too.
+  useEffect(() => followAttention(() => {
+    api
+      .agentThreads()
+      .then(setThreads)
+      .catch(() => undefined);
+  }), []);
 
   // A hidden tab shows how many threads wait for the user, and a browser notification
   // for each thread that newly does.

@@ -35,12 +35,33 @@ const EVENT_END: &str = "end";
 const NO_RUN: &str = r#"{"idle":true}"#;
 
 /// The runs in progress on this server.
-#[derive(Default)]
 pub(crate) struct AgentRuns {
     runs: Mutex<BTreeMap<String, Arc<LiveRun>>>,
+    /// Bumped when a thread's attention state may have changed here: a run started or
+    /// ended, or a thread was seen. `GET /api/agent/attention/events` waits on it.
+    attention: watch::Sender<u64>,
+}
+
+impl Default for AgentRuns {
+    fn default() -> Self {
+        Self {
+            runs: Mutex::default(),
+            attention: watch::Sender::new(0),
+        }
+    }
 }
 
 impl AgentRuns {
+    /// Tells the attention streams to look again.
+    pub(crate) fn touch(&self) {
+        self.attention.send_modify(|version| *version += 1);
+    }
+
+    /// Changes each time [`Self::touch`] runs.
+    pub(crate) fn attention_changes(&self) -> watch::Receiver<u64> {
+        self.attention.subscribe()
+    }
+
     /// Stops the thread's run. `false` when it has none.
     pub(crate) fn cancel(&self, id: &str) -> bool {
         let runs = self.lock();
@@ -142,6 +163,7 @@ struct RunSlot {
 impl RunSlot {
     fn new(runs: Arc<AgentRuns>, id: &str, live: Arc<LiveRun>) -> Self {
         runs.lock().insert(id.to_string(), Arc::clone(&live));
+        runs.touch();
         Self {
             runs,
             id: id.to_string(),
@@ -155,6 +177,7 @@ impl Drop for RunSlot {
         self.live
             .finish(r#"{"error":"the run stopped unexpectedly"}"#.to_string());
         self.runs.lock().remove(&self.id);
+        self.runs.touch();
     }
 }
 

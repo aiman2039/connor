@@ -426,6 +426,34 @@ notes: Array<string>,
  */
 run: RunPhaseView, };
 
+/**
+ * Where a thread stands (its attention state), for thread lists.
+ */
+export type ThreadRunStatus = "working" | "blocked" | "idle" | "done" | "error";
+
+/**
+ * One thread's attention state (`GET /api/agent/attention`, `thread.attention_changed`).
+ */
+export type ThreadAttention = { id: string, status: ThreadRunStatus, 
+/**
+ * The title, else the goal, else the first message; `None` = an empty thread.
+ */
+label: string | null, 
+/**
+ * The thread this one was forked or delegated from.
+ */
+parent: string | null, 
+/**
+ * Last activity, in ms.
+ */
+last_ms: number, };
+
+/**
+ * `GET /api/agent/attention`: the threads that are not idle, blocked first, and the
+ * count per state. Archived threads are left out.
+ */
+export type AttentionReport = { threads: Array<ThreadAttention>, blocked: number, error: number, done: number, working: number, };
+
 export type StatusWorktree = { 
 /**
  * Repo-relative folder.

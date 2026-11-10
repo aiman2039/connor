@@ -7,7 +7,7 @@ const t = (id: string, status: AgentThreadStatus): AgentThreadHeader => ({ id, s
 
 describe('thread attention', () => {
   it('counts blocked and unseen finished threads', () => {
-    expect(attentionCount([t('a', 'blocked'), t('b', 'done'), t('c', 'idle'), t('d', 'working')])).toBe(2);
+    expect(attentionCount([t('a', 'blocked'), t('b', 'done'), t('c', 'idle'), t('d', 'working'), t('e', 'error')])).toBe(3);
   });
 
   it('finds threads that newly need the user, but not on the first list', () => {
@@ -26,5 +26,6 @@ describe('thread attention', () => {
   it('says what a notification is about', () => {
     expect(attentionBody(t('a', 'blocked'))).toBe('goal a needs your approval');
     expect(attentionBody(t('a', 'done'))).toBe('goal a finished');
+    expect(attentionBody(t('a', 'error'))).toBe('goal a failed');
   });
 });

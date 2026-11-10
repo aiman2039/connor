@@ -4,6 +4,7 @@ mod agent_runs;
 #[cfg(test)]
 mod agent_tests;
 mod assets;
+mod attention;
 mod commands;
 #[cfg(test)]
 mod contract;
@@ -346,6 +347,7 @@ impl RouteHelpers {
             .route("/requests/{id}/accept", post(Self::accept_request))
             .route("/requests/{id}/dismiss", post(Self::dismiss_request))
             .merge(Self::inspect_routes())
+            .merge(Self::attention_routes())
             .merge(Self::account_routes())
             .merge(Self::review_routes())
             .merge(Self::queue_routes())

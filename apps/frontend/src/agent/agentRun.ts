@@ -16,6 +16,15 @@ function followRun(id: string, onEvent: (event: AgentEvent) => void): Promise<Ag
   });
 }
 
+/** Calls `onChange` when the stream (re)connects and on each `thread.attention_changed`
+ * event of `GET /api/agent/attention/events`. Returns the function that stops it. */
+export function followAttention(onChange: () => void): () => void {
+  const source = new EventSource('/api/agent/attention/events');
+  source.addEventListener('open', onChange);
+  source.addEventListener('thread.attention_changed', onChange);
+  return () => source.close();
+}
+
 /** The run's result, built from the stream: its events and the final thread. */
 export async function waitForRun(id: string, onEvent: (event: AgentEvent) => void): Promise<AgentRunResponse> {
   const events: AgentEvent[] = [];

@@ -1,5 +1,5 @@
 import { compactedNote, prunedNote } from '../commands/historyCommands.js';
-import type { AgentEvent, AgentRunResponse, AgentThreadHeader, Approval, ChangeRequest, FlowNode, PromptPreview, PromptWrapFields, TranscriptEntry } from '../api/types.js';
+import type { AgentEvent, AgentRunResponse, AgentThreadHeader, AgentThreadStatus, Approval, ChangeRequest, FlowNode, PromptPreview, PromptWrapFields, TranscriptEntry } from '../api/types.js';
 
 /** Scope folder for an agent thread opened on a node: folders scope to themselves, files to their folder. */
 export function scopeForNode(node: Pick<FlowNode, 'kind' | 'folder'>): string {
@@ -154,9 +154,37 @@ export function ruleTokens(preview: Pick<PromptPreview, 'items'>): number {
   return preview.items.filter((i) => i.rule).reduce((sum, i) => sum + i.tokens, 0);
 }
 
-/** Threads as a tree for the picker: the main thread first, then other roots by last
- * activity, newest first, each followed by its forks (depth = nesting). A thread whose
- * parent is gone counts as a root. */
+/** Place in thread lists: blocked first, idle last (same order as the server's
+ * `ThreadRunStatus::rank`). */
+const ATTENTION_RANK: Record<AgentThreadStatus, number> = { blocked: 0, error: 1, done: 2, working: 3, idle: 4 };
+
+/** Each thread's best rank over itself and the threads below it, so a root comes first
+ * when anything under it waits for the user. */
+function subtreeRanks(threads: readonly AgentThreadHeader[]): Map<string, number> {
+  const byId = new Map(threads.map((t) => [t.id, t]));
+  const ranks = new Map(threads.map((t) => [t.id, ATTENTION_RANK[t.status ?? 'idle']]));
+  for (const t of threads) {
+    const rank = ATTENTION_RANK[t.status ?? 'idle'];
+    const visited = new Set([t.id]);
+    let parent = t.parent ? byId.get(t.parent) : undefined;
+    while (parent && !visited.has(parent.id)) {
+      visited.add(parent.id);
+      ranks.set(parent.id, Math.min(ranks.get(parent.id) ?? rank, rank));
+      parent = parent.parent ? byId.get(parent.parent) : undefined;
+    }
+  }
+  return ranks;
+}
+
+/** A flat thread list (the sidebar) by attention, then last activity, newest first. */
+export function byAttention<T extends AgentThreadHeader>(threads: readonly T[]): T[] {
+  const rank = (t: AgentThreadHeader) => ATTENTION_RANK[t.status ?? 'idle'];
+  return [...threads].sort((a, b) => rank(a) - rank(b) || lastActive(b) - lastActive(a));
+}
+
+/** Threads as a tree for the picker, each followed by its forks (depth = nesting).
+ * Siblings come by attention (blocked, error, done, working, idle), then the main thread,
+ * then by last activity, newest first. A thread whose parent is gone counts as a root. */
 export function threadTree(
   threads: readonly AgentThreadHeader[],
   mainId: string | null,
@@ -171,8 +199,10 @@ export function threadTree(
       roots.push(t);
     }
   }
-  const newest = (a: AgentThreadHeader, b: AgentThreadHeader) => lastActive(b) - lastActive(a);
-  roots.sort((a, b) => (a.id === mainId ? -1 : b.id === mainId ? 1 : newest(a, b)));
+  const ranks = subtreeRanks(threads);
+  const rank = (t: AgentThreadHeader) => ranks.get(t.id) ?? ATTENTION_RANK.idle;
+  const newest = (a: AgentThreadHeader, b: AgentThreadHeader) => rank(a) - rank(b) || lastActive(b) - lastActive(a);
+  roots.sort((a, b) => rank(a) - rank(b) || (a.id === mainId ? -1 : b.id === mainId ? 1 : newest(a, b)));
   const out: { thread: AgentThreadHeader; depth: number }[] = [];
   const seen = new Set<string>();
   const walk = (t: AgentThreadHeader, depth: number) => {

@@ -2,9 +2,9 @@ import type { AgentThreadHeader } from '../api/types.js';
 import { threadTitle } from './agentView.js';
 
 /** A status that means the thread needs the user. */
-const needsUser = (t: AgentThreadHeader) => t.status === 'blocked' || t.status === 'done';
+const needsUser = (t: AgentThreadHeader) => t.status === 'blocked' || t.status === 'done' || t.status === 'error';
 
-/** How many threads wait for the user (blocked, or finished and unseen). */
+/** How many threads wait for the user (blocked, or finished or failed and unseen). */
 export function attentionCount(threads: AgentThreadHeader[]): number {
   return threads.filter(needsUser).length;
 }
@@ -23,6 +23,6 @@ export function attentionTitle(base: string, count: number, hidden: boolean): st
 
 /** The line a browser notification shows for one thread. */
 export function attentionBody(thread: AgentThreadHeader): string {
-  const what = thread.status === 'blocked' ? 'needs your approval' : 'finished';
+  const what = thread.status === 'blocked' ? 'needs your approval' : thread.status === 'error' ? 'failed' : 'finished';
   return `${threadTitle(thread)} ${what}`;
 }

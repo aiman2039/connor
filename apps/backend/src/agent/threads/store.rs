@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::attention::AttentionHelpers;
 use crate::agent::checks::NOTE_PREFIXES;
-use crate::agent::run_phase::{RunPhase, RunTransition};
+use crate::agent::run_phase::{RunEvent, RunPhase, RunTransition};
 use crate::agent::thread::{AgentThread, Pending, PendingRecord, ThreadNotice};
 use crate::agent::todo::TodoItem;
 use crate::agent::worktree::{ThreadWorktree, WorktreeHelpers};
@@ -207,22 +208,26 @@ pub struct ThreadSummary {
     /// The scope at the newest save; `None` = the log has no state record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
-    /// Where the thread stands. `summaries()` gives `blocked`, `done` or `idle`; a frontend
-    /// that knows of a run in progress sets `working`.
+    /// Where the thread stands. `summaries()` gives `blocked`, `error`, `done` or `idle`; a
+    /// frontend that knows of a run in progress sets `working`.
     pub status: ThreadRunStatus,
 }
 
-/// Where a thread stands, for thread lists.
+/// Where a thread stands (its attention state), for thread lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ThreadRunStatus {
     /// A run is in progress.
     Working,
-    /// The run waits for a permission decision (saved `pending`).
+    /// The run waits for a permission decision (saved `pending`), also one of a delegated
+    /// child.
     Blocked,
     Idle,
     /// The last run finished and the user has not seen it yet.
     Done,
+    /// The last run stopped on a failed model call and the user has not seen it yet.
+    Error,
 }
 
 impl ThreadSummary {
@@ -680,7 +685,7 @@ impl ThreadStore {
 
     /// Thread list rows for all saved threads, newest activity first. Each log is read
     /// once; only its newest header and state records and its first user message are
-    /// parsed.
+    /// parsed. A blocked delegated child marks its parents blocked.
     pub fn summaries(&self) -> Result<Vec<ThreadSummary>, StoreError> {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return Ok(Vec::new());
@@ -704,6 +709,7 @@ impl ThreadStore {
             }
         }
         rows.sort_by(|a, b| (b.last_ms, &b.header.id).cmp(&(a.last_ms, &a.header.id)));
+        AttentionHelpers::roll_up(&mut rows);
         Ok(rows)
     }
 
@@ -745,8 +751,9 @@ impl ThreadStore {
         }
     }
 
-    /// `blocked` from the saved pending request, `done` when the newest state record
-    /// ends a run later than the user last saw the thread.
+    /// `blocked` from the saved pending request; `error` or `done` when the newest state
+    /// record ends a run (on a model error, or else) later than the user last saw the
+    /// thread.
     fn status_of(state: Option<&StateBrief>, seen_ms: u64) -> ThreadRunStatus {
         let Some(state) = state else {
             return ThreadRunStatus::Idle;
@@ -754,14 +761,15 @@ impl ThreadStore {
         if state.pending.is_some() {
             return ThreadRunStatus::Blocked;
         }
-        let ended = state
-            .transitions
-            .last()
-            .is_some_and(|t| t.to == RunPhase::Ended);
-        if ended && state.saved_ms > seen_ms {
-            ThreadRunStatus::Done
-        } else {
-            ThreadRunStatus::Idle
+        match state.transitions.last() {
+            Some(last) if last.to == RunPhase::Ended && state.saved_ms > seen_ms => {
+                if last.event == RunEvent::ModelError {
+                    ThreadRunStatus::Error
+                } else {
+                    ThreadRunStatus::Done
+                }
+            }
+            _ => ThreadRunStatus::Idle,
         }
     }
 
@@ -1724,8 +1732,6 @@ mod tests {
 
     #[test]
     fn summaries_show_blocked_done_and_idle() {
-        use crate::agent::run_phase::RunEvent;
-
         let store = store();
         let mut thread = AgentThread::new("t".into(), ".".into(), String::new());
         store.create(&header("t"), &thread).unwrap();
@@ -1750,6 +1756,71 @@ mod tests {
         });
         store.save(&mut thread, saved).unwrap();
         assert_eq!(status(&store), ThreadRunStatus::Blocked);
+    }
+
+    #[test]
+    fn a_run_that_ended_on_a_model_error_is_error_until_seen() {
+        let store = store();
+        let mut thread = AgentThread::new("t".into(), ".".into(), String::new());
+        store.create(&header("t"), &thread).unwrap();
+        thread.run.apply(RunEvent::Send).unwrap();
+        thread.run.apply(RunEvent::ModelError).unwrap();
+        store.save(&mut thread, 0).unwrap();
+        let status = |store: &ThreadStore| store.summaries().unwrap()[0].status;
+        assert_eq!(status(&store), ThreadRunStatus::Error);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        store.mark_seen("t");
+        assert_eq!(status(&store), ThreadRunStatus::Idle, "seen");
+    }
+
+    #[test]
+    fn a_blocked_delegated_child_blocks_its_parents() {
+        let store = store();
+        let root = AgentThread::new("p".into(), ".".into(), String::new());
+        store.create(&header("p"), &root).unwrap();
+        let middle = AgentThread::new("m".into(), "apps".into(), String::new());
+        let delegated = |id: &str, parent: &str| ThreadHeader {
+            origin: ThreadOrigin::Delegated {
+                parent: parent.into(),
+                call: "call".into(),
+            },
+            ..header(id)
+        };
+        store.create(&delegated("m", "p"), &middle).unwrap();
+        let mut child = AgentThread::new("c".into(), "apps/x".into(), String::new());
+        store.create(&delegated("c", "m"), &child).unwrap();
+        let other = AgentThread::new("o".into(), ".".into(), String::new());
+        store.create(&header("o"), &other).unwrap();
+        let mut fork = AgentThread::new("f".into(), ".".into(), String::new());
+        let forked = ThreadHeader {
+            origin: ThreadOrigin::Forked { parent: "o".into() },
+            ..header("f")
+        };
+        store.create(&forked, &fork).unwrap();
+        for thread in [&mut child, &mut fork] {
+            thread.pending = Some(Pending::UserCommand {
+                call: ToolCall {
+                    id: "c".into(),
+                    name: "run_command".into(),
+                    input: serde_json::json!({}),
+                },
+                approval: Approval::Command {
+                    argv: vec!["make".into()],
+                },
+            });
+            store.save(thread, 0).unwrap();
+        }
+        let rows = store.summaries().unwrap();
+        let status = |id: &str| rows.iter().find(|r| r.header.id == id).unwrap().status;
+        assert_eq!(status("c"), ThreadRunStatus::Blocked);
+        assert_eq!(status("m"), ThreadRunStatus::Blocked, "delegated parent");
+        assert_eq!(status("p"), ThreadRunStatus::Blocked, "its parent too");
+        assert_eq!(status("f"), ThreadRunStatus::Blocked);
+        assert_eq!(
+            status("o"),
+            ThreadRunStatus::Idle,
+            "a fork does not block its parent"
+        );
     }
 
     #[test]

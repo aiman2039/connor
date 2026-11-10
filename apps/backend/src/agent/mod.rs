@@ -22,13 +22,14 @@ mod turn_gate;
 mod worktree;
 mod worktrees;
 
-use threads::{export, fork, lifecycle, prune, store};
+use threads::{attention, export, fork, lifecycle, prune, store};
 use toolbox::{mcp, sandbox, todo, tools};
 
 pub use attachments::{
     ATTACHMENTS_DIR, AttachmentError, AttachmentHelpers, AttachmentStore, MAX_IMAGE_BYTES,
     MAX_IMAGES_PER_MESSAGE, NewImage,
 };
+pub use attention::{AttentionHelpers, AttentionReport, ThreadAttention};
 pub use cancel::RunCancel;
 pub use checks::{CheckRun, ChecksHelpers};
 pub use decisions::DecideInput;
