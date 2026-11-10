@@ -1,0 +1,38 @@
+# Tests that start a real indexer (`rust-analyzer scip`, `scip-typescript`, …), directly
+# or through `connor check` / `connor init`, share the `indexers` group: at most 3 run at
+# once, so a full run no longer starts one indexer per core. The list was measured with a
+# logging `rust-analyzer` shim first on PATH (2026-11-10). AGENTS.md "Testing" says how to
+# add a new indexer test.
+
+[test-groups]
+indexers = { max-threads = 3 }
+
+# connor-backend unit tests: whole modules where they hold indexer tests, and the
+# `real_index_` name in the large check::tests module.
+[[profile.default.overrides]]
+filter = '''
+package(connor-backend) & kind(lib) & (
+    test(/real_index_/)
+    | test(=check::tests::clean_repo_has_no_findings)
+    | test(/^api::tests::/)
+    | test(/^check::(coverage|drift|evidence|exposed)::tests::/)
+    | test(/^check::flows::generated_tests::/)
+    | test(/^fix::tests::/)
+    | test(/^init::tests::/)
+    | test(/^scip::(cache|no_build|worktree)::tests::/)
+)
+'''
+test-group = 'indexers'
+
+# connor-cli: the `auto` repair and rules tests, and the `connor` binary cases that index.
+[[profile.default.overrides]]
+filter = '''
+(binary_id(connor-cli::bin/connor) & test(/^auto::(repair|rules)_tests::/))
+| (binary_id(connor-cli::it) & (
+    test(/^cases::init_auto::/)
+    | test(=cases::cli::api_snapshot_then_diff_json)
+    | test(=cases::cli::relative_root_indexes_from_another_directory)
+    | test(=cases::cli::trust_flag_runs_the_indexer)
+))
+'''
+test-group = 'indexers'
