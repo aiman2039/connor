@@ -549,6 +549,52 @@ asks in a masked prompt; the web UI has a password field in Settings → Provide
 
 OAuth sign-in is not offered: a key comes from the environment or `/login`.
 
+### CLI instances (local use)
+
+A CLI instance runs a vendor's own agent CLI on your own login, through its ACP adapter.
+You install the CLI and the adapter and sign in with the vendor's own flow; Connor finds
+them on `PATH`, never bundles them, never signs in, and never reads, copies or stores
+credentials. The env and `/login` API providers above stay as they are.
+
+Instances are in `~/.connor/providers.jsonc` (`CONNOR_PROVIDERS` names another file).
+Each one is one account with its own config folder:
+
+    {
+      "instances": {
+        "claude-work": {
+          "driver": "claude-cli",
+          "displayName": "Claude (CLI), work",
+          "env": { "CLAUDE_CONFIG_DIR": "~/.claude-work" }
+        },
+        "codex-home": { "driver": "codex-cli", "env": { "CODEX_HOME": "~/.codex-home" } }
+      }
+    }
+
+| Driver | Adapter (first found on `PATH`) | Also needs | Account folder | Pinned mode |
+| --- | --- | --- | --- | --- |
+| `claude-cli` | `claude-agent-acp`, `claude-code-acp` | `claude` on `PATH` (passed as `CLAUDE_CODE_EXECUTABLE`) | `CLAUDE_CONFIG_DIR`, default `~/.claude` | `default` |
+| `codex-cli` | `codex-acp` | `auth.json` in the folder (`codex login`) | `CODEX_HOME`, default `~/.codex` | `read-only` |
+
+- `command` (argv, no shell) replaces the adapter; `mode` replaces the pinned mode.
+- Two instances of one driver cannot share a folder: one folder per account. `HOME` is
+  never changed, and an `env` name that looks like a credential (`*KEY*`, `*TOKEN*`, …) is
+  refused: set it in your own environment.
+- `connor providers` lists the API providers and each instance as available, or
+  unavailable with the reason (adapter or CLI not found, folder missing, not signed in).
+  It only looks up programs and folders: it starts no session and no login.
+- `connor chat --instance <id> --scope <folder> "…"` runs one turn in the scope folder of
+  the main tree (no worktree yet) and prints the session id; `--session <id>` continues
+  it (`session/load`). Top-level turns only: `delegate` and the chart's structured asks
+  stay on API providers.
+- The session is put in the pinned mode, where the agent asks before every write and
+  command. An adapter that reports no modes, does not offer the pinned one, or leaves it
+  during the turn is stopped (fail closed). Each `session/request_permission` goes
+  through Connor's scope check: reads inside the repo and edits inside the scope pass;
+  other edits, commands, fetches and unknown tools ask you; a mode switch is refused. No
+  answer denies, and "always" is sent to the agent as "once", so no standing rule in the
+  CLI can skip the check.
+- Account fallback is not done (it would be opt-in only).
+
 ## Per-thread models
 
 Each thread keeps its own provider and model. Every provider with a key is available.

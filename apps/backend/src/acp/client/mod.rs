@@ -1,0 +1,384 @@
+//! Connor as an ACP *client*: runs one turn of a vendor's agent CLI through its
+//! user-installed ACP adapter (`claude-agent-acp`, `codex-acp`), for a provider instance
+//! ([`crate::llm::ProviderInstances`]).
+//!
+//! One adapter process per turn, in the thread's scope folder:
+//! `initialize` → `session/new` (or `session/load` to continue) → the pinned approval
+//! mode → `session/prompt`. Agent text, tool calls and tool results become
+//! [`AgentEvent`]s. Every `session/request_permission` goes through Connor's scope check
+//! ([`CliScope`]): allowed, refused, or asked of the user ([`CliEvent::Ask`]). A request
+//! nobody answers is refused, and "allow always" is never sent to the agent.
+//!
+//! Fails closed: an adapter that reports no session modes, does not offer the pinned
+//! mode, or leaves it during the turn is stopped.
+//! No `fs/*` or `terminal/*` capability is offered, so the agent's own tools do the work
+//! and ask through `session/request_permission`.
+
+mod gate;
+mod mapper;
+mod transport;
+
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use agent_client_protocol::schema::ProtocolVersion;
+use agent_client_protocol::schema::v1::{
+    CancelNotification, ContentBlock, Implementation, InitializeRequest, LoadSessionRequest,
+    NewSessionRequest, PermissionOption, PermissionOptionKind, PromptRequest,
+    RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
+    SelectedPermissionOutcome, SessionId, SessionModeState, SessionNotification,
+    SetSessionModeRequest, StopReason as AcpStop, TextContent,
+};
+use agent_client_protocol::{Agent, Client, ConnectionTo};
+use tokio::sync::{mpsc, oneshot};
+
+use gate::Verdict;
+pub use gate::{CliAsk, CliScope};
+use mapper::UpdateMapper;
+use transport::AdapterProcess;
+
+use crate::agent::{AgentEvent, Decision};
+use crate::llm::{CliLaunch, StopReason};
+
+/// Time for the adapter to start a session.
+const START_TIMEOUT: Duration = Duration::from_mins(1);
+
+/// What a CLI turn reports while it runs.
+#[derive(Debug)]
+pub enum CliEvent {
+    Agent(AgentEvent),
+    /// Answer on `reply`; a dropped `reply` denies.
+    Ask {
+        ask: CliAsk,
+        reply: oneshot::Sender<Decision>,
+    },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum CliError {
+    #[error("cannot start the adapter: {reason}")]
+    Start { reason: String },
+    /// Connor cannot keep every write and command behind its approval.
+    #[error("refused to run: {reason}")]
+    Mode { reason: String },
+    #[error("the adapter failed: {reason}")]
+    Protocol { reason: String },
+}
+
+/// One turn on a CLI instance.
+pub struct CliTurn<'a> {
+    pub launch: &'a CliLaunch,
+    pub scope: &'a CliScope,
+    /// The ACP session to continue (`session/load`); `None` starts a new one.
+    pub resume: Option<&'a str>,
+    pub prompt: &'a str,
+}
+
+/// How the turn ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CliTurnEnd {
+    /// Pass it as [`CliTurn::resume`] to continue the conversation.
+    pub session_id: String,
+    pub stop: StopReason,
+    /// The turn was cancelled (by the agent, or by Connor when the agent left its mode).
+    pub cancelled: bool,
+}
+
+/// State the connection handlers share.
+struct Shared {
+    mapper: Mutex<UpdateMapper>,
+    scope: CliScope,
+    events: mpsc::UnboundedSender<CliEvent>,
+}
+
+impl Shared {
+    fn mapper(&self) -> std::sync::MutexGuard<'_, UpdateMapper> {
+        self.mapper.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn emit(&self, event: AgentEvent) {
+        let _ = self.events.send(CliEvent::Agent(event));
+    }
+}
+
+impl CliTurn<'_> {
+    /// Runs the turn; events go to `events` while it runs.
+    pub async fn run(
+        self,
+        events: mpsc::UnboundedSender<CliEvent>,
+    ) -> Result<CliTurnEnd, CliError> {
+        let (process, lines) = AdapterProcess::spawn(self.launch, self.scope.cwd())?;
+        let shared = Arc::new(Shared {
+            mapper: Mutex::new(UpdateMapper::new(&self.launch.mode)),
+            scope: self.scope.clone(),
+            events,
+        });
+        let on_update = Arc::clone(&shared);
+        let on_permission = Arc::clone(&shared);
+        let result = Client
+            .builder()
+            .name("connor")
+            .on_receive_notification(
+                async move |notification: SessionNotification, cx: ConnectionTo<Agent>| {
+                    Self::on_update(&on_update, notification, &cx)
+                },
+                agent_client_protocol::on_receive_notification!(),
+            )
+            .on_receive_request(
+                async move |request: RequestPermissionRequest,
+                            responder,
+                            cx: ConnectionTo<Agent>| {
+                    let options = request.options.clone();
+                    match Self::judge(&on_permission, &request) {
+                        Ok(decision) => responder.respond(Self::outcome(decision, &options)),
+                        Err(asked) => cx.spawn(async move {
+                            // A dropped sender (nobody answered) denies.
+                            let decision = asked.await.unwrap_or(Decision::Deny);
+                            responder.respond(Self::outcome(decision, &options))
+                        }),
+                    }
+                },
+                agent_client_protocol::on_receive_request!(),
+            )
+            .connect_with(lines, async |cx: ConnectionTo<Agent>| {
+                Ok(self.converse(&shared, &cx).await)
+            })
+            .await;
+        let end = match result {
+            Ok(end) => end,
+            Err(err) => Err(CliError::Protocol {
+                reason: err.to_string(),
+            }),
+        };
+        end.map_err(|err| Self::with_stderr(err, &process))
+    }
+
+    async fn converse(
+        &self,
+        shared: &Shared,
+        cx: &ConnectionTo<Agent>,
+    ) -> Result<CliTurnEnd, CliError> {
+        let session = tokio::time::timeout(START_TIMEOUT, self.start(shared, cx))
+            .await
+            .map_err(|_| CliError::Start {
+                reason: format!(
+                    "no session after {} s (is the CLI signed in?)",
+                    START_TIMEOUT.as_secs()
+                ),
+            })??;
+        let prompt = PromptRequest::new(
+            session.clone(),
+            vec![ContentBlock::Text(TextContent::new(self.prompt))],
+        );
+        let response = cx
+            .send_request(prompt)
+            .block_task()
+            .await
+            .map_err(Self::protocol)?;
+        let (message, left) = {
+            let mut mapper = shared.mapper();
+            (mapper.flush(), mapper.left_mode.clone())
+        };
+        if let Some(message) = message {
+            shared.emit(message);
+        }
+        if let Some(mode) = left {
+            return Err(CliError::Mode {
+                reason: format!(
+                    "the agent switched from the pinned mode `{}` to `{mode}`; the turn was stopped",
+                    self.launch.mode
+                ),
+            });
+        }
+        let (stop, cancelled) = match response.stop_reason {
+            AcpStop::EndTurn => (StopReason::EndTurn, false),
+            AcpStop::MaxTokens => (StopReason::MaxTokens, false),
+            AcpStop::Refusal => (StopReason::Refusal(String::new()), false),
+            AcpStop::MaxTurnRequests => (StopReason::EndTurn, false),
+            _ => (StopReason::EndTurn, true),
+        };
+        shared.emit(AgentEvent::Done { stop: stop.clone() });
+        Ok(CliTurnEnd {
+            session_id: session.0.to_string(),
+            stop,
+            cancelled,
+        })
+    }
+
+    /// `initialize`, then a new or loaded session in the pinned mode.
+    async fn start(
+        &self,
+        shared: &Shared,
+        cx: &ConnectionTo<Agent>,
+    ) -> Result<SessionId, CliError> {
+        let init = cx
+            .send_request(
+                InitializeRequest::new(ProtocolVersion::V1)
+                    .client_info(Implementation::new("connor", env!("CARGO_PKG_VERSION"))),
+            )
+            .block_task()
+            .await
+            .map_err(Self::protocol)?;
+        let cwd = self.scope.cwd().to_path_buf();
+        let (session, modes) = if let Some(id) = self.resume {
+            if !init.agent_capabilities.load_session {
+                return Err(CliError::Start {
+                    reason: "the adapter cannot continue a session (no `loadSession`)".to_string(),
+                });
+            }
+            let session = SessionId::new(id);
+            shared.mapper().replaying = true;
+            let loaded = cx
+                .send_request(LoadSessionRequest::new(session.clone(), cwd))
+                .block_task()
+                .await;
+            shared.mapper().replaying = false;
+            (session, loaded.map_err(Self::protocol)?.modes)
+        } else {
+            let created = cx
+                .send_request(NewSessionRequest::new(cwd))
+                .block_task()
+                .await
+                .map_err(Self::protocol)?;
+            (created.session_id, created.modes)
+        };
+        self.pin_mode(cx, &session, modes).await?;
+        Ok(session)
+    }
+
+    /// Puts the session in the pinned mode, or refuses when it cannot.
+    async fn pin_mode(
+        &self,
+        cx: &ConnectionTo<Agent>,
+        session: &SessionId,
+        modes: Option<SessionModeState>,
+    ) -> Result<(), CliError> {
+        let pinned = self.launch.mode.as_str();
+        let Some(modes) = modes else {
+            return Err(CliError::Mode {
+                reason: format!(
+                    "the adapter reports no session modes, so Connor cannot pin `{pinned}` and keep writes behind its approval"
+                ),
+            });
+        };
+        if !modes.available_modes.iter().any(|m| &*m.id.0 == pinned) {
+            let offered: Vec<String> = modes
+                .available_modes
+                .iter()
+                .map(|m| m.id.0.to_string())
+                .collect();
+            return Err(CliError::Mode {
+                reason: format!(
+                    "the adapter does not offer mode `{pinned}` (it offers {}); set `mode` for the instance",
+                    offered.join(", ")
+                ),
+            });
+        }
+        if &*modes.current_mode_id.0 != pinned {
+            cx.send_request(SetSessionModeRequest::new(
+                session.clone(),
+                pinned.to_string(),
+            ))
+            .block_task()
+            .await
+            .map_err(Self::protocol)?;
+        }
+        Ok(())
+    }
+
+    fn on_update(
+        shared: &Shared,
+        notification: SessionNotification,
+        cx: &ConnectionTo<Agent>,
+    ) -> Result<(), agent_client_protocol::Error> {
+        let (events, left) = {
+            let mut mapper = shared.mapper();
+            let events = mapper.update(notification.update);
+            (events, mapper.left_mode.is_some())
+        };
+        for event in events {
+            shared.emit(event);
+        }
+        if left {
+            cx.send_notification(CancelNotification::new(notification.session_id))?;
+        }
+        Ok(())
+    }
+
+    /// The verdict now, or a receiver for the user's answer.
+    fn judge(
+        shared: &Shared,
+        request: &RequestPermissionRequest,
+    ) -> Result<Decision, oneshot::Receiver<Decision>> {
+        let id = request.tool_call.tool_call_id.0.to_string();
+        let (info, left) = {
+            let mut mapper = shared.mapper();
+            (
+                mapper.tool(&id, &request.tool_call.fields),
+                mapper.left_mode.is_some(),
+            )
+        };
+        if left {
+            return Ok(Decision::Deny);
+        }
+        match shared.scope.judge(&id, &info) {
+            Verdict::Allow => Ok(Decision::AllowOnce),
+            Verdict::Deny(reason) => {
+                shared.emit(AgentEvent::Notice {
+                    text: format!("refused `{}`: {reason}", info.title),
+                });
+                Ok(Decision::Deny)
+            }
+            Verdict::Ask(ask) => {
+                let (reply, answer) = oneshot::channel();
+                // No listener: the dropped sender denies.
+                let _ = shared.events.send(CliEvent::Ask { ask, reply });
+                Err(answer)
+            }
+        }
+    }
+
+    /// The agent's option for the decision. "Always" is sent as "once": a standing rule
+    /// inside the CLI would skip Connor's check next time. No matching option cancels.
+    fn outcome(decision: Decision, options: &[PermissionOption]) -> RequestPermissionResponse {
+        let wanted = match decision {
+            Decision::AllowOnce | Decision::AllowAlways => PermissionOptionKind::AllowOnce,
+            Decision::Deny => PermissionOptionKind::RejectOnce,
+        };
+        let outcome = options.iter().find(|o| o.kind == wanted).map_or(
+            RequestPermissionOutcome::Cancelled,
+            |o| {
+                RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(
+                    o.option_id.clone(),
+                ))
+            },
+        );
+        RequestPermissionResponse::new(outcome)
+    }
+
+    fn protocol(err: agent_client_protocol::Error) -> CliError {
+        CliError::Protocol {
+            reason: err.to_string(),
+        }
+    }
+
+    /// Adds the adapter's stderr (a missing login shows there).
+    fn with_stderr(err: CliError, process: &AdapterProcess) -> CliError {
+        let tail = process.stderr_tail();
+        if tail.is_empty() {
+            return err;
+        }
+        let add = |reason: String| format!("{reason}\nadapter stderr:\n{tail}");
+        match err {
+            CliError::Start { reason } => CliError::Start {
+                reason: add(reason),
+            },
+            CliError::Mode { reason } => CliError::Mode {
+                reason: add(reason),
+            },
+            CliError::Protocol { reason } => CliError::Protocol {
+                reason: add(reason),
+            },
+        }
+    }
+}

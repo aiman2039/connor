@@ -1,0 +1,582 @@
+//! Named provider instances that run a vendor's own agent CLI through an ACP adapter.
+//!
+//! Each instance is one account: its own config folder (`CLAUDE_CONFIG_DIR` or
+//! `CODEX_HOME`) and environment. The user installs the CLI and the adapter and signs in
+//! with the vendor's own flow; Connor only finds the programs (`which`), never bundles
+//! them, never signs in, and never reads or copies credentials.
+//!
+//! The file is `~/.connor/providers.jsonc` (`CONNOR_PROVIDERS` names another file):
+//!
+//! ```jsonc
+//! {
+//!   "instances": {
+//!     "claude-work": {
+//!       "driver": "claude-cli",
+//!       "displayName": "Claude (CLI), work",
+//!       "env": { "CLAUDE_CONFIG_DIR": "~/.claude-work" }
+//!     },
+//!     "codex-home": { "driver": "codex-cli", "env": { "CODEX_HOME": "~/.codex-home" } }
+//!   }
+//! }
+//! ```
+//!
+//! API providers (env keys and `/login`) stay the implicit default instances.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::LlmError;
+
+/// Names another instances file.
+pub const PROVIDERS_FILE_ENV: &str = "CONNOR_PROVIDERS";
+const PROVIDERS_FILE: &str = ".connor/providers.jsonc";
+const MAX_ID_LEN: usize = 40;
+
+/// How an instance runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum InstanceDriver {
+    /// The user's `claude` CLI through the `claude-agent-acp` adapter.
+    ClaudeCli,
+    /// The user's Codex login through the `codex-acp` adapter.
+    CodexCli,
+}
+
+impl InstanceDriver {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ClaudeCli => "claude-cli",
+            Self::CodexCli => "codex-cli",
+        }
+    }
+
+    /// The variable that selects the account's config folder.
+    pub fn config_var(self) -> &'static str {
+        match self {
+            Self::ClaudeCli => "CLAUDE_CONFIG_DIR",
+            Self::CodexCli => "CODEX_HOME",
+        }
+    }
+
+    /// The CLI's own default config folder, under `HOME`.
+    fn default_config_dir(self) -> &'static str {
+        match self {
+            Self::ClaudeCli => "~/.claude",
+            Self::CodexCli => "~/.codex",
+        }
+    }
+
+    /// Adapter programs looked up on `PATH`, first found wins.
+    fn adapters(self) -> &'static [&'static str] {
+        match self {
+            Self::ClaudeCli => &["claude-agent-acp", "claude-code-acp"],
+            Self::CodexCli => &["codex-acp"],
+        }
+    }
+
+    /// The approval mode pinned for each session: every write and command asks.
+    fn default_mode(self) -> &'static str {
+        match self {
+            Self::ClaudeCli => "default",
+            Self::CodexCli => "read-only",
+        }
+    }
+}
+
+/// One configured instance, as written in the file.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InstanceConfig {
+    pub driver: InstanceDriver,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    /// Extra environment for the adapter. Never credentials.
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    /// The adapter argv; default: the first adapter of the driver found on `PATH`.
+    #[serde(default)]
+    pub command: Option<Vec<String>>,
+    /// The ACP session mode to pin; default: the driver's mode that asks for every write
+    /// and command.
+    #[serde(default)]
+    pub mode: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InstancesFile {
+    #[serde(default)]
+    instances: BTreeMap<String, InstanceConfig>,
+}
+
+/// A configured instance with its id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderInstance {
+    pub id: String,
+    pub config: InstanceConfig,
+}
+
+/// How to start an instance's adapter. Built only when the instance is available.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CliLaunch {
+    pub instance: String,
+    pub driver: InstanceDriver,
+    /// The adapter argv, `argv[0]` resolved to a path. No shell.
+    pub argv: Vec<String>,
+    /// Added to Connor's environment (`~` expanded). `HOME` is never changed.
+    pub env: BTreeMap<String, String>,
+    /// The ACP session mode every session must run in.
+    pub mode: String,
+}
+
+/// Whether an instance can start now, and why not (`connor providers`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceStatus {
+    pub id: String,
+    pub driver: InstanceDriver,
+    pub display_name: String,
+    pub available: bool,
+    /// Why the instance is unavailable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The adapter that would run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adapter: Option<String>,
+    /// The account's config folder.
+    pub config_dir: String,
+}
+
+/// Looks up programs and folders; tests replace it.
+pub trait InstanceHost {
+    /// The path of `program` on `PATH`, or the program when it is a path that exists.
+    fn find(&self, program: &str) -> Option<PathBuf>;
+    fn home(&self) -> Option<PathBuf>;
+    fn exists(&self, path: &Path) -> bool;
+}
+
+/// The real host: `which`, `HOME` and the file system.
+pub struct SystemHost;
+
+impl InstanceHost for SystemHost {
+    fn find(&self, program: &str) -> Option<PathBuf> {
+        which::which(program).ok()
+    }
+
+    fn home(&self) -> Option<PathBuf> {
+        std::env::var_os("HOME").map(PathBuf::from)
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+}
+
+/// The configured instances, checked.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProviderInstances {
+    instances: Vec<ProviderInstance>,
+}
+
+impl ProviderInstances {
+    /// Reads the instances file; a missing file is no instances.
+    pub fn load() -> Result<Self, LlmError> {
+        let Some(path) = Self::file_path() else {
+            return Ok(Self::default());
+        };
+        match std::fs::read_to_string(&path) {
+            Ok(text) => Self::parse(&text).map_err(|err| LlmError::Config {
+                reason: format!("{}: {err}", path.display()),
+            }),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(err) => Err(LlmError::Config {
+                reason: format!("cannot read {}: {err}", path.display()),
+            }),
+        }
+    }
+
+    /// `CONNOR_PROVIDERS`, else `~/.connor/providers.jsonc`.
+    pub fn file_path() -> Option<PathBuf> {
+        match std::env::var_os(PROVIDERS_FILE_ENV).filter(|v| !v.is_empty()) {
+            Some(path) => Some(PathBuf::from(path)),
+            None => std::env::var_os("HOME").map(|home| PathBuf::from(home).join(PROVIDERS_FILE)),
+        }
+    }
+
+    /// Parses and checks the JSONC text.
+    pub fn parse(text: &str) -> Result<Self, LlmError> {
+        let config = |reason: String| LlmError::Config { reason };
+        let value = jsonc_parser::parse_to_serde_value(text, &Default::default())
+            .map_err(|err| config(err.to_string()))?
+            .unwrap_or_else(|| serde_json::json!({}));
+        let file: InstancesFile =
+            serde_json::from_value(value).map_err(|err| config(err.to_string()))?;
+        let instances = file
+            .instances
+            .into_iter()
+            .map(|(id, config)| ProviderInstance { id, config })
+            .collect();
+        let parsed = Self { instances };
+        parsed.validate()?;
+        Ok(parsed)
+    }
+
+    pub fn list(&self) -> &[ProviderInstance] {
+        &self.instances
+    }
+
+    pub fn get(&self, id: &str) -> Option<&ProviderInstance> {
+        self.instances.iter().find(|i| i.id == id)
+    }
+
+    /// One status per instance. Looks up programs and folders only: it never starts the
+    /// adapter, a session or a login.
+    pub fn statuses(&self, host: &dyn InstanceHost) -> Vec<InstanceStatus> {
+        self.instances
+            .iter()
+            .map(|instance| instance.status(host))
+            .collect()
+    }
+
+    fn validate(&self) -> Result<(), LlmError> {
+        let mut dirs: BTreeMap<(InstanceDriver, String), &str> = BTreeMap::new();
+        for instance in &self.instances {
+            instance.validate()?;
+            let driver = instance.config.driver;
+            let dir = instance.config_dir_text();
+            if let Some(other) = dirs.insert((driver, dir.clone()), &instance.id) {
+                return Err(LlmError::Config {
+                    reason: format!(
+                        "instances `{other}` and `{}` share {} `{dir}`: use one folder per account",
+                        instance.id,
+                        driver.config_var()
+                    ),
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+impl ProviderInstance {
+    pub fn display_name(&self) -> String {
+        self.config
+            .display_name
+            .clone()
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or_else(|| self.id.clone())
+    }
+
+    /// The adapter argv and environment, or why the instance cannot start.
+    pub fn launch(&self, host: &dyn InstanceHost) -> Result<CliLaunch, String> {
+        let driver = self.config.driver;
+        let home = host.home();
+        let expand = |raw: &str| Self::expand(raw, home.as_deref());
+        let config_dir = PathBuf::from(expand(&self.config_dir_text()));
+        if !host.exists(&config_dir) {
+            return Err(format!(
+                "{} `{}` does not exist: sign in first with `{}={} {}` (Connor never signs in for you)",
+                driver.config_var(),
+                config_dir.display(),
+                driver.config_var(),
+                config_dir.display(),
+                Self::login_hint(driver)
+            ));
+        }
+        if driver == InstanceDriver::CodexCli && !host.exists(&config_dir.join("auth.json")) {
+            return Err(format!(
+                "not signed in: run `CODEX_HOME={} codex login`",
+                config_dir.display()
+            ));
+        }
+        let argv = self.adapter_argv(host)?;
+        let mut env: BTreeMap<String, String> = self
+            .config
+            .env
+            .iter()
+            .map(|(k, v)| (k.clone(), expand(v)))
+            .collect();
+        if driver == InstanceDriver::ClaudeCli && !env.contains_key("CLAUDE_CODE_EXECUTABLE") {
+            // Run the user's own installed, unmodified `claude`, never a bundled copy.
+            let claude = host
+                .find("claude")
+                .ok_or("the `claude` CLI is not installed (not found on PATH)")?;
+            env.insert(
+                "CLAUDE_CODE_EXECUTABLE".to_string(),
+                claude.display().to_string(),
+            );
+        }
+        Ok(CliLaunch {
+            instance: self.id.clone(),
+            driver,
+            argv,
+            env,
+            mode: self
+                .config
+                .mode
+                .clone()
+                .unwrap_or_else(|| driver.default_mode().to_string()),
+        })
+    }
+
+    fn status(&self, host: &dyn InstanceHost) -> InstanceStatus {
+        let launch = self.launch(host);
+        let home = host.home();
+        InstanceStatus {
+            id: self.id.clone(),
+            driver: self.config.driver,
+            display_name: self.display_name(),
+            available: launch.is_ok(),
+            adapter: launch.as_ref().ok().and_then(|l| l.argv.first().cloned()),
+            reason: launch.err(),
+            config_dir: Self::expand(&self.config_dir_text(), home.as_deref()),
+        }
+    }
+
+    fn adapter_argv(&self, host: &dyn InstanceHost) -> Result<Vec<String>, String> {
+        let driver = self.config.driver;
+        let (program, rest) = match &self.config.command {
+            Some(argv) => {
+                let (program, rest) = argv.split_first().ok_or("`command` is empty")?;
+                (vec![program.as_str()], rest.to_vec())
+            }
+            None => (driver.adapters().to_vec(), Vec::new()),
+        };
+        let found = program.iter().find_map(|p| host.find(p)).ok_or_else(|| {
+            format!(
+                "the ACP adapter is not installed: none of {} found on PATH",
+                program
+                    .iter()
+                    .map(|p| format!("`{p}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })?;
+        Ok(std::iter::once(found.display().to_string())
+            .chain(rest)
+            .collect())
+    }
+
+    fn login_hint(driver: InstanceDriver) -> &'static str {
+        match driver {
+            InstanceDriver::ClaudeCli => "claude",
+            InstanceDriver::CodexCli => "codex login",
+        }
+    }
+
+    /// The config folder as written (`~` kept), or the CLI's default.
+    fn config_dir_text(&self) -> String {
+        let driver = self.config.driver;
+        self.config
+            .env
+            .get(driver.config_var())
+            .cloned()
+            .unwrap_or_else(|| driver.default_config_dir().to_string())
+    }
+
+    fn expand(raw: &str, home: Option<&Path>) -> String {
+        match (raw.strip_prefix("~/"), home) {
+            (Some(rest), Some(home)) => home.join(rest).display().to_string(),
+            _ if raw == "~" => home.map_or_else(|| raw.to_string(), |h| h.display().to_string()),
+            _ => raw.to_string(),
+        }
+    }
+
+    fn validate(&self) -> Result<(), LlmError> {
+        let fail = |reason: String| {
+            Err(LlmError::Config {
+                reason: format!("instance `{}`: {reason}", self.id),
+            })
+        };
+        let id_ok = !self.id.is_empty()
+            && self.id.len() <= MAX_ID_LEN
+            && self
+                .id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
+        if !id_ok {
+            return fail(format!(
+                "the id must be 1 to {MAX_ID_LEN} characters of a-z, 0-9, `-` or `_`"
+            ));
+        }
+        for key in self.config.env.keys() {
+            if let Some(reason) = Self::refused_var(key, self.config.driver) {
+                return fail(reason);
+            }
+        }
+        if self
+            .config
+            .command
+            .as_ref()
+            .is_some_and(|argv| argv.first().is_none_or(|p| p.trim().is_empty()))
+        {
+            return fail("`command` needs a program".to_string());
+        }
+        Ok(())
+    }
+
+    /// Why `key` may not be set in an instance's `env`.
+    fn refused_var(key: &str, driver: InstanceDriver) -> Option<String> {
+        let upper = key.to_ascii_uppercase();
+        if upper == "HOME" {
+            return Some("`HOME` is never changed (the keychain must still resolve)".to_string());
+        }
+        let other = [InstanceDriver::ClaudeCli, InstanceDriver::CodexCli]
+            .into_iter()
+            .find(|d| *d != driver && d.config_var() == upper);
+        if let Some(other) = other {
+            return Some(format!("`{key}` belongs to the {} driver", other.as_str()));
+        }
+        let secret = ["KEY", "TOKEN", "SECRET", "PASSWORD", "AUTH", "CREDENTIAL"]
+            .iter()
+            .any(|word| upper.contains(word));
+        secret.then(|| {
+            format!(
+                "`{key}` looks like a credential: Connor does not hold credentials; sign in with the CLI's own flow or set it in your own environment"
+            )
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    struct FakeHost {
+        programs: BTreeSet<&'static str>,
+        paths: BTreeSet<PathBuf>,
+    }
+
+    impl FakeHost {
+        fn new(programs: &[&'static str], paths: &[&str]) -> Self {
+            Self {
+                programs: programs.iter().copied().collect(),
+                paths: paths.iter().map(PathBuf::from).collect(),
+            }
+        }
+    }
+
+    impl InstanceHost for FakeHost {
+        fn find(&self, program: &str) -> Option<PathBuf> {
+            self.programs
+                .contains(program)
+                .then(|| PathBuf::from("/bin").join(program))
+        }
+        fn home(&self) -> Option<PathBuf> {
+            Some(PathBuf::from("/home/u"))
+        }
+        fn exists(&self, path: &Path) -> bool {
+            self.paths.contains(path)
+        }
+    }
+
+    const TWO_CLAUDE: &str = r#"{
+      // two accounts of one CLI
+      "instances": {
+        "claude-work": { "driver": "claude-cli", "displayName": "Claude (CLI), work",
+                         "env": { "CLAUDE_CONFIG_DIR": "~/.claude-work" } },
+        "claude-home": { "driver": "claude-cli" },
+        "codex-a": { "driver": "codex-cli", "env": { "CODEX_HOME": "~/.codex-a" },
+                     "command": ["codex-acp", "-c", "x=1"] }
+      }
+    }"#;
+
+    #[test]
+    fn parses_instances_and_reports_status_without_running_anything() {
+        let instances = ProviderInstances::parse(TWO_CLAUDE).unwrap();
+        assert_eq!(instances.list().len(), 3);
+        let host = FakeHost::new(
+            &["claude", "claude-agent-acp", "codex-acp"],
+            &["/home/u/.claude-work", "/home/u/.codex-a"],
+        );
+        let statuses = instances.statuses(&host);
+        let by_id = |id: &str| statuses.iter().find(|s| s.id == id).unwrap().clone();
+        let work = by_id("claude-work");
+        assert!(work.available, "{work:?}");
+        assert_eq!(work.display_name, "Claude (CLI), work");
+        assert_eq!(work.adapter.as_deref(), Some("/bin/claude-agent-acp"));
+        let home = by_id("claude-home");
+        assert!(!home.available);
+        let reason = home.reason.unwrap();
+        assert!(
+            reason.contains("/home/u/.claude") && reason.contains("sign in"),
+            "{reason}"
+        );
+        let codex = by_id("codex-a");
+        assert!(!codex.available);
+        assert!(codex.reason.unwrap().contains("codex login"));
+
+        let launch = instances.get("claude-work").unwrap().launch(&host).unwrap();
+        assert_eq!(launch.argv, ["/bin/claude-agent-acp"]);
+        assert_eq!(launch.mode, "default");
+        assert_eq!(launch.env["CLAUDE_CONFIG_DIR"], "/home/u/.claude-work");
+        assert_eq!(launch.env["CLAUDE_CODE_EXECUTABLE"], "/bin/claude");
+    }
+
+    #[test]
+    fn codex_launch_keeps_argv_and_pins_read_only() {
+        let instances = ProviderInstances::parse(TWO_CLAUDE).unwrap();
+        let host = FakeHost::new(
+            &["codex-acp"],
+            &["/home/u/.codex-a", "/home/u/.codex-a/auth.json"],
+        );
+        let launch = instances.get("codex-a").unwrap().launch(&host).unwrap();
+        assert_eq!(launch.argv, ["/bin/codex-acp", "-c", "x=1"]);
+        assert_eq!(launch.mode, "read-only");
+        assert_eq!(launch.env["CODEX_HOME"], "/home/u/.codex-a");
+        assert!(!launch.env.contains_key("CLAUDE_CODE_EXECUTABLE"));
+    }
+
+    #[test]
+    fn missing_programs_are_reasons_not_errors() {
+        let instances = ProviderInstances::parse(TWO_CLAUDE).unwrap();
+        let host = FakeHost::new(&["claude"], &["/home/u/.claude-work"]);
+        let status = &instances.statuses(&host)[1];
+        assert_eq!(status.id, "claude-work");
+        let reason = status.reason.clone().unwrap();
+        assert!(
+            reason.contains("`claude-agent-acp`, `claude-code-acp`"),
+            "{reason}"
+        );
+        let no_cli = FakeHost::new(&["claude-agent-acp"], &["/home/u/.claude-work"]);
+        let reason = instances
+            .get("claude-work")
+            .unwrap()
+            .launch(&no_cli)
+            .unwrap_err();
+        assert!(reason.contains("`claude` CLI is not installed"), "{reason}");
+    }
+
+    #[test]
+    fn refuses_shared_config_dirs_credentials_and_home() {
+        let shared = r#"{ "instances": {
+            "a": { "driver": "codex-cli" }, "b": { "driver": "codex-cli", "env": { "CODEX_HOME": "~/.codex" } } } }"#;
+        let err = ProviderInstances::parse(shared).unwrap_err().to_string();
+        assert!(err.contains("one folder per account"), "{err}");
+        for (key, needle) in [
+            ("ANTHROPIC_API_KEY", "credential"),
+            ("CLAUDE_CODE_OAUTH_TOKEN", "credential"),
+            ("HOME", "never changed"),
+            ("CODEX_HOME", "codex-cli driver"),
+        ] {
+            let text = format!(
+                r#"{{ "instances": {{ "a": {{ "driver": "claude-cli", "env": {{ "{key}": "x" }} }} }} }}"#
+            );
+            let err = ProviderInstances::parse(&text).unwrap_err().to_string();
+            assert!(err.contains(needle), "{key}: {err}");
+            assert!(!err.contains("\"x\""), "{err}");
+        }
+        for bad in [
+            r#"{ "instances": { "Bad Id": { "driver": "claude-cli" } } }"#,
+            r#"{ "instances": { "a": { "driver": "gemini-cli" } } }"#,
+            r#"{ "instances": { "a": { "driver": "claude-cli", "fallback": true } } }"#,
+            r#"{ "instances": { "a": { "driver": "claude-cli", "command": [] } } }"#,
+        ] {
+            assert!(ProviderInstances::parse(bad).is_err(), "{bad}");
+        }
+        assert!(ProviderInstances::parse("").unwrap().list().is_empty());
+    }
+}

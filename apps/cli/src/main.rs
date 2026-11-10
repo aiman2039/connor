@@ -9,6 +9,7 @@
 //! `chat`: 0 = ok, 2 = could not run.
 //! `tui`: 0 = ok, 2 = could not run.
 //! `acp`: 0 = the editor closed the connection, 2 = could not run.
+//! `providers`: 0 = listed, 2 = the instances file is not valid.
 //! `init`: 0 = ok (remaining findings are printed as next steps), 2 = could not run.
 //! `api diff`: 0 = no drift, 1 = drift, 2 = no baseline or could not run.
 //! `trace import`: 0 = ok, 2 = could not run.
@@ -16,6 +17,7 @@
 mod api;
 mod baseline;
 mod chat;
+mod instance;
 mod model;
 mod notify;
 mod render;
@@ -73,6 +75,9 @@ enum Commands {
     /// Model settings come from CONNOR_PROVIDER, CONNOR_MODEL, CONNOR_EFFORT and the
     /// provider API key. Logs go to stderr.
     Acp(AcpArgs),
+    /// List the API providers and the CLI provider instances (`~/.connor/providers.jsonc`)
+    /// with their status. Looks up programs and folders only: starts no session or login.
+    Providers,
     /// Bootstrap an existing repo: a `.connor.jsonc` and `.connor.md` for the root and every
     /// folder `connor check` reports as C0001, plus a root AGENTS.md. Never overwrites.
     Init(InitArgs),
@@ -225,6 +230,7 @@ fn main() -> ExitCode {
         Commands::Chat(args) => ChatCommand::execute(&args),
         Commands::Tui(args) => TuiCommand::execute(&args),
         Commands::Acp(args) => AcpCommand::execute(&args),
+        Commands::Providers => instance::InstanceCommand::list(),
         Commands::Init(args) => InitCommand::execute(&args),
         Commands::Serve(args) => ServeCommand::execute(&args),
         Commands::Spec(SpecCommands::Mermaid { root, max_arrows }) => {

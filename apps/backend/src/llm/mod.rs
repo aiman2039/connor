@@ -6,6 +6,7 @@
 //! the loop and are used only when the history moves to another provider.
 
 mod anthropic;
+mod instances;
 mod openai;
 mod pool;
 mod replay;
@@ -20,6 +21,10 @@ use serde_json::Value;
 use retry::{RetryHelpers, RetryPolicy};
 
 pub use anthropic::AnthropicClient;
+pub use instances::{
+    CliLaunch, InstanceConfig, InstanceDriver, InstanceHost, InstanceStatus, PROVIDERS_FILE_ENV,
+    ProviderInstance, ProviderInstances, SystemHost,
+};
 pub use openai::{OpenAiClient, OpenAiConfig};
 pub use pool::{ModelChoice, ModelPool, ProviderKeyState};
 pub use replay::{RecordedCall, RecordedPrompt, RecordingClient, ReplayClient, ReplayMatcher};
