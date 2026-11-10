@@ -7,12 +7,13 @@ use axum::Json;
 use axum::extract::State;
 use serde::Deserialize;
 
-use super::replies::{FactsApproved, RefreshFailure, RefreshReply, StatementsWritten};
-use super::{ExpandNodePayload, ReviseBody, RouteHelpers, SharedState};
+use super::graph::{ExpandNodePayload, ReviseBody};
 use crate::check::CheckHelpers;
 use crate::config::HarnessConfig;
 use crate::error::BackendError;
 use crate::graph::{FactsHelpers, GraphMode, VersionedGraph};
+use crate::routes::replies::{FactsApproved, RefreshFailure, RefreshReply, StatementsWritten};
+use crate::routes::{RouteHelpers, SharedState};
 use crate::scope::{ComponentStatus, ConnorFolderMeta, ConnorMetaLock, FlowNode, ScopeHelpers};
 use crate::spec::{MODEL_REASON, StatementProposal, StatementWriter};
 
@@ -57,7 +58,7 @@ impl RouteHelpers {
     /// The owner's approval from the chart, as `connor approve`: stores the component's
     /// current facts fingerprint and facts list and sets `status: approved`. The
     /// component is fresh afterwards.
-    pub(super) async fn approve_facts(
+    pub(in crate::routes) async fn approve_facts(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<ApproveFactsBody>,
     ) -> Result<Json<FactsApproved>, BackendError> {
@@ -86,7 +87,7 @@ impl RouteHelpers {
 
     /// Re-asks the model for the description of each stale (or listed) component, saves
     /// it as a draft with the current facts fingerprint, and reports each result.
-    pub(super) async fn refresh_stale(
+    pub(in crate::routes) async fn refresh_stale(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<RefreshBody>,
     ) -> Result<Json<RefreshReply>, BackendError> {
@@ -123,7 +124,7 @@ impl RouteHelpers {
 
     /// Writes what the user accepted from a revise or a refresh: the new `purpose` and the
     /// statements as `unverified "…" reason "proposed by model"` lines of `.connor.md`.
-    pub(super) async fn accept_statements(
+    pub(in crate::routes) async fn accept_statements(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<AcceptStatementsBody>,
     ) -> Result<Json<StatementsWritten>, BackendError> {
@@ -273,13 +274,13 @@ impl RouteHelpers {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{call, scripted, write};
     use super::*;
+    use crate::routes::tests::{call, scripted, write};
     use axum::http::StatusCode;
     use serde_json::{Value, json};
 
     fn repo() -> crate::scope::TestRepo {
-        let root = super::super::tests::repo();
+        let root = crate::routes::tests::repo();
         write(
             &root,
             "a/.connor.jsonc",

@@ -198,7 +198,7 @@ fn declaration_list() -> Vec<Declaration> {
         crate::spec::EffectsDecl,
         crate::spec::EffectRef,
         crate::spec::PackageRules,
-        super::graph::CodeExplanation,
+        super::chart_api::CodeExplanation,
         crate::runtime::RuntimeEdge,
         crate::runtime::RuntimeReport,
         crate::queue::ItemState,
