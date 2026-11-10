@@ -16,9 +16,6 @@
 //! removed type, and anything on a type used both ways in a way that breaks either side
 //! are breaking too; the rest is [`Bump::Minor`].
 
-mod diff;
-mod parse;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -93,7 +90,7 @@ impl Direction {
         }
     }
 
-    fn join(self, other: Self) -> Self {
+    pub(crate) fn join(self, other: Self) -> Self {
         if self == other { self } else { Self::Both }
     }
 }
@@ -170,7 +167,7 @@ impl WireHelpers {
                     source,
                 }
             })?;
-            for (name, schema) in parse::WireParser::declarations(&text) {
+            for (name, schema) in super::wire_parse::WireParser::declarations(&text) {
                 types.entry(name).or_insert(schema);
             }
         }
@@ -184,7 +181,7 @@ impl WireHelpers {
     /// Changes from `snapshot` to `current`, sorted by path. A type's direction is the
     /// one it has in either schema (both when they differ).
     pub fn diff(snapshot: &WireSnapshot, current: &WireSnapshot) -> Vec<WireChange> {
-        diff::WireDiff::run(snapshot, current)
+        super::wire_diff::WireDiff::run(snapshot, current)
     }
 
     /// The highest bump of `changes`; `None` when there are none.
@@ -253,7 +250,7 @@ impl WireHelpers {
 
     /// Request types: the request bodies and every type they reach. Reply types: the
     /// other types and every type they reach.
-    fn with_directions(
+    pub(crate) fn with_directions(
         types: BTreeMap<String, WireType>,
         requests: &[String],
     ) -> BTreeMap<String, WireDef> {
@@ -369,7 +366,9 @@ impl WireType {
             Self::Ref(name) => out.push(name.clone()),
             Self::Array(item) | Self::Map(item) => item.refs(out),
             Self::Tuple(list) | Self::AnyOf(list) | Self::AllOf(list) => {
-                list.iter().for_each(|t| t.refs(out));
+                for t in list {
+                    t.refs(out);
+                }
             }
             Self::Object(object) => object.properties.values().for_each(|t| t.refs(out)),
             Self::Any | Self::Prim(_) | Self::Null | Self::Const(_) | Self::Other(_) => {}
@@ -485,6 +484,3 @@ impl WireType {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -2,7 +2,7 @@
 //! writes (objects, unions, intersections, string literals, `Array<T>`, `Record<K, V>`,
 //! `{ [key in string]?: T }`, tuples). Anything else is kept as text ([`WireType::Other`]).
 
-use super::{WireObject, WireType};
+use super::wire::{WireObject, WireType};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Token {
@@ -12,22 +12,25 @@ enum Token {
     Punct(char),
 }
 
-pub(super) struct WireParser {
+pub(crate) struct WireParser {
     tokens: Vec<Token>,
     at: usize,
 }
 
 impl WireParser {
     /// Every exported type alias of `text`, in source order.
-    pub(super) fn declarations(text: &str) -> Vec<(String, WireType)> {
+    pub(crate) fn declarations(text: &str) -> Vec<(String, WireType)> {
         let mut parser = Self {
             tokens: Self::tokens(text),
             at: 0,
         };
         let mut out = Vec::new();
         while parser.at < parser.tokens.len() {
-            if parser.peek_ident("export") && parser.ident_at(parser.at + 1) == Some("type") {
-                if let Some(Token::Ident(name)) = parser.tokens.get(parser.at + 2).cloned() {
+            if parser.peek_ident("export")
+                && parser.ident_at(parser.at + 1) == Some("type")
+                && let Some(Token::Ident(name)) = parser.tokens.get(parser.at + 2).cloned()
+            {
+                {
                     parser.at += 3;
                     if parser.eat('<') {
                         parser.skip_to_close('<', '>');
@@ -308,7 +311,7 @@ impl WireParser {
 
 /// Parsed declarations by name (the first one wins).
 #[cfg(test)]
-pub(super) fn parse_map(text: &str) -> std::collections::BTreeMap<String, WireType> {
+pub(crate) fn parse_map(text: &str) -> std::collections::BTreeMap<String, WireType> {
     let mut out = std::collections::BTreeMap::new();
     for (name, schema) in WireParser::declarations(text) {
         out.entry(name).or_insert(schema);

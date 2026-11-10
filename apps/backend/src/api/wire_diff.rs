@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Direction, WireChange, WireObject, WireSnapshot, WireType};
+use super::wire::{Direction, WireChange, WireObject, WireSnapshot, WireType};
 use crate::api::Bump;
 
 /// Which way a union or a nullable type changed.
@@ -14,12 +14,12 @@ enum Turn {
     Narrow,
 }
 
-pub(super) struct WireDiff {
+pub(crate) struct WireDiff {
     out: Vec<WireChange>,
 }
 
 impl WireDiff {
-    pub(super) fn run(old: &WireSnapshot, new: &WireSnapshot) -> Vec<WireChange> {
+    pub(crate) fn run(old: &WireSnapshot, new: &WireSnapshot) -> Vec<WireChange> {
         let mut diff = Self { out: Vec::new() };
         let names: BTreeSet<&String> = old.defs.keys().chain(new.defs.keys()).collect();
         for name in names {

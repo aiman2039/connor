@@ -1,4 +1,4 @@
-use super::parse::parse_map;
+use super::wire_parse::parse_map;
 use super::*;
 
 const TYPES: &str = r#"// Generated.
