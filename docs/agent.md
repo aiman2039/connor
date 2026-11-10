@@ -35,7 +35,7 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 | Tool | What it does |
 | --- | --- |
 | `read_file`, `list_dir` | Read anywhere in the repo. |
-| `write_file`, `edit_file` | Write; outside the scope needs approval. |
+| `write_file`, `edit_file` | Write; outside the scope needs approval. `edit_file` replaces one unique `old_string`, every occurrence with `replace_all: true`, or a list of hunks `edits: [{old_string, new_string}]` applied in order to one file, all or none (one write, one approval). |
 | `run_command` | Run an argv (no shell) from the repo root. |
 | `load_rules` | Load the rules of a folder below the scope before working there. |
 | `request_change` | Ask for a change in another component. |
@@ -49,6 +49,13 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 `git diff`, `git log`, `git show`, `rg`, `ls`. Flags such as `--fix`, `--output`,
 `--target-dir` and `--exec` take a command off the allowlist. Commands time out after
 5 minutes.
+
+Consecutive read-only calls in one model turn (`read_file`, `list_dir`, `load_rules`,
+`scip_query` without `refresh`: `PARALLEL_TOOLS` in
+`apps/backend/src/agent/toolbox/tools.rs`) run at the same time, each on its own
+blocking thread. Plan mode, `pre_tool` hooks (in call order, before any of them runs),
+`post_tool` hooks and the cancel still apply to each call, and the results keep call
+order. Other tools run one at a time, in order.
 
 ## Plan mode
 
