@@ -40,6 +40,9 @@ pub(super) const KEY_TAG: &str = "langs-v1";
 /// Environment for `scip-go`: no other toolchain, no cgo.
 pub(super) const GO_ENV: [(&str, &str); 2] = [("GOTOOLCHAIN", "local"), ("CGO_ENABLED", "0")];
 
+/// Environment variables of one indexer run.
+pub(super) type Env = Vec<(String, String)>;
+
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 pub(super) struct LangIndexers;
@@ -125,7 +128,7 @@ impl LangIndexers {
         bin: String,
         project_name: &str,
         environment: Option<&Path>,
-    ) -> Result<(Vec<String>, Vec<(String, String)>), String> {
+    ) -> Result<(Vec<String>, Env), String> {
         match kind {
             IndexerKind::Python { .. } => {
                 let environment = environment
