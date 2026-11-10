@@ -103,7 +103,7 @@ struct LiveRun {
 struct RunLog {
     events: Vec<AgentEvent>,
     /// The last event's data, set once: `AgentRunResponse` without `events`, or
-    /// `{"error": …, "thread": …}`.
+    /// [`AgentRunFailed`].
     end: Option<String>,
 }
 
@@ -193,8 +193,17 @@ impl Drop for RunSlot {
 
 /// `POST /api/agent/threads/{id}/start`: the run goes on in the background.
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentRunStarted {
     pub running: bool,
+    pub thread: AgentThreadView,
+}
+
+/// The last `GET …/events` message of a run that failed: why, and the thread as saved.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct AgentRunFailed {
+    pub error: String,
     pub thread: AgentThreadView,
 }
 
@@ -563,8 +572,11 @@ impl RouteHelpers {
                 Ok(response)
             }
             Err(err) => {
-                let data = serde_json::json!({ "error": err.to_string(), "thread": view });
-                live.finish(data.to_string());
+                let data = AgentRunFailed {
+                    error: err.to_string(),
+                    thread: view,
+                };
+                live.finish(serde_json::to_string(&data).unwrap_or_default());
                 Err(err)
             }
         }
@@ -584,4 +596,39 @@ enum Follow {
     /// Reading the run from this event position.
     Live(Arc<LiveRun>, usize),
     Closed,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::{AgentThread, ThreadOrigin};
+
+    fn header() -> ThreadHeader {
+        ThreadHeader {
+            title: None,
+            id: "t1".to_string(),
+            goal: "g".to_string(),
+            provider: "anthropic".to_string(),
+            model: "m".to_string(),
+            effort: None,
+            created_ms: 1,
+            origin: ThreadOrigin::Root,
+            worktree: None,
+            archived: false,
+        }
+    }
+
+    #[test]
+    fn the_failed_end_event_is_the_old_json_object() {
+        let root = Path::new("/nonexistent");
+        let thread = AgentThread::new("t1".into(), ".".into(), "g".into());
+        let view = || RouteHelpers::view(root, &header(), &thread);
+        let typed = serde_json::to_value(AgentRunFailed {
+            error: "boom".to_string(),
+            thread: view(),
+        })
+        .unwrap();
+        let old = serde_json::json!({ "error": "boom", "thread": view() });
+        assert_eq!(typed, old);
+    }
 }

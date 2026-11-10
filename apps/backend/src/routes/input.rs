@@ -38,6 +38,7 @@ pub struct FilesResponse {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct MentionsResponse {
     /// The text to send (`@@` is now `@`).

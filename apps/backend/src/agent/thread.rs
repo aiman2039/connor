@@ -513,6 +513,7 @@ pub enum Decision {
 
 /// Where a delegated child thread is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum DelegationStatus {
     Started,
@@ -590,6 +591,7 @@ pub struct ContextItem {
 
 /// Progress of a run, shaped like ACP `session/update` so an ACP frontend can map it 1:1.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentEvent {
     Message {
@@ -598,6 +600,7 @@ pub enum AgentEvent {
     ToolCall {
         id: String,
         name: String,
+        #[cfg_attr(test, ts(type = "unknown"))]
         input: Value,
     },
     ToolResult {
@@ -610,6 +613,7 @@ pub enum AgentEvent {
         approval: Approval,
         /// The delegated thread that asks (the call is the parent's `delegate` call).
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
         child_thread: Option<String>,
     },
     /// A `delegate` call started, paused, or finished a child thread. The child's own

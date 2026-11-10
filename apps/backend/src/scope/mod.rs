@@ -294,6 +294,7 @@ impl PromptWrap {
 
 /// When a hook runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum HookEvent {
     /// Before a user message is sent. Can block it or add context.

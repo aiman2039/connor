@@ -98,3 +98,5 @@ export type PriceRow = { model: string, price: ModelPrice,
  * `built-in 2026-11-10`, or the settings file that set it.
  */
 source: string, };
+
+export type StopReason = "end_turn" | "tool_use" | "max_tokens" | { "refusal": string };

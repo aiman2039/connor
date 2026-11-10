@@ -15419,8 +15419,26 @@
       {
         "path": "connor_backend::routes::agent_runs",
         "kind": "Struct",
+        "name": "AgentRunFailed",
+        "signature": "pub struct AgentRunFailed"
+      },
+      {
+        "path": "connor_backend::routes::agent_runs",
+        "kind": "Struct",
         "name": "AgentRunStarted",
         "signature": "pub struct AgentRunStarted"
+      },
+      {
+        "path": "connor_backend::routes::agent_runs::AgentRunFailed",
+        "kind": "Field",
+        "name": "error",
+        "signature": "pub error: String"
+      },
+      {
+        "path": "connor_backend::routes::agent_runs::AgentRunFailed",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: AgentThreadView"
       },
       {
         "path": "connor_backend::routes::agent_runs::AgentRunStarted",
