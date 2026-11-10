@@ -56,7 +56,7 @@ configDir: string, };
 /**
  * How an instance runs.
  */
-export type InstanceDriver = "claude-cli" | "codex-cli" | "anthropic-api" | "openai-api" | "openrouter-api";
+export type InstanceDriver = "claude-cli" | "codex-cli" | "opencode-cli" | "anthropic-api" | "openai-api" | "openrouter-api";
 
 /**
  * The estimated cost of some token use.

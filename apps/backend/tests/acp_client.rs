@@ -14,11 +14,13 @@ use std::sync::{Arc, Mutex};
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::schema::v1::{
-    AgentCapabilities, ContentBlock, ContentChunk, CurrentModeUpdate, InitializeRequest,
-    InitializeResponse, LoadSessionRequest, LoadSessionResponse, NewSessionRequest,
-    NewSessionResponse, PermissionOption, PermissionOptionKind, PromptRequest, PromptResponse,
-    RequestPermissionOutcome, RequestPermissionRequest, SessionId, SessionMode, SessionModeState,
-    SessionNotification, SessionUpdate, SetSessionModeRequest, SetSessionModeResponse, StopReason,
+    AgentCapabilities, ConfigOptionUpdate, ContentBlock, ContentChunk, CurrentModeUpdate,
+    InitializeRequest, InitializeResponse, LoadSessionRequest, LoadSessionResponse,
+    NewSessionRequest, NewSessionResponse, PermissionOption, PermissionOptionKind, PromptRequest,
+    PromptResponse, RequestPermissionOutcome, RequestPermissionRequest, SessionConfigOption,
+    SessionConfigOptionCategory, SessionConfigSelectOption, SessionId, SessionMode,
+    SessionModeState, SessionNotification, SessionUpdate, SetSessionConfigOptionRequest,
+    SetSessionConfigOptionResponse, SetSessionModeRequest, SetSessionModeResponse, StopReason,
     TextContent, ToolCall, ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate,
     ToolCallUpdateFields, ToolKind,
 };
@@ -64,7 +66,8 @@ impl FakeAgent {
             loaded: std::sync::atomic::AtomicBool::new(false),
             cwd: Mutex::new(PathBuf::new()),
         });
-        let (on_new, on_load, on_mode, on_prompt) = (
+        let (on_new, on_load, on_mode, on_option, on_prompt) = (
+            Arc::clone(&agent),
             Arc::clone(&agent),
             Arc::clone(&agent),
             Arc::clone(&agent),
@@ -91,7 +94,9 @@ impl FakeAgent {
                     }
                     on_new.cwd.lock().unwrap().clone_from(&request.cwd);
                     let mut response = NewSessionResponse::new("fake-session");
-                    if on_new.scenario != "nomodes" {
+                    if on_new.uses_options() {
+                        response = response.config_options(on_new.options());
+                    } else if on_new.scenario != "nomodes" {
                         response = response.modes(on_new.modes());
                     }
                     responder.respond(response)
@@ -112,7 +117,12 @@ impl FakeAgent {
                         request.session_id.clone(),
                         replay,
                     ))?;
-                    responder.respond(LoadSessionResponse::new().modes(on_load.modes()))
+                    let response = if on_load.uses_options() {
+                        LoadSessionResponse::new().config_options(on_load.options())
+                    } else {
+                        LoadSessionResponse::new().modes(on_load.modes())
+                    };
+                    responder.respond(response)
                 },
                 agent_client_protocol::on_receive_request!(),
             )
@@ -120,6 +130,17 @@ impl FakeAgent {
                 async move |request: SetSessionModeRequest, responder, _cx| {
                     *on_mode.mode.lock().unwrap() = request.mode_id.0.to_string();
                     responder.respond(SetSessionModeResponse::new())
+                },
+                agent_client_protocol::on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |request: SetSessionConfigOptionRequest, responder, _cx| {
+                    if &*request.config_id.0 == "mode"
+                        && let Some(value) = request.value.as_value_id()
+                    {
+                        *on_option.mode.lock().unwrap() = value.0.to_string();
+                    }
+                    responder.respond(SetSessionConfigOptionResponse::new(on_option.options()))
                 },
                 agent_client_protocol::on_receive_request!(),
             )
@@ -150,6 +171,34 @@ impl FakeAgent {
                 SessionMode::new("auto", "Auto"),
             ],
         )
+    }
+
+    /// Scenarios `options*` report the mode as a `configOptions` selector, as OpenCode
+    /// does, and no legacy `modes`.
+    fn uses_options(&self) -> bool {
+        self.scenario.starts_with("options")
+    }
+
+    /// A model selector and the mode selector, with the current mode.
+    fn options(&self) -> Vec<SessionConfigOption> {
+        let mode = SessionConfigOption::select(
+            "mode",
+            "Session Mode",
+            self.mode.lock().unwrap().clone(),
+            vec![
+                SessionConfigSelectOption::new("default", "Manual"),
+                SessionConfigSelectOption::new("auto", "Auto"),
+            ],
+        )
+        .category(SessionConfigOptionCategory::Mode);
+        let model = SessionConfigOption::select(
+            "model",
+            "Model",
+            "m1",
+            vec![SessionConfigSelectOption::new("m1", "M1")],
+        )
+        .category(SessionConfigOptionCategory::Model);
+        vec![model, mode]
     }
 
     /// Scenario `echo`: says the prompt's text back.
@@ -196,16 +245,26 @@ impl FakeAgent {
             say(&format!("account={account} w1={answer}"))?;
             return Ok(StopReason::EndTurn);
         }
-        if self.scenario == "leave" {
-            cx.send_notification(SessionNotification::new(
-                session.clone(),
-                SessionUpdate::CurrentModeUpdate(CurrentModeUpdate::new("auto")),
-            ))?;
+        if self.scenario == "leave" || self.scenario == "options-leave" {
+            let left = if self.uses_options() {
+                *self.mode.lock().unwrap() = "auto".to_string();
+                SessionUpdate::ConfigOptionUpdate(ConfigOptionUpdate::new(self.options()))
+            } else {
+                SessionUpdate::CurrentModeUpdate(CurrentModeUpdate::new("auto"))
+            };
+            cx.send_notification(SessionNotification::new(session.clone(), left))?;
             let after = self
                 .ask(session, cx, "t9", ToolKind::Edit, "in.txt")
                 .await?;
             say(&format!("after leaving: {after}"))?;
             return Ok(StopReason::EndTurn);
+        }
+        if self.uses_options() {
+            // A config update that keeps the pinned mode (OpenCode sends every option).
+            cx.send_notification(SessionNotification::new(
+                session.clone(),
+                SessionUpdate::ConfigOptionUpdate(ConfigOptionUpdate::new(self.options())),
+            ))?;
         }
         say("Hello ")?;
         say("there.")?;
@@ -495,6 +554,49 @@ async fn leaving_the_pinned_mode_stops_the_turn_and_denies() {
         "{err}"
     );
     assert!(out.asks.is_empty());
+    assert!(messages(&out.events).contains(&"after leaving: reject".to_string()));
+}
+
+/// #632: OpenCode reports its mode as a `configOptions` selector. Connor pins it with
+/// `session/set_config_option` (the fake starts in `auto`), on a new and a loaded session.
+#[tokio::test]
+async fn a_config_option_mode_is_pinned_and_asks_work_as_with_modes() {
+    let repo = repo("options");
+    let out = turn(&repo.root, "options", None, Answer::Give(Decision::Deny)).await;
+    out.end.unwrap();
+    assert_eq!(out.asks.len(), 1, "{:?}", out.asks);
+    assert!(
+        messages(&out.events).contains(&"t1=allow t2=reject mode=default".to_string()),
+        "{:?}",
+        messages(&out.events)
+    );
+    let out = turn(
+        &repo.root,
+        "options",
+        Some("fake-session"),
+        Answer::Give(Decision::Deny),
+    )
+    .await;
+    out.end.unwrap();
+    assert!(messages(&out.events).contains(&"t1=allow t2=reject mode=default loaded".to_string()));
+}
+
+#[tokio::test]
+async fn leaving_a_config_option_mode_stops_the_turn_and_denies() {
+    let repo = repo("options-leave");
+    let out = turn(
+        &repo.root,
+        "options-leave",
+        None,
+        Answer::Give(Decision::AllowOnce),
+    )
+    .await;
+    let err = out.end.unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("switched from the pinned mode `default` to `auto`"),
+        "{err}"
+    );
     assert!(messages(&out.events).contains(&"after leaving: reject".to_string()));
 }
 

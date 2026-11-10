@@ -66,12 +66,25 @@ impl Version {
 pub(super) struct AdapterVersions;
 
 impl AdapterVersions {
-    /// The oldest supported adapter version and its npm package; `None` for an API driver.
-    /// Both are the latest releases when the CLI driver (#513, PR #554) was built.
-    fn minimum(driver: InstanceDriver) -> Option<(&'static str, &'static str)> {
+    /// The oldest supported adapter version, its package and the command that updates it;
+    /// `None` for an API driver. Claude and Codex: the latest releases when the CLI driver
+    /// (#513, PR #554) was built. OpenCode: the release its policy was checked on (#632).
+    fn minimum(driver: InstanceDriver) -> Option<(&'static str, &'static str, String)> {
+        let npm = |package: &'static str| format!("npm install -g {package}");
         match driver {
-            InstanceDriver::ClaudeCli => Some(("0.103.0", "@agentclientprotocol/claude-agent-acp")),
-            InstanceDriver::CodexCli => Some(("2.6.0", "@agentclientprotocol/codex-acp")),
+            InstanceDriver::ClaudeCli => Some((
+                "0.103.0",
+                "@agentclientprotocol/claude-agent-acp",
+                npm("@agentclientprotocol/claude-agent-acp"),
+            )),
+            InstanceDriver::CodexCli => Some((
+                "2.6.0",
+                "@agentclientprotocol/codex-acp",
+                npm("@agentclientprotocol/codex-acp"),
+            )),
+            InstanceDriver::OpenCodeCli => {
+                Some(("2.2.6", "opencode", "opencode upgrade".to_string()))
+            }
             InstanceDriver::AnthropicApi
             | InstanceDriver::OpenAiApi
             | InstanceDriver::OpenRouterApi => None,
@@ -84,7 +97,7 @@ impl AdapterVersions {
         adapter: &Path,
         read: impl FnOnce(&Path) -> Result<String, String>,
     ) -> Result<(), String> {
-        let Some((min_text, package)) = Self::minimum(driver) else {
+        let Some((min_text, package, update)) = Self::minimum(driver) else {
             return Ok(());
         };
         let min = Version::parse(min_text).ok_or("bad minimum version")?;
@@ -116,7 +129,7 @@ impl AdapterVersions {
         })?;
         if !found.at_least(&min) {
             return Err(format!(
-                "{name} {} is older than the supported {min_text}; update it: `npm install -g {package}`",
+                "{name} {} is older than the supported {min_text}; update it: `{update}`",
                 found.text
             ));
         }

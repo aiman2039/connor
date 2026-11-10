@@ -1,5 +1,5 @@
 //! Connor as an ACP *client*: runs one turn of a vendor's agent CLI through its
-//! user-installed ACP adapter (`claude-agent-acp`, `codex-acp`), for a provider instance
+//! user-installed ACP adapter (`claude-agent-acp`, `codex-acp`, `opencode acp`), for a provider instance
 //! ([`crate::llm::ProviderInstances`]).
 //!
 //! One adapter process per turn, in the thread's scope folder:
@@ -9,13 +9,15 @@
 //! ([`CliScope`]): allowed, refused, or asked of the user ([`CliEvent::Ask`]). A request
 //! nobody answers is refused, and "allow always" is never sent to the agent.
 //!
-//! Fails closed: an adapter that reports no session modes, does not offer the pinned
-//! mode, or leaves it during the turn is stopped.
+//! Fails closed: an adapter that reports no session mode (neither `modes` nor a mode
+//! selector in `configOptions`), does not offer the pinned mode, or leaves it during the
+//! turn is stopped.
 //! No `fs/*` or `terminal/*` capability is offered, so the agent's own tools do the work
 //! and ask through `session/request_permission`.
 
 mod gate;
 mod mapper;
+mod mode;
 mod thread;
 mod transport;
 
@@ -27,7 +29,7 @@ use agent_client_protocol::schema::v1::{
     CancelNotification, ContentBlock, Implementation, InitializeRequest, LoadSessionRequest,
     NewSessionRequest, PermissionOption, PermissionOptionKind, PromptRequest,
     RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-    SelectedPermissionOutcome, SessionId, SessionModeState, SessionNotification,
+    SelectedPermissionOutcome, SessionId, SessionNotification, SetSessionConfigOptionRequest,
     SetSessionModeRequest, StopReason as AcpStop, TextContent,
 };
 use agent_client_protocol::{Agent, Client, ConnectionTo};
@@ -36,6 +38,7 @@ use tokio::sync::{mpsc, oneshot};
 use gate::Verdict;
 pub use gate::{CliAsk, CliScope};
 use mapper::UpdateMapper;
+use mode::ModeState;
 pub use thread::CliThreadTurn;
 use transport::AdapterProcess;
 
@@ -265,14 +268,17 @@ impl CliTurn<'_> {
                 .block_task()
                 .await;
             shared.mapper().replaying = false;
-            (session, loaded.map_err(Self::protocol)?.modes)
+            let loaded = loaded.map_err(Self::protocol)?;
+            let modes = ModeState::from_reply(loaded.modes, loaded.config_options.as_deref());
+            (session, modes)
         } else {
             let created = cx
                 .send_request(NewSessionRequest::new(cwd))
                 .block_task()
                 .await
                 .map_err(Self::protocol)?;
-            (created.session_id, created.modes)
+            let modes = ModeState::from_reply(created.modes, created.config_options.as_deref());
+            (created.session_id, modes)
         };
         self.pin_mode(cx, &session, modes).await?;
         Ok(session)
@@ -283,7 +289,7 @@ impl CliTurn<'_> {
         &self,
         cx: &ConnectionTo<Agent>,
         session: &SessionId,
-        modes: Option<SessionModeState>,
+        modes: Option<ModeState>,
     ) -> Result<(), CliError> {
         let pinned = self.launch.mode.as_str();
         let Some(modes) = modes else {
@@ -293,29 +299,25 @@ impl CliTurn<'_> {
                 ),
             });
         };
-        if !modes.available_modes.iter().any(|m| &*m.id.0 == pinned) {
-            let offered: Vec<String> = modes
-                .available_modes
-                .iter()
-                .map(|m| m.id.0.to_string())
-                .collect();
+        if !modes.offered.iter().any(|m| m == pinned) {
             return Err(CliError::Mode {
                 reason: format!(
                     "the adapter does not offer mode `{pinned}` (it offers {}); set `mode` for the instance",
-                    offered.join(", ")
+                    modes.offered.join(", ")
                 ),
             });
         }
-        if &*modes.current_mode_id.0 != pinned {
-            cx.send_request(SetSessionModeRequest::new(
-                session.clone(),
-                pinned.to_string(),
-            ))
-            .block_task()
-            .await
-            .map_err(Self::protocol)?;
+        if modes.current == pinned {
+            return Ok(());
         }
-        Ok(())
+        let set = if let Some(id) = modes.config_id {
+            let request = SetSessionConfigOptionRequest::new(session.clone(), id, pinned);
+            cx.send_request(request).block_task().await.map(|_| ())
+        } else {
+            let request = SetSessionModeRequest::new(session.clone(), pinned.to_string());
+            cx.send_request(request).block_task().await.map(|_| ())
+        };
+        set.map_err(Self::protocol)
     }
 
     fn on_update(
