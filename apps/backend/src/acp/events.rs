@@ -332,10 +332,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn root(tag: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("connor-acp-events-{}-{tag}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn root(tag: &str) -> crate::scope::TestRepo {
+        let dir = crate::scope::TestRepo::new(&format!("acp-events-{tag}"));
         std::fs::create_dir_all(dir.join("a")).unwrap();
         dir
     }
@@ -365,7 +363,7 @@ mod tests {
     fn a_successful_edit_carries_a_diff_with_old_and_new_text() {
         let dir = root("diff");
         std::fs::write(dir.join("a/f.txt"), "hello\n").unwrap();
-        let mut mapper = EventMapper::new(dir.clone(), true);
+        let mut mapper = EventMapper::new(dir.to_path_buf(), true);
         let call = mapper
             .map(AgentEvent::ToolCall {
                 id: "c1".to_string(),

@@ -638,8 +638,7 @@ mod tests {
             assert!(ScipHelpers::is_test_attribute(attr), "{attr}");
         }
         assert!(!ScipHelpers::is_test_attribute("#[derive(Clone)]"));
-        let dir = std::env::temp_dir().join(format!("connor-scip-spans-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scope::TestRepo::new("scip-spans");
         std::fs::write(
             dir.join("lib.rs"),
             "fn real() {}\n#[test]\nfn one() {}\n#[cfg(test)]\nmod tests {\n    fn two() {}\n}\nfn other() {}\n",
@@ -654,8 +653,7 @@ mod tests {
 
     #[test]
     fn finds_outermost_ts_projects_and_hoisted_indexers() {
-        let dir = std::env::temp_dir().join(format!("connor-scip-ts-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scope::TestRepo::new("scip-ts");
         for (path, body) in [
             ("web/package.json", "{}"),
             ("web/tsconfig.json", "{}"),

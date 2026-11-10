@@ -1689,19 +1689,13 @@ mod tests {
     use super::*;
     use crate::llm::{Message, ModelResponse, Role, ScriptedClient, Usage};
 
-    fn repo() -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-runner-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn repo() -> crate::scope::TestRepo {
+        let dir = crate::scope::TestRepo::new("runner-test").canonical();
         std::fs::create_dir_all(dir.join("a")).unwrap();
         std::fs::create_dir_all(dir.join("b")).unwrap();
         std::fs::write(dir.join("AGENTS.md"), "Root rule.\n").unwrap();
         std::fs::write(dir.join("a/f.txt"), "hello\n").unwrap();
-        dir.canonicalize().unwrap()
+        dir
     }
 
     fn reply(blocks: Vec<ContentBlock>, stop: StopReason) -> ModelResponse {
@@ -1758,6 +1752,8 @@ mod tests {
 
     struct Fixture {
         root: PathBuf,
+        /// Removes the temp repo when the fixture goes.
+        _dir: crate::scope::TestRepo,
         client: ModelClient,
         config: HarnessConfig,
         thread: AgentThread,
@@ -1766,8 +1762,10 @@ mod tests {
 
     impl Fixture {
         fn new(responses: Vec<ModelResponse>) -> Self {
+            let dir = repo();
             Self {
-                root: repo(),
+                root: dir.to_path_buf(),
+                _dir: dir,
                 client: ModelClient::Scripted(ScriptedClient::new(responses)),
                 config: HarnessConfig::default(),
                 thread: AgentThread::new("t1".to_string(), "a".to_string(), "Fix a".to_string()),

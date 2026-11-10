@@ -80,7 +80,7 @@ mod tests {
         let root = fixture::repo("route");
         let trace = fixture::capture(true, false);
         fixture::write(&root, "traces/run.jsonl", &trace);
-        let state = SharedState::new(root, Err("no model".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no model".to_string()));
         let edges = json!([{
             "from": fixture::folder(alpha::FILE),
             "to": fixture::folder(beta::FILE),

@@ -320,12 +320,8 @@ mod tests {
     use super::*;
     use crate::scip::ScipSymbol;
 
-    fn temp_root(tag: &str) -> std::path::PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("connor-facts-test-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn temp_root(tag: &str) -> crate::scope::TestRepo {
+        crate::scope::TestRepo::new(&format!("facts-test-{tag}"))
     }
 
     fn write(root: &Path, rel: &str, text: &str) {
@@ -361,7 +357,7 @@ mod tests {
         })
     }
 
-    fn fixture(tag: &str) -> std::path::PathBuf {
+    fn fixture(tag: &str) -> crate::scope::TestRepo {
         let root = temp_root(tag);
         write(&root, "a/.connor.jsonc", r#"{ "title": "A" }"#);
         write(&root, "a/notes.md", "a");

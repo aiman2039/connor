@@ -126,6 +126,8 @@ mod tests {
     struct Fixture {
         repo: PathBuf,
         ran: PathBuf,
+        /// Removes the temp folder when the fixture goes.
+        _base: crate::scope::TestRepo,
     }
 
     impl Fixture {
@@ -155,8 +157,7 @@ mod tests {
 
     /// A repo whose config names a marker script in each way git can run one.
     fn fixture(tag: &str) -> Fixture {
-        let base = std::env::temp_dir().join(format!("connor-git-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = crate::scope::TestRepo::new(&format!("git-{tag}"));
         let repo = base.join("repo");
         let hooks = base.join("hooks");
         std::fs::create_dir_all(&repo).unwrap();
@@ -171,7 +172,11 @@ mod tests {
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(repo.join("f.txt"), "one\n").unwrap();
         std::fs::write(repo.join(".gitattributes"), "*.txt diff=x filter=x\n").unwrap();
-        let fixture = Fixture { repo, ran };
+        let fixture = Fixture {
+            repo,
+            ran,
+            _base: base,
+        };
         let script = script.display().to_string();
         for args in [
             &["init", "-q"][..],

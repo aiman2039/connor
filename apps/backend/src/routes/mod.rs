@@ -550,15 +550,8 @@ mod tests {
         ContentBlock, Message, ModelResponse, Role, ScriptedClient, StopReason, Usage,
     };
 
-    pub(super) fn repo() -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-routes-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+    pub(super) fn repo() -> crate::scope::TestRepo {
+        let dir = crate::scope::TestRepo::new("routes-test");
         std::fs::write(
             dir.join(".connor.jsonc"),
             "{ \"title\": \"Root\", \"oneLiner\": \"r\" }",
@@ -597,12 +590,12 @@ mod tests {
     #[test]
     fn the_canonical_root_is_resolved_once_at_startup() {
         let root = repo();
-        let state = SharedState::new(root.clone(), Err("no key".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no key".to_string()));
         let resolved = RouteHelpers::canonical_root(&state).unwrap();
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(RouteHelpers::canonical_root(&state).unwrap(), resolved);
 
-        let missing = SharedState::new(root, Err("no key".to_string()));
+        let missing = SharedState::new(root.to_path_buf(), Err("no key".to_string()));
         assert!(matches!(
             RouteHelpers::canonical_root(&missing),
             Err(BackendError::Io { .. })
@@ -611,13 +604,22 @@ mod tests {
 
     #[tokio::test]
     async fn health_reports_the_model_or_why_not() {
-        let ok = RouteHelpers::health(State(SharedState::new(repo(), scripted(&[])))).await;
+        let repo_dir = repo();
+        let ok = RouteHelpers::health(State(SharedState::new(
+            repo_dir.to_path_buf(),
+            scripted(&[]),
+        )))
+        .await;
         assert_eq!(
             ok.0["model"],
             json!({ "ok": true, "detail": "anthropic test-model" })
         );
-        let missing =
-            RouteHelpers::health(State(SharedState::new(repo(), Err("no key".to_string())))).await;
+        let repo_dir = repo();
+        let missing = RouteHelpers::health(State(SharedState::new(
+            repo_dir.to_path_buf(),
+            Err("no key".to_string()),
+        )))
+        .await;
         assert_eq!(
             missing.0["model"],
             json!({ "ok": false, "detail": "no key" })
@@ -626,7 +628,8 @@ mod tests {
 
     #[tokio::test]
     async fn health_reports_how_the_last_model_call_ended() {
-        let state = SharedState::new(repo(), scripted(&[]));
+        let repo_dir = repo();
+        let state = SharedState::new(repo_dir.to_path_buf(), scripted(&[]));
         state.note_model_call(Some("HTTP 401".to_string()));
         let failed = RouteHelpers::health(State(Arc::clone(&state))).await;
         assert_eq!(failed.0["model"]["lastCall"], "failed");
@@ -653,7 +656,7 @@ mod tests {
         .unwrap();
         std::fs::create_dir_all(root.join("b")).unwrap();
         std::fs::write(root.join("b/Cargo.toml"), "").unwrap();
-        let state = SharedState::new(root, Err("no model".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no model".to_string()));
         let out = RouteHelpers::run_check(State(state), Query(CheckQuery::default()))
             .await
             .unwrap()
@@ -732,7 +735,7 @@ mod tests {
     #[tokio::test]
     async fn router_serves_health_and_config_defaults() {
         let root = repo();
-        let state = SharedState::new(root.clone(), Err("no key".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no key".to_string()));
         let (status, body) = call(Arc::clone(&state), "GET", "/api/health", None).await;
         assert_eq!(status, axum::http::StatusCode::OK);
         assert_eq!(
@@ -764,7 +767,7 @@ mod tests {
             "```connor\ncomponent a\nuses .\n```\n",
         );
         write(&root, "b/Cargo.toml", "");
-        let state = SharedState::new(root, Err("no model".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no model".to_string()));
         let (status, body) = call(state, "GET", "/api/check", None).await;
         assert_eq!(status, axum::http::StatusCode::OK);
         let mut keys: Vec<&String> = body.as_object().unwrap().keys().collect();

@@ -195,7 +195,7 @@ mod tests {
     #[tokio::test]
     async fn goal_and_title_append_headers_and_show_in_lists() {
         let root = repo();
-        let state = SharedState::new(root.clone(), scripted(&[]));
+        let state = SharedState::new(root.to_path_buf(), scripted(&[]));
         let id = new_thread(&state, ".").await;
         let (status, view) = call(
             Arc::clone(&state),
@@ -260,7 +260,7 @@ mod tests {
             "a/.connor.jsonc",
             r#"{ "title": "A", "oneLiner": "the a" }"#,
         );
-        let state = SharedState::new(root, scripted(&[]));
+        let state = SharedState::new(root.to_path_buf(), scripted(&[]));
         let id = new_thread(&state, "a").await;
 
         let (status, mcp) = call(

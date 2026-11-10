@@ -5,7 +5,7 @@ pub(crate) mod alpha;
 pub(crate) mod beta;
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use tracing_subscriber::fmt::MakeWriter;
@@ -18,9 +18,8 @@ pub(crate) fn folder(file: &str) -> String {
 
 /// A temp repo with `alpha` and `beta` as components at the paths `file!()` gives, plus
 /// the crate manifest (for `target` mapping) and a root component.
-pub(crate) fn repo(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("connor-runtime-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+pub(crate) fn repo(tag: &str) -> crate::scope::TestRepo {
+    let dir = crate::scope::TestRepo::new(&format!("runtime-{tag}"));
     let write = |rel: &str, text: &str| {
         let path = dir.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

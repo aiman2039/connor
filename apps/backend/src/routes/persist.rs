@@ -107,9 +107,7 @@ mod tests {
     #[test]
     fn save_replaces_the_web_state_file() {
         use std::io::Read;
-        let root =
-            std::env::temp_dir().join(format!("connor-persist-atomic-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::scope::TestRepo::new("persist-atomic");
         PersistHelpers::save(&root, "old").unwrap();
         let path = PersistHelpers::path(&root);
         let mut old_reader = std::fs::File::open(&path).unwrap();
@@ -123,8 +121,7 @@ mod tests {
 
     #[test]
     fn a_file_listing_legacy_threads_still_loads_its_usage_logs() {
-        let root = std::env::temp_dir().join(format!("connor-persist-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::scope::TestRepo::new("persist");
         PersistHelpers::save(&root, r#"{"threads":[{"id":"t"}],"usageLogs":[]}"#).unwrap();
         assert!(PersistHelpers::load(&root).unwrap().usage_logs.is_empty());
         let _ = std::fs::remove_dir_all(&root);

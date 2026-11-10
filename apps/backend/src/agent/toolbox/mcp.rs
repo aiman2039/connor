@@ -634,8 +634,7 @@ pub(crate) mod tests {
 
     #[test]
     fn config_merges_root_to_scope_and_deeper_folders_win() {
-        let dir = std::env::temp_dir().join(format!("connor-mcp-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scope::TestRepo::new("mcp-test");
         std::fs::create_dir_all(dir.join("a/b")).unwrap();
         std::fs::write(
             dir.join(META_FILE),
@@ -698,11 +697,8 @@ done
         pid
     }
 
-    fn fresh_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("connor-mcp-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn fresh_dir(name: &str) -> crate::scope::TestRepo {
+        crate::scope::TestRepo::new(&format!("mcp-{name}"))
     }
 
     pub(crate) fn alive(pid: &str) -> bool {
@@ -818,9 +814,7 @@ done
 
     #[tokio::test]
     async fn status_shows_failures_and_restart_starts_the_server_again() {
-        let dir = std::env::temp_dir().join(format!("connor-mcp-status-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scope::TestRepo::new("mcp-status");
         std::fs::write(dir.join("fake-mcp.sh"), FAKE_MCP).unwrap();
         let write_meta = |good: bool| {
             let fake = vec![

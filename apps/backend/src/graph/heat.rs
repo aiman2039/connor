@@ -96,8 +96,7 @@ mod tests {
 
     #[test]
     fn counts_changed_files_per_component() {
-        let dir = std::env::temp_dir().join(format!("connor-heat-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scope::TestRepo::new("heat");
         std::fs::create_dir_all(dir.join("a/src")).unwrap();
         let run = |args: &[&str]| {
             assert!(

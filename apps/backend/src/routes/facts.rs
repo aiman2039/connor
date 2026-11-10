@@ -219,7 +219,7 @@ mod tests {
     use super::*;
     use axum::http::StatusCode;
 
-    fn repo() -> std::path::PathBuf {
+    fn repo() -> crate::scope::TestRepo {
         let root = super::super::tests::repo();
         write(
             &root,
@@ -254,7 +254,7 @@ mod tests {
     #[tokio::test]
     async fn approve_facts_marks_fresh_and_new_files_make_stale() {
         let root = repo();
-        let state = SharedState::new(root.clone(), Err("no model".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no model".to_string()));
         let before = graph(&state).await;
         assert_eq!(
             node(&before, "a")["freshness"],
@@ -319,7 +319,7 @@ mod tests {
         );
         let reply =
             r#"{"title":"A","oneLiner":"Reads notes","paragraph":"New para","spec":["one"]}"#;
-        let state = SharedState::new(root.clone(), scripted(&[reply]));
+        let state = SharedState::new(root.to_path_buf(), scripted(&[reply]));
         assert_eq!(
             node(&graph(&state).await, "a")["freshness"]["state"],
             "stale"
@@ -354,7 +354,11 @@ mod tests {
 
     #[tokio::test]
     async fn refresh_without_a_model_is_a_bad_request() {
-        let state = SharedState::new(repo(), Err("ANTHROPIC_API_KEY is not set".to_string()));
+        let repo_dir = repo();
+        let state = SharedState::new(
+            repo_dir.to_path_buf(),
+            Err("ANTHROPIC_API_KEY is not set".to_string()),
+        );
         let (status, body) = call(
             state,
             "POST",
@@ -371,7 +375,7 @@ mod tests {
     #[tokio::test]
     async fn refresh_reports_model_failures_without_saving() {
         let root = repo();
-        let state = SharedState::new(root.clone(), scripted(&["not json"]));
+        let state = SharedState::new(root.to_path_buf(), scripted(&["not json"]));
         let (status, body) = call(
             state,
             "POST",

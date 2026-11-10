@@ -144,9 +144,7 @@ fn diff_reports_added_removed_and_changed() {
 
 #[test]
 fn baseline_round_trips_and_rejects_other_versions() {
-    let dir = std::env::temp_dir().join(format!("connor-api-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::scope::TestRepo::new("api-test");
     assert_eq!(ApiHelpers::read(&dir).unwrap(), None);
     let api = ApiHelpers::surface(&graph(), &["src/a", "src/b"]);
     ApiHelpers::write(&dir, &api).unwrap();

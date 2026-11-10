@@ -375,8 +375,7 @@ mod tests {
 
     #[test]
     fn save_load_and_list_newest_first_by_status() {
-        let root = std::env::temp_dir().join(format!("connor-requests-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::scope::TestRepo::new("requests");
         let store = RequestStore::new(&root);
         assert!(store.list(None).is_empty());
         let old = request("b", 1, RequestState::Open);
@@ -404,10 +403,8 @@ mod tests {
         ));
     }
 
-    fn repo(name: &str) -> PathBuf {
-        let root =
-            std::env::temp_dir().join(format!("connor-requests-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+    fn repo(name: &str) -> crate::scope::TestRepo {
+        let root = crate::scope::TestRepo::new(&format!("requests-{name}"));
         std::fs::create_dir_all(root.join("b")).unwrap();
         std::fs::write(root.join("b").join(META_FILE), "{}").unwrap();
         root

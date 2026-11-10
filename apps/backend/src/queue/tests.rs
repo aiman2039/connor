@@ -199,8 +199,7 @@ fn locking_keeps_a_submitted_answer_and_marks_only_drafts() {
 
 #[test]
 fn the_queue_file_round_trips_and_a_bad_answer_is_corrupt() {
-    let root = std::env::temp_dir().join(format!("connor-queue-store-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = crate::scope::TestRepo::new("queue-store");
     let store = QueueStore::new(&root);
     assert_eq!(store.load("t1").unwrap(), ReviewQueue::default());
     store

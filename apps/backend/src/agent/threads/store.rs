@@ -970,9 +970,26 @@ mod tests {
     use crate::agent::{AgentEvent, Approval};
     use crate::llm::{ContentBlock, Provider, RawTurn};
 
-    fn store() -> ThreadStore {
+    /// A store in a temp folder; the folder goes when this is dropped.
+    struct TestStore {
+        store: ThreadStore,
+        _dir: crate::scope::TestRepo,
+    }
+
+    impl std::ops::Deref for TestStore {
+        type Target = ThreadStore;
+
+        fn deref(&self) -> &ThreadStore {
+            &self.store
+        }
+    }
+
+    fn store() -> TestStore {
         let dir = crate::scope::TestRepo::new("store-test");
-        ThreadStore::new(&dir)
+        TestStore {
+            store: ThreadStore::new(&dir),
+            _dir: dir,
+        }
     }
 
     fn header(id: &str) -> ThreadHeader {
@@ -992,8 +1009,7 @@ mod tests {
 
     #[test]
     fn creating_a_thread_keeps_the_state_folder_out_of_git_status() {
-        let root = std::env::temp_dir().join(format!("connor-store-ignore-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::scope::TestRepo::new("store-ignore");
         let git = |args: &[&str]| {
             std::process::Command::new("git")
                 .args(args)

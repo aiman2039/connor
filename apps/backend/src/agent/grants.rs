@@ -314,8 +314,7 @@ mod tests {
 
     #[test]
     fn scope_view_lists_components_root_to_scope() {
-        let root = std::env::temp_dir().join(format!("connor-grants-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::scope::TestRepo::new("grants");
         std::fs::create_dir_all(root.join("a/b/c")).unwrap();
         std::fs::write(root.join(META_FILE), r#"{"title":"R","oneLiner":"root"}"#).unwrap();
         std::fs::write(root.join("a/b").join(META_FILE), r#"{"oneLiner":"bee"}"#).unwrap();

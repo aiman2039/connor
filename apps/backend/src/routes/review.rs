@@ -113,8 +113,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn review_route_returns_findings_and_a_context_note() {
-        let dir = std::env::temp_dir().join(format!("connor-review-route-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scope::TestRepo::new("review-route");
         std::fs::create_dir_all(dir.join("a")).unwrap();
         std::fs::write(dir.join(".connor.jsonc"), "{}").unwrap();
         std::fs::write(dir.join(".gitignore"), ".connor-state/\n").unwrap();

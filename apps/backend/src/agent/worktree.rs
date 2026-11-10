@@ -598,9 +598,7 @@ pub(crate) mod tests {
 
     #[test]
     fn non_git_subfolder_and_unborn_head_fall_back() {
-        let plain =
-            std::env::temp_dir().join(format!("connor-worktree-plain-{}", std::process::id()));
-        std::fs::create_dir_all(&plain).unwrap();
+        let plain = crate::scope::TestRepo::new("worktree-plain");
         let none = |root: &Path| {
             WorktreeHelpers::create(NewWorktree {
                 root,

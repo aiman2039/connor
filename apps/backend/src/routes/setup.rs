@@ -160,7 +160,7 @@ mod tests {
             "b/.connor.jsonc",
             r#"{ "title": "B", "oneLiner": "the b" }"#,
         );
-        let state = SharedState::new(root.clone(), Err("no model".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no model".to_string()));
         let (status, body) = call(
             Arc::clone(&state),
             "POST",
@@ -189,7 +189,7 @@ mod tests {
         );
         write(&root, "a/.connor.md", SPEC);
         let answer = r##"{ "before": "# A\n\nDoes a things.\n\n## Notes for agents\n\n- Run the tests.", "after": "" }"##;
-        let state = SharedState::new(root.clone(), scripted(&[answer]));
+        let state = SharedState::new(root.to_path_buf(), scripted(&[answer]));
         let (_, created) = call(
             Arc::clone(&state),
             "POST",
@@ -255,7 +255,7 @@ mod tests {
             ".connor.md",
             "# Root\n\n```connor\ncomponent .\n```\n",
         );
-        let state = SharedState::new(root.clone(), Err("no key".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no key".to_string()));
         let (status, body) = call(Arc::clone(&state), "POST", "/api/init", Some(json!({}))).await;
         assert_eq!(status, 400, "{body}");
         assert!(

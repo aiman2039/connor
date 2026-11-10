@@ -383,11 +383,8 @@ mod tests {
     use super::*;
     use crate::llm::{Role, ScriptedClient, StopReason, Usage};
 
-    fn dir(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("connor-replay-test-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
+    fn dir(name: &str) -> crate::scope::TestRepo {
+        crate::scope::TestRepo::new(&format!("replay-test-{name}"))
     }
 
     fn text(role: Role, text: &str) -> Message {

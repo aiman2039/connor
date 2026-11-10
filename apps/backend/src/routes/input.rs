@@ -156,7 +156,7 @@ mod tests {
         std::fs::create_dir_all(root.join("src")).unwrap();
         std::fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
         std::fs::write(root.join("notes.md"), "main notes\n").unwrap();
-        let state = SharedState::new(root.clone(), scripted(&["ok"]));
+        let state = SharedState::new(root.to_path_buf(), scripted(&["ok"]));
 
         let (status, body) = call(
             Arc::clone(&state),
