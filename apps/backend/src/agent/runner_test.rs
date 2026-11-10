@@ -184,7 +184,7 @@ async fn tools_run_and_prompt_is_rebuilt_identically() {
     assert!(requests[0].system.contains("ACTIVE SCOPE: `a`"));
     assert!(requests[0].system.contains("GOAL: Fix a"));
     assert!(!requests[0].system.contains("structured JSON"));
-    assert_eq!(requests[0].tool_names.len(), 10);
+    assert_eq!(requests[0].tool_names.len(), 11);
     assert_eq!(f.thread.messages.len(), 4);
     assert_eq!(
         tool_results(&f.thread.messages[2]),
@@ -1598,9 +1598,10 @@ async fn mcp_tools_are_offered_with_a_prefix_and_need_approval() {
         })
     );
     let names = &f.requests()[0].tool_names;
-    assert_eq!(names.len(), 11, "{names:?}");
+    assert_eq!(names.len(), 12, "{names:?}");
     assert_eq!(
-        names[10], "mcp__fake__echo",
+        names.last().map(String::as_str),
+        Some("mcp__fake__echo"),
         "`other` is not on the allowlist"
     );
     assert!(mcp_calls(&f.root).is_empty());
@@ -1673,7 +1674,7 @@ async fn mcp_server_that_fails_is_a_notice_and_the_run_continues() {
         ]),
     );
     assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
-    assert_eq!(f.requests()[0].tool_names.len(), 10);
+    assert_eq!(f.requests()[0].tool_names.len(), 11);
     let notice = f.events.iter().find_map(|e| match e {
         AgentEvent::Notice { text } if text.contains("MCP server `fake`") => Some(text),
         _ => None,
@@ -2159,9 +2160,12 @@ fn plan_commands_are_a_read_only_subset_of_the_allowlist() {
             "{refused:?}"
         );
     }
-    for tool in ["read_file", "list_dir", "load_rules", "todo"] {
+    for tool in ["read_file", "list_dir", "load_rules", "todo", "scip_query"] {
         assert_eq!(ToolHelpers::plan_refusal(tool, &json!({})), None);
     }
+    // A fresh index runs the indexers; the index on disk does not.
+    let refresh = ToolHelpers::plan_refusal("scip_query", &json!({ "refresh": true }));
+    assert!(refresh.is_some_and(|text| text.contains("without `refresh`")));
     for tool in [
         "write_file",
         "edit_file",

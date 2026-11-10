@@ -238,6 +238,49 @@
           },
           "additionalProperties": false
         }
+      },
+      {
+        "name": "scip_query",
+        "description": "Query the code index (SCIP) instead of searching text: `definitions` of a symbol, its `callers`, its `callees`, or all `references` to it, each with file:line and the component that owns the file. Name the symbol as `name` or `Type::name`. It reads the index that is already on disk and says when that index is older than the sources; `refresh: true` builds a current one first (can take a minute; not in plan mode).",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "enum": [
+                "definitions",
+                "callers",
+                "callees",
+                "references"
+              ]
+            },
+            "symbol": {
+              "type": "string",
+              "description": "`name` or `Type::name`, case-sensitive"
+            },
+            "path": {
+              "type": "string",
+              "description": "Only symbols defined in this repo-relative file or folder"
+            },
+            "cross_component": {
+              "type": "boolean",
+              "description": "Only callers, callees or references in another component than the symbol"
+            },
+            "limit": {
+              "type": "integer",
+              "description": "Lines returned, default 50, at most 200"
+            },
+            "refresh": {
+              "type": "boolean",
+              "description": "Build a current index first (runs the indexers)"
+            }
+          },
+          "required": [
+            "query",
+            "symbol"
+          ],
+          "additionalProperties": false
+        }
       }
     ],
     "max_tokens": 1000

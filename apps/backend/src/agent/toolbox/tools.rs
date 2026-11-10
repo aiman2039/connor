@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 
 use super::check_tool::{CHECK_TOOL, CheckToolHelpers};
 use super::sandbox::{PROTECTED_DIRS, Sandbox, WritePolicy};
+use super::scip_tool::{SCIP_TOOL, ScipToolHelpers};
 use super::todo::TodoHelpers;
 use crate::agent::requests::{ChangeRequest, NewRequest, RequestStore};
 use crate::agent::worktrees::scripts::WorktreeScriptHelpers;
@@ -66,8 +67,9 @@ const PLAN_COMMANDS: &[&[&str]] = &[
     &["cargo", "fmt", "--check"],
     &["cargo", "fmt", "--all", "--check"],
 ];
-/// Tools that only read (or keep the todo list), so plan mode runs them.
-const PLAN_TOOLS: &[&str] = &["read_file", "list_dir", "load_rules", "todo"];
+/// Tools that only read (or keep the todo list), so plan mode runs them. `scip_query`
+/// only in its cached form: with `refresh` it runs indexers, and plan mode refuses it.
+const PLAN_TOOLS: &[&str] = &["read_file", "list_dir", "load_rules", "todo", SCIP_TOOL];
 /// Flags that make an allowlisted command write files or run other programs.
 const DENIED_FLAGS: &[&str] = &[
     "--fix",
@@ -244,20 +246,31 @@ impl ToolHelpers {
             ),
             TodoHelpers::spec(),
             CheckToolHelpers::spec(),
+            ScipToolHelpers::spec(),
         ]
     }
 
-    /// Why plan mode refuses this call, or `None` when it may run: a reading tool, or
-    /// `run_command` with a command on [`PLAN_COMMANDS`].
+    /// Why plan mode refuses this call, or `None` when it may run: a reading tool
+    /// (`scip_query` without `refresh`), or `run_command` with a command on
+    /// [`PLAN_COMMANDS`].
     pub(in crate::agent) fn plan_refusal(name: &str, input: &Value) -> Option<String> {
-        if PLAN_TOOLS.contains(&name)
+        let refreshes = name == SCIP_TOOL && ScipToolHelpers::refreshes(input);
+        if (PLAN_TOOLS.contains(&name) && !refreshes)
             || (name == "run_command" && Self::plan_allowed(&Self::argv(input)))
         {
             return None;
         }
         let commands: Vec<String> = PLAN_COMMANDS.iter().map(|c| c.join(" ")).collect();
+        let what = if refreshes {
+            format!(
+                "`{name}` with `refresh` does not run (it runs the indexers); call it without `refresh` to read the index on disk"
+            )
+        } else {
+            format!("`{name}` does not run")
+        };
         Some(format!(
-            "refused: plan mode is on, so `{name}` does not run. Only read_file, list_dir, load_rules, todo and these commands run: {}. Do not try other ways to change files; finish by proposing a plan (the steps and the files to change). The user turns plan mode off with `/plan off`.",
+            "refused: plan mode is on, so {what}. Only {} (without `refresh`) and these commands run: {}. Do not try other ways to change files; finish by proposing a plan (the steps and the files to change). The user turns plan mode off with `/plan off`.",
+            PLAN_TOOLS.join(", "),
             commands.join(", ")
         ))
     }
@@ -292,6 +305,9 @@ impl ToolHelpers {
             "run_command" => Self::run_command(ctx, input, gate).await,
             "request_change" => Self::request_change(ctx, input),
             CHECK_TOOL => Self::connor_check(ctx, input).await,
+            SCIP_TOOL => ScipToolHelpers::run(ctx.workspace_root, ctx.scope, input)
+                .await
+                .map(|text| ToolOutcome::ok(Self::cap(text))),
             "delegate" | "todo" => Err(format!("`{name}` runs only inside the agent loop")),
             other => Err(format!("unknown tool `{other}`")),
         };
