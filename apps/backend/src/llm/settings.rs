@@ -1,5 +1,6 @@
 use super::{
-    AnthropicClient, LlmError, ModelClient, OpenAiClient, OpenAiConfig, Provider, ReplayClient,
+    AnthropicClient, DefaultProvider, LlmError, ModelClient, OpenAiClient, OpenAiConfig, Provider,
+    ReplayClient,
 };
 
 /// Which provider and model to use. Shared by `connor chat` and the server.
@@ -76,13 +77,16 @@ impl ModelSettings {
         )
     }
 
-    /// `CONNOR_PROVIDER`, default Anthropic. Fails for an unknown provider.
+    /// `CONNOR_PROVIDER`, default Anthropic. Fails for an unknown provider and for a named
+    /// instance (`openrouter:work`, `cli:<id>`): that one has no client of the provider's
+    /// own key; read it with [`DefaultProvider::from_vars`].
     pub fn env_provider(var: &dyn Fn(&str) -> Option<String>) -> Result<Provider, LlmError> {
-        match Self::read(var, "CONNOR_PROVIDER") {
-            None => Ok(Provider::Anthropic),
-            Some(raw) => Provider::parse(&raw).ok_or_else(|| LlmError::Config {
+        match DefaultProvider::from_vars(var)? {
+            DefaultProvider::Api(account) if account.instance.is_none() => Ok(account.provider),
+            named => Err(LlmError::Config {
                 reason: format!(
-                    "CONNOR_PROVIDER `{raw}` is not `anthropic`, `openai` or `openrouter`"
+                    "model.provider `{}` is a provider instance; threads start on it, but it has no client of a provider's own key",
+                    named.label()
                 ),
             }),
         }
@@ -253,6 +257,14 @@ mod tests {
 
         let bad = ModelSettings::from_vars(&vars(&[("CONNOR_PROVIDER", "gemini")])).unwrap_err();
         assert!(bad.to_string().contains("openrouter"));
+        let named =
+            ModelSettings::from_vars(&vars(&[("CONNOR_PROVIDER", "cli:claude")])).unwrap_err();
+        assert!(
+            named
+                .to_string()
+                .contains("`cli:claude` is a provider instance"),
+            "{named}"
+        );
     }
 
     #[test]

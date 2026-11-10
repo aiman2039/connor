@@ -87,6 +87,7 @@ impl CliThreadTurn<'_> {
             scope: &scope,
             states: &states,
             id: &self.header.id,
+            quota_root: self.workspace_root,
             cancel: self.cancel,
             events: &events,
         };
@@ -168,6 +169,8 @@ struct Pass<'p> {
     scope: &'p CliScope,
     states: &'p CliStates,
     id: &'p str,
+    /// Where the adapter's quota windows are kept (#669).
+    quota_root: &'p std::path::Path,
     cancel: Option<&'p RunCancel>,
     events: &'p mpsc::UnboundedSender<CliEvent>,
 }
@@ -183,6 +186,7 @@ impl Pass<'_> {
             resume: session.as_deref(),
             prompt,
             cancel: self.cancel,
+            quota_root: Some(self.quota_root),
         }
         .run(tx);
         let forward = async {

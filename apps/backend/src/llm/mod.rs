@@ -8,6 +8,7 @@
 mod accounts;
 mod adapter_version;
 mod anthropic;
+mod default_provider;
 mod instances;
 mod limits;
 mod one_shot;
@@ -15,6 +16,7 @@ mod openai;
 mod opencode;
 mod pool;
 mod prices;
+mod quota;
 mod replay;
 mod retry;
 mod scripted;
@@ -29,6 +31,7 @@ use retry::{RetryHelpers, RetryPolicy};
 
 pub use accounts::{ApiAccount, InstanceKeyState};
 pub use anthropic::AnthropicClient;
+pub use default_provider::DefaultProvider;
 pub use instances::{
     ApiInstance, CliLaunch, InstanceConfig, InstanceDriver, InstanceHost, InstanceStatus,
     PROVIDERS_FILE_ENV, ProviderInstance, ProviderInstances, SystemHost,
@@ -39,6 +42,7 @@ pub use openai::{OpenAiClient, OpenAiConfig};
 pub use opencode::OpenCodeApprovals;
 pub use pool::{ModelChoice, ModelPool, ProviderKeyState};
 pub use prices::{CostEstimate, ModelPrice, PRICES_AS_OF, PRICES_KEY, PriceRow, PriceTable};
+pub use quota::{CLAUDE_RATE_LIMIT_META, CliQuota, CliQuotas, QuotaWindow};
 pub use replay::{RecordedCall, RecordedPrompt, RecordingClient, ReplayClient, ReplayMatcher};
 pub use scripted::{RecordedRequest, ScriptedClient};
 pub use settings::ModelSettings;

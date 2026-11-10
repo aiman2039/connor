@@ -383,8 +383,13 @@ export interface AgentModelChoice {
 
 /** GET /api/agent/models */
 export interface AgentModels {
-  /** The server's model (CONNOR_PROVIDER / CONNOR_MODEL); null when it has no key. */
-  default: AgentModelChoice | null;
+  /** The server's API model (CONNOR_PROVIDER / CONNOR_MODEL); null when it has no key or
+   * the default is a CLI instance. A named API instance comes as `instance`. */
+  default: (AgentModelChoice & { instance?: string }) | null;
+  /** What `model.provider` names: `anthropic`, `openrouter:work` or `cli:<id>` (#669). */
+  defaultProvider?: string;
+  /** Why `model.provider` cannot be used (an unknown instance). */
+  defaultError?: string;
   /** Curated models of each provider with a key, plus the default. */
   available: (AgentModelChoice & { label: string })[];
   /** Providers with a key. */
@@ -405,6 +410,26 @@ export interface AgentCliInstance {
   reason?: string | null;
   adapter?: string | null;
   configDir: string;
+  /** The last 5-hour and weekly quota windows its adapter reported (#669). */
+  quota?: CliQuota;
+}
+
+/** A quota window exactly as the CLI's ACP adapter reported it. */
+export interface QuotaWindow {
+  /** `five_hour`, `seven_day`, `seven_day_opus`, … */
+  kind: string;
+  /** As reported (the Claude SDK's `utilization`); absent = not sent. */
+  utilization?: number;
+  resetsAtMs?: number;
+  status?: string;
+  seenMs: number;
+}
+
+/** A CLI instance's last reported quota; a missing window is n/a, never estimated. */
+export interface CliQuota {
+  fiveHour?: QuotaWindow | null;
+  weekly?: QuotaWindow | null;
+  windows: Record<string, QuotaWindow>;
 }
 
 /** A delegated child thread's state, as the caller's stream gets it. */

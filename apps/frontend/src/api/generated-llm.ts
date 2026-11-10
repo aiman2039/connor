@@ -51,7 +51,51 @@ adapter: string | null,
 /**
  * The account's config folder.
  */
-configDir: string, };
+configDir: string, 
+/**
+ * A CLI instance's last reported 5-hour and weekly quota windows (#669); set by the
+ * routes from the repo's `.connor-state`, `None` for an API instance.
+ */
+quota?: CliQuota, };
+
+/**
+ * One quota window as the adapter reported it.
+ */
+export type QuotaWindow = { 
+/**
+ * The adapter's name for the window (`five_hour`, `seven_day`, `seven_day_opus`).
+ */
+kind: string, 
+/**
+ * The share used, exactly as reported (the SDK's `utilization`); `None` = not sent.
+ */
+utilization?: number, 
+/**
+ * When the window resets (ms since the epoch); `None` = not sent.
+ */
+resetsAtMs?: number, 
+/**
+ * The adapter's status word (`allowed`, `allowed_warning`, `rejected`).
+ */
+status?: string, 
+/**
+ * When Connor saw this report (ms since the epoch).
+ */
+seenMs: number, };
+
+/**
+ * A CLI instance's last known quota: the 5-hour and weekly windows, each `None` (n/a)
+ * until the adapter has reported it.
+ */
+export type CliQuota = { fiveHour?: QuotaWindow, 
+/**
+ * The `seven_day` window, else the last per-model weekly window.
+ */
+weekly?: QuotaWindow, 
+/**
+ * Every window seen, by kind (`seven_day_opus` next to `seven_day`).
+ */
+windows: { [key in string]: QuotaWindow }, };
 
 /**
  * How an instance runs.

@@ -5,6 +5,8 @@
 //! log or file ever holds it: the routes answer with [`ProvidersView`], which says where
 //! each key comes from but never the key.
 
+use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use axum::extract::{Path as AxumPath, State};
@@ -15,7 +17,9 @@ use serde::{Deserialize, Serialize};
 use super::{RouteHelpers, SharedState};
 use crate::agent::{DeleteInput, DeletedThread, ThreadHeader, ThreadLifecycle, ThreadStore};
 use crate::error::BackendError;
-use crate::llm::{ApiAccount, ModelChoice, ModelPool, Provider};
+use crate::llm::{
+    ApiAccount, CliQuota, CliQuotas, ModelChoice, ModelPool, Provider, ProviderInstances,
+};
 
 /// What the providers view says about key handling.
 pub const KEY_NOTE: &str = "A /login key is kept in memory for this Connor process only: it is never written to disk, logged or shown again, and it is gone when Connor stops. Environment keys cannot be cleared from here.";
@@ -57,6 +61,10 @@ pub struct ProvidersView {
     /// The server's model (`CONNOR_PROVIDER` / `CONNOR_MODEL`), when its provider has a key.
     pub default: Option<ModelChoice>,
     pub note: &'static str,
+    /// Each configured CLI instance's last reported quota windows (#669): `fiveHour` and
+    /// `weekly` are absent (n/a) until its adapter reports them.
+    #[serde(rename = "cliQuota", skip_serializing_if = "BTreeMap::is_empty")]
+    pub cli_quota: BTreeMap<String, CliQuota>,
 }
 
 impl ProvidersView {
@@ -93,7 +101,21 @@ impl ProvidersView {
             providers,
             default,
             note: KEY_NOTE,
+            cli_quota: BTreeMap::new(),
         }
+    }
+
+    /// Adds the saved quota of each CLI instance in `instances` (reads `root` only).
+    #[must_use]
+    pub fn with_cli_quota(mut self, instances: &ProviderInstances, root: &Path) -> Self {
+        let quotas = CliQuotas::new(root);
+        self.cli_quota = instances
+            .list()
+            .iter()
+            .filter(|i| i.config.driver.api_provider().is_none())
+            .map(|i| (i.id.clone(), quotas.load(&i.id)))
+            .collect();
+        self
     }
 
     /// Lines for a text view (`/providers` in the terminal UI).
@@ -254,7 +276,11 @@ impl RouteHelpers {
     }
 
     fn providers_view(state: &SharedState) -> ProvidersView {
-        ProvidersView::new(&state.models, Self::default_choice(state))
+        let view = ProvidersView::new(&state.models, Self::default_choice(state));
+        match ProviderInstances::load() {
+            Ok(instances) => view.with_cli_quota(&instances, &state.workspace_root),
+            Err(_) => view,
+        }
     }
 
     fn key_account(raw: &str) -> Result<ApiAccount, BackendError> {

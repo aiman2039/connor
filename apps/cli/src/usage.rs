@@ -29,7 +29,7 @@ impl UsageCommand {
         let threads = ThreadStore::new(&root)
             .summaries()
             .map_err(|e| e.to_string())?;
-        let report = UsageReport::of(&threads, PriceTable::current());
+        let report = UsageReport::of(&threads, PriceTable::current()).with_cli_quota(&root);
         Out::line(Self::render(&report, args.prices).trim_end());
         Ok(ExitCode::SUCCESS)
     }
@@ -63,6 +63,9 @@ impl UsageCommand {
                 n(|u| u.output_tokens),
                 cost
             ));
+            if let Some(quota) = &row.quota {
+                out.push_str(&format!("  quota {}\n", quota.summary()));
+            }
         }
         if report.instances.is_empty() {
             out.push_str("(no saved threads)\n");
@@ -135,6 +138,7 @@ mod tests {
                         micro_usd: Some(420_000),
                         price_source: Some("built-in 2026-11-10".into()),
                     },
+                    quota: None,
                 },
                 InstanceUsage {
                     instance: "cli:claude".into(),
@@ -142,6 +146,7 @@ mod tests {
                     threads: 1,
                     usage: None,
                     cost: CostEstimate::default(),
+                    quota: Some(connor_backend::llm::CliQuota::default()),
                 },
             ],
             total_micro_usd: 420_000,
@@ -154,6 +159,10 @@ mod tests {
         let cli = text.lines().find(|l| l.starts_with("cli:claude")).unwrap();
         assert_eq!(cli.matches("n/a").count(), 4, "{cli}");
         assert!(text.contains("1 thread(s) without an estimate"), "{text}");
+        assert!(
+            text.contains("  quota 5-hour: n/a · weekly: n/a\n"),
+            "{text}"
+        );
         assert!(text.contains("built-in 2026-11-10"), "{text}");
     }
 }

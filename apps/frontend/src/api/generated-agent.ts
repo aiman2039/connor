@@ -1,7 +1,7 @@
 // Generated from the Rust API types by `CONNOR_UPDATE_CONTRACTS=1 cargo test -p connor-backend contract`.
 // Do not edit: `cargo test` fails when this file is stale.
 
-import type { CostEstimate, PriceRow, RateLimit, StopReason, Usage } from './generated-llm';
+import type { CliQuota, CostEstimate, PriceRow, RateLimit, StopReason, Usage } from './generated-llm';
 import type { HookEvent, PromptWrapFields } from './generated-scope';
 
 /**
@@ -74,7 +74,11 @@ instance: string, model: string, threads: number,
 /**
  * Summed tokens; `None` = the instance reports no token counts (n/a).
  */
-usage: Usage | null, cost: CostEstimate, };
+usage: Usage | null, cost: CostEstimate, 
+/**
+ * A CLI instance's last reported quota windows (#669); `None` for an API instance.
+ */
+quota?: CliQuota, };
 
 /**
  * Usage per instance, most expensive first, with the price table it used.

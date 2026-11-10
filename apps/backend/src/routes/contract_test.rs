@@ -219,6 +219,8 @@ fn declaration_list() -> Vec<Declaration> {
         super::AgentModelOption,
         super::AgentModels,
         crate::llm::InstanceStatus,
+        crate::llm::QuotaWindow,
+        crate::llm::CliQuota,
         crate::llm::InstanceDriver,
         super::agent::WorktreeView,
         crate::agent::ThreadStatus,

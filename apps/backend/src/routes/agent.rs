@@ -104,6 +104,15 @@ pub struct AgentModels {
     /// `model.*` keys that the managed settings lock: a choice with another value is
     /// refused.
     pub locks: Vec<SettingLock>,
+    /// What `model.provider` names (`anthropic`, `openrouter:work`, `cli:claude-work`):
+    /// a new thread starts on it. Absent when the setting is not valid.
+    #[serde(rename = "defaultProvider", skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub default_provider: Option<String>,
+    /// Why `model.provider` cannot be used (an unknown instance).
+    #[serde(rename = "defaultError", skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub default_error: Option<String>,
 }
 
 impl AgentModels {
@@ -116,6 +125,8 @@ impl AgentModels {
             available: Vec::new(),
             providers,
             instances: Vec::new(),
+            default_provider: None,
+            default_error: None,
             locks: LayeredSettings::locks()
                 .into_iter()
                 .filter(|l| l.key.starts_with("model."))
@@ -488,8 +499,14 @@ impl RouteHelpers {
             model,
             forge,
         } = input;
+        let default_cli = match model.provider {
+            None => Self::default_cli()?,
+            Some(_) => None,
+        };
         let (provider, model) = if let Some(cli) = Self::cli_choice(model.provider.as_deref()) {
             cli?
+        } else if let Some(cli) = default_cli {
+            cli
         } else {
             let choice = Self::choose_model(state, model, None)?;
             (choice.account().label(), choice.model)
@@ -824,8 +841,12 @@ impl RouteHelpers {
         let default = Self::default_choice(&state);
         let mut models = AgentModels::new(default, state.models.available())
             .with_api_instances(&state.models.available_instances());
+        match Self::configured_default() {
+            Ok(configured) => models.default_provider = Some(configured.label()),
+            Err(reason) => models.default_error = Some(reason),
+        }
         models.instances = ProviderInstances::load()
-            .map(|instances| instances.statuses(&SystemHost))
+            .map(|instances| instances.statuses_with_quota(&SystemHost, &state.workspace_root))
             .unwrap_or_default();
         Json(models)
     }
@@ -1207,12 +1228,7 @@ impl RouteHelpers {
             (None, Some(model), Some(fallback)) => ModelChoice::on(fallback.account(), model),
             (None, _, None) => {
                 return Err(BackendError::ModelUnavailable {
-                    reason: state
-                        .model
-                        .as_ref()
-                        .err()
-                        .cloned()
-                        .unwrap_or_else(|| "no model configured".to_string()),
+                    reason: Self::no_default_reason(state),
                 });
             }
             (Some(raw), model, fallback) => {
@@ -1231,50 +1247,8 @@ impl RouteHelpers {
         Ok(choice)
     }
 
-    /// The server's model: the one built at startup, else the configured one
-    /// (`CONNOR_PROVIDER` / `CONNOR_MODEL`) once its provider has a key (a `/login` key).
-    pub(super) fn default_choice(state: &SharedState) -> Option<ModelChoice> {
-        if let Ok(handle) = &state.model {
-            let account = ApiAccount::of(handle.settings.provider);
-            return Some(ModelChoice::on(account, handle.settings.model.clone()));
-        }
-        ModelSettings::from_env()
-            .ok()
-            .filter(|settings| state.models.has_key(settings.provider))
-            .map(|settings| ModelChoice::on(ApiAccount::of(settings.provider), settings.model))
-    }
-
-    /// The default model and its client from the pool, as threads get theirs: a `/login`
-    /// key of its provider wins over the startup client and the environment key. The error
-    /// says why there is no model (never a key).
-    pub(super) fn default_model(
-        state: &SharedState,
-    ) -> Result<(Arc<ModelClient>, ModelChoice), String> {
-        let Some(choice) = Self::default_choice(state) else {
-            return Err(state
-                .model
-                .as_ref()
-                .err()
-                .cloned()
-                .unwrap_or_else(|| "no model configured".to_string()));
-        };
-        let client = state
-            .models
-            .client(choice.provider)
-            .map_err(|err| err.to_string())?;
-        Ok((client, choice))
-    }
-
-    /// `anthropic claude-opus-5-5`: the default model's label, or `unavailable`.
-    pub(super) fn default_label(state: &SharedState) -> String {
-        Self::default_choice(state).map_or_else(
-            || "unavailable".to_string(),
-            |c| format!("{} {}", c.provider.as_str(), c.model),
-        )
-    }
-
     /// A provider (`openrouter`) or a named API instance (`openrouter:work`).
-    fn parse_account(raw: &str) -> Result<ApiAccount, BackendError> {
+    pub(super) fn parse_account(raw: &str) -> Result<ApiAccount, BackendError> {
         ApiAccount::parse(raw).ok_or_else(|| BackendError::BadRequest {
             reason: format!(
                 "provider `{raw}` is not `anthropic`, `openai`, `openrouter` or an API instance `<provider>:<id>`"

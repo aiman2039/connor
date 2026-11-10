@@ -199,11 +199,16 @@ impl TuiCommand {
         if !root.join(&scope).is_dir() {
             return Err(format!("scope `{scope}` is not a folder in the repo"));
         }
-        let settings = ModelHelpers::settings(&args.llm, &ModelHelpers::env)?;
+        let (settings, instance) = ModelHelpers::settings_and_default(
+            &args.llm,
+            &ModelHelpers::env,
+            &ModelHelpers::instances,
+        )?;
         Ok(NewThreadDefaults {
             scope,
             goal: args.goal.clone(),
             settings,
+            instance,
             worktree: !args.no_worktree,
         })
     }

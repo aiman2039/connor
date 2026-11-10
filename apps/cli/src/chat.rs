@@ -12,10 +12,10 @@ use connor_backend::agent::{
     Decision, ForgeItem, ForgeStart, Gh, HandoffHelpers, NewWorktree, RequestStore, RunEnd,
     RunLimits, ThreadHeader, ThreadLock, ThreadStore, ThreadWorktree, WorktreeHelpers,
 };
-use connor_backend::config::HarnessConfig;
+use connor_backend::config::{HarnessConfig, LayeredSettings};
 use connor_backend::llm::{
-    ApiAccount, ApiInstance, ContentBlock, Message, ModelClient, ModelPool, ModelResponse,
-    ModelSettings, ProviderInstances, Role, ScriptedClient, StopReason, Usage,
+    ApiAccount, ApiInstance, ContentBlock, DefaultProvider, Message, ModelClient, ModelPool,
+    ModelResponse, ModelSettings, ProviderInstances, Role, ScriptedClient, StopReason, Usage,
 };
 
 use crate::RootHelpers;
@@ -108,7 +108,8 @@ impl ChatCommand {
             Self::remove_worktree(&root, id, args.force)?;
             return Ok(ExitCode::SUCCESS);
         }
-        let cli_instance = args.instance.is_some() && Self::api_instance(args).is_none();
+        let instance = Self::instance(args)?;
+        let cli_instance = instance.is_some() && Self::api_instance(instance.as_deref()).is_none();
         if cli_instance || Self::is_cli_thread(&store, args.resume.as_deref()) {
             let message = args
                 .message
@@ -119,7 +120,7 @@ impl ChatCommand {
                 root: &root,
                 scope: &args.scope,
                 goal: &args.goal,
-                instance: args.instance.as_deref(),
+                instance: instance.as_deref(),
                 resume: args.resume.as_deref(),
                 no_worktree: args.no_worktree,
                 message,
@@ -139,7 +140,7 @@ impl ChatCommand {
             None => None,
         };
         let (lock, header, thread, saved, handoff) =
-            Self::open_thread(args, &store, &root, item.as_ref())?;
+            Self::open_thread(args, &store, &root, item.as_ref(), instance.as_deref())?;
         let message = args
             .message
             .clone()
@@ -186,10 +187,37 @@ impl ChatCommand {
         Ok(ExitCode::SUCCESS)
     }
 
-    /// The named API instance `--instance` names (`None` for a CLI instance or none).
-    fn api_instance(args: &ChatArgs) -> Option<ApiInstance> {
-        let id = args.instance.as_deref()?;
-        ProviderInstances::load().ok()?.get(id)?.api()
+    /// The instance a new thread starts on: `--instance` (refused when a managed
+    /// `model.provider` lock names something else), else the instance `model.provider`
+    /// names when no `--provider` is given (#669); `None` with `--resume`.
+    fn instance(args: &ChatArgs) -> Result<Option<String>, String> {
+        if let Some(id) = &args.instance {
+            let label = match Self::api_instance(Some(id)) {
+                Some(api) => api.label(),
+                None => format!("cli:{id}"),
+            };
+            if let Some(reason) = LayeredSettings::model_conflict(Some(&label), None, None) {
+                return Err(reason);
+            }
+            return Ok(Some(id.clone()));
+        }
+        if args.resume.is_some() {
+            return Ok(None);
+        }
+        let (_, named) = ModelHelpers::settings_and_default(
+            &args.llm,
+            &ModelHelpers::env,
+            &ModelHelpers::instances,
+        )?;
+        Ok(named.map(|named| match named {
+            DefaultProvider::Api(account) => account.instance.unwrap_or_default(),
+            DefaultProvider::Cli(id) => id,
+        }))
+    }
+
+    /// The named API instance `id` names (`None` for a CLI instance or none).
+    fn api_instance(id: Option<&str>) -> Option<ApiInstance> {
+        ProviderInstances::load().ok()?.get(id?)?.api()
     }
 
     /// `true` when `resume` names a thread that runs on a CLI instance.
@@ -247,6 +275,7 @@ impl ChatCommand {
         store: &ThreadStore,
         root: &Path,
         item: Option<&ForgeItem>,
+        instance: Option<&str>,
     ) -> Result<(ThreadLock, ThreadHeader, AgentThread, usize, Option<String>), String> {
         if let Some(id) = &args.resume {
             let lock = store.lock(id).map_err(|err| err.to_string())?;
@@ -266,7 +295,7 @@ impl ChatCommand {
         if !root.join(&scope).is_dir() {
             return Err(format!("scope `{scope}` is not a folder in the repo"));
         }
-        let (settings, account) = match Self::api_instance(args) {
+        let (settings, account) = match Self::api_instance(instance) {
             // A named API instance: `--model` (required for OpenAI and OpenRouter) on its key.
             Some(api) => {
                 let effort = ModelHelpers::effort(&args.llm, &ModelHelpers::env);

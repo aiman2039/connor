@@ -84,6 +84,9 @@ pub struct CliTurn<'a> {
     pub prompt: &'a str,
     /// Stops the turn: Connor sends `session/cancel` and waits for the agent to end it.
     pub cancel: Option<&'a RunCancel>,
+    /// The repo whose `.connor-state/cli-quota` keeps the quota windows the adapter reports
+    /// (`llm::CliQuotas`); `None` keeps nothing.
+    pub quota_root: Option<&'a std::path::Path>,
 }
 
 /// How the turn ended.
@@ -174,7 +177,19 @@ impl CliTurn<'_> {
         if end.is_err() {
             on_end.report(CliRunState::Idle, None);
         }
+        self.keep_quota(&on_end);
         end.map_err(|err| Self::with_stderr(err, &process))
+    }
+
+    /// Saves the quota windows of this turn, also after an error (a used-up limit).
+    fn keep_quota(&self, shared: &Shared) {
+        let windows = std::mem::take(&mut shared.mapper().quota);
+        if let Some(root) = self.quota_root
+            && let Err(err) =
+                crate::llm::CliQuotas::new(root).record(&self.launch.instance, &windows)
+        {
+            tracing::warn!("cannot save the quota of {}: {err}", self.launch.instance);
+        }
     }
 
     async fn converse(

@@ -1,4 +1,4 @@
-import type { AgentModelChoice, AgentModels } from './types.js';
+import type { AgentModelChoice, AgentModels, CliQuota, QuotaWindow } from './types.js';
 
 /** `provider · model`, as the model chip shows it. */
 export function modelLabel(choice: AgentModelChoice): string {
@@ -78,11 +78,32 @@ export function modelOptions(
 
 /** The model a new thread or fork starts with: the current thread's, else the server default. */
 export function initialModel(
-  models: Pick<AgentModels, 'default'> | null,
+  models: Pick<AgentModels, 'default' | 'defaultProvider' | 'instances'> | null,
   current?: AgentModelChoice | null,
 ): AgentModelChoice | null {
   if (current) return { provider: current.provider, model: current.model };
-  return models?.default ?? null;
+  const configured = models?.defaultProvider;
+  if (configured?.startsWith('cli:')) {
+    const instance = models?.instances?.find((i) => `cli:${i.id}` === configured);
+    if (instance) return { provider: configured, model: instance.driver };
+  }
+  const fallback = models?.default;
+  if (!fallback) return null;
+  const provider = fallback.instance ? `${fallback.provider}:${fallback.instance}` : fallback.provider;
+  return { provider, model: fallback.model };
+}
+
+/** `5-hour: 0.82 used (allowed_warning), resets … · weekly: n/a`: only what the adapter
+ * reported; a window it never sent is n/a. */
+export function quotaText(quota: CliQuota | null | undefined): string {
+  const one = (w: QuotaWindow | null | undefined) => {
+    if (!w) return 'n/a';
+    const parts = [w.utilization === undefined ? 'n/a used' : `${w.utilization} used`];
+    if (w.status) parts[0] += ` (${w.status})`;
+    if (w.resetsAtMs !== undefined) parts.push(`resets ${new Date(w.resetsAtMs).toISOString().slice(0, 16).replace('T', ' ')} UTC`);
+    return parts.join(', ');
+  };
+  return `5-hour: ${one(quota?.fiveHour)} · weekly: ${one(quota?.weekly)}`;
 }
 
 /** A free-text model id for `provider`, or null when it is empty or has spaces. */

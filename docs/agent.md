@@ -704,7 +704,7 @@ first source that sets it, highest first:
 
 | Key | Variable | Default | In `.connor.jsonc` |
 | --- | --- | --- | --- |
-| `model.provider` | `CONNOR_PROVIDER` | `anthropic` | no |
+| `model.provider` | `CONNOR_PROVIDER` | `anthropic` (or `openai`, `openrouter`, an API instance `<provider>:<id>`, a CLI instance `cli:<id>`) | no |
 | `model.name` | `CONNOR_MODEL` | the provider's default | no |
 | `model.effort` | `CONNOR_EFFORT` | `high` | no |
 | `model.fallback` | `CONNOR_FALLBACK` | `off` (see [Rate limits](#rate-limits-and-fallback)) | no |
@@ -715,6 +715,21 @@ first source that sets it, highest first:
 | `watch` | `CONNOR_WATCH` | `on` | yes |
 | `index.skip` | `CONNOR_SKIP_INDEX` | none (`typescript`, `rust`, `python`, `go`, comma-separated: like `--skip-index`) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `tools.fetch` | `CONNOR_FETCH_TOOLS` | `ask` (`on`: fetch the pinned scip-typescript without asking; `off`: never ask) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
+
+`model.provider` may name a provider instance from `~/.connor/providers.jsonc` (#669):
+`openrouter:work` (an API instance, its own key only, with `model.name` or the provider's
+first curated model) or `cli:claude-work` (a CLI instance). New threads with no provider
+then start on it: the web UI's New thread (`GET /api/agent/models` `defaultProvider`),
+`POST /api/agent/threads` without `provider`, `connor chat` without `--provider` /
+`--instance`, and `connor tui` until `/model` picks another default. `--provider` still
+picks a provider's own key. An instance that is not in the providers file (or has the
+other kind) is an error that names the setting: the server logs it, `GET /api/agent/models`
+gives it as `defaultError`, a new thread without a provider is refused with it, and
+`connor chat` / `connor tui` stop with it; no other account is used instead. One-shot asks
+that use the server's default model (chart asks without a chosen model) need an API model,
+so with a CLI default they say so; `connor init --auto` says to use `--instance`. A managed
+`model.provider` lock may name an instance too: other choices (flags, `/model`, the picker,
+`connor chat --instance`) are refused unless they are that same label.
 
 Keys are nested objects; `true` / `false` mean `on` / `off`. `notify` is a value, or an
 object with `kinds` (the value) and `os`:
@@ -755,6 +770,21 @@ model for all its tokens, and no discounts, batch tiers or long-context surcharg
 OpenRouter models use the price of the model id after `vendor/`. A model without a price
 shows `cost n/a`. CLI provider instances (`cli:<id>`) report no tokens, so their tokens and
 cost are `n/a`, never a guess.
+
+CLI quota windows (#669): a CLI instance row (`connor usage`, `GET /api/usage`
+`threads.instances[].quota`, `GET /api/agent/models` `instances[].quota`,
+`GET /api/agent/providers` `cliQuota`, web Settings → Providers) shows the last 5-hour and
+weekly subscription windows its ACP adapter reported, as reported (`utilization`,
+`status`, reset time, when Connor saw it), else `n/a`. Connor asks for nothing (no
+session, no login): it keeps what a turn's `usage_update` `_meta` carried, per instance,
+in `.connor-state/cli-quota/<id>.json`, so a value is as old as its `seen` time and
+another repo's turns do not update it. What the adapters send (checked 2026-11-10):
+`claude-agent-acp` forwards the Claude SDK's `rate_limit_info` under
+`_meta["_claude/rateLimit"]` (`rateLimitType` `five_hour`, `seven_day`, per-model
+`seven_day_*`, `utilization`, `resetsAt`, `status`), and only when the SDK emits one,
+usually near a limit; `codex-acp` stores Codex's rate-limit snapshots but was not found to send them, and
+`opencode acp` sends none, so Codex and OpenCode windows stay `n/a`. ACP itself has no
+quota field (`usage_update` carries context tokens and cost only).
 
 The `prices` key, in any settings file above (managed, local, shared or user; there is
 no variable), sets the price of a model id in USD per million tokens; a higher file wins

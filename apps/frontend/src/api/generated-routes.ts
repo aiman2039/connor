@@ -102,7 +102,16 @@ instances: Array<InstanceStatus>,
  * `model.*` keys that the managed settings lock: a choice with another value is
  * refused.
  */
-locks: Array<SettingLock>, };
+locks: Array<SettingLock>, 
+/**
+ * What `model.provider` names (`anthropic`, `openrouter:work`, `cli:claude-work`):
+ * a new thread starts on it. Absent when the setting is not valid.
+ */
+defaultProvider?: string, 
+/**
+ * Why `model.provider` cannot be used (an unknown instance).
+ */
+defaultError?: string, };
 
 export type AgentWorktree = { 
 /**

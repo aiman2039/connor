@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use super::gate::ToolInfo;
 use super::mode::ModeState;
 use crate::agent::AgentEvent;
+use crate::llm::QuotaWindow;
 
 /// Tool result text sent on, at most this many characters.
 const RESULT_CHARS: usize = 4_000;
@@ -27,6 +28,8 @@ pub(super) struct UpdateMapper {
     /// The pinned mode, and the mode the agent switched to instead.
     pub pinned: String,
     pub left_mode: Option<String>,
+    /// Quota windows the adapter reported in `usage_update` `_meta` this turn (#669).
+    pub quota: Vec<QuotaWindow>,
 }
 
 impl UpdateMapper {
@@ -56,6 +59,14 @@ impl UpdateMapper {
         if self.replaying {
             return Vec::new();
         }
+        if let SessionUpdate::UsageUpdate(usage) = &update
+            && let Some(window) = usage
+                .meta
+                .as_ref()
+                .and_then(|meta| QuotaWindow::from_meta(meta, Self::now_ms()))
+        {
+            self.quota.push(window);
+        }
         if let SessionUpdate::AgentMessageChunk(chunk) = &update {
             if let ContentBlock::Text(text) = &chunk.content {
                 self.text.push_str(&text.text);
@@ -73,6 +84,12 @@ impl UpdateMapper {
             _ => {}
         }
         events
+    }
+
+    fn now_ms() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64)
     }
 
     /// The joined agent text since the last event, as one message.

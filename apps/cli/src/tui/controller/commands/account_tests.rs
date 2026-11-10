@@ -54,6 +54,7 @@ fn controller(root: &Path, worktree: bool) -> Controller {
             scope: "a".into(),
             goal: "g".into(),
             settings: ModelSettings::new(Provider::Anthropic, None, "high").unwrap(),
+            instance: None,
             worktree,
         },
         clients: ClientSource::Fixed(Arc::new(TuiCommand::scripted(Vec::new()))),
