@@ -51,6 +51,7 @@ PUT /api/agent/threads/{id}/summary
 POST /api/agent/threads/{id}/title
 POST /api/agent/threads/{id}/worktree
 GET /api/check
+GET /api/check/explain/{code}
 GET /api/check/history
 GET /api/commands
 POST /api/commands/expand

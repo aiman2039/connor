@@ -171,6 +171,16 @@ pub struct CompareQuery {
     pub base: String,
 }
 
+/// `GET /api/check/explain/{code}`: the page of `connor check --explain <code>`.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct CodeExplanation {
+    /// The code in upper case, e.g. `C0004`.
+    pub code: String,
+    /// The full explanation page.
+    pub text: String,
+}
+
 #[derive(Deserialize)]
 pub struct TrendQuery {
     /// How many of the last commits; default 20, at most 100.
@@ -506,6 +516,22 @@ impl RouteHelpers {
             reason: format!("compare task failed: {err}"),
         })??;
         Ok(Json(diff))
+    }
+
+    /// `GET /api/check/explain/{code}`: the text of `connor check --explain <code>`;
+    /// an unknown code is 404.
+    pub(super) async fn explain_code(
+        axum::extract::Path(raw): axum::extract::Path<String>,
+    ) -> Result<Json<CodeExplanation>, BackendError> {
+        let code = crate::check::Code::parse(&raw.to_ascii_uppercase()).ok_or_else(|| {
+            BackendError::NotFound {
+                item: format!("check code {raw}"),
+            }
+        })?;
+        Ok(Json(CodeExplanation {
+            code: code.to_string(),
+            text: code.explain().to_string(),
+        }))
     }
 
     pub(super) async fn findings_trend(
@@ -1516,6 +1542,19 @@ mod tests {
             hot,
             json!({ "range": "HEAD~1..working tree", "components": { "a": 2 } })
         );
+    }
+
+    #[tokio::test]
+    async fn explain_route_returns_the_cli_page_and_404_for_an_unknown_code() {
+        let root = repo();
+        let state = SharedState::new(root.to_path_buf(), Err("no model".to_string()));
+        let (status, body) =
+            call(Arc::clone(&state), "GET", "/api/check/explain/c0004", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(body["code"], "C0004");
+        assert_eq!(body["text"], crate::check::Code::C0004.explain());
+        let (status, _) = call(state, "GET", "/api/check/explain/C9999", None).await;
+        assert_eq!(status, axum::http::StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

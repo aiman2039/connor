@@ -255,6 +255,7 @@ impl RouteHelpers {
             )
             .route("/check", get(Self::run_check))
             .route("/check/history", get(Self::findings_trend))
+            .route("/check/explain/{code}", get(Self::explain_code))
             .route("/commands", get(Self::list_commands))
             .route("/commands/expand", post(Self::expand_command))
             .route("/init", post(Self::init_spec))

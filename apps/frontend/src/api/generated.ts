@@ -258,6 +258,19 @@ entry: HistoryEntry | null, };
 export type FindingsTrend = { commits: Array<TrendCommit>, };
 
 /**
+ * `GET /api/check/explain/{code}`: the page of `connor check --explain <code>`.
+ */
+export type CodeExplanation = { 
+/**
+ * The code in upper case, e.g. `C0004`.
+ */
+code: string, 
+/**
+ * The full explanation page.
+ */
+text: string, };
+
+/**
  * Calls observed from one component into another.
  */
 export type RuntimeEdge = { from: string, to: string, 

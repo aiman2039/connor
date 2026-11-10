@@ -4,6 +4,7 @@ import type {
   AgentDecision,
   CheckResponse,
   FilePreview,
+  CodeExplanation,
   FindingsTrend,
   GraphDiff,
   HeatReport,
@@ -139,6 +140,8 @@ export const api = {
   heat: () => get<HeatReport>('/api/heat'),
   /** Saved check runs of the last `limit` commits, oldest first. */
   checkHistory: (limit = 20) => get<FindingsTrend>(`/api/check/history?limit=${limit}`),
+  /** The page of `connor check --explain <code>`. */
+  explainCode: (code: string) => get<CodeExplanation>(`/api/check/explain/${encodeURIComponent(code)}`),
   /** Posts a `tracing` JSON-lines trace as is (no JSON wrapper). */
   runtime: (trace: Blob): Promise<RuntimeReport> =>
     request<RuntimeReport>('/api/graph/runtime', {

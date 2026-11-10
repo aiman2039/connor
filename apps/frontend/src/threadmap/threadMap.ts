@@ -99,12 +99,18 @@ export function threadMark(map: ThreadMap, folder: string): ThreadMark | undefin
 }
 
 /** Stroke of each arrow kind. */
-export const THREAD_EDGE_STYLE: Record<ThreadEdgeKind, { color: string; dash?: string }> = {
-  added: { color: 'var(--ok)' },
-  removed: { color: 'var(--danger)', dash: '6 4' },
-  request: { color: 'var(--warn)', dash: '4 3' },
-  delegate: { color: 'var(--accent)', dash: '1 4' },
+export const THREAD_EDGE_STYLE: Record<ThreadEdgeKind, { color: string; dash?: string; label: string }> = {
+  added: { color: 'var(--ok)', label: 'uses added' },
+  removed: { color: 'var(--danger)', dash: '6 4', label: 'uses removed' },
+  request: { color: 'var(--warn)', dash: '4 3', label: 'change request' },
+  delegate: { color: 'var(--accent)', dash: '1 4', label: 'delegated' },
 };
+
+/** The arrow kinds that `edges` draw, in legend order. */
+export function threadKindsDrawn(edges: readonly Pick<ThreadEdge, 'kind'>[]): ThreadEdgeKind[] {
+  const kinds = new Set(edges.map((e) => e.kind));
+  return (Object.keys(THREAD_EDGE_STYLE) as ThreadEdgeKind[]).filter((k) => kinds.has(k));
+}
 
 /** Footer text: `thread: scope a · 3 touched · 1 added · 1 request`. */
 export function threadSummary(map: ThreadMap): string {

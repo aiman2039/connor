@@ -63,6 +63,7 @@ fn typescript() -> String {
         crate::check::HistoryEntry,
         crate::check::TrendCommit,
         crate::check::FindingsTrend,
+        super::graph::CodeExplanation,
         crate::runtime::RuntimeEdge,
         crate::runtime::RuntimeReport,
         crate::queue::ItemState,

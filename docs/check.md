@@ -35,7 +35,7 @@ unused `allow C0004` shows up only once stage 3 runs.
 
 ## Codes
 
-`connor check --explain <code>` prints the full page for a code, with an example.
+`connor check --explain <code>` prints the full page for a code, with an example. `GET /api/check/explain/{code}` returns the same page as `{code, text}` (404 for an unknown code); the chart opens it from an edge's `Why?`.
 
 | Code | Meaning | Typical fix | Suppress with `allow` | `--fix` |
 | --- | --- | --- | --- | --- |

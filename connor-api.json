@@ -11693,6 +11693,12 @@
       {
         "path": "connor_backend::routes::graph",
         "kind": "Struct",
+        "name": "CodeExplanation",
+        "signature": "pub struct CodeExplanation"
+      },
+      {
+        "path": "connor_backend::routes::graph",
+        "kind": "Struct",
         "name": "CompareQuery",
         "signature": "pub struct CompareQuery"
       },
@@ -11773,6 +11779,18 @@
         "kind": "Struct",
         "name": "TrendQuery",
         "signature": "pub struct TrendQuery"
+      },
+      {
+        "path": "connor_backend::routes::graph::CodeExplanation",
+        "kind": "Field",
+        "name": "code",
+        "signature": "pub code: String"
+      },
+      {
+        "path": "connor_backend::routes::graph::CodeExplanation",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
       },
       {
         "path": "connor_backend::routes::graph::CompareQuery",

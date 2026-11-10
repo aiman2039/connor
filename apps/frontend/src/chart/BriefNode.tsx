@@ -4,6 +4,7 @@ import { META_FILE } from '../files/componentFiles.js';
 import { EXTERNAL_KIND, OWN_FILES_KIND, hasSymbols } from './componentLevel.js';
 import { Sparkline } from './Sparkline.js';
 import type { TrendSeries } from './trend.js';
+import { findingsTitle } from './chartView.js';
 
 export interface BriefNodeData {
   title: string;
@@ -18,8 +19,8 @@ export interface BriefNodeData {
   childCount: number;
   commentCount: number;
   impacted: boolean;
-  /** `connor check` findings for this node (violations overlay); 0 when off. */
-  findings: number;
+  /** Codes of the `connor check` findings in this node (violations overlay); empty when off. */
+  findings: string[];
   /** Change heat 0..1 (0 = none / off). */
   heat: number;
   /** Findings per commit, oldest first (History: Trend); absent when off or none. */
@@ -132,9 +133,9 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         </h4>
         {isSymbol && d.line !== null && <span className="brief-line">:{d.line}</span>}
         {d.commentCount > 0 && <span className="brief-count">{d.commentCount}</span>}
-        {d.findings > 0 && (
-          <span className="brief-findings" title="connor check findings in this component">
-            ⚠ {d.findings}
+        {d.findings.length > 0 && (
+          <span className="brief-findings" title={findingsTitle(d.findings)}>
+            ⚠ {d.findings.length}
           </span>
         )}
         {d.boundary && (

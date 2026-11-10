@@ -925,6 +925,67 @@ button.scope-switch {
   height: 2px;
 }
 
+.chart-legend {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  min-width: 0;
+}
+
+.chart-legend .chart-legend-group {
+  gap: 10px;
+}
+
+.chart-legend b {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.edge-finding-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.edge-finding {
+  margin-top: 4px;
+}
+
+.edge-finding p {
+  margin: 2px 0 0;
+}
+
+/* The panel spans the inspector section instead of the narrow button. */
+.edge-findings {
+  position: relative;
+}
+
+.edge-findings .explain-popover {
+  position: static;
+}
+
+.edge-findings .explain-popover .popover-panel {
+  top: auto;
+  left: 0;
+  right: 0;
+  margin-top: 4px;
+}
+
+.explain-popover .popover-button {
+  min-height: 0;
+  padding: 1px 6px;
+  font-size: var(--fs-sm);
+}
+
+.explain-text {
+  max-height: 50vh;
+  margin: 0;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-mono);
+  white-space: pre-wrap;
+  color: var(--ink);
+}
+
 /* ---------- Graph nodes ---------- */
 
 .brief-node {
@@ -4388,8 +4449,9 @@ button.evidence-row:hover {
   flex: 0 1 auto;
 }
 .canvas-foot > .chart-legend {
-  flex: none;
+  flex: 0 1 auto;
   overflow: visible;
+  white-space: normal;
 }
 
 /* Tighter toolbar: the breadcrumb keeps its room. */

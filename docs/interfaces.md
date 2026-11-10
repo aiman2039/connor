@@ -91,6 +91,10 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     border and `never direct` is a `never direct` rule, and a grey `never →` badge (`⊘` on small cards) is a card
     whose own `never` covers the selected card. With no selection the footer counts the
     rules; a marked rule counts as drawn, not as `never not reached`.
+    An edge with a finding names its code in its label (`undeclared · C0004`). Click it: the
+    inspector lists each code with the finding's message and help, and `Why?` shows the
+    page of `connor check --explain <code>` (`GET /api/check/explain/{code}`; 404 for an
+    unknown code). The ⚠ badge of a card lists its finding codes on hover.
   - Layer: "By layer" lays the components out in bands by their spec `layer`, top layer
     first, from the root `layers` order (children inherit the layer of the component
     above them; components with no layer go in a band below the last). Dependencies that
@@ -101,6 +105,9 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     reviewed. "Refresh stale" asks the model to rewrite stale descriptions (saved as
     `draft`).
   - Trace: walk calls and data flow from the selected node.
+- **Legend** (under the chart): what each edge color means, one group per overlay that
+  draws something (Check, Flow, Compare, Runtime, Thread, the plain code edges, model
+  proposals, edges that go up a layer), listing only the kinds on screen.
 - **Matrix** (toolbar or canvas menu "Dependency matrix", components view): a dependency
   structure matrix of all components in place of the chart. Row uses column; a cell counts
   the symbols that cross (calls plus types, HTTP routes, a manifest line counts 1). Cells
