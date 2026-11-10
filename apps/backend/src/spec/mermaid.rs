@@ -252,7 +252,9 @@ impl MermaidHelpers {
             let arrow = match (step.kind, verdict == Some("open")) {
                 (StepKind::Call, false) => "->>",
                 (StepKind::TypeUse, false) => "-->>",
-                (StepKind::Call, true) => "-x",
+                // A chain of calls: the open (async) arrow.
+                (StepKind::Reach, false) => "-)",
+                (StepKind::Call | StepKind::Reach, true) => "-x",
                 (StepKind::TypeUse, true) => "--x",
             };
             // A violated step (C0012, C0018) sits in a red box.

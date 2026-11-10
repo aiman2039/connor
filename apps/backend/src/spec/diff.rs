@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{FlowStep, Spec, StepKind};
+use super::Spec;
 
 /// The changes between two versions of a spec. Each entry is one claim in words.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -96,21 +96,9 @@ impl SpecDiff {
             .flat_map(|flow| {
                 flow.steps
                     .iter()
-                    .map(|step| format!("flow {}: {}", flow.name, Self::step(step)))
+                    .map(|step| format!("flow {}: {}", flow.name, step.text()))
             })
             .collect()
-    }
-
-    fn step(step: &FlowStep) -> String {
-        let arrow = match step.kind {
-            StepKind::Call => "->",
-            StepKind::TypeUse => "=>",
-        };
-        let endpoint = |e: &super::Endpoint| match &e.symbol {
-            Some(symbol) => format!("{}.{symbol}", e.folder),
-            None => e.folder.clone(),
-        };
-        format!("{} {arrow} {}", endpoint(&step.from), endpoint(&step.to))
     }
 
     fn transitions(spec: &Spec) -> BTreeSet<String> {

@@ -1,10 +1,14 @@
 //! Flows from `.connor.md` must be connected paths of real calls (layout vs schematic).
 
+use std::collections::BTreeMap;
+
+use super::claims::{WitnessHop, Witnesses};
 use super::components::{Component, ComponentHelpers};
 use super::deps::DependencyHelpers;
 use super::diagnostic::{Code, Diagnostic, Stage};
+use super::reach::CallGraph;
 use crate::scip::{ScipGraph, ScipRef, ScipSymbol, SymbolPath, TYPE_KINDS, VALUE_KINDS};
-use crate::spec::{Endpoint, Flow, FlowStep, SPEC_FILE, StepKind};
+use crate::spec::{ClaimIds, Endpoint, Flow, FlowStep, SPEC_FILE, StepKind};
 
 /// How many candidates an ambiguous-name message lists.
 const SHOWN_CANDIDATES: usize = 3;
@@ -16,13 +20,26 @@ struct Resolved<'a> {
     symbol: Option<&'a ScipSymbol>,
 }
 
+/// What the whole SCIP graph gives every flow check, built once.
+struct CodeIndex<'a> {
+    graph: &'a ScipGraph,
+    folders: &'a [&'a str],
+    calls: CallGraph<'a>,
+    by_id: BTreeMap<&'a str, &'a ScipSymbol>,
+}
+
 /// One flow, checked against the code.
-struct FlowCheck<'a> {
+struct FlowCheck<'a, 'c> {
     component: &'a str,
     file: String,
     flow: &'a Flow,
-    folders: &'a [&'a str],
-    graph: &'a ScipGraph,
+    code: &'c CodeIndex<'a>,
+}
+
+/// The flow stage's findings, and the witness path of every step the code backs.
+pub(super) struct FlowOutcome {
+    pub(super) findings: Vec<Diagnostic>,
+    pub(super) witnesses: Witnesses,
 }
 
 pub(super) struct FlowHelpers;
@@ -35,8 +52,17 @@ impl FlowHelpers {
         components: &[Component],
         folders: &[&str],
         graph: &ScipGraph,
-    ) -> Vec<Diagnostic> {
-        let mut out = Vec::new();
+    ) -> FlowOutcome {
+        let code = CodeIndex {
+            graph,
+            folders,
+            calls: CallGraph::new(&graph.refs),
+            by_id: graph.symbols.iter().map(|s| (s.id.as_str(), s)).collect(),
+        };
+        let mut outcome = FlowOutcome {
+            findings: Vec::new(),
+            witnesses: Witnesses::new(),
+        };
         for component in components {
             let Some(spec) = &component.spec else {
                 continue;
@@ -47,24 +73,28 @@ impl FlowHelpers {
                     component: &component.folder,
                     file: file.clone(),
                     flow,
-                    folders,
-                    graph,
+                    code: &code,
                 };
-                out.extend(check.findings());
+                check.run(&mut outcome);
             }
         }
-        out
+        outcome
     }
 }
 
-impl<'a> FlowCheck<'a> {
-    fn findings(&self) -> Vec<Diagnostic> {
-        let mut out = self.shape();
-        for step in &self.flow.steps {
-            out.extend(self.step_findings(step));
+impl<'a> FlowCheck<'a, '_> {
+    fn run(&self, outcome: &mut FlowOutcome) {
+        outcome.findings.extend(self.shape());
+        for (index, step) in self.flow.steps.iter().enumerate() {
+            match self.step(step) {
+                Ok(path) => {
+                    let id = ClaimIds::flow_step(self.component, &self.flow.name, index);
+                    outcome.witnesses.insert(id, self.witness(&path));
+                }
+                Err(findings) => outcome.findings.extend(findings),
+            }
         }
-        out.extend(self.emit_findings());
-        out
+        outcome.findings.extend(self.emit_findings());
     }
 
     fn diagnostic(&self, line: usize, code: Code, message: String, help: &str) -> Diagnostic {
@@ -96,16 +126,16 @@ impl<'a> FlowCheck<'a> {
         let mut reached: Vec<&Endpoint> = Vec::new();
         let mut previous: Option<&Endpoint> = None;
         for step in &self.flow.steps {
-            let label = Self::label(step);
+            let label = step.text();
             let problem = match (step.branch, previous) {
                 (true, None) => Some("the first step cannot be a `branch`".to_string()),
                 (true, Some(_)) if !reached.contains(&&step.from) => Some(format!(
                     "`branch` must start from a point the flow already reached, not `{}`",
-                    Self::show(&step.from)
+                    step.from.text()
                 )),
                 (false, Some(last)) if *last != step.from => Some(format!(
                     "does not continue from `{}`; start the line with `branch` to leave an earlier point",
-                    Self::show(last)
+                    last.text()
                 )),
                 _ => None,
             };
@@ -124,13 +154,14 @@ impl<'a> FlowCheck<'a> {
         out
     }
 
-    fn step_findings(&self, step: &FlowStep) -> Vec<Diagnostic> {
+    /// The references that back `step` (its witness path), or the findings against it.
+    fn step(&self, step: &FlowStep) -> Result<Vec<&'a ScipRef>, Vec<Diagnostic>> {
         let name = &self.flow.name;
-        let label = Self::label(step);
+        let label = step.text();
         let (from, to) = match (self.resolve(&step.from), self.resolve(&step.to)) {
             (Ok(from), Ok(to)) => (from, to),
             (from, to) => {
-                return [from.err(), to.err()]
+                return Err([from.err(), to.err()]
                     .into_iter()
                     .flatten()
                     .map(|problem| {
@@ -141,28 +172,44 @@ impl<'a> FlowCheck<'a> {
                             "use a component folder and one symbol defined in it, for example `Type::method`",
                         )
                     })
-                    .collect();
+                    .collect());
             }
         };
         if let Some(problem) = Self::misfit(step, &from, &to) {
-            return vec![self.diagnostic(
+            return Err(vec![self.diagnostic(
                 step.line,
                 Code::C0018,
                 format!("flow `{name}` step `{label}`: {problem}"),
-                "`->` is a call between functions; `=>` is the use of a type or value",
-            )];
+                "`->` is a call between functions, `~>` a chain of calls; `=>` is the use of a type or value",
+            )]);
         }
-        if self.satisfied(step, &from, &to) {
-            return Vec::new();
+        if let Some(path) = self.satisfied(step, &from, &to) {
+            return Ok(path);
         }
-        vec![self.diagnostic(
+        let (message, help) = match step.kind {
+            StepKind::Reach => (
+                format!(
+                    "flow `{name}` step `{label}` has no chain of at most {} calls behind it",
+                    step.max_hops()
+                ),
+                format!(
+                    "implement the calls, raise `within` (up to {}), or `allow C0011 {name} reason \"…\"`; calls from test code do not count",
+                    FlowStep::MAX_HOPS
+                ),
+            ),
+            StepKind::Call | StepKind::TypeUse => (
+                format!("flow `{name}` step `{label}` has no code behind it"),
+                format!(
+                    "implement the call, write `~>` for a chain of calls, remove the step, or `allow C0011 {name} reason \"…\"`; calls from test code do not count"
+                ),
+            ),
+        };
+        Err(vec![self.diagnostic(
             step.line,
             Code::C0011,
-            format!("flow `{name}` step `{label}` has no code behind it"),
-            &format!(
-                "implement the call, remove the step, or `allow C0011 {name} reason \"…\"`; calls from test code do not count"
-            ),
-        )]
+            message,
+            &help,
+        )])
     }
 
     /// Why the arrow does not fit the symbols it joins.
@@ -172,19 +219,20 @@ impl<'a> FlowCheck<'a> {
         {
             return Some(format!(
                 "`{}` is not a function, so it cannot start a step",
-                Self::show(&step.from)
+                step.from.text()
             ));
         }
         let symbol = to.symbol?;
         match step.kind {
-            StepKind::Call if !symbol.callable => Some(format!(
-                "`{}` is not a function; `->` is a call, use `=>` for a type or value",
-                Self::show(&step.to)
+            StepKind::Call | StepKind::Reach if !symbol.callable => Some(format!(
+                "`{}` is not a function; `{}` is a call, use `=>` for a type or value",
+                step.to.text(),
+                step.kind.arrow()
             )),
             StepKind::TypeUse if symbol.callable || !Self::is_data_kind(&symbol.kind) => {
                 Some(format!(
                     "`{}` is not a type or value; `=>` is a use, write `->` for a call",
-                    Self::show(&step.to)
+                    step.to.text()
                 ))
             }
             _ => None,
@@ -203,7 +251,7 @@ impl<'a> FlowCheck<'a> {
             .collect();
         let mut out = Vec::new();
         for emit in &self.flow.emits {
-            let shown = Self::show(&emit.event);
+            let shown = emit.event.text();
             let symbol = self.resolve(&emit.event).and_then(|r| {
                 r.symbol
                     .ok_or_else(|| format!("`{shown}` is not a `<folder>.<symbol>`"))
@@ -232,37 +280,91 @@ impl<'a> FlowCheck<'a> {
     }
 
     fn refers(&self, ends: &[Resolved<'_>], symbol: &ScipSymbol) -> bool {
-        self.graph
+        self.code
+            .graph
             .refs
             .iter()
             .filter(|r| !r.from_test && r.to_id == symbol.id)
             .any(|r| ends.iter().any(|end| self.starts_at(end, r)))
     }
 
-    /// A non-test reference that fits the arrow joins the two ends.
-    fn satisfied(&self, step: &FlowStep, from: &Resolved<'_>, to: &Resolved<'_>) -> bool {
-        self.graph
+    /// The non-test references that join the two ends: one that fits the arrow for `->`
+    /// and `=>`, the shortest chain of calls for `~>`.
+    fn satisfied(
+        &self,
+        step: &FlowStep,
+        from: &Resolved<'a>,
+        to: &Resolved<'_>,
+    ) -> Option<Vec<&'a ScipRef>> {
+        if step.kind == StepKind::Reach {
+            let starts: Vec<&str> = match from.symbol {
+                Some(symbol) => vec![symbol.id.as_str()],
+                None => self
+                    .code
+                    .calls
+                    .callers()
+                    .filter(|id| {
+                        self.code.by_id.get(id).is_some_and(|s| {
+                            DependencyHelpers::owner(self.code.folders, &s.file)
+                                == Some(from.folder)
+                        })
+                    })
+                    .collect(),
+            };
+            return self
+                .code
+                .calls
+                .shortest(&starts, step.max_hops(), |r| self.ends_at(to, r));
+        }
+        self.code
+            .graph
             .refs
             .iter()
             .filter(|r| !r.from_test)
             .filter(|r| match step.kind {
-                StepKind::Call => r.callee_callable,
+                StepKind::Call | StepKind::Reach => r.callee_callable,
                 StepKind::TypeUse => !r.callee_callable && Self::is_data_kind(&r.callee_kind),
             })
-            .any(|r| self.starts_at(from, r) && self.ends_at(to, r))
+            .find(|r| self.starts_at(from, r) && self.ends_at(to, r))
+            .map(|r| vec![r])
+    }
+
+    /// The witness path in the words of the claims list.
+    fn witness(&self, path: &[&ScipRef]) -> Vec<WitnessHop> {
+        let folder =
+            |file: &str| DependencyHelpers::owner(self.code.folders, file).map(str::to_string);
+        let name = |id: &str| {
+            self.code
+                .by_id
+                .get(id)
+                .and_then(|s| SymbolPath::parse(&s.symbol))
+                .map(|p| p.short())
+        };
+        path.iter()
+            .map(|r| WitnessHop {
+                from: r.from_id.clone(),
+                from_name: r.from_id.as_deref().and_then(name),
+                from_folder: folder(&r.from_file),
+                to: r.to_id.clone(),
+                to_name: name(&r.to_id).unwrap_or_else(|| r.callee_name.clone()),
+                to_folder: folder(&r.to_file),
+                file: r.from_file.clone(),
+                line: r.line,
+            })
+            .collect()
     }
 
     fn starts_at(&self, end: &Resolved<'_>, r: &ScipRef) -> bool {
         match end.symbol {
             Some(symbol) => r.from_id.as_deref() == Some(symbol.id.as_str()),
-            None => DependencyHelpers::owner(self.folders, &r.from_file) == Some(end.folder),
+            None => DependencyHelpers::owner(self.code.folders, &r.from_file) == Some(end.folder),
         }
     }
 
     fn ends_at(&self, end: &Resolved<'_>, r: &ScipRef) -> bool {
         match end.symbol {
             Some(symbol) => r.to_id == symbol.id,
-            None => DependencyHelpers::owner(self.folders, &r.to_file) == Some(end.folder),
+            None => DependencyHelpers::owner(self.code.folders, &r.to_file) == Some(end.folder),
         }
     }
 
@@ -274,7 +376,13 @@ impl<'a> FlowCheck<'a> {
     }
 
     fn resolve(&self, endpoint: &Endpoint) -> Result<Resolved<'a>, String> {
-        let Some(folder) = self.folders.iter().copied().find(|f| *f == endpoint.folder) else {
+        let Some(folder) = self
+            .code
+            .folders
+            .iter()
+            .copied()
+            .find(|f| *f == endpoint.folder)
+        else {
             return Err(format!("`{}` is not a component", endpoint.folder));
         };
         let symbol = match &endpoint.symbol {
@@ -288,6 +396,7 @@ impl<'a> FlowCheck<'a> {
     /// names are errors, and so is a method written without its type.
     fn resolve_symbol(&self, folder: &'a str, name: &str) -> Result<&'a ScipSymbol, String> {
         let owned: Vec<(&ScipSymbol, SymbolPath)> = self
+            .code
             .graph
             .symbols
             .iter()
@@ -295,7 +404,7 @@ impl<'a> FlowCheck<'a> {
                 !matches!(
                     s.kind.as_str(),
                     "Module" | "Field" | "Parameter" | "TypeParameter"
-                ) && DependencyHelpers::owner(self.folders, &s.file) == Some(folder)
+                ) && DependencyHelpers::owner(self.code.folders, &s.file) == Some(folder)
             })
             .filter_map(|s| SymbolPath::parse(&s.symbol).map(|path| (s, path)))
             .collect();
@@ -336,25 +445,5 @@ impl<'a> FlowCheck<'a> {
             ));
         }
         Err(format!("unknown symbol `{name}` in `{folder}`"))
-    }
-
-    fn label(step: &FlowStep) -> String {
-        let arrow = match step.kind {
-            StepKind::Call => "->",
-            StepKind::TypeUse => "=>",
-        };
-        format!(
-            "{} {arrow} {}",
-            Self::show(&step.from),
-            Self::show(&step.to)
-        )
-    }
-
-    fn show(endpoint: &Endpoint) -> String {
-        match &endpoint.symbol {
-            Some(symbol) if endpoint.folder == "." => format!(".{symbol}"),
-            Some(symbol) => format!("{}.{symbol}", endpoint.folder),
-            None => endpoint.folder.clone(),
-        }
     }
 }

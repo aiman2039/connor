@@ -11,7 +11,7 @@ use super::components::{Component, ComponentHelpers};
 use super::deps::Edge;
 use super::diagnostic::{Code, Diagnostic, Stage};
 use crate::scope::{GitHelpers, ScopeHelpers};
-use crate::spec::{ClaimIds, Endpoint, Flow, FlowStep, Machine, SPEC_FILE, StepKind};
+use crate::spec::{ClaimIds, Flow, FlowStep, Machine, SPEC_FILE};
 
 /// What a claim states.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -79,7 +79,34 @@ pub struct Claim {
     /// Evidence (a code reference) or the finding's message.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// A proven flow step: the references that back it, in order (one for `->` and `=>`,
+    /// the shortest chain of calls for `~>`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub witness: Vec<WitnessHop>,
 }
+
+/// One reference of a witness path: `from` calls or uses `to` at `file:line`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WitnessHop {
+    /// Node id of the enclosing function; `None` for code outside a function.
+    pub from: Option<String>,
+    /// `Type::method` of `from`.
+    pub from_name: Option<String>,
+    /// The component that owns the reference.
+    pub from_folder: Option<String>,
+    /// Node id of the called or used symbol.
+    pub to: String,
+    pub to_name: String,
+    pub to_folder: Option<String>,
+    /// Workspace-relative file of the reference.
+    pub file: String,
+    /// 1-based line of the reference.
+    pub line: u32,
+}
+
+/// Witness paths by flow-step claim id.
+pub(super) type Witnesses = BTreeMap<String, Vec<WitnessHop>>;
 
 /// A finding that an `allow` covers, for what it does not show as a claim
 /// (an allowed undeclared dependency has no `uses` claim).
@@ -120,6 +147,8 @@ pub(super) struct ClaimsInput<'a> {
     pub(super) edges: Option<&'a [Edge]>,
     /// The stage the run stopped after, when later stages did not run.
     pub(super) stopped_at: Option<Stage>,
+    /// Witness paths of the flow steps the code backs.
+    pub(super) witnesses: &'a Witnesses,
 }
 
 pub(super) struct ClaimHelpers;
@@ -351,6 +380,7 @@ impl Judge<'_> {
             group: None,
             verdict,
             detail,
+            witness: Vec::new(),
         }
     }
 
@@ -381,6 +411,7 @@ impl Judge<'_> {
             group: None,
             verdict,
             detail,
+            witness: Vec::new(),
         }
     }
 
@@ -413,18 +444,24 @@ impl Judge<'_> {
         } else {
             (Verdict::Proven, None)
         };
+        let id = ClaimIds::flow_step(folder, &flow.name, index);
+        let witness = match verdict {
+            Verdict::Proven => self.input.witnesses.get(&id).cloned().unwrap_or_default(),
+            _ => Vec::new(),
+        };
         Claim {
-            id: ClaimIds::flow_step(folder, &flow.name, index),
+            id,
             component: folder.to_string(),
             kind: ClaimKind::FlowStep,
             file: file.to_string(),
             line: Some(step.line),
             from: step.from.folder.clone(),
             to: step.to.folder.clone(),
-            label: format!("{}: {}", flow.name, Self::step_text(step)),
+            label: format!("{}: {}", flow.name, step.text()),
             group: Some(flow.name.clone()),
             verdict,
             detail,
+            witness,
         }
     }
 
@@ -467,29 +504,10 @@ impl Judge<'_> {
                     group: Some(machine.name.clone()),
                     verdict,
                     detail,
+                    witness: Vec::new(),
                 }
             })
             .collect()
-    }
-
-    fn step_text(step: &FlowStep) -> String {
-        let arrow = match step.kind {
-            StepKind::Call => "->",
-            StepKind::TypeUse => "=>",
-        };
-        format!(
-            "{} {arrow} {}",
-            Self::end_text(&step.from),
-            Self::end_text(&step.to)
-        )
-    }
-
-    fn end_text(end: &Endpoint) -> String {
-        match &end.symbol {
-            Some(symbol) if end.folder == "." => format!(".{symbol}"),
-            Some(symbol) => format!("{}.{symbol}", end.folder),
-            None => end.folder.clone(),
-        }
     }
 }
 
@@ -565,12 +583,31 @@ mod tests {
     fn verdicts_cover_every_claim_kind() {
         let components = [component("a", SPEC)];
         let raw = raw();
+        let hop = WitnessHop {
+            from: Some("c::z".to_string()),
+            from_name: Some("z".to_string()),
+            from_folder: Some("c".to_string()),
+            to: "d::w".to_string(),
+            to_name: "w".to_string(),
+            to_folder: Some("d".to_string()),
+            file: "c/lib.rs".to_string(),
+            line: 3,
+        };
+        // A witness of a step that is not proven (a stale map entry) is not shown.
+        let witnesses = Witnesses::from([
+            (ClaimIds::flow_step("a", "f", 0), vec![hop.clone()]),
+            (ClaimIds::flow_step("a", "f", 2), vec![hop.clone()]),
+        ]);
         let claims = ClaimHelpers::build(&ClaimsInput {
             components: &components,
             raw: &raw,
             edges: Some(&[]),
             stopped_at: None,
+            witnesses: &witnesses,
         });
+        let step = |label: &str| claims.iter().find(|c| c.label == label).unwrap();
+        assert!(step("f: a.x -> b.y").witness.is_empty());
+        assert_eq!(step("f: c.z -> d.w").witness, [hop]);
         assert_eq!(claims.len(), 10, "{claims:?}");
         assert_eq!(*verdict(&claims, "uses b"), Verdict::Open);
         assert_eq!(
@@ -601,6 +638,7 @@ mod tests {
             raw: &[],
             edges: None,
             stopped_at: Some(Stage::Intent),
+            witnesses: &Witnesses::new(),
         });
         assert_eq!(claims.len(), 2);
         assert!(
@@ -629,6 +667,7 @@ mod tests {
             raw: &raw,
             edges: Some(&[]),
             stopped_at: None,
+            witnesses: &Witnesses::new(),
         });
         assert!(
             matches!(claims[0].verdict, Verdict::Unchecked { .. }),

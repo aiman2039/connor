@@ -180,21 +180,26 @@ impl SpecParser {
         let kind = match arrow {
             "->" => StepKind::Call,
             "=>" => StepKind::TypeUse,
-            _ => {
-                self.error(
-                    line,
-                    column,
-                    "`~>` (reachable) is not supported yet; use `->`",
-                );
+            _ => StepKind::Reach,
+        };
+        let (to_text, within) = match Self::within(&body[at + 2..]) {
+            Ok(split) => split,
+            Err(message) => {
+                self.error(line, column, &message);
                 return;
             }
         };
-        match (Self::endpoint(&body[..at]), Self::endpoint(&body[at + 2..])) {
+        if within.is_some() && kind != StepKind::Reach {
+            self.error(line, column, "`within` belongs to a `~>` step");
+            return;
+        }
+        match (Self::endpoint(&body[..at]), Self::endpoint(to_text)) {
             (Some(from), Some(to)) => flow.steps.push(FlowStep {
                 from,
                 to,
                 kind,
                 branch,
+                within,
                 line,
             }),
             _ => self.error(
@@ -202,6 +207,20 @@ impl SpecParser {
                 column,
                 "expected `<folder>[.<symbol>] -> <folder>[.<symbol>]`",
             ),
+        }
+    }
+
+    /// Splits `<to> within <n>` into the endpoint text and `n` (1 to [`FlowStep::MAX_HOPS`]).
+    fn within(text: &str) -> Result<(&str, Option<usize>), String> {
+        let Some((to, count)) = text.split_once(" within ") else {
+            return Ok((text, None));
+        };
+        match count.trim().parse::<usize>() {
+            Ok(n) if (1..=FlowStep::MAX_HOPS).contains(&n) => Ok((to, Some(n))),
+            _ => Err(format!(
+                "expected `within <n>` with n from 1 to {}",
+                FlowStep::MAX_HOPS
+            )),
         }
     }
 
@@ -524,8 +543,26 @@ flow chat
         );
         assert_eq!(spec.flows[0].steps[0].to.folder, "a/b-c");
         assert_eq!(spec.flows[0].steps[1].kind, StepKind::TypeUse);
-        let errors = SpecParser::parse_dsl("component a\nflow f\n  a.x ~> a.y\n", "a").unwrap_err();
-        assert!(errors[0].message.contains("`~>`"), "{errors:?}");
+        let spec = SpecParser::parse_dsl(
+            "component a\nflow f\n  a.x ~> a.y\n  a.y ~> a.z within 2\n",
+            "a",
+        )
+        .unwrap();
+        let steps = &spec.flows[0].steps;
+        assert_eq!(steps[0].kind, StepKind::Reach);
+        assert_eq!((steps[0].within, steps[0].max_hops()), (None, 4));
+        assert_eq!((steps[1].within, steps[1].max_hops()), (Some(2), 2));
+        assert_eq!(steps[1].to.symbol.as_deref(), Some("z"));
+        assert_eq!(steps[1].text(), "a.y ~> a.z within 2");
+        for bad in [
+            "a.x ~> a.y within 0",
+            "a.x ~> a.y within 9",
+            "a.x -> a.y within 2",
+        ] {
+            let text = format!("component a\nflow f\n  {bad}\n");
+            let errors = SpecParser::parse_dsl(&text, "a").unwrap_err();
+            assert!(errors[0].message.contains("within"), "{bad}: {errors:?}");
+        }
         let errors = SpecParser::parse_dsl("component a\nflow f\n  a.x::9 -> a.y::\n", "a");
         assert!(errors.is_err(), "empty segment is rejected");
     }
