@@ -6,6 +6,7 @@ export type {
   BlockedTarget,
   CheckSnapshot,
   ClaimKind,
+  CodeExplanation,
   ComponentStatus,
   CustomCommand,
   FilePreview,

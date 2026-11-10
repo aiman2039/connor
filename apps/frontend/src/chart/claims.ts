@@ -12,7 +12,24 @@ export interface OverlayEdge {
   status: OverlayStatus;
   /** Underlying component pairs, e.g. `apps/cli → apps/backend/src/spec`. */
   pairs: string[];
+  /** Finding codes behind the status (`C0004`, `C0015`, …), sorted; empty for `ok`. */
+  codes: string[];
 }
+
+/** How each status is drawn and named: the one table for edges and the legend. */
+export const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string; width: number; label: string }> = {
+  ok: { color: 'var(--ok)', width: 1.6, label: 'declared and used' },
+  unchecked: { color: 'var(--edge-idle)', dash: '2 4', width: 1.4, label: 'not checked' },
+  excepted: { color: 'var(--edge-proposal)', dash: '2 2', width: 1.6, label: 'excepted by allow' },
+  unused: { color: 'var(--edge-proposal)', dash: '6 4', width: 1.6, label: 'declared, unused' },
+  undeclared: { color: 'var(--danger)', width: 2.2, label: 'used, not declared' },
+  invalid: { color: 'var(--danger)', width: 2.2, dash: '1 3', label: 'invalid uses' },
+  cycle: { color: 'var(--danger)', dash: '9 3', width: 2.4, label: 'dependency cycle' },
+  forbidden: { color: 'var(--danger)', dash: '2 3', width: 2.6, label: 'forbidden (never, layer)' },
+};
+
+/** The finding code of a `uses` claim that is not proven. */
+const USES_CODE: Partial<Record<CheckClaim['verdict']['state'], string>> = { open: 'C0005', violated: 'C0003' };
 
 /** The drawn status of a `uses` claim. Only `proven` draws as `ok`. */
 function usesStatus(state: CheckClaim['verdict']['state']): OverlayStatus {
@@ -35,35 +52,38 @@ export function claimsOverlay(
   visible: readonly string[],
   cycles: readonly Pick<CheckCycle, 'edges'>[] = [],
 ): OverlayEdge[] {
-  const pairs = new Map<string, OverlayStatus>();
-  const set = (from: string, to: string, status: OverlayStatus) => {
+  const pairs = new Map<string, { status: OverlayStatus; codes: Set<string> }>();
+  const set = (from: string, to: string, status: OverlayStatus, code?: string) => {
     const key = `${from}→${to}`;
-    const prev = pairs.get(key);
-    if (!prev || RANK[status] > RANK[prev]) pairs.set(key, status);
+    const prev = pairs.get(key) ?? { status, codes: new Set<string>() };
+    if (RANK[status] > RANK[prev.status]) prev.status = status;
+    if (code) prev.codes.add(code);
+    pairs.set(key, prev);
   };
   for (const c of claims) {
-    if (c.kind === 'uses') set(c.from, c.to, usesStatus(c.verdict.state));
+    if (c.kind === 'uses') set(c.from, c.to, usesStatus(c.verdict.state), USES_CODE[c.verdict.state]);
     if (c.kind === 'never' && c.verdict.state === 'unchecked') set(c.from, c.to, 'unchecked');
   }
   for (const d of diagnostics) {
     if (!d.component || !d.target) continue;
-    if (d.code === 'C0004') set(d.component, d.target, 'undeclared');
-    if (d.code === 'C0010') set(d.component, d.target, 'forbidden');
+    if (d.code === 'C0004') set(d.component, d.target, 'undeclared', d.code);
+    if (d.code === 'C0010') set(d.component, d.target, 'forbidden', d.code);
     // A dependency that goes up the layers or breaks a tag rule.
-    if (d.code === 'C0024') set(d.component, d.target, 'forbidden');
+    if (d.code === 'C0024') set(d.component, d.target, 'forbidden', d.code);
   }
-  for (const e of exceptions) if (e.code === 'C0004' || e.code === 'C0010' || e.code === 'C0024') set(e.component, e.target, 'excepted');
-  for (const cycle of cycles) for (const e of cycle.edges) set(e.from, e.to, 'cycle');
+  for (const e of exceptions) if (e.code === 'C0004' || e.code === 'C0010' || e.code === 'C0024') set(e.component, e.target, 'excepted', e.code);
+  for (const cycle of cycles) for (const e of cycle.edges) set(e.from, e.to, 'cycle', 'C0015');
   const rolled = new Map<string, OverlayEdge>();
-  for (const [key, status] of pairs) {
+  for (const [key, { status, codes }] of pairs) {
     const [from, to] = key.split('→') as [string, string];
     const vFrom = visibleOwner(from, visible);
     const vTo = visibleOwner(to, visible);
     if (!vFrom || !vTo || vFrom === vTo) continue;
     const rkey = `${vFrom}→${vTo}`;
-    const edge = rolled.get(rkey) ?? { from: vFrom, to: vTo, status, pairs: [] };
+    const edge = rolled.get(rkey) ?? { from: vFrom, to: vTo, status, pairs: [], codes: [] };
     if (RANK[status] > RANK[edge.status]) edge.status = status;
     edge.pairs.push(`${from} → ${to}`);
+    edge.codes = [...new Set([...edge.codes, ...codes])].sort();
     rolled.set(rkey, edge);
   }
   return [...rolled.values()].sort((a, b) => (a.from + a.to).localeCompare(b.from + b.to));

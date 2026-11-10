@@ -20,6 +20,7 @@ import {
   findingFolder,
   filterByRole,
   findingsByFolder,
+  findingsTitle,
   flowKey,
   flowOverlay,
   heatByFolder,
@@ -99,10 +100,11 @@ describe('violations overlay', () => {
     ];
     expect(findingFolder(diagnostics[1]!)).toBe('apps/cli');
     expect([...findingsByFolder(diagnostics, visible)]).toEqual([
-      ['apps/backend', 1],
-      ['apps/cli', 1],
-      ['.', 1],
+      ['apps/backend', ['C0004']],
+      ['apps/cli', ['C0002']],
+      ['.', ['C0001']],
     ]);
+    expect(findingsTitle(['C0005', 'C0004', 'C0004'])).toBe('connor check findings: C0004 ×2, C0005');
   });
 });
 

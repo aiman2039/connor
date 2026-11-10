@@ -79,17 +79,25 @@ export function cycleHulls(
   });
 }
 
-/** Number of findings per visible folder. */
+/** The finding codes per visible folder, one entry per finding. */
 export function findingsByFolder(
   diagnostics: readonly CheckDiagnostic[],
   visible: readonly string[],
-): Map<string, number> {
-  const counts = new Map<string, number>();
+): Map<string, string[]> {
+  const codes = new Map<string, string[]>();
   for (const d of diagnostics) {
     const owner = visibleOwner(findingFolder(d), visible);
-    if (owner) counts.set(owner, (counts.get(owner) ?? 0) + 1);
+    if (owner) codes.set(owner, [...(codes.get(owner) ?? []), d.code]);
   }
-  return counts;
+  return codes;
+}
+
+/** Badge tooltip: `connor check findings: C0004 ×2, C0005`. */
+export function findingsTitle(codes: readonly string[]): string {
+  const counts = new Map<string, number>();
+  for (const c of codes) counts.set(c, (counts.get(c) ?? 0) + 1);
+  const parts = [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([c, n]) => (n > 1 ? `${c} ×${n}` : c));
+  return `connor check findings: ${parts.join(', ')}`;
 }
 
 /** One flow step drawn on the chart, with the verdict of its claim. */

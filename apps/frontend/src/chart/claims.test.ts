@@ -43,7 +43,21 @@ describe('claimsOverlay', () => {
     expect(edges.find((e) => e.to === 'd')?.status).toBe('excepted');
     expect(edges.find((e) => e.to === 'h')?.status).toBe('forbidden');
     const layered = claimsOverlay([], [], [{ ...diagnostics[0]!, code: 'C0024', target: 'b' }], ['a', 'b']);
-    expect(layered).toEqual([{ from: 'a', to: 'b', status: 'forbidden', pairs: ['a → b'] }]);
+    expect(layered).toEqual([{ from: 'a', to: 'b', status: 'forbidden', pairs: ['a → b'], codes: ['C0024'] }]);
+  });
+
+  it('names the finding codes behind each status; every edge that is not ok or unchecked has one', () => {
+    const cycles = [{ edges: [{ from: 'b', to: 'a' }] }];
+    const edges = claimsOverlay(claims, exceptions, diagnostics, [...visible, 'zz'], cycles);
+    const codes = (to: string) => edges.find((e) => e.to === to)?.codes;
+    expect(codes('b')).toEqual([]);
+    expect(codes('c')).toEqual(['C0005']);
+    expect(codes('d')).toEqual(['C0004']);
+    expect(codes('e')).toEqual(['C0003']);
+    expect(codes('zz')).toEqual(['C0004']);
+    expect(codes('h')).toEqual(['C0010']);
+    expect(edges.find((e) => e.from === 'b' && e.to === 'a')?.codes).toEqual(['C0015']);
+    for (const e of edges) if (e.status !== 'ok' && e.status !== 'unchecked') expect(e.codes.length, `${e.from}→${e.to}`).toBeGreaterThan(0);
   });
 
   it('keeps the code edges the overlay does not cover', () => {

@@ -1,5 +1,6 @@
 import { edgeDetails, evidenceFor, statusLabel, type Proposal, type proposalsByVisiblePair } from './chart/chartView.js';
 import type { OverlayEdge } from './chart/claims.js';
+import { EdgeFindings } from './lens/EdgeFindings.js';
 import { canDrill, hasSymbols } from './chart/componentLevel.js';
 import { EvidenceGroups } from './chart/EvidenceGroups.js';
 import { isUnexposed, unexposedUses } from './chart/exposure.js';
@@ -100,6 +101,7 @@ export function InspectorTab({
               </div>
               {spec && <span className={`status overlay-${spec.status}`}>{spec.status}</span>}
             </div>
+            {spec && <EdgeFindings edge={spec} diagnostics={diagnostics} openFileAt={openFileAt} />}
             {d.kinds.length === 0 && <p className="muted">No dependency facts on this edge (overlay or containment).</p>}
             {d.kinds.length > 0 && (
               <div className="inspector-section">

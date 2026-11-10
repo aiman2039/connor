@@ -55,10 +55,21 @@ export function runtimeEdgeLabel(edge: RuntimeOverlayEdge): string {
 }
 
 /** Thick dashed teal; red when undeclared in compare mode. Width grows with the count. */
+/** How a runtime edge is drawn and named (edges and the legend). */
+export const RUNTIME_STYLE: Record<'seen' | 'undeclared', { color: string; dash: string; label: string }> = {
+  seen: { color: 'var(--runtime)', dash: '8 5', label: 'called at runtime' },
+  undeclared: { color: 'var(--danger)', dash: '8 5', label: 'runtime call not in uses' },
+};
+
+/** The legend key of a runtime edge. */
+export function runtimeKind(edge: { undeclared: readonly string[] }): 'seen' | 'undeclared' {
+  return edge.undeclared.length > 0 ? 'undeclared' : 'seen';
+}
+
 export function runtimeEdgeStyle(edge: RuntimeOverlayEdge): { color: string; width: number; dash: string } {
-  const color = edge.undeclared.length > 0 ? 'var(--danger)' : 'var(--runtime)';
+  const { color, dash } = RUNTIME_STYLE[runtimeKind(edge)];
   const width = Math.min(6, 2.4 + Math.log2(Math.max(1, edge.count)) * 0.6);
-  return { color, width: Math.round(width * 10) / 10, dash: '8 5' };
+  return { color, width: Math.round(width * 10) / 10, dash };
 }
 
 /** Tooltip: pairs, examples and what is undeclared. */

@@ -34,10 +34,11 @@ import {
   staleFolders,
   staleHint,
   type Proposal,
-  type StepVerdict,
 } from './chart/chartView.js';
 import { hasLayers, layerModel, layerPartitions, upwardEdges } from './layers/layers.js';
-import { boundaryCount, boundaryMarks, claimsOverlay, placeClaims, placementSummary, uncoveredEdges, verdictSummary, type OverlayStatus } from './chart/claims.js';
+import { OVERLAY_STYLE, boundaryCount, boundaryMarks, claimsOverlay, placeClaims, placementSummary, uncoveredEdges, verdictSummary } from './chart/claims.js';
+import { ChartLegend } from './lens/ChartLegend.js';
+import { COMPARE_STYLE, FLOW_STEP_STYLE, chartLegend } from './lens/legend.js';
 import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, runtimeOverlay, runtimeSummary } from './chart/runtimeView.js';
 import { HistoryControls } from './chart/HistoryControls.js';
 import { FlowPlayback } from './flowplay/FlowPlayback.js';
@@ -151,25 +152,6 @@ const nodeTypes = { brief: BriefNode, frame: FrameNode };
 const COMPILE_DEBOUNCE_MS = 300;
 const edgeTypes = { routed: RoutedEdge };
 
-const FLOW_STEP_STYLE: Record<StepVerdict, { color: string; dash?: string; note?: string }> = {
-  proven: { color: 'var(--accent)' },
-  open: { color: 'var(--danger)', dash: '6 4', note: 'no code' },
-  violated: { color: 'var(--danger)', dash: '2 3', note: 'not as written' },
-  excepted: { color: 'var(--edge-proposal)', dash: '2 2', note: 'excepted' },
-  unchecked: { color: 'var(--edge-idle)', dash: '2 4', note: 'unchecked' },
-};
-
-
-const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string; width: number }> = {
-  ok: { color: 'var(--ok)', width: 1.6 },
-  unchecked: { color: 'var(--edge-idle)', dash: '2 4', width: 1.4 },
-  excepted: { color: 'var(--edge-proposal)', dash: '2 2', width: 1.6 },
-  unused: { color: 'var(--edge-proposal)', dash: '6 4', width: 1.6 },
-  undeclared: { color: 'var(--danger)', width: 2.2 },
-  invalid: { color: 'var(--danger)', width: 2.2, dash: '1 3' },
-  cycle: { color: 'var(--danger)', dash: '9 3', width: 2.4 },
-  forbidden: { color: 'var(--danger)', dash: '2 3', width: 2.6 },
-};
 
 
 export default function App() {
@@ -1062,8 +1044,8 @@ export default function App() {
         : new Map<string, { from: string; to: string; items: Proposal[] }>(),
     [graphMode, edges, folderById, visibleFolders],
   );
-  const findingCounts = useMemo(
-    () => (overlayActive ? findingsByFolder(checkData.diagnostics, visibleFolders) : new Map<string, number>()),
+  const findingCodes = useMemo(
+    () => (overlayActive ? findingsByFolder(checkData.diagnostics, visibleFolders) : new Map<string, string[]>()),
     [overlayActive, checkData, visibleFolders],
   );
   // Boundaries: the proven `never` rules of the selected card, as marks on cards.
@@ -1709,7 +1691,7 @@ export default function App() {
         cardSize: { width: card.width, height: card.height },
         fanIn: nodeDegrees.get(n.id)?.in ?? 0,
         fanOut: nodeDegrees.get(n.id)?.out ?? 0,
-        findings: findingCounts.get(n.folder) ?? 0,
+        findings: findingCodes.get(n.folder) ?? [],
         heat: heat.get(n.folder) ?? 0,
         trend: trendSeries.get(n.folder),
         added: diffView?.addedNodes.has(n.folder) ?? false,
@@ -1747,7 +1729,7 @@ export default function App() {
         id: `overlay-${o.from}-${o.to}`,
         source,
         target,
-        label: o.pairs.length > 1 ? `${o.status} ×${o.pairs.length}` : o.status,
+        label: [o.pairs.length > 1 ? `${o.status} ×${o.pairs.length}` : o.status, ...o.codes].join(' · '),
         type: edgeType,
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: style.color },
         style: { stroke: style.color, strokeWidth: style.width, strokeDasharray: style.dash },
@@ -1817,7 +1799,7 @@ export default function App() {
     const source = nodeIdByFolder.get(d.from);
     const target = nodeIdByFolder.get(d.to);
     if (!source || !target) return [];
-    const color = d.change === 'added' ? 'var(--ok)' : 'var(--danger)';
+    const { color, dash } = COMPARE_STYLE[d.change];
     return [
       {
         id: `diff-${d.from}-${d.to}`,
@@ -1826,7 +1808,7 @@ export default function App() {
         label: d.change,
         type: edgeType,
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color },
-        style: { stroke: color, strokeWidth: 2.2, strokeDasharray: d.change === 'removed' ? '6 4' : undefined },
+        style: { stroke: color, strokeWidth: 2.2, strokeDasharray: dash },
         className: 'diff-edge',
       },
     ];
@@ -2313,7 +2295,7 @@ export default function App() {
                         className={showViolations ? 'on' : ''}
                         disabled={checking || graphMode !== 'components'}
                         onClick={() => void toggleViolations()}
-                        title="Overlay `connor check`: green = declared and used, amber dashed = declared but unused, amber dotted = excepted, grey dotted = unchecked, red = undeclared, red dotted = forbidden by `never`, red dashed = cycle (C0015). Other code edges stay drawn in their usual colors."
+                        title="Overlay `connor check` on the edges; the legend under the chart says what each color means"
                       >
                         {checking ? 'Checking…' : 'Violations'}
                       </button>
@@ -2749,13 +2731,18 @@ export default function App() {
                 {overlayActive && claimCount > 0 && ` · claims: ${verdictSummary(checkData.claims)} · ${claimPlaces}`}
                 {boundariesOn && !boundaryOf && ` · ${boundaryCount(checkData.claims, visibleFolders)} boundaries (select a card)`}
               </span>
-              {overview && depEdges.length > 0 && !overlayActive && !flowView && !diffView && !runtimeView && (
-                <span className="chart-legend" aria-label="Edge colors for the selected card">
-                  <span><i style={{ background: 'var(--accent)' }} />Depends on</span>
-                  <span><i style={{ background: 'var(--edge-in)' }} />Used by</span>
-                  <span><i style={{ background: 'var(--edge-idle)' }} />Other</span>
-                </span>
-              )}
+              <ChartLegend
+                groups={chartLegend({
+                  check: overlayActive ? overlayEdges : null,
+                  flow: flowView?.edges ?? null,
+                  compare: diffView?.edges ?? null,
+                  runtime: runtimeView,
+                  thread: threadView?.edges ?? null,
+                  code: overview && depEdges.length > 0,
+                  proposals: proposals.size,
+                  upward: upward?.size ?? 0,
+                })}
+              />
               <span className="canvas-foot-right">
                 {selectedIds.size > 1 && `${selectedIds.size} selected`}
                 <button
