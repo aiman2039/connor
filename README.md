@@ -8,7 +8,7 @@ Alpha: the API, file formats and commands may still change.
 
 ## Install
 
-Prebuilt binaries (web UI embedded) for macOS arm64, macOS x86_64 and Linux x86_64 (glibc):
+Prebuilt binaries (web UI embedded) for macOS arm64, macOS x86_64, Linux x86_64 and Linux arm64 (glibc):
 
     curl -fsSL https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.sh | sh
     curl -fsSL .../scripts/install.sh | sh -s -- v0.1.0-alpha.1   # a given release
