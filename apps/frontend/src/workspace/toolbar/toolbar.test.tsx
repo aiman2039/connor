@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { TopBar } from './TopBar.js';
 import { GRAPH_VIEWS, graphView, ViewSwitch } from './ViewSwitch.js';
-import { paletteCommands, RESCAN_COMMAND } from './usePreviews.js';
+import { paletteCommands, RESCAN_COMMAND } from '../usePreviews.js';
 
 const noop = () => {};
 

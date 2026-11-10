@@ -1,7 +1,7 @@
-import { gateOffHelp } from '../commands/modelCommands.js';
-import { Icon } from '../ui/Icon.js';
-import { healthClass, healthText, serverReachable } from './health.js';
-import type { HealthState } from './useHealth.js';
+import { gateOffHelp } from '../../commands/modelCommands.js';
+import { Icon } from '../../ui/Icon.js';
+import { healthClass, healthText, serverReachable } from '../health.js';
+import type { HealthState } from '../useHealth.js';
 
 export type AppTab = 'workspace' | 'providers' | 'usage' | 'settings';
 

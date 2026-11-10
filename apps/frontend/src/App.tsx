@@ -59,7 +59,7 @@ import { useGraphActions, useGraphData } from './workspace/useGraphActions.js';
 import { copyText, paletteCommands, useAgentRequest, useCommandPalette, useFilePreview, usePromptPreview } from './workspace/usePreviews.js';
 import { freshUi } from './chart/nodeUi.js';
 import { canDrill, childComponents, hasSymbols, ownerComponent } from './chart/componentLevel.js';
-import { TopBar, type AppTab } from './workspace/TopBar.js';
+import { TopBar, type AppTab } from './workspace/toolbar/TopBar.js';
 import { useHealth, useUsage } from './workspace/useHealth.js';
 import { checkIsStale, useCheck } from './workspace/useCheck.js';
 import { useQueue } from './workspace/useQueue.js';
@@ -76,10 +76,10 @@ import { ChartCanvas } from './workspace/ChartCanvas.js';
 import { ChartFooter } from './workspace/ChartFooter.js';
 import { LayoutPopover } from './workspace/LayoutPopover.js';
 import { Drawer, type DrawerTab } from './workspace/Drawer.js';
-import { ToolbarNav } from './workspace/ToolbarNav.js';
+import { ToolbarNav } from './workspace/toolbar/ToolbarNav.js';
 import { CanvasChips } from './workspace/CanvasChips.js';
 import { Dock, type RightTab } from './workspace/Dock.js';
-import { graphView, ViewSwitch, type GraphView } from './workspace/ViewSwitch.js';
+import { graphView, ViewSwitch, type GraphView } from './workspace/toolbar/ViewSwitch.js';
 import { fitChart, useElkLayout, useFitEffects, useLayoutState, usePaneSize } from './workspace/useChartLayout.js';
 
 export default function App() {

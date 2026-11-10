@@ -1,6 +1,6 @@
-import type { GraphMode } from '../api/types.js';
-import { Icon } from '../ui/Icon.js';
-import type { TrailEntry } from './trail.js';
+import type { GraphMode } from '../../api/types.js';
+import { Icon } from '../../ui/Icon.js';
+import type { TrailEntry } from '../trail.js';
 
 /** The view's name for the root crumb. */
 export function modeLabel(mode: GraphMode): string {

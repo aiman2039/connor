@@ -1,6 +1,6 @@
-import type { GraphMode } from '../api/types.js';
-import { Popover } from '../ui/Popover.js';
-import { Select } from '../ui/Select.js';
+import type { GraphMode } from '../../api/types.js';
+import { Popover } from '../../ui/Popover.js';
+import { Select } from '../../ui/Select.js';
 import { modeLabel } from './ToolbarNav.js';
 
 /** A graph view: a graph mode, or the dependency matrix (it replaces the chart). */
