@@ -40,12 +40,16 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::adapter_version::{AdapterVersions, VERSION_TIMEOUT, VERSIONS};
-use super::opencode::{FORCED_VARS, OpenCodePolicy};
+use super::opencode::{FORCED_VARS, OpenCodePolicy, RecentModels};
 use super::{LlmError, Provider};
 
 /// Names another instances file.
 pub const PROVIDERS_FILE_ENV: &str = "CONNOR_PROVIDERS";
 const PROVIDERS_FILE: &str = ".connor/providers.jsonc";
+/// Connor's folder under `HOME`.
+const CONNOR_DIR: &str = ".connor";
+/// The id of the OpenCode instance Connor adds when `opencode` is installed.
+pub const DETECTED_OPENCODE: &str = "opencode";
 const MAX_ID_LEN: usize = 40;
 const MAX_KEY_ENV_LEN: usize = 64;
 
@@ -163,6 +167,10 @@ pub struct InstanceConfig {
     /// and command.
     #[serde(default)]
     pub mode: Option<String>,
+    /// The agent's model, set through the session's model selector (`opencode-cli`:
+    /// `provider/model`, as `opencode models` lists them); default: the CLI's own choice.
+    #[serde(default)]
+    pub model: Option<String>,
     /// `model.fallback` may start new threads on this instance when the default provider
     /// is rate-limited. Off unless set here: a subscription account is never a fallback
     /// on its own (see #513: no pooling of accounts to get round their limits).
@@ -199,6 +207,11 @@ pub struct CliLaunch {
     pub env: BTreeMap<String, String>,
     /// The ACP session mode every session must run in.
     pub mode: String,
+    /// The model to select in each session; `None` keeps the agent's own.
+    pub model: Option<String>,
+    /// Without `model`: the first of these the session offers is selected (OpenCode's
+    /// recent models); none offered keeps the agent's own.
+    pub preferred_models: Vec<String>,
 }
 
 /// An API instance from the file: one more account of `provider`. Holds the name of the
@@ -243,6 +256,12 @@ pub trait InstanceHost {
     fn find(&self, program: &str) -> Option<PathBuf>;
     fn home(&self) -> Option<PathBuf>;
     fn exists(&self, path: &Path) -> bool;
+    /// Creates a folder of Connor's own (under `~/.connor`).
+    fn create_dir(&self, path: &Path) -> Result<(), String>;
+    /// A small text file, or `None`.
+    fn read(&self, path: &Path) -> Option<String>;
+    /// A variable of Connor's environment.
+    fn var(&self, name: &str) -> Option<String>;
     /// What `adapter --version` prints, or why it could not run. Never starts a session.
     fn adapter_version(&self, adapter: &Path) -> Result<String, String>;
 }
@@ -263,6 +282,18 @@ impl InstanceHost for SystemHost {
         path.exists()
     }
 
+    fn create_dir(&self, path: &Path) -> Result<(), String> {
+        std::fs::create_dir_all(path).map_err(|err| err.to_string())
+    }
+
+    fn read(&self, path: &Path) -> Option<String> {
+        std::fs::read_to_string(path).ok()
+    }
+
+    fn var(&self, name: &str) -> Option<String> {
+        std::env::var(name).ok()
+    }
+
     fn adapter_version(&self, adapter: &Path) -> Result<String, String> {
         VERSIONS.read(adapter, VERSION_TIMEOUT)
     }
@@ -276,19 +307,57 @@ pub struct ProviderInstances {
 
 impl ProviderInstances {
     /// Reads the instances file; a missing file is no instances.
+    /// With the default file (no `CONNOR_PROVIDERS`), an installed `opencode` is added as
+    /// instance `opencode` unless the file has an `opencode-cli` instance
+    /// ([`Self::with_detected`]).
     pub fn load() -> Result<Self, LlmError> {
+        let named = std::env::var_os(PROVIDERS_FILE_ENV).is_some_and(|v| !v.is_empty());
         let Some(path) = Self::file_path() else {
             return Ok(Self::default());
         };
-        match std::fs::read_to_string(&path) {
+        let loaded = match std::fs::read_to_string(&path) {
             Ok(text) => Self::parse(&text).map_err(|err| LlmError::Config {
                 reason: format!("{}: {err}", path.display()),
-            }),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(err) => Err(LlmError::Config {
-                reason: format!("cannot read {}: {err}", path.display()),
-            }),
+            })?,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(err) => {
+                return Err(LlmError::Config {
+                    reason: format!("cannot read {}: {err}", path.display()),
+                });
+            }
+        };
+        // A file named with `CONNOR_PROVIDERS` is the whole list.
+        Ok(if named {
+            loaded
+        } else {
+            loaded.with_detected(&SystemHost)
+        })
+    }
+
+    /// Adds instance `opencode` (OpenCode on Connor's folder, its defaults) when `opencode`
+    /// is on `PATH` and no `opencode-cli` instance and no instance `opencode` is configured.
+    /// Finds the program only: runs nothing.
+    pub fn with_detected(mut self, host: &dyn InstanceHost) -> Self {
+        let configured = self
+            .instances
+            .iter()
+            .any(|i| i.config.driver == InstanceDriver::OpenCodeCli || i.id == DETECTED_OPENCODE);
+        if !configured && host.find("opencode").is_some() {
+            self.instances.push(ProviderInstance {
+                id: DETECTED_OPENCODE.to_string(),
+                config: InstanceConfig {
+                    driver: InstanceDriver::OpenCodeCli,
+                    display_name: Some("OpenCode".to_string()),
+                    env: BTreeMap::new(),
+                    command: None,
+                    mode: None,
+                    model: None,
+                    fallback: false,
+                    key_env: None,
+                },
+            });
         }
+        self
     }
 
     /// `CONNOR_PROVIDERS`, else `~/.connor/providers.jsonc`.
@@ -425,6 +494,14 @@ impl ProviderInstance {
         let home = host.home();
         let expand = |raw: &str| Self::expand(raw, home.as_deref());
         let config_dir = PathBuf::from(expand(&self.config_dir_text()));
+        let ours = home
+            .as_deref()
+            .is_some_and(|home| config_dir.starts_with(home.join(CONNOR_DIR)));
+        if driver == InstanceDriver::OpenCodeCli && ours && !host.exists(&config_dir) {
+            // Connor's own folder: an empty one serves OpenCode's free models.
+            host.create_dir(&config_dir)
+                .map_err(|err| format!("cannot create `{}`: {err}", config_dir.display()))?;
+        }
         if !host.exists(&config_dir) {
             let free = if driver == InstanceDriver::OpenCodeCli {
                 format!(
@@ -476,6 +553,17 @@ impl ProviderInstance {
             .mode
             .clone()
             .unwrap_or_else(|| driver.default_mode().to_string());
+        let mut preferred_models = Vec::new();
+        if driver == InstanceDriver::OpenCodeCli && self.config.model.is_none() {
+            // OpenCode's own default can be a retired model: prefer the user's recent ones.
+            let state = host.var("XDG_STATE_HOME");
+            if let Some(path) = RecentModels::path(state.as_deref(), home.as_deref()) {
+                preferred_models = host
+                    .read(&path)
+                    .map(|t| RecentModels::parse(&t))
+                    .unwrap_or_default();
+            }
+        }
         if driver == InstanceDriver::OpenCodeCli {
             // Connor's folder is not OpenCode's own default: set it even when unwritten.
             env.insert(
@@ -490,6 +578,8 @@ impl ProviderInstance {
             argv,
             env,
             mode,
+            model: self.config.model.clone(),
+            preferred_models,
         })
     }
 
@@ -613,9 +703,13 @@ impl ProviderInstance {
     /// value: a pasted key must not reach an error or a log.
     fn validate_api(&self) -> Option<String> {
         let config = &self.config;
-        if !config.env.is_empty() || config.command.is_some() || config.mode.is_some() {
+        if !config.env.is_empty()
+            || config.command.is_some()
+            || config.mode.is_some()
+            || config.model.is_some()
+        {
             return Some(
-                "`env`, `command` and `mode` are for CLI drivers; an API instance takes `keyEnv`"
+                "`env`, `command`, `mode` and `model` are for CLI drivers; an API instance takes `keyEnv`"
                     .to_string(),
             );
         }
@@ -670,6 +764,7 @@ mod tests {
         programs: BTreeSet<&'static str>,
         paths: BTreeSet<PathBuf>,
         version: &'static str,
+        created: std::cell::RefCell<Vec<PathBuf>>,
     }
 
     impl FakeHost {
@@ -678,6 +773,7 @@ mod tests {
                 programs: programs.iter().copied().collect(),
                 paths: paths.iter().map(PathBuf::from).collect(),
                 version: "9.0.0",
+                created: std::cell::RefCell::default(),
             }
         }
     }
@@ -692,7 +788,18 @@ mod tests {
             Some(PathBuf::from("/home/u"))
         }
         fn exists(&self, path: &Path) -> bool {
-            self.paths.contains(path)
+            self.paths.contains(path) || self.created.borrow().iter().any(|p| p == path)
+        }
+        fn read(&self, path: &Path) -> Option<String> {
+            (path == Path::new("/home/u/.local/state/opencode/model.json"))
+                .then(|| r#"{"recent":[{"providerID":"opencode","modelID":"free-1"}]}"#.to_string())
+        }
+        fn var(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn create_dir(&self, path: &Path) -> Result<(), String> {
+            self.created.borrow_mut().push(path.to_path_buf());
+            Ok(())
         }
         fn adapter_version(&self, _: &Path) -> Result<String, String> {
             Ok(self.version.to_string())
@@ -783,16 +890,21 @@ mod tests {
         host.version = "opencode v2.2.5";
         let old = instances.get("oc").unwrap().launch(&host).unwrap_err();
         assert!(old.contains("update it: `opencode upgrade`"), "{old}");
-        let missing = instances
-            .get("oc")
-            .unwrap()
-            .launch(&FakeHost::new(&["opencode"], &[]))
-            .unwrap_err();
+        // Connor creates its own folder; one elsewhere must exist.
+        let mut bare = FakeHost::new(&["opencode"], &[]);
+        bare.version = "opencode v2.2.6";
+        instances.get("oc").unwrap().launch(&bare).unwrap();
+        assert_eq!(
+            *bare.created.borrow(),
+            [PathBuf::from("/home/u/.connor/opencode")]
+        );
+        let missing = instances.get("oc2").unwrap().launch(&bare).unwrap_err();
         assert!(
-            missing.contains("XDG_DATA_HOME=/home/u/.connor/opencode opencode auth login")
-                && missing.contains("mkdir -p /home/u/.connor/opencode"),
+            missing.contains("XDG_DATA_HOME=/home/u/.oc2 opencode auth login")
+                && missing.contains("mkdir -p /home/u/.oc2"),
             "{missing}"
         );
+        assert_eq!(bare.created.borrow().len(), 1);
         for key in ["OPENCODE_CONFIG_CONTENT", "OPENCODE_DISABLE_PROJECT_CONFIG"] {
             let text = format!(
                 r#"{{ "instances": {{ "a": {{ "driver": "opencode-cli", "env": {{ "{key}": "0" }} }} }} }}"#
@@ -800,6 +912,44 @@ mod tests {
             let err = ProviderInstances::parse(&text).unwrap_err().to_string();
             assert!(err.contains("set by Connor"), "{key}: {err}");
         }
+    }
+
+    /// An installed `opencode` shows up as instance `opencode` with nothing configured;
+    /// a configured OpenCode instance (or id `opencode`) replaces it.
+    #[test]
+    fn an_installed_opencode_is_listed_unless_one_is_configured() {
+        let host = FakeHost::new(&["opencode"], &[]);
+        let found = ProviderInstances::default().with_detected(&host);
+        let only = &found.list()[0];
+        assert_eq!(
+            (only.id.as_str(), only.config.driver),
+            ("opencode", InstanceDriver::OpenCodeCli)
+        );
+        assert_eq!(only.display_name(), "OpenCode");
+        let none = ProviderInstances::default().with_detected(&FakeHost::new(&[], &[]));
+        assert!(none.list().is_empty());
+        for file in [
+            r#"{ "instances": { "work": { "driver": "opencode-cli", "model": "x/y" } } }"#,
+            r#"{ "instances": { "opencode": { "driver": "claude-cli" } } }"#,
+        ] {
+            let parsed = ProviderInstances::parse(file).unwrap().with_detected(&host);
+            assert_eq!(parsed.list().len(), 1, "{file}");
+        }
+        let with_model = ProviderInstances::parse(
+            r#"{ "instances": { "work": { "driver": "opencode-cli", "model": "x/y" } } }"#,
+        )
+        .unwrap();
+        let mut host = FakeHost::new(&["opencode"], &[]);
+        host.version = "opencode v2.2.6";
+        let launch = with_model.get("work").unwrap().launch(&host).unwrap();
+        assert_eq!(launch.model.as_deref(), Some("x/y"));
+        assert!(launch.preferred_models.is_empty());
+        let detected = ProviderInstances::default().with_detected(&host);
+        let launch = detected.get("opencode").unwrap().launch(&host).unwrap();
+        assert_eq!(
+            (launch.model, launch.preferred_models),
+            (None, vec!["opencode/free-1".to_string()])
+        );
     }
 
     #[test]

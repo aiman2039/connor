@@ -54,6 +54,7 @@ fn fake_acp_agent() {
 struct FakeAgent {
     scenario: String,
     mode: Mutex<String>,
+    model: Mutex<String>,
     loaded: std::sync::atomic::AtomicBool,
     cwd: Mutex<PathBuf>,
 }
@@ -63,6 +64,7 @@ impl FakeAgent {
         let agent = Arc::new(Self {
             scenario,
             mode: Mutex::new("auto".to_string()),
+            model: Mutex::new("m1".to_string()),
             loaded: std::sync::atomic::AtomicBool::new(false),
             cwd: Mutex::new(PathBuf::new()),
         });
@@ -135,10 +137,12 @@ impl FakeAgent {
             )
             .on_receive_request(
                 async move |request: SetSessionConfigOptionRequest, responder, _cx| {
-                    if &*request.config_id.0 == "mode"
-                        && let Some(value) = request.value.as_value_id()
-                    {
-                        *on_option.mode.lock().unwrap() = value.0.to_string();
+                    if let Some(value) = request.value.as_value_id() {
+                        let slot = match &*request.config_id.0 {
+                            "mode" => &on_option.mode,
+                            _ => &on_option.model,
+                        };
+                        *slot.lock().unwrap() = value.0.to_string();
                     }
                     responder.respond(SetSessionConfigOptionResponse::new(on_option.options()))
                 },
@@ -194,8 +198,11 @@ impl FakeAgent {
         let model = SessionConfigOption::select(
             "model",
             "Model",
-            "m1",
-            vec![SessionConfigSelectOption::new("m1", "M1")],
+            self.model.lock().unwrap().clone(),
+            vec![
+                SessionConfigSelectOption::new("m1", "M1"),
+                SessionConfigSelectOption::new("m2", "M2"),
+            ],
         )
         .category(SessionConfigOptionCategory::Model);
         vec![model, mode]
@@ -243,6 +250,11 @@ impl FakeAgent {
                 .await?;
             let account = std::env::var("CLAUDE_CONFIG_DIR").unwrap_or_default();
             say(&format!("account={account} w1={answer}"))?;
+            return Ok(StopReason::EndTurn);
+        }
+        if self.scenario == "options-model" {
+            let model = self.model.lock().unwrap().clone();
+            say(&format!("model={model}"))?;
             return Ok(StopReason::EndTurn);
         }
         if self.scenario == "leave" || self.scenario == "options-leave" {
@@ -366,6 +378,8 @@ fn launch(scenario: &str) -> CliLaunch {
         ],
         env: BTreeMap::from([(SCENARIO_ENV.to_string(), scenario.to_string())]),
         mode: "default".to_string(),
+        model: None,
+        preferred_models: Vec::new(),
     }
 }
 
@@ -415,11 +429,20 @@ async fn turn_with(
     answer: Answer,
     probe: Option<&Probe>,
 ) -> Outcome {
+    turn_on(root, &launch(scenario), resume, answer, probe).await
+}
+
+async fn turn_on(
+    root: &Path,
+    launch: &CliLaunch,
+    resume: Option<&str>,
+    answer: Answer,
+    probe: Option<&Probe>,
+) -> Outcome {
     let scope = CliScope::new(root, "a").unwrap();
-    let launch = launch(scenario);
     let (tx, mut rx) = mpsc::unbounded_channel();
     let run = CliTurn {
-        launch: &launch,
+        launch,
         scope: &scope,
         resume,
         prompt: "go",
@@ -579,6 +602,40 @@ async fn a_config_option_mode_is_pinned_and_asks_work_as_with_modes() {
     .await;
     out.end.unwrap();
     assert!(messages(&out.events).contains(&"t1=allow t2=reject mode=default loaded".to_string()));
+}
+
+/// The instance's `model` is selected through the session's model selector; a model the
+/// agent does not offer stops the turn before the prompt.
+#[tokio::test]
+async fn the_instance_model_is_selected_or_refused() {
+    let repo = repo("options-model");
+    let mut chosen = launch("options-model");
+    chosen.model = Some("m2".to_string());
+    let out = turn_on(&repo.root, &chosen, None, Answer::Drop, None).await;
+    out.end.unwrap();
+    assert!(messages(&out.events).contains(&"model=m2".to_string()));
+    chosen.model = Some("zz".to_string());
+    let out = turn_on(&repo.root, &chosen, None, Answer::Drop, None).await;
+    let err = out.end.unwrap_err().to_string();
+    assert!(
+        err.contains("does not offer model `zz` (it offers m1, m2)"),
+        "{err}"
+    );
+    // No `model`: the first preferred model the agent offers, else the agent's own.
+    let mut preferred = launch("options-model");
+    preferred.preferred_models = vec!["zz".to_string(), "m2".to_string()];
+    let out = turn_on(&repo.root, &preferred, None, Answer::Drop, None).await;
+    assert!(messages(&out.events).contains(&"model=m2".to_string()));
+    preferred.preferred_models = vec!["zz".to_string()];
+    let out = turn_on(&repo.root, &preferred, None, Answer::Drop, None).await;
+    assert!(messages(&out.events).contains(&"model=m1".to_string()));
+    let mut legacy = launch("full");
+    legacy.model = Some("m2".to_string());
+    let err = turn_on(&repo.root, &legacy, None, Answer::Drop, None)
+        .await
+        .end
+        .unwrap_err();
+    assert!(err.to_string().contains("no model selector"), "{err}");
 }
 
 #[tokio::test]

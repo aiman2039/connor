@@ -11671,6 +11671,12 @@
       {
         "path": "connor_backend::llm::instances",
         "kind": "Constant",
+        "name": "DETECTED_OPENCODE",
+        "signature": "pub const DETECTED_OPENCODE: &str"
+      },
+      {
+        "path": "connor_backend::llm::instances",
+        "kind": "Constant",
         "name": "PROVIDERS_FILE_ENV",
         "signature": "pub const PROVIDERS_FILE_ENV: &str"
       },
@@ -11789,6 +11795,18 @@
         "signature": "pub mode: String"
       },
       {
+        "path": "connor_backend::llm::instances::CliLaunch",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::instances::CliLaunch",
+        "kind": "Field",
+        "name": "preferred_models",
+        "signature": "pub preferred_models: Vec<String, Global>"
+      },
+      {
         "path": "connor_backend::llm::instances::InstanceConfig",
         "kind": "Field",
         "name": "command",
@@ -11829,6 +11847,12 @@
         "kind": "Field",
         "name": "mode",
         "signature": "pub mode: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceConfig",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: Option<String>"
       },
       {
         "path": "connor_backend::llm::instances::InstanceDriver",
@@ -11893,6 +11917,12 @@
       {
         "path": "connor_backend::llm::instances::InstanceHost",
         "kind": "TraitMethod",
+        "name": "create_dir",
+        "signature": "pub fn create_dir(&self, path: &Path) -> Result<(), String>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceHost",
+        "kind": "TraitMethod",
         "name": "exists",
         "signature": "pub fn exists(&self, path: &Path) -> bool"
       },
@@ -11907,6 +11937,18 @@
         "kind": "TraitMethod",
         "name": "home",
         "signature": "pub fn home(&self) -> Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceHost",
+        "kind": "TraitMethod",
+        "name": "read",
+        "signature": "pub fn read(&self, path: &Path) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceHost",
+        "kind": "TraitMethod",
+        "name": "var",
+        "signature": "pub fn var(&self, name: &str) -> Option<String>"
       },
       {
         "path": "connor_backend::llm::instances::InstanceStatus",
@@ -12009,6 +12051,12 @@
         "kind": "Method",
         "name": "statuses",
         "signature": "pub fn statuses(&self, host: &dyn InstanceHost) -> Vec<InstanceStatus>"
+      },
+      {
+        "path": "connor_backend::llm::instances::ProviderInstances",
+        "kind": "Method",
+        "name": "with_detected",
+        "signature": "pub fn with_detected(self, host: &dyn InstanceHost) -> Self"
       },
       {
         "path": "connor_backend::llm::instances::ProviderInstances",

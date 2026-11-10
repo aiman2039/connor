@@ -774,7 +774,8 @@ Each one is one account with its own config folder:
 - `connor providers` lists the API providers, the API instances, and each CLI instance as
   available, or unavailable with the reason (adapter or CLI not found, adapter too old or
   its version unreadable, folder missing, Codex not signed in). It only looks up programs
-  and folders and asks the adapter for its version: it starts no session and no login.
+  and folders and asks the adapter for its version: it starts no session and no login
+  (it creates Connor's own OpenCode folder under `~/.connor`).
 - A signed-out Claude CLI account shows as available until its first turn, which then
   fails with "Authentication required" (only that thread). Claude keeps its login in the
   keychain, so the status check cannot see it; Codex is detected from `auth.json` in
@@ -826,6 +827,19 @@ Each one is one account with its own config folder:
 
 #### OpenCode (`opencode-cli`)
 
+No setup needed: when `opencode` is on `PATH` and `~/.connor/providers.jsonc` has no
+`opencode-cli` instance (and no instance `opencode`), Connor lists instance `opencode`
+("OpenCode") with the defaults below. A file named with `CONNOR_PROVIDERS` is the whole
+list (no detection). Connor creates its folder `~/.connor/opencode` on first use; a folder
+elsewhere must exist.
+
+Model: `"model": "provider/model"` in the instance (as `opencode models` lists it) is
+selected in each session; a model the session does not offer stops the turn. Without it,
+Connor selects the first of your recent OpenCode models
+(`$XDG_STATE_HOME/opencode/model.json`, default `~/.local/state`) that the session offers,
+else OpenCode's own default (which can be a retired free model). Paid models are offered
+only after `XDG_DATA_HOME=~/.connor/opencode opencode auth login`.
+
 OpenCode has no approval mode: its agents (`build`, `plan`) are not permission policies,
 its own defaults allow most tools, and its config can come from the checked repo. Connor
 starts `opencode acp` with a policy it forces, so every tool goes through Connor's scope
@@ -842,14 +856,12 @@ check as above (checked on OpenCode 2.2.6, #632):
 - Its own data folder: `XDG_DATA_HOME` holds OpenCode's credentials, sessions and the
   approvals saved as "Always allow". A saved approval skips every ask, so Connor never
   uses your own OpenCode data folder by default: the default is `~/.connor/opencode`.
-  Create it and sign in with `XDG_DATA_HOME=~/.connor/opencode opencode auth login`
-  (OpenCode's free models need only the folder). Shell commands the agent runs see the
-  same `XDG_DATA_HOME`.
+  Sign in there with `XDG_DATA_HOME=~/.connor/opencode opencode auth login` (OpenCode's
+  free models need no sign-in). Shell commands the agent runs see the same
+  `XDG_DATA_HOME`.
 - These variables cannot be set in the instance's `env`. Your global OpenCode config
   (`~/.config/opencode`: providers, `model`, global plugins and agents) still applies; a
-  global plugin is your own code, like a Claude hook. Choose the model there (`model`),
-  or point `OPENCODE_CONFIG` in the instance's `env` at a JSON file with a `model` key;
-  OpenCode's built-in default can be a retired free model.
+  global plugin is your own code, like a Claude hook.
 - OpenCode ends its turn when a request is denied (the turn shows as cancelled).
 
 ## Rate limits and fallback
