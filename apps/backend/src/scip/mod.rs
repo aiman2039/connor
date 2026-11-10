@@ -24,8 +24,8 @@ use serde::Serialize;
 use sources::SourceHelpers;
 use test_modules::TestModules;
 pub use tools::{
-    FetchOutcome, FetchPolicy, IndexLanguage, IndexSkip, NpmInstaller, SCIP_TYPESCRIPT_PACKAGE,
-    ScipTools, ToolInstaller,
+    FetchOutcome, FetchPolicy, IndexLanguage, IndexSkip, IndexerNeed, NpmInstaller,
+    SCIP_TYPESCRIPT_PACKAGE, ScipTools, ToolInstaller,
 };
 
 use crate::error::BackendError;

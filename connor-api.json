@@ -17697,6 +17697,12 @@
       {
         "path": "connor_backend::scip::tools",
         "kind": "Struct",
+        "name": "IndexerNeed",
+        "signature": "pub struct IndexerNeed"
+      },
+      {
+        "path": "connor_backend::scip::tools",
+        "kind": "Struct",
         "name": "NpmInstaller",
         "signature": "pub struct NpmInstaller"
       },
@@ -17809,6 +17815,36 @@
         "signature": "pub fn skips_language(language: IndexLanguage) -> bool"
       },
       {
+        "path": "connor_backend::scip::tools::IndexerNeed",
+        "kind": "Field",
+        "name": "fix",
+        "signature": "pub fix: MissingFix"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexerNeed",
+        "kind": "Field",
+        "name": "language",
+        "signature": "pub language: IndexLanguage"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexerNeed",
+        "kind": "Field",
+        "name": "program",
+        "signature": "pub program: Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexerNeed",
+        "kind": "Field",
+        "name": "project",
+        "signature": "pub project: String"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexerNeed",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: Option<String>"
+      },
+      {
         "path": "connor_backend::scip::tools::ScipTools",
         "kind": "Method",
         "name": "decline",
@@ -17867,6 +17903,12 @@
         "kind": "StaticMethod",
         "name": "install_command",
         "signature": "pub fn install_command() -> String"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "StaticMethod",
+        "name": "needs",
+        "signature": "pub fn needs(workspace_root: &Path) -> Vec<IndexerNeed>"
       },
       {
         "path": "connor_backend::scip::tools::ScipTools",

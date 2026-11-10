@@ -89,7 +89,7 @@ impl IndexError {
     }
 
     /// `--skip-index`: the indexer of `kind` does not run.
-    fn skipped(kind: &IndexerKind) -> Self {
+    pub(super) fn skipped(kind: &IndexerKind) -> Self {
         let language = IndexLanguage::of(kind);
         Self::missing(
             format!(
@@ -105,7 +105,7 @@ impl IndexError {
     }
 
     /// `rust-analyzer` is not installed (`detail`: what rustup said, if anything).
-    fn no_rust_analyzer(detail: Option<&str>) -> Self {
+    pub(super) fn no_rust_analyzer(detail: Option<&str>) -> Self {
         let reason = match detail {
             Some(detail) => {
                 format!("rust-analyzer is not installed for the repo's toolchain ({detail})")
