@@ -811,6 +811,9 @@
         "model": {
           "type": "string"
         },
+        "orchestrate": {
+          "type": "boolean"
+        },
         "parent": {
           "type": "string"
         },
@@ -824,6 +827,9 @@
           "$ref": "#/$defs/RateLimit"
         },
         "scope": {
+          "type": "string"
+        },
+        "spawned_by_call": {
           "type": "string"
         },
         "stalled_secs": {
@@ -1530,7 +1536,8 @@
         "C0031",
         "C0032",
         "C0033",
-        "C0034"
+        "C0034",
+        "C0035"
       ],
       "x-direction": "reply"
     },
@@ -1859,7 +1866,8 @@
         "flow_step",
         "transition",
         "holds",
-        "unverified"
+        "unverified",
+        "forbid"
       ],
       "x-direction": "reply"
     },
@@ -2456,6 +2464,9 @@
         },
         "name": {
           "type": "string"
+        },
+        "transitive": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -2498,6 +2509,9 @@
         },
         "line": {
           "type": "number"
+        },
+        "transitive": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -5414,6 +5428,31 @@
       ],
       "x-direction": "reply"
     },
+    "SpecForbid": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "number"
+        },
+        "rule": {
+          "$ref": "#/$defs/SpecForbidRule"
+        }
+      },
+      "required": [
+        "line",
+        "rule"
+      ],
+      "x-direction": "reply"
+    },
+    "SpecForbidRule": {
+      "enum": [
+        "unsafe",
+        "panic",
+        "index",
+        "blocking_in_async"
+      ],
+      "x-direction": "reply"
+    },
     "SpecGenerated": {
       "type": "object",
       "properties": {
@@ -5766,6 +5805,12 @@
             "$ref": "#/$defs/SpecFlow"
           }
         },
+        "forbids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpecForbid"
+          }
+        },
         "generated": {
           "type": "array",
           "items": {
@@ -6097,10 +6142,16 @@
         "model": {
           "type": "string"
         },
+        "orchestrate": {
+          "type": "boolean"
+        },
         "parent": {
           "type": "string"
         },
         "provider": {
+          "type": "string"
+        },
+        "spawned_by_call": {
           "type": "string"
         },
         "title": {
