@@ -291,6 +291,9 @@ impl Render {
                 Self::short_number(usage.context)
             ),
         ];
+        if let Some(reason) = &status.gate_off {
+            parts.insert(0, format!("gate off: {reason}"));
+        }
         if status.cancelling {
             parts.insert(0, "cancelling…".to_string());
         }
@@ -577,6 +580,7 @@ mod tests {
             running: false,
             cancelling: false,
             plan: false,
+            gate_off: None,
         };
         app.transcript.push(Entry::User("add a flag".into()));
         app.transcript.push(Entry::Tool(ToolEntry {
@@ -610,6 +614,15 @@ mod tests {
         ] {
             assert!(text.contains(want), "missing `{want}` in:\n{text}");
         }
+        assert!(!text.contains("gate off"), "{text}");
+    }
+
+    #[test]
+    fn footer_says_why_the_turn_gate_is_off() {
+        let mut app = app();
+        app.status.gate_off = Some("repo not trusted".into());
+        let text = screen(&app);
+        assert!(text.contains("gate off: repo not trusted"), "{text}");
     }
 
     #[test]

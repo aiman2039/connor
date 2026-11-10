@@ -26,6 +26,7 @@ export type {
   RuntimeReport,
   TodoItem,
   TrendCommit,
+  TurnGateView,
   WorktreeDiff,
 } from './generated';
 import type {
@@ -40,6 +41,7 @@ import type {
   ItemState,
   RunPhaseView,
   TodoItem,
+  TurnGateView,
 } from './generated';
 
 export interface ToggleDef {
@@ -318,6 +320,8 @@ export interface ThreadStatus {
   compactAtTokens: number;
   sandbox: string;
   mcp: { name: string; state: 'running' | 'starting' | 'stopped' | 'failed'; error?: string }[];
+  /** Whether the turn-end gate runs; `reason` says why not. */
+  turnGate: TurnGateView;
   notes: string[];
   /** The run phase as last saved, and the transition that led to it. */
   run: RunPhaseView;

@@ -88,6 +88,7 @@ fn typescript() -> String {
         crate::agent::RunTransition,
         crate::agent::RunPhase,
         crate::agent::RunEvent,
+        crate::agent::TurnGateView,
         crate::agent::McpServerState,
         crate::agent::McpState,
         crate::agent::RequestState,

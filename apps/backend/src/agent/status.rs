@@ -10,6 +10,7 @@ use super::run_phase::RunPhaseView;
 use super::sandbox::Sandbox;
 use super::store::ThreadHeader;
 use super::thread::AgentThread;
+use super::turn_gate::{TurnGateHelpers, TurnGateView};
 use crate::llm::{Provider, Usage};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -37,6 +38,8 @@ pub struct ThreadStatus {
     /// `seatbelt`, `bubblewrap` or `none`.
     pub sandbox: &'static str,
     pub mcp: Vec<McpServerState>,
+    /// Whether the turn-end gate runs in the thread's root, and why not.
+    pub turn_gate: TurnGateView,
     /// Problems found while reading the status (e.g. a `.connor.jsonc` that cannot be read).
     pub notes: Vec<String>,
     /// The run phase as last saved, and the transition that led to it.
@@ -108,6 +111,7 @@ impl StatusHelpers {
             compact_at_tokens,
             sandbox: Sandbox::detect().label(),
             mcp,
+            turn_gate: TurnGateHelpers::state(thread_root).view(),
             notes,
             run: thread.run.view(),
         }
@@ -135,7 +139,8 @@ mod tests {
 
     #[test]
     fn effort_and_key_follow_the_provider() {
-        let root = std::env::temp_dir();
+        // An empty folder: the status scans the root for components (turn gate).
+        let root = crate::scope::TestRepo::new("status");
         let mut thread = AgentThread::new("t1".to_string(), "a".to_string(), "g".to_string());
         thread.usage = Usage {
             input_tokens: 10,

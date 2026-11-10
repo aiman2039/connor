@@ -379,6 +379,19 @@ impl RouteHelpers {
         });
     }
 
+    /// The turn-end gate state of the workspace; the component scan runs off the async
+    /// threads. A failed scan task reads as off, with the error as the reason.
+    async fn turn_gate(state: &Arc<SharedState>) -> Value {
+        let root = state.workspace_root.clone();
+        let view =
+            tokio::task::spawn_blocking(move || crate::agent::TurnGateHelpers::state(&root).view())
+                .await;
+        match view {
+            Ok(view) => json!(view),
+            Err(err) => json!({ "on": false, "reason": format!("state unknown: {err}") }),
+        }
+    }
+
     async fn health(State(state): State<Arc<SharedState>>) -> Json<Value> {
         let (ok, detail) = match Self::default_model(&state) {
             Ok(_) => (true, Self::default_label(&state)),
@@ -397,6 +410,7 @@ impl RouteHelpers {
             "ok": true,
             "workspaceRoot": state.workspace_root.display().to_string(),
             "model": model,
+            "turnGate": Self::turn_gate(&state).await,
         }))
     }
 
@@ -635,6 +649,11 @@ mod tests {
             ok.0["model"],
             json!({ "ok": true, "detail": "anthropic test-model" })
         );
+        assert_eq!(
+            ok.0["turnGate"]["on"],
+            json!(crate::agent::TurnGateHelpers::state(&repo_dir).is_on()),
+            "the health reply carries the turn-gate state"
+        );
         let repo_dir = repo();
         let missing = RouteHelpers::health(State(SharedState::new(
             repo_dir.to_path_buf(),
@@ -765,6 +784,7 @@ mod tests {
                 "ok": true,
                 "workspaceRoot": root.display().to_string(),
                 "model": { "ok": false, "detail": "no key" },
+                "turnGate": crate::agent::TurnGateHelpers::state(&root).view(),
             })
         );
         let (status, body) = call(state, "GET", "/api/config/defaults", None).await;

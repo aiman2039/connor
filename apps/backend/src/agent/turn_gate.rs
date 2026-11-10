@@ -53,16 +53,77 @@ pub enum GateVerdict {
     Unverified(String),
 }
 
+/// Whether the gate runs in a repo, and if not, why.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GateState {
+    On,
+    /// `CONNOR_TURN_GATE=off`.
+    OffByEnv,
+    /// The repo is not trusted, so no check code may run.
+    Untrusted,
+    /// The repo has no components.
+    NoComponents,
+}
+
+impl GateState {
+    /// The first reason that turns the gate off, in this order: the variable, trust,
+    /// components.
+    pub fn decide(env_off: bool, trusted: bool, has_components: bool) -> Self {
+        if env_off {
+            Self::OffByEnv
+        } else if !trusted {
+            Self::Untrusted
+        } else if !has_components {
+            Self::NoComponents
+        } else {
+            Self::On
+        }
+    }
+
+    pub fn is_on(self) -> bool {
+        self == Self::On
+    }
+
+    /// Why the gate is off, for the user; `None` when it is on.
+    pub fn off_reason(self) -> Option<&'static str> {
+        match self {
+            Self::On => None,
+            Self::OffByEnv => Some("CONNOR_TURN_GATE=off"),
+            Self::Untrusted => Some("repo not trusted"),
+            Self::NoComponents => Some("no components"),
+        }
+    }
+
+    pub fn view(self) -> TurnGateView {
+        TurnGateView {
+            on: self.is_on(),
+            reason: self.off_reason().map(str::to_string),
+        }
+    }
+}
+
+/// The gate state in the health and status replies: `turnGate: { on, reason }`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct TurnGateView {
+    pub on: bool,
+    /// Why the gate is off; `None` when it is on.
+    pub reason: Option<String>,
+}
+
 pub struct TurnGateHelpers;
 
 impl TurnGateHelpers {
-    /// False when `CONNOR_TURN_GATE=off`, the repo is not trusted (no check code may run),
-    /// or it has no components.
-    pub fn applies(workspace_root: &Path) -> bool {
-        !EnvFlag::off("CONNOR_TURN_GATE")
-            && RepoTrust::is_trusted(workspace_root)
-            && CheckHelpers::layout(workspace_root)
-                .is_ok_and(|layout| !layout.components.is_empty())
+    /// Off when `CONNOR_TURN_GATE=off`, the repo is not trusted (no check code may run),
+    /// or it has no components. The folder walk runs only when the first two pass.
+    pub fn state(workspace_root: &Path) -> GateState {
+        let env_off = EnvFlag::off("CONNOR_TURN_GATE");
+        let trusted = RepoTrust::is_trusted(workspace_root);
+        let has_components = env_off
+            || !trusted
+            || CheckHelpers::layout(workspace_root)
+                .is_ok_and(|layout| !layout.components.is_empty());
+        GateState::decide(env_off, trusted, has_components)
     }
 
     /// True for a call that can change files: everything plan mode does not let through.
@@ -200,6 +261,36 @@ mod tests {
     use crate::check::{Code, Stage};
 
     const VALID: &str = "{ \"title\": \"T\", \"oneLiner\": \"O\" }\n";
+
+    #[test]
+    fn gate_state_names_each_off_reason() {
+        assert_eq!(GateState::decide(false, true, true), GateState::On);
+        assert_eq!(GateState::decide(true, false, false), GateState::OffByEnv);
+        assert_eq!(GateState::decide(false, false, true), GateState::Untrusted);
+        assert_eq!(
+            GateState::decide(false, true, false),
+            GateState::NoComponents
+        );
+        assert_eq!(GateState::On.view().reason, None);
+        assert_eq!(
+            GateState::Untrusted.view(),
+            TurnGateView {
+                on: false,
+                reason: Some("repo not trusted".to_string()),
+            }
+        );
+    }
+
+    #[test]
+    fn a_repo_without_components_has_the_gate_off() {
+        let repo = crate::scope::TestRepo::new("gate-state");
+        // `cargo test` trusts every repo (`.cargo/config.toml`).
+        let state = TurnGateHelpers::state(&repo);
+        assert!(
+            matches!(state, GateState::NoComponents | GateState::OffByEnv),
+            "{state:?}"
+        );
+    }
 
     fn finding(code: Code, file: &str, message: &str) -> Diagnostic {
         Diagnostic {

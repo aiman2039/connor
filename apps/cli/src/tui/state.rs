@@ -27,6 +27,8 @@ pub struct Status {
     pub cancelling: bool,
     /// Plan mode (`/plan`, Shift+Tab): the footer shows a PLAN badge.
     pub plan: bool,
+    /// Why the turn-end gate is off (`repo not trusted`, …); `None` when it is on.
+    pub gate_off: Option<String>,
 }
 
 /// A scrollable text view over the panes (context, help, and later command views).

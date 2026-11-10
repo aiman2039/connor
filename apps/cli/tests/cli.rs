@@ -355,6 +355,10 @@ fn init_bootstraps_repo_and_check_passes() {
         text.contains("  - replace the placeholder `oneLiner` in tool/.connor.jsonc\n"),
         "{text}"
     );
+    assert!(
+        text.ends_with("to run `connor check` before each push: connor hooks install\n"),
+        "{text}"
+    );
     assert_eq!(
         std::fs::read_to_string(dir.join("a/.connor.md")).unwrap(),
         "# a\n\nCrate a\n\n```connor\ncomponent a\npurpose \"Crate a\"\n```\n"

@@ -388,3 +388,35 @@ In another repo, build or install `connor` first, then use the same step.
 
     connor check            # must exit 0
     connor api diff         # when you changed a public Rust item
+
+### A git hook
+
+    connor hooks install                # pre-push (the default)
+    connor hooks install --pre-commit   # before each commit instead
+    connor hooks uninstall
+
+`connor hooks install` writes a hook that runs `connor check` and refuses the push (or
+commit) when the check finds a problem (exit 1) or cannot run (exit 2). The check prints
+its findings. `CONNOR_SKIP_HOOK=1 git push` skips the hook and says so; `CONNOR_BIN` names
+the `connor` binary when it is not on `PATH`. When `connor init` creates files, it prints the
+install command; it does not install the hook.
+
+- The hook goes where git looks for hooks (`git rev-parse --git-path hooks`): the shared
+  `.git/hooks` of the main checkout, so every worktree uses it, or the `core.hooksPath`
+  folder when that is set.
+- The script has the marker line `# connor-hook v1`. A hook file without it is never
+  replaced: `install` stops, leaves the file as it is, and prints the line to add to it by
+  hand (`connor check </dev/null || exit 1`). `uninstall` removes only files with the
+  marker.
+- The repo must be trusted (see [Trust](#trust)): the hook runs `connor check`, which runs
+  code from the repo.
+- The default is `pre-push` because a full check is too slow for each commit: on this repo
+  a warm check takes about 8 s (debug build, 46 components, 2026-11-10).
+
+### Is the turn-end gate on?
+
+The agent's turn-end gate is off when `CONNOR_TURN_GATE=off`, when the repo is not trusted,
+or when the repo has no components. Connor shows this: `GET /api/health` and the thread
+status (`/status`) have `turnGate: { on, reason }`; the web UI header shows
+`Gate off: <reason>` (hover for what to do), and the `connor tui` status line shows
+`gate off: <reason>`.

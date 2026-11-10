@@ -13,10 +13,13 @@
 //! `init`: 0 = ok (remaining findings are printed as next steps), 2 = could not run.
 //! `api diff`: 0 = no drift, 1 = drift, 2 = no baseline or could not run.
 //! `trace import`: 0 = ok, 2 = could not run.
+//! `hooks install` / `hooks uninstall`: 0 = ok, 2 = refused (a hook Connor did not write,
+//! an untrusted repo) or could not run.
 
 mod api;
 mod baseline;
 mod chat;
+mod hooks;
 mod instance;
 mod model;
 mod notify;
@@ -46,6 +49,7 @@ use connor_backend::routes::{AccessGate, RouteHelpers};
 use connor_backend::scip::ScipIndex;
 use connor_backend::scope::RepoTrust;
 use connor_backend::spec::{MermaidHelpers, MermaidVerdicts, SpecDate};
+use hooks::{HooksCommand, HooksCommands};
 use render::{FixView, RenderHelpers};
 use sarif::SarifHelpers;
 use trace::{TraceCommand, TraceCommands};
@@ -92,6 +96,9 @@ enum Commands {
     /// Runtime traces: calls observed between components in `tracing` JSON lines.
     #[command(subcommand)]
     Trace(TraceCommands),
+    /// Git hooks that run `connor check`: install (default pre-push) or uninstall.
+    #[command(subcommand)]
+    Hooks(HooksCommands),
 }
 
 #[derive(Subcommand)]
@@ -242,6 +249,7 @@ fn main() -> ExitCode {
         }
         Commands::Api(command) => ApiCommand::execute(&command),
         Commands::Trace(command) => TraceCommand::execute(&command),
+        Commands::Hooks(command) => HooksCommand::execute(&command),
     };
     result.unwrap_or_else(|reason| {
         let _ = writeln!(std::io::stderr(), "error: {reason}");
@@ -530,12 +538,18 @@ impl InitCommand {
                 format!("{at}: [{}] {}", d.code, d.message)
             }));
         }
+        let mut out = std::io::stdout();
         if !steps.is_empty() {
-            let mut out = std::io::stdout();
             let _ = writeln!(out, "next steps:");
             for step in &steps {
                 let _ = writeln!(out, "  - {step}");
             }
+        }
+        if !plan.files.is_empty() {
+            let _ = writeln!(
+                out,
+                "to run `connor check` before each push: connor hooks install"
+            );
         }
         Ok(ExitCode::SUCCESS)
     }

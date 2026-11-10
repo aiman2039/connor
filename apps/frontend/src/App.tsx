@@ -4,6 +4,7 @@ import { CommandPalette } from './commands/CommandMenu.js';
 import { ChartSearch, useSearchReveal } from './chart/ChartSearch.js';
 import { levelMatches, searchTarget, type SearchResult } from './chart/searchRank.js';
 import { needsArgs } from './commands/commands.js';
+import { gateOffHelp } from './commands/modelCommands.js';
 import { setupApi } from './commands/setupCommands.js';
 
 /** CodeMirror is large; load the editor only when a file opens. */
@@ -362,6 +363,8 @@ export default function App() {
   /** 'ok' | 'no-model' | 'down' — the dot next to the graph pill. */
   const [healthState, setHealthState] = useState<'ok' | 'no-model' | 'model-error' | 'auth' | 'down' | ''>('');
   const [modelAnswered, setModelAnswered] = useState(false);
+  /** Why the turn-end gate is off; null when it is on or not known yet. */
+  const [gateOff, setGateOff] = useState<string | null>(null);
   const [queueModels, setQueueModels] = useState<AgentModels | null>(null);
   const [paneSize, setPaneSize] = useState({ width: 842, height: 770 });
   /** Open right-click menu. */
@@ -497,6 +500,7 @@ export default function App() {
       const h = await api.health();
       setModelLabel(h.model.ok ? h.model.detail : `unavailable: ${h.model.detail}`);
       setModelAnswered(h.model.lastCall === 'ok');
+      setGateOff(h.turnGate && !h.turnGate.on ? (h.turnGate.reason ?? 'unknown') : null);
       const failed = h.model.lastCall === 'failed';
       setHealthState(!h.model.ok ? 'no-model' : failed ? 'model-error' : 'ok');
       setHealth(
@@ -2035,6 +2039,11 @@ export default function App() {
             <span className={`health${healthState === 'down' || healthState === 'auth' || healthState === 'model-error' ? ' bad' : healthState === 'no-model' ? ' warn' : ''}`} />
             {healthState === 'down' ? 'Server down' : healthState === 'auth' ? 'Not signed in' : healthState === 'no-model' ? 'No model' : healthState === 'model-error' ? 'Model error' : healthState === 'ok' ? (modelAnswered ? 'Model ready' : 'Model set') : 'Checking…'}
           </span>
+          {gateOff && healthState !== 'auth' && healthState !== 'down' && (
+            <span className="status-item warn" title={gateOffHelp(gateOff)}>
+              Gate off: {gateOff}
+            </span>
+          )}
           {healthState !== 'auth' && healthState !== 'down' && (
             <span className="badge" title={`Graph data: ${source} (repo-static = folder scan, +scip = code index)`}>
               {source.includes('scip') ? 'Code index ready' : 'Folder scan only'}

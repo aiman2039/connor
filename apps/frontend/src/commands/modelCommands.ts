@@ -29,6 +29,16 @@ export function effortLine(status: Pick<ThreadStatus, 'provider' | 'effort' | 'e
 }
 
 /** Rows of the status view as [label, value]. */
+/** What to do when the turn-end gate is off, for each reason the server sends. */
+export function gateOffHelp(reason: string): string {
+  if (reason === 'repo not trusted') {
+    return 'Connor runs no `connor check` in an untrusted repo, so agent turns end without the gate. Run `connor tui` or `connor check` in a terminal and answer the trust prompt, or start the server with `--trust` or CONNOR_TRUST_REPO=1.';
+  }
+  if (reason === 'CONNOR_TURN_GATE=off') return 'The server runs with CONNOR_TURN_GATE=off. Start it without that variable to turn the gate on.';
+  if (reason === 'no components') return 'The repo has no `.connor.jsonc` components to check. Run `connor init` to add them.';
+  return `The turn-end gate is off: ${reason}.`;
+}
+
 export function statusRows(s: ThreadStatus): [string, string][] {
   const u = s.usage;
   const rows: [string, string][] = [
@@ -48,6 +58,8 @@ export function statusRows(s: ThreadStatus): [string, string][] {
   ]);
   rows.push(['Cost', 'not shown: Connor has no price table']);
   rows.push(['Sandbox', s.sandbox]);
+  rows.push(['Turn gate', s.turnGate.on ? 'on' : `off: ${s.turnGate.reason ?? 'unknown'}`]);
+  if (!s.turnGate.on && s.turnGate.reason) rows.push(['Gate help', gateOffHelp(s.turnGate.reason)]);
   rows.push(['MCP', s.mcp.length === 0 ? 'none configured' : s.mcp.map((m) => `${m.name}: ${m.state}`).join(', ')]);
   return rows;
 }

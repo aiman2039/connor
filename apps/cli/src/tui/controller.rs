@@ -14,7 +14,7 @@ use std::sync::Arc;
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, Decision, ForkHelpers, ForkInput, NewWorktree, RunCancel,
     RunEnd, ThreadHeader, ThreadLock, ThreadRunStatus, ThreadStore, ThreadWorktree,
-    WorktreeHelpers,
+    TurnGateHelpers, WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
@@ -844,15 +844,21 @@ impl Controller {
     }
 
     fn status(&self) -> Status {
+        let gate_root = self.open.as_ref().map_or(&self.root, |o| &o.thread_root);
+        let gate_off = TurnGateHelpers::state(gate_root)
+            .off_reason()
+            .map(str::to_string);
         let Some(open) = &self.open else {
             return Status {
                 model: self.defaults.settings.label(),
                 scope: self.defaults.scope.clone(),
                 plan: self.app.status.plan,
+                gate_off,
                 ..Status::default()
             };
         };
         Status {
+            gate_off,
             model: format!("{} {}", open.header.provider, open.header.model),
             scope: self.scope(),
             branch: open.header.worktree.as_ref().map(|w| w.branch.clone()),
