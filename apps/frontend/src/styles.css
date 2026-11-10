@@ -1014,6 +1014,49 @@ button.scope-switch {
   color: var(--warn);
 }
 
+.component-edge-group h5 {
+  margin: 8px 0 4px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.component-edge-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.component-edge-list li,
+.not-in-spec li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Edges not in the spec: amber, never red (a mark is not a finding). */
+.not-in-spec {
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.not-in-spec ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--ink);
+}
+
 .edge-finding p {
   margin: 2px 0 0;
 }

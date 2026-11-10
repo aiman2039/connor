@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { EdgeMark, FlowEdge } from '../api/types.js';
 import { EdgeMarks } from './EdgeMarks.js';
-import { MARK_STYLE, markGap, markKeys, pairMarks, runtimePairs } from './marks.js';
+import { ComponentEdges } from './ComponentEdges.js';
+import { MARK_STYLE, markGap, markKeys, neighborEdges, notInSpec, pairMarks, runtimePairs } from './marks.js';
 import { chartLegend, type LegendInputs } from './legend.js';
 
 const set = (...marks: EdgeMark[]) => new Set<EdgeMark>(marks);
@@ -78,5 +79,61 @@ describe('EdgeMarks inspector section', () => {
 
   it('shows nothing for an edge with no marks', () => {
     expect(html(set())).toBe('');
+  });
+});
+
+describe('component dependencies', () => {
+  const folderOf = (id: string) => `f/${id}`;
+  const edges = [
+    edge('a', 'b', 'data-flow', ['code']),
+    edge('a', 'b', 'uses', ['declared']),
+    edge('a', 'c', 'data-flow', ['code']),
+    edge('a', 'd', 'uses', ['declared']),
+    edge('e', 'a', 'data-flow', ['code']),
+    edge('a', 'f', 'contains', []),
+  ];
+
+  it('lists each other card once with the marks of the pair, runtime from the trace by folder', () => {
+    const { dependsOn, usedBy } = neighborEdges(edges, 'a', runtimePairs([{ from: 'f/a', to: 'g' }, { from: 'f/a', to: 'f/c' }]), folderOf);
+    expect(dependsOn.map((n) => [n.other, [...n.marks].sort()])).toEqual([
+      ['b', ['code', 'declared']],
+      ['c', ['code', 'runtime']],
+      ['d', ['declared']],
+    ]);
+    expect(usedBy.map((n) => n.other)).toEqual(['e']);
+  });
+
+  it('flags only edges in code or seen at runtime that are not declared', () => {
+    const { dependsOn, usedBy } = neighborEdges(edges, 'a', new Set(), folderOf);
+    expect(notInSpec(dependsOn).map((n) => n.other)).toEqual(['c']);
+    expect(notInSpec(usedBy).map((n) => n.other)).toEqual(['e']);
+  });
+
+  it('renders the not-in-spec callout with Declare, in amber and never red', () => {
+    const out = renderToStaticMarkup(
+      <ComponentEdges
+        id="a"
+        edges={edges}
+        runtimeSeen={null}
+        titleOf={(id) => id.toUpperCase()}
+        folderOf={folderOf}
+        onSelectEdge={() => {}}
+        declare={(from, to) => <i>{`declare ${from} ${to}`}</i>}
+      />,
+    );
+    expect(out).toContain('2 edges not in the spec');
+    expect(out).toContain('declare f/a f/c');
+    expect(out).toContain('declare f/e f/a');
+    expect(out).not.toContain('declare f/a f/b');
+    expect(out).toContain('Depends on');
+    expect(out).toContain('Used by');
+    expect(out).not.toMatch(/danger|\bred\b/);
+  });
+
+  it('shows nothing for a card with no marked edges', () => {
+    const out = renderToStaticMarkup(
+      <ComponentEdges id="z" edges={edges} runtimeSeen={null} titleOf={(id) => id} folderOf={folderOf} onSelectEdge={() => {}} />,
+    );
+    expect(out).toBe('');
   });
 });

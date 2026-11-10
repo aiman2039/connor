@@ -2,10 +2,11 @@ import type { ReactNode } from 'react';
 import { edgeDetails, evidenceFor, statusLabel, type Proposal, type proposalsByVisiblePair } from './chart/chartView.js';
 import type { OverlayEdge } from './chart/claims.js';
 import { EdgeFindings } from './lens/EdgeFindings.js';
+import { ComponentEdges } from './lens/ComponentEdges.js';
 import { EdgeMarks } from './lens/EdgeMarks.js';
 import { pairMarks, runtimePairs } from './lens/marks.js';
 import { CardFindings } from './fixthread/FixButtons.js';
-import { ExposeButton } from './specedit/SpecButtons.js';
+import { DeclareUsesButton, ExposeButton } from './specedit/SpecButtons.js';
 import { canDrill, hasSymbols } from './chart/componentLevel.js';
 import { EvidenceGroups } from './chart/EvidenceGroups.js';
 import { isUnexposed, unexposedUses } from './chart/exposure.js';
@@ -51,6 +52,8 @@ interface Props {
   openFileAt: (file: string, line: number) => void;
   openFileSelected: (node: FlowNode) => boolean;
   openCard: (node: FlowNode) => void;
+  /** Selects the edge between two cards (the component's Dependencies list). */
+  onSelectEdge: (from: string, to: string) => void;
   decideProposal: (p: Proposal, approve: boolean) => Promise<void>;
   openScopedThreadForNode: (node: FlowNode) => Promise<void>;
   onAgentHere: (node: FlowNode) => void;
@@ -86,6 +89,7 @@ export function InspectorTab({
   openFileAt,
   openFileSelected,
   openCard,
+  onSelectEdge,
   decideProposal,
   openScopedThreadForNode,
   onAgentHere,
@@ -281,6 +285,18 @@ export function InspectorTab({
             <p className="muted">
               {preview.size} bytes{level.kind === 'file' && level.nodes.length === 0 ? ' · no symbols' : ''} · open in the center editor
             </p>
+          )}
+
+          {selected.kind === 'folder' && (
+            <ComponentEdges
+              id={selected.id}
+              edges={[...edges, ...declared]}
+              runtimeSeen={runtimeSeen}
+              titleOf={(id) => nodes.find((n) => n.id === id)?.title ?? id}
+              folderOf={(id) => nodes.find((n) => n.id === id)?.folder}
+              onSelectEdge={onSelectEdge}
+              declare={(from, to) => <DeclareUsesButton from={from} to={to} />}
+            />
           )}
 
           {selected.kind === 'folder' && evidenceFor(edges, selected.id).length > 0 && (

@@ -61,3 +61,46 @@ export function markKeys(marks: ReadonlySet<EdgeMark>): MarkKey[] {
   if (marks.has('runtime')) keys.push('runtime');
   return keys;
 }
+
+/** One edge of a component to another card, with the marks of that pair. */
+export interface NeighborEdge {
+  /** The card id at the other end. */
+  other: string;
+  marks: Set<EdgeMark>;
+}
+
+/** The marked edges out of and into the card `id`, one per other card, sorted by id.
+ *  `runtime` holds `from→to` of the folders an imported trace saw; `folderOf` maps a card
+ *  id to its folder. Pairs with no marks (containment, other modes) are left out. */
+export function neighborEdges(
+  edges: readonly Pick<FlowEdge, 'from' | 'to' | 'marks'>[],
+  id: string,
+  runtime: ReadonlySet<string>,
+  folderOf: (id: string) => string | undefined,
+): { dependsOn: NeighborEdge[]; usedBy: NeighborEdge[] } {
+  const seen = (from: string, to: string) => runtime.has(`${folderOf(from)}→${folderOf(to)}`);
+  const collect = (others: Iterable<string>, out: boolean): NeighborEdge[] =>
+    [...new Set(others)]
+      .filter((other) => other !== id)
+      .sort()
+      .map((other) => {
+        const [from, to] = out ? [id, other] : [other, id];
+        return { other, marks: pairMarks(edges, from, to, seen(from, to)) };
+      })
+      .filter((n) => n.marks.size > 0);
+  return {
+    dependsOn: collect(
+      edges.filter((e) => e.from === id).map((e) => e.to),
+      true,
+    ),
+    usedBy: collect(
+      edges.filter((e) => e.to === id).map((e) => e.from),
+      false,
+    ),
+  };
+}
+
+/** Edges found in code or seen at runtime that no `uses` line or flow step declares. */
+export function notInSpec(list: readonly NeighborEdge[]): NeighborEdge[] {
+  return list.filter((n) => !n.marks.has('declared') && (n.marks.has('code') || n.marks.has('runtime')));
+}
