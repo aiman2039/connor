@@ -277,6 +277,7 @@ impl RouteHelpers {
             .route("/graph/inferred", post(Self::decide_inferred))
             .route("/graph/refresh", post(Self::refresh_stale))
             .route("/graph/approve-facts", post(Self::approve_facts))
+            .route("/graph/statements", post(Self::accept_statements))
             .route(
                 "/graph/runtime",
                 post(Self::import_runtime).layer(axum::extract::DefaultBodyLimit::max(

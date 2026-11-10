@@ -856,13 +856,15 @@ impl RouteHelpers {
             ScopeHelpers::check_folder_in_repo(&state.workspace_root, folder)?;
         }
         let (revised, source, warning) = Self::revision(&state, &body).await;
+        let mut statements = None;
         if let Some(folder) = &body.node.folder {
             let lock = ConnorMetaLock::acquire(&state.workspace_root, folder)?;
             // Keep fields this flow does not edit (declaredDeps, inferredEdges, allow).
             let existing = lock.read()?.unwrap_or_default();
             let in_spec = Self::write_purpose(&state.workspace_root, folder, &revised.one_liner)?;
-            // The model's statements go into the spec block as `unverified` lines.
-            crate::spec::StatementWriter::propose(
+            // The model's statements become `unverified` lines only when the user accepts
+            // them (`POST /api/graph/statements`); the response shows the exact lines.
+            statements = crate::spec::StatementWriter::preview(
                 &state.workspace_root,
                 folder,
                 &revised.spec,
@@ -882,8 +884,9 @@ impl RouteHelpers {
                 "title": revised.title,
                 "oneLiner": revised.one_liner,
                 "paragraph": revised.paragraph,
-                "spec": revised.spec,
+                "spec": body.node.spec,
             },
+            "statements": statements,
             "source": source,
             "warning": warning,
         })))
@@ -1189,10 +1192,13 @@ mod tests {
         assert_eq!(meta.declared_deps, ["lib"]);
         assert_eq!(meta.status, Some(ComponentStatus::Draft));
         assert!(meta.spec.is_empty(), "no prose in .connor.jsonc");
-        let spec = std::fs::read_to_string(root.join("core/.connor.md")).unwrap();
+        assert_eq!(
+            out["statements"]["lines"][0],
+            "unverified \"one\" reason \"proposed by model\""
+        );
         assert!(
-            spec.contains("unverified \"one\" reason \"proposed by model\""),
-            "{spec}"
+            !root.join("core/.connor.md").exists(),
+            "statements wait for the user"
         );
     }
 

@@ -25,6 +25,7 @@ use connor_backend::routes::{
     AskQueueItemsInput, AskQueueSubitemsInput, QueueFlow, QueuePlace, SubmitOutcome,
     SubmitQueueInput,
 };
+use connor_backend::spec::StatementProposal;
 
 use super::Controller;
 use crate::tui::state::{Overlay, PickItem, PickKind, Picker};
@@ -44,6 +45,21 @@ pub(in crate::tui::controller) struct ReviewJobs {
     queue: Option<ReviewQueue>,
     /// The target a paused submit waits on; `/bisect submit allow` allows it once.
     blocked: Option<String>,
+    /// The statements a paused submit would write, and the targets it allowed once.
+    confirm: Option<(StatementProposal, BTreeSet<String>)>,
+}
+
+/// How `/bisect submit` goes on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SubmitChoice {
+    /// A first submit: it may stop at a target or at statements.
+    Plain,
+    /// Allows the target the last submit stopped at, once.
+    Allow,
+    /// Writes the statements the last submit showed.
+    Accept,
+    /// Submits without writing them.
+    Reject,
 }
 
 /// What a background queue job needs.
@@ -79,8 +95,14 @@ impl Controller {
             ("bisect", Some("answer")) => self.answer_item(rest),
             ("bisect", Some("split")) => self.split_item_at(rest),
             ("bisect", Some("reopen")) => self.reopen_item(rest),
-            ("bisect", Some("submit")) if rest.is_empty() => self.submit_queue(false),
-            ("bisect", Some("submit")) if rest == "allow" => self.submit_queue(true),
+            ("bisect", Some("submit")) if rest.is_empty() => self.submit_queue(SubmitChoice::Plain),
+            ("bisect", Some("submit")) if rest == "allow" => self.submit_queue(SubmitChoice::Allow),
+            ("bisect", Some("submit")) if rest == "accept" => {
+                self.submit_queue(SubmitChoice::Accept)
+            }
+            ("bisect", Some("submit")) if rest == "reject" => {
+                self.submit_queue(SubmitChoice::Reject)
+            }
             ("bisect", _) => self.open_queue(cmd.arg(0)),
             _ => Err(Self::not_wired(cmd)),
         }
@@ -109,7 +131,7 @@ impl Controller {
                 self.pick_option(&id, option)
             }
             (PickKind::Queue, 'b') => self.split_item(&id, None),
-            (PickKind::Queue, 's') => self.submit_queue(false),
+            (PickKind::Queue, 's') => self.submit_queue(SubmitChoice::Plain),
             _ => Ok(()),
         }
     }
@@ -467,15 +489,28 @@ impl Controller {
         })
     }
 
-    /// Submits the batch. `allow` allows the target a previous submit stopped at, once.
-    fn submit_queue(&mut self, allow: bool) -> Result<(), String> {
+    /// Submits the batch, or goes on with one a previous submit paused (see [`SubmitChoice`]).
+    /// The answers' statements reach `.connor.md` only after `/bisect submit accept`.
+    fn submit_queue(&mut self, choice: SubmitChoice) -> Result<(), String> {
         let open = self.open.as_ref().ok_or("`/bisect` needs an open thread")?;
         let id = open.header.id.clone();
         let scope = self.scope();
-        let allowed: BTreeSet<String> = if allow {
-            self.review.blocked.iter().cloned().collect()
-        } else {
-            BTreeSet::new()
+        let (allowed, statements) = match choice {
+            SubmitChoice::Plain => (BTreeSet::new(), None),
+            SubmitChoice::Allow => (self.review.blocked.iter().cloned().collect(), None),
+            SubmitChoice::Accept | SubmitChoice::Reject => {
+                let (proposal, allowed) = self
+                    .review
+                    .confirm
+                    .clone()
+                    .ok_or("no statements wait for a decision; `/bisect submit` first")?;
+                let accepted = if choice == SubmitChoice::Accept {
+                    proposal.statements
+                } else {
+                    Vec::new()
+                };
+                (allowed, Some(accepted))
+            }
         };
         let root = self.root.clone();
         let store = self.queue_store();
@@ -485,6 +520,7 @@ impl Controller {
                 scope: &scope,
                 thread_id: &id,
                 allowed: &allowed,
+                statements: statements.as_deref(),
                 queue,
             })
             .map_err(|err| err.to_string())
@@ -493,12 +529,31 @@ impl Controller {
         let note = match outcome {
             SubmitOutcome::Submitted { saved, note } => {
                 self.review.blocked = None;
+                self.review.confirm = None;
                 if let Some(note) = note {
                     self.change_thread("add the review answers", |t| t.add_context(&note))?;
                 }
-                format!(
-                    "batch submitted: {saved} answer(s) saved as `unverified` statements in the `.connor.md` of `{scope}`"
-                )
+                let spec = match choice {
+                    SubmitChoice::Accept => "statements added to its `.connor.md`",
+                    _ => "no statement written",
+                };
+                format!("batch submitted: {saved} answer(s) for `{scope}`; {spec}")
+            }
+            SubmitOutcome::Confirm(proposal) => {
+                let text = format!(
+                    "submit waits: the answers add to `{}`:\n{}\n{}\n`/bisect submit accept` writes them, `/bisect submit reject` submits without them",
+                    proposal.path,
+                    proposal
+                        .lines
+                        .iter()
+                        .map(|l| format!("  + {l}"))
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    proposal.reason
+                );
+                self.review.blocked = None;
+                self.review.confirm = Some((proposal, allowed));
+                text
             }
             SubmitOutcome::Blocked(blocked) => {
                 let text = format!(
@@ -590,6 +645,13 @@ impl Controller {
         if let Some(blocked) = &self.review.blocked {
             lines.push(format!(
                 "Submit paused: `{blocked}` is outside the scope; `/bisect submit allow` allows it once"
+            ));
+        }
+        if let Some((proposal, _)) = &self.review.confirm {
+            lines.push(format!(
+                "Submit waits: {} statement(s) for `{}`; `/bisect submit accept` or `/bisect submit reject`",
+                proposal.lines.len(),
+                proposal.path
             ));
         }
         let mut items = Vec::new();

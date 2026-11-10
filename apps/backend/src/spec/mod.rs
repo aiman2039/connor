@@ -63,7 +63,7 @@ pub use diff::SpecDiff;
 pub use editor::SpecEditor;
 pub use edits::SpecEdit;
 pub use expiry::SpecDate;
-pub use holds::{MODEL_REASON, StatementPrompt, StatementWriter};
+pub use holds::{MODEL_REASON, StatementPrompt, StatementProposal, StatementWriter};
 pub use markdown::{SpecBlock, SpecMarkdown};
 pub use mermaid::{MermaidHelpers, MermaidVerdicts};
 pub use migrate::{MigrateHelpers, MigrateOutcome};

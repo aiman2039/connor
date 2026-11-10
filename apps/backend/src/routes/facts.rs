@@ -14,6 +14,7 @@ use crate::config::HarnessConfig;
 use crate::error::BackendError;
 use crate::graph::{FactsHelpers, GraphMode, VersionedGraph};
 use crate::scope::{ComponentStatus, ConnorFolderMeta, ConnorMetaLock, FlowNode, ScopeHelpers};
+use crate::spec::{MODEL_REASON, StatementProposal, StatementWriter};
 
 /// Code edges listed in the refresh prompt at most.
 const MAX_PROMPT_EDGES: usize = 30;
@@ -30,6 +31,14 @@ pub struct RefreshBody {
 #[serde(rename_all = "camelCase")]
 pub struct ApproveFactsBody {
     pub component: String,
+}
+
+/// `POST /api/graph/statements`: the user accepts statements a model proposed.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcceptStatementsBody {
+    pub folder: String,
+    pub statements: Vec<String>,
 }
 
 /// What one refresh writes into `.connor.jsonc`.
@@ -89,13 +98,37 @@ impl RouteHelpers {
         let targets = Self::refresh_targets(&graph, body.components.as_deref())?;
         let mut refreshed = Vec::new();
         let mut failed = Vec::new();
+        let mut statements = Vec::new();
         for node in targets {
             match Self::refresh_one(&state, &graph, node).await {
-                Ok(()) => refreshed.push(node.folder.clone()),
+                Ok(proposal) => {
+                    refreshed.push(node.folder.clone());
+                    statements.extend(proposal);
+                }
                 Err(reason) => failed.push(json!({ "component": node.folder, "error": reason })),
             }
         }
-        Ok(Json(json!({ "refreshed": refreshed, "failed": failed })))
+        Ok(Json(json!({
+            "refreshed": refreshed,
+            "failed": failed,
+            "statements": statements,
+        })))
+    }
+
+    /// Writes the statements the user accepted from a revise or a refresh as
+    /// `unverified "…" reason "proposed by model"` lines of the folder's `.connor.md`.
+    pub(super) async fn accept_statements(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<AcceptStatementsBody>,
+    ) -> Result<Json<Value>, BackendError> {
+        ScopeHelpers::check_folder_in_repo(&state.workspace_root, &body.folder)?;
+        let written = StatementWriter::propose(
+            &state.workspace_root,
+            &body.folder,
+            &body.statements,
+            MODEL_REASON,
+        )?;
+        Ok(Json(json!({ "written": written })))
     }
 
     /// The node for `component` (a folder) and its current facts fingerprint.
@@ -143,7 +176,7 @@ impl RouteHelpers {
         state: &SharedState,
         graph: &VersionedGraph,
         node: &FlowNode,
-    ) -> Result<(), String> {
+    ) -> Result<Option<StatementProposal>, String> {
         let body = ReviseBody {
             goal: String::new(),
             config: HarnessConfig::default(),
@@ -191,10 +224,12 @@ impl RouteHelpers {
         )
     }
 
+    /// Saves the new description; the model's statements are returned for the user to
+    /// accept, not written.
     fn save_refreshed(
         state: &SharedState,
         refreshed: &RefreshedMeta<'_>,
-    ) -> Result<(), BackendError> {
+    ) -> Result<Option<StatementProposal>, BackendError> {
         let RefreshedMeta {
             folder,
             title,
@@ -205,13 +240,8 @@ impl RouteHelpers {
         let lock = ConnorMetaLock::acquire(&state.workspace_root, folder)?;
         let existing = lock.read()?.unwrap_or_default();
         let in_spec = Self::write_purpose(&state.workspace_root, folder, one_liner)?;
-        // The model's statements go into the spec block as `unverified` lines.
-        crate::spec::StatementWriter::propose(
-            &state.workspace_root,
-            folder,
-            spec,
-            crate::spec::MODEL_REASON,
-        )?;
+        let statements =
+            StatementWriter::preview(&state.workspace_root, folder, spec, MODEL_REASON)?;
         lock.save(&ConnorFolderMeta {
             title: Some(title.clone()),
             // The spec `purpose` is the one source when the component has a spec.
@@ -221,7 +251,8 @@ impl RouteHelpers {
             // stored approval (`factsHash`, `facts`) stays as it was.
             status: Some(ComponentStatus::Draft),
             ..existing
-        })
+        })?;
+        Ok(statements)
     }
 }
 
@@ -361,6 +392,37 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["refreshed"], json!(["a"]), "only the stale component");
         assert_eq!(body["failed"], json!([]));
+        // The model's statements wait for the user; accepting writes the exact lines.
+        assert_eq!(body["statements"][0]["path"], "a/.connor.md");
+        assert!(!root.join("a/.connor.md").exists(), "nothing written yet");
+        let (status, accepted) = call(
+            Arc::clone(&state),
+            "POST",
+            "/api/graph/statements",
+            Some(json!({ "folder": "a", "statements": body["statements"][0]["statements"] })),
+        )
+        .await;
+        assert_eq!(
+            (status, &accepted["written"]),
+            (StatusCode::OK, &json!(true))
+        );
+        let spec = std::fs::read_to_string(root.join("a/.connor.md")).unwrap();
+        assert!(
+            spec.contains("unverified \"one\" reason \"proposed by model\""),
+            "{spec}"
+        );
+        let (status, _) = call(
+            Arc::clone(&state),
+            "POST",
+            "/api/graph/statements",
+            Some(json!({ "folder": "../x", "statements": ["s"] })),
+        )
+        .await;
+        assert_ne!(
+            status,
+            StatusCode::OK,
+            "a folder outside the repo is refused"
+        );
 
         let meta = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
         assert_eq!(meta.one_liner.as_deref(), Some("Reads notes"));

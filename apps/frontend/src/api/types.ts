@@ -7,6 +7,7 @@ export type {
   CheckSnapshot,
   ClaimKind,
   CodeExplanation,
+  StatementProposal,
   ComponentStatus,
   CustomCommand,
   EvidenceSummary,
@@ -48,6 +49,7 @@ import type {
   CheckSnapshot,
   ClaimKind,
   ComponentStatus,
+  StatementProposal,
   CustomCommand,
   EvidenceSummary,
   Freshness,
@@ -204,6 +206,8 @@ export interface QueueSubmitResult {
   queue: ThreadQueue;
   saved: number;
   blocked?: BlockedTarget | null;
+  /** The `unverified` lines the answers would add; nothing was saved until accepted. */
+  confirm?: StatementProposal | null;
 }
 
 export interface QueueCount {
@@ -670,6 +674,8 @@ export interface RepoSearch {
 export interface RefreshResult {
   refreshed: string[];
   failed: { component: string; error: string }[];
+  /** Statements the model proposed, written only when the user accepts them. */
+  statements?: StatementProposal[];
 }
 
 /** The `images` item of `POST …/messages`. */

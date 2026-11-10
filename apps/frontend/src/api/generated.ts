@@ -336,6 +336,32 @@ export type ReviewItem = { id: string, title: string, prompt: string, options: A
  */
 export type BlockedTarget = { targetPath: string, activeScope: string, reason: string, };
 
+/**
+ * Statements waiting for the user: the exact lines a write would add to a spec, with the
+ * approval text an agent's spec write shows. Nothing is written until accepted.
+ */
+export type StatementProposal = { 
+/**
+ * The component folder.
+ */
+folder: string, 
+/**
+ * The repo-relative `.connor.md` the lines go into.
+ */
+path: string, 
+/**
+ * The statements to send back to accept them.
+ */
+statements: Array<string>, 
+/**
+ * The exact lines added to the block.
+ */
+lines: Array<string>, 
+/**
+ * Why it needs approval and what it tightens or weakens.
+ */
+reason: string, };
+
 export type UsageLogEntry = { id: string, timestampMs: number, model: string, source: string, scopeFolder: string, inputTokens: number, outputTokens: number, cachedTokens: number, 
 /**
  * True when the token counts are estimates: no model answered this request.

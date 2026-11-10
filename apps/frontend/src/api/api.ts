@@ -37,6 +37,7 @@ import type {
   HarnessConfig,
   QueueCount,
   QueueSubmitResult,
+  StatementProposal,
   ThreadQueue,
   ThreadStatus,
   TraceResult,
@@ -69,7 +70,13 @@ export const api = {
   expand: (goal: string, config: HarnessConfig, node: FlowNode) =>
     post<{ nodes: FlowNode[]; source: string; warning?: string }>('/api/expand', { goal, config, node }),
   revise: (goal: string, config: HarnessConfig, node: FlowNode, comments: string[]) =>
-    post<{ node: Pick<FlowNode, 'title' | 'oneLiner' | 'paragraph' | 'spec'>; source: string; warning?: string }>(
+    post<{
+      node: Pick<FlowNode, 'title' | 'oneLiner' | 'paragraph' | 'spec'>;
+      /** The model's statements, written only when the user accepts them. */
+      statements?: StatementProposal | null;
+      source: string;
+      warning?: string;
+    }>(
       '/api/revise',
       { goal, config, node, comments },
     ),
@@ -89,8 +96,15 @@ export const api = {
     post<ThreadQueue>(`/api/agent/threads/${threadId}/queue/reopen`, { itemId }),
   queueSplit: (threadId: string, itemId: string, config: HarnessConfig, question?: string) =>
     post<ThreadQueue>(`/api/agent/threads/${threadId}/queue/split`, { itemId, config, question }),
-  queueSubmit: (threadId: string, allowTargets?: string[]) =>
-    post<QueueSubmitResult>(`/api/agent/threads/${threadId}/queue/submit`, allowTargets ? { allowTargets } : {}),
+  /** `statements`: what the user accepted from a `confirm` (`[]` submits without writing any). */
+  queueSubmit: (threadId: string, allowTargets?: string[], statements?: string[]) =>
+    post<QueueSubmitResult>(`/api/agent/threads/${threadId}/queue/submit`, {
+      ...(allowTargets ? { allowTargets } : {}),
+      ...(statements ? { statements } : {}),
+    }),
+  /** Writes statements a model proposed, after the user accepted them. */
+  acceptStatements: (folder: string, statements: string[]) =>
+    post<{ written: boolean }>('/api/graph/statements', { folder, statements }),
   queueWiden: (threadId: string, target: string) =>
     post<ThreadQueue>(`/api/agent/threads/${threadId}/queue/widen`, { target }),
   usage: () =>

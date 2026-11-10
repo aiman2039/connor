@@ -251,7 +251,7 @@ export function ScopedQueue({
             <button
               className="primary grow"
               disabled={!queueAskableItems(queue.items) || Boolean(busy)}
-              title="Saves the answered items as unverified statements in this scope's .connor.md and tells the agent"
+              title="Submits the answered items and tells the agent; you accept the statements before they go into this scope's .connor.md"
               onClick={() => void submit().catch((e) => notifyError(e))}
             >
               Submit batch
