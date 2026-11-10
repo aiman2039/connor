@@ -420,8 +420,8 @@ component's `.connor.md` to start an `expose` list (C0019):
 
 ## Trust
 
-`connor check` can run code from the repo: `build.rs` files and proc macros through
-`rust-analyzer` and `cargo`, and the repo's `node_modules/.bin/scip-typescript`. So the
+`connor check` can run code from the repo: the toolchain its `rust-toolchain.toml` names
+(for `rust-analyzer` and `cargo`) and the repo's `node_modules/.bin/scip-typescript`. So the
 first run in a repo asks in the terminal. The answer is saved per user in
 `~/.connor/trusted-repos.json`, once per repo; a git worktree shares the trust of its main
 checkout.
@@ -429,6 +429,15 @@ checkout.
 Without trust, `connor check` builds no code index and exits 2. With no terminal there is
 no prompt. For CI, pass `--trust` or set `CONNOR_TRUST_REPO=1`; do this only for repos you
 trust (a pull request runs the code of its author).
+
+The project's own code never runs, trusted or not: `rust-analyzer` indexes with build
+scripts and proc macros turned off, and `rust-analyzer` and `cargo metadata` ignore a
+`rustc` or `rustc` wrapper named in the repo's `.cargo/config.toml`. So code that a
+`build.rs` or a proc macro generates is not in the index, and neither are references
+inside derive attributes (such as clap's `#[arg(default_value_t = …)]`): a dependency
+used only there is not seen. Measured on this repo (2026-11-10): the same findings and
+the same component edges; 28 of 79,247 references fewer, all in clap attributes in
+`apps/cli`.
 
 ## In CI
 

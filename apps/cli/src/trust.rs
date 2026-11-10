@@ -21,7 +21,7 @@ impl TrustGate {
         }
         let _ = write!(
             err,
-            "Connor can run code from this repo: hooks, checks and MCP servers in .connor.jsonc, build scripts and proc macros (rust-analyzer, cargo), and its scip-typescript.\nTrust `{}`? [y/N] ",
+            "Connor can run code from this repo: hooks, checks and MCP servers in .connor.jsonc, the toolchain in rust-toolchain.toml (rust-analyzer, cargo), and its scip-typescript.\nTrust `{}`? [y/N] ",
             root.display()
         );
         let mut answer = String::new();

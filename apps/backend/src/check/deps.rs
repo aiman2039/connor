@@ -263,6 +263,8 @@ impl DependencyHelpers {
         let output = Command::new("cargo")
             .args(["metadata", "--no-deps", "--format-version", "1"])
             .current_dir(&root)
+            // Never a `rustc` or wrapper named in the repo's `.cargo/config.toml` (#619).
+            .envs(crate::scip::NoBuild::ENV)
             .output()
             .map_err(|err| BackendError::Index {
                 reason: format!("cannot run `cargo metadata`: {err}"),
