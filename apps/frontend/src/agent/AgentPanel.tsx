@@ -136,6 +136,8 @@ interface Props {
   onOpenFile?: (path: string, line: number) => void;
   /** Shows a component folder on the chart (`/components`). */
   onOpenOnChart?: (folder: string) => void;
+  /** Opens the Claims tab beside the inspector (`/claims`). */
+  onShowClaims?: () => void;
   /** `/bisect`: opens the Queue tab for a scope (and asks the model for items). */
   onOpenQueue?: (request: QueueRequest) => void;
   /** A model call ended, so the status in the top bar may have changed. */
@@ -148,7 +150,7 @@ function messageBody(text: string, images: ImageBody[]) {
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onOpenQueue }: Props) {
+export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onOpenQueue }: Props) {
   const [threads, setThreads] = useState<AgentThreadHeader[]>([]);
   const [thread, setThreadState] = useState<AgentThreadView | null>(null);
   const threadRef = useRef<AgentThreadView | null>(null);
@@ -1071,6 +1073,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
         .catch(showError);
     },
     components: () => showInspect('components'),
+    claims: () => onShowClaims?.(),
     feedback: () => showInspect('feedback'),
     goal: (args) => {
       if (!thread) return;

@@ -162,11 +162,14 @@ fn completion_ranks_name_prefix_then_alias_then_substring() {
             .map(|c| c.name)
             .collect()
     };
-    assert_eq!(
-        names("/", Surface::Tui).len(),
-        CommandHelpers::catalog().len()
-    );
+    let tui = CommandHelpers::catalog()
+        .iter()
+        .filter(|c| c.surfaces.tui)
+        .count();
+    assert_eq!(names("/", Surface::Tui).len(), tui);
     assert!(!names("", Surface::Web).contains(&"quit"));
+    assert!(!names("", Surface::Tui).contains(&"claims"));
+    assert!(names("", Surface::Web).contains(&"claims"));
     assert_eq!(names("/f", Surface::Tui).first(), Some(&"fork"));
     assert_eq!(names("ex", Surface::Tui).first(), Some(&"export"));
     assert_eq!(names("exi", Surface::Tui).first(), Some(&"quit"));

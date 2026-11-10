@@ -36,7 +36,7 @@ import {
   type Proposal,
 } from './chart/chartView.js';
 import { hasLayers, layerModel, layerPartitions, upwardEdges } from './layers/layers.js';
-import { OVERLAY_STYLE, boundaryCount, boundaryMarks, claimsOverlay, placeClaims, placementSummary, uncoveredEdges, verdictSummary } from './chart/claims.js';
+import { OVERLAY_STYLE, boundaryCount, boundaryMarks, claimsOverlay, placeClaims, uncoveredEdges } from './chart/claims.js';
 import { ChartLegend } from './lens/ChartLegend.js';
 import { COMPARE_STYLE, FLOW_STEP_STYLE, chartLegend } from './lens/legend.js';
 import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, runtimeOverlay, runtimeSummary } from './chart/runtimeView.js';
@@ -122,11 +122,16 @@ import {
   type OutsidePref,
 } from './chart/density.js';
 import { META_FILE, SPEC_FILE, componentFile } from './files/componentFiles.js';
+import { ClaimsPanel } from './claims/ClaimsPanel.js';
+import { ClaimsFooter } from './claims/CountLinks.js';
+import { NO_FILTER, hiddenFilterName, type ClaimsFilter, type ShowAction } from './claims/panel.js';
+import { useClaimsFilter } from './claims/useClaimsFilter.js';
+import { visibleOwner } from './chart/chartView.js';
 import { type NodeUi, freshUi, syncedUi } from './chart/nodeUi.js';
 import { EXTERNAL_KIND, OWN_FILES_KIND, canDrill, childComponents, hasSymbols, componentLevel, edgesWithin, expandParts, ownerComponent, splitOwnEntries, withoutIdleRoot } from './chart/componentLevel.js';
 
 
-type RightTab = 'queue' | 'agent' | 'inspector';
+type RightTab = 'queue' | 'agent' | 'inspector' | 'claims';
 type DrawerTab = 'files' | 'threads';
 type LevelKind = 'root' | 'folder' | 'file';
 
@@ -366,6 +371,7 @@ export default function App() {
   }, []);
   /** A palette pick runs in the Agent panel; one that needs arguments goes to its composer. */
   const runPaletteCommand = (spec: CommandSpec) => {
+    if (spec.name === 'claims') return openClaims({});
     const args = needsArgs(spec);
     setPaletteOpen(false);
     setAgentCommand({ line: `/${spec.name}${args ? ' ' : ''}`, run: !args, nonce: Date.now() });
@@ -1061,11 +1067,19 @@ export default function App() {
   }, [boundaryOf, checkData, visibleFolders]);
   // Where each claim of the check is on this view: drawn, rolled in, or hidden by a filter.
   const claimCount = checkData?.claims.length ?? 0;
-  const claimPlaces = useMemo(() => {
-    if (!checkData || graphMode !== 'components') return '';
-    const hiddenFilter = roleFilter.size > 0 ? 'role filter' : hiddenIds.size > 0 ? 'hidden cards' : 'drill level';
-    return placementSummary(placeClaims(checkData.claims, { visible: visibleFolders, selectedFlow, hiddenFilter, boundaryOf }));
+  const claimPlacements = useMemo(() => {
+    if (!checkData || graphMode !== 'components') return null;
+    const hiddenFilter = hiddenFilterName(roleFilter.size > 0, hiddenIds.size > 0);
+    return placeClaims(checkData.claims, { visible: visibleFolders, selectedFlow, hiddenFilter, boundaryOf });
   }, [checkData, graphMode, visibleFolders, selectedFlow, roleFilter, hiddenIds, boundaryOf]);
+  const [claimsFilter, setClaimsFilter] = useClaimsFilter();
+  /** Opens the Claims tab with `filter` set (the footer counts, the palette). */
+  const openClaims = (filter: Partial<ClaimsFilter>) => {
+    setClaimsFilter({ ...NO_FILTER, ...filter });
+    setPaletteOpen(false);
+    setRightTab('claims');
+    setDockOpen(true);
+  };
   const checkStale = overlayActive && graphSnapshot !== null && graphSnapshot.id !== checkData.snapshot.id;
 
   /** Loads one drill-down level, or the component root when `index` is 0. */
@@ -1477,6 +1491,35 @@ export default function App() {
     setTreeSelected(null);
     setSelectedEdge({ from, to });
     setRightTab('inspector');
+  };
+
+  const claimRules = { check: checkData, checking, visible: visibleFolders, runCheck: () => void refreshCheck(), onOpen: openFileAt };
+  /** A claim's `Select` / `Show` in the Claims tab; the tab stays open. */
+  const runClaimAction = (action: ShowAction) => {
+    const idOf = (folder: string) => visibleNodes.find((n) => n.folder === folder)?.id;
+    const center = (ids: (string | undefined)[]) =>
+      window.setTimeout(() => void flowRef.current?.fitView({ nodes: ids.filter((id) => id !== undefined).map((id) => ({ id })), padding: 0.6, maxZoom: 1.15, duration: 250 }), 50);
+    const toRoot = (folder: string) => openOnChart(visibleOwner(folder, rootNodes.map((n) => n.folder)) ?? folder);
+    if (action.kind === 'edge') {
+      const [from, to] = [idOf(action.from), idOf(action.to)];
+      if (!from || !to) return;
+      selectEdge(from, to);
+      setRightTab('claims');
+      center([from, to]);
+    } else if (action.kind === 'card') {
+      setSelectedEdge(null);
+      setSelectedId(idOf(action.folder) ?? null);
+      center([idOf(action.folder)]);
+    } else if (action.kind === 'flow') setSelectedFlow(action.flow);
+    else if (action.kind === 'clear-role') setRoleFilter(new Set());
+    else if (action.kind === 'unhide') setHiddenIds(new Set());
+    else {
+      if (action.kind === 'boundary') {
+        setShowViolations(true);
+        setShowBoundaries(true);
+      }
+      toRoot(action.folder);
+    }
   };
 
   const edgeMenu = (from: string, to: string): MenuItem[] => {
@@ -2728,7 +2771,7 @@ export default function App() {
                   </span>
                 )}
                 {threadView && ` · ${threadSummary(threadView)}`}
-                {overlayActive && claimCount > 0 && ` · claims: ${verdictSummary(checkData.claims)} · ${claimPlaces}`}
+                {overlayActive && claimCount > 0 && claimPlacements && <ClaimsFooter claims={checkData.claims} placements={claimPlacements} onPick={openClaims} />}
                 {boundariesOn && !boundaryOf && ` · ${boundaryCount(checkData.claims, visibleFolders)} boundaries (select a card)`}
               </span>
               <ChartLegend
@@ -2807,6 +2850,9 @@ export default function App() {
               >
                 Inspector
               </button>
+              <button className={rightTab === 'claims' ? 'active' : ''} onClick={() => setRightTab('claims')}>
+                Claims
+              </button>
             </div>
 
             <div className={`dock-body${rightTab === 'agent' ? ' agent-body' : ''}`}>
@@ -2865,6 +2911,7 @@ export default function App() {
                   command={agentCommand}
                   onOpenFile={openFileAt}
                   onOpenOnChart={openOnChart}
+                  onShowClaims={() => openClaims({})}
                   onOpenQueue={(q) => void openQueueForThread(q)}
                   onModelCall={() => void refreshHealth()}
                 />
@@ -2879,7 +2926,7 @@ export default function App() {
                   edges={edges}
                   overlayEdges={overlayEdges}
                   diagnostics={checkData?.diagnostics ?? []}
-                  rules={{ check: checkData, checking, visible: visibleFolders, runCheck: () => void refreshCheck(), onOpen: openFileAt }}
+                  rules={claimRules}
                   proposals={proposals}
                   graphCommit={graphCommit}
                   level={level}
@@ -2903,6 +2950,10 @@ export default function App() {
                   reviseNode={reviseNode}
                   patchUi={patchUi}
                 />
+              )}
+
+              {rightTab === 'claims' && (
+                <ClaimsPanel rules={claimRules} placements={claimPlacements} filter={claimsFilter} setFilter={setClaimsFilter} onShow={runClaimAction} />
               )}
             </div>
           </aside>
