@@ -263,6 +263,11 @@ rule: string,
  */
 required: boolean, covered: number, total: number, 
 /**
+ * How many of the `total` items each component owns (a component rule counts 1 for
+ * the component itself), so a chart card can show its own coverage.
+ */
+totals: { [key in string]: number }, 
+/**
  * The entry points or components the rule does not cover, sorted.
  */
 gaps: Array<CoverageGap>, };

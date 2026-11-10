@@ -5,7 +5,7 @@ import { bundleLabel, type BundledEdge } from '../chart/density.js';
 import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, type RuntimeOverlayEdge } from '../chart/runtimeView.js';
 import { UNCOUNTED_CLASS, UNCOUNTED_DASH, canShowViolation, isUncounted, uncountedOpacity } from '../counted/counted.js';
 import { stepEmphasis } from '../flowplay/playback.js';
-import { MARK_STYLE, markKeys, unionMarks, type MarkKey } from '../lens/marks.js';
+import { MARK_STYLE, RUNTIME_ONLY_STYLE, markKeys, unionMarks, type MarkKey } from '../lens/marks.js';
 import { COMPARE_STYLE, FLOW_STEP_STYLE } from '../lens/legend.js';
 import { overlayLook } from '../schematic/schematic.js';
 import { THREAD_EDGE_STYLE, threadEdgeLabel, type ThreadEdge } from '../threadmap/threadMap.js';
@@ -21,11 +21,14 @@ function ends(ids: IdsByFolder, e: { from: string; to: string }): { source: stri
 }
 
 /** Check (and schematic) overlay edges. */
-export function overlayRfEdges(overlay: readonly OverlayEdge[], ids: IdsByFolder, edgeType: string): Edge[] {
+export function overlayRfEdges(overlay: readonly OverlayEdge[], ids: IdsByFolder, edgeType: string, focusId: string | null = null): Edge[] {
   return overlay.flatMap((o) => {
     const at = ends(ids, o);
     if (!at) return [];
-    const look = overlayLook(o);
+    const plain = overlayLook(o);
+    // The hovered (else selected) card's proven edges stand out; a finding keeps its color.
+    const own = focusId !== null && (at.source === focusId || at.target === focusId) && o.status === 'ok';
+    const look = own ? { ...plain, color: 'var(--accent)', width: 2, className: `${plain.className} edge-own` } : plain;
     return [
       {
         id: `overlay-${o.from}-${o.to}`,
@@ -188,6 +191,21 @@ export function runtimeRfEdges(runtime: readonly RuntimeOverlayEdge[], ids: IdsB
       },
     ];
   });
+}
+
+/** Pairs an imported runtime trace saw that are neither declared nor in code (card ids). */
+export function runtimeOnlyRfEdges(pairs: readonly { from: string; to: string }[], edgeType: string): Edge[] {
+  const { color, dash, width, label } = RUNTIME_ONLY_STYLE;
+  return pairs.map((p) => ({
+    id: `runtime-only-${p.from}-${p.to}`,
+    source: p.from,
+    target: p.to,
+    label,
+    type: edgeType,
+    markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12, color },
+    style: { stroke: color, strokeWidth: width, strokeDasharray: dash, strokeLinecap: 'round' as const },
+    className: 'runtime-only-edge',
+  }));
 }
 
 /** Model-proposed links waiting for review, one edge per visible pair. */

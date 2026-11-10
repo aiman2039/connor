@@ -13,6 +13,9 @@ import { hasLayers, layerModel } from './layers/layers.js';
 import { droppedLayer, pinSuffix } from './schematic/schematic.js';
 import { boundaryCount } from './chart/claims.js';
 import { ChartLegend } from './lens/ChartLegend.js';
+import { MarkLegend } from './lens/MarkLegend.js';
+import { laneBoxes } from './layers/lanes.js';
+import { laneRfNode } from './layers/LaneNode.js';
 import { ChartToolbar } from './lens/ChartToolbar.js';
 import { lensLegend, needsCheck } from './lens/lens.js';
 import { useLens } from './lens/useLens.js';
@@ -242,7 +245,7 @@ export default function App() {
   // Every chart level is a grid with routed edges; only an open file has no chart.
   const overview = level.kind !== 'file';
   const paneSize = usePaneSize(paneRef, overview, flowInstance, () => setPanelCommit((n) => n + 1));
-  const card = gridCard(nodeDetail, shownNodes.length);
+  const card = gridCard(nodeDetail, shownNodes.length, graphMode === 'components');
   const gridColumns = columnsFor(card, layoutDir === 'DOWN' ? paneSize.width : paneSize.height, layoutDir);
   const edgeType = edgeTypeFor(edgeShape, false);
   foldersRef.current = visibleFolders;
@@ -505,6 +508,11 @@ export default function App() {
   fitChartRef.current = (duration) =>
     fitChart(flowRef.current, paneRef.current?.getBoundingClientRect(), { ids: visibleNodes.map((n) => n.id), positions: elkPositions, card, degrees: nodeDegrees, duration });
 
+  // Folders of the components that have a spec block; known only after a check.
+  const specFolders = useMemo(() => (checkData ? new Set(checkData.specs.map((s) => s.component)) : null), [checkData]);
+  // Layer lanes behind the cards, when the bands on screen are the spec layers.
+  const laneBands = overview ? (view.schematic ? (schematic?.source === 'layers' ? schematic.bands : null) : layerParts) : null;
+  const laneNodes = laneBands ? laneBoxes(laneBands, elkPositions, card, layers.order, layoutDir).map((lane) => laneRfNode(lane, layoutDir)) : [];
   const frameNodes = frameRfNodes(visibleNodes, elkPositions, overviewLayoutData, { overview, card, base: level.path });
   const cardNodes: Node[] = visibleNodes.map((n) =>
     cardRfNode(n, {
@@ -529,6 +537,7 @@ export default function App() {
       inFlow: flowView?.nodes,
       overlayActive,
       coverage: checkData?.coverage,
+      specFolders,
       thread: threadView,
       direction: layoutDir,
       onDrillIn: openCard,
@@ -536,7 +545,7 @@ export default function App() {
   );
 
   const hullNodes = cycleHullNodes(overlayActive ? checkData.cycles : [], cardNodes, card);
-  const rfNodes: Node[] = [...frameNodes, ...hullNodes, ...cardNodes];
+  const rfNodes: Node[] = [...laneNodes, ...frameNodes, ...hullNodes, ...cardNodes];
   const capped = overview && traceOrder.length === 0 && allLevelNodes.length > shownNodes.length;
   const canShowMore = capped && chartLimit < CHART_MAX;
   const footText = chartFootText({
@@ -570,6 +579,7 @@ export default function App() {
     diffEdges: diffView?.edges ?? [],
     runtimeEdges: runtimeView ?? [],
     runtimeSeen: overlays.runtimeAll ?? [],
+    declared: level.kind === 'root' ? rootDeclared.current : [],
     proposals,
     diagnostics: layoutParts && checkData ? checkData.diagnostics : null,
     selectedEdge,
@@ -848,6 +858,8 @@ export default function App() {
                 openFileAt={openFileAt}
               />
             ))}
+
+            {graphMode === 'components' && overview && !agentCenterOpen && !machineCenter && !matrixOn && <MarkLegend />}
 
             <ToastStack toasts={toasts} busy={busy} onDismiss={dismissToast} placement="canvas" />
 

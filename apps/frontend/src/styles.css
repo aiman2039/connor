@@ -4,40 +4,53 @@
  * Minimum sizes: body 13px, secondary 12px, mono 12px.
  */
 :root {
-  --bg: #0e1116;
-  --panel: #13171e;
-  --panel-2: #181d26;
-  --panel-3: #1f2530;
-  --hover: #252c39;
-  --ink: #e6e9ef;
-  --ink-2: #c3cad6;
-  --muted: #98a2b3;
-  --faint: #6f7889;
-  --line: #1e242e;
-  --line-2: #2a313d;
-  --accent: #6aa3ff;
-  --accent-strong: #8ab6ff;
-  --accent-ink: #dbe7ff;
-  --accent-bg: rgba(106, 163, 255, 0.14);
-  --accent-line: rgba(106, 163, 255, 0.45);
+  /* The chart mockup's palette (#655): near-black surfaces, teal accent, amber for
+   * "not in the spec", blue for proposals. */
+  --bg: #0d1012;
+  --panel: #0f1315;
+  --panel-2: #13181b;
+  --panel-3: #1a2024;
+  --card: #161a1d;
+  --hover: #232a2f;
+  --ink: #e6e8ea;
+  --ink-2: #cfd5d9;
+  --muted: #9aa3a9;
+  --faint: #8b949b;
+  --line: #1d2428;
+  --line-2: #2c343a;
+  --accent: #4fd1c5;
+  --accent-strong: #7fe3d9;
+  --accent-ink: #d7f5f1;
+  --accent-bg: #132624;
+  --accent-line: #2f5f5a;
   --ok: #5fd0a0;
   --ok-bg: rgba(95, 208, 160, 0.12);
-  --warn: #f0b46b;
-  --warn-bg: rgba(240, 180, 107, 0.1);
-  --danger: #ff7a7a;
-  --danger-bg: rgba(255, 122, 122, 0.12);
-  /* Selection on the chart (nodes, box selection, edges). Blue stays for accent, impact, upstream. */
-  --select: #3ee08a;
-  --select-bg: #15261d;
-  --select-glow: rgba(62, 224, 138, 0.35);
-  --select-box-bg: rgba(62, 224, 138, 0.08);
+  --warn: #f2c35a;
+  --warn-bg: rgba(242, 195, 90, 0.1);
+  --danger: #ff8a80;
+  --danger-bg: rgba(255, 138, 128, 0.12);
+  --info: #8fb3ff;
+  --info-line: #4a6aa8;
+  /* Not in the spec (an edge in code or seen at runtime that no spec line declares).
+   * Amber, never red: it is not a finding. */
+  --notspec: #f2a65a;
+  --notspec-dim: #a87648;
+  --notspec-ink: #d8c3ad;
+  --notspec-line: #6b4a2a;
+  --notspec-bg: #1e160f;
+  /* Selection on the chart (nodes, box selection, edges): the accent. */
+  --select: #4fd1c5;
+  --select-bg: #12221f;
+  --select-glow: rgba(79, 209, 197, 0.35);
+  --select-box-bg: rgba(79, 209, 197, 0.08);
   /* Runtime trace edges (Overlays → Runtime). */
-  --runtime: #2ec4b6;
-  /* Chart edges relative to the selected node. Outgoing uses --accent. */
-  --edge-in: #b58cff;
+  --runtime: #6cb6ff;
+  /* Chart edges relative to the selected node: its own edges are the accent. */
+  --edge-in: #4fd1c5;
   --edge-route: #f0a35e;
-  --edge-idle: #5d687b;
+  --edge-idle: #56616a;
   --edge-proposal: #e0b050;
+  --serif: 'Source Serif 4', 'Source Serif Pro', Georgia, 'Times New Roman', serif;
   --radius: 6px;
   --ctl-h: 28px;
   --fs: 13px;
@@ -59,7 +72,7 @@ body,
 
 body {
   margin: 0;
-  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   background: var(--bg);
   color: var(--ink);
   font-size: var(--fs);
@@ -113,13 +126,13 @@ button:disabled:hover {
 
 button.primary {
   background: var(--accent);
-  color: #08121f;
+  color: #0d1012;
   font-weight: 600;
 }
 
 button.primary:hover {
   background: var(--accent-strong);
-  color: #08121f;
+  color: #0d1012;
 }
 
 button.primary:disabled:hover {
@@ -5296,4 +5309,184 @@ th.dsm-hot {
 .brief-node.thread-touched,
 .brief-node.thread-both {
   border-color: var(--warn);
+}
+
+/* ---------- Chart mockup (#655): canvas ---------- */
+.canvas-col .react-flow {
+  background: var(--panel);
+}
+.chart-frame {
+  background: rgba(19, 24, 27, 0.5);
+  border-radius: 12px;
+}
+.brief-node {
+  position: relative;
+  background: var(--card);
+  border-radius: 12px;
+}
+.brief-node:hover {
+  border-color: #3a444b;
+}
+.brief-node.selected {
+  border-color: var(--select);
+  background: var(--select-bg);
+  box-shadow: 0 0 0 1px var(--select);
+}
+/* A component card: icon, then name, one-line purpose, status and coverage. */
+.brief-node.face,
+.brief-node.dense.face {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 8px 12px 8px 44px;
+  font-size: 12px;
+  line-height: 18px;
+}
+.brief-node.face .brief-head .node-glyph {
+  display: none;
+}
+.brief-node.face .face-icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  color: var(--muted);
+}
+.brief-node.face .face-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.brief-node.face.selected .face-icon {
+  color: var(--accent);
+}
+.brief-node.face h4 {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 18px;
+}
+.brief-node .brief-purpose {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.brief-status {
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.is-approved {
+  color: var(--accent);
+}
+.is-needs-ok {
+  color: var(--warn);
+}
+.is-no-spec {
+  color: var(--info);
+}
+.brief-node.face:has(.is-no-spec) {
+  border-style: dashed;
+  border-color: var(--info-line);
+}
+.brief-node.face:has(.is-needs-ok) .brief-purpose {
+  font-style: italic;
+}
+
+/* Layer lanes behind the cards. */
+.react-flow__node-lane {
+  pointer-events: none !important;
+}
+.chart-lane {
+  width: 100%;
+  height: 100%;
+  border-top: 1px dashed #263036;
+}
+.chart-lane.across {
+  border-top: 0;
+  border-left: 1px dashed #263036;
+}
+.chart-lane.first {
+  border-color: transparent;
+}
+.chart-lane-label {
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 132px;
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.1em;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.chart-lane-label span {
+  display: block;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chart-lane.across .chart-lane-label {
+  left: 12px;
+  top: 8px;
+  transform: none;
+}
+
+/* A pair seen at runtime only: its label is always shown, as an amber pill. */
+.labels-hover .react-flow__edge.runtime-only-edge .react-flow__edge-textwrapper {
+  opacity: 1;
+}
+.react-flow__edge.runtime-only-edge .react-flow__edge-text {
+  fill: var(--notspec);
+  font-size: 11px;
+}
+.react-flow__edge.runtime-only-edge .react-flow__edge-textbg {
+  fill: #2a1d12;
+  stroke: var(--notspec-line);
+}
+
+/* The fixed legend under the components chart. */
+.mark-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  padding: 8px 16px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+.mark-legend > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.mark-legend > .mark-legend-gap {
+  flex: 1;
+}
+.mark-legend > .mark-legend-status {
+  display: block;
+}
+.mark-legend b {
+  font-weight: 400;
+}
+.mark-legend .swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.mark-legend .swatch.notspec {
+  background: var(--notspec);
+}
+.mark-legend .swatch.own {
+  background: var(--accent);
 }

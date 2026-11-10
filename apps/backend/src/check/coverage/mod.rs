@@ -37,6 +37,9 @@ pub struct RuleCoverage {
     pub required: bool,
     pub covered: usize,
     pub total: usize,
+    /// How many of the `total` items each component owns (a component rule counts 1 for
+    /// the component itself), so a chart card can show its own coverage.
+    pub totals: BTreeMap<String, usize>,
     /// The entry points or components the rule does not cover, sorted.
     pub gaps: Vec<CoverageGap>,
 }
@@ -155,10 +158,12 @@ impl CoverageHelpers {
             .map(|rule| {
                 let mut covered = 0;
                 let mut gaps = Vec::new();
+                let mut totals = BTreeMap::new();
                 for component in components.iter().filter(|c| c.folder != ".") {
                     if rule == Requirement::Expose && !used.contains(&component.folder) {
                         continue;
                     }
+                    totals.insert(component.folder.clone(), 1);
                     if Self::has(components, component, rule) {
                         covered += 1;
                     } else {
@@ -171,6 +176,7 @@ impl CoverageHelpers {
                     required: required.contains(&rule),
                     covered,
                     total: covered + gaps.len(),
+                    totals,
                     gaps,
                 }
             })
@@ -183,7 +189,9 @@ impl CoverageHelpers {
         let mut seen = BTreeSet::new();
         let mut covered = 0;
         let mut gaps = Vec::new();
+        let mut totals: BTreeMap<String, usize> = BTreeMap::new();
         let mut count = |id: &str, gap: CoverageGap| {
+            *totals.entry(gap.component.clone()).or_default() += 1;
             if input.flows.named.contains(id) {
                 covered += 1;
             } else {
@@ -229,6 +237,7 @@ impl CoverageHelpers {
             required: Self::required(components).contains(&Requirement::FlowsForEntries),
             covered,
             total: covered + gaps.len(),
+            totals,
             gaps,
         }
     }

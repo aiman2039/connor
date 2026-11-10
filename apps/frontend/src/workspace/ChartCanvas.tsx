@@ -1,5 +1,5 @@
 import { useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import { Background, Controls, ReactFlow, SelectionMode, type Edge, type Node, type ReactFlowInstance } from '@xyflow/react';
+import { Controls, ReactFlow, SelectionMode, type Edge, type Node, type ReactFlowInstance } from '@xyflow/react';
 import type { FlowEdge, FlowNode } from '../api/types.js';
 import { BriefNode } from '../chart/BriefNode.js';
 import { applySelect, shortestPath } from '../chart/chartView.js';
@@ -7,10 +7,11 @@ import { canDrill } from '../chart/componentLevel.js';
 import { FrameNode } from '../chart/FrameNode.js';
 import { saveOverviewPin } from '../chart/overviewLayout.js';
 import { RoutedEdge } from '../chart/RoutedEdge.js';
+import { LaneNode } from '../layers/LaneNode.js';
 import { keepBand } from '../schematic/schematic.js';
 import type { MenuItem } from '../ui/ContextMenu.js';
 
-const nodeTypes = { brief: BriefNode, frame: FrameNode };
+const nodeTypes = { brief: BriefNode, frame: FrameNode, lane: LaneNode };
 const edgeTypes = { routed: RoutedEdge };
 
 type Point = { x: number; y: number };
@@ -168,7 +169,6 @@ export function ChartCanvas(p: Props) {
       }}
       onPaneClick={p.clearSelection}
     >
-      <Background gap={24} size={1} color="var(--line-2)" />
       <Controls showInteractive={false} />
     </ReactFlow>
   );

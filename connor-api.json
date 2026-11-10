@@ -7777,6 +7777,12 @@
         "kind": "Field",
         "name": "total",
         "signature": "pub total: usize"
+      },
+      {
+        "path": "connor_backend::check::coverage::RuleCoverage",
+        "kind": "Field",
+        "name": "totals",
+        "signature": "pub totals: BTreeMap<String, usize, Global>"
       }
     ],
     "apps/backend/src/check/evidence": [

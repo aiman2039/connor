@@ -49,10 +49,25 @@ export type MarkKey = 'agree' | MarkGap | 'runtime';
  *  chart still follows `connor check`. */
 export const MARK_STYLE: Record<MarkKey, { color: string; dash?: string; label: string }> = {
   agree: { color: 'var(--edge-idle)', label: 'declared and in code' },
-  undeclared: { color: 'var(--edge-idle)', dash: '1 3', label: GAP_TEXT.undeclared },
+  undeclared: { color: 'var(--notspec-dim)', dash: '7 6', label: GAP_TEXT.undeclared },
   'no-code': { color: 'var(--edge-idle)', dash: '2 4', label: GAP_TEXT['no-code'] },
   runtime: { color: 'var(--runtime)', label: 'also seen at runtime' },
 };
+
+/** A pair an imported runtime trace saw that no spec line declares and no code edge
+ *  backs: dotted amber with the label `runtime only`. */
+export const RUNTIME_ONLY_STYLE = { color: 'var(--notspec)', dash: '0.5 6', width: 2.4, label: 'runtime only' } as const;
+
+/** The pairs of `seen` (card ids) with no declared or code edge between the same cards. */
+export function runtimeOnlyPairs(
+  seen: readonly { from: string; to: string }[],
+  known: readonly { from: string; to: string }[],
+): { from: string; to: string }[] {
+  const have = new Set(known.map((e) => `${e.from}→${e.to}`));
+  const out = new Map<string, { from: string; to: string }>();
+  for (const r of seen) if (r.from !== r.to && !have.has(`${r.from}→${r.to}`)) out.set(`${r.from}→${r.to}`, { from: r.from, to: r.to });
+  return [...out.values()];
+}
 
 /** The legend keys of one edge's marks; none for an edge with no marks (other modes). */
 export function markKeys(marks: ReadonlySet<EdgeMark>): MarkKey[] {
