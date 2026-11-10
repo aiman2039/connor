@@ -27,6 +27,7 @@ impl Code {
             Self::C0016 => C0016,
             Self::C0017 => C0017,
             Self::C0018 => C0018,
+            Self::C0019 => C0019,
         }
     }
 }
@@ -741,6 +742,48 @@ Suppress: you can suppress this finding while a change is in progress. Add the `
 the component's own `.connor.md`. The target is the component folder:
 
     allow C0013 src/a reason "API rework in progress, snapshot when done"
+
+Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
+"#;
+
+const C0019: &str = r#"C0019: a component uses a symbol that its owner does not expose.
+
+`uses` says which components a component may depend on; `expose` in the `.connor.md` of
+the used component says through what. `expose run, Config, Store::open` lists the only
+symbols other components may use. A type also exposes its methods, fields and variants,
+and a module name exposes the items in it. A component without `expose` limits nothing.
+
+Connor checks the same references as the dependency rules (calls, types, constants,
+statics, enum variants), from the SCIP index. A reference from a component's own
+sub-components does not count; they are inside it. The check reports one finding per
+using component, owner and symbol, at the first reference. An `expose` name that names
+no symbol of the component outside tests is also C0019.
+
+Why it matters: without a public surface, agents and people reach into the internals of
+a component, and every internal change then breaks other components.
+
+Example:
+
+    b/.connor.md:
+      ```connor
+      component b
+      expose hello
+      ```
+
+    error[C0019]: `a` uses `other` of `b` (calls `other()`), which `b` does not expose
+      --> a/src/lib.rs:2
+
+Fix: use an exposed symbol, or add the symbol (or its type) to `expose` when it is part
+of the component's public surface. `connor api expose` prints, per component, the item
+names other components use today: a first `expose` list.
+
+Suppress: you can suppress this finding. Add the `allow` to the using component's
+`.connor.md`. The target is the folder it reaches into:
+
+    allow C0019 b reason "moves behind `hello` in the next change"
+
+An `expose` name that names nothing cannot be suppressed this way; fix or remove it.
 
 Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.

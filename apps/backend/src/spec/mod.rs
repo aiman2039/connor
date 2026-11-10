@@ -17,6 +17,7 @@
 //! purpose "connor check and connor chat"
 //! uses apps/backend, apps/backend/src/check
 //! never apps/frontend
+//! expose CheckCommand, Phase
 //! allow C0004 apps/backend/src/llm reason "migration until v2"
 //! flow check
 //!   apps/cli.CheckCommand::execute -> apps/backend/src/check.CheckHelpers::run
@@ -82,6 +83,8 @@ pub struct Spec {
     pub purpose: Option<String>,
     pub uses: Vec<FolderRef>,
     pub never: Vec<FolderRef>,
+    /// `expose <name>, …`: the only symbols other components may use. Empty: no limit.
+    pub expose: Vec<Exposed>,
     pub allows: Vec<SpecAllow>,
     pub flows: Vec<Flow>,
     pub machines: Vec<Machine>,
@@ -96,6 +99,14 @@ pub struct FolderRef {
     /// `never direct <folder>`: forbids only a direct dependency, not a chain.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub direct: bool,
+}
+
+/// One `expose` name: a symbol of the component (`run`, `Type`, `Type::method`, `module`).
+/// It also exposes the members of a type and the items of a module it names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Exposed {
+    pub name: String,
+    pub line: usize,
 }
 
 /// `allow <code> <target> reason "<text>"`.
