@@ -7407,6 +7407,12 @@
       {
         "path": "connor_backend::check::claims::ClaimKind",
         "kind": "EnumMember",
+        "name": "Forbid",
+        "signature": "Forbid"
+      },
+      {
+        "path": "connor_backend::check::claims::ClaimKind",
+        "kind": "EnumMember",
         "name": "Holds",
         "signature": "Holds"
       },
@@ -7949,6 +7955,12 @@
         "kind": "EnumMember",
         "name": "C0034",
         "signature": "C0034"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0035",
+        "signature": "C0035"
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
@@ -16281,6 +16293,18 @@
       {
         "path": "connor_backend::scip::ScipHelpers",
         "kind": "StaticMethod",
+        "name": "is_test_attribute",
+        "signature": "pub fn is_test_attribute(text: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::scip::ScipHelpers",
+        "kind": "StaticMethod",
+        "name": "is_test_file",
+        "signature": "pub fn is_test_file(workspace_root: &Path, file: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::scip::ScipHelpers",
+        "kind": "StaticMethod",
         "name": "source_line",
         "signature": "pub fn source_line(workspace_root: &Path, file: &str, line: u32) -> String"
       },
@@ -18181,6 +18205,12 @@
       {
         "path": "connor_backend::spec::ClaimIds",
         "kind": "StaticMethod",
+        "name": "forbid",
+        "signature": "pub fn forbid(component: &str, rule: ForbidRule) -> String"
+      },
+      {
+        "path": "connor_backend::spec::ClaimIds",
+        "kind": "StaticMethod",
         "name": "never",
         "signature": "pub fn never(component: &str, folder: &str) -> String"
       },
@@ -18651,6 +18681,12 @@
         "kind": "Field",
         "name": "flows",
         "signature": "pub flows: Vec<Flow, Global>"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
+        "name": "forbids",
+        "signature": "pub forbids: Vec<Forbid, Global>"
       },
       {
         "path": "connor_backend::spec::Spec",
@@ -19215,6 +19251,78 @@
         "kind": "StaticMethod",
         "name": "today",
         "signature": "pub fn today() -> String"
+      },
+      {
+        "path": "connor_backend::spec::forbid",
+        "kind": "Enum",
+        "name": "ForbidRule",
+        "signature": "pub enum ForbidRule"
+      },
+      {
+        "path": "connor_backend::spec::forbid",
+        "kind": "Struct",
+        "name": "Forbid",
+        "signature": "pub struct Forbid"
+      },
+      {
+        "path": "connor_backend::spec::forbid::Forbid",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::forbid::Forbid",
+        "kind": "Field",
+        "name": "rule",
+        "signature": "pub rule: ForbidRule"
+      },
+      {
+        "path": "connor_backend::spec::forbid::ForbidRule",
+        "kind": "Constant",
+        "name": "ALL",
+        "signature": "pub const ALL: [Self; {const}]"
+      },
+      {
+        "path": "connor_backend::spec::forbid::ForbidRule",
+        "kind": "EnumMember",
+        "name": "BlockingInAsync",
+        "signature": "BlockingInAsync"
+      },
+      {
+        "path": "connor_backend::spec::forbid::ForbidRule",
+        "kind": "EnumMember",
+        "name": "Index",
+        "signature": "Index"
+      },
+      {
+        "path": "connor_backend::spec::forbid::ForbidRule",
+        "kind": "EnumMember",
+        "name": "Panic",
+        "signature": "Panic"
+      },
+      {
+        "path": "connor_backend::spec::forbid::ForbidRule",
+        "kind": "EnumMember",
+        "name": "Unsafe",
+        "signature": "Unsafe"
+      },
+      {
+        "path": "connor_backend::spec::forbid::ForbidRule",
+        "kind": "Method",
+        "name": "text",
+        "signature": "pub fn text(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::spec::forbid::ForbidRule",
+        "kind": "StaticMethod",
+        "name": "of_target",
+        "signature": "pub fn of_target(target: &str) -> Option<Self>"
+      },
+      {
+        "path": "connor_backend::spec::forbid::ForbidRule",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(text: &str) -> Option<Self>"
       },
       {
         "path": "connor_backend::spec::holds",
@@ -21672,7 +21780,7 @@
         "path": "apps/frontend/src/api/generated-check",
         "kind": "TypeAlias",
         "name": "CheckCode",
-        "signature": "type CheckCode = \"C0001\" | \"C0002\" | \"C0003\" | \"C0004\" | \"C0005\" | \"C0006\" | \"C0007\" | \"C0008\" | \"C0009\" | \"C0010\" | \"C0011\" | \"C0012\" | \"C0013\" | \"C0014\" | \"C0015\" | \"C0016\" | \"C0017\" | \"C0018\" | \"C0019\" | \"C0020\" | \"C0021\" | \"C0022\" | \"C0023\" | \"C0024\" | \"C0025\" | \"C0026\" | \"C0027\" | \"C0028\" | \"C0029\" | \"C0030\" | \"C0031\" | \"C0032\" | \"C0033\" | \"C0034\""
+        "signature": "type CheckCode = \"C0001\" | \"C0002\" | \"C0003\" | \"C0004\" | \"C0005\" | \"C0006\" | \"C0007\" | \"C0008\" | \"C0009\" | \"C0010\" | \"C0011\" | \"C0012\" | \"C0013\" | \"C0014\" | \"C0015\" | \"C0016\" | \"C0017\" | \"C0018\" | \"C0019\" | \"C0020\" | \"C0021\" | \"C0022\" | \"C0023\" | \"C0024\" | \"C0025\" | \"C0026\" | \"C0027\" | \"C0028\" | \"C0029\" | \"C0030\" | \"C0031\" | \"C0032\" | \"C0033\" | \"C0034\" | \"C0035\""
       },
       {
         "path": "apps/frontend/src/api/generated-check",
@@ -21708,7 +21816,7 @@
         "path": "apps/frontend/src/api/generated-check",
         "kind": "TypeAlias",
         "name": "ClaimKind",
-        "signature": "type ClaimKind = \"uses\" | \"never\" | \"expose\" | \"flow_step\" | \"transition\" | \"holds\" | \"unverified\""
+        "signature": "type ClaimKind = \"uses\" | \"never\" | \"expose\" | \"flow_step\" | \"transition\" | \"holds\" | \"unverified\" | \"forbid\""
       },
       {
         "path": "apps/frontend/src/api/generated-check",
@@ -22475,6 +22583,18 @@
       {
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
+        "name": "SpecForbid",
+        "signature": "type SpecForbid = { rule: SpecForbidRule, line: number, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-spec",
+        "kind": "TypeAlias",
+        "name": "SpecForbidRule",
+        "signature": "type SpecForbidRule = \"unsafe\" | \"panic\" | \"index\" | \"blocking_in_async\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-spec",
+        "kind": "TypeAlias",
         "name": "SpecGenerated",
         "signature": "type SpecGenerated = { name: string, /** * What makes the symbol, as written after `by`. */ by: string, line: number, }"
       },
@@ -22548,7 +22668,7 @@
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
         "name": "SpecView",
-        "signature": "type SpecView = { component: string, purpose: string | null, uses: Array<SpecFolderRef>, never: Array<SpecFolderRef>, /** * `expose <name>, …`: the only symbols other components may use. Empty: no limit. */ expose: Array<SpecExposed>, /** * `generated <name>, … by \"<what makes them>\"`: symbols a build script or a macro * makes, so the index (built without them, #619) does not have them. `flow` and * `expose` accept them as claims that are not checked against code. */ generated?: Array<SpecGenerated>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, /** * False when the root spec says `acyclic off` (no C0015 findings). */ acyclic: boolean, /** * `stability stable|unstable`; stable when not written. */ stability: SpecStability, /** * Third-party packages and effects. */ packages?: PackageRules, /** * `layer <name>`: the component's layer. Child components inherit it. */ layer?: SpecNamed, /** * `tag <name>, …`: the component's tags. Child components inherit them. */ tags?: Array<SpecNamed>, /** * Root only, `layers app > service > domain`: the layers from top to bottom. A * component may depend on its own layer and the layers below it. */ layers?: Array<SpecNamed>, /** * Root only, `tag ui never tag infra`. */ tag_rules?: Array<SpecTagRule>, /** * Root only, `require <rule>`: opt-in rules for every component. */ requires?: Array<SpecRequired>, /** * `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a * job). With the root `require flows for entries`, a flow must start at each one. */ entries?: Array<SpecEntry>, /** * `holds \"<text>\"` statements with the tests that prove them. */ holds?: Array<SpecHolds>, /** * `unverified \"<text>\" reason \"<why>\"` statements: true, but nothing proves them yet. */ unverified?: Array<SpecUnverified>, }"
+        "signature": "type SpecView = { component: string, purpose: string | null, uses: Array<SpecFolderRef>, never: Array<SpecFolderRef>, /** * `expose <name>, …`: the only symbols other components may use. Empty: no limit. */ expose: Array<SpecExposed>, /** * `generated <name>, … by \"<what makes them>\"`: symbols a build script or a macro * makes, so the index (built without them, #619) does not have them. `flow` and * `expose` accept them as claims that are not checked against code. */ generated?: Array<SpecGenerated>, /** * `forbid unsafe, panic, index, blocking_in_async`: constructs the component's * non-test Rust code must not have (C0035). */ forbids?: Array<SpecForbid>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, /** * False when the root spec says `acyclic off` (no C0015 findings). */ acyclic: boolean, /** * `stability stable|unstable`; stable when not written. */ stability: SpecStability, /** * Third-party packages and effects. */ packages?: PackageRules, /** * `layer <name>`: the component's layer. Child components inherit it. */ layer?: SpecNamed, /** * `tag <name>, …`: the component's tags. Child components inherit them. */ tags?: Array<SpecNamed>, /** * Root only, `layers app > service > domain`: the layers from top to bottom. A * component may depend on its own layer and the layers below it. */ layers?: Array<SpecNamed>, /** * Root only, `tag ui never tag infra`. */ tag_rules?: Array<SpecTagRule>, /** * Root only, `require <rule>`: opt-in rules for every component. */ requires?: Array<SpecRequired>, /** * `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a * job). With the root `require flows for entries`, a flow must start at each one. */ entries?: Array<SpecEntry>, /** * `holds \"<text>\"` statements with the tests that prove them. */ holds?: Array<SpecHolds>, /** * `unverified \"<text>\" reason \"<why>\"` statements: true, but nothing proves them yet. */ unverified?: Array<SpecUnverified>, }"
       },
       {
         "path": "apps/frontend/src/api/generated-spec",

@@ -12,8 +12,9 @@ use super::components::{Component, ComponentHelpers};
 use super::deps::Edge;
 use super::diagnostic::{Code, Diagnostic, Stage};
 use super::evidence::{StatementClaims, StatementInput};
+use super::forbid::{ForbidClaim, ForbidHelpers};
 use crate::scope::{GitHelpers, ScopeHelpers};
-use crate::spec::{ClaimIds, Exposed, Flow, FlowStep, Forbid, ForbidRule, Machine, SPEC_FILE};
+use crate::spec::{ClaimIds, Exposed, Flow, FlowStep, Forbid, Machine, SPEC_FILE};
 
 /// What a claim states.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -625,73 +626,37 @@ impl Judge<'_> {
         }
     }
 
-    /// One `forbid` rule: violated by a C0035 hit no `allow` covers (every hit is a witness
-    /// hop), excepted when `allow`s cover them all.
+    /// One `forbid` rule: violated by a C0035 hit no `allow` covers, excepted when `allow`s
+    /// cover them all.
     fn forbid_claim(&self, folder: &str, file: &str, forbid: &Forbid) -> Claim {
         let hits: Vec<&Diagnostic> = self
             .input
             .raw
             .iter()
-            .filter(|d| {
-                d.code == Code::C0035
-                    && d.component.as_deref() == Some(folder)
-                    && d.target.as_deref().and_then(ForbidRule::of_target) == Some(forbid.rule)
-            })
+            .filter(|d| ForbidHelpers::is_hit(d, folder, forbid.rule))
             .collect();
-        let open: Vec<&&Diagnostic> = hits.iter().filter(|d| self.allowed(d).is_none()).collect();
+        let open: Vec<&Diagnostic> = hits
+            .iter()
+            .copied()
+            .filter(|d| self.allowed(d).is_none())
+            .collect();
         let (verdict, detail) = if let Some(why) = self.not_run(Stage::Dependencies) {
             (Verdict::Unchecked { why }, None)
-        } else if let Some(first) = open.first() {
-            let more = match open.len() - 1 {
-                0 => String::new(),
-                n => format!(" (+{n} more)"),
-            };
-            (
-                Verdict::Violated,
-                Some(format!(
-                    "{}:{} {}{more}",
-                    first.file,
-                    first.line.unwrap_or_default(),
-                    first.message
-                )),
-            )
+        } else if !open.is_empty() {
+            (Verdict::Violated, ForbidHelpers::detail(&open))
         } else if let Some(first) = hits.first() {
             self.judged(first, Verdict::Violated)
         } else {
             (Verdict::Proven, None)
         };
-        let witness = match verdict {
-            Verdict::Violated => open
-                .iter()
-                .map(|d| WitnessHop {
-                    from: None,
-                    from_name: None,
-                    from_folder: Some(folder.to_string()),
-                    to: d.target.clone().unwrap_or_default(),
-                    to_name: d.message.clone(),
-                    to_folder: None,
-                    file: d.file.clone(),
-                    line: d.line.unwrap_or_default() as u32,
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
-        let rule = forbid.rule.text();
-        Claim {
-            id: ClaimIds::forbid(folder, forbid.rule),
-            component: folder.to_string(),
-            kind: ClaimKind::Forbid,
-            file: file.to_string(),
-            line: Some(forbid.line),
-            from: folder.to_string(),
-            to: folder.to_string(),
-            label: format!("forbid {rule}"),
-            group: None,
+        ForbidHelpers::claim(&ForbidClaim {
+            folder,
+            file,
+            forbid,
+            open: &open,
             verdict,
             detail,
-            witness,
-            direct: false,
-        }
+        })
     }
 
     fn transition_claims(&self, folder: &str, file: &str, machine: &Machine) -> Vec<Claim> {

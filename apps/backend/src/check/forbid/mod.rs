@@ -12,12 +12,13 @@ use std::path::Path;
 pub(super) use explain::C0035;
 use scan::{Hit, RustScan, StdPath};
 
+use super::claims::{Claim, ClaimKind, Verdict, WitnessHop};
 use super::components::{Component, ComponentHelpers};
 use super::deps::DependencyHelpers;
 use super::diagnostic::{Code, Diagnostic, Stage};
 use crate::scip::{ScipGraph, ScipHelpers};
 use crate::scope::ScopeHelpers;
-use crate::spec::ForbidRule;
+use crate::spec::{ClaimIds, Forbid, ForbidRule};
 
 /// What the `forbid` check reads.
 pub(super) struct ForbidCheck<'a> {
@@ -25,6 +26,17 @@ pub(super) struct ForbidCheck<'a> {
     pub(super) components: &'a [Component],
     pub(super) folders: &'a [&'a str],
     pub(super) graph: &'a ScipGraph,
+}
+
+/// One `forbid` rule's claim, as the claims list judged it.
+pub(super) struct ForbidClaim<'a> {
+    pub(super) folder: &'a str,
+    pub(super) file: &'a str,
+    pub(super) forbid: &'a Forbid,
+    /// The C0035 hits of the rule that no `allow` covers.
+    pub(super) open: &'a [&'a Diagnostic],
+    pub(super) verdict: Verdict,
+    pub(super) detail: Option<String>,
 }
 
 pub(super) struct ForbidHelpers;
@@ -74,6 +86,71 @@ impl ForbidHelpers {
             );
         }
         out
+    }
+
+    /// True for a C0035 hit of `rule` in `component`.
+    pub(super) fn is_hit(finding: &Diagnostic, component: &str, rule: ForbidRule) -> bool {
+        finding.code == Code::C0035
+            && finding.component.as_deref() == Some(component)
+            && finding.target.as_deref().and_then(ForbidRule::of_target) == Some(rule)
+    }
+
+    /// `file:line message (+n more)` of the first open hit.
+    pub(super) fn detail(open: &[&Diagnostic]) -> Option<String> {
+        let first = open.first()?;
+        let more = match open.len().saturating_sub(1) {
+            0 => String::new(),
+            n => format!(" (+{n} more)"),
+        };
+        Some(format!(
+            "{}:{} {}{more}",
+            first.file,
+            first.line.unwrap_or_default(),
+            first.message
+        ))
+    }
+
+    /// The claim; a violated one has every open hit as a witness hop at its `file:line`.
+    pub(super) fn claim(input: &ForbidClaim<'_>) -> Claim {
+        let ForbidClaim {
+            folder,
+            file,
+            forbid,
+            open,
+            verdict,
+            detail,
+        } = input;
+        let witness = match verdict {
+            Verdict::Violated => open
+                .iter()
+                .map(|d| WitnessHop {
+                    from: None,
+                    from_name: None,
+                    from_folder: Some((*folder).to_string()),
+                    to: d.target.clone().unwrap_or_default(),
+                    to_name: d.message.clone(),
+                    to_folder: None,
+                    file: d.file.clone(),
+                    line: d.line.unwrap_or_default() as u32,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        Claim {
+            id: ClaimIds::forbid(folder, forbid.rule),
+            component: (*folder).to_string(),
+            kind: ClaimKind::Forbid,
+            file: (*file).to_string(),
+            line: Some(forbid.line),
+            from: (*folder).to_string(),
+            to: (*folder).to_string(),
+            label: format!("forbid {}", forbid.rule.text()),
+            group: None,
+            verdict: verdict.clone(),
+            detail: detail.clone(),
+            witness,
+            direct: false,
+        }
     }
 
     fn finding(component: &str, file: &str, hit: &Hit) -> Diagnostic {
