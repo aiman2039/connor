@@ -112,11 +112,17 @@ pub enum Code {
     C0027,
     /// C0027 under the root `require reviewed`: an error.
     C0028,
+    /// A `holds` evidence line names no usable test (see the `--explain` page).
+    C0029,
+    /// A `holds` statement has no `by` line.
+    C0030,
+    /// A `.connor.jsonc` still has prose `spec` statements (a warning).
+    C0031,
 }
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 31] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -145,16 +151,23 @@ impl Code {
         Self::C0026,
         Self::C0027,
         Self::C0028,
+        Self::C0029,
+        Self::C0030,
+        Self::C0031,
     ];
 
     /// The stage that reports this code. C0007 is reported in the later of
     /// [`Stage::Intent`] and the stage of the code its `allow` names.
     pub fn stage(self) -> Stage {
         match self {
-            Self::C0001 | Self::C0002 | Self::C0008 | Self::C0009 | Self::C0014 | Self::C0026 => {
-                Stage::Metadata
-            }
-            Self::C0003 | Self::C0006 | Self::C0007 | Self::C0025 => Stage::Intent,
+            Self::C0001
+            | Self::C0002
+            | Self::C0008
+            | Self::C0009
+            | Self::C0014
+            | Self::C0026
+            | Self::C0031 => Stage::Metadata,
+            Self::C0003 | Self::C0006 | Self::C0007 | Self::C0025 | Self::C0030 => Stage::Intent,
             Self::C0004
             | Self::C0005
             | Self::C0010
@@ -168,7 +181,9 @@ impl Code {
             | Self::C0024
             | Self::C0027
             | Self::C0028 => Stage::Dependencies,
-            Self::C0011 | Self::C0012 | Self::C0016 | Self::C0017 | Self::C0018 => Stage::Flows,
+            Self::C0011 | Self::C0012 | Self::C0016 | Self::C0017 | Self::C0018 | Self::C0029 => {
+                Stage::Flows
+            }
         }
     }
 
@@ -210,7 +225,7 @@ impl Code {
     pub fn is_warning(self) -> bool {
         matches!(
             self,
-            Self::C0014 | Self::C0020 | Self::C0025 | Self::C0026 | Self::C0027
+            Self::C0014 | Self::C0020 | Self::C0025 | Self::C0026 | Self::C0027 | Self::C0031
         )
     }
 }

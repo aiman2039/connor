@@ -156,6 +156,7 @@ impl MermaidHelpers {
             if let Some(spec) = specs.iter().find(|s| &s.component == shown) {
                 label.push_str(&Self::layering(spec));
                 label.push_str(&Self::exposing(spec, verdicts));
+                label.push_str(&Self::statements(spec, verdicts));
             }
             let _ = writeln!(out, "  {id}[\"{}\"]", Self::escape(&label));
             ids.insert(shown, id);
@@ -232,7 +233,34 @@ impl MermaidHelpers {
                     .map(|t| ClaimIds::transition(c, &machine.name, t)),
             );
         }
+        ids.extend(spec.holds.iter().map(|h| ClaimIds::statement(c, &h.text)));
         ids
+    }
+
+    /// ` · holds 2/3 · unverified 1`: the `holds` statements (proven of all, with
+    /// verdicts) and the `unverified` ones, the note under the component.
+    fn statements(spec: &Spec, verdicts: Option<&MermaidVerdicts>) -> String {
+        let mut text = String::new();
+        if !spec.holds.is_empty() {
+            let total = spec.holds.len();
+            match verdicts {
+                Some(verdicts) => {
+                    let proven = spec
+                        .holds
+                        .iter()
+                        .filter(|h| {
+                            !verdicts.contains_key(&ClaimIds::statement(&spec.component, &h.text))
+                        })
+                        .count();
+                    text.push_str(&format!(" · holds {proven}/{total}"));
+                }
+                None => text.push_str(&format!(" · holds {total}")),
+            }
+        }
+        if !spec.unverified.is_empty() {
+            text.push_str(&format!(" · unverified {}", spec.unverified.len()));
+        }
+        text
     }
 
     fn sequence(component: &str, flow: &super::Flow, verdicts: Option<&MermaidVerdicts>) -> String {
@@ -348,6 +376,25 @@ mod tests {
     use crate::spec::{ClaimIds, SpecParser};
 
     const ARROW_BUDGET: usize = 20;
+
+    #[test]
+    fn labels_count_holds_and_unverified() {
+        let a = SpecParser::parse_dsl(
+            "component a\nholds \"x\"\n  by a.t::x\nholds \"y\"\n  by a.t::y\nunverified \"z\" reason \"r\"\n",
+            "a",
+        )
+        .unwrap();
+        let plain = MermaidHelpers::render(std::slice::from_ref(&a), None, None);
+        assert!(plain.contains("a · holds 2 · unverified 1"), "{plain}");
+        let mut verdicts = MermaidVerdicts::new();
+        verdicts.insert(ClaimIds::statement("a", "y"), "violated".to_string());
+        let checked = MermaidHelpers::render(&[a], Some(&verdicts), None);
+        assert!(
+            checked.contains("a · holds 1/2 · unverified 1"),
+            "{checked}"
+        );
+        assert!(checked.contains("class n0 finding"), "{checked}");
+    }
 
     #[test]
     fn labels_show_layer_and_tags() {

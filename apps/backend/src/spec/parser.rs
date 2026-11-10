@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::expiry::AllowTail;
+use super::holds::HoldsDraft;
 use super::layers::LayerDraft;
 use super::machine::MachineDraft;
 use super::markdown::SpecMarkdown;
@@ -25,8 +26,8 @@ pub struct SpecParser {
     allows: Vec<SpecAllow>,
     flows: Vec<Flow>,
     machines: Vec<MachineDraft>,
-    /// Whether indented lines belong to the last `machine` (else the last `flow`).
-    in_machine: bool,
+    /// Where indented lines go: the last `flow`, `machine` or `holds`.
+    indented: Indented,
     /// `acyclic on|off`: the value and its line.
     acyclic: Option<(bool, usize)>,
     stability: Option<super::Stability>,
@@ -34,6 +35,16 @@ pub struct SpecParser {
     /// `layer`, `layers` and `tag` lines.
     layers: LayerDraft,
     requires: Vec<Required>,
+    /// `holds` and `unverified` lines.
+    statements: HoldsDraft,
+}
+
+/// The block that indented lines belong to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Indented {
+    Flow,
+    Machine,
+    Holds,
 }
 
 impl SpecParser {
@@ -96,12 +107,13 @@ impl SpecParser {
             allows: Vec::new(),
             flows: Vec::new(),
             machines: Vec::new(),
-            in_machine: false,
+            indented: Indented::Flow,
             acyclic: None,
             stability: None,
             packages: PackageRules::default(),
             layers: LayerDraft::default(),
             requires: Vec::new(),
+            statements: HoldsDraft::default(),
         };
         for (index, raw) in lines.enumerate() {
             parser.line(first_line + index, raw);
@@ -117,10 +129,14 @@ impl SpecParser {
         let indent = content.len() - content.trim_start().len();
         let text = content.trim();
         if indent > 0 {
-            if self.in_machine {
-                self.machine_line(line, indent + 1, text);
-            } else {
-                self.flow_line(line, indent + 1, text);
+            match self.indented {
+                Indented::Machine => self.machine_line(line, indent + 1, text),
+                Indented::Flow => self.flow_line(line, indent + 1, text),
+                Indented::Holds => {
+                    if let Err(message) = self.statements.by_line(line, text) {
+                        self.error(line, indent + 1, &message);
+                    }
+                }
             }
             return;
         }
@@ -185,6 +201,14 @@ impl SpecParser {
                 None => self.error(line, rest_col, "expected `effects none` or `effects <name>, <name>`"),
             },
             "allow" => self.allow(line, rest_col, rest),
+            keyword if HoldsDraft::owns(keyword) => {
+                if keyword == "holds" {
+                    self.indented = Indented::Holds;
+                }
+                if let Err(message) = self.statements.line(line, keyword, rest) {
+                    self.error(line, rest_col, &message);
+                }
+            }
             keyword if LayerDraft::owns(keyword) => {
                 if let Err(message) = self.layers.line(line, keyword, rest) {
                     self.error(line, rest_col, &message);
@@ -200,7 +224,7 @@ impl SpecParser {
             },
             "flow" => match rest.split_whitespace().collect::<Vec<_>>().as_slice() {
                 [name] if Self::is_name(name) => {
-                    self.in_machine = false;
+                    self.indented = Indented::Flow;
                     self.flows.push(Flow {
                         name: (*name).to_string(),
                         line,
@@ -212,7 +236,7 @@ impl SpecParser {
             },
             "machine" => match rest.split_whitespace().collect::<Vec<_>>().as_slice() {
                 [name] if Self::is_name(name) => {
-                    self.in_machine = true;
+                    self.indented = Indented::Machine;
                     self.machines.push(MachineDraft::new(name, line));
                 }
                 _ => self.error(line, rest_col, "expected `machine <name>` (letters, digits, `_`, `-`)"),
@@ -220,7 +244,7 @@ impl SpecParser {
             other => self.error(
                 line,
                 1,
-                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, stability, layer, layers, tag, allow, require, acyclic, flow, or machine"),
+                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, stability, layer, layers, tag, allow, require, acyclic, flow, machine, holds, or unverified"),
             ),
         }
     }
@@ -550,6 +574,8 @@ impl SpecParser {
                 layers: self.layers.layers,
                 tag_rules: self.layers.tag_rules,
                 requires: self.requires,
+                holds: self.statements.holds,
+                unverified: self.statements.unverified,
             })
         } else {
             self.errors.sort_by_key(|e| (e.line, e.column));
@@ -616,7 +642,7 @@ impl SpecParser {
     }
 
     /// A `"…"` string (with `\"` and `\\`) and the text after it.
-    fn quoted(text: &str) -> Option<(String, &str)> {
+    pub(super) fn quoted(text: &str) -> Option<(String, &str)> {
         let body = text.strip_prefix('"')?;
         let mut out = String::new();
         let mut chars = body.char_indices();

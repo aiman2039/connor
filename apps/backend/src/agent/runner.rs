@@ -1658,6 +1658,11 @@ impl AgentRunner<'_> {
         for (path, content, _) in &chain {
             parts.push((path.clone(), format!("## {path}\n{}", content.trim()), true));
         }
+        if let Some(statements) =
+            crate::spec::StatementPrompt::collect(workspace_root, &thread.scope)
+        {
+            parts.push(("component statements".to_string(), statements, true));
+        }
         if !thread.goal.trim().is_empty() {
             parts.push((
                 "goal".to_string(),

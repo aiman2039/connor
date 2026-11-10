@@ -1,10 +1,13 @@
 //! `connor spec migrate`: move intent from `.connor.jsonc` (`declaredDeps`, `allow`, and `oneLiner` as
-//! `purpose`) into a new `.connor.md`. `.connor.jsonc` is edited in place (comments and layout kept).
+//! `purpose`) into a new `.connor.md`, and the prose `spec` statements into the block as
+//! `unverified` lines (also into an existing `.connor.md`). `.connor.jsonc` is edited in
+//! place (comments and layout kept).
 
 use std::path::Path;
 
-use super::SPEC_FILE;
+use super::editor::SpecEditor;
 use super::markdown::{SpecDocument, SpecMarkdown};
+use super::{Quote, SPEC_FILE};
 use crate::error::BackendError;
 use crate::scope::{AtomicFile, ConnorFolderMeta, ConnorMetaLock, META_FILE, ScopeHelpers};
 
@@ -13,9 +16,15 @@ use crate::scope::{AtomicFile, ConnorFolderMeta, ConnorMetaLock, META_FILE, Scop
 pub enum MigrateOutcome {
     /// Wrote `.connor.md` and removed the moved keys from `.connor.jsonc`.
     Migrated,
-    /// Already has a `.connor.md`; nothing changed.
+    /// Added the `spec` statements to the existing `.connor.md` as `unverified` lines and
+    /// removed `spec` from `.connor.jsonc`.
+    MovedStatements,
+    /// Already has a `.connor.md` and no `spec` statements; nothing changed.
     HasSpec,
 }
+
+/// The reason a migrated statement gets: it has no evidence yet.
+pub const MIGRATED_REASON: &str = "migrated, no evidence yet";
 
 pub struct MigrateHelpers;
 
@@ -28,28 +37,70 @@ impl MigrateHelpers {
     ) -> Result<MigrateOutcome, BackendError> {
         let dir = workspace_root.join(folder);
         let spec_path = dir.join(SPEC_FILE);
-        if spec_path.exists() {
+        let has_spec = spec_path.exists();
+        if has_spec && meta.spec.is_empty() {
             return Ok(MigrateOutcome::HasSpec);
         }
         let _lock = ConnorMetaLock::acquire(workspace_root, folder)?;
         let connor_path = dir.join(META_FILE);
-        let raw = std::fs::read_to_string(&connor_path).map_err(|source| BackendError::Io {
-            path: connor_path.display().to_string(),
-            source,
-        })?;
-        let edited = Self::strip_keys(&raw).map_err(|reason| BackendError::Jsonc {
-            path: connor_path.display().to_string(),
-            reason,
-        })?;
+        let read = |path: &Path| {
+            std::fs::read_to_string(path).map_err(|source| BackendError::Io {
+                path: path.display().to_string(),
+                source,
+            })
+        };
         let write = |path: &Path, text: &str| {
             AtomicFile::write(path, text.as_bytes()).map_err(|source| BackendError::Io {
                 path: path.display().to_string(),
                 source,
             })
         };
-        write(&spec_path, &Self::spec_document(folder, meta))?;
+        let keys: &[&str] = if has_spec {
+            &["spec"]
+        } else {
+            &["declaredDeps", "allow", "oneLiner", "spec"]
+        };
+        let edited =
+            Self::strip_keys(&read(&connor_path)?, keys).map_err(|reason| BackendError::Jsonc {
+                path: connor_path.display().to_string(),
+                reason,
+            })?;
+        if !has_spec {
+            write(&spec_path, &Self::spec_document(folder, meta))?;
+            write(&connor_path, &edited)?;
+            return Ok(MigrateOutcome::Migrated);
+        }
+        let text = read(&spec_path)?;
+        let updated =
+            SpecEditor::append(&text, folder, &Self::statements(meta)).ok_or_else(|| {
+                BackendError::Jsonc {
+                    path: spec_path.display().to_string(),
+                    reason: format!(
+                        "`{SPEC_FILE}` does not parse; fix it, then run `connor spec migrate` again"
+                    ),
+                }
+            })?;
+        write(&spec_path, &updated)?;
         write(&connor_path, &edited)?;
-        Ok(MigrateOutcome::Migrated)
+        Ok(MigrateOutcome::MovedStatements)
+    }
+
+    /// One `unverified "<text>" reason "migrated, no evidence yet"` per `spec` statement,
+    /// in order; a repeated statement is written once.
+    fn statements(meta: &ConnorFolderMeta) -> Vec<String> {
+        let mut seen = std::collections::BTreeSet::new();
+        meta.spec
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty() && seen.insert(*s))
+            .map(|s| {
+                format!(
+                    "unverified {} reason {}",
+                    Quote::text(s),
+                    Quote::text(MIGRATED_REASON)
+                )
+            })
+            .collect()
     }
 
     /// A `.connor.md` for `meta`: its `title` (else the folder) as the heading, its `oneLiner`
@@ -106,12 +157,16 @@ impl MigrateHelpers {
                 quote(reason)
             ));
         }
+        for line in Self::statements(meta) {
+            out.push_str(&line);
+            out.push('\n');
+        }
         out
     }
 
-    /// The moved keys; `oneLiner` too, because the spec `purpose` is now its one source.
-    fn strip_keys(raw: &str) -> Result<String, String> {
-        ScopeHelpers::remove_meta_keys(raw, &["declaredDeps", "allow", "oneLiner"])
+    /// Removes `keys` from the `.connor.jsonc` text, comments and layout kept.
+    fn strip_keys(raw: &str, keys: &[&str]) -> Result<String, String> {
+        ScopeHelpers::remove_meta_keys(raw, keys)
     }
 }
 
@@ -158,6 +213,48 @@ mod tests {
             "{connor}"
         );
         assert!(connor.contains("\"status\": \"approved\""), "{connor}");
+        assert_eq!(
+            MigrateHelpers::migrate(&dir, "a", &meta).unwrap(),
+            MigrateOutcome::HasSpec
+        );
+    }
+
+    #[test]
+    fn statements_move_into_an_existing_spec_in_order() {
+        let dir = crate::scope::TestRepo::new("migrate-statements");
+        std::fs::create_dir_all(dir.join("a")).unwrap();
+        let raw = "// keep me\n{\n  \"title\": \"A\",\n  // the rules\n  \"spec\": [\"Never writes\", \"Says \\\"hi\\\"\"],\n  \"status\": \"approved\"\n}\n";
+        std::fs::write(dir.join("a/.connor.jsonc"), raw).unwrap();
+        let md = "# A\n\nProse.\n\n```connor\n# head\ncomponent a\nuses b  # why\n```\n\nTail.\n";
+        std::fs::write(dir.join("a/.connor.md"), md).unwrap();
+        let meta = ConnorFolderMeta {
+            title: Some("A".to_string()),
+            spec: vec![
+                "Never writes".to_string(),
+                "Says \"hi\"".to_string(),
+                "Never writes".to_string(),
+            ],
+            ..ConnorFolderMeta::default()
+        };
+        assert_eq!(
+            MigrateHelpers::migrate(&dir, "a", &meta).unwrap(),
+            MigrateOutcome::MovedStatements
+        );
+        let spec = std::fs::read_to_string(dir.join("a/.connor.md")).unwrap();
+        assert_eq!(
+            spec,
+            "# A\n\nProse.\n\n```connor\n# head\ncomponent a\nuses b  # why\nunverified \"Never writes\" reason \"migrated, no evidence yet\"\nunverified \"Says \\\"hi\\\"\" reason \"migrated, no evidence yet\"\n```\n\nTail.\n"
+        );
+        let parsed = crate::spec::SpecParser::parse(&spec, "a").unwrap();
+        assert_eq!(parsed.unverified[1].text, "Says \"hi\"");
+        let connor = std::fs::read_to_string(dir.join("a/.connor.jsonc")).unwrap();
+        assert!(connor.starts_with("// keep me\n"), "{connor}");
+        assert!(!connor.contains("\"spec\""), "{connor}");
+        assert!(connor.contains("\"status\": \"approved\""), "{connor}");
+        let meta = ConnorFolderMeta {
+            title: Some("A".to_string()),
+            ..ConnorFolderMeta::default()
+        };
         assert_eq!(
             MigrateHelpers::migrate(&dir, "a", &meta).unwrap(),
             MigrateOutcome::HasSpec

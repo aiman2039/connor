@@ -100,6 +100,17 @@ impl SpecEditor {
         Self::checked(out.join(), folder, text)
     }
 
+    /// Adds `lines` (DSL statements) at the end of the block, before its closing fence.
+    pub fn append(text: &str, folder: &str, lines: &[String]) -> Option<String> {
+        SpecParser::parse(text, folder).ok()?;
+        let block = SpecMarkdown::block(text).ok()?;
+        let mut out = Lines::split(text);
+        for (offset, line) in lines.iter().enumerate() {
+            out.insert_after(block.close_line - 1 + offset, line.clone());
+        }
+        Self::checked(out.join(), folder, text)
+    }
+
     /// The `allow` written at `line`, as (code, target).
     pub fn allow_at(text: &str, folder: &str, line: usize) -> Option<(String, String)> {
         let spec = SpecParser::parse(text, folder).ok()?;
@@ -321,6 +332,20 @@ mod tests {
     fn never_and_existing_targets_are_not_added() {
         assert!(SpecEditor::add_uses(&md(TEXT), "a", "x").is_none());
         assert!(SpecEditor::add_uses(&md(TEXT), "a", "b").is_none());
+    }
+
+    #[test]
+    fn append_goes_before_the_closing_fence() {
+        let text = md("component a\nflow f\n  a -> b\n");
+        let lines = [
+            "unverified \"x\" reason \"r\"".to_string(),
+            "uses b".to_string(),
+        ];
+        let out = SpecEditor::append(&text, "a", &lines).unwrap();
+        assert_eq!(
+            out,
+            md("component a\nflow f\n  a -> b\nunverified \"x\" reason \"r\"\nuses b\n")
+        );
     }
 
     #[test]

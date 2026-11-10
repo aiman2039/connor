@@ -1,0 +1,8 @@
+// Evidence of spec statements (JSONC)
+{
+  "title": "evidence",
+  "oneLiner": "The evidence of `holds` statements: each `by` line names a test of the component that runs.",
+  "paragraph": "Part of `connor check`. Resolves every `by` line of a `holds` statement to one Rust test function (through the SCIP index and its attributes) or one vitest test (by file and title), reports C0029 / C0030, gives the location of each usable test, and holds the `--explain` pages of the statement codes (C0029, C0030, C0031).",
+  "status": "draft",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "check::evidence"]}]
+}

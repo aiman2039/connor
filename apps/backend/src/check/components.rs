@@ -340,6 +340,15 @@ impl ComponentHelpers {
                     stage: Stage::Metadata,
                 });
             }
+            if let Some(meta) = &meta
+                && !meta.spec.is_empty()
+            {
+                diagnostics.push(super::evidence::StatementClaims::prose_warning(
+                    &file,
+                    &facts.folder,
+                    meta.spec.len(),
+                ));
+            }
             components.push(Component {
                 folder: facts.folder.clone(),
                 meta,

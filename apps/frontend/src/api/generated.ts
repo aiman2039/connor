@@ -186,7 +186,7 @@ id: string, };
 /**
  * What a claim states.
  */
-export type ClaimKind = "uses" | "never" | "expose" | "flow_step" | "transition";
+export type ClaimKind = "uses" | "never" | "expose" | "flow_step" | "transition" | "holds" | "unverified";
 
 /**
  * One reference of a witness path: `from` calls or uses `to` at `file:line`.

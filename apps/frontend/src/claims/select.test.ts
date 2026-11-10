@@ -33,6 +33,19 @@ describe('claimsForCard', () => {
     expect(ids).toHaveLength(8);
   });
 
+  it('puts statements after the structural rules: holds, then unverified', () => {
+    const statements = [
+      claim({ id: 's2', kind: 'unverified', from: 'a', to: 'a', label: 'unverified "y"', verdict: { state: 'unchecked', why: 'needs a recording' } }),
+      claim({ id: 's1', kind: 'holds', from: 'a', to: 'a', label: 'holds "x"', verdict: { state: 'unchecked', why: 'evidence not run' } }),
+    ];
+    const groups = claimsForCard([...claims, ...statements], 'a');
+    expect(groups.slice(-2).map((g) => [g.title, g.claims.map((c) => c.id)])).toEqual([
+      ['holds', ['s1']],
+      ['unverified', ['s2']],
+    ]);
+    expect(claimNote(statements[0]!)).toBe('needs a recording');
+  });
+
   it('the root card lists every claim once', () => {
     expect(claimsForCard(claims, '.').flatMap((g) => g.claims)).toHaveLength(claims.length);
   });

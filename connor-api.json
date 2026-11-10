@@ -5869,6 +5869,12 @@
       {
         "path": "connor_backend::check::claims::ClaimKind",
         "kind": "EnumMember",
+        "name": "Holds",
+        "signature": "Holds"
+      },
+      {
+        "path": "connor_backend::check::claims::ClaimKind",
+        "kind": "EnumMember",
         "name": "Never",
         "signature": "Never"
       },
@@ -5877,6 +5883,12 @@
         "kind": "EnumMember",
         "name": "Transition",
         "signature": "Transition"
+      },
+      {
+        "path": "connor_backend::check::claims::ClaimKind",
+        "kind": "EnumMember",
+        "name": "Unverified",
+        "signature": "Unverified"
       },
       {
         "path": "connor_backend::check::claims::ClaimKind",
@@ -6423,6 +6435,24 @@
         "kind": "EnumMember",
         "name": "C0028",
         "signature": "C0028"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0029",
+        "signature": "C0029"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0030",
+        "signature": "C0030"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0031",
+        "signature": "C0031"
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
@@ -16245,6 +16275,12 @@
       {
         "path": "connor_backend::spec",
         "kind": "Enum",
+        "name": "EvidenceTest",
+        "signature": "pub enum EvidenceTest"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Enum",
         "name": "Requirement",
         "signature": "pub enum Requirement"
       },
@@ -16271,6 +16307,12 @@
         "kind": "Struct",
         "name": "Endpoint",
         "signature": "pub struct Endpoint"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
+        "name": "Evidence",
+        "signature": "pub struct Evidence"
       },
       {
         "path": "connor_backend::spec",
@@ -16305,6 +16347,12 @@
       {
         "path": "connor_backend::spec",
         "kind": "Struct",
+        "name": "Holds",
+        "signature": "pub struct Holds"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
         "name": "Invariant",
         "signature": "pub struct Invariant"
       },
@@ -16319,6 +16367,12 @@
         "kind": "Struct",
         "name": "Named",
         "signature": "pub struct Named"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
+        "name": "Quote",
+        "signature": "pub struct Quote"
       },
       {
         "path": "connor_backend::spec",
@@ -16357,6 +16411,12 @@
         "signature": "pub struct Transition"
       },
       {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
+        "name": "Unverified",
+        "signature": "pub struct Unverified"
+      },
+      {
         "path": "connor_backend::spec::ClaimIds",
         "kind": "StaticMethod",
         "name": "expose",
@@ -16379,6 +16439,12 @@
         "kind": "StaticMethod",
         "name": "never",
         "signature": "pub fn never(component: &str, folder: &str) -> String"
+      },
+      {
+        "path": "connor_backend::spec::ClaimIds",
+        "kind": "StaticMethod",
+        "name": "statement",
+        "signature": "pub fn statement(component: &str, text: &str) -> String"
       },
       {
         "path": "connor_backend::spec::ClaimIds",
@@ -16409,6 +16475,54 @@
         "kind": "Method",
         "name": "text",
         "signature": "pub fn text(&self) -> String"
+      },
+      {
+        "path": "connor_backend::spec::Evidence",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::Evidence",
+        "kind": "Field",
+        "name": "test",
+        "signature": "pub test: EvidenceTest"
+      },
+      {
+        "path": "connor_backend::spec::Evidence",
+        "kind": "Method",
+        "name": "text",
+        "signature": "pub fn text(&self) -> String"
+      },
+      {
+        "path": "connor_backend::spec::EvidenceTest",
+        "kind": "EnumMember",
+        "name": "Symbol",
+        "signature": "Symbol"
+      },
+      {
+        "path": "connor_backend::spec::EvidenceTest",
+        "kind": "EnumMember",
+        "name": "Titled",
+        "signature": "Titled"
+      },
+      {
+        "path": "connor_backend::spec::EvidenceTest::Symbol",
+        "kind": "Field",
+        "name": "endpoint",
+        "signature": "pub endpoint: Endpoint"
+      },
+      {
+        "path": "connor_backend::spec::EvidenceTest::Titled",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::spec::EvidenceTest::Titled",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: String"
       },
       {
         "path": "connor_backend::spec::Exposed",
@@ -16537,6 +16651,24 @@
         "signature": "pub line: usize"
       },
       {
+        "path": "connor_backend::spec::Holds",
+        "kind": "Field",
+        "name": "by",
+        "signature": "pub by: Vec<Evidence, Global>"
+      },
+      {
+        "path": "connor_backend::spec::Holds",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::Holds",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
         "path": "connor_backend::spec::Invariant",
         "kind": "Field",
         "name": "from",
@@ -16621,6 +16753,12 @@
         "signature": "pub name: String"
       },
       {
+        "path": "connor_backend::spec::Quote",
+        "kind": "StaticMethod",
+        "name": "text",
+        "signature": "pub fn text(text: &str) -> String"
+      },
+      {
         "path": "connor_backend::spec::Required",
         "kind": "Field",
         "name": "line",
@@ -16689,6 +16827,12 @@
       {
         "path": "connor_backend::spec::Spec",
         "kind": "Field",
+        "name": "holds",
+        "signature": "pub holds: Vec<Holds, Global>"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
         "name": "layer",
         "signature": "pub layer: Option<Named>"
       },
@@ -16745,6 +16889,12 @@
         "kind": "Field",
         "name": "tags",
         "signature": "pub tags: Vec<Named, Global>"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
+        "name": "unverified",
+        "signature": "pub unverified: Vec<Unverified, Global>"
       },
       {
         "path": "connor_backend::spec::Spec",
@@ -16885,6 +17035,24 @@
         "signature": "pub to: String"
       },
       {
+        "path": "connor_backend::spec::Unverified",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::Unverified",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::spec::Unverified",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
         "path": "connor_backend::spec::diff",
         "kind": "Struct",
         "name": "SpecDiff",
@@ -16935,6 +17103,12 @@
       {
         "path": "connor_backend::spec::editor::SpecEditor",
         "kind": "StaticMethod",
+        "name": "append",
+        "signature": "pub fn append(text: &str, folder: &str, lines: &[String]) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::editor::SpecEditor",
+        "kind": "StaticMethod",
         "name": "remove_allow",
         "signature": "pub fn remove_allow(text: &str, folder: &str, code: &str, target: &str) -> Option<String>"
       },
@@ -16979,6 +17153,18 @@
         "kind": "StaticMethod",
         "name": "today",
         "signature": "pub fn today() -> String"
+      },
+      {
+        "path": "connor_backend::spec::holds",
+        "kind": "Struct",
+        "name": "StatementPrompt",
+        "signature": "pub struct StatementPrompt"
+      },
+      {
+        "path": "connor_backend::spec::holds::StatementPrompt",
+        "kind": "StaticMethod",
+        "name": "collect",
+        "signature": "pub fn collect(workspace_root: &Path, scope: &str) -> Option<String>"
       },
       {
         "path": "connor_backend::spec::machine::Machine",
@@ -17078,6 +17264,12 @@
       },
       {
         "path": "connor_backend::spec::migrate",
+        "kind": "Constant",
+        "name": "MIGRATED_REASON",
+        "signature": "pub const MIGRATED_REASON: &str"
+      },
+      {
+        "path": "connor_backend::spec::migrate",
         "kind": "Enum",
         "name": "MigrateOutcome",
         "signature": "pub enum MigrateOutcome"
@@ -17111,6 +17303,12 @@
         "kind": "EnumMember",
         "name": "Migrated",
         "signature": "Migrated"
+      },
+      {
+        "path": "connor_backend::spec::migrate::MigrateOutcome",
+        "kind": "EnumMember",
+        "name": "MovedStatements",
+        "signature": "MovedStatements"
       },
       {
         "path": "connor_backend::spec::packages",
