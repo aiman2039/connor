@@ -84,6 +84,9 @@ pub struct Claim {
     /// the shortest chain of calls for `~>`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub witness: Vec<WitnessHop>,
+    /// A `never direct` claim: only direct dependencies count, not chains.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub direct: bool,
 }
 
 /// One reference of a witness path: `from` calls or uses `to` at `file:line`.
@@ -385,6 +388,7 @@ impl Judge<'_> {
             verdict,
             detail,
             witness: Vec::new(),
+            direct: false,
         }
     }
 
@@ -416,6 +420,7 @@ impl Judge<'_> {
             verdict,
             detail,
             witness: Vec::new(),
+            direct: dep.direct,
         }
     }
 
@@ -466,6 +471,7 @@ impl Judge<'_> {
             verdict,
             detail,
             witness,
+            direct: false,
         }
     }
 
@@ -509,6 +515,7 @@ impl Judge<'_> {
                     verdict,
                     detail,
                     witness: Vec::new(),
+                    direct: false,
                 }
             })
             .collect()
@@ -629,6 +636,23 @@ mod tests {
         assert_eq!(*verdict(&claims, "m: i -> w on wait"), Verdict::Proven);
         let ids: std::collections::BTreeSet<&str> = claims.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids.len(), claims.len(), "ids are unique");
+    }
+
+    #[test]
+    fn a_never_direct_claim_says_direct() {
+        let components = [component("a", "component a\nnever b\nnever direct c\n")];
+        let claims = ClaimHelpers::build(&ClaimsInput {
+            components: &components,
+            raw: &[],
+            edges: Some(&[]),
+            stopped_at: None,
+            witnesses: &Witnesses::new(),
+        });
+        let direct: Vec<(&str, bool)> = claims.iter().map(|c| (c.to.as_str(), c.direct)).collect();
+        assert_eq!(direct, [("b", false), ("c", true)]);
+        let json = serde_json::to_value(&claims).unwrap();
+        assert!(json[0].get("direct").is_none(), "false is left out");
+        assert_eq!(json[1]["direct"], true);
     }
 
     #[test]

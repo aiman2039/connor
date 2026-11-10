@@ -4977,6 +4977,12 @@
       {
         "path": "connor_backend::check::claims::Claim",
         "kind": "Field",
+        "name": "direct",
+        "signature": "pub direct: bool"
+      },
+      {
+        "path": "connor_backend::check::claims::Claim",
+        "kind": "Field",
         "name": "file",
         "signature": "pub file: String"
       },

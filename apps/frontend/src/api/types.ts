@@ -408,6 +408,8 @@ export interface CheckClaim {
   detail?: string;
   /** A proven flow step: the references that back it, in call order. */
   witness?: WitnessHop[];
+  /** A `never direct` claim (chains through other components do not count). */
+  direct?: boolean;
 }
 
 /** One reference of a witness path: `from` calls or uses `to` at `file:line`. */

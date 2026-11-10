@@ -93,6 +93,55 @@ export interface PlacementView {
   selectedFlow: string;
   /** Name of the filter that hides nodes (for example the drill level). */
   hiddenFilter: string;
+  /** Boundaries on: the visible folder of the selected card, whose proven `never`
+   *  claims are drawn as marks. Absent or `null`: no marks. */
+  boundaryOf?: string | null;
+}
+
+/** A card the selected card's spec says it never reaches. */
+export interface ForbiddenMark {
+  folder: string;
+  /** Every `never` behind the mark is `never direct` (chains do not count). */
+  direct: boolean;
+}
+
+/** The proven `never` rules of the selected card, as marks on visible cards. */
+export interface BoundaryMarks {
+  /** Cards the selected card never reaches. */
+  forbidden: ForbiddenMark[];
+  /** Cards whose `never` covers the selected card. */
+  forbiddenFor: string[];
+}
+
+/** The two visible ends of a proven `never` claim, when they are different cards. */
+function neverEnds(claim: CheckClaim, visible: readonly string[]): [string, string] | null {
+  if (claim.kind !== 'never' || claim.verdict.state !== 'proven') return null;
+  const from = visibleOwner(claim.from, visible);
+  const to = visibleOwner(claim.to, visible);
+  return from && to && from !== to ? [from, to] : null;
+}
+
+/** Marks for the proven `never` rules that touch the selected visible folder. A proven
+ *  `never` means no dependency exists, so it marks cards, not edges. */
+export function boundaryMarks(claims: readonly CheckClaim[], selected: string | null, visible: readonly string[]): BoundaryMarks {
+  const forbidden = new Map<string, boolean>();
+  const forbiddenFor = new Set<string>();
+  if (!selected) return { forbidden: [], forbiddenFor: [] };
+  for (const claim of claims) {
+    const ends = neverEnds(claim, visible);
+    if (ends?.[0] === selected) forbidden.set(ends[1], (forbidden.get(ends[1]) ?? true) && claim.direct === true);
+    else if (ends?.[1] === selected) forbiddenFor.add(ends[0]);
+  }
+  return {
+    forbidden: [...forbidden.entries()].map(([folder, direct]) => ({ folder, direct })).sort((a, b) => a.folder.localeCompare(b.folder)),
+    forbiddenFor: [...forbiddenFor].sort(),
+  };
+}
+
+/** Proven `never` claims between two different visible cards (shown as a count when no
+ *  card is selected). */
+export function boundaryCount(claims: readonly CheckClaim[], visible: readonly string[]): number {
+  return claims.filter((c) => neverEnds(c, visible) !== null).length;
 }
 
 /** Filter name for a clear `never`: nothing reaches the folder, so there is no edge. */
@@ -113,7 +162,10 @@ function placement(claim: CheckClaim, view: PlacementView): Placement {
   const from = visibleOwner(claim.from, view.visible);
   const to = visibleOwner(claim.to, view.visible);
   if (claim.kind === 'transition') return from ? { kind: 'rolled', into: from } : hidden;
-  if (claim.kind === 'never' && claim.verdict.state === 'proven') return { kind: 'hidden', filter: CLEAR_NEVER };
+  if (claim.kind === 'never' && claim.verdict.state === 'proven') {
+    const ends = view.boundaryOf ? neverEnds(claim, view.visible) : null;
+    return ends?.includes(view.boundaryOf ?? '') ? { kind: 'drawn' } : { kind: 'hidden', filter: CLEAR_NEVER };
+  }
   if (claim.kind === 'flow_step' && `${claim.component}:${claim.group ?? ''}` !== view.selectedFlow) {
     return { kind: 'hidden', filter: FLOW_NOT_SELECTED };
   }

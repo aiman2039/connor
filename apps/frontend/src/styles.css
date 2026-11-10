@@ -2672,6 +2672,41 @@ textarea.agent-selection {
   font-size: var(--fs-sm);
 }
 
+/* --- Boundaries: proven `never` rules of the selected card --- */
+.brief-node.boundary-never,
+.brief-node.boundary-direct {
+  border-color: var(--danger);
+  background-image: repeating-linear-gradient(-45deg, var(--danger-bg) 0 6px, transparent 6px 12px);
+}
+.brief-node.boundary-never {
+  border-width: 2px;
+}
+.brief-node.boundary-direct {
+  border-style: dashed;
+}
+.brief-boundary {
+  font-size: var(--fs-sm);
+  padding: 0 6px;
+  border-radius: var(--radius);
+  white-space: nowrap;
+  font-weight: 600;
+}
+.brief-boundary.never,
+.brief-boundary.direct {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+.brief-boundary.direct {
+  font-weight: 500;
+  border: 1px dashed var(--danger);
+}
+.brief-boundary.for {
+  color: var(--muted);
+  background: var(--panel-3);
+  border: 1px solid var(--line-2);
+  font-weight: 500;
+}
+
 /* --- Stale components --- */
 .brief-stale {
   font-size: var(--fs-sm);
