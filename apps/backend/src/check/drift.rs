@@ -20,7 +20,7 @@ impl DriftHelpers {
         let Some(baseline) = ApiHelpers::read(workspace_root)? else {
             return Ok(None);
         };
-        let current = ApiHelpers::surface(graph, folders);
+        let current = ApiHelpers::surface(workspace_root, graph, folders);
         let mut drift = ApiHelpers::diff(&baseline, &current);
         ApiHelpers::add_users(&mut drift, graph, folders);
         Ok(Some(drift))

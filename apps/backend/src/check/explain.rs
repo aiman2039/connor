@@ -856,7 +856,9 @@ const C0013: &str = r#"C0013: a breaking change to the public API of a stable co
 each component (path, kind, name, signature), written by `connor api snapshot`. Each
 check compares the current public items, from the SCIP index, against it. An item is
 public when its declaration starts with `pub ` (`pub(crate)`, `pub(super)` and private
-items are not); enum variants and trait items follow their enum or trait.
+items are not) and code outside the crate can reach it: each module on its path is a
+`pub mod`, or a `pub use` in a reachable module re-exports it. A `pub fn` in a private
+`mod` is not public. Enum variants and trait items follow their enum or trait.
 
 Each component's change has a semver class: an item removed or with a changed signature
 is major (breaking), only added items is minor. C0013 is one finding per component with

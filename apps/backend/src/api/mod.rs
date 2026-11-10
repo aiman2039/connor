@@ -14,12 +14,20 @@
 //!   when their enum or trait is public.
 //! - A member (field, method, associated item) of a struct, enum, union or trait that is
 //!   not public is not public.
-//! - Module privacy and `pub use` re-exports are not followed: a `pub` item in a private
-//!   module counts as public.
+//! - Module privacy is followed from the crate root (`modules.rs`): a `pub` item counts
+//!   only when its module has a public path (`pub mod` in each step), or when a `pub use`
+//!   in such a module re-exports the item, its module, or the content of its module
+//!   (`pub use m::*`). So a `pub fn` in a private `mod` is not public, and a binary crate
+//!   whose modules are all private has no public items. `pub use` lines are found with
+//!   tree-sitter and resolved with the SCIP references on them; no project code runs.
+//! - A re-exported item keeps the path of its definition (`krate::private::Item`), so
+//!   moving the `pub use` does not change the baseline.
+//! - A module the index has no declaration for counts as `pub`.
 //! - Only Rust symbols count. scip-typescript gives no visibility, so TypeScript is not
 //!   tracked yet.
 
 mod diff;
+mod modules;
 mod surface;
 
 use std::collections::BTreeMap;
