@@ -596,7 +596,7 @@ impl QueueAsk<'_> {
     async fn record_usage(&self, system: &str, answered: Option<ModelAnswer>) {
         let chain = ScopeHelpers::collect_agents_chain(self.root, &self.thread.scope);
         let (label, actual): (String, Option<ReportedUsage>) = match answered {
-            Some(call) => (call.label, Some(call.usage)),
+            Some(call) => (call.label, call.usage),
             None => (RouteHelpers::default_label(self.state), None),
         };
         let usage = UsageHelpers::record(&RecordUsageInput {

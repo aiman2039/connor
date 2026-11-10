@@ -10,6 +10,7 @@ mod adapter_version;
 mod anthropic;
 mod instances;
 mod limits;
+mod one_shot;
 mod openai;
 mod opencode;
 mod pool;
@@ -33,6 +34,7 @@ pub use instances::{
     PROVIDERS_FILE_ENV, ProviderInstance, ProviderInstances, SystemHost,
 };
 pub use limits::RateLimit;
+pub use one_shot::{OneShotClient, OneShotFn, OneShotFuture};
 pub use openai::{OpenAiClient, OpenAiConfig};
 pub use opencode::OpenCodeApprovals;
 pub use pool::{ModelChoice, ModelPool, ProviderKeyState};
@@ -266,6 +268,8 @@ pub enum ModelClient {
     Replay(ReplayClient),
     /// Wraps another client and writes each call to a folder (`CONNOR_RECORD`).
     Recording(RecordingClient),
+    /// One-shot structured asks through a text function (a CLI instance); no tools.
+    OneShot(OneShotClient),
 }
 
 impl ModelClient {
@@ -276,6 +280,7 @@ impl ModelClient {
             Self::Scripted(client) => client.complete(request),
             Self::Replay(client) => client.complete(request),
             Self::Recording(client) => client.complete(request).await,
+            Self::OneShot(client) => client.complete(request).await,
         }
     }
 
@@ -293,6 +298,7 @@ impl ModelClient {
             Self::Scripted(client) => client.stream(request, on_delta),
             Self::Replay(client) => client.complete(request),
             Self::Recording(client) => client.stream(request, on_delta).await,
+            Self::OneShot(client) => client.complete(request).await,
         }
     }
 

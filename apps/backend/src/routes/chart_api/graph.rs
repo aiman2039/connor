@@ -696,7 +696,7 @@ impl RouteHelpers {
             scope_folder: &body.scope_folder,
             compiled_system_prompt: &system_prompt,
             agents_chain: &raw_chain,
-            actual: answered.as_ref().map(|call| call.usage),
+            actual: answered.as_ref().and_then(|call| call.usage),
         });
         state.usage_logs.write().await.push(usage);
         Ok(Json(response))
@@ -935,8 +935,10 @@ impl RouteHelpers {
                 body.node.spec.join("; "),
                 body.comments.join("\n- ")
             );
-            match Self::ask_model(state, &system, &user, &schema).await {
-                Ok(value) => return (ChildSpec::from_json(&value), "model", None),
+            let asked =
+                Self::ask_model_as(state, body.config.model.as_ref(), &system, &user, &schema);
+            match asked.await {
+                Ok(call) => return (ChildSpec::from_json(&call.value), "model", None),
                 Err(reason) => warning = Some(format!("model unavailable: {reason}")),
             }
         }

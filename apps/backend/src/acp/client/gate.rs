@@ -86,6 +86,8 @@ pub struct CliScope {
     scope: PathBuf,
     /// The scope as written (repo-relative), for messages.
     label: String,
+    /// A one-shot ask ([`super::CliOneShot`]): every permission request is refused.
+    read_only: bool,
 }
 
 impl CliScope {
@@ -102,6 +104,16 @@ impl CliScope {
             root,
             scope: scope_dir,
             label: scope.to_string(),
+            read_only: false,
+        })
+    }
+
+    /// `dir` as the whole repo and scope, with every permission request refused: reads,
+    /// writes, commands, fetches and other tools.
+    pub fn read_only(dir: &Path) -> std::io::Result<Self> {
+        Ok(Self {
+            read_only: true,
+            ..Self::new(dir, ".")?
         })
     }
 
@@ -111,6 +123,9 @@ impl CliScope {
     }
 
     pub(super) fn judge(&self, id: &str, info: &ToolInfo) -> Verdict {
+        if self.read_only {
+            return Verdict::Deny("a one-shot ask is read-only: no tools".to_string());
+        }
         let kind = info.kind.unwrap_or(ToolKind::Other);
         let paths: Vec<PathBuf> = info.paths.iter().map(|p| self.absolute(p)).collect();
         let inside = |dir: &Path| paths.iter().all(|p| p.starts_with(dir));
@@ -366,5 +381,24 @@ mod tests {
             "{ \"status\": \"approved\" }".to_string(),
         )];
         assert!(matches!(scope.judge("c2", &meta), Verdict::Deny(_)));
+    }
+
+    #[test]
+    fn a_read_only_scope_refuses_every_request() {
+        let repo = crate::scope::TestRepo::new("cli-gate-read-only");
+        let scope = CliScope::read_only(&repo).unwrap();
+        let inside = repo.canonicalize().unwrap().join("f.txt");
+        for kind in [
+            ToolKind::Read,
+            ToolKind::Search,
+            ToolKind::Edit,
+            ToolKind::Delete,
+            ToolKind::Execute,
+            ToolKind::Fetch,
+            ToolKind::Other,
+        ] {
+            let verdict = scope.judge("c1", &info(kind, std::slice::from_ref(&inside)));
+            assert!(matches!(verdict, Verdict::Deny(_)), "{kind:?}: {verdict:?}");
+        }
     }
 }

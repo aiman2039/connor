@@ -208,8 +208,9 @@ export const api = {
       headers: { 'content-type': 'application/x-ndjson' },
       body: trace,
     }),
-  refreshStale: (components?: string[]) =>
-    post<RefreshResult>('/api/graph/refresh', components ? { components } : {}),
+  /** `model` (an API model or a CLI instance `cli:<id>`); absent = the server's model. */
+  refreshStale: (components?: string[], model?: AgentModelChoice) =>
+    post<RefreshResult>('/api/graph/refresh', { ...(components ? { components } : {}), ...(model ? { model } : {}) }),
   approveFacts: (component: string) =>
     post<FactsApproved>('/api/graph/approve-facts', { component }),
   proposeEdges: (folder: string) =>

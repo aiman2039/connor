@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use connor_backend::acp::client::CliOneShot;
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, CliStates, Decision, FallbackChoice, ForgeItem,
     ForgeStart, ForkHelpers, ForkInput, Gh, ModelFallback, NewWorktree, RunCancel, RunEnd,
@@ -21,7 +22,9 @@ use connor_backend::agent::{
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
 use connor_backend::config::HarnessConfig;
-use connor_backend::llm::{ApiAccount, ModelClient, ModelPool, ModelSettings, Provider};
+use connor_backend::llm::{
+    ApiAccount, ModelClient, ModelPool, ModelSettings, Provider, SystemHost,
+};
 use connor_backend::routes::{ImportedThreadModel, LegacyThreadImport};
 use connor_backend::scip::ScipIndex;
 use tokio::runtime::Handle;
@@ -946,8 +949,13 @@ impl Controller {
         ));
     }
 
-    /// The client for the thread's provider at its effort.
+    /// The client for the thread's provider at its effort. A CLI thread gets its
+    /// instance's read-only one-shot client (`/review`, `/init`, `/bisect`); its messages
+    /// run through the agent CLI instead.
     fn client_for(&self, header: &ThreadHeader) -> Result<Arc<ModelClient>, String> {
+        if let Some(instance) = CliStates::instance_of(&header.provider) {
+            return CliOneShot::for_instance(instance, &SystemHost).map(CliOneShot::client);
+        }
         let account = ApiAccount::parse(&header.provider)
             .ok_or_else(|| format!("unknown provider `{}`", header.provider))?;
         self.models
