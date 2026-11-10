@@ -123,19 +123,21 @@ impl FixHelpers {
     pub fn diff(plan: &FixPlan) -> String {
         plan.changes
             .iter()
-            .map(|change| {
-                let before = change.before.as_deref().unwrap_or("");
-                let old = if change.before.is_some() {
-                    format!("a/{}", change.path)
-                } else {
-                    "/dev/null".to_string()
-                };
-                similar::TextDiff::from_lines(before, &change.after)
-                    .unified_diff()
-                    .header(&old, &format!("b/{}", change.path))
-                    .to_string()
-            })
+            .map(|change| Self::file_diff(&change.path, change.before.as_deref(), &change.after))
             .collect()
+    }
+
+    /// A unified diff of one file (`before` `None`: a new file, `/dev/null`).
+    pub fn file_diff(path: &str, before: Option<&str>, after: &str) -> String {
+        let old = if before.is_some() {
+            format!("a/{path}")
+        } else {
+            "/dev/null".to_string()
+        };
+        similar::TextDiff::from_lines(before.unwrap_or(""), after)
+            .unified_diff()
+            .header(&old, &format!("b/{path}"))
+            .to_string()
     }
 
     /// The findings of `report` that `plan` does not resolve.

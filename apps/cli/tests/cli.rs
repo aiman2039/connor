@@ -451,6 +451,32 @@ fn init_bootstraps_repo_and_check_passes() {
 }
 
 #[test]
+fn init_auto_without_a_key_fails_before_writing() {
+    let dir = fixture(&[("b/package.json", "{}")]);
+    let root = dir.to_str().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_connor"))
+        .env_remove("CONNOR_PROVIDER")
+        .env_remove("CONNOR_MODEL")
+        .env_remove("CONNOR_REPLAY")
+        .env_remove("ANTHROPIC_API_KEY")
+        .args(["init", "--auto", "--root", root])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("ANTHROPIC_API_KEY"), "{err}");
+    assert!(!dir.join(".connor.jsonc").exists());
+    assert!(!dir.join("b/.connor.jsonc").exists());
+    let out = connor(&["init", "--provider", "openai", "--root", root]);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("need `--auto`"), "{err}");
+    let out = connor(&["init", "--component", "b", "--root", root]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!dir.join(".connor.jsonc").exists());
+}
+
+#[test]
 fn init_dry_run_writes_nothing() {
     let dir = fixture(&[("b/package.json", "{}")]);
     let out = connor(&["init", "--dry-run", "--root", dir.to_str().unwrap()]);

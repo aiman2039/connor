@@ -1,0 +1,240 @@
+//! `connor init --auto` on fixture repos with a scripted model.
+
+use std::cell::RefCell;
+
+use connor_backend::init::SectionHelpers;
+use connor_backend::scip::ScipIndex;
+use connor_backend::scope::TestRepo;
+use serde_json::{Value, json};
+
+use super::{Ask, AutoInit, AutoInput, AutoOutcome, JsonAsker};
+
+/// Answers every component an ask names; records the asks.
+#[derive(Default)]
+pub(super) struct ScriptedAsker {
+    pub(super) asks: RefCell<Vec<Ask>>,
+}
+
+impl ScriptedAsker {
+    /// The folders an ask names (`### Component `<folder>``), in order.
+    pub(super) fn folders(ask: &Ask) -> Vec<String> {
+        ask.user
+            .split("### Component `")
+            .skip(1)
+            .filter_map(|rest| rest.split('`').next())
+            .map(str::to_string)
+            .collect()
+    }
+
+    pub(super) fn answer(folder: &str) -> Value {
+        json!({
+            "component": folder,
+            "purpose": format!("Does {folder}"),
+            "overview": format!("{folder} does its work."),
+            "invariants": [format!("{folder} keeps its state")],
+            "sideEffects": "None.",
+            "notes": "- Run the tests."
+        })
+    }
+}
+
+impl JsonAsker for ScriptedAsker {
+    fn ask(&self, ask: &Ask) -> Result<Value, String> {
+        self.asks.borrow_mut().push(ask.clone());
+        let components: Vec<Value> = Self::folders(ask).iter().map(|f| Self::answer(f)).collect();
+        Ok(json!({ "components": components }))
+    }
+}
+
+pub(super) fn fixture(files: &[(&str, &str)]) -> TestRepo {
+    let dir = TestRepo::new("init-auto");
+    for (path, content) in files {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    dir
+}
+
+pub(super) fn run(dir: &TestRepo, dry_run: bool, component: Option<&str>) -> (AutoOutcome, usize) {
+    let asker = ScriptedAsker::default();
+    let scip = ScipIndex::new();
+    let outcome = AutoInit::run(
+        &AutoInput {
+            root: dir,
+            scip: &scip,
+            dry_run,
+            component,
+        },
+        &asker,
+    )
+    .unwrap();
+    let asks = asker.asks.borrow().len();
+    (outcome, asks)
+}
+
+fn read(dir: &TestRepo, path: &str) -> String {
+    std::fs::read_to_string(dir.join(path)).unwrap()
+}
+
+/// A large component: its current `.connor.md` alone passes the size of a shared ask.
+fn large_spec() -> String {
+    format!(
+        "# C\n\n{}\n\n```connor\ncomponent lib/c\npurpose \"c\"\n```\n",
+        "Long notes. ".repeat(400)
+    )
+}
+
+#[test]
+fn fills_every_component_leaves_first_and_a_second_run_changes_nothing() {
+    let large = large_spec();
+    let dir = fixture(&[
+        ("app/package.json", r#"{ "description": "The app" }"#),
+        ("lib/a/package.json", "{}"),
+        ("lib/b/package.json", "{}"),
+        ("lib/c/.connor.jsonc", r#"{ "title": "C" }"#),
+        ("lib/c/.connor.md", &large),
+        ("lib/c/package.json", "{}"),
+    ]);
+    let asker = ScriptedAsker::default();
+    let scip = ScipIndex::new();
+    let outcome = AutoInit::run(
+        &AutoInput {
+            root: &dir,
+            scip: &scip,
+            dry_run: false,
+            component: None,
+        },
+        &asker,
+    )
+    .unwrap();
+    // Leaves first; the small siblings share one ask, the large one is asked alone.
+    let asks: Vec<Vec<String>> = asker
+        .asks
+        .borrow()
+        .iter()
+        .map(ScriptedAsker::folders)
+        .collect();
+    assert_eq!(
+        asks,
+        [
+            vec!["lib/a", "lib/b"],
+            vec!["lib/c"],
+            vec!["app"],
+            vec!["."]
+        ]
+    );
+    assert_eq!(
+        outcome.populate.filled,
+        ["lib/a", "lib/b", "lib/c", "app", "."]
+    );
+    assert_eq!(outcome.populate.statements, 5);
+    assert!(
+        outcome.populate.skipped.is_empty(),
+        "{:?}",
+        outcome.populate.skipped
+    );
+    for folder in ["lib/a", "lib/b", "lib/c", "app"] {
+        let text = read(&dir, &format!("{folder}/.connor.md"));
+        assert!(SectionHelpers::is_filled(&text), "{text}");
+        assert!(
+            text.contains(&format!(
+                "unverified \"{folder} keeps its state\" reason \"proposed by model\""
+            )),
+            "{text}"
+        );
+    }
+    // The placeholder purpose is replaced; a written one stays.
+    assert!(read(&dir, "lib/a/.connor.md").contains("purpose \"Does lib/a\""));
+    assert!(read(&dir, "app/.connor.md").contains("purpose \"The app\""));
+    assert!(read(&dir, "lib/c/.connor.md").contains("purpose \"c\""));
+    assert!(outcome.findings.is_empty(), "{:?}", outcome.findings);
+    assert!(!outcome.draft.diff().contains("allow "));
+
+    let before: Vec<String> = ["lib/a", "lib/c", "app"]
+        .iter()
+        .map(|f| read(&dir, &format!("{f}/.connor.md")))
+        .collect();
+    let (again, asks) = run(&dir, false, None);
+    assert_eq!(asks, 0);
+    assert!(
+        again.draft.changed().is_empty(),
+        "{:?}",
+        again.draft.changed()
+    );
+    assert!(again.created.is_empty());
+    let after: Vec<String> = ["lib/a", "lib/c", "app"]
+        .iter()
+        .map(|f| read(&dir, &format!("{f}/.connor.md")))
+        .collect();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn a_dry_run_writes_nothing_and_prints_the_diff() {
+    let spec = "# A\n\n```connor\ncomponent a\npurpose \"TODO: one line\"\n```\n";
+    let dir = fixture(&[
+        (".connor.jsonc", r#"{ "title": "R" }"#),
+        (
+            ".connor.md",
+            "# R\n\n```connor\ncomponent .\npurpose \"r\"\n```\n",
+        ),
+        ("AGENTS.md", "# Agents\n"),
+        ("a/.connor.jsonc", r#"{ "title": "A" }"#),
+        ("a/.connor.md", spec),
+        ("b/.connor.jsonc", r#"{ "title": "B" }"#),
+        (
+            "b/.connor.md",
+            "# B\n\n```connor\ncomponent b\npurpose \"b\"\n```\n",
+        ),
+    ]);
+    let (outcome, asks) = run(&dir, true, Some("a"));
+    assert_eq!(asks, 1);
+    assert_eq!(outcome.populate.filled, ["a"]);
+    assert_eq!(read(&dir, "a/.connor.md"), spec);
+    assert_eq!(outcome.draft.changed(), ["a/.connor.md"]);
+    let diff = outcome.draft.diff();
+    assert!(
+        diff.starts_with("--- a/a/.connor.md\n+++ b/a/.connor.md\n"),
+        "{diff}"
+    );
+    assert!(diff.contains("+## Overview"), "{diff}");
+    assert!(diff.contains("+purpose \"Does a\""), "{diff}");
+    assert!(outcome.findings.is_empty(), "{:?}", outcome.findings);
+}
+
+#[test]
+fn an_unusable_answer_leaves_the_spec_as_it_is() {
+    struct Empty;
+    impl JsonAsker for Empty {
+        fn ask(&self, ask: &Ask) -> Result<Value, String> {
+            let folders = ScriptedAsker::folders(ask);
+            Ok(json!({ "components": [
+                { "component": folders[0], "overview": "", "invariants": [], "sideEffects": "", "notes": "" }
+            ] }))
+        }
+    }
+    let spec = "# A\n\n```connor\ncomponent a\npurpose \"a\"\n```\n";
+    let dir = fixture(&[
+        (".connor.jsonc", r#"{ "title": "R" }"#),
+        ("a/.connor.jsonc", r#"{ "title": "A" }"#),
+        ("a/.connor.md", spec),
+    ]);
+    let scip = ScipIndex::new();
+    let outcome = AutoInit::run(
+        &AutoInput {
+            root: &dir,
+            scip: &scip,
+            dry_run: false,
+            component: Some("a"),
+        },
+        &Empty,
+    )
+    .unwrap();
+    assert!(outcome.populate.filled.is_empty());
+    assert_eq!(
+        outcome.populate.skipped,
+        ["a: the model's text is not usable: the model gave no overview"]
+    );
+    assert_eq!(read(&dir, "a/.connor.md"), spec);
+}

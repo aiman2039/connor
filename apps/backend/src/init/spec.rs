@@ -519,7 +519,7 @@ impl SpecInitHelpers {
     }
 
     /// Repo-relative files of the component (git-ignore aware, hidden skipped), sorted.
-    fn component_files(workspace_root: &Path, folder: &str) -> Vec<String> {
+    pub fn component_files(workspace_root: &Path, folder: &str) -> Vec<String> {
         let dir = workspace_root.join(folder);
         let mut files: Vec<String> = ignore::WalkBuilder::new(&dir)
             .max_depth(Some(4))
