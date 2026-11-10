@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{ApiBaseline, ApiChange, ApiHelpers, ApiItem, ComponentDrift};
+use super::{ApiBaseline, ApiChange, ApiHelpers, ApiItem, Bump, ComponentDrift};
 
 /// An item without its signature: what stays the same when only the signature changes.
 type ItemKey = (String, String, String);
@@ -39,9 +39,11 @@ impl ApiHelpers {
         let keys: BTreeSet<&ItemKey> = before.keys().chain(after.keys()).collect();
         let mut drift = ComponentDrift {
             component: folder.to_string(),
+            bump: Bump::Minor,
             added: Vec::new(),
             removed: Vec::new(),
             changed: Vec::new(),
+            users: Vec::new(),
         };
         let empty = BTreeSet::new();
         for key in keys {
@@ -65,6 +67,9 @@ impl ApiHelpers {
             drift
                 .added
                 .extend(came[paired..].iter().map(|s| Self::item(key, s)));
+        }
+        if !drift.removed.is_empty() || !drift.changed.is_empty() {
+            drift.bump = Bump::Major;
         }
         drift
     }

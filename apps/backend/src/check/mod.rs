@@ -170,6 +170,24 @@ impl CheckHelpers {
         Ok(edges.into_iter().map(|e| (e.from, e.to)).collect())
     }
 
+    /// Blocking: what changed in each component's public API since `connor-api.json`, with
+    /// its semver class and the users of each removed or changed item (`connor api diff`).
+    /// `None` when the repo has no baseline file.
+    pub fn api_drift(
+        workspace_root: &Path,
+        scip: &ScipIndex,
+    ) -> Result<Option<Vec<crate::api::ComponentDrift>>, BackendError> {
+        let folders = ComponentHelpers::scan(workspace_root)?;
+        let loaded = ComponentHelpers::load(workspace_root, &folders)?;
+        let names: Vec<&str> = loaded
+            .components
+            .iter()
+            .map(|c| c.folder.as_str())
+            .collect();
+        let graph = DependencyHelpers::load_scip(workspace_root, scip)?;
+        DriftHelpers::drift(workspace_root, &names, &graph)
+    }
+
     /// Blocking: the public API of every component, from the SCIP index (`connor api`).
     pub fn api_surface(
         workspace_root: &Path,
@@ -342,6 +360,7 @@ impl CheckHelpers {
                 let mut out = DependencyHelpers::check(input.components, &facts.edges);
                 out.extend(DriftHelpers::check(
                     input.workspace_root,
+                    input.components,
                     &input.folders,
                     &facts.graph,
                 )?);

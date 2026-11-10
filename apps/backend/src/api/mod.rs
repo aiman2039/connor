@@ -1,7 +1,9 @@
 //! Public API baseline: each component's public Rust surface, from the SCIP index.
 //!
 //! `connor api snapshot` writes the surface to [`BASELINE_FILE`] (the approved baseline);
-//! `connor api diff` and check C0013 compare the current surface against it.
+//! `connor api diff` and checks C0013 / C0020 compare the current surface against it. A
+//! component's change is [`Bump::Major`] when an item was removed or changed, else
+//! [`Bump::Minor`].
 //!
 //! Visibility rule (rust-analyzer writes the declaration, with its visibility, as the
 //! symbol signature):
@@ -64,13 +66,45 @@ pub struct ApiChange {
     pub after: String,
 }
 
+/// The semver class of a component's change: what a version number would need.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Bump {
+    /// Items were only added: nothing that uses the component breaks.
+    Minor,
+    /// An item was removed or its signature changed: a user can break.
+    Major,
+}
+
+impl Bump {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Minor => "minor",
+            Self::Major => "major",
+        }
+    }
+}
+
+/// The other components that use one removed or changed item today (SCIP references).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ItemUsers {
+    pub path: String,
+    pub kind: String,
+    pub name: String,
+    pub components: Vec<String>,
+}
+
 /// What changed in one component since the baseline.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ComponentDrift {
     pub component: String,
+    pub bump: Bump,
     pub added: Vec<ApiItem>,
     pub removed: Vec<ApiItem>,
     pub changed: Vec<ApiChange>,
+    /// Users of the removed and changed items, from [`ApiHelpers::add_users`]; items with
+    /// no user in other components are left out.
+    pub users: Vec<ItemUsers>,
 }
 
 impl ComponentDrift {
@@ -82,6 +116,16 @@ impl ComponentDrift {
             self.removed.len(),
             self.changed.len()
         )
+    }
+
+    /// Every component that uses a removed or changed item, sorted.
+    pub fn all_users(&self) -> Vec<&str> {
+        let users: std::collections::BTreeSet<&str> = self
+            .users
+            .iter()
+            .flat_map(|u| u.components.iter().map(String::as_str))
+            .collect();
+        users.into_iter().collect()
     }
 }
 

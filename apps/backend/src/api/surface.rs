@@ -1,9 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use scip::types::Descriptor;
 use scip::types::descriptor::Suffix;
 
-use super::{ApiBaseline, ApiHelpers, ApiItem, BASELINE_VERSION};
+use super::{ApiBaseline, ApiHelpers, ApiItem, BASELINE_VERSION, ComponentDrift, ItemUsers};
 use crate::scip::{ScipGraph, ScipSymbol};
 
 /// SCIP scheme of rust-analyzer symbols.
@@ -28,6 +28,9 @@ enum Visibility {
 
 /// Symbol string to its symbol, for container lookup.
 type BySymbol<'a> = BTreeMap<&'a str, &'a ScipSymbol>;
+
+/// An item of a component: owner folder, parent path, kind, name.
+type UserKey<'a> = (&'a str, String, &'a str, &'a str);
 
 impl ApiHelpers {
     /// The public Rust items of each component in `folders`. An item belongs to the
@@ -66,6 +69,62 @@ impl ApiHelpers {
         ApiBaseline {
             v: BASELINE_VERSION,
             components,
+        }
+    }
+
+    /// Fills `users` of each drift: for every removed or changed item, the other
+    /// components whose code refers to a Rust symbol with the same path, kind and name.
+    /// A removed item that no code defines any more has no users here.
+    pub fn add_users(drift: &mut [ComponentDrift], graph: &ScipGraph, folders: &[&str]) {
+        let by_id: BTreeMap<&str, &ScipSymbol> =
+            graph.symbols.iter().map(|s| (s.id.as_str(), s)).collect();
+        let mut users: BTreeMap<UserKey<'_>, BTreeSet<&str>> = BTreeMap::new();
+        for r in &graph.refs {
+            let Some(symbol) = by_id.get(r.to_id.as_str()) else {
+                continue;
+            };
+            if !symbol.symbol.starts_with(RUST_SCHEME) {
+                continue;
+            }
+            let (Some(owner), Some(from), Some(path)) = (
+                Self::owner(folders, &symbol.file),
+                Self::owner(folders, &r.from_file),
+                Self::parent_path(&symbol.symbol),
+            ) else {
+                continue;
+            };
+            if owner != from {
+                users
+                    .entry((owner, path, symbol.kind.as_str(), symbol.name.as_str()))
+                    .or_default()
+                    .insert(from);
+            }
+        }
+        for component in drift {
+            let items: Vec<(&str, &str, &str)> = component
+                .removed
+                .iter()
+                .map(|i| (i.path.as_str(), i.kind.as_str(), i.name.as_str()))
+                .chain(
+                    component
+                        .changed
+                        .iter()
+                        .map(|c| (c.path.as_str(), c.kind.as_str(), c.name.as_str())),
+                )
+                .collect();
+            component.users = items
+                .into_iter()
+                .filter_map(|(path, kind, name)| {
+                    let key = (component.component.as_str(), path.to_string(), kind, name);
+                    let found = users.get(&key)?;
+                    Some(ItemUsers {
+                        path: path.to_string(),
+                        kind: kind.to_string(),
+                        name: name.to_string(),
+                        components: found.iter().map(ToString::to_string).collect(),
+                    })
+                })
+                .collect();
         }
     }
 

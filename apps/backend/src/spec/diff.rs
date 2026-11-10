@@ -36,6 +36,13 @@ impl SpecDiff {
             Direction::Tighten,
         );
         diff.expose(old, new);
+        if old.stability != new.stability {
+            let line = match new.stability {
+                super::Stability::Stable => &mut diff.tightens,
+                super::Stability::Unstable => &mut diff.weakens,
+            };
+            line.push(format!("stability {}", Self::stability(new.stability)));
+        }
         if old.acyclic && !new.acyclic {
             diff.weakens.push("acyclic off".to_string());
         } else if !old.acyclic && new.acyclic {
@@ -54,6 +61,13 @@ impl SpecDiff {
             text.push_str(&format!("\nWeakens: {}", self.weakens.join("; ")));
         }
         text
+    }
+
+    fn stability(value: super::Stability) -> &'static str {
+        match value {
+            super::Stability::Stable => "stable",
+            super::Stability::Unstable => "unstable",
+        }
     }
 
     /// An empty `expose` list exposes everything: the first name tightens and removing the
@@ -153,6 +167,7 @@ impl SpecDiff {
             flows: Vec::new(),
             machines: Vec::new(),
             acyclic: true,
+            stability: super::Stability::Stable,
         }
     }
 }
@@ -215,6 +230,20 @@ mod tests {
         let more = SpecDiff::between(Some(&one), &two);
         assert_eq!(more.weakens, ["adds `expose Config`"]);
         assert!(more.tightens.is_empty());
+    }
+
+    #[test]
+    fn unstable_weakens_and_stable_tightens() {
+        let stable = spec("");
+        let unstable = spec("stability unstable");
+        assert_eq!(
+            SpecDiff::between(Some(&stable), &unstable).weakens,
+            ["stability unstable"]
+        );
+        assert_eq!(
+            SpecDiff::between(Some(&unstable), &stable).tightens,
+            ["stability stable"]
+        );
     }
 
     #[test]

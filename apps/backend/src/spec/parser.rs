@@ -27,6 +27,7 @@ pub struct SpecParser {
     in_machine: bool,
     /// `acyclic on|off`: the value and its line.
     acyclic: Option<(bool, usize)>,
+    stability: Option<super::Stability>,
 }
 
 impl SpecParser {
@@ -66,6 +67,7 @@ impl SpecParser {
             machines: Vec::new(),
             in_machine: false,
             acyclic: None,
+            stability: None,
         };
         for (index, raw) in lines.enumerate() {
             parser.line(first_line + index, raw);
@@ -123,6 +125,7 @@ impl SpecParser {
             }
             "allow" => self.allow(line, rest_col, rest),
             "expose" => self.expose(line, rest_col, rest),
+            "stability" => self.stability(line, rest_col, rest),
             "acyclic" => match rest {
                 "on" => self.acyclic = Some((true, line)),
                 "off" => self.acyclic = Some((false, line)),
@@ -150,7 +153,7 @@ impl SpecParser {
             other => self.error(
                 line,
                 1,
-                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, allow, acyclic, flow, or machine"),
+                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, stability, allow, acyclic, flow, or machine"),
             ),
         }
     }
@@ -273,6 +276,25 @@ impl SpecParser {
         }
     }
 
+    /// `stability stable|unstable`, at most once.
+    fn stability(&mut self, line: usize, column: usize, rest: &str) {
+        let value = match rest {
+            "stable" => super::Stability::Stable,
+            "unstable" => super::Stability::Unstable,
+            _ => {
+                self.error(
+                    line,
+                    column,
+                    "expected `stability stable` or `stability unstable`",
+                );
+                return;
+            }
+        };
+        if self.stability.replace(value).is_some() {
+            self.error(line, 1, "`stability` appears twice");
+        }
+    }
+
     /// `expose <name>, <name>`: symbol names, `::`-qualified for a member.
     fn expose(&mut self, line: usize, column: usize, rest: &str) {
         let names: Option<Vec<&str>> = rest
@@ -378,6 +400,7 @@ impl SpecParser {
                 flows: self.flows,
                 machines,
                 acyclic: self.acyclic.is_none_or(|(on, _)| on),
+                stability: self.stability.unwrap_or_default(),
             })
         } else {
             self.errors.sort_by_key(|e| (e.line, e.column));
@@ -597,6 +620,28 @@ flow chat
         }
         let errors = SpecParser::parse_dsl("component a\nflow f\n  a.x::9 -> a.y::\n", "a");
         assert!(errors.is_err(), "empty segment is rejected");
+    }
+
+    #[test]
+    fn stability_is_stable_unless_written() {
+        use crate::spec::Stability;
+        let parse = |body: &str| SpecParser::parse_dsl(&format!("component a\n{body}\n"), "a");
+        assert_eq!(parse("").unwrap().stability, Stability::Stable);
+        assert_eq!(
+            parse("stability stable").unwrap().stability,
+            Stability::Stable
+        );
+        assert_eq!(
+            parse("stability unstable").unwrap().stability,
+            Stability::Unstable
+        );
+        let errors = parse("stability beta").unwrap_err();
+        assert_eq!(
+            errors[0].message,
+            "expected `stability stable` or `stability unstable`"
+        );
+        let errors = parse("stability stable\nstability unstable").unwrap_err();
+        assert_eq!(errors[0].message, "`stability` appears twice");
     }
 
     #[test]

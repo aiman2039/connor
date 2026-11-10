@@ -38,7 +38,7 @@ Requirements: Rust (toolchain from `rust-toolchain.toml`), Node 22 + npm,
 
 - [Getting started](docs/getting-started.md): install, `connor init`, first check, `connor serve`.
 - [Components](docs/components.md): `.connor.jsonc`, `.connor.md` and the `connor` block.
-- [connor check](docs/check.md): stages, codes C0001–C0013, `--fix`, `connor api`, CI.
+- [connor check](docs/check.md): stages, codes C0001–C0020, `--fix`, `connor api`, CI.
 - [The agent](docs/agent.md): scope, worktrees, forks, delegation, hooks, MCP, providers.
 - [Interfaces](docs/interfaces.md): web UI, `connor chat`, `connor tui`, Zed (`connor acp`).
 - [Troubleshooting](docs/troubleshooting.md).

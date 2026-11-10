@@ -1,40 +1,91 @@
 use std::path::Path;
 
+use super::components::Component;
 use super::diagnostic::{Code, Diagnostic, Stage};
-use crate::api::{ApiHelpers, BASELINE_FILE, ComponentDrift};
+use crate::api::{ApiHelpers, BASELINE_FILE, Bump, ComponentDrift};
 use crate::error::BackendError;
 use crate::scip::ScipGraph;
+use crate::spec::Stability;
 
 pub(super) struct DriftHelpers;
 
 impl DriftHelpers {
-    /// C0013: one finding per component whose public API differs from the approved
-    /// baseline. A repo without a baseline file has no C0013 findings.
-    pub(super) fn check(
+    /// What changed since the approved baseline, with the users of each removed or
+    /// changed item. `None` when the repo has no baseline file.
+    pub(super) fn drift(
         workspace_root: &Path,
         folders: &[&str],
         graph: &ScipGraph,
-    ) -> Result<Vec<Diagnostic>, BackendError> {
+    ) -> Result<Option<Vec<ComponentDrift>>, BackendError> {
         let Some(baseline) = ApiHelpers::read(workspace_root)? else {
-            return Ok(Vec::new());
+            return Ok(None);
         };
         let current = ApiHelpers::surface(graph, folders);
-        Ok(ApiHelpers::diff(&baseline, &current)
+        let mut drift = ApiHelpers::diff(&baseline, &current);
+        ApiHelpers::add_users(&mut drift, graph, folders);
+        Ok(Some(drift))
+    }
+
+    /// One finding per component whose public API differs from the approved baseline:
+    /// C0013 for a major change in a stable component, else the warning C0020. A repo
+    /// without a baseline file has neither.
+    pub(super) fn check(
+        workspace_root: &Path,
+        components: &[Component],
+        folders: &[&str],
+        graph: &ScipGraph,
+    ) -> Result<Vec<Diagnostic>, BackendError> {
+        let drift = Self::drift(workspace_root, folders, graph)?.unwrap_or_default();
+        Ok(drift
             .iter()
-            .map(Self::finding)
+            .map(|d| {
+                let stability = components
+                    .iter()
+                    .find(|c| c.folder == d.component)
+                    .and_then(|c| c.spec.as_ref())
+                    .map_or(Stability::Stable, |s| s.stability);
+                Self::finding(d, stability)
+            })
             .collect())
     }
 
-    fn finding(drift: &ComponentDrift) -> Diagnostic {
+    fn finding(drift: &ComponentDrift, stability: Stability) -> Diagnostic {
         let folder = &drift.component;
+        let breaking = drift.bump == Bump::Major && stability == Stability::Stable;
+        let users = drift.all_users();
+        let used_by = if users.is_empty() {
+            String::new()
+        } else {
+            format!("; used by `{}`", users.join("`, `"))
+        };
+        let (code, message) = if breaking {
+            (
+                Code::C0013,
+                format!(
+                    "breaking change (major) to the public API of `{folder}` since the approved baseline: {}{used_by}",
+                    drift.summary()
+                ),
+            )
+        } else {
+            let unstable = if stability == Stability::Unstable {
+                ", unstable component"
+            } else {
+                ""
+            };
+            (
+                Code::C0020,
+                format!(
+                    "public API of `{folder}` changed since the approved baseline ({}{unstable}): {}{used_by}",
+                    drift.bump.name(),
+                    drift.summary()
+                ),
+            )
+        };
         Diagnostic {
             file: BASELINE_FILE.to_string(),
             line: None,
-            code: Code::C0013,
-            message: format!(
-                "public API of `{folder}` changed since the approved baseline: {}",
-                drift.summary()
-            ),
+            code,
+            message,
             help: Some(
                 "review with `connor api diff`; approve with `connor api snapshot`".to_string(),
             ),
@@ -149,7 +200,7 @@ mod tests {
             [(
                 Code::C0013,
                 "connor-api.json",
-                "public API of `src/a` changed since the approved baseline: 1 added, 1 removed, 1 changed"
+                "breaking change (major) to the public API of `src/a` since the approved baseline: 1 added, 1 removed, 1 changed"
             )]
         );
         let found = drift(&dir);
@@ -176,5 +227,76 @@ mod tests {
         let report = check(&dir);
         let codes: Vec<Code> = report.diagnostics.iter().map(|d| d.code).collect();
         assert_eq!(codes, [Code::C0007]);
+    }
+
+    fn findings(dir: &Path) -> Vec<(Code, String)> {
+        check(dir)
+            .diagnostics
+            .into_iter()
+            .map(|d| (d.code, d.message))
+            .collect()
+    }
+
+    #[test]
+    fn real_index_semver_class_stability_and_users() {
+        if !rust_analyzer_available() {
+            crate::scope::test_skip::skipped("rust-analyzer not installed");
+            return;
+        }
+        let dir = workspace(A_LIB);
+        let b_lib = format!("{B_LIB}pub fn twice() -> u8 {{\n    crate::a::run(1) * 2\n}}\n");
+        std::fs::write(dir.join("src/b/mod.rs"), b_lib).unwrap();
+        std::fs::write(
+            dir.join("src/b/.connor.md"),
+            "```connor\ncomponent src/b\nuses src/a\n```\n",
+        )
+        .unwrap();
+        snapshot(&dir);
+        assert!(findings(&dir).is_empty());
+
+        // Only an added item: minor, a warning.
+        let added = format!("{A_LIB}pub fn extra() {{}}\n");
+        std::fs::write(dir.join("src/a/mod.rs"), &added).unwrap();
+        assert_eq!(
+            findings(&dir),
+            [(
+                Code::C0020,
+                "public API of `src/a` changed since the approved baseline (minor): 1 added, 0 removed, 0 changed".to_string()
+            )]
+        );
+        assert!(!check(&dir).failed());
+
+        // A changed signature: major, with the components that use the item.
+        let changed = added
+            .replace("pub fn run(n: u8) -> u8", "pub fn run(n: u16) -> u8")
+            .replace("Point::new(n)", "Point::new(n as u8)");
+        std::fs::write(dir.join("src/a/mod.rs"), changed).unwrap();
+        assert_eq!(
+            findings(&dir),
+            [(
+                Code::C0013,
+                "breaking change (major) to the public API of `src/a` since the approved baseline: 1 added, 0 removed, 1 changed; used by `src/b`".to_string()
+            )]
+        );
+        let drift = CheckHelpers::api_drift(&dir, &ScipIndex::new())
+            .unwrap()
+            .unwrap();
+        assert_eq!(drift[0].bump, crate::api::Bump::Major);
+        assert_eq!(drift[0].users[0].name, "run");
+        assert_eq!(drift[0].users[0].components, ["src/b"]);
+
+        // An unstable component: the same change is a warning.
+        std::fs::write(
+            dir.join("src/a/.connor.md"),
+            "```connor\ncomponent src/a\nstability unstable\n```\n",
+        )
+        .unwrap();
+        assert_eq!(
+            findings(&dir),
+            [(
+                Code::C0020,
+                "public API of `src/a` changed since the approved baseline (major, unstable component): 1 added, 0 removed, 1 changed; used by `src/b`".to_string()
+            )]
+        );
     }
 }

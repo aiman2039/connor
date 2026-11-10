@@ -50,11 +50,12 @@ The binary was built without the UI (for example with plain `cargo build`). Buil
 
 ## C0013 after an API change
 
-    error[C0013]: public API of `crates/core` changed since the approved baseline: 1 added, 0 removed, 1 changed
+    error[C0013]: breaking change (major) to the public API of `crates/core` since the approved baseline: 1 added, 0 removed, 1 changed; used by `crates/app`
       --> connor-api.json
 
-You changed a `pub` item. Review it, then approve it and commit the baseline with the
-change:
+You removed a `pub` item or changed its signature. Review it, then approve it and commit
+the baseline with the change (a warning C0020, for added items or an unstable component,
+needs the same steps):
 
     connor api diff
     connor api snapshot
