@@ -287,6 +287,48 @@
         "signature": "pub fn new(root: &Path, scope: &str) -> std::io::Result<Self>"
       },
       {
+        "path": "connor_backend::acp::client::gate::CliScope",
+        "kind": "StaticMethod",
+        "name": "read_only",
+        "signature": "pub fn read_only(dir: &Path) -> std::io::Result<Self>"
+      },
+      {
+        "path": "connor_backend::acp::client::one_shot",
+        "kind": "Struct",
+        "name": "CliOneShot",
+        "signature": "pub struct CliOneShot"
+      },
+      {
+        "path": "connor_backend::acp::client::one_shot::CliOneShot",
+        "kind": "Method",
+        "name": "ask",
+        "signature": "pub async fn ask(&self, prompt: &str) -> Result<String, CliError>"
+      },
+      {
+        "path": "connor_backend::acp::client::one_shot::CliOneShot",
+        "kind": "Method",
+        "name": "client",
+        "signature": "pub fn client(self) -> Arc<ModelClient>"
+      },
+      {
+        "path": "connor_backend::acp::client::one_shot::CliOneShot",
+        "kind": "Method",
+        "name": "with_timeout",
+        "signature": "pub fn with_timeout(self, timeout: Duration) -> Self"
+      },
+      {
+        "path": "connor_backend::acp::client::one_shot::CliOneShot",
+        "kind": "StaticMethod",
+        "name": "for_instance",
+        "signature": "pub fn for_instance(id: &str, host: &dyn InstanceHost) -> Result<Self, String>"
+      },
+      {
+        "path": "connor_backend::acp::client::one_shot::CliOneShot",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(launch: CliLaunch) -> Self"
+      },
+      {
         "path": "connor_backend::acp::client::thread",
         "kind": "Struct",
         "name": "CliThreadTurn",
@@ -2325,6 +2367,12 @@
       {
         "path": "connor_backend::agent::thread",
         "kind": "Enum",
+        "name": "Ahead",
+        "signature": "pub enum Ahead"
+      },
+      {
+        "path": "connor_backend::agent::thread",
+        "kind": "Enum",
         "name": "Decision",
         "signature": "pub enum Decision"
       },
@@ -2965,6 +3013,54 @@
         "signature": "pub fn new(id: String, scope: String, goal: String) -> Self"
       },
       {
+        "path": "connor_backend::agent::thread::Ahead",
+        "kind": "EnumMember",
+        "name": "Done",
+        "signature": "Done"
+      },
+      {
+        "path": "connor_backend::agent::thread::Ahead",
+        "kind": "EnumMember",
+        "name": "Waiting",
+        "signature": "Waiting"
+      },
+      {
+        "path": "connor_backend::agent::thread::Ahead",
+        "kind": "Method",
+        "name": "call_id",
+        "signature": "pub fn call_id(&self) -> &str"
+      },
+      {
+        "path": "connor_backend::agent::thread::Ahead::Done",
+        "kind": "Field",
+        "name": "result",
+        "signature": "pub result: ContentBlock"
+      },
+      {
+        "path": "connor_backend::agent::thread::Ahead::Waiting",
+        "kind": "Field",
+        "name": "approval",
+        "signature": "pub approval: Approval"
+      },
+      {
+        "path": "connor_backend::agent::thread::Ahead::Waiting",
+        "kind": "Field",
+        "name": "call",
+        "signature": "pub call: String"
+      },
+      {
+        "path": "connor_backend::agent::thread::Ahead::Waiting",
+        "kind": "Field",
+        "name": "child",
+        "signature": "pub child: String"
+      },
+      {
+        "path": "connor_backend::agent::thread::Ahead::Waiting",
+        "kind": "Field",
+        "name": "child_call",
+        "signature": "pub child_call: Option<String>"
+      },
+      {
         "path": "connor_backend::agent::thread::ChildProgress",
         "kind": "Field",
         "name": "phase",
@@ -3239,6 +3335,12 @@
         "kind": "Field",
         "name": "name",
         "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::thread::ToolStep",
+        "kind": "Field",
+        "name": "ahead",
+        "signature": "pub ahead: Vec<Ahead, Global>"
       },
       {
         "path": "connor_backend::agent::thread::ToolStep",
@@ -11691,6 +11793,12 @@
       {
         "path": "connor_backend::llm::ModelClient",
         "kind": "EnumMember",
+        "name": "OneShot",
+        "signature": "OneShot(OneShotClient)"
+      },
+      {
+        "path": "connor_backend::llm::ModelClient",
+        "kind": "EnumMember",
         "name": "OpenAi",
         "signature": "OpenAi(OpenAiClient)"
       },
@@ -12509,6 +12617,42 @@
         "kind": "StaticMethod",
         "name": "utc",
         "signature": "pub fn utc(ms: u64) -> String"
+      },
+      {
+        "path": "connor_backend::llm::one_shot",
+        "kind": "Struct",
+        "name": "OneShotClient",
+        "signature": "pub struct OneShotClient"
+      },
+      {
+        "path": "connor_backend::llm::one_shot",
+        "kind": "TypeAlias",
+        "name": "OneShotFn",
+        "signature": "pub type OneShotFn = dyn Fn(String) -> OneShotFuture + Send + Sync"
+      },
+      {
+        "path": "connor_backend::llm::one_shot",
+        "kind": "TypeAlias",
+        "name": "OneShotFuture",
+        "signature": "pub type OneShotFuture = Pin<Box<dyn Future<Output = Result<String, String>> + Send>>"
+      },
+      {
+        "path": "connor_backend::llm::one_shot::OneShotClient",
+        "kind": "Method",
+        "name": "complete",
+        "signature": "pub async fn complete(&self, request: &ModelRequest<'_>) -> Result<ModelResponse, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::one_shot::OneShotClient",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(label: impl Into<String>, ask: Arc<OneShotFn>) -> Self"
+      },
+      {
+        "path": "connor_backend::llm::one_shot::OneShotClient",
+        "kind": "StaticMethod",
+        "name": "prompt",
+        "signature": "pub fn prompt(request: &ModelRequest<'_>) -> String"
       },
       {
         "path": "connor_backend::llm::openai",
