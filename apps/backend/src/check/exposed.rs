@@ -128,7 +128,8 @@ impl ExposeHelpers {
     }
 
     /// A reference that counts as a dependency and leaves its component for a symbol
-    /// outside the caller's own subtree: its user, owner and the symbol's path.
+    /// outside the caller's own subtree: its user, owner and the symbol's path. A test-only
+    /// symbol (a helper under `#[cfg(test)]`) is not API, so a use of it never crosses.
     fn crossing<'a>(
         r: &ScipRef,
         folders: &[&'a str],
@@ -140,7 +141,7 @@ impl ExposeHelpers {
         if !DependencyHelpers::counts(from, to) || ComponentHelpers::is_inside(from, to) {
             return None;
         }
-        let symbol = by_id.get(r.to_id.as_str())?;
+        let symbol = by_id.get(r.to_id.as_str()).filter(|s| !s.test)?;
         Some((from, to, SymbolPath::parse(&symbol.symbol)?))
     }
 
@@ -239,8 +240,8 @@ mod tests {
     use crate::scip::ScipIndex;
 
     const META: &str = "{ \"title\": \"T\", \"oneLiner\": \"O\" }";
-    const B_LIB: &str = "pub fn hello() -> u8 {\n    1\n}\npub fn other() -> u8 {\n    2\n}\npub struct Store;\nimpl Store {\n    pub fn open() -> Self {\n        Store\n    }\n}\npub mod inner;\n";
-    const A_LIB: &str = "pub fn run() -> u8 {\n    crate::b::hello() + crate::b::other()\n}\npub fn store() -> crate::b::Store {\n    crate::b::Store::open()\n}\n";
+    const B_LIB: &str = "pub fn hello() -> u8 {\n    1\n}\npub fn other() -> u8 {\n    2\n}\npub struct Store;\nimpl Store {\n    pub fn open() -> Self {\n        Store\n    }\n}\npub mod inner;\n#[cfg(test)]\npub mod helpers {\n    pub fn fixture() -> u8 {\n        3\n    }\n}\n";
+    const A_LIB: &str = "pub fn run() -> u8 {\n    crate::b::hello() + crate::b::other()\n}\npub fn store() -> crate::b::Store {\n    crate::b::Store::open()\n}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn uses_a_test_helper() {\n        assert_eq!(crate::b::helpers::fixture(), 3);\n    }\n}\n";
 
     fn rust_analyzer_available() -> bool {
         std::process::Command::new("rust-analyzer")
@@ -250,7 +251,7 @@ mod tests {
     }
 
     /// One crate: `a` uses `b`; `b` exposes `b_expose`; `b/inner` (a child of `b`) uses
-    /// `b::other`, which is not exposed.
+    /// `b::other`, which is not exposed. A test in `a` uses `b`'s test-only helper.
     fn workspace(b_expose: &str) -> crate::scope::TestRepo {
         let dir = crate::scope::TestRepo::new("expose-test");
         let spec = |body: &str| format!("# X\n\n```connor\n{body}\n```\n");
