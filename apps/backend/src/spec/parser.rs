@@ -1,11 +1,12 @@
 use std::collections::BTreeSet;
 
+use super::expiry::AllowTail;
 use super::layers::LayerDraft;
 use super::machine::MachineDraft;
 use super::markdown::SpecMarkdown;
 use super::{
     EffectRef, EffectsDecl, Endpoint, Exposed, Flow, FlowEmit, FlowStep, FolderRef, Machine,
-    PackageRef, PackageRules, Spec, SpecAllow, SpecError, StepKind,
+    PackageRef, PackageRules, Required, Requirement, Spec, SpecAllow, SpecError, StepKind,
 };
 use crate::scope::ScopeHelpers;
 
@@ -32,6 +33,7 @@ pub struct SpecParser {
     packages: PackageRules,
     /// `layer`, `layers` and `tag` lines.
     layers: LayerDraft,
+    requires: Vec<Required>,
 }
 
 impl SpecParser {
@@ -74,6 +76,7 @@ impl SpecParser {
             stability: None,
             packages: PackageRules::default(),
             layers: LayerDraft::default(),
+            requires: Vec::new(),
         };
         for (index, raw) in lines.enumerate() {
             parser.line(first_line + index, raw);
@@ -164,6 +167,7 @@ impl SpecParser {
             }
             "expose" => self.expose(line, rest_col, rest),
             "stability" => self.stability(line, rest_col, rest),
+            "require" => self.require(line, rest_col, rest),
             "acyclic" => match rest {
                 "on" => self.acyclic = Some((true, line)),
                 "off" => self.acyclic = Some((false, line)),
@@ -191,7 +195,7 @@ impl SpecParser {
             other => self.error(
                 line,
                 1,
-                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, stability, layer, layers, tag, allow, acyclic, flow, or machine"),
+                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, stability, layer, layers, tag, allow, require, acyclic, flow, or machine"),
             ),
         }
     }
@@ -314,16 +318,38 @@ impl SpecParser {
             .strip_prefix("reason")
             .and_then(|r| Self::quoted(r.trim()));
         match (valid_code, target.and_then(Self::allow_target), reason) {
-            (true, Some(target), Some((reason, tail))) if tail.trim().is_empty() && !reason.trim().is_empty() => {
-                self.allows.push(SpecAllow {
-                    code: code.unwrap_or_default().to_string(),
-                    target,
-                    reason,
-                    line,
-                });
+            (true, Some(target), Some((reason, tail))) if !reason.trim().is_empty() => {
+                match AllowTail::parse(tail) {
+                    Ok(AllowTail { until, issue }) => self.allows.push(SpecAllow {
+                        code: code.unwrap_or_default().to_string(),
+                        target,
+                        reason,
+                        until,
+                        issue,
+                        line,
+                    }),
+                    Err(message) => self.error(line, column, &message),
+                }
             }
-            _ => self.error(line, column, "expected `allow <code> <target> reason \"<why>\"` (e.g. allow C0004 db/users reason \"migration\")"),
+            _ => self.error(line, column, "expected `allow <code> <target> reason \"<why>\" [until YYYY-MM-DD] [issue #<number>]` (e.g. allow C0004 db/users reason \"migration\" until 2027-01-31)"),
         }
+    }
+
+    /// `require <rule>`: root only, each rule once.
+    fn require(&mut self, line: usize, column: usize, rest: &str) {
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        let Some(rule) = Requirement::ALL
+            .into_iter()
+            .find(|r| r.text().split(' ').eq(words.iter().copied()))
+        else {
+            self.error(line, column, "expected `require allow until`");
+            return;
+        };
+        if self.requires.iter().any(|r| r.rule == rule) {
+            self.error(line, 1, &format!("`require {}` appears twice", rule.text()));
+            return;
+        }
+        self.requires.push(Required { rule, line });
     }
 
     /// `stability stable|unstable`, at most once.
@@ -452,6 +478,12 @@ impl SpecParser {
         {
             self.error(line, 1, "`acyclic` is only valid in the root component");
         }
+        if component != "." {
+            let lines: Vec<usize> = self.requires.iter().map(|r| r.line).collect();
+            for line in lines {
+                self.error(line, 1, "`require` is only valid in the root component");
+            }
+        }
         for (line, message) in self.layers.errors(&component) {
             self.error(line, 1, &message);
         }
@@ -488,6 +520,7 @@ impl SpecParser {
                 tags: self.layers.tags,
                 layers: self.layers.layers,
                 tag_rules: self.layers.tag_rules,
+                requires: self.requires,
             })
         } else {
             self.errors.sort_by_key(|e| (e.line, e.column));
@@ -532,7 +565,8 @@ impl SpecParser {
             match c {
                 '\\' if in_quotes => escaped = !escaped,
                 '"' if !escaped => in_quotes = !in_quotes,
-                '#' if !in_quotes => return &raw[..i],
+                // `issue #123` names an issue; any other `#` starts a comment.
+                '#' if !in_quotes && !Self::issue_number(raw, i) => return &raw[..i],
                 _ => escaped = false,
             }
             if c != '\\' {
@@ -540,6 +574,16 @@ impl SpecParser {
             }
         }
         raw
+    }
+
+    /// True when the `#` at byte `at` follows `issue ` and starts a number.
+    fn issue_number(raw: &str, at: usize) -> bool {
+        let before = raw[..at].trim_end();
+        before.len() < at
+            && before
+                .strip_suffix("issue")
+                .is_some_and(|b| b.is_empty() || b.ends_with(char::is_whitespace))
+            && raw[at + 1..].starts_with(|c: char| c.is_ascii_digit())
     }
 
     /// A `"…"` string (with `\"` and `\\`) and the text after it.
@@ -850,6 +894,48 @@ flow chat
         );
         let errors = SpecParser::parse_dsl("component .\nacyclic maybe\n", ".").unwrap_err();
         assert_eq!(errors[0].message, "expected `acyclic on` or `acyclic off`");
+    }
+
+    #[test]
+    fn allow_takes_until_and_issue_and_issue_numbers_are_not_comments() {
+        let spec = SpecParser::parse_dsl(
+            "component a\nallow C0004 b reason \"m # x\" until 2027-01-31 issue #123  # why\nallow C0004 c reason \"r\" issue https://x.org/1\n",
+            "a",
+        )
+        .unwrap();
+        assert_eq!(spec.allows[0].reason, "m # x");
+        assert_eq!(spec.allows[0].until.as_deref(), Some("2027-01-31"));
+        assert_eq!(spec.allows[0].issue.as_deref(), Some("#123"));
+        assert_eq!(spec.allows[1].until, None);
+        assert_eq!(spec.allows[1].issue.as_deref(), Some("https://x.org/1"));
+        let errors = SpecParser::parse_dsl(
+            "component a\nallow C0004 b reason \"r\" until 2027-02-30\n",
+            "a",
+        )
+        .unwrap_err();
+        assert_eq!(
+            errors[0].message,
+            "`until 2027-02-30` is not a date; write `until YYYY-MM-DD`"
+        );
+    }
+
+    #[test]
+    fn require_is_root_only_and_known() {
+        let spec = SpecParser::parse_dsl("component .\nrequire allow until\n", ".").unwrap();
+        assert_eq!(spec.requires[0].rule, Requirement::AllowUntil);
+        let errors = SpecParser::parse_dsl("component a\nrequire allow until\n", "a").unwrap_err();
+        assert_eq!(
+            errors[0].message,
+            "`require` is only valid in the root component"
+        );
+        let errors = SpecParser::parse_dsl("component .\nrequire tests\n", ".").unwrap_err();
+        assert_eq!(errors[0].message, "expected `require allow until`");
+        let errors = SpecParser::parse_dsl(
+            "component .\nrequire allow until\nrequire allow until\n",
+            ".",
+        )
+        .unwrap_err();
+        assert_eq!(errors[0].message, "`require allow until` appears twice");
     }
 
     #[test]

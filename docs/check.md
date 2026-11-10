@@ -24,7 +24,7 @@ The check runs four stages in order and stops after the first stage with finding
 | Stage | Name | Codes |
 | --- | --- | --- |
 | 1 | metadata | C0001, C0002, C0008, C0009 |
-| 2 | intent | C0003, C0006, C0007 |
+| 2 | intent | C0003, C0006, C0007, C0025 |
 | 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019, C0020, C0021, C0022, C0023, C0024 |
 | 4 | flows | C0011, C0012, C0016, C0017, C0018 |
 
@@ -44,7 +44,7 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0003 | A `uses` entry is not a component, or is inside the declaring component; or `effects` / `never effect` names an effect the root spec does not define. | Fix the folder name or remove the entry. | Yes | No |
 | C0004 | A real dependency is not in `uses`. | Add the folder to `uses`, or remove the call. | Yes | Only with `--fix-uses` |
 | C0005 | A `uses` entry has no real dependency behind it. | Remove the entry. | Yes | Yes: removes it |
-| C0006 | An `allow` names an unknown code, a code that cannot be suppressed, or has no target or reason. | Fix or delete the `allow`. | No | No |
+| C0006 | An `allow` names an unknown code, a code that cannot be suppressed, or has no target or reason; or it has no `until` while the root spec says `require allow until`. | Fix or delete the `allow`. | No | No |
 | C0007 | An `allow` matches no finding. | Delete the `allow`. | No | Yes: removes it |
 | C0008 | `.connor.md` is invalid (no block, two blocks, bad line, wrong `component`, …) or has no `.connor.jsonc` beside it. | Fix the line named in the finding. | No | No |
 | C0009 | `uses`/`allow` are in both `.connor.jsonc` and `.connor.md`. | Remove `declaredDeps`/`allow` from `.connor.jsonc`. | No | No (`connor spec migrate` helps when there is no `.connor.md` yet) |
@@ -63,13 +63,31 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0022 | A `uses crate:…` / `uses npm:…` entry that neither the manifest nor the code uses. | Remove the entry. | Yes (target = `crate:<name>`) | No |
 | C0023 | The component's own non-test code (or manifest) uses a member of an effect set that `never effect` forbids or `effects` does not list. | Move the effect, or change `effects`. | Yes (target = `effect:<name>`) | No |
 | C0024 | A real dependency goes up the root `layers` order, or breaks a root `tag … never tag …` rule; or a `layer` names no layer of the root `layers`. The finding names both ends with their layer or tags and points to the reference. Children inherit the layer and tags of the nearest component above them. | Remove the dependency, or change a `layer` or `tag`. | Yes (target = the dependency folder; the layer name for an unknown layer) | No |
+| C0025 | Warning: an `allow` passed its `until` date. It covers nothing from the next day, so its finding is reported again; C0025 at the `allow` line says why. It does not fail the check by itself. | Fix the finding and delete the `allow`, or set a later `until`. | No | No |
 
 The `allow` target is the dependency folder for C0003, C0004, C0005, C0010, C0019 and C0024, the folder
 without `.connor.jsonc` for C0001, the flow name for C0011, the machine name for C0016 and
 C0017, the component folder for C0013 and C0020, the cycle id from the finding for C0015, the
 package as written (`crate:reqwest`) for C0021 and C0022, and `effect:<name>` for C0023:
 
-    allow C0004 crates/legacy reason "migration until v2"
+    allow C0004 crates/legacy reason "migration to v2" until 2027-01-31 issue #123
+
+### Allows that end (`until`, `issue`, C0025)
+
+After the reason, an `allow` can have `until YYYY-MM-DD` and `issue #<number>` (or
+`issue https://…`), each optional and in any order. The `allow` covers its finding up to
+and including the `until` day (UTC). From the next day it has expired: the finding is
+reported again, plus the warning C0025 at the `allow` line. `--fix` does not change
+expired allows. In `.connor.jsonc`, an entry takes the same `until` and `issue` fields.
+
+The root line `require allow until` makes `until` required: an `allow` without it is C0006.
+
+`connor check -v` lists the allows that end within 30 days (a note, not a finding). The
+date is an input of the check: `connor check --today YYYY-MM-DD` checks as of another day.
+Once an `allow` has an `until`, the output is the same for the same commit and date, not
+for the same commit alone. In the claims list and `exceptions`, an excepted verdict carries
+`until` and `issue`. An agent's spec edit that moves `until` later or removes it shows
+under `Weakens:` in the approval; an earlier or new `until` under `Tightens:`.
 
 ### Transitive `never` (C0010) in an existing repo
 
@@ -163,7 +181,8 @@ per check:
 | `flow_step` | one flow step | a non-test reference exists (`~>`: a chain of calls) | no reference (C0011) | unknown name, ambiguous name, or wrong shape (C0012, C0018) |
 | `transition` | one `machine` transition | it is in the code table | - | it differs from the code (C0016, C0017) |
 
-An `allow` that covers the finding makes the verdict `excepted` with its reason. `unchecked`
+An `allow` that covers the finding makes the verdict `excepted` with its reason (and its
+`until` and `issue`, when written). `unchecked`
 means the stage that decides the claim did not run (the check stopped at an earlier stage)
 or the code could not be read, with the reason in `why`. A claim is one of `proven`,
 `violated`, `open`, `excepted` or `unchecked`, never two.

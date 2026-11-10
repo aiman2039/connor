@@ -33,6 +33,7 @@ impl Code {
             Self::C0022 => C0022,
             Self::C0023 => C0023,
             Self::C0024 => C0024,
+            Self::C0025 => C0025,
         }
     }
 }
@@ -506,7 +507,10 @@ An `allow` entry is not valid when:
   - its code cannot be suppressed; only these codes can be suppressed:
     {allowable};
   - it has no `target` or no `reason` (in `.connor.jsonc`; the `.connor.md` parser
-    rejects these as C0008).
+    rejects these as C0008);
+  - its `until` is not a date `YYYY-MM-DD` (in `.connor.jsonc`; in `.connor.md` it is
+    C0008);
+  - it has no `until` and the root `.connor.md` says `require allow until`.
 
 Why it matters: an invalid `allow` suppresses nothing. Connor does not ignore it,
 because then a typo would hide that the exception has no effect.
@@ -523,9 +527,10 @@ Example:
       --> a/.connor.md:3
 
 Fix: correct the code, add the missing `target` or `reason`, or delete the entry and
-fix the finding it tried to hide. The valid form is:
+fix the finding it tried to hide. The valid form is (`until` and `issue` are optional,
+in any order):
 
-    allow C0004 <folder> reason "<why>"
+    allow C0004 <folder> reason "<why>" until 2027-01-31 issue #123
 
 Suppress: you cannot suppress C0006. A broken `allow` must always be fixed. An `allow`
 for C0006 gives another C0006.
@@ -976,6 +981,50 @@ name):
     allow C0024 b reason "moves to the domain layer in the next change"
 
 Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
+"#;
+
+const C0025: &str = r#"C0025: an `allow` entry passed its `until` date (a warning).
+
+An `allow` can end: `allow C0004 b reason "migration" until 2027-01-31 issue #123`.
+It covers its finding up to and including the `until` day (UTC). From the next day it
+covers nothing: the finding it covered is reported again, and C0025 at the `allow` line
+says why. `issue` (`#<number>` or a link) names the work that ends the exception; the
+message repeats it.
+
+C0025 is a warning: it does not fail the check by itself. The finding that comes back
+fails it when that finding is an error. The root `.connor.md` line `require allow until`
+makes `until` required on every `allow` (else C0006).
+
+`connor check -v` lists the allows that end within 30 days. `connor check --today
+YYYY-MM-DD` checks as of another day. Because the date is an input, the output is the
+same for the same commit and the same date.
+
+Why it matters: an `allow` is a temporary exception. Without an end date, nothing shows
+that the migration it waits for is over or forgotten.
+
+Example:
+
+    a/.connor.md:
+      ```connor
+      component a
+      allow C0004 b reason "migration" until 2027-01-31 issue #123
+      ```
+
+    (on 2027-02-01, `a` still uses `b`)
+
+    warning[C0025]: `allow` for `C0004` `b` expired on 2027-01-31 (issue #123); its finding is reported again
+      --> a/.connor.md:3
+    error[C0004]: undeclared dependency: `a` uses `b`
+      --> a/src/lib.rs:2
+
+Fix: fix the finding and delete the `allow`, or, when the work needs more time, set a
+later `until`. An agent's spec edit that moves `until` later or removes it is shown as a
+weakening in the approval. `connor check --fix` does not change expired allows.
+
+Suppress: you cannot suppress C0025. An `allow` for C0025 gives C0006.
+
+Stage: 2 of 4 (intent). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.
 "#;
 

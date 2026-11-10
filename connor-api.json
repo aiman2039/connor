@@ -4647,6 +4647,12 @@
       {
         "path": "connor_backend::check",
         "kind": "Struct",
+        "name": "CheckOptions",
+        "signature": "pub struct CheckOptions"
+      },
+      {
+        "path": "connor_backend::check",
+        "kind": "Struct",
         "name": "CheckReport",
         "signature": "pub struct CheckReport"
       },
@@ -4707,6 +4713,12 @@
       {
         "path": "connor_backend::check::CheckHelpers",
         "kind": "StaticMethod",
+        "name": "expiring_allows",
+        "signature": "pub fn expiring_allows(components: &[Component], today: &str, days: i64) -> Vec<ExpiringAllow>"
+      },
+      {
+        "path": "connor_backend::check::CheckHelpers",
+        "kind": "StaticMethod",
         "name": "expose_proposal",
         "signature": "pub fn expose_proposal(workspace_root: &Path, scip: &ScipIndex) -> Result<std::collections::BTreeMap<String, Vec<String>>, BackendError>"
       },
@@ -4731,6 +4743,12 @@
       {
         "path": "connor_backend::check::CheckHelpers",
         "kind": "StaticMethod",
+        "name": "run_with",
+        "signature": "pub fn run_with(workspace_root: &Path, scip: &ScipIndex, options: &CheckOptions) -> Result<CheckReport, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::CheckHelpers",
+        "kind": "StaticMethod",
         "name": "snapshot",
         "signature": "pub fn snapshot(workspace_root: &Path, index_fingerprint: &str) -> Snapshot"
       },
@@ -4751,6 +4769,18 @@
         "kind": "EnumMember",
         "name": "FirstFailingStage",
         "signature": "FirstFailingStage"
+      },
+      {
+        "path": "connor_backend::check::CheckOptions",
+        "kind": "Field",
+        "name": "mode",
+        "signature": "pub mode: CheckMode"
+      },
+      {
+        "path": "connor_backend::check::CheckOptions",
+        "kind": "Field",
+        "name": "today",
+        "signature": "pub today: String"
       },
       {
         "path": "connor_backend::check::CheckReport",
@@ -4847,6 +4877,48 @@
         "kind": "Field",
         "name": "manifest",
         "signature": "pub manifest: Option<String>"
+      },
+      {
+        "path": "connor_backend::check::allow",
+        "kind": "Struct",
+        "name": "ExpiringAllow",
+        "signature": "pub struct ExpiringAllow"
+      },
+      {
+        "path": "connor_backend::check::allow::ExpiringAllow",
+        "kind": "Field",
+        "name": "code",
+        "signature": "pub code: Code"
+      },
+      {
+        "path": "connor_backend::check::allow::ExpiringAllow",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::check::allow::ExpiringAllow",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::check::allow::ExpiringAllow",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: Option<usize>"
+      },
+      {
+        "path": "connor_backend::check::allow::ExpiringAllow",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: String"
+      },
+      {
+        "path": "connor_backend::check::allow::ExpiringAllow",
+        "kind": "Field",
+        "name": "until",
+        "signature": "pub until: String"
       },
       {
         "path": "connor_backend::check::baseline",
@@ -5085,6 +5157,12 @@
       {
         "path": "connor_backend::check::claims::Exception",
         "kind": "Field",
+        "name": "issue",
+        "signature": "pub issue: Option<String>"
+      },
+      {
+        "path": "connor_backend::check::claims::Exception",
+        "kind": "Field",
         "name": "line",
         "signature": "pub line: Option<usize>"
       },
@@ -5099,6 +5177,12 @@
         "kind": "Field",
         "name": "target",
         "signature": "pub target: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Exception",
+        "kind": "Field",
+        "name": "until",
+        "signature": "pub until: Option<String>"
       },
       {
         "path": "connor_backend::check::claims::Snapshot",
@@ -5175,8 +5259,20 @@
       {
         "path": "connor_backend::check::claims::Verdict::Excepted",
         "kind": "Field",
+        "name": "issue",
+        "signature": "pub issue: Option<String>"
+      },
+      {
+        "path": "connor_backend::check::claims::Verdict::Excepted",
+        "kind": "Field",
         "name": "reason",
         "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::check::claims::Verdict::Excepted",
+        "kind": "Field",
+        "name": "until",
+        "signature": "pub until: Option<String>"
       },
       {
         "path": "connor_backend::check::claims::Verdict::Unchecked",
@@ -5549,6 +5645,12 @@
         "kind": "EnumMember",
         "name": "C0024",
         "signature": "C0024"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0025",
+        "signature": "C0025"
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
@@ -13893,6 +13995,12 @@
       {
         "path": "connor_backend::scope::AllowEntry",
         "kind": "Field",
+        "name": "issue",
+        "signature": "pub issue: Option<String>"
+      },
+      {
+        "path": "connor_backend::scope::AllowEntry",
+        "kind": "Field",
         "name": "reason",
         "signature": "pub reason: Option<String>"
       },
@@ -13901,6 +14009,12 @@
         "kind": "Field",
         "name": "target",
         "signature": "pub target: String"
+      },
+      {
+        "path": "connor_backend::scope::AllowEntry",
+        "kind": "Field",
+        "name": "until",
+        "signature": "pub until: Option<String>"
       },
       {
         "path": "connor_backend::scope::ComponentCheck",
@@ -14729,6 +14843,12 @@
       {
         "path": "connor_backend::spec",
         "kind": "Enum",
+        "name": "Requirement",
+        "signature": "pub enum Requirement"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Enum",
         "name": "Stability",
         "signature": "pub enum Stability"
       },
@@ -14797,6 +14917,12 @@
         "kind": "Struct",
         "name": "Named",
         "signature": "pub struct Named"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
+        "name": "Required",
+        "signature": "pub struct Required"
       },
       {
         "path": "connor_backend::spec",
@@ -15081,6 +15207,36 @@
         "signature": "pub name: String"
       },
       {
+        "path": "connor_backend::spec::Required",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::Required",
+        "kind": "Field",
+        "name": "rule",
+        "signature": "pub rule: Requirement"
+      },
+      {
+        "path": "connor_backend::spec::Requirement",
+        "kind": "Constant",
+        "name": "ALL",
+        "signature": "pub const ALL: [Self; {const}]"
+      },
+      {
+        "path": "connor_backend::spec::Requirement",
+        "kind": "EnumMember",
+        "name": "AllowUntil",
+        "signature": "AllowUntil"
+      },
+      {
+        "path": "connor_backend::spec::Requirement",
+        "kind": "Method",
+        "name": "text",
+        "signature": "pub fn text(self) -> &'static str"
+      },
+      {
         "path": "connor_backend::spec::Spec",
         "kind": "Field",
         "name": "acyclic",
@@ -15149,6 +15305,12 @@
       {
         "path": "connor_backend::spec::Spec",
         "kind": "Field",
+        "name": "requires",
+        "signature": "pub requires: Vec<Required, Global>"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
         "name": "stability",
         "signature": "pub stability: Stability"
       },
@@ -15179,6 +15341,12 @@
       {
         "path": "connor_backend::spec::SpecAllow",
         "kind": "Field",
+        "name": "issue",
+        "signature": "pub issue: Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::SpecAllow",
+        "kind": "Field",
         "name": "line",
         "signature": "pub line: usize"
       },
@@ -15193,6 +15361,12 @@
         "kind": "Field",
         "name": "target",
         "signature": "pub target: String"
+      },
+      {
+        "path": "connor_backend::spec::SpecAllow",
+        "kind": "Field",
+        "name": "until",
+        "signature": "pub until: Option<String>"
       },
       {
         "path": "connor_backend::spec::SpecError",
@@ -15349,6 +15523,36 @@
         "kind": "StaticMethod",
         "name": "remove_uses",
         "signature": "pub fn remove_uses(text: &str, folder: &str, target: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::expiry",
+        "kind": "Struct",
+        "name": "SpecDate",
+        "signature": "pub struct SpecDate"
+      },
+      {
+        "path": "connor_backend::spec::expiry::SpecDate",
+        "kind": "StaticMethod",
+        "name": "days",
+        "signature": "pub fn days(text: &str) -> Option<i64>"
+      },
+      {
+        "path": "connor_backend::spec::expiry::SpecDate",
+        "kind": "StaticMethod",
+        "name": "from_days",
+        "signature": "pub fn from_days(days: i64) -> String"
+      },
+      {
+        "path": "connor_backend::spec::expiry::SpecDate",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(text: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::expiry::SpecDate",
+        "kind": "StaticMethod",
+        "name": "today",
+        "signature": "pub fn today() -> String"
       },
       {
         "path": "connor_backend::spec::machine::Machine",
@@ -15953,6 +16157,12 @@
         "kind": "StaticMethod",
         "name": "claims",
         "signature": "pub fn claims(report: &CheckReport) -> String"
+      },
+      {
+        "path": "connor_cli::render::RenderHelpers",
+        "kind": "StaticMethod",
+        "name": "expiring",
+        "signature": "pub fn expiring(report: &CheckReport, today: &str) -> String"
       },
       {
         "path": "connor_cli::render::RenderHelpers",

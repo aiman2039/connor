@@ -79,6 +79,8 @@ impl Component {
                             code: a.code.clone(),
                             target: a.target.clone(),
                             reason: Some(a.reason.clone()),
+                            until: a.until.clone(),
+                            issue: a.issue.clone(),
                         };
                         (entry, Some(a.line))
                     })

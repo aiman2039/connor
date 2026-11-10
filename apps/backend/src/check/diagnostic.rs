@@ -102,11 +102,13 @@ pub enum Code {
     /// A dependency goes up the root `layers` order, breaks a root `tag … never tag …`
     /// rule, or a `layer` names no layer of the root `layers`.
     C0024,
+    /// An `allow` whose `until` date has passed: it covers nothing any more (a warning).
+    C0025,
 }
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -131,6 +133,7 @@ impl Code {
         Self::C0022,
         Self::C0023,
         Self::C0024,
+        Self::C0025,
     ];
 
     /// The stage that reports this code. C0007 is reported in the later of
@@ -138,7 +141,7 @@ impl Code {
     pub fn stage(self) -> Stage {
         match self {
             Self::C0001 | Self::C0002 | Self::C0008 | Self::C0009 | Self::C0014 => Stage::Metadata,
-            Self::C0003 | Self::C0006 | Self::C0007 => Stage::Intent,
+            Self::C0003 | Self::C0006 | Self::C0007 | Self::C0025 => Stage::Intent,
             Self::C0004
             | Self::C0005
             | Self::C0010
@@ -188,7 +191,7 @@ impl Code {
 
     /// True when findings with this code are reported but do not fail the check.
     pub fn is_warning(self) -> bool {
-        matches!(self, Self::C0014 | Self::C0020)
+        matches!(self, Self::C0014 | Self::C0020 | Self::C0025)
     }
 }
 

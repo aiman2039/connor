@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::allow::AllowHelpers;
+use super::allow::{AllowHelpers, AllowNote};
 use super::components::{Component, ComponentHelpers};
 use super::deps::Edge;
 use super::diagnostic::{Code, Diagnostic, Stage};
@@ -38,8 +38,15 @@ pub enum Verdict {
     Violated,
     /// Nothing in the code backs the claim (it is declared but not built).
     Open,
-    /// An `allow` covers the finding of this claim.
-    Excepted { reason: String },
+    /// An `allow` covers the finding of this claim (`until`: its last day, `issue`: the
+    /// issue that tracks it).
+    Excepted {
+        reason: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        until: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        issue: Option<String>,
+    },
     /// The claim could not be checked.
     Unchecked { why: String },
 }
@@ -122,6 +129,12 @@ pub struct Exception {
     pub component: String,
     pub target: String,
     pub reason: String,
+    /// The last day the `allow` covers the finding.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
+    /// The issue that tracks the end of the exception.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issue: Option<String>,
     pub file: String,
     pub line: Option<usize>,
 }
@@ -156,6 +169,8 @@ pub(super) struct ClaimsInput<'a> {
     pub(super) stopped_at: Option<Stage>,
     /// Witness paths of the flow steps the code backs.
     pub(super) witnesses: &'a Witnesses,
+    /// `YYYY-MM-DD`: an `allow` that ended before it excepts nothing.
+    pub(super) today: &'a str,
 }
 
 pub(super) struct ClaimHelpers;
@@ -177,7 +192,7 @@ impl ClaimHelpers {
     /// One claim per `uses`, `never`, flow step and machine transition, sorted by component
     /// and line, each with its single verdict.
     pub(super) fn build(input: &ClaimsInput<'_>) -> Vec<Claim> {
-        let allows = AllowHelpers::reasons(input.components);
+        let allows = AllowHelpers::reasons(input.components, input.today);
         let judge = Judge {
             input,
             allows: &allows,
@@ -194,19 +209,25 @@ impl ClaimHelpers {
     }
 
     /// Allowed raw findings, the ones with no claim of their own included.
-    pub(super) fn exceptions(components: &[Component], raw: &[Diagnostic]) -> Vec<Exception> {
-        let allows = AllowHelpers::reasons(components);
+    pub(super) fn exceptions(
+        components: &[Component],
+        raw: &[Diagnostic],
+        today: &str,
+    ) -> Vec<Exception> {
+        let allows = AllowHelpers::reasons(components, today);
         let mut out = Vec::new();
         for finding in raw {
             let (Some(component), Some(target)) = (&finding.component, &finding.target) else {
                 continue;
             };
-            if let Some(reason) = allows.get(&(component.clone(), finding.code, target.clone())) {
+            if let Some(note) = allows.get(&(component.clone(), finding.code, target.clone())) {
                 out.push(Exception {
                     code: finding.code,
                     component: component.clone(),
                     target: target.clone(),
-                    reason: reason.clone(),
+                    reason: note.reason.clone(),
+                    until: note.until.clone(),
+                    issue: note.issue.clone(),
                     file: finding.file.clone(),
                     line: finding.line,
                 });
@@ -273,7 +294,7 @@ impl ClaimHelpers {
 /// Reads the raw findings and allows for one claim.
 struct Judge<'a> {
     input: &'a ClaimsInput<'a>,
-    allows: &'a BTreeMap<(String, Code, String), String>,
+    allows: &'a BTreeMap<(String, Code, String), AllowNote>,
 }
 
 impl Judge<'_> {
@@ -336,7 +357,7 @@ impl Judge<'_> {
         })
     }
 
-    fn allowed(&self, finding: &Diagnostic) -> Option<&String> {
+    fn allowed(&self, finding: &Diagnostic) -> Option<&AllowNote> {
         self.allows.get(&(
             finding.component.clone()?,
             finding.code,
@@ -347,8 +368,10 @@ impl Judge<'_> {
     /// A finding's verdict: excepted when an `allow` covers it, else `fallback`.
     fn judged(&self, finding: &Diagnostic, fallback: Verdict) -> (Verdict, Option<String>) {
         let verdict = match self.allowed(finding) {
-            Some(reason) => Verdict::Excepted {
-                reason: reason.clone(),
+            Some(note) => Verdict::Excepted {
+                reason: note.reason.clone(),
+                until: note.until.clone(),
+                issue: note.issue.clone(),
             },
             None => fallback,
         };
@@ -576,7 +599,7 @@ mod tests {
         &claims.iter().find(|c| c.label == label).unwrap().verdict
     }
 
-    const SPEC: &str = "component a\nuses b, c, d\nnever e\nallow C0005 c reason \"migration\"\nflow f\n  a.x -> b.y\n  b.y -> c.z\n  c.z -> d.w\nmachine m\n  enum a.P\n  table a.T\n  initial i\n  terminal d\n  i -> d on go\n  i -> w on wait\n  w -> d on done\n";
+    const SPEC: &str = "component a\nuses b, c, d\nnever e\nallow C0005 c reason \"migration\" until 2027-02-01\nflow f\n  a.x -> b.y\n  b.y -> c.z\n  c.z -> d.w\nmachine m\n  enum a.P\n  table a.T\n  initial i\n  terminal d\n  i -> d on go\n  i -> w on wait\n  w -> d on done\n";
 
     fn raw() -> Vec<Diagnostic> {
         vec![
@@ -632,6 +655,7 @@ mod tests {
             edges: Some(&[]),
             stopped_at: None,
             witnesses: &witnesses,
+            today: "2027-01-31",
         });
         let step = |label: &str| claims.iter().find(|c| c.label == label).unwrap();
         assert!(step("f: a.x -> b.y").witness.is_empty());
@@ -641,7 +665,9 @@ mod tests {
         assert_eq!(
             *verdict(&claims, "uses c"),
             Verdict::Excepted {
-                reason: "migration".to_string()
+                reason: "migration".to_string(),
+                until: Some("2027-02-01".to_string()),
+                issue: None,
             }
         );
         assert_eq!(*verdict(&claims, "uses d"), Verdict::Proven);
@@ -664,6 +690,7 @@ mod tests {
             edges: Some(&[]),
             stopped_at: None,
             witnesses: &Witnesses::new(),
+            today: "2027-01-31",
         });
         let direct: Vec<(&str, bool)> = claims.iter().map(|c| (c.to.as_str(), c.direct)).collect();
         assert_eq!(direct, [("b", false), ("c", true)]);
@@ -691,6 +718,7 @@ mod tests {
                 edges: Some(&edges),
                 stopped_at: None,
                 witnesses: &Witnesses::new(),
+                today: "2027-01-31",
             })
         };
         let claims = run();
@@ -715,6 +743,7 @@ mod tests {
             edges: None,
             stopped_at: Some(Stage::Intent),
             witnesses: &Witnesses::new(),
+            today: "2027-01-31",
         });
         assert_eq!(claims.len(), 2);
         assert!(
@@ -744,6 +773,7 @@ mod tests {
             edges: Some(&[]),
             stopped_at: None,
             witnesses: &Witnesses::new(),
+            today: "2027-01-31",
         });
         assert!(
             matches!(claims[0].verdict, Verdict::Unchecked { .. }),

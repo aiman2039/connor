@@ -93,8 +93,16 @@ impl MigrateHelpers {
                 .reason
                 .as_deref()
                 .unwrap_or("migrated without a reason");
+            let until = allow
+                .until
+                .as_deref()
+                .map_or(String::new(), |d| format!(" until {}", d.trim()));
+            let issue = allow
+                .issue
+                .as_deref()
+                .map_or(String::new(), |i| format!(" issue {}", i.trim()));
             out.push_str(&format!(
-                "allow {} {} reason {}\n",
+                "allow {} {} reason {}{until}{issue}\n",
                 allow.code.trim(),
                 ScopeHelpers::normalize_rel_folder(&allow.target),
                 quote(reason)
@@ -136,6 +144,8 @@ mod tests {
                 code: "C0004".to_string(),
                 target: "c".to_string(),
                 reason: Some("later".to_string()),
+                until: Some("2027-01-31".to_string()),
+                issue: Some("#7".to_string()),
             }],
             ..ConnorFolderMeta::default()
         };
@@ -146,7 +156,7 @@ mod tests {
         let spec = std::fs::read_to_string(dir.join("a/.connor.md")).unwrap();
         assert_eq!(
             spec,
-            "# A\n\nDoes \"a\"\n\n```connor\ncomponent a\npurpose \"Does \\\"a\\\"\"\nuses b, z\nallow C0004 c reason \"later\"\n```\n"
+            "# A\n\nDoes \"a\"\n\n```connor\ncomponent a\npurpose \"Does \\\"a\\\"\"\nuses b, z\nallow C0004 c reason \"later\" until 2027-01-31 issue #7\n```\n"
         );
         assert!(crate::spec::SpecParser::parse(&spec, "a").is_ok());
         let connor = std::fs::read_to_string(dir.join("a/.connor.jsonc")).unwrap();

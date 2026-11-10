@@ -6,11 +6,17 @@ import type { ClaimGroup } from './select.js';
 /** The second line of a claim row: the `excepted` reason, the `unchecked` why, else the
  *  detail (evidence or the finding's message). */
 export function claimNote(claim: Pick<CheckClaim, 'verdict' | 'detail' | 'witness'>): string {
-  if (claim.verdict.state === 'excepted') return `allowed: ${claim.verdict.reason}`;
+  if (claim.verdict.state === 'excepted') return allowedText(claim.verdict);
   if (claim.verdict.state === 'unchecked') return claim.verdict.why;
   // A proven claim's detail is its evidence, which the witness row already shows.
   if (claim.verdict.state === 'proven' && (claim.witness ?? []).length > 0) return '';
   return claim.detail ?? '';
+}
+
+/** `allowed: <reason> (until 2027-01-31, issue #12)`: an `allow` with its end and issue. */
+export function allowedText(allow: Pick<CheckException, 'reason' | 'until' | 'issue'>): string {
+  const extra = [allow.until && `until ${allow.until}`, allow.issue && `issue ${allow.issue}`].filter(Boolean);
+  return `allowed: ${allow.reason}${extra.length ? ` (${extra.join(', ')})` : ''}`;
 }
 
 interface Props {
@@ -84,7 +90,7 @@ export function ClaimList({ groups, exceptions = [], home, onOpen, actions }: Pr
                     {e.code} {e.target}
                   </button>
                 </div>
-                <div className="claim-note">allowed: {e.reason}</div>
+                <div className="claim-note">{allowedText(e)}</div>
               </li>
             ))}
           </ul>

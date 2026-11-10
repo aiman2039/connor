@@ -68,6 +68,9 @@ describe('claimsForEdge', () => {
 describe('claimNote', () => {
   it('shows the reason, the why, else the detail', () => {
     expect(claimNote({ verdict: { state: 'excepted', reason: 'migration' }, detail: 'msg' })).toBe('allowed: migration');
+    const ending = { state: 'excepted' as const, reason: 'migration', until: '2027-01-31', issue: '#12' };
+    expect(claimNote({ verdict: ending })).toBe('allowed: migration (until 2027-01-31, issue #12)');
+    expect(claimNote({ verdict: { ...ending, issue: undefined } })).toBe('allowed: migration (until 2027-01-31)');
     expect(claimNote({ verdict: { state: 'unchecked', why: 'stage 3 did not run' } })).toBe('stage 3 did not run');
     expect(claimNote({ verdict: { state: 'open' }, detail: 'not used' })).toBe('not used');
     expect(claimNote({ verdict: { state: 'proven' } })).toBe('');

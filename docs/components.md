@@ -126,7 +126,8 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `layers <top> > <next> > …` | Root component only: the layers from top to bottom. A dependency from a lower layer to a higher one is C0024. |
 | `tag <a> never tag <b>` | Root component only: a component tagged `a` must not depend on one tagged `b` (C0024). |
 | `acyclic off` | Root component only: turn off the cycle rule (C0015), which is on by default. |
-| `allow <code> <target> reason "<why>"` | Suppress one finding. Use it only for an intentional, temporary exception. |
+| `allow <code> <target> reason "<why>" [until YYYY-MM-DD] [issue #<n>]` | Suppress one finding. Use it only for an intentional, temporary exception. After the `until` day it expires: the finding comes back with the warning C0025. |
+| `require allow until` | Root component only: every `allow` needs an `until` (else C0006). |
 | `flow <name>` | Start a flow. The indented lines below it are its steps. |
 | `  <from> -> <to>` | A call step. Each end is `<folder>` or `<folder>.<symbol>`; a method is `Type::method`. Non-test code in `from` must call `to` (C0011). |
 | `  <from> => <to>` | A use step: `from` uses the type or value `to` (C0011). |
