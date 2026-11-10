@@ -320,6 +320,7 @@ impl ToolView {
     pub(super) fn kind(name: &str) -> ToolKind {
         match name {
             "read_file" | "list_dir" | "load_rules" => ToolKind::Read,
+            "glob" | "grep" => ToolKind::Search,
             "scip_query" => ToolKind::Search,
             "write_file" | "edit_file" => ToolKind::Edit,
             "run_command" => ToolKind::Execute,

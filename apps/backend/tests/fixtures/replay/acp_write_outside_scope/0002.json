@@ -84,6 +84,63 @@
         }
       },
       {
+        "name": "glob",
+        "description": "Find files by name with a glob (`*.rs`, `src/**/*.ts`, `Cargo.toml`). A pattern without `/` matches the file name at any depth; one with `/` is relative to `path`. Respects .gitignore, skips hidden and build folders and secret files. Returns repo-relative paths, sorted. Use it instead of `run_command` with `ls` or `rg --files`.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "pattern": {
+              "type": "string",
+              "description": "Glob, gitignore syntax"
+            },
+            "path": {
+              "type": "string",
+              "description": "Repo-relative folder to search, default the active scope (`.` = whole repo)"
+            },
+            "limit": {
+              "type": "integer",
+              "description": "Paths returned, default 100, at most 500"
+            }
+          },
+          "required": [
+            "pattern"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "grep",
+        "description": "Search file contents with a regex (Rust `regex` syntax). Returns `path:line: text` for each matching line. Respects .gitignore, skips hidden and build folders, binary and secret files. Use it instead of `run_command` with `rg`.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "pattern": {
+              "type": "string",
+              "description": "Regex"
+            },
+            "path": {
+              "type": "string",
+              "description": "Repo-relative folder or file, default the active scope (`.` = whole repo)"
+            },
+            "glob": {
+              "type": "string",
+              "description": "Only files that match this glob, as in the `glob` tool"
+            },
+            "case_insensitive": {
+              "type": "boolean"
+            },
+            "limit": {
+              "type": "integer",
+              "description": "Matching lines returned, default 100, at most 500"
+            }
+          },
+          "required": [
+            "pattern"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
         "name": "write_file",
         "description": "Create or overwrite a file. Writes outside the active scope need user approval.",
         "input_schema": {
@@ -105,7 +162,7 @@
       },
       {
         "name": "edit_file",
-        "description": "Replace one exact, unique occurrence of old_string with new_string. Read the file first.",
+        "description": "Replace one exact, unique occurrence of old_string with new_string (every occurrence with replace_all). For several changes in one file, give `edits` instead: they apply in order, all or none. Read the file first.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -117,12 +174,35 @@
             },
             "new_string": {
               "type": "string"
+            },
+            "replace_all": {
+              "type": "boolean",
+              "description": "Replace every occurrence, not one unique one"
+            },
+            "edits": {
+              "type": "array",
+              "minItems": 1,
+              "description": "Hunks applied in order to the text the hunks before them left; use instead of old_string/new_string",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "old_string": {
+                    "type": "string"
+                  },
+                  "new_string": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "old_string",
+                  "new_string"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
-            "path",
-            "old_string",
-            "new_string"
+            "path"
           ],
           "additionalProperties": false
         }
