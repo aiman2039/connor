@@ -1,0 +1,60 @@
+import { modelKey } from '../../api/agentModels.js';
+import type { AgentModelChoice, AgentThreadHeader, ImageBody } from '../../api/types.js';
+
+/** The fork dialog's values. */
+export interface ForkDraft {
+  /** Transcript `fork_at`; undefined = after the last finished turn. */
+  keep?: number;
+  goal: string;
+  scope: string;
+  mode: 'full' | 'summary';
+  /** `provider|model` (see `modelKey`). */
+  model: string;
+}
+
+/** The new-thread dialog's values. */
+export interface NewDraft {
+  scope: string;
+  goal: string;
+  /** `provider|model`. */
+  model: string;
+}
+
+/** "Agent with this selection": start a new thread or continue one. */
+export interface SelectionDraft {
+  scope: string;
+  goal: string;
+  context: string;
+  where: 'new' | 'continue';
+  target: string;
+  /** `provider|model` for a new thread. */
+  model: string;
+}
+
+/** The `message` body of `POST …/start` (no empty image list). */
+export function messageBody(text: string, images: ImageBody[]) {
+  return images.length ? { text, images } : { text };
+}
+
+/** The model Select's value for a choice, or '' when there is none. */
+export const keyOf = (choice: AgentModelChoice | null) => (choice ? modelKey(choice) : '');
+
+/** The thread that delegated the open thread (it shares that thread's worktree), or null. */
+export function delegatedParent(threads: AgentThreadHeader[], thread: { id: string; parent: string | null }): string | null {
+  return threads.find((t) => t.id === thread.id)?.delegated_by_call ? thread.parent : null;
+}
+
+/** `/clear`: the first transcript entry the view shows (the history is kept). */
+export function shownFromIndex(thread: { id: string; transcript: unknown[] } | null, clearedAt: { id: string; at: number } | null): number {
+  return thread && clearedAt?.id === thread.id ? Math.min(clearedAt.at, thread.transcript.length) : 0;
+}
+
+/** A one-line `/command` or `!command` (Enter runs it; `//` and `!!` send text). */
+export function isCommandLine(input: string): boolean {
+  return /^\s*(\/(?!\/)|!(?!!))/.test(input) && !input.includes('\n');
+}
+
+/** The composer's placeholder text. */
+export function composerPlaceholder(pending: boolean, running: boolean): string {
+  return pending ? 'Answer the permission request first' : running ? 'The agent is working… (⌘↵ queues a message)' : 'Ask the agent… (/ for commands, ! to run a command)';
+}

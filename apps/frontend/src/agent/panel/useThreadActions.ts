@@ -1,0 +1,537 @@
+import { useRef, useState } from 'react';
+
+import { parseModelKey, modelLabel } from '../../api/agentModels.js';
+import { api } from '../../api/api.js';
+import type { AgentDecision, AgentEvent, AgentModelChoice, AgentRunResponse, AgentRunStarted, ChangeRequest, CommandCatalog, WorktreeDiff } from '../../api/types.js';
+import { accountApi } from '../../commands/accountCommands.js';
+import { findCommand, suggestCommand } from '../../commands/commands.js';
+import type { InspectView } from '../../commands/inspectCommands.js';
+import { parseModelArg } from '../../commands/modelCommands.js';
+import type { ReviewState } from '../../commands/reviewCommands.js';
+import { customRunPlan, initNote, setupApi, type SpecProposal } from '../../commands/setupCommands.js';
+import { isPhaseEvent, publishPhase } from '../../machines/livePhase.js';
+import { removeStored } from '../../ui/safeStorage.js';
+import { describeError } from '../../ui/toasts.js';
+import { waitForRun } from '../agentRun.js';
+import { clip, runNotes, threadTitle, unloggedSkips } from '../agentView.js';
+import { queueAfterRun, queuePush, runOutcome, type QueuedMessage, type RunOutcome } from '../composerInput.js';
+import { imageBodies } from '../imageAttach.js';
+import { parseMentions } from '../mentions.js';
+import { keyOf, messageBody, type ForkDraft } from './panelLogic.js';
+import { MAIN_KEY, type AgentThreadState } from './useAgentThread.js';
+import type { CenterViews } from './useCenterViews.js';
+import type { ComposerState } from './useComposer.js';
+
+export type ActionInputs = AgentThreadState &
+  CenterViews &
+  ComposerState & {
+    /** The slash-command catalog of the open thread's scope (the root's until it loads). */
+    commands: CommandCatalog | null;
+    threadModel: { provider: string; model: string } | null;
+    onModelCall?: () => void;
+  };
+
+/** What the panel does with the open thread: runs, sends, forks, requests and the thread rows. */
+export function useThreadActions(c: ActionInputs) {
+  const { thread, threadRef, setThread, applyThread, setThreads, setNotes, dispatchRun, setBusy, setError, guarded, mainId, setMainId, refreshList, refreshModels, refreshRequests } = c;
+  const { setCenter, setDiffView, setConnorView, setInspectView, setInitView, setHelpFocus } = c;
+  const { images, setImages, setInput, remember } = c;
+  const { commands, threadModel, onModelCall } = c;
+
+  const [diff, setDiff] = useState<WorktreeDiff | null>(null);
+  /** `confirm`: asked once; `dirty`: the server refused because of uncommitted changes. */
+  const [removing, setRemoving] = useState<'idle' | 'confirm' | 'dirty'>('idle');
+  const [requestsOpen, setRequestsOpen] = useState(false);
+  /** The pending-context box: closed, shown, or being edited (the draft text). */
+  const [contextBox, setContextBox] = useState<{ draft: string | null } | null>(null);
+  const [forkDraft, setForkDraft] = useState<ForkDraft | null>(null);
+  /** `/clear`: the view hides the thread's entries before `at`; the history is kept. */
+  const [clearedAt, setClearedAt] = useState<{ id: string; at: number } | null>(null);
+  /** `/review`: the running or last review (shown as a Connor view). */
+  const [review, setReview] = useState<{ id: string; state: ReviewState } | null>(null);
+  /** `/providers`, `/login <provider>`: the Settings view's providers part to show. */
+  const [providersFocus, setProvidersFocus] = useState<{ provider: string | null; n: number } | null>(null);
+  /** `/delete`: the confirm row; `dirty` = the server refused because of uncommitted changes. */
+  const [deleting, setDeleting] = useState<{ force: boolean; dirty: boolean } | null>(null);
+  /** A run is in progress: the composer queues instead of sending. The ref is for callbacks. */
+  const runningRef = useRef(false);
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The message sent during a run; sent when the run ends. */
+  const [queued, setQueued] = useState<QueuedMessage | null>(null);
+  const queuedRef = useRef<QueuedMessage | null>(null);
+  /** Notes for the next run's result (e.g. which `@` files were attached). */
+  const runPrefixNotes = useRef<string[]>([]);
+
+  async function pickModel(choice: AgentModelChoice) {
+    if (!thread) return;
+    setError('');
+    await guarded(async () => {
+      applyThread(await api.setAgentModel(thread.id, choice));
+      setNotes([`Now on ${modelLabel(choice)}. The history goes to it as it is.`]);
+      await refreshList();
+    });
+  }
+
+  async function saveContext(text: string) {
+    if (!thread) return;
+    setError('');
+    await guarded(async () => {
+      applyThread(await api.replaceAgentContext(thread.id, text));
+      setContextBox(text.trim() ? { draft: null } : null);
+    });
+  }
+
+  async function acceptRequest(r: ChangeRequest) {
+    setError('');
+    await guarded(async () => {
+      const { thread: opened } = await api.acceptRequest(r.id);
+      setThread(opened);
+      setNotes([`Opened change request “${clip(r.title, 80)}” as a thread scoped to ${r.component}. Its details go with your first message.`]);
+      setRequestsOpen(false);
+      await Promise.all([refreshList(), refreshRequests()]);
+    }, 'Opening request…');
+  }
+
+  async function dismissRequest(r: ChangeRequest) {
+    setError('');
+    await guarded(async () => {
+      await api.dismissRequest(r.id);
+      await refreshRequests();
+    });
+  }
+
+  async function toggleDiff() {
+    if (!thread) return;
+    if (diff) {
+      setDiff(null);
+      return;
+    }
+    setError('');
+    await guarded(async () => {
+      setDiff(await api.agentDiff(thread.id));
+    });
+  }
+
+  async function removeWorktree(force: boolean) {
+    if (!thread) return;
+    setError('');
+    try {
+      applyThread(await api.removeAgentWorktree(thread.id, force));
+      setRemoving('idle');
+      setDiff(null);
+    } catch (e) {
+      const text = String(e);
+      if (!force && text.includes('409')) setRemoving('dirty');
+      else setError(describeError(e));
+    }
+  }
+
+  async function startThread(scope: string, goal: string, context?: string, model?: string) {
+    setError('');
+    await guarded(async () => {
+      let created = await api.createAgentThread(scope, goal, parseModelKey(model ?? '') ?? undefined);
+      if (context?.trim()) created = await api.addAgentContext(created.id, context);
+      setThread(created);
+      setNotes(context?.trim() ? ['The selection is attached to your next message. Open “Context attached” to read or edit it.'] : []);
+      await refreshList();
+    }, 'Creating thread…');
+  }
+
+  /** `/issue <ref>`: a new thread from a GitHub issue or pull request. */
+  async function startFromIssue(scope: string, issue: string, model?: string) {
+    if (!issue.trim()) return setError('Usage: /issue <number, owner/repo#number or URL>');
+    setError('');
+    await guarded(async () => {
+      const created = await api.createAgentThreadFromIssue(scope, issue.trim(), parseModelKey(model ?? '') ?? undefined);
+      setThread(created);
+      setNotes(['The issue text is attached to your next message. Open “Context attached” to read or edit it.']);
+      await refreshList();
+    }, 'Reading the issue…');
+  }
+
+  async function continueWith(id: string, context: string) {
+    setError('');
+    await guarded(async () => {
+      setThread(await api.addAgentContext(id, context));
+      setNotes(['The selection is attached to your next message. Open “Context attached” to read or edit it.']);
+    });
+  }
+
+  async function fork(draft: ForkDraft) {
+    if (!thread) return;
+    setError('');
+    await guarded(async () => {
+      const forked = await api.forkAgent(thread.id, {
+        keep: draft.keep,
+        goal: draft.goal.trim() || undefined,
+        scope: draft.scope.trim() || undefined,
+        mode: draft.mode,
+        ...(parseModelKey(draft.model) ?? {}),
+      });
+      setThread(forked);
+      setNotes([`Forked from ${threadTitle(thread)}`]);
+      setForkDraft(null);
+      await refreshList();
+    }, draft.mode === 'summary' ? 'Forking and summarizing…' : 'Forking…');
+  }
+
+  async function open(id: string, keepError = false) {
+    if (!keepError) setError('');
+    setClearedAt(null);
+    await guarded(async () => {
+      const opened = await api.agentThread(id);
+      setThread(opened);
+      setNotes([]);
+      await api.markAgentThreadSeen(id);
+      setThreads(await api.agentThreads());
+      if (opened.running && !runningRef.current) followOpenRun(id);
+    });
+  }
+
+  /** Starts a run on the server and follows it until it ends. */
+  async function run(label: string, start: () => Promise<AgentRunStarted>) {
+    dispatchRun({ type: 'run', label });
+    if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission();
+    setError('');
+    runningRef.current = true;
+    const startedOn = thread?.id;
+    let response: AgentRunResponse | null = null;
+    try {
+      const started = await start();
+      applyThread(started.thread);
+      response = await waitForRun(started.thread.id, (event) => progressEvent(started.thread.id, event));
+      onModelCall?.();
+      const stillOpen = threadRef.current?.id === response.thread.id;
+      applyThread(response.thread);
+      if (stillOpen) {
+        setNotes([...runPrefixNotes.current.splice(0), ...runNotes(response)]);
+        await api.markAgentThreadSeen(response.thread.id);
+      } else runPrefixNotes.current.splice(0);
+    } catch (e) {
+      setError(describeError(e));
+      onModelCall?.();
+      if (startedOn && threadRef.current?.id === startedOn) {
+        // The server saves the thread even when the model call fails; show what it kept.
+        void open(startedOn, true);
+      }
+    } finally {
+      dispatchRun({ type: 'run-end' });
+      runningRef.current = false;
+      // The run may have filed change requests or started delegated threads.
+      void refreshRequests();
+      void refreshList();
+    }
+    afterRun(runOutcome(response));
+  }
+
+  /** Asks the server to stop the run; the run's own answer ends it in the UI. */
+  async function stopRun() {
+    const id = thread?.id;
+    if (!id) return;
+    dispatchRun({ type: 'run', label: 'Stopping…' });
+    await guarded(async () => {
+      await api.cancelAgent(id);
+    });
+  }
+
+  /** A progress event of a running run: refresh what the server saved so far. */
+  function progressEvent(id: string, event: AgentEvent) {
+    if (isPhaseEvent(event)) publishPhase(id, event);
+    if (refreshTimer.current) return;
+    refreshTimer.current = setTimeout(() => {
+      refreshTimer.current = null;
+      void api
+        .agentThread(id)
+        .then(applyThread)
+        .catch(() => undefined);
+    }, 400);
+  }
+
+  /** Opened a thread with a run this page did not start (a reload): follow it. */
+  function followOpenRun(id: string) {
+    void run('Agent working…', async () => ({ running: true, thread: await api.agentThread(id) }));
+  }
+
+  function setQueue(next: QueuedMessage | null) {
+    queuedRef.current = next;
+    setQueued(next);
+  }
+
+  /** After a run: send the queued message, keep it (paused), or put it back in the input. */
+  function afterRun(outcome: RunOutcome) {
+    const step = queueAfterRun(queuedRef.current, outcome);
+    if (step.kind === 'wait') return;
+    setQueue(null);
+    if (step.kind === 'send') {
+      void run('Agent working…', () => sendWithMentions(step.thread, step.text));
+      return;
+    }
+    setInput((current) => (current ? `${step.text}\n${current}` : step.text));
+    setNotes((n) => [...n, 'The queued message was not sent; it is back in the input.']);
+  }
+
+  /** Sends `message` with the composer's images, or queues it while a run is in progress. */
+  function send(message: string) {
+    const text = message.trim();
+    if (!thread || (!text && !images.length)) return;
+    if (runningRef.current && images.length) {
+      setError('Images are sent when the run ends; send the message again then.');
+      return;
+    }
+    setInput('');
+    if (text) remember(text);
+    if (runningRef.current) {
+      setQueue(queuePush(queuedRef.current, thread.id, text));
+      return;
+    }
+    const attached = imageBodies(images);
+    setImages([]);
+    void run('Agent working…', () => sendWithMentions(thread.id, text, attached));
+  }
+
+  /** Attaches the files the message mentions (`@path`), then sends it (`@@` → `@`). */
+  async function sendWithMentions(id: string, text: string, attached: ReturnType<typeof imageBodies> = []): Promise<AgentRunStarted> {
+    const parsed = parseMentions(text);
+    if (!parsed.paths.length) return api.startAgent(id, { message: messageBody(parsed.message, attached) });
+    const mentioned = await api.attachMentions(id, text);
+    // The transcript shows the attached files (a `notice` entry); only a skip the thread
+    // keeps no note of (a folder, a path outside the repo) is said here.
+    const unlogged = unloggedSkips(mentioned.skipped);
+    if (unlogged) runPrefixNotes.current.push(unlogged);
+    return api.startAgent(id, { message: messageBody(mentioned.message, attached) });
+  }
+
+  /** `/queue`: show the queued message; `/queue clear`: drop it. */
+  function queueCommand(arg?: string) {
+    const action = arg?.trim() ?? '';
+    const current = queuedRef.current;
+    if (action === 'clear') {
+      setQueue(null);
+      setNotes([current ? 'Dropped the queued message.' : 'Nothing is queued.']);
+      return;
+    }
+    if (action) {
+      setError('Usage: /queue [clear]');
+      return;
+    }
+    setNotes([current ? `Queued (${current.count} message(s), sent when the run ends): ${current.text}` : 'Nothing is queued.']);
+  }
+
+  function openHelp(name?: string) {
+    if (name && commands && !findCommand(commands.commands, name)) {
+      const hint = suggestCommand(commands.commands, name);
+      setError(`Unknown command \`/${name.replace(/^\/+/, '')}\`${hint ? `; did you mean \`/${hint}\`?` : ''}`);
+      return;
+    }
+    setHelpFocus(name ?? null);
+    setCenter('help');
+  }
+
+  /** A custom command: the server expands it; a different `scope` starts a new thread
+   *  there, a `model` switches the thread; then the prompt is sent as the user message. */
+  async function runCustom(name: string, args: string) {
+    if (!thread) return;
+    setError('');
+    try {
+      const expanded = await setupApi.expand(thread.id, name, args);
+      const plan = customRunPlan(expanded, thread.scope);
+      let target = thread;
+      if (plan.newScope) {
+        setBusy(`Starting a thread in ${plan.newScope}…`);
+        target = await api.createAgentThread(plan.newScope, `/${expanded.name} ${args}`.trim(), parseModelKey(keyOf(threadModel)) ?? undefined);
+        setThread(target);
+      }
+      if (plan.model) {
+        const choice = parseModelArg(plan.model, target.provider);
+        if ('error' in choice) throw new Error(`/${expanded.name}: ${choice.error}`);
+        target = await api.setAgentModel(target.id, choice);
+        setThread(target);
+      }
+      runPrefixNotes.current.push(...plan.notes, `/${expanded.name}: custom command from ${expanded.source}.`);
+      const id = target.id;
+      await run('Agent working…', () => sendWithMentions(id, expanded.prompt));
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy('');
+      void refreshList();
+    }
+  }
+
+  /** `/init [component]`: writes a missing `.connor.md`, or shows the model's proposal. */
+  async function runInit(component: string | undefined) {
+    setError('');
+    await guarded(async () => {
+      const result = await setupApi.init(thread?.id, component);
+      const note = initNote(result);
+      if (note) setNotes([note]);
+      if (result.kind === 'proposal' && result.diff) {
+        setCenter(null);
+        setDiffView(null);
+        setConnorView(null);
+        setInspectView(null);
+        setInitView(result);
+      }
+    }, 'Reading the code for /init…');
+  }
+
+  async function applyInit(proposal: SpecProposal) {
+    await guarded(async () => {
+      const { file } = await setupApi.applyInit(proposal);
+      setInitView(null);
+      setNotes([`/init wrote ${file}.`]);
+    }, 'Writing…');
+  }
+
+  /** `/review` "Send to agent": the findings go with the next message as a `[context]` note. */
+  async function sendReview() {
+    if (!thread) return;
+    const done = review?.id === thread.id && review.state.status === 'done' ? review.state.report : null;
+    if (!done) return setError('No review for this thread yet; run /review first.');
+    if (runningRef.current) return setError('A run is in progress; the review is sent when it ends.');
+    await guarded(async () => {
+      applyThread(await api.addAgentContext(thread.id, done.contextNote));
+      setConnorView(null);
+      setNotes([`Review findings added as context to your next message (${done.findings.length} finding(s)); say “fix these”.`]);
+    });
+  }
+
+  /** The `/diff` view's Send: its line comments go to the thread as one user message. */
+  function sendDiffComments(message: string): boolean {
+    if (!thread) return false;
+    if (runningRef.current) {
+      setError('A run is in progress; send the comments when it ends.');
+      return false;
+    }
+    const id = thread.id;
+    setDiffView(null);
+    void run('Agent working…', () => api.startAgent(id, { message: { text: message } }));
+    return true;
+  }
+
+  /** `/providers`, `/login`: the Settings view, scrolled to the providers. */
+  function showProviders(provider: string | null) {
+    void refreshModels();
+    setProvidersFocus((f) => ({ provider, n: (f?.n ?? 0) + 1 }));
+    setCenter('settings');
+  }
+
+  async function archiveThread(id: string, archived: boolean) {
+    setError('');
+    await guarded(async () => {
+      await accountApi.archive(id, archived);
+      setNotes([archived ? 'Archived: thread lists hide this thread once another one is open (/archive show lists archived threads). /archive off shows it again.' : 'The thread is in thread lists again.']);
+      await refreshList();
+    });
+  }
+
+  /** Deletes the open thread after the confirm row; the branch stays. */
+  async function deleteThread(force: boolean) {
+    if (!thread) return;
+    const id = thread.id;
+    setError('');
+    try {
+      const done = await accountApi.deleteThread(id, force);
+      setDeleting(null);
+      if (id === mainId) {
+        // `/delete` of the main thread: forget it; the next visit creates a new one.
+        removeStored(MAIN_KEY);
+        setMainId(null);
+      }
+      setCenter(null);
+      setDiffView(null);
+      setConnorView(null);
+      setInspectView(null);
+      setThread(null);
+      setNotes([done.notice]);
+      await refreshList();
+    } catch (e) {
+      if (!force && String(e).includes('409')) setDeleting({ force: false, dirty: true });
+      else setError(describeError(e));
+    }
+  }
+
+  /** Shows an inspect view in the center pane (it needs an open thread). */
+  function showInspect(kind: InspectView['kind']) {
+    if (!thread) return setError(`Open or start a thread first; /${kind} shows in the center pane.`);
+    setCenter(null);
+    setInspectView({ kind, nonce: Date.now() });
+  }
+
+  /** Plan mode on or off for the open thread. */
+  async function setPlan(on: boolean) {
+    if (!thread) return;
+    if (runningRef.current) return setError('A run is in progress; plan mode changes when it ends.');
+    await guarded(async () => {
+      applyThread(await api.setAgentPlan(thread.id, on));
+      setNotes([on ? 'Plan mode on: the agent reads and proposes; writes and other commands are refused.' : 'Plan mode off: the agent may change files again.']);
+    });
+  }
+
+  function decide(decision: AgentDecision) {
+    if (!thread) return;
+    if (thread.running) {
+      // A CLI agent asks inside its run: the answer goes to that run, which this page
+      // already follows.
+      void api
+        .startAgent(thread.id, { decision: { decision } })
+        .then((started) => applyThread({ ...started.thread, pending: null }))
+        .catch((e) => setError(describeError(e)));
+      return;
+    }
+    void run('Continuing…', () => api.startAgent(thread.id, { decision: { decision } }));
+  }
+
+  return {
+    diff,
+    setDiff,
+    removing,
+    setRemoving,
+    requestsOpen,
+    setRequestsOpen,
+    contextBox,
+    setContextBox,
+    forkDraft,
+    setForkDraft,
+    clearedAt,
+    setClearedAt,
+    review,
+    setReview,
+    providersFocus,
+    setProvidersFocus,
+    deleting,
+    setDeleting,
+    runningRef,
+    queued,
+    setQueue,
+    pickModel,
+    saveContext,
+    acceptRequest,
+    dismissRequest,
+    toggleDiff,
+    removeWorktree,
+    startThread,
+    startFromIssue,
+    continueWith,
+    fork,
+    open,
+    run,
+    stopRun,
+    send,
+    queueCommand,
+    openHelp,
+    runCustom,
+    runInit,
+    applyInit,
+    sendReview,
+    sendDiffComments,
+    showProviders,
+    archiveThread,
+    deleteThread,
+    showInspect,
+    setPlan,
+    decide,
+  };
+}
+
+export type ThreadActions = ReturnType<typeof useThreadActions>;

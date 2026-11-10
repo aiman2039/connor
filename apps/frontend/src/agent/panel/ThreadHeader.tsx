@@ -1,0 +1,175 @@
+import { useState } from 'react';
+
+import { initialModel } from '../../api/agentModels.js';
+import { api } from '../../api/api.js';
+import type { AgentModels, AgentRunStarted, AgentThreadHeader, AgentThreadView } from '../../api/types.js';
+import { visibleThreads } from '../../commands/accountCommands.js';
+import { Icon } from '../../ui/Icon.js';
+import { Select } from '../../ui/Select.js';
+import { threadLabel, threadTree } from '../agentView.js';
+import { keyOf, type ForkDraft, type NewDraft } from './panelLogic.js';
+
+interface Props {
+  thread: AgentThreadView | null;
+  threads: AgentThreadHeader[];
+  /** `/threads`: each increment opens the thread picker. */
+  threadPicker: number;
+  showArchived: boolean;
+  setShowArchived: (update: (on: boolean) => boolean) => void;
+  mainId: string | null;
+  labelContext: { nowMs: number; scope: string | null; mainId: string | null };
+  busy: string;
+  models: AgentModels | null;
+  threadModel: { provider: string; model: string } | null;
+  removing: 'idle' | 'confirm' | 'dirty';
+  setRemoving: (state: 'idle' | 'confirm' | 'dirty') => void;
+  open: (id: string) => Promise<void>;
+  setForkDraft: (draft: ForkDraft) => void;
+  setNewDraft: (draft: NewDraft) => void;
+  refreshModels: () => Promise<unknown>;
+  run: (label: string, start: () => Promise<AgentRunStarted>) => Promise<void>;
+  setThread: (thread: AgentThreadView) => void;
+  setNotes: (notes: string[]) => void;
+  refreshList: () => Promise<void>;
+  showError: (e: unknown) => void;
+  archiveThread: (id: string, archived: boolean) => Promise<void>;
+  /** "Delete thread…": the `/delete` command (it asks to confirm). */
+  onDelete: () => void;
+}
+
+/** The thread picker, fork and new-thread buttons, and the thread actions menu. */
+export function ThreadHeader(p: Props) {
+  const { thread, threads, threadPicker, showArchived, setShowArchived, mainId, labelContext, busy, models, threadModel, removing, setRemoving } = p;
+  const { open, setForkDraft, setNewDraft, refreshModels, run, setThread, setNotes, refreshList, showError, archiveThread, onDelete } = p;
+  const [menuOpen, setMenuOpen] = useState(false);
+  return (
+    <div className="agent-head">
+      <Select
+        value={thread?.id ?? ''}
+        openSignal={threadPicker}
+        aria-label="Agent thread"
+        placeholder={threads.length ? 'Open a thread…' : 'No agent threads yet'}
+        options={threadTree(visibleThreads(threads, showArchived, thread?.id ?? null), mainId).map(({ thread: t, depth }) => {
+          // The open thread has its transcript and its newest title and goal.
+          const row = threadLabel(t.id === thread?.id ? { ...t, title: thread.title ?? undefined, goal: thread.goal, transcript: thread.transcript } : t, labelContext);
+          return {
+            value: t.id,
+            label: `${' '.repeat(depth)}${depth ? '└ ' : ''}${row.label}`,
+            detail: row.detail,
+            hint: `${t.id} · ${t.model}`,
+          };
+        })}
+        onChange={(id) => void open(id)}
+      />
+      <button
+        className="icon ghost"
+        disabled={!thread || !!busy || !!thread.pending}
+        title="Fork this thread after its last finished reply"
+        aria-label="Fork thread"
+        onClick={() => thread && setForkDraft({ goal: '', scope: thread.scope, mode: 'full', model: keyOf(threadModel) })}
+      >
+        <Icon name="fork" />
+      </button>
+      <button
+        className="icon ghost"
+        disabled={!!busy}
+        title="New thread"
+        aria-label="New thread"
+        onClick={() => {
+          void refreshModels();
+          setNewDraft({ scope: '.', goal: '', model: keyOf(initialModel(models, threadModel)) });
+        }}
+      >
+        <Icon name="plus" />
+      </button>
+      <div className="agent-menu-wrap">
+        <button
+          className="icon ghost"
+          disabled={!thread}
+          aria-label="Thread actions"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((o) => !o)}
+        >
+          <Icon name="more" />
+        </button>
+        {menuOpen && thread && (
+          <div className="agent-menu" role="menu" onMouseLeave={() => setMenuOpen(false)}>
+            <button
+              role="menuitem"
+              disabled={!!busy || !!thread.pending || thread.transcript.length === 0}
+              title="Summarize older turns now (also happens automatically above 150k tokens)"
+              onClick={() => {
+                setMenuOpen(false);
+                void run('Compacting…', () => api.startAgent(thread.id, { compact: {} }));
+              }}
+            >
+              Compact history
+            </button>
+            <button
+              role="menuitem"
+              disabled={!!busy}
+              title="Start a fresh thread with the same scope, goal and summary"
+              onClick={() => {
+                setMenuOpen(false);
+                void api
+                  .handoffAgent(thread.id)
+                  .then(async (fresh) => {
+                    setThread(fresh);
+                    setNotes([`Handed off from ${thread.id}`]);
+                    await refreshList();
+                  })
+                  .catch(showError);
+              }}
+            >
+              Hand off to a fresh thread
+            </button>
+            <button
+              role="menuitem"
+              disabled={!!busy}
+              title="Hide this thread from thread lists; /archive off shows it again"
+              onClick={() => {
+                setMenuOpen(false);
+                void archiveThread(thread.id, !threads.find((t) => t.id === thread.id)?.archived);
+              }}
+            >
+              {threads.find((t) => t.id === thread.id)?.archived ? 'Unarchive thread' : 'Archive thread'}
+            </button>
+            <button
+              role="menuitem"
+              onClick={() => {
+                setMenuOpen(false);
+                setShowArchived((on) => !on);
+              }}
+            >
+              {showArchived ? 'Hide archived threads' : `Show archived threads (${threads.filter((t) => t.archived).length})`}
+            </button>
+            {thread.worktree?.exists && removing === 'idle' && !threads.find((t) => t.id === thread.id)?.delegated_by_call && (
+              <button
+                role="menuitem"
+                disabled={!!busy}
+                title="Delete the worktree folder; the branch is kept"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setRemoving('confirm');
+                }}
+              >
+                Remove worktree…
+              </button>
+            )}
+            <button
+              role="menuitem"
+              disabled={!!busy || !!thread.pending}
+              title="Delete this thread and its worktree folder; the branch is kept"
+              onClick={() => {
+                setMenuOpen(false);
+                onDelete();
+              }}
+            >
+              Delete thread…
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
