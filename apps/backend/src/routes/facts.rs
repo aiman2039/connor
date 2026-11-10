@@ -205,12 +205,18 @@ impl RouteHelpers {
         let lock = ConnorMetaLock::acquire(&state.workspace_root, folder)?;
         let existing = lock.read()?.unwrap_or_default();
         let in_spec = Self::write_purpose(&state.workspace_root, folder, one_liner)?;
+        // The model's statements go into the spec block as `unverified` lines.
+        crate::spec::StatementWriter::propose(
+            &state.workspace_root,
+            folder,
+            spec,
+            crate::spec::MODEL_REASON,
+        )?;
         lock.save(&ConnorFolderMeta {
             title: Some(title.clone()),
             // The spec `purpose` is the one source when the component has a spec.
             one_liner: (!in_spec).then(|| one_liner.clone()),
             paragraph: Some(paragraph.clone()),
-            spec: spec.clone(),
             // The owner approves the new text (`connor approve`, the chart); until then the
             // stored approval (`factsHash`, `facts`) stays as it was.
             status: Some(ComponentStatus::Draft),

@@ -111,6 +111,38 @@ impl SpecEditor {
         Self::checked(out.join(), folder, text)
     }
 
+    /// Adds `unverified "<statement>" reason "<reason>"` for each statement the spec does not
+    /// state yet (as `holds` or `unverified`). Line breaks in a statement become spaces;
+    /// blank ones are skipped. `None` when nothing is new or the text does not parse.
+    pub fn add_unverified(
+        text: &str,
+        folder: &str,
+        statements: &[String],
+        reason: &str,
+    ) -> Option<String> {
+        let spec = SpecParser::parse(text, folder).ok()?;
+        let mut known: Vec<String> = spec
+            .holds
+            .iter()
+            .map(|h| h.text.clone())
+            .chain(spec.unverified.iter().map(|u| u.text.clone()))
+            .collect();
+        let mut lines = Vec::new();
+        for statement in statements {
+            let clean = statement.split_whitespace().collect::<Vec<_>>().join(" ");
+            if clean.is_empty() || known.contains(&clean) {
+                continue;
+            }
+            lines.push(format!(
+                "unverified {} reason {}",
+                super::Quote::text(&clean),
+                super::Quote::text(reason)
+            ));
+            known.push(clean);
+        }
+        (!lines.is_empty()).then(|| Self::append(text, folder, &lines))?
+    }
+
     /// The `allow` written at `line`, as (code, target).
     pub fn allow_at(text: &str, folder: &str, line: usize) -> Option<(String, String)> {
         let spec = SpecParser::parse(text, folder).ok()?;
@@ -332,6 +364,30 @@ mod tests {
     fn never_and_existing_targets_are_not_added() {
         assert!(SpecEditor::add_uses(&md(TEXT), "a", "x").is_none());
         assert!(SpecEditor::add_uses(&md(TEXT), "a", "b").is_none());
+    }
+
+    #[test]
+    fn add_unverified_adds_only_new_statements() {
+        let text = md("component a\nholds \"x\"\n  by a.t::x\n");
+        let out = SpecEditor::add_unverified(
+            &text,
+            "a",
+            &[
+                "x".to_string(),
+                "y\n z".to_string(),
+                " ".to_string(),
+                "y z".to_string(),
+            ],
+            "proposed by model",
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            md(
+                "component a\nholds \"x\"\n  by a.t::x\nunverified \"y z\" reason \"proposed by model\"\n"
+            )
+        );
+        assert!(SpecEditor::add_unverified(&out, "a", &["y z".to_string()], "r").is_none());
     }
 
     #[test]

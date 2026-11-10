@@ -674,7 +674,15 @@ mod tests {
         assert_eq!(submitted["blocked"], Value::Null);
         assert_eq!(submitted["queue"]["items"][0]["state"]["kind"], "locked");
         let meta = std::fs::read_to_string(root.join("a/.connor.jsonc")).unwrap();
-        assert!(meta.contains("1. Name: rename"), "{meta}");
+        assert!(
+            !meta.contains("rename"),
+            "no prose spec in .connor.jsonc: {meta}"
+        );
+        let spec = std::fs::read_to_string(root.join("a/.connor.md")).unwrap();
+        assert!(
+            spec.contains("unverified \"1. Name: rename\" reason \"proposed by model\""),
+            "{spec}"
+        );
         let log = feedback(&state).await;
         assert_eq!(log["total"], 1, "one record for the staged answer: {log}");
         assert_eq!(log["records"][0]["thread_id"], json!(id));

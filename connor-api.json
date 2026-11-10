@@ -18047,6 +18047,12 @@
       {
         "path": "connor_backend::spec::editor::SpecEditor",
         "kind": "StaticMethod",
+        "name": "add_unverified",
+        "signature": "pub fn add_unverified(text: &str, folder: &str, statements: &[String], reason: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::editor::SpecEditor",
+        "kind": "StaticMethod",
         "name": "add_uses",
         "signature": "pub fn add_uses(text: &str, folder: &str, target: &str) -> Option<String>"
       },
@@ -18112,15 +18118,33 @@
       },
       {
         "path": "connor_backend::spec::holds",
+        "kind": "Constant",
+        "name": "MODEL_REASON",
+        "signature": "pub const MODEL_REASON: &str"
+      },
+      {
+        "path": "connor_backend::spec::holds",
         "kind": "Struct",
         "name": "StatementPrompt",
         "signature": "pub struct StatementPrompt"
+      },
+      {
+        "path": "connor_backend::spec::holds",
+        "kind": "Struct",
+        "name": "StatementWriter",
+        "signature": "pub struct StatementWriter"
       },
       {
         "path": "connor_backend::spec::holds::StatementPrompt",
         "kind": "StaticMethod",
         "name": "collect",
         "signature": "pub fn collect(workspace_root: &Path, scope: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::holds::StatementWriter",
+        "kind": "StaticMethod",
+        "name": "propose",
+        "signature": "pub fn propose(workspace_root: &Path, folder: &str, statements: &[String], reason: &str) -> Result<bool, crate::error::BackendError>"
       },
       {
         "path": "connor_backend::spec::machine::Machine",

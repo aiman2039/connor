@@ -45,7 +45,6 @@ An example (the `crates/core` component of a small workspace):
 {
   "title": "core",
   "paragraph": "Pure functions. No I/O, no network.",
-  "spec": ["No I/O", "Every public function has a test"],
   "status": "approved",
   "rules": ["Keep functions pure."],
   "prompt": {
@@ -72,10 +71,6 @@ A real one from this repo, `apps/cli/.connor.jsonc`:
   "title": "connor-cli",
   "oneLiner": "The `connor` binary: `connor check` (rustc-style text or JSON), `connor chat` (scoped agent in the terminal) and `connor acp` (agent for editors).",
   "paragraph": "Thin command-line front end over the backend check module. ...",
-  "spec": [
-    "Exit codes: 0 clean, 1 findings, 2 failure",
-    "JSON output is stable and sorted for agents"
-  ],
   "status": "approved",
   "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-cli"]}]
 }
@@ -280,6 +275,12 @@ system prompt lists the statements of the components from the repo root to its s
 an approval for a spec write, removing a `holds` or a `by` line, or turning a `holds` into
 `unverified`, is under `Weakens:`. The chart shows `holds 3/5` on a card and lists each
 statement with its verdict and tests in the inspector.
+
+Statements a model proposes (the answers of a submitted review queue, a chart revise or a
+description refresh) are written into the component's block as
+`unverified "<text>" reason "proposed by model"` lines, through the same spec write as a
+person's edit; a statement already in the block is not added twice. A reviewer turns one
+into a `holds` by naming the tests that prove it. No prose goes into `.connor.jsonc`.
 
 ### Machines
 

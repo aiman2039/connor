@@ -222,8 +222,11 @@ async fn bisect_fills_answers_splits_and_submits_the_scope_queue() {
         "{:?}",
         notices(&c)
     );
-    let meta = std::fs::read_to_string(root.join("a/.connor.jsonc")).unwrap();
-    assert!(meta.contains("1. Name: rename"), "{meta}");
+    let spec = std::fs::read_to_string(root.join("a/.connor.md")).unwrap();
+    assert!(
+        spec.contains("unverified \"1. Name: rename\" reason \"proposed by model\""),
+        "{spec}"
+    );
     let id = c.app.status.thread_id.clone().unwrap();
     let saved = QueueStore::new(&root).load(&id).unwrap();
     assert_eq!(saved.items().len(), 3);

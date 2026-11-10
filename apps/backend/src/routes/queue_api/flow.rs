@@ -17,6 +17,7 @@ use crate::queue::{ItemState, ProposedItems, ReviewItem, ReviewQueue};
 use crate::scope::{
     ComponentStatus, ConnorMetaLock, META_FILE, ScopeHelpers, WriteCheckInput, WriteGateDecision,
 };
+use crate::spec::{MODEL_REASON, SPEC_FILE, StatementWriter};
 
 const QUEUE_MAX_TOKENS: u32 = 8_000;
 
@@ -352,7 +353,7 @@ impl QueueFlow {
             })
             .collect();
         Some(format!(
-            "Review answers saved to the `{META_FILE}` of `{scope}`:\n{}",
+            "Review answers saved as `unverified` statements in the `{SPEC_FILE}` of `{scope}`:\n{}",
             lines.join("\n")
         ))
     }
@@ -459,12 +460,13 @@ impl QueueFlow {
         }
         let lock = ConnorMetaLock::acquire(root, scope)?;
         let mut meta = lock.read()?.unwrap_or_default();
-        for (item, answer) in drafted {
-            let line = format!("{}: {answer}", item.title);
-            if !meta.spec.contains(&line) {
-                meta.spec.push(line);
-            }
-        }
+        // The answers are statements a model proposed: `unverified` lines in the spec block,
+        // never prose in `.connor.jsonc`.
+        let lines: Vec<String> = drafted
+            .iter()
+            .map(|(item, answer)| format!("{}: {answer}", item.title))
+            .collect();
+        StatementWriter::propose(root, scope, &lines, MODEL_REASON)?;
         meta.status = Some(ComponentStatus::Approved);
         lock.save(&meta)
     }
@@ -474,6 +476,19 @@ impl QueueFlow {
 mod tests {
     use super::*;
     use crate::queue::{ProposedItems as Proposed, QueueStore, StageInput};
+
+    /// The `unverified` statements of `<folder>/.connor.md` with the model reason.
+    fn proposed(root: &Path, folder: &str) -> Vec<String> {
+        let Ok(text) = std::fs::read_to_string(root.join(folder).join(".connor.md")) else {
+            return Vec::new();
+        };
+        let spec = crate::spec::SpecParser::parse(&text, folder).unwrap();
+        spec.unverified
+            .iter()
+            .filter(|u| u.reason == MODEL_REASON)
+            .map(|u| u.text.clone())
+            .collect()
+    }
 
     fn root() -> crate::scope::TestRepo {
         let dir = crate::scope::TestRepo::new("queue-flow");
@@ -558,7 +573,14 @@ mod tests {
             "an open item is not in the note: {note}"
         );
         let meta = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
-        assert_eq!(meta.spec.len(), 2, "{:?}", meta.spec);
+        assert!(
+            meta.spec.is_empty(),
+            "no prose in .connor.jsonc: {:?}",
+            meta.spec
+        );
+        let lines = proposed(&root, "a");
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].ends_with(": strict"), "{lines:?}");
         assert_eq!(meta.status, Some(ComponentStatus::Approved));
         let states: Vec<&str> = queue.items().iter().map(|i| i.state.label()).collect();
         assert_eq!(states, ["locked", "unanswered", "locked"]);
@@ -595,8 +617,10 @@ mod tests {
             "answered",
             "nothing changed"
         );
-        let meta = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
-        assert!(meta.spec.is_empty(), "nothing saved while blocked");
+        assert!(
+            proposed(&root, "a").is_empty(),
+            "nothing saved while blocked"
+        );
 
         let SubmitOutcome::Submitted { saved, .. } = submit(&root, &mut queue, &["b/file.rs"])
         else {
@@ -655,8 +679,7 @@ mod tests {
                 .map(|_| ())
             })
             .unwrap();
-        let meta = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
-        assert_eq!(meta.spec.len(), 1, "{:?}", meta.spec);
+        assert_eq!(proposed(&root, "a").len(), 1);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

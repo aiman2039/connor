@@ -497,7 +497,7 @@ impl Controller {
                     self.change_thread("add the review answers", |t| t.add_context(&note))?;
                 }
                 format!(
-                    "batch submitted: {saved} answer(s) saved to the `.connor.jsonc` of `{scope}`"
+                    "batch submitted: {saved} answer(s) saved as `unverified` statements in the `.connor.md` of `{scope}`"
                 )
             }
             SubmitOutcome::Blocked(blocked) => {

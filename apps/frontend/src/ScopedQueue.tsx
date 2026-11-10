@@ -251,7 +251,7 @@ export function ScopedQueue({
             <button
               className="primary grow"
               disabled={!queueAskableItems(queue.items) || Boolean(busy)}
-              title="Saves the answered items to this scope's .connor.jsonc and tells the agent"
+              title="Saves the answered items as unverified statements in this scope's .connor.md and tells the agent"
               onClick={() => void submit().catch((e) => notifyError(e))}
             >
               Submit batch

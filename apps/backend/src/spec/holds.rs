@@ -113,6 +113,47 @@ impl HoldsDraft {
     }
 }
 
+/// Writes statements that a person or a model proposed into a component's `.connor.md`.
+pub struct StatementWriter;
+
+/// The reason of a statement that a model proposed (the review queue, a description refresh).
+pub const MODEL_REASON: &str = "proposed by model";
+
+impl StatementWriter {
+    /// Adds each new statement as `unverified "<text>" reason "<reason>"` to the block of
+    /// `<folder>/.connor.md`, creating a minimal spec when the folder has none. True when the
+    /// file changed. A spec that does not parse is left alone (an error).
+    pub fn propose(
+        workspace_root: &Path,
+        folder: &str,
+        statements: &[String],
+        reason: &str,
+    ) -> Result<bool, crate::error::BackendError> {
+        let folder = ScopeHelpers::normalize_rel_folder(folder);
+        let path = workspace_root.join(&folder).join(SPEC_FILE);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(_) => format!("# {folder}\n\n```connor\ncomponent {folder}\n```\n"),
+        };
+        if SpecParser::parse(&text, &folder).is_err() {
+            return Err(crate::error::BackendError::BadRequest {
+                reason: format!("`{folder}/{SPEC_FILE}` does not parse; fix it first"),
+            });
+        }
+        let Some(edited) = super::SpecEditor::add_unverified(&text, &folder, statements, reason)
+        else {
+            return Ok(false);
+        };
+        crate::scope::AtomicFile::write(&path, edited.as_bytes()).map_err(|source| {
+            crate::error::BackendError::Io {
+                path: path.display().to_string(),
+                source,
+            }
+        })?;
+        Ok(true)
+    }
+}
+
 /// The statements an agent must keep true, for its system prompt.
 pub struct StatementPrompt;
 
@@ -165,6 +206,23 @@ impl StatementPrompt {
 #[cfg(test)]
 mod tests {
     use crate::spec::{EvidenceTest, SpecParser, StatementPrompt};
+
+    #[test]
+    fn proposed_statements_become_unverified_lines() {
+        use crate::spec::{MODEL_REASON, StatementWriter};
+        let dir = crate::scope::TestRepo::new("statement-writer");
+        std::fs::create_dir_all(dir.join("a")).unwrap();
+        let lines = ["Saves once".to_string()];
+        assert!(StatementWriter::propose(&dir, "a", &lines, MODEL_REASON).unwrap());
+        let text = std::fs::read_to_string(dir.join("a/.connor.md")).unwrap();
+        assert!(
+            text.contains("component a\nunverified \"Saves once\" reason \"proposed by model\"\n"),
+            "{text}"
+        );
+        assert!(!StatementWriter::propose(&dir, "a", &lines, MODEL_REASON).unwrap());
+        std::fs::write(dir.join("a/.connor.md"), "no block").unwrap();
+        assert!(StatementWriter::propose(&dir, "a", &lines, MODEL_REASON).is_err());
+    }
 
     #[test]
     fn the_prompt_lists_statements_from_root_to_scope() {
