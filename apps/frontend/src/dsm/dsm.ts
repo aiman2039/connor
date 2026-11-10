@@ -1,5 +1,6 @@
 import { claimsOverlay, type OverlayStatus } from '../chart/claims.js';
 import { within } from '../chart/chartView.js';
+import { isCountedEdge } from '../counted/counted.js';
 import { layerIndex, layerModel } from '../layers/layers.js';
 import type { CheckResponse, FlowEdge, FlowNode } from '../api/types.js';
 
@@ -18,7 +19,7 @@ export interface DsmCell {
   labels: string[];
   /** First `file:line` of the code edges. */
   evidence: string | null;
-  /** Every code edge is a name or text match (imports, HTTP), which the check does not count. */
+  /** Every code edge is one the check does not count (import names, HTTP paths, model edges). */
   inferred: boolean;
 }
 
@@ -70,12 +71,6 @@ function isCodeEdge(edge: FlowEdge): boolean {
   return edge.kind !== 'contains' && edge.kind !== 'uses' && edge.kind !== 'proposal';
 }
 
-/** An edge `connor check` also counts: a resolved (SCIP) reference or a manifest line.
- *  Import-name matches (`call-import`) and textual HTTP matches are not. */
-export function isCheckedEdge(edge: Pick<FlowEdge, 'kind' | 'inferred'>): boolean {
-  return (edge.kind === 'data-flow' || edge.kind === 'dependency') && !edge.inferred;
-}
-
 /** Builds the matrix from the components graph and an optional check run. */
 export function buildDsm(
   nodes: readonly Pick<FlowNode, 'id' | 'folder'>[],
@@ -101,7 +96,7 @@ export function buildDsm(
     const to = folderOf.get(edge.to);
     if (!from || !to || from === to) continue;
     const c = cell(from, to);
-    c.inferred = (c.count === 0 || c.inferred) && !isCheckedEdge(edge);
+    c.inferred = (c.count === 0 || c.inferred) && !isCountedEdge(edge);
     c.count += edgeCount(edge);
     if (edge.label) c.labels.push(edge.label);
     c.evidence ??= edge.evidence ?? null;

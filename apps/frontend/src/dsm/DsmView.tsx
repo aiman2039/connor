@@ -28,7 +28,7 @@ const STATE_TEXT: Record<LegendKey, string> = {
   invalid: 'invalid uses',
   unchecked: 'unchecked',
   code: 'code only',
-  inferred: 'name match, not checked',
+  inferred: 'not counted by check',
 };
 
 const LEGEND: LegendKey[] = ['ok', 'undeclared', 'forbidden', 'unused', 'cycle', 'excepted', 'invalid', 'unchecked', 'code', 'inferred'];

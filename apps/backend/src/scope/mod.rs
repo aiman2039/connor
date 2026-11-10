@@ -943,7 +943,9 @@ impl GraphScanHelpers {
                         .to_string(),
                         label: Some(inferred.label.clone()),
                         evidence: Some(inferred.evidence.clone()),
-                        inferred: !inferred.approved,
+                        // Approved or not, a model edge is not resolved from code:
+                        // `connor check` does not count it, so the chart draws it faint.
+                        inferred: true,
                         data_type: inferred.data_type.clone(),
                     });
                 }
@@ -1382,6 +1384,29 @@ mod tests {
         let path = root.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn model_edges_are_inferred_even_when_approved() {
+        let root = temp_root("model-edges");
+        write(&root, ".connor.jsonc", "{}");
+        write(&root, "b/.connor.jsonc", "{}");
+        write(
+            &root,
+            "a/.connor.jsonc",
+            r#"{ "inferredEdges": [
+                { "to": "b", "label": "serves", "dataType": null, "evidence": "a/x.rs:1", "approved": true },
+                { "to": ".", "label": "maybe", "dataType": null, "evidence": "a/x.rs:2", "approved": false }
+            ] }"#,
+        );
+        let graph = GraphScanHelpers::scan_workspace(&root).unwrap();
+        let model: Vec<(&str, bool)> = graph
+            .edges
+            .iter()
+            .filter(|e| e.kind != "contains")
+            .map(|e| (e.kind.as_str(), e.inferred))
+            .collect();
+        assert_eq!(model, [("data-flow", true), ("proposed", true)]);
     }
 
     #[test]

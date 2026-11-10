@@ -37,6 +37,7 @@ import {
   type Proposal,
 } from './chart/chartView.js';
 import { hasLayers, layerModel, layerPartitions, upwardEdges } from './layers/layers.js';
+import { UNCOUNTED_CLASS, UNCOUNTED_DASH, canShowViolation, countedPairs, isUncounted, uncountedOpacity } from './counted/counted.js';
 import { OVERLAY_STYLE, boundaryCount, boundaryMarks, claimsOverlay, placeClaims, uncoveredEdges } from './chart/claims.js';
 import { ChartLegend } from './lens/ChartLegend.js';
 import { COMPARE_STYLE, FLOW_STEP_STYLE } from './lens/legend.js';
@@ -1835,12 +1836,16 @@ export default function App() {
     ];
   });
 
+  // The chart follows the check: an edge it does not count is faint and never red.
+  const counted = countedPairs(visibleEdges);
+  const uncounted = drawnEdges.filter((e) => isUncounted(e, counted)).length;
   const rfEdges: Edge[] = drawnEdges.map((e, i) => denseEdge(e, i));
   function denseEdge(e: BundledEdge, i: number): Edge {
     const onRoute = routeEdges.has(edgeKey(e));
     const out = focusId !== null && e.from === focusId;
     const inc = focusId !== null && e.to === focusId;
     const strong = onRoute || out || inc;
+    const faint = isUncounted(e, counted);
     const points = routedPoints(e);
     const color = onRoute ? 'var(--edge-route)' : out ? 'var(--accent)' : inc ? 'var(--edge-in)' : 'var(--edge-idle)';
     return {
@@ -1857,11 +1862,11 @@ export default function App() {
       style: {
         stroke: color,
         strokeWidth: strong ? 2 : 1,
-        opacity: strong ? 1 : focusId !== null ? (dense ? 0.12 : 0.6) : dense ? 0.35 : 0.8,
-        strokeDasharray: e.inferred ? '5 4' : e.kind === 'uses' ? '2 4' : undefined,
+        opacity: Math.min(strong ? 1 : focusId !== null ? (dense ? 0.12 : 0.6) : dense ? 0.35 : 0.8, faint ? uncountedOpacity(strong) : 1),
+        strokeDasharray: e.inferred || faint ? UNCOUNTED_DASH : e.kind === 'uses' ? '2 4' : undefined,
       },
       // Labels on hover only: the gaps between cards are too narrow for them.
-      className: 'edge-faint',
+      className: faint ? `edge-faint ${UNCOUNTED_CLASS}` : 'edge-faint',
     };
   }
   const flowRfEdges: Edge[] = (flowView?.edges ?? []).flatMap((f, i) => {
@@ -1967,7 +1972,7 @@ export default function App() {
   const upward = layerParts ? upwardEdges(visibleEdges, layerParts, layers.order.length) : null;
   const canvasEdges: Edge[] = [...rfEdges, ...overlayRfEdges, ...flowRfEdges, ...threadRfEdges, ...diffRfEdges, ...runtimeRfEdges, ...proposalRfEdges].map(
     (e) =>
-      upward?.has(`${e.source}→${e.target}`) && !(selectedEdge && e.source === selectedEdge.from && e.target === selectedEdge.to)
+      upward?.has(`${e.source}→${e.target}`) && canShowViolation(e) && !(selectedEdge && e.source === selectedEdge.from && e.target === selectedEdge.to)
         ? {
             ...e,
             className: `${e.className ?? ''} edge-upward`.trim(),
@@ -2663,7 +2668,7 @@ export default function App() {
                 {overlayActive && claimCount > 0 && claimPlacements && <ClaimsFooter claims={checkData.claims} placements={claimPlacements} onPick={openClaims} />}
                 {boundariesOn && !boundaryOf && ` · ${boundaryCount(checkData.claims, visibleFolders)} boundaries (select a card)`}
               </span>
-              <ChartLegend groups={lensLegend(view, { code: overview && depEdges.length > 0, proposals: proposals.size, upward: upward?.size ?? 0 })} />
+              <ChartLegend groups={lensLegend(view, { code: overview && depEdges.length > 0, proposals: proposals.size, upward: upward?.size ?? 0, uncounted })} />
               <span className="canvas-foot-right">
                 {selectedIds.size > 1 && `${selectedIds.size} selected`}
                 <button
