@@ -7,7 +7,8 @@
 //! - Neither available: commands run unsandboxed and the caller says so.
 //!
 //! A write policy also protects files that decide what Connor runs or allows: component
-//! specs, `.git`, `.connor-state`, the API baseline and the repo-local settings file
+//! specs, `.git`, `.connor-state`, `.connor-cache` (the SCIP index and the evidence passes
+//! the check and the turn gate trust), the API baseline and the repo-local settings file
 //! (`.connor/settings.local.jsonc`, it may set worktree scripts) stay read-only inside a writable
 //! scope. Seatbelt denies them by path. Bubblewrap can only re-bind paths that exist, so
 //! a new spec file or baseline is found by comparing [`WritePolicy::spec_files`] after
@@ -30,7 +31,12 @@ use crate::spec::SPEC_FILE;
 /// Folders the protected-file scan does not enter: build output and dependencies.
 const UNSCANNED_DIRS: [&str; 4] = ["target", "node_modules", ".git", ".connor-state"];
 /// Folders in the repo where a sandboxed command may write anything, also spec-named files.
-const SCRATCH_DIRS: [&str; 2] = ["target", ".connor-cache"];
+const SCRATCH_DIRS: [&str; 1] = ["target"];
+/// Repo folders a sandboxed command can never write. `.connor-cache` holds what the check
+/// and the turn gate take as true without re-running it (the SCIP index, evidence passes):
+/// a planted file there would pass the gate. The whole folder, so it cannot be renamed and
+/// replaced by a symlink either.
+pub(super) const PROTECTED_DIRS: [&str; 3] = [".git", ".connor-state", ".connor-cache"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sandbox {
@@ -245,7 +251,7 @@ impl WritePolicy {
 
     /// The protected paths that exist today, for read-only binds.
     fn read_only_paths(&self) -> Vec<String> {
-        [".git", ".connor-state"]
+        PROTECTED_DIRS
             .into_iter()
             .map(|name| self.root.join(name))
             .chain(self.spec_files())
@@ -351,11 +357,14 @@ impl WritePolicy {
             .iter()
             .map(|dir| format!("(subpath {})", path(dir)))
             .collect();
+        let protected: Vec<String> = PROTECTED_DIRS
+            .iter()
+            .map(|dir| format!("(subpath {})", path(dir)))
+            .collect();
         let secrets = self.secret_regex();
         format!(
-            "(deny file-write* (regex #\"{specs}\") (subpath {}) (subpath {}) (literal {}) (literal {}))(allow file-write* {})(deny file-read-data file-write-unlink (regex #\"{secrets}\"))",
-            path(".git"),
-            path(".connor-state"),
+            "(deny file-write* (regex #\"{specs}\") {} (literal {}) (literal {}))(allow file-write* {})(deny file-read-data file-write-unlink (regex #\"{secrets}\"))",
+            protected.join(" "),
             path(BASELINE_FILE),
             path(LOCAL_FILE),
             scratch.join(" ")
@@ -584,6 +593,7 @@ mod tests {
         for tail in [
             ".git",
             ".connor-state",
+            ".connor-cache",
             "connor-api.json",
             ".connor/settings.local.jsonc",
             "a/.connor.jsonc",
@@ -624,6 +634,61 @@ mod tests {
         assert!(!local.exists());
     }
 
+    #[test]
+    fn seatbelt_profile_denies_the_trusted_caches_after_the_scope() {
+        let root = Path::new("/w/repo");
+        let rules = policy(root, &[]).seatbelt_rules();
+        let deny = rules.find("(deny file-write*").unwrap();
+        let cache = rules.find("(subpath \"/w/repo/.connor-cache\")").unwrap();
+        let scratch = rules.find("(allow file-write* (subpath \"/w/repo/target\"))");
+        assert!(deny < cache, "{rules}");
+        assert!(scratch.is_some_and(|at| at > cache), "{rules}");
+        assert_eq!(rules.matches(".connor-cache").count(), 1, "{rules}");
+    }
+
+    /// A sandboxed command cannot plant, replace or remove a cached index or evidence
+    /// pass, nor swap the cache folder for one it wrote: the check would trust it.
+    #[test]
+    fn a_sandboxed_command_cannot_forge_the_trusted_caches() {
+        let sandbox = Sandbox::detect();
+        if sandbox == Sandbox::None {
+            crate::scope::test_skip::skipped("no OS sandbox");
+            return;
+        }
+        let root = protected_repo("cache-real");
+        let policy = policy(&root, std::slice::from_ref(&root));
+        let run = |script: &str| {
+            let argv = sandbox.wrap(&["sh".into(), "-c".into(), script.into()], &policy);
+            std::process::Command::new(&argv[0])
+                .args(&argv[1..])
+                .current_dir(&root)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        };
+        for script in [
+            "echo x > .connor-cache/scip/rust/k.scip",
+            "echo x > .connor-cache/scip/rust/planted.scip",
+            "mkdir .connor-cache/scip/ts-root",
+            "echo pass > .connor-cache/evidence/key",
+            "rm .connor-cache/scip/rust/k.scip",
+            "mv .connor-cache moved",
+            "rm -rf .connor-cache",
+        ] {
+            assert!(!run(script), "{script} ran");
+        }
+        assert_eq!(
+            std::fs::read_to_string(root.join(".connor-cache/scip/rust/k.scip")).unwrap(),
+            "{}"
+        );
+        assert!(!root.join(".connor-cache/scip/rust/planted.scip").exists());
+        assert!(!root.join(".connor-cache/evidence/key").exists());
+        assert!(run(
+            "cat .connor-cache/scip/rust/k.scip && echo x > target/out"
+        ));
+    }
+
     /// A repo outside the temp folder with one of each protected path and a spec file in
     /// `target`.
     fn protected_repo(name: &str) -> PathBuf {
@@ -635,6 +700,8 @@ mod tests {
             "a",
             ".git/hooks",
             ".connor-state/threads",
+            ".connor-cache/scip/rust",
+            ".connor-cache/evidence",
             "target",
             ".connor",
         ] {
@@ -646,6 +713,7 @@ mod tests {
             "a/.connor.jsonc",
             "a/.connor.md",
             "target/.connor.jsonc",
+            ".connor-cache/scip/rust/k.scip",
         ] {
             std::fs::write(dir.join(file), "{}").unwrap();
         }
@@ -683,9 +751,17 @@ mod tests {
             ".connor-state/threads/t.jsonl",
             "connor-api.json",
             ".connor/settings.local.jsonc",
+            ".connor-cache/scip/rust/k.scip",
+            ".connor-cache/scip/rust/planted.scip",
+            ".connor-cache/scip/ts-root/k.scip",
+            ".connor-cache/evidence/key",
         ] {
             assert!(!try_write(denied), "{denied} was written");
         }
+        assert_eq!(
+            std::fs::read_to_string(root.join(".connor-cache/scip/rust/k.scip")).unwrap(),
+            "{}"
+        );
         assert!(!root.join("new/deep/.connor.jsonc").exists());
         for allowed in ["a/ok.rs", "target/tests/.connor.jsonc"] {
             assert!(try_write(allowed), "{allowed} was refused");

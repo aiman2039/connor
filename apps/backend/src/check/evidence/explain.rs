@@ -118,10 +118,11 @@ const C0032: &str = r#"C0032: a `holds` evidence test fails.
 `connor check --evidence` runs the `by` tests of every `holds` statement (Rust tests with
 `cargo test -p <package> -- --exact <path>`, one run per package; vitest tests with
 `npx vitest run <file> -t <title>`) through the agent's sandbox: the repo is read-only
-except `target`, `.connor-cache` and the toolchain caches. A test that fails, is ignored or
+except `target` and the toolchain caches. A test that fails, is ignored or
 does not build gives C0032 at its `by` line, with the end of its output. Every `by` test
 that passes at the current code makes the statement `proven`; a test with no result is
-`unchecked` (`evidence not run`). A pass is kept in `.connor-cache/evidence/` while the
+`unchecked` (`evidence not run`). A pass is kept in `.connor-cache/evidence/`, which
+sandboxed commands cannot write, while the
 test, the toolchain files (`rust-toolchain.toml`, `Cargo.lock`, `package-lock.json`) and
 the sources of the component and of the components it depends on are unchanged, so a
 plain `connor check` shows it as `proven` without running anything. Evidence runs only in

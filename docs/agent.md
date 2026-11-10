@@ -157,11 +157,13 @@ to allowed folders.
   cannot write `~/.cargo/bin`, `~/.cargo/config.toml` or `~/.rustup`: code placed there
   would run later outside the sandbox.
 - Files that decide what Connor runs or allows stay read-only in a writable scope: every
-  `.connor.jsonc` and `.connor.md`, `.git`, `.connor-state`, and `connor-api.json` at the
-  repo root. The `write_file` and `edit_file` gates apply the same rules. A sandboxed
+  `.connor.jsonc` and `.connor.md`, `.git`, `.connor-state`, `.connor-cache` (the SCIP
+  index and the evidence passes the check and the turn gate trust) and `connor-api.json`
+  at the repo root. The `write_file` and `edit_file` gates apply the same rules. A sandboxed
   command that makes a new spec file or baseline has it removed, and the user is asked to run the
-  command without the sandbox. `target` and `.connor-cache` are exempt: they hold build
-  output only.
+  command without the sandbox. `target` is exempt: it holds build output only. A
+  sandboxed `connor check` still runs: an index it has to build goes to a temp file and
+  is not cached.
 - Secret files (`.env*`, the same name rule as `read_file`) cannot be read. Seatbelt
   refuses the read at any path, and refuses to delete or rename them. Bubblewrap mounts
   an empty file or folder over those in the repo and its main checkout when the command
