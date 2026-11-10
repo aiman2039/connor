@@ -72,6 +72,20 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     reviewed. "Refresh stale" asks the model to rewrite stale descriptions (saved as
     `draft`).
   - Trace: walk calls and data flow from the selected node.
+- **Matrix** (toolbar or canvas menu "Dependency matrix", components view): a dependency
+  structure matrix of all components in place of the chart. Row uses column; a cell counts
+  the symbols that cross (calls plus types, HTTP routes, a manifest line counts 1). Cells
+  are colored by `connor check` (run when the matrix opens): green = declared `uses`, red =
+  undeclared, bold red = forbidden by `never`, amber = declared but unused, allowed or
+  unchecked, red = part of a cycle, grey = code the check does not judge (a parent into its
+  own child), faint italic = a name match the check does not count (an import name or an
+  HTTP path). Each row shows fan-in (In), fan-out (Out) and instability `Out / (In + Out)`
+  over the dependencies `connor check` counts; a declared but unused `uses`, a parent into
+  its own child and a name match do not count. Row order:
+  dependencies first (the default; a cell above the diagonal is outlined and shows a cycle,
+  cycle members are last with red names), name, or instability. Click a cell for its
+  symbols and evidence; click a name to show the component on the chart. The data is the
+  components graph and `/api/check`; there is no backend part.
 - **Layout**: Direction, Spacing, Arrows (Auto and Right-angled: routed right angles;
   Curved; remembered in this browser), Node detail. ELK places the cards and routes the edges around them, with a frame per folder on levels that are not dense. Switching between Files, Functions and Components keeps your place. Clicking into a component with no child components shows its parts (folders and files) with their import links. Edges of a moved card are drawn directly until "Reset positions". Large levels open with 32 cards; "Show 32 more" adds sections up to 128, and search finds the rest. "Arrange" lays out again and keeps nodes you
   moved; "Reset positions" forgets them. Node detail "Full" also shows whole cards on
