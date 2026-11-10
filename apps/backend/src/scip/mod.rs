@@ -100,6 +100,36 @@ pub struct ScipGraph {
     pub refs: Vec<ScipRef>,
     /// Indexer problems that did not stop the build (for example a missing TS indexer).
     pub warnings: Vec<String>,
+    /// References to symbols defined outside the workspace (crates, the standard library,
+    /// npm packages), one per file, package, path and test flag.
+    pub externals: Vec<ExternalRef>,
+}
+
+/// A reference to a symbol the index does not define: third-party code.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ExternalRef {
+    pub from_file: String,
+    /// The package manager of the SCIP symbol (`cargo`, `npm`).
+    pub manager: String,
+    /// The package name (`serde`, `std`, `@xyflow/react`).
+    pub package: String,
+    /// The symbol's path inside the package, outermost first (`["fs", "read_to_string"]`).
+    pub path: Vec<String>,
+    /// The reference is in test code.
+    pub from_test: bool,
+    /// 1-based line of the first such reference in `from_file`.
+    pub line: u32,
+}
+
+impl ExternalRef {
+    /// `(manager, package)` of a global SCIP symbol: `rust-analyzer cargo serde 1.0.0 …`.
+    pub fn package_of(symbol: &str) -> Option<(&str, &str)> {
+        let mut parts = symbol.splitn(5, ' ');
+        let _scheme = parts.next()?;
+        let manager = parts.next()?;
+        let package = parts.next()?;
+        (!manager.is_empty() && !package.is_empty() && package != ".").then_some((manager, package))
+    }
 }
 
 impl ScipGraph {
@@ -260,6 +290,7 @@ impl ScipHelpers {
                     let part = Self::graph_from_index(workspace_root, &index, &plan.prefix);
                     merged.symbols.extend(part.symbols);
                     merged.refs.extend(part.refs);
+                    merged.externals.extend(part.externals);
                     merged.index.push(status);
                 }
                 Err(err) => errors.push(err),
@@ -285,6 +316,7 @@ impl ScipHelpers {
         };
         merged.refs.sort_by_key(key);
         merged.refs.dedup_by(|a, b| key(a) == key(b));
+        merged.externals.sort();
         Ok(merged)
     }
 
@@ -412,10 +444,41 @@ impl ScipHelpers {
             });
         }
 
+        // External symbol -> (manager, package, path), parsed once per symbol.
+        type Package = Option<(String, String, Vec<String>)>;
+        let mut external_of: BTreeMap<&str, Package> = BTreeMap::new();
+        let mut externals: BTreeMap<(String, String, String, Vec<String>, bool), u32> =
+            BTreeMap::new();
         for doc in &index.documents {
             let file = Self::join_prefix(prefix, &doc.relative_path);
             for occ in &doc.occurrences {
                 if occ.symbol_roles & 1 != 0 || occ.symbol.starts_with("local ") {
+                    continue;
+                }
+                if !defs.contains_key(&occ.symbol) {
+                    let package = external_of
+                        .entry(occ.symbol.as_str())
+                        .or_insert_with(|| {
+                            let (manager, package) = ExternalRef::package_of(&occ.symbol)?;
+                            let path = SymbolPath::parse(&occ.symbol)
+                                .map(|p| p.segments)
+                                .unwrap_or_default();
+                            Some((manager.to_string(), package.to_string(), path))
+                        })
+                        .clone();
+                    if let (Some((manager, package, path)), Some(line0)) =
+                        (package, occ.range.first())
+                    {
+                        let line = (*line0 as u32) + 1;
+                        let from_test = spans_cache
+                            .entry(file.clone())
+                            .or_insert_with(|| Self::file_spans(workspace_root, &file))
+                            .is_test(line);
+                        externals
+                            .entry((file.clone(), manager, package, path, from_test))
+                            .and_modify(|first: &mut u32| *first = (*first).min(line))
+                            .or_insert(line);
+                    }
                     continue;
                 }
                 let (Some((to_file, _)), Some(to_id), Some(line0)) = (
@@ -472,6 +535,19 @@ impl ScipHelpers {
                 });
             }
         }
+        graph.externals = externals
+            .into_iter()
+            .map(
+                |((from_file, manager, package, path, from_test), line)| ExternalRef {
+                    from_file,
+                    manager,
+                    package,
+                    path,
+                    from_test,
+                    line,
+                },
+            )
+            .collect();
         graph
     }
 

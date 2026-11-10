@@ -19,6 +19,9 @@
 //! never apps/frontend
 //! expose CheckCommand, Phase
 //! stability unstable
+//! uses crate:serde, crate:tokio
+//! never npm:axios
+//! effects none
 //! allow C0004 apps/backend/src/llm reason "migration until v2"
 //! flow check
 //!   apps/cli.CheckCommand::execute -> apps/backend/src/check.CheckHelpers::run
@@ -41,6 +44,7 @@ mod machine;
 mod markdown;
 mod mermaid;
 mod migrate;
+mod packages;
 mod parser;
 
 use serde::Serialize;
@@ -50,6 +54,7 @@ pub use editor::SpecEditor;
 pub use markdown::{SpecBlock, SpecMarkdown};
 pub use mermaid::{MermaidHelpers, MermaidVerdicts};
 pub use migrate::{MigrateHelpers, MigrateOutcome};
+pub use packages::{EffectRef, EffectSet, EffectsDecl, PackageManager, PackageRef, PackageRules};
 pub use parser::SpecParser;
 
 /// Stable ids of spec claims, the same in `connor check` and the Mermaid export.
@@ -95,6 +100,9 @@ pub struct Spec {
     pub acyclic: bool,
     /// `stability stable|unstable`; stable when not written.
     pub stability: Stability,
+    /// Third-party packages and effects.
+    #[serde(skip_serializing_if = "PackageRules::is_empty")]
+    pub packages: PackageRules,
 }
 
 /// How a public API change of the component is reported (C0013 or C0020).

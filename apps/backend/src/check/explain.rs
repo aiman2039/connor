@@ -29,9 +29,125 @@ impl Code {
             Self::C0018 => C0018,
             Self::C0019 => C0019,
             Self::C0020 => C0020,
+            Self::C0021 => C0021,
+            Self::C0022 => C0022,
+            Self::C0023 => C0023,
         }
     }
 }
+
+const C0021: &str = r#"C0021: a component uses a third-party package that its spec does not permit.
+
+`never crate:<name>` and `never npm:<name>` forbid a package; `never crate:std::process`
+forbids one module of it. Connor reads the component's own `Cargo.toml` and
+`package.json` (not dev or test sections, not workspace packages) and the non-test
+references from its code to symbols outside the workspace.
+
+Once a component lists one package in `uses` (`uses crate:serde`), its list of that kind
+is closed: every crate (or npm package) it depends on must be listed. With its own
+manifest, the manifest is compared; without one, the packages its code references are.
+`std`, `core`, `alloc`, `proc_macro`, `test`, `typescript` and `@types/*` need no entry.
+
+Why it matters: a package choice is a design decision. A forbidden or unlisted package
+that an agent adds without review shows up here.
+
+Example:
+
+    a/.connor.md:
+      ```connor
+      component a
+      uses crate:serde
+      never crate:reqwest
+      ```
+
+    a/Cargo.toml:
+      [dependencies]
+      serde = "1"
+      reqwest = "0.12"
+
+    error[C0021]: `a` uses `crate:reqwest`, which its spec forbids (a/Cargo.toml)
+      --> a/.connor.md:4
+
+Fix: remove the dependency, or change the spec: add the package to `uses`, or remove the
+`never` entry when the boundary is wrong.
+
+Suppress: you can suppress this finding. The target is the package as written:
+
+    allow C0021 crate:reqwest reason "removed with the v2 client"
+
+Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
+"#;
+
+const C0022: &str = r#"C0022: a declared third-party package is not used.
+
+`uses crate:<name>` or `uses npm:<name>` declares a package. Connor reports it when the
+component's own manifest does not list it and its non-test code does not reference it.
+
+Why it matters: a stale entry keeps a closed `uses` list from saying what the component
+really depends on.
+
+Example:
+
+    a/.connor.md:
+      ```connor
+      component a
+      uses crate:serde, crate:regex
+      ```
+
+    error[C0022]: `a` declares `crate:regex` but does not use it
+      --> a/.connor.md:3
+
+Fix: remove the entry from `uses`, or add the dependency the spec plans.
+
+Suppress: you can suppress this finding. The target is the package as written:
+
+    allow C0022 crate:regex reason "used from the next change"
+
+Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
+"#;
+
+const C0023: &str = r#"C0023: a component has an effect that its spec forbids.
+
+The root `.connor.md` names effect sets: `effect net = crate:reqwest, crate:std::net`.
+A component forbids one with `never effect net`, or permits only some with
+`effects fs` (`effects none` permits none). Connor reports an effect when the
+component's non-test code references a member of the set, or its own manifest lists a
+member that is a whole package. Only the component's own code counts: a call into
+another component that has the effect does not.
+
+Why it matters: "pure, no I/O, no network" was prose. Now it is checked.
+
+Example:
+
+    .connor.md:
+      ```connor
+      component .
+      effect net = crate:reqwest, crate:std::net
+      ```
+
+    a/.connor.md:
+      ```connor
+      component a
+      effects none
+      ```
+
+    a/src/lib.rs:
+      pub fn fetch() { let _ = std::net::TcpStream::connect("x:1"); }
+
+    error[C0023]: `a` has effect `net` through `crate:std::net`, but its `effects` list does not name it (a/src/lib.rs:1)
+      --> a/.connor.md:3
+
+Fix: move the effect into a component that permits it, or change `effects`.
+
+Suppress: you can suppress this finding. The target is `effect:<name>`:
+
+    allow C0023 effect:net reason "health check, moved out in the next change"
+
+Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
+"#;
 
 const C0014: &str = r#"C0014: a component owns too much code directly (warning).
 

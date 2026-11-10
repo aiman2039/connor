@@ -99,19 +99,41 @@ impl SpecDiff {
     }
 
     fn uses(spec: &Spec) -> BTreeSet<String> {
+        let packages = spec.packages.uses.iter().map(|p| p.text());
         spec.uses
             .iter()
-            .map(|f| format!("uses {}", f.folder))
+            .map(|f| f.folder.clone())
+            .chain(packages)
+            .map(|target| format!("uses {target}"))
             .collect()
     }
 
+    /// `never` folders, packages and effects, `effects` lists and effect sets: each one
+    /// forbids something.
     fn nevers(spec: &Spec) -> BTreeSet<String> {
-        spec.never
+        let rules = &spec.packages;
+        let folders = spec.never.iter().map(|f| {
+            let direct = if f.direct { "direct " } else { "" };
+            format!("never {direct}{}", f.folder)
+        });
+        let packages = rules.never.iter().map(|p| format!("never {}", p.text()));
+        let effects = rules
+            .never_effects
             .iter()
-            .map(|f| {
-                let direct = if f.direct { "direct " } else { "" };
-                format!("never {direct}{}", f.folder)
-            })
+            .map(|e| format!("never effect {}", e.name));
+        let declared = rules.effects.iter().map(|e| match e.allowed.as_slice() {
+            [] => "effects none".to_string(),
+            allowed => format!("effects {}", allowed.join(", ")),
+        });
+        let sets = rules.effect_sets.iter().map(|set| {
+            let members: Vec<String> = set.members.iter().map(|m| m.text()).collect();
+            format!("effect {} = {}", set.name, members.join(", "))
+        });
+        folders
+            .chain(packages)
+            .chain(effects)
+            .chain(declared)
+            .chain(sets)
             .collect()
     }
 
@@ -168,6 +190,7 @@ impl SpecDiff {
             machines: Vec::new(),
             acyclic: true,
             stability: super::Stability::Stable,
+            packages: super::PackageRules::default(),
         }
     }
 }
