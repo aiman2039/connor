@@ -60,6 +60,11 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   - Flow: draw a flow from a `.connor.md`.
   - Compare: diff the components graph at a base revision (default `HEAD~10`) with the
     working tree.
+  - History: "Trend" draws a small line of findings per commit on each component card
+    that had a finding, and the total in the panel, for the last 20 commits (first-parent,
+    oldest left). The counts come from saved check runs (see
+    [check.md](check.md#findings-trend)); a commit with no saved run is a gap. The slider
+    picks a commit and runs Compare against it, so the chart shows what changed since then.
   - Shade: shade components by files changed in the last 10 commits plus uncommitted work.
   - Violations (on by default in the components view): the claims from `connor check` on
     the edges. Green = proven `uses`, amber dashed = declared but unused, amber dotted =

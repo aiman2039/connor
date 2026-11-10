@@ -34,7 +34,7 @@ use chat::{ChatArgs, ChatCommand};
 use clap::{Parser, Subcommand, ValueEnum};
 use connor_backend::acp::{AcpServer, AcpServerInput};
 use connor_backend::agent::{RunMachine, ThreadStore};
-use connor_backend::check::{CheckHelpers, CheckMode, CheckReport, Code, Verdict};
+use connor_backend::check::{CheckHelpers, CheckHistory, CheckMode, CheckReport, Code, Verdict};
 use connor_backend::fix::{FixHelpers, FixOptions};
 use connor_backend::init::InitHelpers;
 use connor_backend::llm::ModelSettings;
@@ -309,6 +309,13 @@ impl CheckCommand {
         };
         let report =
             CheckHelpers::run(&root, &ScipIndex::new(), mode).map_err(|err| err.to_string())?;
+        // The findings trend of the chart; a failed save never fails the check.
+        if let Err(err) = CheckHistory::record(&root, &report) {
+            let _ = writeln!(
+                std::io::stderr(),
+                "warning: cannot save the check history: {err}"
+            );
+        }
         let output = match format {
             CheckFormat::Text if *verbose => {
                 RenderHelpers::text(&report)

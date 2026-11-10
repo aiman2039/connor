@@ -4,6 +4,7 @@ import type {
   AgentDecision,
   CheckResponse,
   FilePreview,
+  FindingsTrend,
   GraphDiff,
   HeatReport,
   RuntimeReport,
@@ -134,6 +135,8 @@ export const api = {
   dismissRequest: (id: string) => post<ChangeRequest>(`/api/requests/${id}/dismiss`),
   check: () => get<CheckResponse>('/api/check'),
   heat: () => get<HeatReport>('/api/heat'),
+  /** Saved check runs of the last `limit` commits, oldest first. */
+  checkHistory: (limit = 20) => get<FindingsTrend>(`/api/check/history?limit=${limit}`),
   /** Posts a `tracing` JSON-lines trace as is (no JSON wrapper). */
   runtime: (trace: Blob): Promise<RuntimeReport> =>
     request<RuntimeReport>('/api/graph/runtime', {

@@ -172,6 +172,12 @@ pub struct CompareQuery {
 }
 
 #[derive(Deserialize)]
+pub struct TrendQuery {
+    /// How many of the last commits; default 20, at most 100.
+    pub limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviseBody {
     #[serde(default)]
@@ -496,6 +502,21 @@ impl RouteHelpers {
             reason: format!("compare task failed: {err}"),
         })??;
         Ok(Json(diff))
+    }
+
+    pub(super) async fn findings_trend(
+        State(state): State<Arc<SharedState>>,
+        Query(query): Query<TrendQuery>,
+    ) -> Result<Json<crate::check::FindingsTrend>, BackendError> {
+        let root = state.workspace_root.clone();
+        let limit = query.limit.unwrap_or(20);
+        let trend =
+            tokio::task::spawn_blocking(move || crate::check::CheckHistory::trend(&root, limit))
+                .await
+                .map_err(|err| BackendError::Provider {
+                    reason: format!("trend task failed: {err}"),
+                })?;
+        Ok(Json(trend))
     }
 
     pub(super) async fn change_heat(
@@ -1491,6 +1512,34 @@ mod tests {
             hot,
             json!({ "range": "HEAD~1..working tree", "components": { "a": 2 } })
         );
+    }
+
+    #[tokio::test]
+    async fn check_api_saves_the_findings_trend_per_commit() {
+        let root = repo();
+        write(&root, ".gitignore", ".connor-cache/\n");
+        write(
+            &root,
+            ".connor.jsonc",
+            "{ \"title\": \"R\", \"oneLiner\": \"r\" }",
+        );
+        git(&root, &["init", "-q"]);
+        git(&root, &["config", "user.email", "t@t"]);
+        git(&root, &["config", "user.name", "t"]);
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "one"]);
+        let state = SharedState::new(root.to_path_buf(), Err("no model".to_string()));
+        let (status, _) = call(Arc::clone(&state), "GET", "/api/check", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        git(&root, &["commit", "-q", "--allow-empty", "-m", "two"]);
+        let (status, trend) = call(state, "GET", "/api/check/history?limit=5", None).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        let commits = trend["commits"].as_array().unwrap();
+        assert_eq!(commits.len(), 2);
+        assert_eq!(commits[0]["subject"], "one");
+        assert_eq!(commits[0]["entry"]["total"], 0);
+        assert_eq!(commits[0]["entry"]["dirty"], false);
+        assert!(commits[1]["entry"].is_null());
     }
 
     #[tokio::test]

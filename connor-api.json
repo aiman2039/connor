@@ -5557,6 +5557,102 @@
         "signature": "pub fn explain(self) -> &'static str"
       },
       {
+        "path": "connor_backend::check::history",
+        "kind": "Struct",
+        "name": "CheckHistory",
+        "signature": "pub struct CheckHistory"
+      },
+      {
+        "path": "connor_backend::check::history",
+        "kind": "Struct",
+        "name": "FindingsTrend",
+        "signature": "pub struct FindingsTrend"
+      },
+      {
+        "path": "connor_backend::check::history",
+        "kind": "Struct",
+        "name": "HistoryEntry",
+        "signature": "pub struct HistoryEntry"
+      },
+      {
+        "path": "connor_backend::check::history",
+        "kind": "Struct",
+        "name": "TrendCommit",
+        "signature": "pub struct TrendCommit"
+      },
+      {
+        "path": "connor_backend::check::history::CheckHistory",
+        "kind": "StaticMethod",
+        "name": "record",
+        "signature": "pub fn record(workspace_root: &Path, report: &CheckReport) -> Result<bool, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::history::CheckHistory",
+        "kind": "StaticMethod",
+        "name": "trend",
+        "signature": "pub fn trend(workspace_root: &Path, limit: usize) -> FindingsTrend"
+      },
+      {
+        "path": "connor_backend::check::history::FindingsTrend",
+        "kind": "Field",
+        "name": "commits",
+        "signature": "pub commits: Vec<TrendCommit, Global>"
+      },
+      {
+        "path": "connor_backend::check::history::HistoryEntry",
+        "kind": "Field",
+        "name": "at_ms",
+        "signature": "pub at_ms: u64"
+      },
+      {
+        "path": "connor_backend::check::history::HistoryEntry",
+        "kind": "Field",
+        "name": "components",
+        "signature": "pub components: BTreeMap<String, usize, Global>"
+      },
+      {
+        "path": "connor_backend::check::history::HistoryEntry",
+        "kind": "Field",
+        "name": "dirty",
+        "signature": "pub dirty: bool"
+      },
+      {
+        "path": "connor_backend::check::history::HistoryEntry",
+        "kind": "Field",
+        "name": "index",
+        "signature": "pub index: String"
+      },
+      {
+        "path": "connor_backend::check::history::HistoryEntry",
+        "kind": "Field",
+        "name": "total",
+        "signature": "pub total: usize"
+      },
+      {
+        "path": "connor_backend::check::history::TrendCommit",
+        "kind": "Field",
+        "name": "entry",
+        "signature": "pub entry: Option<HistoryEntry>"
+      },
+      {
+        "path": "connor_backend::check::history::TrendCommit",
+        "kind": "Field",
+        "name": "sha",
+        "signature": "pub sha: String"
+      },
+      {
+        "path": "connor_backend::check::history::TrendCommit",
+        "kind": "Field",
+        "name": "subject",
+        "signature": "pub subject: String"
+      },
+      {
+        "path": "connor_backend::check::history::TrendCommit",
+        "kind": "Field",
+        "name": "time",
+        "signature": "pub time: u64"
+      },
+      {
         "path": "connor_backend::check::list",
         "kind": "Struct",
         "name": "ComponentSummary",
@@ -11553,6 +11649,12 @@
         "signature": "pub struct TraceQuery"
       },
       {
+        "path": "connor_backend::routes::graph",
+        "kind": "Struct",
+        "name": "TrendQuery",
+        "signature": "pub struct TrendQuery"
+      },
+      {
         "path": "connor_backend::routes::graph::CompareQuery",
         "kind": "Field",
         "name": "base",
@@ -11803,6 +11905,12 @@
         "kind": "Field",
         "name": "mode",
         "signature": "pub mode: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::graph::TrendQuery",
+        "kind": "Field",
+        "name": "limit",
+        "signature": "pub limit: Option<usize>"
       },
       {
         "path": "connor_backend::routes::input",

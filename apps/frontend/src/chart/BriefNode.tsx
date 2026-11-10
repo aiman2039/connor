@@ -2,6 +2,8 @@ import { Handle, Position, useStore, type NodeProps } from '@xyflow/react';
 import { Icon } from '../ui/Icon.js';
 import { META_FILE } from '../files/componentFiles.js';
 import { EXTERNAL_KIND, OWN_FILES_KIND, hasSymbols } from './componentLevel.js';
+import { Sparkline } from './Sparkline.js';
+import type { TrendSeries } from './trend.js';
 
 export interface BriefNodeData {
   title: string;
@@ -20,6 +22,8 @@ export interface BriefNodeData {
   findings: number;
   /** Change heat 0..1 (0 = none / off). */
   heat: number;
+  /** Findings per commit, oldest first (History: Trend); absent when off or none. */
+  trend?: TrendSeries;
   /** New since the compared base revision. */
   added: boolean;
   /** Part of the declared flow drawn on the chart. */
@@ -120,6 +124,7 @@ export function BriefNode({ id, data, selected }: NodeProps) {
             ⚠ {d.findings}
           </span>
         )}
+        {d.trend && !compact && <Sparkline values={d.trend} />}
         {d.stale && (
           <span className="brief-stale" title={`Description may be out of date: ${d.staleReason ?? 'facts changed'}`}>
             stale

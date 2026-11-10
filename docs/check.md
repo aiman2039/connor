@@ -169,6 +169,21 @@ an allowed C0004.
 `GET /api/check` returns the same `claims`, `exceptions` and `snapshot`; `connor spec mermaid`
 and `/check` in the TUI read the same list.
 
+## Findings trend
+
+Each `connor check` run that reaches the last stage, and each `GET /api/check`, saves the
+finding count per component under HEAD in `.connor-cache/check-history.json` (local,
+git-ignored by `connor init`; the newest 200 commits are kept). A run with uncommitted
+changes is marked `dirty` and does not replace a clean run of the same commit. A run that
+stopped at an earlier stage (default `connor check` with findings, no `--all`) saves
+nothing. A failed save is a warning and never fails the check.
+
+`GET /api/check/history?limit=N` (default 20, at most 100) returns the last `N` commits on
+HEAD's first-parent line, oldest first: `{commits: [{sha, subject, time, entry}]}`, with
+`entry` = `{atMs, dirty, index, total, components}` or `null` when no run was saved for that
+commit. Old commits are not checked again: only commits that had a check run have counts.
+The chart's History overlay reads it.
+
 ## Output as SARIF
 
     connor check --format sarif > connor.sarif
