@@ -59,6 +59,15 @@ impl ThreadHost for FakeHost {
         })
     }
 
+    fn prompt(&self, id: &str, prompt: String) -> HostFuture<'_, Result<(), String>> {
+        let id = id.to_string();
+        Box::pin(async move {
+            self.states.lock().unwrap().insert(id.clone(), self.start);
+            self.prompts.lock().unwrap().push(format!("{id}: {prompt}"));
+            Ok(())
+        })
+    }
+
     fn rows(&self) -> Result<Vec<ThreadSummary>, String> {
         let mut rows = ThreadStore::new(&self.root)
             .summaries()
@@ -144,6 +153,14 @@ fn calls(list: Vec<(String, &str, Value)>) -> ModelResponse {
         })
         .collect();
     reply(blocks, StopReason::ToolUse)
+}
+
+fn prompt_call(id: &str, child: &str) -> (String, &'static str, Value) {
+    (
+        id.to_string(),
+        "prompt_thread",
+        json!({ "id": child, "prompt": "next" }),
+    )
 }
 
 fn spawn_call(id: &str, component: &str) -> (String, &'static str, Value) {
@@ -411,17 +428,23 @@ async fn plan_mode_refuses_spawn_thread_and_keeps_the_reads() {
         calls(vec![
             spawn_call("s1", "a"),
             ("l1".to_string(), "list_threads", json!({})),
+            prompt_call("p1", "kid"),
         ]),
         text("ok"),
     ]);
     lead.thread.plan = true;
+    lead.child("kid", "b", None);
     let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("kid", ThreadRunStatus::Done);
     lead.send(Some(&*host)).await;
     let results = lead.results();
     assert!(results[0].1);
     assert!(results[0].0.contains("plan mode is on"), "{}", results[0].0);
     assert!(!results[1].1, "{}", results[1].0);
-    assert!(lead.children().is_empty());
+    assert!(results[2].1);
+    assert!(results[2].0.contains("plan mode is on"), "{}", results[2].0);
+    assert!(lead.children().iter().all(|h| h.id == "kid"));
+    assert!(host.prompts.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -502,6 +525,24 @@ async fn wait_threads_wakes_on_a_state_change_and_makes_no_model_call() {
     assert!(results[0].0.starts_with("wait ended"), "{}", results[0].0);
     assert!(results[0].0.contains("`kid` done"), "{}", results[0].0);
     assert_eq!(lead.requests().len(), 2, "no model call while waiting");
+    // The frontends' status line: "waiting on 1 thread", before the result.
+    let waiting = lead
+        .events
+        .iter()
+        .position(|e| {
+            *e == AgentEvent::ThreadsWaiting {
+                tool_call_id: "w1".to_string(),
+                threads: 1,
+            }
+        })
+        .expect("a waiting event");
+    let result = lead
+        .events
+        .iter()
+        .position(|e| matches!(e, AgentEvent::ToolResult { .. }))
+        .unwrap();
+    assert!(waiting < result);
+    assert!(!lead.events[waiting].is_notice(), "display only, not saved");
 }
 
 #[tokio::test]
@@ -524,4 +565,90 @@ async fn a_cancel_ends_the_wait() {
     assert!(started.elapsed() < Duration::from_secs(4));
     assert!(lead.results()[0].1);
     assert_eq!(lead.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn prompt_thread_runs_a_stopped_child_and_refuses_a_working_blocked_or_other_thread() {
+    let mut lead = Lead::new(vec![
+        calls(vec![
+            prompt_call("p1", "done"),
+            prompt_call("p2", "busy"),
+            prompt_call("p3", "asks"),
+            prompt_call("p4", "other"),
+        ]),
+        text("ok"),
+    ]);
+    lead.child("done", "a", None);
+    lead.child("busy", "b", None);
+    let approval = Approval::Write {
+        path: "c1/x".to_string(),
+        reason: "r".to_string(),
+    };
+    lead.child("asks", "c1", Some(approval));
+    // A root thread the lead did not start.
+    let other = AgentThread::new("other".to_string(), "c2".to_string(), "g".to_string());
+    ThreadStore::new(&lead.root)
+        .create(&header("other", ThreadOrigin::Root, false), &other)
+        .unwrap();
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("done", ThreadRunStatus::Done);
+    host.set("busy", ThreadRunStatus::Working);
+    host.set("asks", ThreadRunStatus::Blocked);
+    host.set("other", ThreadRunStatus::Done);
+    lead.send(Some(&*host)).await;
+    let results = lead.results();
+    assert!(!results[0].1, "{}", results[0].0);
+    assert!(results[0].0.starts_with("sent the prompt to thread `done`"));
+    assert!(results[1].1);
+    assert!(results[1].0.contains("is working"), "{}", results[1].0);
+    assert!(results[2].1);
+    assert!(
+        results[2].0.contains("a write to `c1/x`") && results[2].0.contains("you cannot answer it"),
+        "{}",
+        results[2].0
+    );
+    assert!(results[3].1);
+    assert!(
+        results[3].0.contains("not a thread you started"),
+        "{}",
+        results[3].0
+    );
+    assert_eq!(*host.prompts.lock().unwrap(), ["done: next"]);
+    // The blocked child's request is still the user's.
+    let (_, asks, _) = ThreadStore::new(&lead.root).load("asks").unwrap();
+    assert!(asks.pending.is_some());
+}
+
+#[tokio::test]
+async fn prompt_thread_counts_toward_the_spawn_limits() {
+    // Ten prompts use the turn's ten calls: the spawn after them is refused.
+    let mut batch: Vec<_> = (1..=10)
+        .map(|n| prompt_call(&format!("p{n}"), "kid"))
+        .collect();
+    batch.push(spawn_call("s1", "b"));
+    let mut lead = Lead::new(vec![calls(batch), text("ok")]);
+    lead.child("kid", "a", None);
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Idle);
+    host.set("kid", ThreadRunStatus::Idle);
+    lead.send(Some(&*host)).await;
+    let results = lead.results();
+    assert!(results[..10].iter().all(|(_, err)| !err), "{results:?}");
+    assert!(results[10].1);
+    assert!(results[10].0.contains("at most 10"), "{}", results[10].0);
+
+    // Five working children: a sixth that would run again is refused.
+    let mut lead = Lead::new(vec![calls(vec![prompt_call("p1", "kid")]), text("ok")]);
+    lead.child("kid", "a", None);
+    let host = FakeHost::new(&lead.root, ThreadRunStatus::Working);
+    host.set("kid", ThreadRunStatus::Done);
+    for n in 1..=5 {
+        let id = format!("w{n}");
+        lead.child(&id, &format!("c{n}"), None);
+        host.set(&id, ThreadRunStatus::Working);
+    }
+    lead.send(Some(&*host)).await;
+    let (content, is_error) = &lead.results()[0];
+    assert!(is_error);
+    assert!(content.contains("at most 5"), "{content}");
+    assert!(host.prompts.lock().unwrap().is_empty());
 }

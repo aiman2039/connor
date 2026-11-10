@@ -5976,9 +5976,14 @@ button.topbar-icon {
   font-size: var(--fs-sm);
   color: var(--warn);
 }
-.fleet-actions {
+.fleet-actions,
+.fleet-confirm {
   flex-wrap: wrap;
   gap: 6px;
+}
+.fleet-confirm span {
+  font-size: var(--fs-sm);
+  color: var(--warn);
 }
 .fleet-diff pre {
   max-height: 260px;

@@ -24,7 +24,7 @@ interface Props {
   newDraft: NewDraft | null;
   setNewDraft: (draft: NewDraft | null) => void;
   fork: (draft: ForkDraft) => Promise<void>;
-  startThread: (scope: string, goal: string, context?: string, model?: string) => Promise<void>;
+  startThread: (scope: string, goal: string, context?: string, model?: string, orchestrate?: boolean) => Promise<void>;
   continueWith: (id: string, context: string) => Promise<void>;
 }
 
@@ -234,6 +234,18 @@ export function ThreadDialogs(p: Props) {
                 onChange={(model) => setNewDraft({ ...newDraft, model })}
               />
             </div>
+            <div className="field">
+              <span>Lead thread</span>
+              <button
+                role="switch"
+                aria-checked={!!newDraft.orchestrate}
+                className={`choice${newDraft.orchestrate ? ' on' : ''}`}
+                onClick={() => setNewDraft({ ...newDraft, orchestrate: !newDraft.orchestrate })}
+              >
+                <strong>{newDraft.orchestrate ? 'On: this thread may start threads' : 'Off'}</strong>
+                <small>A lead starts threads on components (each in its own worktree) and follows them. Their approvals come to you, not to the lead. Set only now.</small>
+              </button>
+            </div>
             <div className="row">
               <button onClick={() => setNewDraft(null)}>Cancel</button>
               <button
@@ -242,7 +254,7 @@ export function ThreadDialogs(p: Props) {
                 onClick={() => {
                   const d = newDraft;
                   setNewDraft(null);
-                  void startThread(d.scope.trim() || '.', d.goal, undefined, d.model);
+                  void startThread(d.scope.trim() || '.', d.goal, undefined, d.model, d.orchestrate);
                 }}
               >
                 Start

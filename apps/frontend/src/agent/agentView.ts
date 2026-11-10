@@ -354,10 +354,21 @@ export function childProgressLine(event: { component: string; child_thread: stri
   return `⇢ ${event.component} (thread ${event.child_thread}): step ${p.steps} · ${doing}${todos}`;
 }
 
+/** The status line of a lead's `wait_threads` call (#657). */
+export function waitingLine(threads: number): string {
+  return `⏳ waiting on ${threads} thread${threads === 1 ? '' : 's'}`;
+}
+
 /** The child status line after `event`: a progress event sets it; the delegation's own
- * events (started, paused, done, failed) clear it. */
+ * events (started, paused, done, failed) clear it. A lead's `wait_threads` sets it too,
+ * until a tool result. */
 export function childLineStep(line: string | null, event: AgentEvent): string | null {
   if (event.type === 'delegated') return null;
+  if (event.type === 'threads_waiting') {
+    const e = event as Extract<AgentEvent, { type: 'threads_waiting' }>;
+    return typeof e.threads === 'number' ? waitingLine(e.threads) : line;
+  }
+  if (event.type === 'tool_result' && line?.startsWith('⏳')) return null;
   if (event.type !== 'delegate_progress') return line;
   const e = event as Extract<AgentEvent, { type: 'delegate_progress' }>;
   return e.progress && typeof e.progress === 'object' && typeof e.component === 'string' ? childProgressLine(e) : line;

@@ -75,8 +75,11 @@ pub struct Transcript {
 pub struct LiveReply {
     pub text: String,
     pub reasoning: String,
-    /// What the child of a running `delegate` call does now, as one status line.
+    /// What the child of a running `delegate` call does now, or what a lead's
+    /// `wait_threads` call waits on, as one status line.
     pub child: Option<String>,
+    /// The `wait_threads` call the status line is for: its result ends the line.
+    pub waiting: Option<String>,
 }
 
 impl LiveReply {
@@ -84,6 +87,7 @@ impl LiveReply {
         self.text.clear();
         self.reasoning.clear();
         self.child = None;
+        self.waiting = None;
     }
 }
 
@@ -191,6 +195,19 @@ impl Transcript {
                 ));
                 return;
             }
+            // A lead's `wait_threads` (#657): one live status line until its result.
+            AgentEvent::ThreadsWaiting {
+                tool_call_id,
+                threads,
+            } => {
+                self.live.child = Some(Self::waiting_line(*threads));
+                self.live.waiting = Some(tool_call_id.clone());
+                return;
+            }
+            AgentEvent::ToolResult { id, .. } if self.live.waiting.as_ref() == Some(id) => {
+                self.live.child = None;
+                self.live.waiting = None;
+            }
             // Started, paused, done or failed: the notice line says it.
             AgentEvent::Delegated { .. } => self.live.child = None,
             // The full reply, a tool call, the end of the model call (a phase change) or a
@@ -290,9 +307,16 @@ impl Transcript {
             | AgentEvent::MessageDelta { .. }
             | AgentEvent::ReasoningDelta { .. }
             | AgentEvent::DelegateProgress { .. }
+            | AgentEvent::ThreadsWaiting { .. }
             | AgentEvent::StreamReset
             | AgentEvent::Phase(_) => {}
         }
+    }
+
+    /// The status line of a lead's `wait_threads` call.
+    fn waiting_line(threads: usize) -> String {
+        let s = if threads == 1 { "" } else { "s" };
+        format!("waiting on {threads} thread{s}")
     }
 
     pub fn push(&mut self, entry: Entry) {
@@ -390,6 +414,35 @@ mod tests {
     }
 
     #[test]
+    fn a_lead_wait_is_one_live_status_line_until_its_result() {
+        let mut t = Transcript::default();
+        t.apply(&tool_call("w1"));
+        t.apply(&tool_call("r1"));
+        let entries = t.entries.len();
+        t.apply(&AgentEvent::ThreadsWaiting {
+            tool_call_id: "w1".into(),
+            threads: 3,
+        });
+        assert_eq!(t.live.child.as_deref(), Some("waiting on 3 threads"));
+        assert_eq!(t.entries.len(), entries);
+        // Another call's result keeps the line; the wait's result ends it.
+        let result = |id: &str| AgentEvent::ToolResult {
+            id: id.into(),
+            content: "ok".into(),
+            is_error: false,
+        };
+        t.apply(&result("r1"));
+        assert_eq!(t.live.child.as_deref(), Some("waiting on 3 threads"));
+        t.apply(&result("w1"));
+        assert_eq!(t.live.child, None);
+        t.apply(&AgentEvent::ThreadsWaiting {
+            tool_call_id: "w2".into(),
+            threads: 1,
+        });
+        assert_eq!(t.live.child.as_deref(), Some("waiting on 1 thread"));
+    }
+
+    #[test]
     fn events_update_tool_status_and_tokens() {
         let mut t = Transcript::default();
         t.apply(&AgentEvent::Message { text: "hi".into() });
@@ -477,6 +530,7 @@ mod tests {
         });
         assert_eq!(t.live.child, None);
         assert_eq!(t.entries.len(), entries + 1);
+
         let tool = tool_at(&t, 1);
         assert_eq!(
             (tool.status, tool.result.as_deref()),

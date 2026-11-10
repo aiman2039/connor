@@ -7,6 +7,7 @@ import { promptWarning, RULES_BUDGET_TOKENS } from '../agentView.js';
 import type { RunActionsState } from '../RunOutput.js';
 import { Composer } from './Composer.js';
 import { ActionsMenu, StatusStrip } from './StatusStrip.js';
+import { ThreadDialogs } from './ThreadDialogs.js';
 import { ThreadMenu } from './ThreadHeader.js';
 import type { ComposerState } from './useComposer.js';
 
@@ -195,5 +196,41 @@ describe('promptWarning', () => {
     expect(promptWarning(over)?.tab).toBe('rules');
     const wrapped = preview({ wraps: [{ path: 'x', prompt: { systemSuffix: 's' } }] as unknown as PromptPreview['wraps'] });
     expect(promptWarning(wrapped)).toMatchObject({ tab: 'wraps', label: 'suffix active' });
+  });
+});
+
+describe('new thread dialog (#657)', () => {
+  const dialog = (orchestrate?: boolean) =>
+    renderToStaticMarkup(
+      <ThreadDialogs
+        thread={null}
+        threads={[]}
+        busy=""
+        models={null}
+        threadModel={null}
+        showArchived={false}
+        mainId={null}
+        labelContext={{ nowMs: 1, scope: null, mainId: null }}
+        rewindOpen={false}
+        setRewindOpen={noop}
+        forkDraft={null}
+        setForkDraft={noop}
+        selectionDraft={null}
+        setSelectionDraft={noop}
+        newDraft={{ scope: '.', goal: '', model: '', orchestrate }}
+        setNewDraft={noop}
+        fork={asyncNoop}
+        startThread={asyncNoop}
+        continueWith={asyncNoop}
+      />,
+    );
+
+  it('has a Lead thread switch, off unless the user turns it on, and no native select', () => {
+    const off = dialog();
+    expect(off).toContain('<span>Lead thread</span>');
+    expect(off).toMatch(/role="switch" aria-checked="false"/);
+    expect(off).not.toContain('<select');
+    expect(dialog(true)).toMatch(/role="switch" aria-checked="true" class="choice on"/);
+    expect(dialog(true)).toContain('On: this thread may start threads');
   });
 });

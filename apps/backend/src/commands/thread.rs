@@ -1,4 +1,4 @@
-//! Thread group (#265): help, new, issue (#526), fork, rewind, clear, threads, quit.
+//! Thread group (#265): help, new, orchestrate (#657), issue (#526), fork, rewind, clear, threads, quit.
 
 use super::{ArgKind, ArgSpec, CommandGroup, CommandSpec};
 
@@ -20,6 +20,16 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .details(
         "The optional goal is re-sent every turn. The new thread gets its own worktree when worktrees are on.",
     ),
+    CommandSpec::new(
+        "orchestrate",
+        CommandGroup::Thread,
+        "Start a new lead thread in the current scope: it may start and follow threads",
+    )
+    .args(&[ArgSpec::optional("goal", ArgKind::Text)])
+    .details(
+        "A lead thread gets spawn_thread, list_threads, read_thread, wait_threads and prompt_thread (in `connor serve` only). Each thread it starts works on a component in its own worktree; its permission requests come to you (Fleet, notifications), never to the lead. Lead is set only when the thread is made: here, the Lead thread switch in New thread, or `connor thread new --orchestrate`. Fleet's Stop children cancels a lead's working threads. Limits: 5 threads working at once, 10 starts or follow-ups per turn.",
+    )
+    .web_only(),
     CommandSpec::new(
         "issue",
         CommandGroup::Thread,

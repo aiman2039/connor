@@ -375,8 +375,8 @@ impl AgentRunner<'_> {
         Ok(())
     }
 
-    /// Calls of the tool `name` since the latest user prompt, before the call `call_id`.
-    pub(super) fn earlier_calls(thread: &AgentThread, name: &str, call_id: &str) -> usize {
+    /// Calls of the tools `names` since the latest user prompt, before the call `call_id`.
+    pub(super) fn earlier_calls(thread: &AgentThread, names: &[&str], call_id: &str) -> usize {
         let start = thread
             .messages
             .iter()
@@ -388,7 +388,9 @@ impl AgentRunner<'_> {
             .iter()
             .flat_map(|m| &m.content)
             .filter_map(|b| match b {
-                ContentBlock::ToolUse { id, name: tool, .. } if tool == name => Some(id.as_str()),
+                ContentBlock::ToolUse { id, name: tool, .. } if names.contains(&tool.as_str()) => {
+                    Some(id.as_str())
+                }
                 _ => None,
             })
             .take_while(|id| *id != call_id)
@@ -397,7 +399,7 @@ impl AgentRunner<'_> {
 
     /// At most [`DELEGATE_MAX_PER_TURN`] `delegate` calls since the latest user prompt.
     fn check_turn_budget(parent: &AgentThread, call_id: &str) -> Result<(), String> {
-        if Self::earlier_calls(parent, "delegate", call_id) >= DELEGATE_MAX_PER_TURN {
+        if Self::earlier_calls(parent, &["delegate"], call_id) >= DELEGATE_MAX_PER_TURN {
             return Err(format!(
                 "delegation limit reached: at most {DELEGATE_MAX_PER_TURN} `delegate` calls per turn; do the rest directly or in the next turn"
             ));

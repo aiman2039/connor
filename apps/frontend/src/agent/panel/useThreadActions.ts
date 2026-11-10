@@ -148,10 +148,10 @@ export function useThreadActions(c: ActionInputs) {
     setDiffView(null);
   }
 
-  async function startThread(scope: string, goal: string, context?: string, model?: string) {
+  async function startThread(scope: string, goal: string, context?: string, model?: string, orchestrate?: boolean) {
     setError('');
     await guarded(async () => {
-      let created = await api.createAgentThread(scope, goal, parseModelKey(model ?? '') ?? undefined);
+      let created = await api.createAgentThread(scope, goal, parseModelKey(model ?? '') ?? undefined, orchestrate);
       if (context?.trim()) created = await api.addAgentContext(created.id, context);
       setThread(created);
       setNotes(context?.trim() ? ['The selection is attached to your next message. Open “Context attached” to read or edit it.'] : []);

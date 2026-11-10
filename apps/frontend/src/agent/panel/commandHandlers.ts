@@ -42,6 +42,7 @@ export function commandHandlers(c: CommandInputs): Record<string, (args: string[
     // Thread group (#265)
     help: (args) => openHelp(args[0]),
     new: (args) => void startThread(thread?.scope ?? '.', args[0] ?? '', undefined, keyOf(initialModel(models, threadModel))),
+    orchestrate: (args) => void startThread(thread?.scope ?? '.', args[0] ?? '', undefined, keyOf(initialModel(models, threadModel)), true),
     issue: (args) => void startFromIssue(thread?.scope ?? '.', args[0] ?? '', keyOf(initialModel(models, threadModel))),
     fork: () => thread && void fork({ goal: '', scope: thread.scope, mode: 'full', model: keyOf(threadModel) }),
     clear: () => thread && setClearedAt({ id: thread.id, at: thread.transcript.length }),

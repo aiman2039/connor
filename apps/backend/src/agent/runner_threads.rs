@@ -1,12 +1,13 @@
-//! A lead thread's tools (#657): `spawn_thread`, `list_threads`, `read_thread` and
-//! `wait_threads`. The model sees them only on a lead: a root thread whose header has
+//! A lead thread's tools (#657): `spawn_thread`, `list_threads`, `read_thread`,
+//! `wait_threads` and `prompt_thread`. The model sees them only on a lead: a root thread whose header has
 //! `orchestrate` (set by the user), run by a frontend with a [`ThreadHost`] (`connor
 //! serve`). A child is a saved thread with its own worktree and run; its approvals go to
 //! the user, and no tool here can approve, deny or grant anything.
 //!
 //! Limits are constants, not settings (a repo file could otherwise widen the number of
 //! writers at once): [`SPAWN_MAX_WORKING`] children working at once, [`SPAWN_MAX_PER_TURN`]
-//! `spawn_thread` calls per user turn, depth 1 (a child cannot be a lead).
+//! `spawn_thread` and `prompt_thread` calls per user turn, depth 1 (a child cannot be a
+//! lead).
 
 use std::time::{Duration, Instant};
 
@@ -19,7 +20,7 @@ use crate::llm::ToolSpec;
 
 /// Children of one lead that work (or wait for an approval) at once.
 pub(super) const SPAWN_MAX_WORKING: usize = 5;
-/// `spawn_thread` calls per user turn of the lead.
+/// `spawn_thread` and `prompt_thread` calls (together) per user turn of the lead.
 pub(super) const SPAWN_MAX_PER_TURN: usize = 10;
 /// Longest `wait_threads` wait: equal to `STALL_AFTER_TOOL`, so a waiting lead is not
 /// flagged stalled.
@@ -32,12 +33,15 @@ const READ_CHARS: usize = 8_000;
 const READ_MAX_REPLIES: u64 = 5;
 
 /// The lead's tools.
-pub(super) const THREAD_TOOLS: [&str; 4] = [
+pub(super) const THREAD_TOOLS: [&str; 5] = [
     "spawn_thread",
     "list_threads",
     "read_thread",
     "wait_threads",
+    "prompt_thread",
 ];
+/// The tools that start a child's run: they share [`SPAWN_MAX_PER_TURN`].
+const STARTS: [&str; 2] = ["spawn_thread", "prompt_thread"];
 
 /// A lead thread and its host.
 struct Lead<'h> {
@@ -96,6 +100,14 @@ impl ThreadTools {
                     "until": { "type": "string", "enum": ["any", "all"] },
                     "timeout_secs": { "type": "integer", "minimum": 1, "maximum": WAIT_MAX_SECS } },
                     "additionalProperties": false }),
+            ),
+            spec(
+                "prompt_thread",
+                "Send a follow-up message to a thread you started that is done, idle or ended with an error: it runs again in the background with this message. Refused while the thread works or waits for the user's approval (you cannot answer a request). Counts toward the limits of `spawn_thread`: 5 threads working at once, 10 calls of both tools per turn.",
+                json!({ "type": "object", "properties": {
+                    "id": { "type": "string" },
+                    "prompt": { "type": "string", "description": "The thread's next message" } },
+                    "required": ["id", "prompt"], "additionalProperties": false }),
             ),
         ]
     }
@@ -160,6 +172,53 @@ impl ThreadTools {
             .filter(|v| !v.is_empty())
             .map(str::to_string)
             .ok_or_else(|| format!("missing string argument `{key}`"))
+    }
+
+    /// The turn limit, shared by the tools in [`STARTS`].
+    fn turn_budget(thread: &AgentThread, call_id: &str) -> Result<(), String> {
+        if AgentRunner::earlier_calls(thread, &STARTS, call_id) >= SPAWN_MAX_PER_TURN {
+            return Err(format!(
+                "thread limit reached: at most {SPAWN_MAX_PER_TURN} `spawn_thread` and `prompt_thread` calls per turn"
+            ));
+        }
+        Ok(())
+    }
+
+    /// The working limit: `children` other than `except` that work or wait for approval.
+    fn working_budget(children: &[&ThreadSummary], except: Option<&str>) -> Result<(), String> {
+        let running = children
+            .iter()
+            .filter(|r| Some(r.header.id.as_str()) != except && Self::runs(r))
+            .count();
+        if running >= SPAWN_MAX_WORKING {
+            return Err(format!(
+                "{running} of your threads work or wait for approval (at most {SPAWN_MAX_WORKING}); call `wait_threads` and start more when some are done"
+            ));
+        }
+        Ok(())
+    }
+
+    /// No active child other than `except` may overlap `component`.
+    fn no_overlap(
+        children: &[&ThreadSummary],
+        component: &str,
+        except: Option<&str>,
+    ) -> Result<(), String> {
+        if let Some(other) = children.iter().find(|r| {
+            Some(r.header.id.as_str()) != except
+                && Self::active(r)
+                && r.scope
+                    .as_deref()
+                    .is_some_and(|scope| Self::overlap(scope, component))
+        }) {
+            return Err(format!(
+                "`{component}` overlaps thread `{}` on `{}` ({}); wait for it, or pick a component that does not contain it and is not inside it",
+                other.header.id,
+                other.scope.as_deref().unwrap_or("?"),
+                Self::status(other.status)
+            ));
+        }
+        Ok(())
     }
 
     /// The text of the `last` newest assistant replies, oldest first, cut to
@@ -320,12 +379,14 @@ impl AgentRunner<'_> {
         &self,
         thread: &AgentThread,
         call: &ToolCall,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> (String, bool) {
         let result = match call.name.as_str() {
             "spawn_thread" => self.spawn_thread(thread, call).await,
             "list_threads" => self.list_threads(thread),
             "read_thread" => self.read_thread(thread, call),
-            "wait_threads" => self.wait_threads(thread, call).await,
+            "wait_threads" => self.wait_threads(thread, call, on_event).await,
+            "prompt_thread" => self.prompt_thread(thread, call).await,
             other => Err(format!("unknown tool `{other}`")),
         };
         match result {
@@ -358,30 +419,9 @@ impl AgentRunner<'_> {
                 child.header.id
             ));
         }
-        if Self::earlier_calls(thread, "spawn_thread", &call.id) >= SPAWN_MAX_PER_TURN {
-            return Err(format!(
-                "spawn limit reached: at most {SPAWN_MAX_PER_TURN} `spawn_thread` calls per turn"
-            ));
-        }
-        let running = children.iter().filter(|r| ThreadTools::runs(r)).count();
-        if running >= SPAWN_MAX_WORKING {
-            return Err(format!(
-                "{running} of your threads work or wait for approval (at most {SPAWN_MAX_WORKING}); call `wait_threads` and start more when some are done"
-            ));
-        }
-        if let Some(other) = children.iter().find(|r| {
-            ThreadTools::active(r)
-                && r.scope
-                    .as_deref()
-                    .is_some_and(|scope| ThreadTools::overlap(scope, &component))
-        }) {
-            return Err(format!(
-                "`{component}` overlaps thread `{}` on `{}` ({}); wait for it, or pick a component that does not contain it and is not inside it",
-                other.header.id,
-                other.scope.as_deref().unwrap_or("?"),
-                ThreadTools::status(other.status)
-            ));
-        }
+        ThreadTools::turn_budget(thread, &call.id)?;
+        ThreadTools::working_budget(&children, None)?;
+        ThreadTools::no_overlap(&children, &component, None)?;
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
         let child = ThreadHeader {
             id: id.clone(),
@@ -416,6 +456,54 @@ impl AgentRunner<'_> {
         Ok(format!(
             "started thread `{}` on `{component}`{branch}. It runs in the background; call `wait_threads` to wait for it and `read_thread` for its reply. Its permission requests go to the user, not to you.",
             spawned.id
+        ))
+    }
+
+    /// A follow-up message to a child that is done, idle or ended with an error. A working
+    /// or blocked child is refused: only the user answers a request (`POST …/decision`).
+    async fn prompt_thread(&self, thread: &AgentThread, call: &ToolCall) -> Result<String, String> {
+        let Lead { host, .. } = self.lead(thread)?;
+        let id = ThreadTools::text_arg(&call.input, "id")?;
+        let prompt = ThreadTools::text_arg(&call.input, "prompt")?;
+        let rows = host.rows()?;
+        let children = ThreadTools::children(&rows, &thread.id);
+        let Some(child) = children.iter().find(|r| r.header.id == id) else {
+            return Err(format!(
+                "`{id}` is not a thread you started; see `list_threads`"
+            ));
+        };
+        if child.header.archived {
+            return Err(format!(
+                "thread `{id}` is archived; start a new thread instead"
+            ));
+        }
+        match child.status {
+            ThreadRunStatus::Working => {
+                return Err(format!(
+                    "thread `{id}` is working; call `wait_threads` and prompt it when it stops"
+                ));
+            }
+            ThreadRunStatus::Blocked => {
+                let store = ThreadStore::for_thread_root(self.workspace_root);
+                let asks = store
+                    .load(&id)
+                    .ok()
+                    .and_then(|(_, t, _)| t.pending.map(|p| ThreadTools::asks(p.approval())))
+                    .unwrap_or_else(|| "a request".to_string());
+                return Err(format!(
+                    "thread `{id}` waits for the user to allow {asks}; you cannot answer it. Tell the user, and prompt the thread after they decide"
+                ));
+            }
+            ThreadRunStatus::Idle | ThreadRunStatus::Done | ThreadRunStatus::Error => {}
+        }
+        ThreadTools::turn_budget(thread, &call.id)?;
+        ThreadTools::working_budget(&children, Some(&id))?;
+        if let Some(scope) = child.scope.as_deref() {
+            ThreadTools::no_overlap(&children, scope, Some(&id))?;
+        }
+        host.prompt(&id, prompt).await?;
+        Ok(format!(
+            "sent the prompt to thread `{id}`. It runs in the background; call `wait_threads` to wait for it and `read_thread` for its reply."
         ))
     }
 
@@ -477,7 +565,12 @@ impl AgentRunner<'_> {
 
     /// Waits on the host's change signal (and a 5 s tick) until `until` holds for the
     /// threads, the timeout passes, or the run is cancelled. No model call is made.
-    async fn wait_threads(&self, thread: &AgentThread, call: &ToolCall) -> Result<String, String> {
+    async fn wait_threads(
+        &self,
+        thread: &AgentThread,
+        call: &ToolCall,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<String, String> {
         let Lead { host, .. } = self.lead(thread)?;
         let until = match call.input.get("until").and_then(Value::as_str) {
             None | Some("any") => Until::Any,
@@ -524,6 +617,7 @@ impl AgentRunner<'_> {
         }
         let store = ThreadStore::for_thread_root(self.workspace_root);
         let cancel = thread.cancel.clone();
+        let mut shown = false;
         loop {
             let rows = host.rows()?;
             let watched: Vec<&ThreadSummary> =
@@ -555,6 +649,14 @@ impl AgentRunner<'_> {
                     watched.len(),
                     lines.join("\n")
                 ));
+            }
+            if !shown {
+                // The status line of the frontends; the result ends it.
+                on_event(AgentEvent::ThreadsWaiting {
+                    tool_call_id: call.id.clone(),
+                    threads: watched.len() - settled,
+                });
+                shown = true;
             }
             let pause = WAIT_TICK.min(deadline - now);
             let signal = async {

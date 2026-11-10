@@ -92,7 +92,7 @@ const RULES_BUDGET_TOKENS: u64 = 32_000;
 /// Each compacted tool result keeps at most this many characters in the transcript.
 const SUMMARY_RESULT_CHARS: usize = 2_000;
 /// Added to the system prompt while the thread is in plan mode (`/plan`).
-const PLAN_MODE_PROMPT: &str = "PLAN MODE is on. Read and investigate, but do not change anything: writes, `request_change`, `delegate`, `spawn_thread`, MCP tools and commands that are not read-only are refused. Finish with a plan: the steps, the files to change, and how to verify. The user turns plan mode off to let you carry it out.";
+const PLAN_MODE_PROMPT: &str = "PLAN MODE is on. Read and investigate, but do not change anything: writes, `request_change`, `delegate`, `spawn_thread`, `prompt_thread`, MCP tools and commands that are not read-only are refused. Finish with a plan: the steps, the files to change, and how to verify. The user turns plan mode off to let you carry it out.";
 /// Why a cancelled run stopped (see [`AgentThread::cancel`]).
 const CANCELLED: &str = "cancelled by the user";
 
@@ -859,7 +859,7 @@ impl AgentRunner<'_> {
                 }
             }
             if ThreadTools::is_tool(&call.name) {
-                let (content, is_error) = self.thread_tool(thread, call).await;
+                let (content, is_error) = self.thread_tool(thread, call, on_event).await;
                 break 'run (content, is_error, false);
             }
             if call.name == "todo" {

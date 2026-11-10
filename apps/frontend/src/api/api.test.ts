@@ -34,6 +34,15 @@ afterEach(() => {
 });
 
 describe('api client', () => {
+  it('asks for a lead thread only when the user turns it on (#657)', async () => {
+    await api.createAgentThread('.', 'g');
+    await api.createAgentThread('a', 'lead', { provider: 'openai', model: 'gpt-5' }, true);
+    expect(calls.map((c) => c.body)).toEqual([
+      { scope: '.', goal: 'g' },
+      { scope: 'a', goal: 'lead', provider: 'openai', model: 'gpt-5', orchestrate: true },
+    ]);
+  });
+
   it('GETs with the mode and encodes paths and ids in the query', async () => {
     await api.graph();
     await api.graph('files');

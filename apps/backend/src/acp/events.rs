@@ -140,6 +140,7 @@ impl EventMapper {
             // are not shown.
             AgentEvent::PermissionRequest { .. }
             | AgentEvent::DelegateProgress { .. }
+            | AgentEvent::ThreadsWaiting { .. }
             | AgentEvent::Context { .. }
             | AgentEvent::Usage { .. } => None,
         }

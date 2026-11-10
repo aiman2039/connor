@@ -4,7 +4,7 @@ import { describeApproval, threadTitle, timeAgo, lastActive } from '../agent/age
 import { api } from '../api/api.js';
 import type { AgentDecision, AgentThreadHeader, Approval, WorktreeDiff } from '../api/types.js';
 import { describeError } from '../ui/toasts.js';
-import { changedLine, fleetCards } from './fleet.js';
+import { changedLine, fleetCards, workingChildren } from './fleet.js';
 import { stalledText } from './groups.js';
 
 /** What a card loads for itself: the pending request of a blocked thread, the worktree diff. */
@@ -25,6 +25,8 @@ interface Props {
   onChanged: () => void;
   /** Loaded details by thread id (tests pass them; the board loads them otherwise). */
   details?: Record<string, CardDetail>;
+  /** The lead whose "Stop children" confirm is open at first (tests). */
+  confirmStop?: string;
 }
 
 /** Loads each card's details again when its thread is saved anew (`last_ms`). */
@@ -53,13 +55,30 @@ function useDetails(threads: AgentThreadHeader[], given: Record<string, CardDeta
 /** Fleet / Needs-You: every thread that needs the user or works, as cards with the
  * pending request, the changes, and Approve once / Deny / Diff / Open. Live through the
  * thread list, which follows `thread.attention_changed`. */
-export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChanged, details }: Props) {
+export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChanged, details, confirmStop }: Props) {
   const cards = fleetCards(threads);
   const shown = cards.flatMap((c) => [c.thread, ...c.children]);
   const loaded = useDetails(shown, details);
   const [diffOpen, setDiffOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
+  /** The lead whose "Stop children" waits for the user's confirm. */
+  const [stopping, setStopping] = useState<string | null>(confirmStop ?? null);
+
+  /** Cancels the lead's working children; the lead itself runs on. */
+  async function stopChildren(lead: string) {
+    setStopping(null);
+    setBusy(lead);
+    setError('');
+    try {
+      await Promise.all(workingChildren(threads, lead).map((c) => api.cancelAgent(c.id)));
+      onChanged();
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function decide(id: string, decision: AgentDecision) {
     setBusy(id);
@@ -77,6 +96,7 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
   const card = (t: AgentThreadHeader, child: boolean) => {
     const d = loaded[t.id];
     const status = t.status ?? 'idle';
+    const kids = t.orchestrate ? workingChildren(threads, t.id).length : 0;
     return (
       <article key={t.id} className={`fleet-card state-${status}${child ? ' child' : ''}${t.id === activeId ? ' active' : ''}`} data-testid="fleet-card">
         <header className="fleet-card-head">
@@ -112,7 +132,25 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
           <button className="sm" onClick={() => onOpen(t.id)}>
             Open
           </button>
+          {kids > 0 && stopping !== t.id && (
+            <button className="danger sm" disabled={busy === t.id} onClick={() => setStopping(t.id)}>
+              Stop children
+            </button>
+          )}
         </div>
+        {stopping === t.id && (
+          <div className="row fleet-confirm" role="alertdialog" aria-label="Stop children">
+            <span>
+              Stop {kids} working thread{kids === 1 ? '' : 's'} this lead started? The lead runs on.
+            </span>
+            <button className="danger sm" onClick={() => void stopChildren(t.id)}>
+              Stop {kids}
+            </button>
+            <button className="sm" onClick={() => setStopping(null)}>
+              Cancel
+            </button>
+          </div>
+        )}
         {diffOpen === t.id && d?.diff && (
           <div className="fleet-diff">
             <div className="note mono">
