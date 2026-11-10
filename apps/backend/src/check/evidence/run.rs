@@ -480,8 +480,9 @@ impl Runs {
     }
 
     /// One vitest test. The sandbox keeps `node_modules` read-only, so the config is loaded
-    /// without the temp file vite bundles it to (`--configLoader runner`) and no result
-    /// cache is written (`--no-cache`).
+    /// without the temp file vite bundles it to (`--configLoader runner`), and neither the
+    /// result cache (`--no-cache`) nor the module cache in `node_modules/.vitest-cache`
+    /// (`--no-fsModuleCache`) is written.
     pub(super) fn vitest_argv(file: &str, title: &str) -> Vec<String> {
         [
             "npx",
@@ -490,6 +491,7 @@ impl Runs {
             "--configLoader",
             "runner",
             "--no-cache",
+            "--no-fsModuleCache",
             file,
             "-t",
         ]
