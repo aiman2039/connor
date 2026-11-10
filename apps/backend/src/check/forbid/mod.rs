@@ -150,6 +150,7 @@ impl ForbidHelpers {
             detail: detail.clone(),
             witness,
             direct: false,
+            tier: None,
         }
     }
 
