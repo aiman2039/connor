@@ -17,11 +17,10 @@ pub struct FixView<'a> {
 }
 
 impl RenderHelpers {
-    /// rustc-style text: one block per finding, a one-line summary, and, when there
-    /// are findings, a hint that names `connor check --explain`.
-    pub fn text(report: &CheckReport) -> String {
+    /// rustc-style blocks, one per finding.
+    pub fn findings(diagnostics: &[Diagnostic]) -> String {
         let mut out = String::new();
-        for d in &report.diagnostics {
+        for d in diagnostics {
             let level = if d.code.is_warning() {
                 "warning"
             } else {
@@ -37,6 +36,13 @@ impl RenderHelpers {
             }
             out.push('\n');
         }
+        out
+    }
+
+    /// rustc-style text: one block per finding, a one-line summary, and, when there
+    /// are findings, a hint that names `connor check --explain`.
+    pub fn text(report: &CheckReport) -> String {
+        let mut out = Self::findings(&report.diagnostics);
         let components = report.components.len();
         let warnings = report
             .diagnostics

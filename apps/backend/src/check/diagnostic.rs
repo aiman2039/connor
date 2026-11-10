@@ -134,11 +134,14 @@ pub enum Code {
     /// A `guard <from> -> <sink> via <gate>`: a non-test call path from `from` reaches
     /// `sink` without passing `gate`.
     C0036,
+    /// Weak evidence (a warning): a mutant of a function a `holds` statement's tests reach
+    /// survives them (`connor check --mutants`).
+    C0038,
 }
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 37] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -175,6 +178,7 @@ impl Code {
         Self::C0034,
         Self::C0035,
         Self::C0036,
+        Self::C0038,
     ];
 
     /// The stage that reports this code. C0007 is reported in the later of
@@ -187,7 +191,7 @@ impl Code {
             Self::C0003 | Self::C0006 | Self::C0007 | Self::C0025 => Stage::Intent,
             Self::C0031 => Stage::Metadata,
             Self::C0030 | Self::C0034 => Stage::Intent,
-            Self::C0029 | Self::C0032 | Self::C0033 | Self::C0036 => Stage::Flows,
+            Self::C0029 | Self::C0032 | Self::C0033 | Self::C0036 | Self::C0038 => Stage::Flows,
             Self::C0004
             | Self::C0005
             | Self::C0010
@@ -248,7 +252,13 @@ impl Code {
     pub fn is_warning(self) -> bool {
         matches!(
             self,
-            Self::C0014 | Self::C0020 | Self::C0025 | Self::C0026 | Self::C0027 | Self::C0031
+            Self::C0014
+                | Self::C0020
+                | Self::C0025
+                | Self::C0026
+                | Self::C0027
+                | Self::C0031
+                | Self::C0038
         )
     }
 }

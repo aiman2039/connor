@@ -26,7 +26,7 @@ The check runs four stages in order and stops after the first stage with finding
 | 1 | metadata | C0001, C0002, C0008, C0009, C0014, C0026, C0031 |
 | 2 | intent | C0003, C0006, C0007, C0025, C0030, C0034 |
 | 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019, C0020, C0021, C0022, C0023, C0024, C0027, C0028, C0035 |
-| 4 | flows | C0011, C0012, C0016, C0017, C0018, C0029, C0032, C0033, C0036 |
+| 4 | flows | C0011, C0012, C0016, C0017, C0018, C0029, C0032, C0033, C0036, C0038 (only `--mutants`) |
 
 `connor check --all` runs every stage and reports every finding.
 
@@ -47,6 +47,23 @@ the crate folder, in the sandbox and only in a trusted repo. When `cargo-kani` i
 installed, the harness does not run and the claim is `unchecked` (`why` says how to install
 it), never `violated`. The Web UI shows the tier as a chip next to the verdict in the
 claims panel and the inspector's Rules section.
+
+`connor check --mutants [component]` (#691) is mutation testing of the evidence, opt-in
+and only in a trusted repo. It runs `cargo-mutants` through the same sandbox as
+`--evidence`: it mutates only the non-test functions of the component (all components
+when none is named) that the Rust `by` tests of its `holds` statements reach through
+calls in the SCIP index, and runs only those tests (`-p <package> -f <file> -F <names> --
+--exact <test>…`, one run per test package). `cargo-mutants` mutates its own temp copy of
+the tree, never the checkout. Each mutant that survives in a function a statement's tests
+reach is the warning C0038 (weak evidence) at the `holds` line: it names the statement,
+the mutation and the tests that still pass. Vitest `by` tests are not mutated. Connor looks
+`cargo-mutants` up on `PATH` and in `~/.cargo/bin` and never fetches it: without it (or in
+an untrusted repo) the run prints `not checked: …` with the install command (`cargo install
+--locked cargo-mutants`) and exits 2. `--mutants-minutes <n>` (default 30) limits the whole
+run; stderr shows `mutants: <package>: 12 of 40 tested, 1 survived` while it runs, and a run
+stopped by the limit reports the mutants tested so far, a `partial: …` line and exit 2. A
+full run exits 0 (C0038 does not fail the check). It runs nothing else: no other stage
+findings are printed, and only text output is supported.
 
 C0007 (unused `allow`) is reported with the stage of the code it names. For example, an
 unused `allow C0004` shows up only once stage 3 runs.
@@ -93,6 +110,7 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0034 | Under a root `require boundary`, `layer`, `expose`, `effects` or `holds`: a component (not the root) without the line the rule asks for. | Add the line. | Yes (target = the rule, e.g. `boundary`) | No |
 | C0035 | A construct that a `forbid` line names, in the component's own non-test Rust code, at its `file:line`: `unsafe` (block, fn, impl, trait); `panic` (`.unwrap()`, `.expect(…)`, `panic!`, `todo!`, `unimplemented!`, `unreachable!`); `index` (`v[i]`, `&s[1..]`); `blocking_in_async` (a `std::sync` lock guard held across `.await`, or a blocking `std::fs` / `std::thread::sleep` call, in async code). Found with tree-sitter; the SCIP index, when it has the file, confirms the `std` item. | Return an error, use `.get`, drop the guard before `.await`, use `tokio::fs` or `spawn_blocking`. | Yes, only with `until` (target = `<rule>:<file>`, e.g. `panic:a/src/lib.rs`) | No |
 | C0036 | A `guard <from> -> <sink> via <gate>`: a non-test call path from `from` reaches `sink` without passing `gate` (the message has the shortest bypass, `file:line` per call). A guard end that names no function is C0012. | Call the gate on that path, or change the guard. | Yes (target = the sink's folder) | No |
+| C0038 | Warning, only from `connor check --mutants`: a `cargo-mutants` mutant of a function that the Rust `by` tests of a `holds` statement reach survives those tests (weak evidence). Names the statement, the mutation and the tests that still pass. | Assert on the result of the function, or add a `by` test. | No | No |
 
 The `allow` target is the dependency folder for C0003, C0004, C0005, C0010, C0019 and C0024, the folder
 without `.connor.jsonc` for C0001, the flow name for C0011, the machine name for C0016 and

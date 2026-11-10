@@ -112,6 +112,20 @@ fn an_untrusted_repo_runs_no_indexer() {
 }
 
 #[test]
+fn an_untrusted_repo_runs_no_mutants() {
+    let dir = repo_with_build_script();
+    let out = untrusted(
+        &dir.join("home"),
+        &["check", "--mutants", "--root", dir.to_str().unwrap()],
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.contains("is not trusted"), "{err}");
+    assert!(!dir.join("marker").exists());
+    assert!(!dir.join("mutants.out").exists());
+}
+
+#[test]
 fn trust_flag_runs_the_indexer() {
     let dir = repo_with_build_script();
     let out = untrusted(

@@ -8,6 +8,8 @@
 //! `check --fix`: 0 = no findings left, 1 = findings left, 2 = could not run.
 //! `check --fix --dry-run`: 0 = nothing to fix and no findings, 1 = otherwise.
 //! `check --explain <CODE>`: 0 = page printed, 2 = unknown code.
+//! `check --mutants`: 0 = every mutant tested (C0038 is a warning), 2 = not checked (an
+//! untrusted repo, no `cargo-mutants`), partial (time limit) or could not run.
 //! `check --baseline` / `--new-since`: 0 = no new findings, 1 = new findings, 2 = could not run.
 //! `chat`: 0 = ok, 2 = could not run.
 //! `tui`: 0 = ok, 2 = could not run.
@@ -42,6 +44,7 @@ mod hooks;
 mod init_auto;
 mod instance;
 mod model;
+mod mutants;
 mod notify;
 mod render;
 mod sarif;
@@ -270,6 +273,17 @@ struct CheckArgs {
     /// With `--semver`: the git ref to compare with instead.
     #[arg(long, value_name = "REF", requires = "semver")]
     semver_baseline: Option<String>,
+    /// Mutation testing of the `holds` evidence with `cargo-mutants` (opt-in, trusted repos
+    /// only, in the agent's sandbox; never installed by Connor): mutate the functions of
+    /// COMPONENT (default: every component) that its Rust `by` tests reach, run only those
+    /// tests in a temp copy, and warn (C0038) for each mutant that survives. Runs nothing else.
+    #[arg(long, value_name = "COMPONENT", num_args = 0..=1, default_missing_value = "",
+          conflicts_with_all = ["fix", "baseline", "new_since", "update_coverage", "evidence", "semver"])]
+    mutants: Option<String>,
+    /// With `--mutants`: the time limit of the whole run in minutes; mutants not tested by
+    /// then are not reported (the run is partial).
+    #[arg(long, value_name = "MINUTES", default_value_t = 30, requires = "mutants")]
+    mutants_minutes: u64,
 }
 
 /// One `connor check --fix` run.
@@ -462,6 +476,8 @@ impl CheckCommand {
             evidence,
             semver,
             semver_baseline,
+            mutants,
+            mutants_minutes,
         } = args;
         if let Some(code) = explain {
             return Self::explain(code);
@@ -474,6 +490,14 @@ impl CheckCommand {
         let root = RootHelpers::resolve(root.as_deref())?;
         TrustGate::ensure(&root)?;
         tools::ToolsGate::offer(&root)?;
+        if let Some(component) = mutants {
+            return crate::mutants::MutantsRun {
+                root: &root,
+                component,
+                minutes: *mutants_minutes,
+            }
+            .execute();
+        }
         if *fix {
             return Self::fix(&FixRun {
                 root: &root,
