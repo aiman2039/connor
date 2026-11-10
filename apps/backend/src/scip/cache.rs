@@ -126,6 +126,7 @@ impl IndexCacheHelpers {
             argv: &argv,
             cwd: workspace_root,
             stdin: None,
+            env: &[],
             timeout: VERSION_TIMEOUT,
             max_stream_bytes: MAX_STREAM_BYTES,
         })
@@ -285,6 +286,7 @@ impl IndexCacheHelpers {
             argv: &argv,
             cwd,
             stdin: None,
+            env: &[],
             timeout,
             max_stream_bytes: MAX_STREAM_BYTES,
         });

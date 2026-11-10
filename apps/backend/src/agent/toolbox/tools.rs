@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use super::sandbox::{Sandbox, WritePolicy};
 use super::todo::TodoHelpers;
 use crate::agent::requests::{ChangeRequest, NewRequest, RequestStore};
+use crate::agent::worktrees::scripts::WorktreeScriptHelpers;
 use crate::api::BASELINE_FILE;
 use crate::llm::ToolSpec;
 use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
@@ -571,10 +572,12 @@ impl ToolHelpers {
             &crate::scope::GitHelpers::agent_argv(ctx.workspace_root, &argv),
             &policy,
         );
+        let env = WorktreeScriptHelpers::env(ctx.workspace_root);
         let output = ProcessHelpers::run(ProcessRequest {
             argv: &wrapped,
             cwd: ctx.workspace_root,
             stdin: None,
+            env: &env,
             timeout: COMMAND_TIMEOUT,
             max_stream_bytes: MAX_STREAM_BYTES,
         })

@@ -9719,6 +9719,12 @@
       {
         "path": "connor_backend::process::ProcessRequest",
         "kind": "Field",
+        "name": "env",
+        "signature": "pub env: &'a [(String, String)]"
+      },
+      {
+        "path": "connor_backend::process::ProcessRequest",
+        "kind": "Field",
         "name": "max_stream_bytes",
         "signature": "pub max_stream_bytes: usize"
       },
@@ -13767,6 +13773,12 @@
       {
         "path": "connor_backend::scope",
         "kind": "Enum",
+        "name": "ScriptCommand",
+        "signature": "pub enum ScriptCommand"
+      },
+      {
+        "path": "connor_backend::scope",
+        "kind": "Enum",
         "name": "WriteGateDecision",
         "signature": "pub enum WriteGateDecision"
       },
@@ -13863,6 +13875,12 @@
       {
         "path": "connor_backend::scope",
         "kind": "Struct",
+        "name": "WorktreeScripts",
+        "signature": "pub struct WorktreeScripts"
+      },
+      {
+        "path": "connor_backend::scope",
+        "kind": "Struct",
         "name": "WriteCheckInput",
         "signature": "pub struct WriteCheckInput<'a>"
       },
@@ -13923,6 +13941,12 @@
       {
         "path": "connor_backend::scope::ConnorFolderMeta",
         "kind": "Field",
+        "name": "copy",
+        "signature": "pub copy: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::scope::ConnorFolderMeta",
+        "kind": "Field",
         "name": "declared_deps",
         "signature": "pub declared_deps: Vec<String, Global>"
       },
@@ -13973,6 +13997,12 @@
         "kind": "Field",
         "name": "rules",
         "signature": "pub rules: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::scope::ConnorFolderMeta",
+        "kind": "Field",
+        "name": "scripts",
+        "signature": "pub scripts: WorktreeScripts"
       },
       {
         "path": "connor_backend::scope::ConnorFolderMeta",
@@ -14465,6 +14495,48 @@
         "kind": "StaticMethod",
         "name": "walk_folders",
         "signature": "pub fn walk_folders(workspace_root: &Path) -> Result<Vec<String>, BackendError>"
+      },
+      {
+        "path": "connor_backend::scope::ScriptCommand",
+        "kind": "EnumMember",
+        "name": "Argv",
+        "signature": "Argv(Vec<String>)"
+      },
+      {
+        "path": "connor_backend::scope::ScriptCommand",
+        "kind": "EnumMember",
+        "name": "Shell",
+        "signature": "Shell(String)"
+      },
+      {
+        "path": "connor_backend::scope::ScriptCommand",
+        "kind": "Method",
+        "name": "argv",
+        "signature": "pub fn argv(&self) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::scope::WorktreeScripts",
+        "kind": "Field",
+        "name": "archive",
+        "signature": "pub archive: Option<ScriptCommand>"
+      },
+      {
+        "path": "connor_backend::scope::WorktreeScripts",
+        "kind": "Field",
+        "name": "setup",
+        "signature": "pub setup: Option<ScriptCommand>"
+      },
+      {
+        "path": "connor_backend::scope::WorktreeScripts",
+        "kind": "Field",
+        "name": "timeout_secs",
+        "signature": "pub timeout_secs: Option<u64>"
+      },
+      {
+        "path": "connor_backend::scope::WorktreeScripts",
+        "kind": "Method",
+        "name": "is_empty",
+        "signature": "pub fn is_empty(&self) -> bool"
       },
       {
         "path": "connor_backend::scope::WriteCheckInput",

@@ -142,6 +142,7 @@ impl ChecksHelpers {
             argv: &check.command,
             cwd: workspace_root,
             stdin: None,
+            env: &[],
             timeout: Duration::from_secs(secs),
             max_stream_bytes: MAX_STREAM_BYTES,
         });
@@ -182,7 +183,8 @@ impl ChecksHelpers {
         note
     }
 
-    fn tail(text: &str) -> String {
+    /// The end of `text`, at most 4 KB.
+    pub(in crate::agent) fn tail(text: &str) -> String {
         if text.len() <= MAX_OUTPUT_BYTES {
             return text.to_string();
         }

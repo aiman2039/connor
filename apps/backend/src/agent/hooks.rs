@@ -223,6 +223,7 @@ impl HookHelpers {
             argv: &hook.command,
             cwd: workspace_root,
             stdin: Some(input.to_string().into_bytes()),
+            env: &[],
             timeout,
             max_stream_bytes: MAX_HOOK_OUTPUT_BYTES,
         });

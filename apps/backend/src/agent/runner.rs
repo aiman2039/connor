@@ -20,6 +20,7 @@ use super::thread::{
 use super::todo::TodoHelpers;
 use super::tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 use super::turn_gate::{GateInput, GateVerdict, TurnGateHelpers, TurnGateState};
+use super::worktrees::scripts::WorktreeScriptHelpers;
 use crate::config::{ConfigHelpers, HarnessConfig};
 use crate::llm::{ContentBlock, LlmError, ModelClient, ModelRequest, StopReason};
 use crate::scip::ScipIndex;
@@ -1019,11 +1020,18 @@ impl AgentRunner<'_> {
     }
 
     /// The thread's MCP servers (started or reused); unavailable ones become notices.
+    /// A new worktree's setup script runs first (once; a cancel stops it).
     async fn mcp(
         &self,
         thread: &mut AgentThread,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> McpTools {
+        let cancel = thread.cancel.clone();
+        let setup = WorktreeScriptHelpers::setup(self.workspace_root);
+        let setup = RunCancel::race(cancel.as_ref(), setup).await;
+        for text in setup.unwrap_or_default() {
+            Self::emit(thread, on_event, AgentEvent::Notice { text });
+        }
         let (mcp, notices) = McpTools::start(McpStart {
             workspace_root: self.workspace_root,
             thread_id: &thread.id,
