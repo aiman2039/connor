@@ -279,7 +279,11 @@ impl MutantsTool {
 
     /// The program to run, or why `--mutants` checks nothing: an untrusted repo, then a
     /// missing program. Nothing is fetched.
-    pub(super) fn gate(trusted: bool, tool: Option<PathBuf>, root: &Path) -> Result<PathBuf, String> {
+    pub(super) fn gate(
+        trusted: bool,
+        tool: Option<PathBuf>,
+        root: &Path,
+    ) -> Result<PathBuf, String> {
         if !trusted {
             return Err(RepoTrust::refusal(root));
         }
@@ -344,8 +348,7 @@ impl MutantsPlan {
                 let hops = outcome.witnesses.get(&id).map_or(&[][..], Vec::as_slice);
                 let targets = outcome.targets.get(&id).map_or(&[][..], Vec::as_slice);
                 // Per package: the test path and the functions it reaches.
-                let mut by_package: BTreeMap<&str, Vec<(&str, Vec<&ScipSymbol>)>> =
-                    BTreeMap::new();
+                let mut by_package: BTreeMap<&str, Vec<(&str, Vec<&ScipSymbol>)>> = BTreeMap::new();
                 for (hop, (_, target)) in hops.iter().zip(targets) {
                     let TestTarget::Rust { package, path } = target else {
                         continue;
@@ -375,7 +378,8 @@ impl MutantsPlan {
                     any = true;
                     let run = runs.entry(package.to_string()).or_default();
                     run.package = package.to_string();
-                    run.tests.extend(tests.iter().map(|(t, _)| (*t).to_string()));
+                    run.tests
+                        .extend(tests.iter().map(|(t, _)| (*t).to_string()));
                     for c in &cover.covered {
                         run.files.insert(c.file.clone());
                         run.names.insert(c.name.clone());
@@ -592,7 +596,12 @@ impl MutantOutcomes {
                         && (function.span.start.line..=function.span.end.line).contains(&c.line)
                 });
                 if let Some(covered) = hit {
-                    out.push(Self::finding(statement, covered, mutant, &function.function_name));
+                    out.push(Self::finding(
+                        statement,
+                        covered,
+                        mutant,
+                        &function.function_name,
+                    ));
                 }
             }
         }

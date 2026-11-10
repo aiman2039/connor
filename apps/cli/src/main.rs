@@ -282,7 +282,12 @@ struct CheckArgs {
     mutants: Option<String>,
     /// With `--mutants`: the time limit of the whole run in minutes; mutants not tested by
     /// then are not reported (the run is partial).
-    #[arg(long, value_name = "MINUTES", default_value_t = 30, requires = "mutants")]
+    #[arg(
+        long,
+        value_name = "MINUTES",
+        default_value_t = 30,
+        requires = "mutants"
+    )]
     mutants_minutes: u64,
 }
 

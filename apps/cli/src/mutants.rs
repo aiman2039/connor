@@ -44,11 +44,13 @@ impl MutantsRun<'_> {
         std::io::stdout()
             .write_all(Self::text(&report).as_bytes())
             .map_err(|err| format!("cannot write output: {err}"))?;
-        Ok(if report.not_checked.is_some() || !report.partial.is_empty() {
-            ExitCode::from(2)
-        } else {
-            ExitCode::SUCCESS
-        })
+        Ok(
+            if report.not_checked.is_some() || !report.partial.is_empty() {
+                ExitCode::from(2)
+            } else {
+                ExitCode::SUCCESS
+            },
+        )
     }
 
     /// The findings, the notes and one summary line.
@@ -90,7 +92,10 @@ mod tests {
             ..MutantsReport::default()
         };
         let text = MutantsRun::text(&report);
-        assert!(text.starts_with("not checked: `cargo-mutants` is not installed"), "{text}");
+        assert!(
+            text.starts_with("not checked: `cargo-mutants` is not installed"),
+            "{text}"
+        );
         assert!(!text.contains("mutants:"), "{text}");
     }
 }

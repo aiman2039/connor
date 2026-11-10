@@ -61,7 +61,10 @@ fn outcomes_are_parsed_and_each_survivor_names_the_claim_and_test() {
         messages[0],
         "`holds \"Flags big values\"`: weak evidence: the mutant `a/src/lib.rs:6:5: replace is_big -> bool with true` survives; `tests::weak` still passes"
     );
-    assert!(messages[1].contains("replace > with < in is_big"), "{messages:?}");
+    assert!(
+        messages[1].contains("replace > with < in is_big"),
+        "{messages:?}"
+    );
     // A survivor in a function no statement covers is not reported.
     let only_add = run_of(vec![covered("a/src/lib.rs", 1, "add", "tests::adds_one")]);
     assert!(outcomes.findings(&only_add).is_empty());
@@ -89,7 +92,10 @@ fn a_missing_cargo_mutants_is_not_checked_and_nothing_is_fetched() {
         MutantsTool::find(&[empty.join("nothing"), empty.to_path_buf()]),
         Some(program.clone())
     );
-    assert_eq!(MutantsTool::gate(true, Some(program.clone()), &empty), Ok(program));
+    assert_eq!(
+        MutantsTool::gate(true, Some(program.clone()), &empty),
+        Ok(program)
+    );
 }
 
 #[test]
@@ -155,8 +161,14 @@ fn real_index_mutants_name_the_test_that_misses_a_mutant() {
     let dir = crate::scope::TestRepo::new("mutants-real");
     let files = [
         (".connor.jsonc", "{ \"title\": \"R\", \"oneLiner\": \"O\" }"),
-        ("Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n"),
-        ("a/.connor.jsonc", "{ \"title\": \"A\", \"oneLiner\": \"O\" }"),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n",
+        ),
+        (
+            "a/.connor.jsonc",
+            "{ \"title\": \"A\", \"oneLiner\": \"O\" }",
+        ),
         (
             "a/Cargo.toml",
             "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
@@ -187,12 +199,18 @@ fn real_index_mutants_name_the_test_that_misses_a_mutant() {
     .unwrap();
     assert_eq!(report.not_checked, None, "{report:?}");
     assert!(report.partial.is_empty(), "{report:?}");
-    assert!(report.counts.caught > 0 && report.counts.missed > 0, "{report:?}");
+    assert!(
+        report.counts.caught > 0 && report.counts.missed > 0,
+        "{report:?}"
+    );
     assert!(!report.findings.is_empty(), "{report:?}");
     for finding in &report.findings {
         assert_eq!(finding.line, Some(5), "{finding:?}");
         assert!(finding.message.contains("is_big"), "{finding:?}");
-        assert!(finding.message.contains("`tests::weak` still passes"), "{finding:?}");
+        assert!(
+            finding.message.contains("`tests::weak` still passes"),
+            "{finding:?}"
+        );
     }
     assert_eq!(
         std::fs::read_to_string(dir.join("a/src/lib.rs")).unwrap(),
