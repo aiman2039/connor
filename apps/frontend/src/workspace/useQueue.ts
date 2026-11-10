@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { followAttention } from '../agent/agentRun.js';
 import { api } from '../api/api.js';
 import type { AgentThreadHeader, BlockedTarget, HarnessConfig, StatementProposal, ThreadQueue } from '../api/types.js';
 import { displayScope } from '../chart/chartView.js';
@@ -13,10 +14,12 @@ interface QueueDeps {
   refreshUsage: () => Promise<void>;
   /** Shows the Queue tab in the right dock. */
   showQueueTab: () => void;
+  /** Makes `id` the app's active thread (a queue opened at a scope, `/bisect`). */
+  onThread: (id: string) => void;
 }
 
 /** Agent threads and the selected thread's One-by-One review queue. */
-export function useQueue({ goal, config, setBusy, notify, notifyError, refreshUsage, showQueueTab }: QueueDeps) {
+export function useQueue({ goal, config, setBusy, notify, notifyError, refreshUsage, showQueueTab, onThread }: QueueDeps) {
   const [agentThreads, setAgentThreads] = useState<AgentThreadHeader[]>([]);
   const [queueCounts, setQueueCounts] = useState<Record<string, number>>({});
   const [threadQueue, setThreadQueue] = useState<ThreadQueue | null>(null);
@@ -42,9 +45,17 @@ export function useQueue({ goal, config, setBusy, notify, notifyError, refreshUs
     }
   }, []);
 
+  // Thread states change while runs go on: read the list again on each attention event.
+  useEffect(() => followAttention(() => void refreshAgentThreads()), [refreshAgentThreads]);
+
+  /** The thread asked for last; an older answer that comes in after it is dropped. */
+  const wanted = useRef<string | null>(null);
+
   async function selectQueueThread(id: string): Promise<ThreadQueue | null> {
+    wanted.current = id;
     try {
       const queue = await api.threadQueue(id);
+      if (wanted.current !== id) return null;
       showQueue(queue);
       setBlockedTarget(null);
       setQueueConfirm(null);
@@ -57,6 +68,7 @@ export function useQueue({ goal, config, setBusy, notify, notifyError, refreshUs
 
   /** `/bisect` from the agent panel: the thread's queue in the Queue tab; the model adds items when asked or empty. */
   async function openQueueForThread(request: QueueRequest) {
+    onThread(request.threadId);
     const queue = await selectQueueThread(request.threadId);
     if (!queue) return;
     showQueueTab();
@@ -80,6 +92,8 @@ export function useQueue({ goal, config, setBusy, notify, notifyError, refreshUs
   async function openQueueAtScope(scope: string, title: string) {
     try {
       const queue = await api.openScopeQueue(scope, goal, title);
+      wanted.current = queue.threadId;
+      onThread(queue.threadId);
       showQueue(queue);
       setBlockedTarget(null);
       setQueueConfirm(null);

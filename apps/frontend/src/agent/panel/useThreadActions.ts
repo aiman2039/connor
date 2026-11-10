@@ -192,11 +192,15 @@ export function useThreadActions(c: ActionInputs) {
     }, draft.mode === 'summary' ? 'Forking and summarizing…' : 'Forking…');
   }
 
+  /** Counts `open` calls: only the newest one shows its thread. */
+  const openSeq = useRef(0);
   async function open(id: string, keepError = false) {
     if (!keepError) setError('');
     setClearedAt(null);
+    const seq = ++openSeq.current;
     await guarded(async () => {
       const opened = await api.agentThread(id);
+      if (seq !== openSeq.current) return;
       setThread(opened);
       setNotes([]);
       await api.markAgentThreadSeen(id);

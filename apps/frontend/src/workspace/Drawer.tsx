@@ -60,10 +60,7 @@ export function Drawer({ open, setOpen, tab, setTab, resize, files, threads, act
                 <button
                   key={t.id}
                   className={`thread-item${t.id === activeThreadId ? ' active' : ''}`}
-                  onClick={() => {
-                    onPickThread(t.id);
-                    setOpen(false);
-                  }}
+                  onClick={() => onPickThread(t.id)}
                 >
                   <span className="thread-title">{t.title || t.goal || t.preview || t.id}</span>
                   <span className="thread-meta">
