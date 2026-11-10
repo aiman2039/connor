@@ -689,6 +689,29 @@ Each one is one account with its own config folder:
   other edits, commands, fetches and unknown tools ask you; a mode switch is refused. No
   answer denies, and "always" is sent to the agent as "once", so no standing rule in the
   CLI can skip the check.
+- Web UI and `connor serve`: Settings → "CLI instances" (from `GET /api/agent/models`,
+  `instances`) moves a thread without messages to one; `POST /api/agent/threads` takes
+  `"provider": "cli:<id>"` too. A message runs as a normal server run (`…/start`, events,
+  cancel). A permission request of the CLI agent waits inside the run: the thread view
+  shows it as `pending`, lists and the attention queue show the thread `blocked` (so
+  notifications fire), and a decision on `…/start` or `…/decision` answers that run. Cancel
+  denies a waiting request and sends `session/cancel`.
+- `connor tui`: `/model cli:<id>` moves the open thread (without messages) to the
+  instance, or starts a new thread on it; `/model` lists the instances. A request of the
+  CLI agent shows the usual permission prompt during the run; o / a / d answer it.
+- What applies to a CLI turn: scope check and approvals (above), the write rules of
+  Connor's own write tool (an edit of a `.connor.md`, `.connor.jsonc` or
+  `connor-api.json` asks even inside the scope; a diff that changes a component's review
+  fields is refused; a diff that changes a `holds` test asks), thread status and
+  attention, notifications, cancel, worktrees, and the turn-end gate (with the evidence
+  tests of the touched components) in part: new findings send the agent back once with
+  the `[gate]` note; findings that remain are a notice, not a pause (the agent's session
+  cannot wait once its turn ended). The gate's baseline runs before each turn while the
+  gate is on. What does not apply: Connor's hooks (`user_prompt_submit`, `pre_tool`,
+  `post_tool`, `turn_end`), component checks, plan mode, `!cmd`, `/compact`, images,
+  `delegate` and MCP servers from `.connor.jsonc` (the agent uses its own tools and
+  config). An edit sent without a diff cannot be checked against `holds` tests.
+  `connor acp` (Connor as an editor's agent) does not run CLI threads.
 - Account fallback is not done (it would be opt-in only).
 
 ## Per-thread models

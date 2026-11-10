@@ -36,6 +36,7 @@ const MAX_ID_LEN: usize = 40;
 
 /// How an instance runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
 pub enum InstanceDriver {
     /// The user's `claude` CLI through the `claude-agent-acp` adapter.
@@ -133,6 +134,7 @@ pub struct CliLaunch {
 
 /// Whether an instance can start now, and why not (`connor providers`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct InstanceStatus {
     pub id: String,

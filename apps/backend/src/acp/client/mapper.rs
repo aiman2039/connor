@@ -119,10 +119,16 @@ impl UpdateMapper {
         for location in fields.locations.iter().flatten() {
             add(location.path.clone());
         }
+        let mut diffs = Vec::new();
         for content in fields.content.iter().flatten() {
             if let ToolCallContent::Diff(diff) = content {
                 add(diff.path.clone());
+                diffs.push((diff.path.clone(), diff.new_text.clone()));
             }
+        }
+        for (path, text) in diffs {
+            info.diffs.retain(|(p, _)| *p != path);
+            info.diffs.push((path, text));
         }
     }
 

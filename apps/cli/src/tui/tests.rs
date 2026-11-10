@@ -441,3 +441,27 @@ async fn ctrl_g_edits_the_input_in_the_editor() {
     press(&mut c, KeyCode::Enter);
     assert_eq!(c.take_editor_request().as_deref(), Some(""));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cli_agents_live_ask_shows_the_prompt_and_the_key_answers_it() {
+    let dir = repo();
+    let mut c = controller(&dir);
+    type_text(&mut c, "/new");
+    press(&mut c, KeyCode::Esc);
+    press(&mut c, KeyCode::Enter);
+    assert!(c.app.status.thread_id.is_some());
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    c.handle(super::bridge::BridgeMsg::Ask {
+        approval: Approval::Write {
+            path: "b/out.txt".to_string(),
+            reason: "outside the scope `a`".to_string(),
+        },
+        reply,
+    });
+    assert!(c.app.modal.is_some());
+    // The key answers the waiting run; no new run starts.
+    press(&mut c, KeyCode::Char('d'));
+    assert!(c.app.modal.is_none());
+    assert!(!c.app.status.running);
+    assert_eq!(answer.await.unwrap(), connor_backend::agent::Decision::Deny);
+}
