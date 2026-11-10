@@ -19,7 +19,7 @@ const t = (id: string, status: AgentThreadStatus, more: Partial<AgentThreadHeade
 const wt = (id: string) => ({ worktree: { path: `.connor-state/worktrees/${id}`, branch: `connor/${id}`, base: 'abc' } });
 
 describe('fleet board', () => {
-  it('shows every thread that is not idle or archived, by attention, with delegated and spawned children under their parent', () => {
+  it('shows every thread that is not idle or archived, by attention, with delegated children under their parent', () => {
     const cards = fleetCards([
       t('idle', 'idle'),
       t('w', 'working', { last_ms: 9 }),
