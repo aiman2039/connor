@@ -1,10 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { followAttention } from '../agent/agentRun.js';
-import { ThreadHeader } from '../agent/panel/ThreadHeader.js';
-import type { AgentThreadHeader, AgentThreadStatus, AgentThreadView } from '../api/types.js';
-import { Drawer } from './Drawer.js';
+import { followAttention } from './agent/agentRun.js';
+import { ThreadHeader } from './agent/panel/ThreadHeader.js';
+import type { AgentThreadHeader, AgentThreadStatus, AgentThreadView } from './api/types.js';
+import { Drawer } from './workspace/Drawer.js';
 
 const t = (id: string, status: AgentThreadStatus): AgentThreadHeader => ({ id, status, goal: `goal ${id}`, provider: 'p', model: 'm', created_ms: 1 });
 const noop = () => undefined;

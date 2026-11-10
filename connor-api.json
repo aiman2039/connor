@@ -19268,7 +19268,7 @@
         "path": "apps/frontend/src/agent/AgentPanel",
         "kind": "Function",
         "name": "AgentPanel",
-        "signature": "function AgentPanel({ onModelCall, request, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onOpenQueue }: Props)"
+        "signature": "function AgentPanel({ onModelCall, request, activeThreadId = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onOpenQueue }: Props)"
       },
       {
         "path": "apps/frontend/src/agent/AgentPanel",
@@ -30824,7 +30824,7 @@
         "path": "apps/frontend/src/workspace/useQueue",
         "kind": "Function",
         "name": "useQueue",
-        "signature": "function useQueue({ goal, config, setBusy, notify, notifyError, refreshUsage, showQueueTab }: QueueDeps)"
+        "signature": "function useQueue({ goal, config, setBusy, notify, notifyError, refreshUsage, showQueueTab, onThread }: QueueDeps)"
       }
     ],
     "apps/frontend/src/workspace/toolbar": [
