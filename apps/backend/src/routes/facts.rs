@@ -200,9 +200,11 @@ impl RouteHelpers {
         } = refreshed;
         let lock = ConnorMetaLock::acquire(&state.workspace_root, folder)?;
         let existing = lock.read()?.unwrap_or_default();
+        let in_spec = Self::write_purpose(&state.workspace_root, folder, one_liner)?;
         lock.save(&ConnorFolderMeta {
             title: Some(title.clone()),
-            one_liner: Some(one_liner.clone()),
+            // The spec `purpose` is the one source when the component has a spec.
+            one_liner: (!in_spec).then(|| one_liner.clone()),
             paragraph: Some(paragraph.clone()),
             spec: spec.clone(),
             // The human approves the new text.

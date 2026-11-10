@@ -71,6 +71,35 @@ impl SpecEditor {
         Self::checked(out.join(), folder, text)
     }
 
+    /// Sets `purpose "<text>"`: replaces the `purpose` line (its comment is kept), or adds
+    /// one after `component`. `None` when the text does not parse or already says `text`.
+    pub fn set_purpose(text: &str, folder: &str, purpose: &str) -> Option<String> {
+        SpecParser::parse(text, folder).ok()?;
+        let block = SpecMarkdown::block(text).ok()?;
+        let quoted = format!(
+            "purpose \"{}\"",
+            purpose.trim().replace('\\', "\\\\").replace('"', "\\\"")
+        );
+        let mut out = Lines::split(text);
+        let existing = (block.first_line()..block.close_line).find(|line| {
+            out.get(*line).is_some_and(|raw| {
+                let (content, _) = Self::split_comment(raw);
+                !content.starts_with(char::is_whitespace)
+                    && content.split_whitespace().next() == Some("purpose")
+            })
+        });
+        match existing {
+            Some(line) => {
+                let (content, tail) = Self::split_comment(out.get(line)?);
+                let gap = &content[content.trim_end().len()..];
+                let edited = format!("{quoted}{gap}{tail}");
+                out.replace(line, Some(edited));
+            }
+            None => out.insert_after(Self::header_end(&out, &block), quoted),
+        }
+        Self::checked(out.join(), folder, text)
+    }
+
     /// The `allow` written at `line`, as (code, target).
     pub fn allow_at(text: &str, folder: &str, line: usize) -> Option<(String, String)> {
         let spec = SpecParser::parse(text, folder).ok()?;
@@ -264,6 +293,28 @@ mod tests {
         assert_eq!(out, md("component a\nuses b\n"));
         let out = SpecEditor::add_uses(&md("component a\r\n"), "a", "b").unwrap();
         assert_eq!(out, md("component a\r\nuses b\r\n"));
+    }
+
+    #[test]
+    fn set_purpose_replaces_or_adds_the_line() {
+        let out = SpecEditor::set_purpose(&md(TEXT), "a", "Says \"hi\"").unwrap();
+        assert_eq!(
+            out,
+            md(&TEXT.replace(
+                "purpose \"A\"   # why",
+                "purpose \"Says \\\"hi\\\"\"   # why"
+            ))
+        );
+        assert_eq!(
+            SpecParser::parse(&out, "a").unwrap().purpose.as_deref(),
+            Some("Says \"hi\"")
+        );
+        assert!(
+            SpecEditor::set_purpose(&md(TEXT), "a", "A").is_none(),
+            "unchanged"
+        );
+        let out = SpecEditor::set_purpose(&md("component a\nuses b\n"), "a", "New").unwrap();
+        assert_eq!(out, md("component a\npurpose \"New\"\nuses b\n"));
     }
 
     #[test]

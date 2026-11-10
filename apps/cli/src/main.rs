@@ -526,7 +526,7 @@ impl InitCommand {
         let mut steps: Vec<String> = plan
             .placeholders
             .iter()
-            .map(|file| format!("replace the placeholder `oneLiner` in {file}"))
+            .map(|file| format!("replace the placeholder `purpose` in {file}"))
             .collect();
         if !plan.files.is_empty() {
             let report = CheckHelpers::run(root, scip, CheckMode::AllStages)

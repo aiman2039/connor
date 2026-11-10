@@ -7,6 +7,8 @@
 //!   with the `connor init` code path.
 //! - C0004 (undeclared dependency): adds the target to `uses`, only when asked
 //!   (`--fix-uses`), because that changes intent. Never adds a `never` folder.
+//! - C0026 (`oneLiner` differs from the spec `purpose`): removes `oneLiner` from
+//!   `.connor.jsonc`; the `purpose` is the source.
 //!
 //! Every other finding needs a human. Spec edits keep comments, blank lines and order;
 //! a `.connor.md` that does not parse is never edited.
@@ -21,7 +23,7 @@ use crate::check::{CheckReport, Code, Diagnostic};
 use crate::error::BackendError;
 use crate::init::InitHelpers;
 use crate::scip::ScipIndex;
-use crate::scope::META_FILE;
+use crate::scope::{META_FILE, ScopeHelpers};
 use crate::spec::{SPEC_FILE, SpecEditor};
 
 /// One fixed finding.
@@ -88,6 +90,7 @@ impl FixHelpers {
         for (folder, ops) in Self::spec_ops(workspace_root, report, add_uses)? {
             Self::plan_spec(workspace_root, &folder, &ops, &mut plan)?;
         }
+        Self::plan_one_liners(workspace_root, report, &mut plan)?;
         Self::plan_new_components(workspace_root, scip, report, &mut plan)?;
         plan.changes.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(plan)
@@ -247,6 +250,35 @@ impl FixHelpers {
         }
     }
 
+    /// C0026: removes `oneLiner` from `.connor.jsonc` (comments and layout kept).
+    fn plan_one_liners(
+        workspace_root: &Path,
+        report: &CheckReport,
+        plan: &mut FixPlan,
+    ) -> Result<(), BackendError> {
+        for diagnostic in report.diagnostics.iter().filter(|d| d.code == Code::C0026) {
+            let before = Self::read(workspace_root, &diagnostic.file)?;
+            let Ok(after) = ScopeHelpers::remove_meta_keys(&before, &["oneLiner"]) else {
+                continue;
+            };
+            if after == before {
+                continue;
+            }
+            plan.fixed.push(Fixed {
+                code: Code::C0026,
+                file: diagnostic.file.clone(),
+                change: "removed `oneLiner` (the spec `purpose` is the source)".to_string(),
+            });
+            plan.resolved.push(diagnostic.clone());
+            plan.changes.push(FileChange {
+                path: diagnostic.file.clone(),
+                before: Some(before),
+                after,
+            });
+        }
+        Ok(())
+    }
+
     /// C0001: the draft `.connor.jsonc` / `.connor.md` that `connor init` plans for each
     /// reported folder. Other `connor init` files (a root component, `AGENTS.md`) are skipped.
     fn plan_new_components(
@@ -289,7 +321,7 @@ impl FixHelpers {
                 init.placeholders
                     .iter()
                     .filter(|p| owned.contains(p))
-                    .map(|p| format!("replace the placeholder `oneLiner` in `{p}`")),
+                    .map(|p| format!("replace the placeholder `purpose` in `{p}`")),
             );
             plan.changes.extend(files.into_iter().map(|f| FileChange {
                 path: f.path.clone(),

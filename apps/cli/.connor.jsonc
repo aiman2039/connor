@@ -1,7 +1,6 @@
 // connor CLI metadata (JSONC)
 {
   "title": "connor-cli",
-  "oneLiner": "The `connor` binary: `connor check` (rustc-style text or JSON), `connor chat` (scoped agent in the terminal) and `connor acp` (agent for editors).",
   "paragraph": "Thin command-line front end over the backend check module. Resolves the repo root (--root, else git top-level, else cwd), renders findings, and exits 0 (clean), 1 (findings) or 2 (could not run).",
   "spec": [
     "Exit codes: 0 clean, 1 findings, 2 failure",

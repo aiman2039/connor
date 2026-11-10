@@ -19,7 +19,7 @@ use crate::check::CheckHelpers;
 use crate::error::BackendError;
 use crate::scip::ScipIndex;
 use crate::scope::{ConnorFolderMeta, META_FILE};
-use crate::spec::{MigrateHelpers, SPEC_FILE};
+use crate::spec::{MigrateHelpers, SPEC_FILE, SpecParser};
 
 use split::SplitHelpers;
 pub use split::{SplitGroup, SplitProposal};
@@ -41,7 +41,7 @@ const GITIGNORE_LINES: [&str; 2] = [".connor-state/", ".connor-cache/"];
 const AGENTS_TEXT: &str = "# Agent Rules
 
 - Run `connor check` before you finish a change. It must exit 0.
-- Each component folder has a `.connor.jsonc` (title, oneLiner) and a `.connor.md` (notes, plus the intent in its ```connor block).
+- Each component folder has a `.connor.jsonc` (title, status) and a `.connor.md` (notes, plus the intent in its ```connor block; its `purpose` is the summary line).
 - To change intent, edit the ```connor block in `.connor.md`: `uses` for allowed dependencies, `never` for forbidden ones.
 ";
 
@@ -57,7 +57,8 @@ pub struct InitFile {
 #[derive(Clone, Debug, Default)]
 pub struct InitPlan {
     pub files: Vec<InitFile>,
-    /// `.connor.jsonc` files that got the placeholder `oneLiner`; a human should fill them.
+    /// Files that got the placeholder summary (`purpose` in a new `.connor.md`, else
+    /// `oneLiner`); a human should fill them.
     pub placeholders: Vec<String>,
     /// Connor folders (`.connor-state/`, `.connor-cache/`) to append to `.gitignore`.
     pub gitignore: Vec<String>,
@@ -222,17 +223,26 @@ impl InitHelpers {
         } = component;
         let one_liner = one_liner.clone().unwrap_or_else(|| PLACEHOLDER.to_string());
         let dir = workspace_root.join(folder);
+        let new_spec = !dir.join(SPEC_FILE).exists();
+        // The spec `purpose` is the summary's one source. `oneLiner` is written only
+        // beside an existing `.connor.md` that has no `purpose`.
+        let needs_one_liner =
+            !new_spec && SpecParser::read_purpose(workspace_root, folder).is_none();
         if !dir.join(META_FILE).exists() {
             let path = Self::rel_file(folder, META_FILE);
-            if one_liner == PLACEHOLDER {
+            if needs_one_liner && one_liner == PLACEHOLDER {
                 plan.placeholders.push(path.clone());
             }
             plan.files.push(InitFile {
                 path,
-                content: Self::connor_text(title, &one_liner),
+                content: Self::connor_text(title, needs_one_liner.then_some(one_liner.as_str())),
             });
         }
-        if !dir.join(SPEC_FILE).exists() {
+        if new_spec {
+            let path = Self::rel_file(folder, SPEC_FILE);
+            if one_liner == PLACEHOLDER {
+                plan.placeholders.push(path.clone());
+            }
             let meta = ConnorFolderMeta {
                 title: Some(title.clone()),
                 one_liner: Some(one_liner),
@@ -244,15 +254,19 @@ impl InitHelpers {
                 ..ConnorFolderMeta::default()
             };
             plan.files.push(InitFile {
-                path: Self::rel_file(folder, SPEC_FILE),
+                path,
                 content: MigrateHelpers::spec_document(folder, &meta),
             });
         }
     }
 
-    /// A `.connor.jsonc` with a comment line, `title`, `oneLiner` and status `draft`.
-    pub fn connor_text(title: &str, one_liner: &str) -> String {
-        let value = json!({ "title": title, "oneLiner": one_liner, "status": "draft" });
+    /// A `.connor.jsonc` with a comment line, `title`, `oneLiner` (only when given) and
+    /// status `draft`.
+    pub fn connor_text(title: &str, one_liner: Option<&str>) -> String {
+        let value = match one_liner {
+            Some(one_liner) => json!({ "title": title, "oneLiner": one_liner, "status": "draft" }),
+            None => json!({ "title": title, "status": "draft" }),
+        };
         let body = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_string());
         format!("// {title} component metadata (JSONC), written by `connor init`\n{body}\n")
     }
@@ -351,7 +365,7 @@ mod tests {
 
     #[test]
     fn connor_text_is_valid_jsonc() {
-        let text = InitHelpers::connor_text("x \"y\"", "z");
+        let text = InitHelpers::connor_text("x \"y\"", Some("z"));
         let value = jsonc_parser::parse_to_serde_value(&text, &Default::default())
             .unwrap()
             .unwrap();
@@ -388,7 +402,18 @@ mod tests {
                 "AGENTS.md"
             ]
         );
-        assert_eq!(plan.placeholders, [".connor.jsonc", "tool/.connor.jsonc"]);
+        assert_eq!(plan.placeholders, [".connor.md", "tool/.connor.jsonc"]);
+        // `oneLiner` only beside a spec with no `purpose`.
+        assert!(
+            !plan.files[3].content.contains("oneLiner"),
+            "{}",
+            plan.files[3].content
+        );
+        assert!(
+            plan.files[2].content.contains("oneLiner"),
+            "{}",
+            plan.files[2].content
+        );
         assert_eq!(
             plan.files[4].content,
             "# web\n\nThe web app\n\n```connor\ncomponent web\npurpose \"The web app\"\n```\n"

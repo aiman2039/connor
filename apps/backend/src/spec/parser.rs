@@ -49,6 +49,31 @@ impl SpecParser {
         )
     }
 
+    /// The `purpose` of `<folder>/.connor.md`: the one source of a component's summary
+    /// line. `None` when the file is missing, does not parse, or has no `purpose`.
+    pub fn read_purpose(workspace_root: &std::path::Path, folder: &str) -> Option<String> {
+        let folder = ScopeHelpers::normalize_rel_folder(folder);
+        let text =
+            std::fs::read_to_string(workspace_root.join(&folder).join(super::SPEC_FILE)).ok()?;
+        Self::parse(&text, &folder)
+            .ok()?
+            .purpose
+            .filter(|p| !p.trim().is_empty())
+    }
+
+    /// A component's summary line: the spec `purpose`, else the `.connor.jsonc` `oneLiner`.
+    pub fn summary(
+        workspace_root: &std::path::Path,
+        folder: &str,
+        one_liner: Option<&str>,
+    ) -> Option<String> {
+        Self::read_purpose(workspace_root, folder).or_else(|| {
+            one_liner
+                .filter(|o| !o.trim().is_empty())
+                .map(str::to_string)
+        })
+    }
+
     /// Parses plain DSL text (no Markdown); lines start at 1.
     pub fn parse_dsl(text: &str, folder: &str) -> Result<Spec, Vec<SpecError>> {
         Self::parse_lines(text.lines(), 1, folder)

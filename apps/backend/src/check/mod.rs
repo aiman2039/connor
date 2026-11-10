@@ -634,7 +634,7 @@ mod tests {
         assert_eq!(folders, ["."]);
         assert_eq!(
             report.diagnostics[0].help.as_deref(),
-            Some("add `old/.connor.jsonc` with `title` and `oneLiner`")
+            Some("add `old/.connor.jsonc` with `title` (and `purpose` in `.connor.md`)")
         );
     }
 
@@ -858,6 +858,52 @@ mod tests {
         };
         assert!(message("none/.connor.md").starts_with("no ```connor block"));
         assert!(message("two/.connor.md").starts_with("only one ```connor block"));
+    }
+
+    #[test]
+    fn purpose_is_the_summary_source_and_a_different_one_liner_is_c0026() {
+        let dir = fixture(&[
+            (".connor.jsonc", SPEC_ROOT),
+            ("a/.connor.jsonc", "{ \"title\": \"A\" }"),
+            ("a/.connor.md", &md("component a\npurpose \"the a\"\n")),
+            (
+                "b/.connor.jsonc",
+                "{ \"title\": \"B\", \"oneLiner\": \"old\" }",
+            ),
+            ("b/.connor.md", &md("component b\npurpose \"new\"\n")),
+            (
+                "c/.connor.jsonc",
+                "{ \"title\": \"C\", \"oneLiner\": \"same\" }",
+            ),
+            ("c/.connor.md", &md("component c\npurpose \"same\"\n")),
+            ("d/.connor.jsonc", "{ \"title\": \"D\" }"),
+            ("d/.connor.md", &md("component d\n")),
+        ]);
+        let report = run(&dir);
+        assert_eq!(
+            codes(&report),
+            [
+                (Code::C0026, "b/.connor.jsonc", None),
+                (Code::C0002, "d/.connor.jsonc", None),
+            ],
+            "{:?}",
+            report.diagnostics
+        );
+        assert!(
+            report.diagnostics[0]
+                .message
+                .contains("\"old\" against \"new\"")
+        );
+        let summary = |folder: &str| {
+            report
+                .components
+                .iter()
+                .find(|c| c.folder == folder)
+                .and_then(Component::summary)
+        };
+        assert_eq!(summary("a").as_deref(), Some("the a"));
+        assert_eq!(summary("b").as_deref(), Some("new"));
+        assert_eq!(summary("d"), None);
     }
 
     #[test]

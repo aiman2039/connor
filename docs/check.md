@@ -23,7 +23,7 @@ The check runs four stages in order and stops after the first stage with finding
 
 | Stage | Name | Codes |
 | --- | --- | --- |
-| 1 | metadata | C0001, C0002, C0008, C0009 |
+| 1 | metadata | C0001, C0002, C0008, C0009, C0014, C0026 |
 | 2 | intent | C0003, C0006, C0007, C0025 |
 | 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019, C0020, C0021, C0022, C0023, C0024 |
 | 4 | flows | C0011, C0012, C0016, C0017, C0018 |
@@ -39,8 +39,8 @@ unused `allow C0004` shows up only once stage 3 runs.
 
 | Code | Meaning | Typical fix | Suppress with `allow` | `--fix` |
 | --- | --- | --- | --- | --- |
-| C0001 | A folder with `Cargo.toml`, `package.json` or source files has no `.connor.jsonc` (a package's `src` and test or fixture folders are exempt). | Add `.connor.jsonc` with `title` and `oneLiner`, or run `connor init`. | Yes (in the parent component) | Yes: creates draft `.connor.jsonc` and `.connor.md` |
-| C0002 | `.connor.jsonc` does not parse, misses `title` or `oneLiner`, or a hook, check or MCP server has an empty `command`. | Fix the file. | No | No |
+| C0001 | A folder with `Cargo.toml`, `package.json` or source files has no `.connor.jsonc` (a package's `src` and test or fixture folders are exempt). | Add `.connor.jsonc` with `title` and a `.connor.md` with `purpose`, or run `connor init`. | Yes (in the parent component) | Yes: creates draft `.connor.jsonc` and `.connor.md` |
+| C0002 | `.connor.jsonc` does not parse, misses `title`, has no summary line (no spec `purpose` and no `oneLiner`), or a hook, check or MCP server has an empty `command`. | Fix the file. | No | No |
 | C0003 | A `uses` entry is not a component, or is inside the declaring component; or `effects` / `never effect` names an effect the root spec does not define. | Fix the folder name or remove the entry. | Yes | No |
 | C0004 | A real dependency is not in `uses`. | Add the folder to `uses`, or remove the call. | Yes | Only with `--fix-uses` |
 | C0005 | A `uses` entry has no real dependency behind it. | Remove the entry. | Yes | Yes: removes it |
@@ -64,6 +64,7 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0023 | The component's own non-test code (or manifest) uses a member of an effect set that `never effect` forbids or `effects` does not list. | Move the effect, or change `effects`. | Yes (target = `effect:<name>`) | No |
 | C0024 | A real dependency goes up the root `layers` order, or breaks a root `tag … never tag …` rule; or a `layer` names no layer of the root `layers`. The finding names both ends with their layer or tags and points to the reference. Children inherit the layer and tags of the nearest component above them. | Remove the dependency, or change a `layer` or `tag`. | Yes (target = the dependency folder; the layer name for an unknown layer) | No |
 | C0025 | Warning: an `allow` passed its `until` date. It covers nothing from the next day, so its finding is reported again; C0025 at the `allow` line says why. It does not fail the check by itself. | Fix the finding and delete the `allow`, or set a later `until`. | No | No |
+| C0026 | Warning: `.connor.jsonc` `oneLiner` and the spec `purpose` both exist and differ. `purpose` is the one source of the summary line; the chart and the thread scope show it. The Markdown heading and prose of `.connor.md` are not compared. | Remove `oneLiner`. | No | Yes: removes `oneLiner` |
 
 The `allow` target is the dependency folder for C0003, C0004, C0005, C0010, C0019 and C0024, the folder
 without `.connor.jsonc` for C0001, the flow name for C0011, the machine name for C0016 and

@@ -1,7 +1,6 @@
 // Routes module metadata (JSONC)
 {
   "title": "routes",
-  "oneLiner": "Axum HTTP routes for graph, agent threads, and OAuth.",
   "paragraph": "Exposes REST endpoints for the React Flow frontend and serves the built static assets.",
   "spec": [
     "Gates out-of-scope writes on batch submissions",

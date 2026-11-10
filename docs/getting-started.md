@@ -71,7 +71,7 @@ file. On a small Rust workspace:
     added .connor-cache/ to .gitignore
     7 file(s) created; run `connor check`
     next steps:
-      - replace the placeholder `oneLiner` in .connor.jsonc
+      - replace the placeholder `purpose` in .connor.md
       ...
 
 `init` reads the code index, so it fills `uses` with the dependencies it finds:

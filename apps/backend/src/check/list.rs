@@ -44,7 +44,7 @@ impl CheckHelpers {
                 ComponentSummary {
                     folder: c.folder.clone(),
                     title: c.meta.as_ref().and_then(|m| m.title.clone()),
-                    one_liner: c.meta.as_ref().and_then(|m| m.one_liner.clone()),
+                    one_liner: c.summary(),
                     spec_file: workspace_root
                         .join(&spec_file)
                         .is_file()

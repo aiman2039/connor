@@ -459,6 +459,12 @@ impl GraphHelpers {
         let snapshot = GraphScanHelpers::scan_workspace(workspace_root)?;
         let mut nodes = snapshot.nodes;
         let mut edges = snapshot.edges;
+        // The spec `purpose` is the summary's one source; `oneLiner` is the fallback.
+        for node in nodes.iter_mut().filter(|n| n.has_connor_file) {
+            if let Some(purpose) = SpecParser::read_purpose(workspace_root, &node.folder) {
+                node.one_liner = purpose;
+            }
+        }
         // Replace text-matched Cargo.toml edges with `cargo metadata` truth.
         let cargo_edges = Self::cargo_metadata_edges(workspace_root, &nodes);
         if !cargo_edges.is_empty() {

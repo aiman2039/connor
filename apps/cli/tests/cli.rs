@@ -352,7 +352,7 @@ fn init_bootstraps_repo_and_check_passes() {
         "{text}"
     );
     assert!(
-        text.contains("  - replace the placeholder `oneLiner` in tool/.connor.jsonc\n"),
+        text.contains("  - replace the placeholder `purpose` in tool/.connor.md\n"),
         "{text}"
     );
     assert!(
@@ -363,10 +363,16 @@ fn init_bootstraps_repo_and_check_passes() {
         std::fs::read_to_string(dir.join("a/.connor.md")).unwrap(),
         "# a\n\nCrate a\n\n```connor\ncomponent a\npurpose \"Crate a\"\n```\n"
     );
+    // The summary lives in the spec `purpose`; `.connor.jsonc` gets no `oneLiner`.
     assert!(
-        std::fs::read_to_string(dir.join("web/.connor.jsonc"))
+        !std::fs::read_to_string(dir.join("web/.connor.jsonc"))
             .unwrap()
-            .contains("\"oneLiner\": \"The web app\"")
+            .contains("oneLiner")
+    );
+    assert!(
+        std::fs::read_to_string(dir.join("web/.connor.md"))
+            .unwrap()
+            .contains("purpose \"The web app\"")
     );
     assert_eq!(
         std::fs::read_to_string(dir.join("AGENTS.md")).unwrap(),
@@ -432,7 +438,7 @@ fn check_fix_applies_mechanical_fixes_and_is_idempotent() {
              fixed[C0007]: a/.connor.md: removed `allow C0004 b`\n\
              fixed[C0001]: web/.connor.jsonc: created draft `web/.connor.jsonc`, `web/.connor.md`\n\
              fixed 3 (C0001: 1, C0005: 1, C0007: 1)\n\
-             todo: replace the placeholder `oneLiner` in `web/.connor.jsonc`\n\n\
+             todo: replace the placeholder `purpose` in `web/.connor.md`\n\n\
              error[C0008]: unknown keyword `flwo`"
         ),
         "{text}"
