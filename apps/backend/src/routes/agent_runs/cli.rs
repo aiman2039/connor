@@ -1,0 +1,161 @@
+//! Runs of threads on a CLI instance (`provider` = `cli:<instance>`), through the shared
+//! [`CliThreadTurn`]. A permission request of the CLI agent waits inside the run (the
+//! agent process cannot be paused and restarted), so it is held here as a live ask: the
+//! thread view shows it as `pending`, thread lists show the thread `blocked`, and a
+//! decision on `POST …/start` or `…/decision` answers it instead of starting a run.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use tokio::sync::{OwnedMutexGuard, mpsc, oneshot};
+
+use super::{LiveRun, RunSlot};
+use crate::acp::client::{CliEvent, CliThreadTurn};
+use crate::agent::{
+    AgentError, AgentEvent, AgentThread, Approval, CliStates, Decision, RunEnd, ThreadHeader,
+    ThreadLock, ThreadStore,
+};
+use crate::error::BackendError;
+use crate::llm::{LlmError, SystemHost};
+use crate::routes::agent::AgentRunResponse;
+use crate::routes::{RouteHelpers, SharedState};
+
+/// Permission requests of CLI runs that wait for the user, by thread.
+#[derive(Default)]
+pub(crate) struct CliAsks {
+    asks: Mutex<BTreeMap<String, (Approval, oneshot::Sender<Decision>)>>,
+}
+
+impl CliAsks {
+    /// The request the thread's run waits on.
+    pub(crate) fn approval(&self, id: &str) -> Option<Approval> {
+        self.lock().get(id).map(|(approval, _)| approval.clone())
+    }
+
+    /// Answers the waiting request. `false` when there is none.
+    pub(crate) fn answer(&self, id: &str, decision: Decision) -> bool {
+        self.lock()
+            .remove(id)
+            .is_some_and(|(_, reply)| reply.send(decision).is_ok())
+    }
+
+    /// Drops the waiting request, which denies it.
+    pub(crate) fn drop_ask(&self, id: &str) {
+        self.lock().remove(id);
+    }
+
+    fn hold(&self, id: &str, approval: Approval, reply: oneshot::Sender<Decision>) {
+        self.lock().insert(id.to_string(), (approval, reply));
+    }
+
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<String, (Approval, oneshot::Sender<Decision>)>> {
+        self.asks.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What a CLI run owns until it ends.
+pub(super) struct CliRunTask {
+    pub state: Arc<SharedState>,
+    pub text: String,
+    pub root: PathBuf,
+    pub store: ThreadStore,
+    pub header: ThreadHeader,
+    pub thread: AgentThread,
+    pub saved: usize,
+    pub thread_root: PathBuf,
+    pub live: Arc<LiveRun>,
+    pub slot: RunSlot,
+    pub guard: OwnedMutexGuard<()>,
+    pub writer: ThreadLock,
+    pub done: oneshot::Sender<Result<AgentRunResponse, BackendError>>,
+}
+
+impl RouteHelpers {
+    /// `true` for a thread that runs on a CLI instance.
+    pub(super) fn is_cli_thread(header: &ThreadHeader) -> bool {
+        CliStates::instance_of(&header.provider).is_some()
+    }
+
+    /// The run of one message on a CLI thread: events go to the run's followers, asks
+    /// wait in [`CliAsks`], and the thread is saved before the locks go.
+    pub(super) async fn cli_run_task(task: CliRunTask) {
+        let CliRunTask {
+            state,
+            text,
+            root,
+            store,
+            header,
+            mut thread,
+            saved,
+            thread_root,
+            live,
+            slot,
+            guard,
+            writer,
+            done,
+        } = task;
+        let (tx, rx) = mpsc::unbounded_channel();
+        let turn = CliThreadTurn {
+            workspace_root: &root,
+            thread_root: &thread_root,
+            header: &header,
+            thread: &mut thread,
+            text: &text,
+            cancel: Some(&live.cancel),
+            host: &SystemHost,
+        }
+        .run(tx);
+        let follow = Self::follow_cli(&state, &header.id, &live, rx);
+        let (end, ()) = tokio::join!(turn, follow);
+        state.agent_runs.cli_asks.drop_ask(&header.id);
+        let result = end
+            .map(|end| {
+                if end.cancelled {
+                    RunEnd::Cancelled
+                } else {
+                    RunEnd::Done(end.stop)
+                }
+            })
+            .map_err(|err| {
+                AgentError::Llm(LlmError::Transport {
+                    url: header.provider.clone(),
+                    reason: err.to_string(),
+                })
+            });
+        let saved = store
+            .save(&mut thread, saved)
+            .map(|_| ())
+            .map_err(BackendError::from);
+        let response = Self::run_response(&root, &header, &thread, result, saved, &live);
+        drop(slot);
+        drop(writer);
+        drop(guard);
+        let _ = done.send(response);
+    }
+
+    /// Passes the turn's events on until the turn drops its sender.
+    async fn follow_cli(
+        state: &SharedState,
+        id: &str,
+        live: &LiveRun,
+        mut rx: mpsc::UnboundedReceiver<CliEvent>,
+    ) {
+        while let Some(event) = rx.recv().await {
+            match event {
+                CliEvent::Agent(event) => live.push(event),
+                CliEvent::Ask { ask, reply } => {
+                    let approval = ask.approval();
+                    state.agent_runs.cli_asks.hold(id, approval.clone(), reply);
+                    live.push(AgentEvent::PermissionRequest {
+                        tool_call_id: ask.tool_call_id,
+                        approval,
+                        child_thread: None,
+                    });
+                    state.agent_runs.touch();
+                }
+                CliEvent::State(_) => state.agent_runs.touch(),
+            }
+        }
+    }
+}

@@ -1430,6 +1430,15 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
 
   function decide(decision: AgentDecision) {
     if (!thread) return;
+    if (thread.running) {
+      // A CLI agent asks inside its run: the answer goes to that run, which this page
+      // already follows.
+      void api
+        .startAgent(thread.id, { decision: { decision } })
+        .then((started) => applyThread({ ...started.thread, pending: null }))
+        .catch((e) => setError(describeError(e)));
+      return;
+    }
     void run('Continuing…', () => api.startAgent(thread.id, { decision: { decision } }));
   }
 
@@ -1874,13 +1883,13 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
                 </p>
               )}
               <div className="row">
-                <button className="primary" disabled={!!busy} onClick={() => decide('allow_once')}>
+                <button className="primary" disabled={!!busy && !thread.running} onClick={() => decide('allow_once')}>
                   Allow once
                 </button>
-                <button disabled={!!busy} onClick={() => decide('allow_always')}>
+                <button disabled={!!busy && !thread.running} onClick={() => decide('allow_always')}>
                   {alwaysLabel(thread.pending)}
                 </button>
-                <button className="danger" disabled={!!busy} onClick={() => decide('deny')}>
+                <button className="danger" disabled={!!busy && !thread.running} onClick={() => decide('deny')}>
                   Deny
                 </button>
               </div>

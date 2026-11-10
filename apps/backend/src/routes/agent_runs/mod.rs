@@ -15,6 +15,11 @@ use futures_util::Stream;
 use serde::Serialize;
 use tokio::sync::{OwnedMutexGuard, oneshot, watch};
 
+mod cli;
+
+pub(crate) use cli::CliAsks;
+use cli::CliRunTask;
+
 use super::agent::{
     AGENT_MAX_STEPS, AgentInput, AgentRunResponse, AgentStartBody, AgentThreadView,
 };
@@ -40,6 +45,8 @@ pub(crate) struct AgentRuns {
     /// Bumped when a thread's attention state may have changed here: a run started or
     /// ended, or a thread was seen. `GET /api/agent/attention/events` waits on it.
     attention: watch::Sender<u64>,
+    /// Permission requests that CLI runs wait on.
+    pub(crate) cli_asks: CliAsks,
 }
 
 impl Default for AgentRuns {
@@ -47,6 +54,7 @@ impl Default for AgentRuns {
         Self {
             runs: Mutex::default(),
             attention: watch::Sender::new(0),
+            cli_asks: CliAsks::default(),
         }
     }
 }
@@ -64,6 +72,8 @@ impl AgentRuns {
 
     /// Stops the thread's run. `false` when it has none.
     pub(crate) fn cancel(&self, id: &str) -> bool {
+        // A CLI run's waiting request is denied, so the agent can end its turn.
+        self.cli_asks.drop_ask(id);
         let runs = self.lock();
         runs.get(id).map(|run| run.cancel.cancel()).is_some()
     }
@@ -223,6 +233,20 @@ impl RouteHelpers {
         Json(body): Json<AgentStartBody>,
     ) -> Result<(StatusCode, Json<AgentRunStarted>), BackendError> {
         let input = Self::start_input(body)?;
+        if let AgentInput::Decision(decision) = &input
+            && state.agent_runs.cli_asks.answer(&id, *decision)
+        {
+            let (root, header, thread) = Self::read_thread(&state, &id)?;
+            let mut thread = Self::view(&root, &header, &thread);
+            thread.running = true;
+            return Ok((
+                StatusCode::ACCEPTED,
+                Json(AgentRunStarted {
+                    running: true,
+                    thread,
+                }),
+            ));
+        }
         let lock = state.agent_lock(&id).await;
         let Ok(guard) = lock.try_lock_owned() else {
             return Err(Self::run_in_progress(&id));
@@ -309,6 +333,16 @@ impl RouteHelpers {
         let store = ThreadStore::new(&root);
         let writer = store.lock(id)?;
         let (header, mut thread, saved) = store.load(id)?;
+        if Self::is_cli_thread(&header) {
+            return Self::launch_cli_run(
+                state,
+                id,
+                input,
+                guard,
+                (root, store, writer),
+                (header, thread, saved),
+            );
+        }
         let client = Self::thread_client(state, &header)?;
         let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?;
         Self::attach_images(&root, &mut thread, &input)?;
@@ -337,6 +371,68 @@ impl RouteHelpers {
             thread: view,
             done: finished,
         })
+    }
+
+    /// [`Self::launch_run`] for a thread on a CLI instance: only a message starts a run.
+    fn launch_cli_run(
+        state: &Arc<SharedState>,
+        id: &str,
+        input: AgentInput,
+        guard: OwnedMutexGuard<()>,
+        (root, store, writer): (PathBuf, ThreadStore, ThreadLock),
+        (header, thread, saved): (ThreadHeader, AgentThread, usize),
+    ) -> Result<LaunchedRun, BackendError> {
+        let text = match input {
+            AgentInput::Message { text, images } if images.is_empty() => text,
+            AgentInput::Message { .. } => {
+                return Err(Self::cli_refusal(
+                    "images are not sent to a CLI instance yet",
+                ));
+            }
+            AgentInput::Decision(_) => {
+                return Err(Self::cli_refusal(
+                    "no permission request of the CLI agent is waiting",
+                ));
+            }
+            AgentInput::Command(_) => {
+                return Err(Self::cli_refusal("`!cmd` does not run on a CLI thread"));
+            }
+            AgentInput::Compact(_) => {
+                return Err(Self::cli_refusal(
+                    "the CLI agent keeps its own context; `/compact` does not apply",
+                ));
+            }
+        };
+        let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?;
+        let live = Arc::new(LiveRun::new());
+        let slot = RunSlot::new(Arc::clone(&state.agent_runs), id, Arc::clone(&live));
+        let view = Self::view(&root, &header, &thread);
+        let (done, finished) = oneshot::channel();
+        tokio::spawn(Self::cli_run_task(CliRunTask {
+            state: Arc::clone(state),
+            text,
+            root,
+            store,
+            header,
+            thread,
+            saved,
+            thread_root,
+            live,
+            slot,
+            guard,
+            writer,
+            done,
+        }));
+        Ok(LaunchedRun {
+            thread: view,
+            done: finished,
+        })
+    }
+
+    fn cli_refusal(reason: &str) -> BackendError {
+        BackendError::BadRequest {
+            reason: format!("CLI instance thread: {reason}"),
+        }
     }
 
     fn attach_images(

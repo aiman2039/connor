@@ -12,14 +12,17 @@ use serde_json::Value;
 
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
-    AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore, Decision,
-    DisplayHelpers, DisplayItem, ForgeItem, ForgeRef, ForgeStart, ForkHelpers, ForkInput, Gh,
-    NewWorktree, PromptPreview, RunEnd, RunLimits, StatusHelpers, StatusInput, ThreadHeader,
-    ThreadOrigin, ThreadStatus, ThreadStore, ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff,
-    WorktreeHelpers, WorktreeScriptHelpers,
+    AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore,
+    CLI_PROVIDER_PREFIX, CliStates, Decision, DisplayHelpers, DisplayItem, ForgeItem, ForgeRef,
+    ForgeStart, ForkHelpers, ForkInput, Gh, NewWorktree, PromptPreview, RunEnd, RunLimits,
+    StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus, ThreadStore,
+    ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers, WorktreeScriptHelpers,
 };
 use crate::error::BackendError;
-use crate::llm::{ContentBlock, LlmError, ModelChoice, ModelClient, ModelSettings, Provider, Role};
+use crate::llm::{
+    ContentBlock, InstanceStatus, LlmError, ModelChoice, ModelClient, ModelSettings, Provider,
+    ProviderInstances, Role, SystemHost,
+};
 use crate::scope::ScopeHelpers;
 
 /// Model calls per web run before it stops and asks the user to continue (other frontends:
@@ -92,6 +95,9 @@ pub struct AgentModels {
     pub available: Vec<AgentModelOption>,
     /// Providers with a key, in display order.
     pub providers: Vec<Provider>,
+    /// CLI provider instances (`~/.connor/providers.jsonc`) with their status. A thread
+    /// moves to one with provider `cli:<id>` while it has no messages.
+    pub instances: Vec<InstanceStatus>,
 }
 
 impl AgentModels {
@@ -127,6 +133,7 @@ impl AgentModels {
             default,
             available,
             providers,
+            instances: Vec::new(),
         }
     }
 }
@@ -428,7 +435,12 @@ impl RouteHelpers {
             model,
             forge,
         } = input;
-        let choice = Self::choose_model(state, model, None)?;
+        let (provider, model) = if let Some(cli) = Self::cli_choice(model.provider.as_deref()) {
+            cli?
+        } else {
+            let choice = Self::choose_model(state, model, None)?;
+            (choice.provider.as_str().to_string(), choice.model)
+        };
         let scope = ScopeHelpers::normalize_rel_folder(scope);
         if !state.workspace_root.join(&scope).is_dir() {
             return Err(BackendError::BadRequest {
@@ -451,8 +463,8 @@ impl RouteHelpers {
             title: None,
             id: id.clone(),
             goal: goal.clone(),
-            provider: choice.provider.as_str().to_string(),
-            model: choice.model,
+            provider,
+            model,
             effort: None,
             created_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -485,6 +497,9 @@ impl RouteHelpers {
         }
         let mut view = Self::view(&root, &header, &thread);
         view.running = running;
+        if running && let Some(ask) = state.agent_runs.cli_asks.approval(&id) {
+            view.pending = Some(ask);
+        }
         Ok(Json(view))
     }
 
@@ -748,7 +763,11 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
     ) -> Json<AgentModels> {
         let default = Self::default_choice(&state);
-        Json(AgentModels::new(default, state.models.available()))
+        let mut models = AgentModels::new(default, state.models.available());
+        models.instances = ProviderInstances::load()
+            .map(|instances| instances.statuses(&SystemHost))
+            .unwrap_or_default();
+        Json(models)
     }
 
     /// Moves a thread to another provider or model between turns. The history is replayed
@@ -759,23 +778,34 @@ impl RouteHelpers {
         Json(body): Json<AgentModelBody>,
     ) -> Result<Json<AgentThreadView>, BackendError> {
         let AgentModelBody { provider, model } = body;
-        let choice = Self::choose_model(
-            &state,
-            RequestedModel {
-                provider: Some(provider),
-                model: Some(model),
-            },
-            None,
-        )?;
+        let cli = Self::cli_choice(Some(&provider)).transpose()?;
+        let (provider, model) = if let Some(cli) = cli {
+            cli
+        } else {
+            let choice = Self::choose_model(
+                &state,
+                RequestedModel {
+                    provider: Some(provider),
+                    model: Some(model),
+                },
+                None,
+            )?;
+            (choice.provider.as_str().to_string(), choice.model)
+        };
         let open = Self::open_thread(&state, &id).await?;
         if open.thread.pending.is_some() {
             return Err(BackendError::BadRequest {
                 reason: "answer the pending permission request first".to_string(),
             });
         }
+        if CliStates::instance_of(&provider).is_some() && !open.thread.messages.is_empty() {
+            return Err(BackendError::BadRequest {
+                reason: "a CLI instance starts its own session without this thread's history: start a new thread on it".to_string(),
+            });
+        }
         let header = ThreadHeader {
-            provider: choice.provider.as_str().to_string(),
-            model: choice.model,
+            provider,
+            model,
             ..open.header
         };
         open.store.set_header(&header)?;
@@ -827,6 +857,16 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
         Json(body): Json<AgentDecisionBody>,
     ) -> Result<Json<AgentRunResponse>, BackendError> {
+        if state.agent_runs.cli_asks.answer(&id, body.decision) {
+            // The CLI run goes on with the answer; wait for it to end.
+            let _done = state.agent_lock(&id).await.lock_owned().await;
+            let (root, header, thread) = Self::read_thread(&state, &id)?;
+            return Ok(Json(AgentRunResponse {
+                end: RunEnd::Done(crate::llm::StopReason::EndTurn),
+                events: Vec::new(),
+                thread: Self::view(&root, &header, &thread),
+            }));
+        }
         Self::run_agent(&state, &id, AgentInput::Decision(body.decision)).await
     }
 
@@ -1018,6 +1058,30 @@ impl RouteHelpers {
                     header.id
                 ),
             })
+    }
+
+    /// `cli:<instance>`: the thread's provider and model (the driver) when the instance is
+    /// configured and available; `None` for any other provider.
+    pub(super) fn cli_choice(
+        provider: Option<&str>,
+    ) -> Option<Result<(String, String), BackendError>> {
+        let instance = CliStates::instance_of(provider?.trim())?;
+        let bad = |reason: String| BackendError::BadRequest { reason };
+        Some((|| {
+            let instances = ProviderInstances::load().map_err(|err| bad(err.to_string()))?;
+            let config = instances
+                .get(instance)
+                .ok_or_else(|| bad(format!("no CLI instance `{instance}` is configured")))?;
+            config.launch(&SystemHost).map_err(|reason| {
+                bad(format!(
+                    "CLI instance `{instance}` is unavailable: {reason}"
+                ))
+            })?;
+            Ok((
+                format!("{CLI_PROVIDER_PREFIX}{instance}"),
+                config.config.driver.as_str().to_string(),
+            ))
+        })())
     }
 
     /// The client for the thread's provider. A provider without a key is a 400.

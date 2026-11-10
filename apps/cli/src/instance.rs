@@ -5,14 +5,12 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use connor_backend::acp::client::{CliAsk, CliError, CliEvent, CliScope, CliTurn, CliTurnEnd};
+use connor_backend::acp::client::{CliAsk, CliEvent, CliThreadTurn};
 use connor_backend::agent::{
-    AgentEvent, AgentThread, CLI_PROVIDER_PREFIX, CliStates, Decision, NewWorktree, RunEvent,
-    ThreadHeader, ThreadLock, ThreadOrigin, ThreadStore, WorktreeHelpers,
+    AgentThread, CLI_PROVIDER_PREFIX, CliStates, Decision, NewWorktree, ThreadHeader, ThreadLock,
+    ThreadOrigin, ThreadStore, WorktreeHelpers,
 };
-use connor_backend::llm::{
-    ContentBlock, Message, ModelPool, ModelSettings, ProviderInstances, Role, SystemHost, Usage,
-};
+use connor_backend::llm::{ModelPool, ModelSettings, ProviderInstances, SystemHost, Usage};
 use tokio::sync::mpsc;
 
 use crate::chat::{Input, Out, Render};
@@ -84,52 +82,48 @@ impl InstanceCommand {
         let store = ThreadStore::new(input.root);
         let states = CliStates::new(input.root);
         let (_lock, header, mut thread, saved) = Self::open(input, &store, &states)?;
-        let instance = CliStates::instance_of(&header.provider)
-            .ok_or_else(|| format!("thread {} does not run on a CLI instance", header.id))?;
-        let instances = ProviderInstances::load().map_err(|err| err.to_string())?;
-        let config = instances.get(instance).ok_or_else(|| {
-            format!("no instance `{instance}`; `connor providers` lists the configured ones")
-        })?;
-        let launch = config
-            .launch(&SystemHost)
-            .map_err(|reason| format!("instance `{instance}` is unavailable: {reason}"))?;
         let thread_root = WorktreeHelpers::thread_root(input.root, header.worktree.as_ref())
             .map_err(|err| err.to_string())?;
-        let scope = CliScope::new(&thread_root, &thread.scope)
-            .map_err(|err| format!("scope `{}` is not a folder: {err}", thread.scope))?;
-        let session = states.load(&header.id).and_then(|r| r.session_id);
         Out::line(&format!(
-            "thread {} · scope `{}` · {} ({instance})",
-            header.id,
-            thread.scope,
-            config.display_name()
+            "thread {} · scope `{}` · {}",
+            header.id, thread.scope, header.provider
         ));
         Out::worktree(header.worktree.as_ref());
-        thread.run.start(false);
-        thread
-            .run
-            .apply(RunEvent::Send)
-            .map_err(|err| err.to_string())?;
-        thread.messages.push(Message {
-            role: Role::User,
-            content: vec![ContentBlock::Text {
-                text: input.message.to_string(),
-            }],
-            raw: None,
-        });
-        let turn = CliTurn {
-            launch: &launch,
-            scope: &scope,
-            resume: session.as_deref(),
-            prompt: input.message,
-        };
-        let end = Self::run(turn, &header.id, &states, &mut thread)?;
-        let event = match &end {
-            Ok(end) if end.cancelled => RunEvent::Cancel,
-            Ok(_) => RunEvent::EndTurn,
-            Err(_) => RunEvent::ModelError,
-        };
-        thread.run.apply(event).map_err(|err| err.to_string())?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|err| format!("cannot start runtime: {err}"))?;
+        let end = runtime.block_on(async {
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let turn = CliThreadTurn {
+                workspace_root: input.root,
+                thread_root: &thread_root,
+                header: &header,
+                thread: &mut thread,
+                text: input.message,
+                cancel: None,
+                host: &SystemHost,
+            }
+            .run(tx);
+            let show = async {
+                let mut usage = Usage::default();
+                while let Some(event) = rx.recv().await {
+                    match event {
+                        CliEvent::Agent(event) => Render::event(&event, &mut usage),
+                        CliEvent::State(_) => {}
+                        CliEvent::Ask { ask, reply } => {
+                            let decision = tokio::task::spawn_blocking(move || Self::decide(&ask))
+                                .await
+                                .unwrap_or(Ok(Decision::Deny))?;
+                            let _ = reply.send(decision);
+                        }
+                    }
+                }
+                Ok::<(), String>(())
+            };
+            let (end, shown) = tokio::join!(turn, show);
+            shown.map(|()| end)
+        })?;
         store
             .save(&mut thread, saved)
             .map_err(|err| err.to_string())?;
@@ -200,56 +194,6 @@ impl InstanceCommand {
             .map_err(|err| format!("cannot save the CLI state: {err}"))?;
         let lock = store.lock(&header.id).map_err(|err| err.to_string())?;
         Ok((lock, header, thread, 0))
-    }
-
-    /// Runs the turn: shows events, asks the user, saves state reports and keeps the
-    /// agent's messages in the thread.
-    fn run(
-        turn: CliTurn<'_>,
-        id: &str,
-        states: &CliStates,
-        thread: &mut AgentThread,
-    ) -> Result<Result<CliTurnEnd, CliError>, String> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|err| format!("cannot start runtime: {err}"))?;
-        runtime.block_on(async {
-            let (tx, mut rx) = mpsc::unbounded_channel();
-            let run = turn.run(tx);
-            let show = async {
-                let mut usage = Usage::default();
-                while let Some(event) = rx.recv().await {
-                    match event {
-                        CliEvent::Agent(event) => {
-                            Render::event(&event, &mut usage);
-                            if let AgentEvent::Message { text } = event {
-                                thread.messages.push(Message {
-                                    role: Role::Assistant,
-                                    content: vec![ContentBlock::Text { text }],
-                                    raw: None,
-                                });
-                            }
-                        }
-                        CliEvent::State(report) => {
-                            if let Err(err) = states.apply(id, &report) {
-                                Out::line(&format!("(cannot save the CLI state: {err})"));
-                            }
-                        }
-                        CliEvent::Ask { ask, reply } => {
-                            let decision = tokio::task::spawn_blocking(move || Self::decide(&ask))
-                                .await
-                                .unwrap_or(Ok(Decision::Deny))?;
-                            let _ = reply.send(decision);
-                        }
-                    }
-                }
-                Ok::<(), String>(())
-            };
-            let (end, shown) = tokio::join!(run, show);
-            shown?;
-            Ok(end)
-        })
     }
 
     /// Asks until the answer is valid. End of input denies.

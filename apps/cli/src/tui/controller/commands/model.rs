@@ -1,9 +1,13 @@
 //! Model group (#266): `/model`, `/effort`, `/status`. Without an open thread, `/model`
 //! and `/effort` set what the next new thread starts with.
 
-use connor_backend::agent::{StatusHelpers, StatusInput, ThreadHeader, ThreadStatus};
+use connor_backend::agent::{
+    CLI_PROVIDER_PREFIX, CliStates, StatusHelpers, StatusInput, ThreadHeader, ThreadStatus,
+};
 use connor_backend::commands::ParsedCommand;
-use connor_backend::llm::{LlmError, ModelChoice, ModelSettings, Provider};
+use connor_backend::llm::{
+    LlmError, ModelChoice, ModelSettings, Provider, ProviderInstances, SystemHost,
+};
 use connor_backend::routes::AgentModels;
 
 use super::Controller;
@@ -35,6 +39,23 @@ impl Controller {
             "Switch with /model <provider/model>; any other model id of a provider works too."
                 .to_string(),
         ];
+        if let Ok(instances) = ProviderInstances::load()
+            && !instances.list().is_empty()
+        {
+            lines.push(String::new());
+            lines.push("CLI instances (/model cli:<id>, on a thread without messages)".to_string());
+            for status in instances.statuses(&SystemHost) {
+                lines.push(format!(
+                    "    cli:{} {}{}",
+                    status.id,
+                    status.display_name,
+                    status
+                        .reason
+                        .map(|r| format!("  (unavailable: {r})"))
+                        .unwrap_or_default()
+                ));
+            }
+        }
         if self.open.is_none() {
             lines.push("No thread is open: the choice is for the next new thread.".to_string());
         }
@@ -73,6 +94,9 @@ impl Controller {
     /// next new thread's. The provider must have a key.
     pub(super) fn switch_model(&mut self, raw: &str) -> Result<(), String> {
         self.not_running("switch the model")?;
+        if let Some(instance) = CliStates::instance_of(raw.trim()) {
+            return self.switch_to_instance(instance);
+        }
         let choice = ModelChoice::parse(raw, self.current_choice().provider)
             .map_err(|err| err.to_string())?;
         self.models
@@ -97,6 +121,43 @@ impl Controller {
                 .transcript
                 .notice(format!("new threads start on {label}"));
         }
+        self.app.status = self.status();
+        Ok(())
+    }
+
+    /// `/model cli:<instance>`: the open thread, while it has no messages, or a new
+    /// thread runs on the CLI instance from now on.
+    fn switch_to_instance(&mut self, instance: &str) -> Result<(), String> {
+        let instances = ProviderInstances::load().map_err(|err| err.to_string())?;
+        let config = instances.get(instance).ok_or_else(|| {
+            format!("no CLI instance `{instance}`; `connor providers` lists them")
+        })?;
+        config
+            .launch(&SystemHost)
+            .map_err(|reason| format!("CLI instance `{instance}` is unavailable: {reason}"))?;
+        let provider = format!("{CLI_PROVIDER_PREFIX}{instance}");
+        let model = config.config.driver.as_str().to_string();
+        let has_messages = self
+            .open
+            .as_ref()
+            .and_then(|o| o.run.thread())
+            .is_some_and(|t| !t.messages.is_empty());
+        match self.open_header()? {
+            Some(_) if has_messages => {
+                return Err("a CLI instance starts its own session without this thread's history: run /new first".to_string());
+            }
+            Some(header) => self.save_header(ThreadHeader {
+                provider,
+                model,
+                effort: None,
+                ..header
+            })?,
+            None => self.new_thread_on(None, None, (provider, model, None))?,
+        }
+        self.app.transcript.notice(format!(
+            "this thread runs on the CLI instance `{instance}` ({}): its agent asks before writes and commands",
+            config.display_name()
+        ));
         self.app.status = self.status();
         Ok(())
     }

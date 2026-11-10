@@ -293,6 +293,32 @@ function SettingsView({
         </div>
       ))}
 
+      {(models?.instances ?? []).length > 0 && (
+        <div className="agent-model-group">
+          <h3>CLI instances</h3>
+          <p className="muted">Your own agent CLI and login, through its ACP adapter. Only a thread without messages moves to one.</p>
+          <div className="agent-model-list" role="radiogroup" aria-label="CLI instances">
+            {(models?.instances ?? []).map((instance) => {
+              const choice = { provider: `cli:${instance.id}`, model: instance.driver };
+              const on = sameModel(choice, current);
+              return (
+                <button
+                  key={instance.id}
+                  role="radio"
+                  aria-checked={on}
+                  className={`pill${on ? ' on' : ''}`}
+                  disabled={locked || on || !instance.available || thread.transcript.length > 0}
+                  title={instance.available ? `Use ${instance.displayName}` : `Unavailable: ${instance.reason ?? ''}`}
+                  onClick={() => void onPickModel(choice)}
+                >
+                  <span className="mono">{instance.displayName}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {keyed.length > 0 && (
         <div className="agent-model-group">
           <h3>Other model id…</h3>

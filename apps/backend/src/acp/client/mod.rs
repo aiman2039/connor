@@ -16,6 +16,7 @@
 
 mod gate;
 mod mapper;
+mod thread;
 mod transport;
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -35,9 +36,10 @@ use tokio::sync::{mpsc, oneshot};
 use gate::Verdict;
 pub use gate::{CliAsk, CliScope};
 use mapper::UpdateMapper;
+pub use thread::CliThreadTurn;
 use transport::AdapterProcess;
 
-use crate::agent::{AgentEvent, CliRunState, CliStateReport, Decision};
+use crate::agent::{AgentEvent, CliRunState, CliStateReport, Decision, RunCancel};
 use crate::llm::{CliLaunch, StopReason};
 
 /// Time for the adapter to start a session.
@@ -75,6 +77,8 @@ pub struct CliTurn<'a> {
     /// The ACP session to continue (`session/load`); `None` starts a new one.
     pub resume: Option<&'a str>,
     pub prompt: &'a str,
+    /// Stops the turn: Connor sends `session/cancel` and waits for the agent to end it.
+    pub cancel: Option<&'a RunCancel>,
 }
 
 /// How the turn ended.
@@ -186,11 +190,22 @@ impl CliTurn<'_> {
             session.clone(),
             vec![ContentBlock::Text(TextContent::new(self.prompt))],
         );
-        let response = cx
-            .send_request(prompt)
-            .block_task()
-            .await
-            .map_err(Self::protocol)?;
+        let sent = cx.send_request(prompt).block_task();
+        let response = match self.cancel {
+            Some(cancel) => {
+                tokio::pin!(sent);
+                tokio::select! {
+                    response = &mut sent => response,
+                    () = cancel.cancelled() => {
+                        cx.send_notification(CancelNotification::new(session.clone()))
+                            .map_err(Self::protocol)?;
+                        sent.await
+                    }
+                }
+            }
+            None => sent.await,
+        }
+        .map_err(Self::protocol)?;
         let (message, left) = {
             let mut mapper = shared.mapper();
             (mapper.flush(), mapper.left_mode.clone())

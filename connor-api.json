@@ -169,6 +169,12 @@
       {
         "path": "connor_backend::acp::client::CliTurn",
         "kind": "Field",
+        "name": "cancel",
+        "signature": "pub cancel: Option<&'a RunCancel>"
+      },
+      {
+        "path": "connor_backend::acp::client::CliTurn",
+        "kind": "Field",
         "name": "launch",
         "signature": "pub launch: &'a CliLaunch"
       },
@@ -263,6 +269,12 @@
         "signature": "pub tool_call_id: String"
       },
       {
+        "path": "connor_backend::acp::client::gate::CliAsk",
+        "kind": "Method",
+        "name": "approval",
+        "signature": "pub fn approval(&self) -> Approval"
+      },
+      {
         "path": "connor_backend::acp::client::gate::CliScope",
         "kind": "Method",
         "name": "cwd",
@@ -273,6 +285,60 @@
         "kind": "StaticMethod",
         "name": "new",
         "signature": "pub fn new(root: &Path, scope: &str) -> std::io::Result<Self>"
+      },
+      {
+        "path": "connor_backend::acp::client::thread",
+        "kind": "Struct",
+        "name": "CliThreadTurn",
+        "signature": "pub struct CliThreadTurn<'a>"
+      },
+      {
+        "path": "connor_backend::acp::client::thread::CliThreadTurn",
+        "kind": "Field",
+        "name": "cancel",
+        "signature": "pub cancel: Option<&'a RunCancel>"
+      },
+      {
+        "path": "connor_backend::acp::client::thread::CliThreadTurn",
+        "kind": "Field",
+        "name": "header",
+        "signature": "pub header: &'a ThreadHeader"
+      },
+      {
+        "path": "connor_backend::acp::client::thread::CliThreadTurn",
+        "kind": "Field",
+        "name": "host",
+        "signature": "pub host: &'a (dyn InstanceHost + Sync + 'static)"
+      },
+      {
+        "path": "connor_backend::acp::client::thread::CliThreadTurn",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: &'a str"
+      },
+      {
+        "path": "connor_backend::acp::client::thread::CliThreadTurn",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: &'a mut AgentThread"
+      },
+      {
+        "path": "connor_backend::acp::client::thread::CliThreadTurn",
+        "kind": "Field",
+        "name": "thread_root",
+        "signature": "pub thread_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::acp::client::thread::CliThreadTurn",
+        "kind": "Field",
+        "name": "workspace_root",
+        "signature": "pub workspace_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::acp::client::thread::CliThreadTurn<'_>",
+        "kind": "Method",
+        "name": "run",
+        "signature": "pub async fn run(self, events: mpsc::UnboundedSender<CliEvent>) -> Result<CliTurnEnd, CliError>"
       }
     ],
     "apps/backend/src/agent": [
@@ -13177,6 +13243,12 @@
       {
         "path": "connor_backend::routes::agent::AgentModels",
         "kind": "Field",
+        "name": "instances",
+        "signature": "pub instances: Vec<InstanceStatus, Global>"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentModels",
+        "kind": "Field",
         "name": "providers",
         "signature": "pub providers: Vec<Provider, Global>"
       },
@@ -19101,6 +19173,12 @@
       {
         "path": "connor_cli::tui::bridge",
         "kind": "Struct",
+        "name": "CliRunInput",
+        "signature": "pub struct CliRunInput"
+      },
+      {
+        "path": "connor_cli::tui::bridge",
+        "kind": "Struct",
         "name": "Finished",
         "signature": "pub struct Finished"
       },
@@ -19127,6 +19205,12 @@
         "kind": "Method",
         "name": "start",
         "signature": "pub fn start(&self, run: RunInput)"
+      },
+      {
+        "path": "connor_cli::tui::bridge::Bridge",
+        "kind": "Method",
+        "name": "start_cli",
+        "signature": "pub fn start_cli(&self, run: CliRunInput)"
       },
       {
         "path": "connor_cli::tui::bridge::Bridge",
@@ -19173,6 +19257,12 @@
       {
         "path": "connor_cli::tui::bridge::BridgeMsg",
         "kind": "EnumMember",
+        "name": "Ask",
+        "signature": "Ask"
+      },
+      {
+        "path": "connor_cli::tui::bridge::BridgeMsg",
+        "kind": "EnumMember",
         "name": "Event",
         "signature": "Event(AgentEvent)"
       },
@@ -19181,6 +19271,54 @@
         "kind": "EnumMember",
         "name": "Finished",
         "signature": "Finished(Box<Finished>)"
+      },
+      {
+        "path": "connor_cli::tui::bridge::BridgeMsg::Ask",
+        "kind": "Field",
+        "name": "approval",
+        "signature": "pub approval: Approval"
+      },
+      {
+        "path": "connor_cli::tui::bridge::BridgeMsg::Ask",
+        "kind": "Field",
+        "name": "reply",
+        "signature": "pub reply: Sender<Decision>"
+      },
+      {
+        "path": "connor_cli::tui::bridge::CliRunInput",
+        "kind": "Field",
+        "name": "cancel",
+        "signature": "pub cancel: RunCancel"
+      },
+      {
+        "path": "connor_cli::tui::bridge::CliRunInput",
+        "kind": "Field",
+        "name": "header",
+        "signature": "pub header: ThreadHeader"
+      },
+      {
+        "path": "connor_cli::tui::bridge::CliRunInput",
+        "kind": "Field",
+        "name": "saved",
+        "signature": "pub saved: usize"
+      },
+      {
+        "path": "connor_cli::tui::bridge::CliRunInput",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
+        "path": "connor_cli::tui::bridge::CliRunInput",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: AgentThread"
+      },
+      {
+        "path": "connor_cli::tui::bridge::CliRunInput",
+        "kind": "Field",
+        "name": "thread_root",
+        "signature": "pub thread_root: PathBuf"
       },
       {
         "path": "connor_cli::tui::bridge::Finished",

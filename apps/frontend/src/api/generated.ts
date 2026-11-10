@@ -385,7 +385,34 @@ available: Array<AgentModelOption>,
 /**
  * Providers with a key, in display order.
  */
-providers: Array<Provider>, };
+providers: Array<Provider>, 
+/**
+ * CLI provider instances (`~/.connor/providers.jsonc`) with their status. A thread
+ * moves to one with provider `cli:<id>` while it has no messages.
+ */
+instances: Array<InstanceStatus>, };
+
+/**
+ * Whether an instance can start now, and why not (`connor providers`).
+ */
+export type InstanceStatus = { id: string, driver: InstanceDriver, displayName: string, available: boolean, 
+/**
+ * Why the instance is unavailable.
+ */
+reason: string | null, 
+/**
+ * The adapter that would run.
+ */
+adapter: string | null, 
+/**
+ * The account's config folder.
+ */
+configDir: string, };
+
+/**
+ * How an instance runs.
+ */
+export type InstanceDriver = "claude-cli" | "codex-cli";
 
 export type AgentWorktree = { 
 /**

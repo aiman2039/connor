@@ -350,6 +350,20 @@ export interface AgentModels {
   available: (AgentModelChoice & { label: string })[];
   /** Providers with a key. */
   providers: string[];
+  /** CLI provider instances (`~/.connor/providers.jsonc`); a thread without messages moves
+   * to one as provider `cli:<id>`. */
+  instances?: AgentCliInstance[];
+}
+
+/** A CLI provider instance and whether it can start now. */
+export interface AgentCliInstance {
+  id: string;
+  driver: string;
+  displayName: string;
+  available: boolean;
+  reason?: string | null;
+  adapter?: string | null;
+  configDir: string;
 }
 
 /** Only the event fields the panel reads; the server sends ACP-shaped events. */

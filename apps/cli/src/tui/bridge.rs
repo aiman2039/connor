@@ -3,14 +3,16 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use connor_backend::acp::client::{CliEvent, CliThreadTurn};
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, AgentThread, DecideInput, Decision, RunEnd, RunLimits, ThreadHeader,
-    ThreadSaver, ThreadStore,
+    AgentEvent, AgentRunner, AgentThread, Approval, DecideInput, Decision, RunCancel, RunEnd,
+    RunLimits, ThreadHeader, ThreadSaver, ThreadStore,
 };
 use connor_backend::config::HarnessConfig;
-use connor_backend::llm::{ModelClient, StopReason};
+use connor_backend::llm::{ModelClient, StopReason, SystemHost};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::oneshot;
 
 /// What the background task sends to the UI.
 #[derive(Debug)]
@@ -18,6 +20,12 @@ pub enum BridgeMsg {
     Event(AgentEvent),
     /// The run ended; the thread (saved) comes back to the UI.
     Finished(Box<Finished>),
+    /// The CLI agent of a CLI thread waits for this decision inside the run; a dropped
+    /// `reply` denies.
+    Ask {
+        approval: Approval,
+        reply: oneshot::Sender<Decision>,
+    },
 }
 
 #[derive(Debug)]
@@ -59,6 +67,16 @@ pub struct RunInput {
     /// The thread's header (the feedback log names its model).
     pub header: ThreadHeader,
     pub job: Job,
+}
+
+/// One message to a thread on a CLI instance.
+pub struct CliRunInput {
+    pub thread: AgentThread,
+    pub saved: usize,
+    pub thread_root: PathBuf,
+    pub header: ThreadHeader,
+    pub text: String,
+    pub cancel: RunCancel,
 }
 
 pub struct Bridge {
@@ -132,6 +150,71 @@ impl Bridge {
             let (saved, result) = match saver.save(&mut thread) {
                 Ok(()) => (saver.saved(), result.map_err(|err| err.to_string())),
                 Err(err) => (saver.saved(), Err(format!("cannot save the thread: {err}"))),
+            };
+            let _ = tx.send(BridgeMsg::Finished(Box::new(Finished {
+                thread,
+                saved,
+                result,
+            })));
+        });
+    }
+
+    /// Starts one message of a CLI thread on the runtime; returns at once.
+    pub fn start_cli(&self, run: CliRunInput) {
+        let tx = self.tx.clone();
+        let root = self.shared.root.clone();
+        self.shared.handle.spawn(async move {
+            let CliRunInput {
+                mut thread,
+                saved,
+                thread_root,
+                header,
+                text,
+                cancel,
+            } = run;
+            let (events, mut rx) = unbounded_channel();
+            let turn = CliThreadTurn {
+                workspace_root: &root,
+                thread_root: &thread_root,
+                header: &header,
+                thread: &mut thread,
+                text: &text,
+                cancel: Some(&cancel),
+                host: &SystemHost,
+            }
+            .run(events);
+            let ui = tx.clone();
+            let forward = async move {
+                while let Some(event) = rx.recv().await {
+                    let msg = match event {
+                        CliEvent::Agent(event) => BridgeMsg::Event(event),
+                        CliEvent::Ask { ask, reply } => {
+                            let approval = ask.approval();
+                            let _ = ui.send(BridgeMsg::Event(AgentEvent::PermissionRequest {
+                                tool_call_id: ask.tool_call_id,
+                                approval: approval.clone(),
+                                child_thread: None,
+                            }));
+                            BridgeMsg::Ask { approval, reply }
+                        }
+                        CliEvent::State(_) => continue,
+                    };
+                    let _ = ui.send(msg);
+                }
+            };
+            let (end, ()) = tokio::join!(turn, forward);
+            let result = end
+                .map(|end| {
+                    if end.cancelled {
+                        RunEnd::Cancelled
+                    } else {
+                        RunEnd::Done(end.stop)
+                    }
+                })
+                .map_err(|err| err.to_string());
+            let (saved, result) = match ThreadStore::new(&root).save(&mut thread, saved) {
+                Ok(saved) => (saved, result),
+                Err(err) => (saved, Err(format!("cannot save the thread: {err}"))),
             };
             let _ = tx.send(BridgeMsg::Finished(Box::new(Finished {
                 thread,

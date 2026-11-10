@@ -13,9 +13,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, AgentThread, Decision, ForgeItem, ForgeStart, ForkHelpers, ForkInput,
-    Gh, NewWorktree, RunCancel, RunEnd, ThreadHeader, ThreadLock, ThreadRunStatus, ThreadStore,
-    ThreadSummary, ThreadWorktree, TurnGateHelpers, WorktreeHelpers,
+    AgentEvent, AgentRunner, AgentThread, CliStates, Decision, ForgeItem, ForgeStart, ForkHelpers,
+    ForkInput, Gh, NewWorktree, RunCancel, RunEnd, ThreadHeader, ThreadLock, ThreadRunStatus,
+    ThreadStore, ThreadSummary, ThreadWorktree, TurnGateHelpers, WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
@@ -25,7 +25,7 @@ use connor_backend::routes::{ImportedThreadModel, LegacyThreadImport};
 use connor_backend::scip::ScipIndex;
 use tokio::runtime::Handle;
 
-use super::bridge::{Bridge, BridgeInput, BridgeMsg, Finished, Job, RunInput};
+use super::bridge::{Bridge, BridgeInput, BridgeMsg, CliRunInput, Finished, Job, RunInput};
 use super::clipboard::{ClipboardBackend, SystemClipboard};
 use super::external::EditRequest;
 use super::history::{InputHistory, Recall};
@@ -107,6 +107,8 @@ pub struct Controller {
     open: Option<OpenThread>,
     /// Shared with the open thread's `cancel`; set by Esc / Ctrl+C during a run.
     cancel: RunCancel,
+    /// The decision a CLI thread's run waits for (its agent asked inside the run).
+    live_ask: Option<tokio::sync::oneshot::Sender<Decision>>,
     quitting: bool,
     /// `/check` running on a background thread.
     check: Option<std::sync::mpsc::Receiver<Result<ComponentFindings, String>>>,
@@ -197,6 +199,7 @@ impl Controller {
             bridge,
             open: None,
             cancel: RunCancel::new(),
+            live_ask: None,
             quitting: false,
             check: None,
             scip: Arc::new(ScipIndex::new()),
@@ -287,6 +290,14 @@ impl Controller {
             BridgeMsg::Event(AgentEvent::Todo { items }) => self.app.todos = items,
             BridgeMsg::Event(event) => self.app.transcript.apply(&event),
             BridgeMsg::Finished(finished) => self.finish(*finished),
+            BridgeMsg::Ask { approval, reply } => {
+                self.app.modal = Some(approval);
+                self.live_ask = Some(reply);
+                if !self.focused {
+                    let goal = self.open.as_ref().map_or("", |o| o.header.goal.as_str());
+                    TerminalNotify::run_ended(goal, true);
+                }
+            }
         }
     }
 
@@ -412,6 +423,10 @@ impl Controller {
         if let Some(open) = &mut self.open
             && open.run.cancel(cause)
         {
+            // A waiting CLI request is denied, so its agent can end the turn.
+            if self.live_ask.take().is_some() {
+                self.app.modal = None;
+            }
             self.cancel.cancel();
             self.sync_run_flags();
         }
@@ -498,6 +513,7 @@ impl Controller {
             self.new_thread(None)?;
         }
         if let Some(open) = &self.open
+            && !Self::is_cli(&open.header)
             && let Err(reason) = &open.client
         {
             let reason = format!("cannot call the model: {reason}");
@@ -514,11 +530,20 @@ impl Controller {
             return Ok(());
         }
         self.app.modal = None;
+        if let Some(reply) = self.live_ask.take() {
+            // The CLI agent goes on inside the run that asked.
+            let _ = reply.send(decision);
+            return Ok(());
+        }
         self.start(Job::Resume(decision))
     }
 
     /// Moves the open thread into a background run.
     fn start(&mut self, job: Job) -> Result<(), String> {
+        let open = self.open.as_ref().ok_or("no thread is open")?;
+        if Self::is_cli(&open.header) {
+            return self.start_cli(job);
+        }
         let open = self.open.as_mut().ok_or("no thread is open")?;
         let client = open.client.clone()?;
         // `/worktree remove` may have deleted the folder; this restores it from the branch.
@@ -544,7 +569,40 @@ impl Controller {
         Ok(())
     }
 
+    /// `true` for a thread on a CLI instance (`provider` = `cli:<instance>`).
+    fn is_cli(header: &ThreadHeader) -> bool {
+        CliStates::instance_of(&header.provider).is_some()
+    }
+
+    /// A message to a CLI thread runs through its agent CLI; other jobs do not apply.
+    fn start_cli(&mut self, job: Job) -> Result<(), String> {
+        let Job::Send(text) = job else {
+            return Err(
+                "a CLI instance thread takes messages only: `!cmd`, `/compact` and saved approvals do not apply"
+                    .to_string(),
+            );
+        };
+        let open = self.open.as_mut().ok_or("no thread is open")?;
+        open.thread_root = WorktreeHelpers::thread_root(&self.root, open.header.worktree.as_ref())
+            .map_err(|err| err.to_string())?;
+        let thread = open.run.begin().ok_or("a run is in progress")?;
+        self.cancel.reset();
+        self.app.overlay = None;
+        let run = CliRunInput {
+            thread,
+            saved: open.saved,
+            thread_root: open.thread_root.clone(),
+            header: open.header.clone(),
+            text,
+            cancel: self.cancel.clone(),
+        };
+        self.sync_run_flags();
+        self.bridge.start_cli(run);
+        Ok(())
+    }
+
     fn finish(&mut self, finished: Finished) {
+        self.live_ask = None;
         let Finished {
             mut thread,
             mut saved,
@@ -640,6 +698,23 @@ impl Controller {
         self.models
             .require_key(self.defaults.settings.provider)
             .map_err(|err| format!("{err}; set it or start with another --provider"))?;
+        let effort = &self.defaults.settings.effort;
+        let model = (
+            self.defaults.settings.provider.as_str().to_string(),
+            self.defaults.settings.model.clone(),
+            (effort != self.models.default_effort()).then(|| effort.clone()),
+        );
+        self.new_thread_on(goal, item, model)
+    }
+
+    /// A new thread in the default scope on `(provider, model, effort)`, started from
+    /// `item` when given.
+    pub(super) fn new_thread_on(
+        &mut self,
+        goal: Option<&str>,
+        item: Option<&ForgeItem>,
+        (provider, model, effort): (String, String, Option<String>),
+    ) -> Result<(), String> {
         let goal = goal.unwrap_or(&self.defaults.goal).to_string();
         let id = Self::new_id();
         let worktree = match item {
@@ -654,14 +729,13 @@ impl Controller {
             })
             .map_err(|err| err.to_string())?,
         };
-        let effort = &self.defaults.settings.effort;
         let header = ThreadHeader {
             title: None,
             id: id.clone(),
             goal: goal.clone(),
-            provider: self.defaults.settings.provider.as_str().to_string(),
-            model: self.defaults.settings.model.clone(),
-            effort: (effort != self.models.default_effort()).then(|| effort.clone()),
+            provider,
+            model,
+            effort,
             created_ms: Self::now_ms(),
             origin: connor_backend::agent::ThreadOrigin::Root,
             worktree,

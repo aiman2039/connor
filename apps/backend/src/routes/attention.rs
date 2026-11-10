@@ -86,7 +86,11 @@ impl RouteHelpers {
         let mut rows = ThreadStore::new(&state.workspace_root).summaries()?;
         for row in &mut rows {
             if state.agent_runs.is_running(&row.header.id) {
-                row.status = ThreadRunStatus::Working;
+                // A CLI run waits inside the run for its permission request.
+                row.status = match state.agent_runs.cli_asks.approval(&row.header.id) {
+                    Some(_) => ThreadRunStatus::Blocked,
+                    None => ThreadRunStatus::Working,
+                };
             }
         }
         Ok(rows)

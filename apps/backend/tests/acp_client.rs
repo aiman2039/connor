@@ -29,6 +29,7 @@ use connor_backend::agent::{
     ThreadOrigin, ThreadRunStatus, ThreadStore,
 };
 use connor_backend::llm::{CliLaunch, InstanceDriver, StopReason as LlmStop};
+use connor_backend::routes::{AccessGate, RouteHelpers, SharedState};
 use tokio::sync::mpsc;
 
 const SCENARIO_ENV: &str = "CONNOR_FAKE_ACP";
@@ -323,6 +324,7 @@ async fn turn_with(
         scope: &scope,
         resume,
         prompt: "go",
+        cancel: None,
     }
     .run(tx);
     let collect = async {
@@ -468,6 +470,7 @@ async fn a_missing_adapter_is_a_start_error() {
         scope: &scope,
         resume: None,
         prompt: "go",
+        cancel: None,
     }
     .run(tx)
     .await
@@ -547,4 +550,164 @@ async fn a_cli_thread_lists_blocked_during_an_ask_and_resumes_its_session() {
         said.last().unwrap().ends_with("mode=default loaded"),
         "{said:?}"
     );
+}
+
+// ---------------------------------------------------------------- `connor serve`
+
+/// Set (with `CONNOR_PROVIDERS`) when this binary runs [`serve_inner`] as a child.
+const SERVE_ENV: &str = "CONNOR_SERVE_CLI_TEST";
+
+/// Runs [`serve_inner`] in a child process: the providers file comes from the
+/// environment, which a test may not change in its own process.
+#[test]
+fn serve_runs_a_cli_thread_with_a_live_ask_and_resumes_it() {
+    if std::env::var(SERVE_ENV).is_ok() {
+        return;
+    }
+    let dir = connor_backend::scope::TestRepo::new("acp-serve-cfg").canonical();
+    let exe = std::env::current_exe().unwrap();
+    let config = dir.join("claude-config");
+    std::fs::create_dir_all(&config).unwrap();
+    let providers = serde_json::json!({
+        "instances": {
+            "fake": {
+                "driver": "claude-cli",
+                "displayName": "Fake CLI",
+                "command": [exe.display().to_string(), "fake_acp_agent", "--exact", "--nocapture", "--quiet"],
+                "env": {
+                    "CLAUDE_CONFIG_DIR": config.display().to_string(),
+                    "CLAUDE_CODE_EXECUTABLE": "/bin/false",
+                    SCENARIO_ENV: "full"
+                }
+            }
+        }
+    });
+    let file = dir.join("providers.jsonc");
+    std::fs::write(&file, providers.to_string()).unwrap();
+    let output = std::process::Command::new(exe)
+        .args(["serve_inner", "--exact", "--nocapture", "--test-threads=1"])
+        .env(SERVE_ENV, "1")
+        .env("CONNOR_PROVIDERS", &file)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("serve_inner ... ok"));
+}
+
+#[tokio::test]
+async fn serve_inner() {
+    if std::env::var(SERVE_ENV).is_err() {
+        return;
+    }
+    let repo = repo("serve");
+    let state = SharedState::new(repo.root.clone(), Err("no API model".to_string()));
+    let (status, created) = call(
+        &state,
+        "POST",
+        "/api/agent/threads",
+        Some(serde_json::json!({ "scope": "a", "goal": "", "provider": "cli:fake" })),
+    )
+    .await;
+    assert!(status.is_success(), "{status} {created}");
+    let id = created["id"].as_str().unwrap().to_string();
+    assert_eq!(created["provider"], "cli:fake");
+    let start = |body: serde_json::Value| {
+        let state = Arc::clone(&state);
+        let uri = format!("/api/agent/threads/{id}/start");
+        async move { call(&state, "POST", &uri, Some(body)).await }
+    };
+    let (status, _) = start(serde_json::json!({ "message": { "text": "go" } })).await;
+    assert_eq!(status.as_u16(), 202);
+
+    // The write outside the scope waits inside the run: the view shows it as pending and
+    // the thread lists say blocked.
+    let view = wait_view(&state, &id, |v| !v["pending"].is_null()).await;
+    assert_eq!(view["pending"]["kind"], "write", "{view}");
+    assert_eq!(view["running"], true);
+    assert_eq!(list_status(&state, &id).await, "blocked");
+    let (status, _) = start(serde_json::json!({ "decision": { "decision": "allow_once" } })).await;
+    assert_eq!(status.as_u16(), 202);
+    let view = wait_view(&state, &id, |v| v["running"] == false).await;
+    let text = view.to_string();
+    assert!(text.contains("t1=allow t2=allow mode=default"), "{text}");
+    assert_eq!(list_status(&state, &id).await, "done");
+
+    // The next message continues the agent's session; `/decision` answers and waits.
+    let (status, _) = start(serde_json::json!({ "message": { "text": "again" } })).await;
+    assert_eq!(status.as_u16(), 202);
+    wait_view(&state, &id, |v| !v["pending"].is_null()).await;
+    let (status, done) = call(
+        &state,
+        "POST",
+        &format!("/api/agent/threads/{id}/decision"),
+        Some(serde_json::json!({ "decision": "deny" })),
+    )
+    .await;
+    assert!(status.is_success(), "{status} {done}");
+    let view = wait_view(&state, &id, |v| v["running"] == false).await;
+    assert!(
+        view.to_string()
+            .contains("t1=allow t2=reject mode=default loaded"),
+        "{view}"
+    );
+    // Connor's own `!cmd` does not run on a CLI thread.
+    let (status, _) = start(serde_json::json!({ "command": { "argv": ["ls"] } })).await;
+    assert_eq!(status.as_u16(), 400);
+}
+
+async fn wait_view(
+    state: &Arc<SharedState>,
+    id: &str,
+    done: impl Fn(&serde_json::Value) -> bool,
+) -> serde_json::Value {
+    for _ in 0..600 {
+        let (_, view) = call(state, "GET", &format!("/api/agent/threads/{id}"), None).await;
+        if done(&view) {
+            return view;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the thread view did not change");
+}
+
+async fn list_status(state: &Arc<SharedState>, id: &str) -> String {
+    let (_, rows) = call(state, "GET", "/api/agent/threads", None).await;
+    let row = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == id || r["header"]["id"] == id)
+        .unwrap();
+    row["status"].as_str().unwrap().to_string()
+}
+
+async fn call(
+    state: &Arc<SharedState>,
+    method: &str,
+    uri: &str,
+    body: Option<serde_json::Value>,
+) -> (axum::http::StatusCode, serde_json::Value) {
+    use tower::ServiceExt as _;
+    let mut request = axum::http::Request::builder().method(method).uri(uri);
+    let body = match body {
+        Some(value) => {
+            request = request.header("content-type", "application/json");
+            axum::body::Body::from(value.to_string())
+        }
+        None => axum::body::Body::empty(),
+    };
+    let response = RouteHelpers::build_router(Arc::clone(state), AccessGate::disabled())
+        .oneshot(request.body(body).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or_default())
 }

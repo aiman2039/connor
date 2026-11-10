@@ -79,6 +79,8 @@ fn typescript() -> String {
         crate::llm::ModelChoice,
         super::AgentModelOption,
         super::AgentModels,
+        crate::llm::InstanceStatus,
+        crate::llm::InstanceDriver,
         super::agent::WorktreeView,
         crate::agent::ThreadStatus,
         crate::agent::ThreadRunStatus,
