@@ -18991,6 +18991,12 @@
       {
         "path": "connor_backend::spec::proposal::PurposeChange",
         "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::spec::proposal::PurposeChange",
+        "kind": "Field",
         "name": "new",
         "signature": "pub new: String"
       },

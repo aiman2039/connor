@@ -25,7 +25,9 @@ export function StatementApproval({
       </p>
       {proposal.purpose && (
         <div className="statement-purpose">
-          <p className="note">Summary now: {proposal.purpose.old ?? '(none)'}</p>
+          <p className="note">
+            Summary now (<code>{proposal.purpose.file}</code>): {proposal.purpose.old ?? '(none)'}
+          </p>
           <p>New summary: {proposal.purpose.new}</p>
         </div>
       )}

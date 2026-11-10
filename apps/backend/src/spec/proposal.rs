@@ -1,28 +1,32 @@
-//! A model's changes to a spec that wait for the user: new `unverified` statements and a
-//! new `purpose`. Nothing is written until the user accepts.
+//! A model's changes to a component that wait for the user: new `unverified` statements and
+//! a new summary (the spec's `purpose`, or `oneLiner` in `.connor.jsonc` when the folder has
+//! no spec). Nothing is written until the user accepts.
 
 use std::path::Path;
 
 use super::parser::SpecParser;
 use super::{SPEC_FILE, SpecEditor, StatementProposal, StatementWriter};
 use crate::error::BackendError;
-use crate::scope::{AtomicFile, ScopeHelpers};
+use crate::scope::{AtomicFile, ConnorMetaLock, META_FILE, ScopeHelpers};
 
-/// The `purpose` line a model proposed, with the one in the spec now.
+/// The summary a model proposed, with the one there now.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PurposeChange {
-    /// The `purpose` now; `None` when the spec has none.
+    /// The summary now; `None` when there is none.
     pub old: Option<String>,
     pub new: String,
+    /// The repo-relative file it goes into: the `purpose` of `.connor.md`, or `oneLiner`
+    /// of `.connor.jsonc` when the folder has no spec.
+    pub file: String,
 }
 
 impl StatementWriter {
-    /// What a chart revise or refresh would change in `<folder>/.connor.md`: the new
-    /// statements (as [`StatementWriter::preview`]) and a `purpose` that differs from the
-    /// spec's. `None` when nothing would change. A folder without a spec has no purpose
-    /// to change (its summary is `oneLiner` in `.connor.jsonc`).
+    /// What a chart revise or refresh would change: the new statements (as
+    /// [`StatementWriter::preview`]) and a summary that differs from the current one (the
+    /// spec's `purpose`, or `oneLiner` in `.connor.jsonc` when the folder has no spec).
+    /// `None` when nothing would change.
     pub fn review(
         workspace_root: &Path,
         folder: &str,
@@ -30,7 +34,7 @@ impl StatementWriter {
         reason: &str,
         purpose: &str,
     ) -> Result<Option<StatementProposal>, BackendError> {
-        let change = Self::purpose_change(workspace_root, folder, purpose);
+        let change = Self::purpose_change(workspace_root, folder, purpose)?;
         let proposal = Self::preview(workspace_root, folder, statements, reason)?;
         Ok(match (proposal, change) {
             (None, None) => None,
@@ -41,12 +45,13 @@ impl StatementWriter {
             (None, Some(change)) => {
                 let folder = ScopeHelpers::normalize_rel_folder(folder);
                 Some(StatementProposal {
-                    path: Self::spec_path(&folder),
+                    path: change.file.clone(),
                     folder,
                     statements: Vec::new(),
                     lines: Vec::new(),
                     reason: format!(
-                        "`{SPEC_FILE}` defines the component; changes need approval\nChanges: purpose"
+                        "`{}` defines the component; changes need approval\nChanges: the summary",
+                        change.file
                     ),
                     purpose: Some(change),
                 })
@@ -54,8 +59,9 @@ impl StatementWriter {
         })
     }
 
-    /// Writes an accepted `purpose` into the spec. False when the folder has no spec that
-    /// parses (nothing is written) or the text is empty.
+    /// Writes an accepted summary: the `purpose` of the spec, or `oneLiner` of
+    /// `.connor.jsonc` when the folder has no spec. False when the text is empty or the spec
+    /// does not parse (nothing is written).
     pub fn set_purpose(
         workspace_root: &Path,
         folder: &str,
@@ -63,10 +69,17 @@ impl StatementWriter {
     ) -> Result<bool, BackendError> {
         let folder = ScopeHelpers::normalize_rel_folder(folder);
         let path = workspace_root.join(&folder).join(SPEC_FILE);
-        let Ok(text) = std::fs::read_to_string(&path) else {
+        if purpose.trim().is_empty() {
             return Ok(false);
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            let lock = ConnorMetaLock::acquire(workspace_root, &folder)?;
+            let mut meta = lock.read()?.unwrap_or_default();
+            meta.one_liner = Some(purpose.trim().to_string());
+            lock.save(&meta)?;
+            return Ok(true);
         };
-        if SpecParser::parse(&text, &folder).is_err() || purpose.trim().is_empty() {
+        if SpecParser::parse(&text, &folder).is_err() {
             return Ok(false);
         }
         if let Some(edited) = SpecEditor::set_purpose(&text, &folder, purpose.trim()) {
@@ -93,15 +106,37 @@ impl StatementWriter {
         }
     }
 
-    fn purpose_change(workspace_root: &Path, folder: &str, purpose: &str) -> Option<PurposeChange> {
+    fn purpose_change(
+        workspace_root: &Path,
+        folder: &str,
+        purpose: &str,
+    ) -> Result<Option<PurposeChange>, BackendError> {
         let folder = ScopeHelpers::normalize_rel_folder(folder);
-        let text = std::fs::read_to_string(workspace_root.join(&folder).join(SPEC_FILE)).ok()?;
-        let spec = SpecParser::parse(&text, &folder).ok()?;
         let new = purpose.trim();
-        (!new.is_empty() && spec.purpose.as_deref() != Some(new)).then(|| PurposeChange {
-            old: spec.purpose.clone(),
-            new: new.to_string(),
-        })
+        let (old, file) = if let Ok(text) =
+            std::fs::read_to_string(workspace_root.join(&folder).join(SPEC_FILE))
+        {
+            // A spec that does not parse is left alone.
+            let Ok(spec) = SpecParser::parse(&text, &folder) else {
+                return Ok(None);
+            };
+            (spec.purpose, Self::spec_path(&folder))
+        } else {
+            let meta = ScopeHelpers::read_connor_meta(workspace_root, &folder)?;
+            let file = if folder == "." {
+                META_FILE.to_string()
+            } else {
+                format!("{folder}/{META_FILE}")
+            };
+            (meta.and_then(|m| m.one_liner), file)
+        };
+        Ok(
+            (!new.is_empty() && old.as_deref() != Some(new)).then(|| PurposeChange {
+                old,
+                new: new.to_string(),
+                file,
+            }),
+        )
     }
 }
 
@@ -147,8 +182,41 @@ mod tests {
         assert!(StatementWriter::set_purpose(&dir, "a", "New").unwrap());
         let text = std::fs::read_to_string(dir.join("a/.connor.md")).unwrap();
         assert!(text.contains("purpose \"New\""), "{text}");
-        assert!(!StatementWriter::set_purpose(&dir, "b", "New").unwrap());
         assert!(StatementWriter::has_spec(&dir, "a"));
         assert!(!StatementWriter::has_spec(&dir, "b"));
+    }
+
+    #[test]
+    fn without_a_spec_the_summary_is_the_jsonc_one_liner_and_waits_too() {
+        let dir = crate::scope::TestRepo::new("one-liner-review");
+        std::fs::create_dir_all(dir.join("b")).unwrap();
+        std::fs::write(
+            dir.join("b/.connor.jsonc"),
+            r#"{ "title": "B", "oneLiner": "Old" }"#,
+        )
+        .unwrap();
+        let none: [String; 0] = [];
+        let proposal = StatementWriter::review(&dir, "b", &none, MODEL_REASON, "New")
+            .unwrap()
+            .unwrap();
+        let change = proposal.purpose.unwrap();
+        assert_eq!(
+            (
+                change.old.as_deref(),
+                change.new.as_str(),
+                change.file.as_str()
+            ),
+            (Some("Old"), "New", "b/.connor.jsonc")
+        );
+        let meta = || {
+            crate::scope::ScopeHelpers::read_connor_meta(&dir, "b")
+                .unwrap()
+                .unwrap()
+        };
+        assert_eq!(meta().one_liner.as_deref(), Some("Old"), "nothing written");
+        assert!(StatementWriter::set_purpose(&dir, "b", "New").unwrap());
+        assert_eq!(meta().one_liner.as_deref(), Some("New"));
+        assert_eq!(meta().title.as_deref(), Some("B"), "other fields kept");
+        assert!(!dir.join("b/.connor.md").exists());
     }
 }

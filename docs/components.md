@@ -286,7 +286,8 @@ accept` or `/bisect submit reject` in the TUI). A revise or refresh saves the ti
 paragraph and returns the lines as `statements`, with `purpose: {old, new}` when the model's
 summary differs from the spec's `purpose` (the card shows both; the spec keeps the old one
 until Accept). Accept sends them to `POST /api/graph/statements` (`folder`, `statements`,
-`purpose`). A component without a spec keeps its summary as `oneLiner`. A
+`purpose`). For a component without a spec the summary is `oneLiner` in `.connor.jsonc`:
+it waits the same way (`purpose.file` names the file) and is written only on Accept. A
 statement already in the block is not added twice. A reviewer turns one into a `holds` by
 naming the tests that prove it. No prose goes into `.connor.jsonc`.
 
