@@ -188,7 +188,7 @@ mod tests {
             r#"{ "title": "A", "oneLiner": "the a" }"#,
         );
         write(&root, "a/.connor.md", SPEC);
-        let answer = r##"{ "before": "# A\n\nDoes a things.\n\n## Notes for agents\n\n- Run the tests.", "after": "" }"##;
+        let answer = r#"{ "overview": "Does a things.", "invariants": [], "sideEffects": "None.", "notes": "- Run the tests." }"#;
         let state = SharedState::new(root.to_path_buf(), scripted(&[answer]));
         let (_, created) = call(
             Arc::clone(&state),

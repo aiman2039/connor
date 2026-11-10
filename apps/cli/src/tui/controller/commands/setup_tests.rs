@@ -248,7 +248,7 @@ async fn init_writes_a_missing_spec_without_asking_the_model() {
 #[tokio::test(flavor = "multi_thread")]
 async fn init_refresh_shows_a_diff_and_writes_only_on_y() {
     let root = repo();
-    let answer = json!({ "before": "# A\n\nA does a things.\n\n## Notes for agents\n\n- Keep it small.", "after": "" })
+    let answer = json!({ "overview": "A does a things.", "invariants": [], "sideEffects": "None.", "notes": "- Keep it small." })
         .to_string();
     let mut c = controller(&root, json!([reply(&answer), reply(&answer)]));
 
@@ -287,9 +287,15 @@ async fn init_refresh_shows_a_diff_and_writes_only_on_y() {
     press(&mut c, KeyCode::Char('y'));
     assert!(c.app.overlay.is_none());
     let written = std::fs::read_to_string(root.join("a/.connor.md")).unwrap();
-    assert_eq!(
-        written,
-        "# A\n\nA does a things.\n\n## Notes for agents\n\n- Keep it small.\n\n```connor\ncomponent a\npurpose \"the a\"\n```\n"
+    assert!(
+        written.starts_with("# A\n\n## Overview\n\nA does a things.\n"),
+        "{written}"
+    );
+    assert!(
+        written.ends_with(
+            "## Notes for agents\n\n- Keep it small.\n\n```connor\ncomponent a\npurpose \"the a\"\n```\n"
+        ),
+        "{written}"
     );
     assert!(
         notices(&c)

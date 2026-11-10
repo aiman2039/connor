@@ -10227,10 +10227,118 @@
         "signature": "pub splits: Vec<SplitProposal, Global>"
       },
       {
+        "path": "connor_backend::init::sections",
+        "kind": "Constant",
+        "name": "SECTION_HEADINGS",
+        "signature": "pub const SECTION_HEADINGS: [&str; {const}]"
+      },
+      {
+        "path": "connor_backend::init::sections",
+        "kind": "Struct",
+        "name": "GeneratedSections",
+        "signature": "pub struct GeneratedSections"
+      },
+      {
+        "path": "connor_backend::init::sections",
+        "kind": "Struct",
+        "name": "SectionHelpers",
+        "signature": "pub struct SectionHelpers"
+      },
+      {
+        "path": "connor_backend::init::sections",
+        "kind": "Struct",
+        "name": "SectionProse",
+        "signature": "pub struct SectionProse"
+      },
+      {
+        "path": "connor_backend::init::sections::GeneratedSections",
+        "kind": "Field",
+        "name": "interface",
+        "signature": "pub interface: String"
+      },
+      {
+        "path": "connor_backend::init::sections::GeneratedSections",
+        "kind": "Field",
+        "name": "invariants",
+        "signature": "pub invariants: String"
+      },
+      {
+        "path": "connor_backend::init::sections::GeneratedSections",
+        "kind": "Field",
+        "name": "verification",
+        "signature": "pub verification: String"
+      },
+      {
+        "path": "connor_backend::init::sections::SectionHelpers",
+        "kind": "StaticMethod",
+        "name": "before",
+        "signature": "pub fn before(title: &str, prose: &SectionProse, generated: &GeneratedSections) -> String"
+      },
+      {
+        "path": "connor_backend::init::sections::SectionHelpers",
+        "kind": "StaticMethod",
+        "name": "generated",
+        "signature": "pub fn generated(workspace_root: &Path, spec: &Spec) -> GeneratedSections"
+      },
+      {
+        "path": "connor_backend::init::sections::SectionHelpers",
+        "kind": "StaticMethod",
+        "name": "is_filled",
+        "signature": "pub fn is_filled(text: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::init::sections::SectionHelpers",
+        "kind": "StaticMethod",
+        "name": "refresh",
+        "signature": "pub fn refresh(text: &str, generated: &GeneratedSections) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::init::sections::SectionProse",
+        "kind": "Field",
+        "name": "notes",
+        "signature": "pub notes: String"
+      },
+      {
+        "path": "connor_backend::init::sections::SectionProse",
+        "kind": "Field",
+        "name": "overview",
+        "signature": "pub overview: String"
+      },
+      {
+        "path": "connor_backend::init::sections::SectionProse",
+        "kind": "Field",
+        "name": "side_effects",
+        "signature": "pub side_effects: String"
+      },
+      {
+        "path": "connor_backend::init::spec",
+        "kind": "Constant",
+        "name": "FILL_INSTRUCTIONS",
+        "signature": "pub const FILL_INSTRUCTIONS: &str"
+      },
+      {
         "path": "connor_backend::init::spec",
         "kind": "Struct",
         "name": "ApplyProposal",
         "signature": "pub struct ApplyProposal"
+      },
+      {
+        "path": "connor_backend::init::spec",
+        "kind": "Struct",
+        "name": "FillAnswer",
+        "signature": "pub struct FillAnswer"
+      },
+      {
+        "path": "connor_backend::init::spec",
+        "kind": "Struct",
+        "name": "FillInput",
+        "signature": "pub struct FillInput<'a>"
+      },
+      {
+        "path": "connor_backend::init::spec",
+        "kind": "Struct",
+        "name": "FilledSpec",
+        "signature": "pub struct FilledSpec"
       },
       {
         "path": "connor_backend::init::spec",
@@ -10276,6 +10384,84 @@
       },
       {
         "path": "connor_backend::init::spec::ApplyProposal",
+        "kind": "Field",
+        "name": "content",
+        "signature": "pub content: String"
+      },
+      {
+        "path": "connor_backend::init::spec::FillAnswer",
+        "kind": "Field",
+        "name": "after",
+        "signature": "pub after: String"
+      },
+      {
+        "path": "connor_backend::init::spec::FillAnswer",
+        "kind": "Field",
+        "name": "invariants",
+        "signature": "pub invariants: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::init::spec::FillAnswer",
+        "kind": "Field",
+        "name": "prose",
+        "signature": "pub prose: SectionProse"
+      },
+      {
+        "path": "connor_backend::init::spec::FillAnswer",
+        "kind": "StaticMethod",
+        "name": "from_value",
+        "signature": "pub fn from_value(value: &Value) -> Result<Self, String>"
+      },
+      {
+        "path": "connor_backend::init::spec::FillInput",
+        "kind": "Field",
+        "name": "answer",
+        "signature": "pub answer: &'a FillAnswer"
+      },
+      {
+        "path": "connor_backend::init::spec::FillInput",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: &'a str"
+      },
+      {
+        "path": "connor_backend::init::spec::FillInput",
+        "kind": "Field",
+        "name": "folder",
+        "signature": "pub folder: &'a str"
+      },
+      {
+        "path": "connor_backend::init::spec::FillInput",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: &'a str"
+      },
+      {
+        "path": "connor_backend::init::spec::FillInput",
+        "kind": "Field",
+        "name": "uses",
+        "signature": "pub uses: &'a [String]"
+      },
+      {
+        "path": "connor_backend::init::spec::FillInput",
+        "kind": "Field",
+        "name": "workspace_root",
+        "signature": "pub workspace_root: &'a Path"
+      },
+      {
+        "path": "connor_backend::init::spec::FilledSpec",
+        "kind": "Field",
+        "name": "added_statements",
+        "signature": "pub added_statements: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::init::spec::FilledSpec",
+        "kind": "Field",
+        "name": "added_uses",
+        "signature": "pub added_uses: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::init::spec::FilledSpec",
         "kind": "Field",
         "name": "content",
         "signature": "pub content: String"
@@ -10349,6 +10535,12 @@
       {
         "path": "connor_backend::init::spec::SpecInitHelpers",
         "kind": "StaticMethod",
+        "name": "answer_schema",
+        "signature": "pub fn answer_schema() -> Value"
+      },
+      {
+        "path": "connor_backend::init::spec::SpecInitHelpers",
+        "kind": "StaticMethod",
         "name": "apply",
         "signature": "pub fn apply(workspace_root: &Path, apply: &ApplyProposal) -> Result<String, BackendError>"
       },
@@ -10357,6 +10549,12 @@
         "kind": "StaticMethod",
         "name": "create",
         "signature": "pub fn create(workspace_root: &Path, target: &InitTarget, uses: &[String]) -> Result<String, BackendError>"
+      },
+      {
+        "path": "connor_backend::init::spec::SpecInitHelpers",
+        "kind": "StaticMethod",
+        "name": "fill",
+        "signature": "pub fn fill(input: &FillInput<'_>) -> Result<FilledSpec, String>"
       },
       {
         "path": "connor_backend::init::spec::SpecInitHelpers",
@@ -10381,6 +10579,12 @@
         "kind": "StaticMethod",
         "name": "target",
         "signature": "pub fn target(workspace_root: &Path, scope: &str, component: Option<&str>) -> Result<InitTarget, BackendError>"
+      },
+      {
+        "path": "connor_backend::init::spec::SpecProposal",
+        "kind": "Field",
+        "name": "added_statements",
+        "signature": "pub added_statements: Vec<String, Global>"
       },
       {
         "path": "connor_backend::init::spec::SpecProposal",
