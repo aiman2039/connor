@@ -1,6 +1,6 @@
 //! Flows from `.connor.md` must be connected paths of real calls (layout vs schematic).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::claims::{WitnessHop, Witnesses};
 use super::components::{Component, ComponentHelpers};
@@ -8,7 +8,7 @@ use super::deps::DependencyHelpers;
 use super::diagnostic::{Code, Diagnostic, Stage};
 use super::reach::CallGraph;
 use crate::scip::{ScipGraph, ScipRef, ScipSymbol, SymbolPath, TYPE_KINDS, VALUE_KINDS};
-use crate::spec::{ClaimIds, Endpoint, Flow, FlowStep, SPEC_FILE, StepKind};
+use crate::spec::{ClaimIds, Endpoint, Flow, FlowStep, FolderRef, SPEC_FILE, StepKind};
 
 /// How many candidates an ambiguous-name message lists.
 const SHOWN_CANDIDATES: usize = 3;
@@ -31,6 +31,8 @@ struct CodeIndex<'a> {
 /// One flow, checked against the code.
 struct FlowCheck<'a, 'c> {
     component: &'a str,
+    /// The `never` folders of the flow's component: a step may not name them.
+    never: &'a [FolderRef],
     file: String,
     flow: &'a Flow,
     code: &'c CodeIndex<'a>,
@@ -40,6 +42,22 @@ struct FlowCheck<'a, 'c> {
 pub(super) struct FlowOutcome {
     pub(super) findings: Vec<Diagnostic>,
     pub(super) witnesses: Witnesses,
+    /// Ids of the symbols that a step of some flow names (both ends resolve, and neither
+    /// is under a `never` of the flow's component): the covered entry points.
+    pub(super) named: BTreeSet<String>,
+    /// Each `entry` line that names one symbol.
+    pub(super) entries: Vec<NamedEntry>,
+}
+
+/// An `entry` line, resolved to its symbol.
+pub(super) struct NamedEntry {
+    pub(super) component: String,
+    pub(super) line: usize,
+    pub(super) symbol_id: String,
+    /// The symbol's short path, `Type::method`.
+    pub(super) short: String,
+    /// The component that defines the symbol.
+    pub(super) owner: String,
 }
 
 pub(super) struct FlowHelpers;
@@ -62,6 +80,8 @@ impl FlowHelpers {
         let mut outcome = FlowOutcome {
             findings: Vec::new(),
             witnesses: Witnesses::new(),
+            named: BTreeSet::new(),
+            entries: Vec::new(),
         };
         for component in components {
             let Some(spec) = &component.spec else {
@@ -71,11 +91,41 @@ impl FlowHelpers {
             for flow in &spec.flows {
                 let check = FlowCheck {
                     component: &component.folder,
+                    never: &spec.never,
                     file: file.clone(),
                     flow,
                     code: &code,
                 };
                 check.run(&mut outcome);
+            }
+            for entry in &spec.entries {
+                match code.resolve(&entry.endpoint).and_then(|r| {
+                    r.symbol
+                        .map(|s| (r.folder, s))
+                        .ok_or_else(|| format!("`{}` is not a symbol", entry.endpoint.text()))
+                }) {
+                    Ok((owner, symbol)) => outcome.entries.push(NamedEntry {
+                        component: component.folder.clone(),
+                        line: entry.line,
+                        symbol_id: symbol.id.clone(),
+                        short: SymbolPath::parse(&symbol.symbol)
+                            .map_or_else(|| symbol.name.clone(), |p| p.short()),
+                        owner: owner.to_string(),
+                    }),
+                    Err(problem) => outcome.findings.push(Diagnostic {
+                        file: file.clone(),
+                        line: Some(entry.line),
+                        code: Code::C0012,
+                        message: format!("entry `{}`: {problem}", entry.endpoint.text()),
+                        help: Some(
+                            "name a component folder and one function defined in it, for example `Type::method`"
+                                .to_string(),
+                        ),
+                        component: Some(component.folder.clone()),
+                        target: Some(entry.endpoint.text()),
+                        stage: Stage::Flows,
+                    }),
+                }
             }
         }
         outcome
@@ -93,6 +143,7 @@ impl<'a> FlowCheck<'a, '_> {
                 }
                 Err(findings) => outcome.findings.extend(findings),
             }
+            outcome.named.extend(self.named(step));
         }
         outcome.findings.extend(self.emit_findings());
     }
@@ -175,6 +226,14 @@ impl<'a> FlowCheck<'a, '_> {
                     .collect());
             }
         };
+        if let Some(problem) = self.forbidden(&from, &to) {
+            return Err(vec![self.diagnostic(
+                step.line,
+                Code::C0012,
+                format!("flow `{name}` step `{label}`: {problem}"),
+                "a flow may not pass through a folder its component lists under `never`; move the flow or fix the `never` line",
+            )]);
+        }
         if let Some(problem) = Self::misfit(step, &from, &to) {
             return Err(vec![self.diagnostic(
                 step.line,
@@ -210,6 +269,36 @@ impl<'a> FlowCheck<'a, '_> {
             message,
             &help,
         )])
+    }
+
+    /// The step's end that is a `never` folder of the flow's component (or inside one).
+    fn forbidden(&self, from: &Resolved<'_>, to: &Resolved<'_>) -> Option<String> {
+        [from.folder, to.folder].into_iter().find_map(|folder| {
+            self.never
+                .iter()
+                .find(|n| folder == n.folder || ComponentHelpers::is_inside(folder, &n.folder))
+                .map(|n| {
+                    format!(
+                        "`{folder}` is under `never {}` of `{}`",
+                        n.folder, self.component
+                    )
+                })
+        })
+    }
+
+    /// The symbol ids the step names, when both ends resolve and neither is forbidden.
+    fn named(&self, step: &FlowStep) -> Vec<String> {
+        let (Ok(from), Ok(to)) = (self.resolve(&step.from), self.resolve(&step.to)) else {
+            return Vec::new();
+        };
+        if self.forbidden(&from, &to).is_some() {
+            return Vec::new();
+        }
+        [from.symbol, to.symbol]
+            .into_iter()
+            .flatten()
+            .map(|s| s.id.clone())
+            .collect()
     }
 
     /// Why the arrow does not fit the symbols it joins.
@@ -376,13 +465,13 @@ impl<'a> FlowCheck<'a, '_> {
     }
 
     fn resolve(&self, endpoint: &Endpoint) -> Result<Resolved<'a>, String> {
-        let Some(folder) = self
-            .code
-            .folders
-            .iter()
-            .copied()
-            .find(|f| *f == endpoint.folder)
-        else {
+        self.code.resolve(endpoint)
+    }
+}
+
+impl<'a> CodeIndex<'a> {
+    fn resolve(&self, endpoint: &Endpoint) -> Result<Resolved<'a>, String> {
+        let Some(folder) = self.folders.iter().copied().find(|f| *f == endpoint.folder) else {
             return Err(format!("`{}` is not a component", endpoint.folder));
         };
         let symbol = match &endpoint.symbol {
@@ -396,7 +485,6 @@ impl<'a> FlowCheck<'a, '_> {
     /// names are errors, and so is a method written without its type.
     fn resolve_symbol(&self, folder: &'a str, name: &str) -> Result<&'a ScipSymbol, String> {
         let owned: Vec<(&ScipSymbol, SymbolPath)> = self
-            .code
             .graph
             .symbols
             .iter()
@@ -404,7 +492,7 @@ impl<'a> FlowCheck<'a, '_> {
                 !matches!(
                     s.kind.as_str(),
                     "Module" | "Field" | "Parameter" | "TypeParameter"
-                ) && DependencyHelpers::owner(self.code.folders, &s.file) == Some(folder)
+                ) && DependencyHelpers::owner(self.folders, &s.file) == Some(folder)
             })
             .filter_map(|s| SymbolPath::parse(&s.symbol).map(|path| (s, path)))
             .collect();

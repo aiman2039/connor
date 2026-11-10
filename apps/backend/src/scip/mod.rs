@@ -1,6 +1,7 @@
 mod background;
 mod cache;
 mod descriptor;
+mod routes;
 mod sources;
 mod test_modules;
 mod watch;
@@ -14,6 +15,7 @@ pub use background::LiveIndexStatus;
 pub use cache::IndexStatus;
 use cache::{IndexCacheHelpers, IndexPlan};
 pub use descriptor::SymbolPath;
+pub use routes::{RouteDef, RouteHelpers};
 use test_modules::TestModules;
 
 use crate::error::BackendError;

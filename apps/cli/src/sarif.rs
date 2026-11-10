@@ -92,6 +92,7 @@ mod tests {
             exceptions: Vec::new(),
             snapshot: Default::default(),
             cycles: Vec::new(),
+            coverage: Default::default(),
         }
     }
 

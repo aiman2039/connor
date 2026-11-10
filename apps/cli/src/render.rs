@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use connor_backend::check::{CheckHelpers, CheckReport, Code, Diagnostic, Stage, Verdict};
+use connor_backend::check::{
+    COVERAGE_FILE, CheckHelpers, CheckReport, Code, Diagnostic, Stage, Verdict,
+};
 use connor_backend::fix::{FixHelpers, FixPlan};
 
 pub struct RenderHelpers;
@@ -128,6 +130,28 @@ impl RenderHelpers {
         out
     }
 
+    /// The coverage counts of each rule, then each gap of a required rule that is a
+    /// finding or in the coverage baseline, for `--verbose`.
+    pub fn coverage(report: &CheckReport) -> String {
+        if report.coverage.rules.is_empty() {
+            return String::new();
+        }
+        let mut out = report.coverage.line();
+        out.push('\n');
+        let baselined: usize = report
+            .coverage
+            .rules
+            .iter()
+            .map(|r| r.gaps.iter().filter(|g| g.baselined).count())
+            .sum();
+        if baselined > 0 {
+            out.push_str(&format!(
+                "  {baselined} gap(s) in {COVERAGE_FILE} (known before the rule; not findings)\n"
+            ));
+        }
+        out
+    }
+
     /// How far ahead `--verbose` lists allows that end soon.
     const EXPIRING_DAYS: i64 = 30;
 
@@ -242,6 +266,7 @@ impl RenderHelpers {
             "claims": report.claims,
             "exceptions": report.exceptions,
             "snapshot": report.snapshot,
+            "coverage": report.coverage,
         })
     }
 
@@ -313,6 +338,7 @@ mod tests {
             index: Vec::new(),
             claims: Vec::new(),
             exceptions: Vec::new(),
+            coverage: Default::default(),
             snapshot: Default::default(),
             cycles: Vec::new(),
         }
@@ -395,6 +421,9 @@ For more information about a code, run `connor check --explain C0002`
   "components": [
     "."
   ],
+  "coverage": {
+    "rules": []
+  },
   "diagnostics": [
     {
       "code": "C0002",

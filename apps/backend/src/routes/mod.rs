@@ -461,6 +461,7 @@ impl RouteHelpers {
         let cycles = report.cycles.clone();
         let exceptions = report.exceptions.clone();
         let snapshot = report.snapshot.clone();
+        let coverage = report.coverage.clone();
         let found = crate::check::CheckHelpers::component_findings(report, &target)?;
         let mut reply = Self::check_reply(
             &state,
@@ -473,6 +474,7 @@ impl RouteHelpers {
                 claims: found.claims,
                 exceptions,
                 snapshot,
+                coverage,
             },
         );
         reply["component"] = json!(found.component);
@@ -541,6 +543,7 @@ impl RouteHelpers {
             "claims": report.claims,
             "exceptions": report.exceptions,
             "snapshot": report.snapshot,
+            "coverage": report.coverage,
             "index": state.scip.annotate(report.index),
         })
     }
@@ -864,6 +867,7 @@ mod tests {
             keys,
             [
                 "claims",
+                "coverage",
                 "cycles",
                 "diagnostics",
                 "evidence",

@@ -7,6 +7,7 @@ mod allow;
 mod baseline;
 mod claims;
 mod components;
+mod coverage;
 mod cycles;
 mod deps;
 mod diagnostic;
@@ -34,6 +35,8 @@ pub use claims::{Claim, ClaimKind, Exception, Snapshot, Verdict, WitnessHop};
 use claims::{ClaimHelpers, ClaimsInput};
 pub use components::Component;
 use components::ComponentHelpers;
+pub use coverage::{COVERAGE_FILE, Coverage, CoverageGap, RuleCoverage};
+use coverage::{CoverageHelpers, EntryInput};
 use cycles::CycleHelpers;
 pub use cycles::{Cycle, CycleEdge};
 use deps::DependencyHelpers;
@@ -76,6 +79,8 @@ pub struct CheckReport {
     pub exceptions: Vec<Exception>,
     /// What this report was computed from.
     pub snapshot: Snapshot,
+    /// What the specs cover, rule by rule (`connor check -v`, the chart).
+    pub coverage: Coverage,
 }
 
 /// How many stages one check run reports.
@@ -327,17 +332,20 @@ impl CheckHelpers {
             scip,
             components: &components,
             folders: components.iter().map(|c| c.folder.as_str()).collect(),
+            coverage_baseline: CoverageHelpers::baseline(workspace_root)?,
         };
         let mut cache: Option<CodeFacts> = None;
         let mut reported = Vec::new();
         let mut stopped_at = None;
         let mut extras = StageExtras::new(&options.evidence);
+        let mut coverage = Coverage::default();
         for stage in Stage::ALL {
             raw.extend(Self::stage_findings(
                 &input,
                 stage,
                 &mut cache,
                 &mut extras,
+                &mut coverage,
             )?);
             reported = Self::reported(&components, &raw, stage, today);
             if Self::stops(*mode, stage, &reported) {
@@ -369,10 +377,17 @@ impl CheckHelpers {
             claims,
             exceptions,
             snapshot,
+            coverage,
             index: cache
                 .map(|facts| facts.graph.index.clone())
                 .unwrap_or_default(),
         })
+    }
+
+    /// The gaps of the required coverage rules in `report`, as the content of
+    /// [`COVERAGE_FILE`] (`connor check --update-coverage`).
+    pub fn coverage_snapshot(report: &CheckReport) -> Baseline {
+        CoverageHelpers::snapshot(&report.coverage)
     }
 
     /// Blocking: each component's current code facts (dependencies, top-level public
@@ -489,12 +504,13 @@ impl CheckHelpers {
 
     /// Raw findings (before `allow`) that `stage` adds. Stage 1 findings come from loading
     /// the components, so it adds none here. The dependency (`expose`) and flow stages also
-    /// fill `witnesses`.
+    /// fill the witnesses; the intent and flow stages fill the coverage.
     fn stage_findings(
         input: &StageInput<'_>,
         stage: Stage,
         cache: &mut Option<CodeFacts>,
         extras: &mut StageExtras,
+        coverage: &mut Coverage,
     ) -> Result<Vec<Diagnostic>, BackendError> {
         Ok(match stage {
             Stage::Metadata => Vec::new(),
@@ -502,6 +518,12 @@ impl CheckHelpers {
                 let mut out = DependencyHelpers::targets(input.components);
                 out.extend(PackageHelpers::targets(input.components));
                 out.extend(HoldsHelpers::without_evidence(input.components));
+                let mut rules = CoverageHelpers::components(input.components);
+                out.extend(CoverageHelpers::findings(
+                    &mut rules,
+                    &input.coverage_baseline,
+                ));
+                coverage.rules.extend(rules);
                 out
             }
             Stage::Dependencies => {
@@ -537,8 +559,20 @@ impl CheckHelpers {
             Stage::Flows => {
                 let facts = Self::code_facts(input, cache)?;
                 let flows = FlowHelpers::check(input.components, &input.folders, &facts.graph);
+                let mut entries = [CoverageHelpers::entries(
+                    input.components,
+                    &EntryInput {
+                        workspace_root: input.workspace_root,
+                        folders: &input.folders,
+                        graph: &facts.graph,
+                        flows: &flows,
+                    },
+                )];
+                let gaps = CoverageHelpers::findings(&mut entries, &input.coverage_baseline);
+                coverage.rules.splice(0..0, entries);
                 extras.witnesses.extend(flows.witnesses);
                 let mut out = flows.findings;
+                out.extend(gaps);
                 let code = MachineCheck {
                     workspace_root: input.workspace_root,
                     components: input.components,
@@ -620,6 +654,8 @@ struct StageInput<'a> {
     scip: &'a ScipIndex,
     components: &'a [Component],
     folders: Vec<&'a str>,
+    /// The gaps [`COVERAGE_FILE`] records: not findings.
+    coverage_baseline: Baseline,
 }
 
 /// The expensive facts from code, shared by the dependency and flow stages.

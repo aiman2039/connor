@@ -120,11 +120,17 @@ pub enum Code {
     C0031,
     /// A `holds` evidence test fails (`connor check --evidence`, the turn gate).
     C0032,
+    /// Under the root `require flows for entries`: an entry point (an HTTP route handler or
+    /// an `entry` line) that no flow step names.
+    C0033,
+    /// Under a root `require boundary|layer|expose|effects|holds`: a component without the
+    /// line the rule asks for.
+    C0034,
 }
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 34] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -157,6 +163,8 @@ impl Code {
         Self::C0030,
         Self::C0031,
         Self::C0032,
+        Self::C0033,
+        Self::C0034,
     ];
 
     /// The stage that reports this code. C0007 is reported in the later of
@@ -168,8 +176,8 @@ impl Code {
             }
             Self::C0003 | Self::C0006 | Self::C0007 | Self::C0025 => Stage::Intent,
             Self::C0031 => Stage::Metadata,
-            Self::C0030 => Stage::Intent,
-            Self::C0029 | Self::C0032 => Stage::Flows,
+            Self::C0030 | Self::C0034 => Stage::Intent,
+            Self::C0029 | Self::C0032 | Self::C0033 => Stage::Flows,
             Self::C0004
             | Self::C0005
             | Self::C0010
@@ -218,6 +226,8 @@ impl Code {
                 | Self::C0024
                 | Self::C0027
                 | Self::C0028
+                | Self::C0033
+                | Self::C0034
         )
     }
 

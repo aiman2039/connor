@@ -129,6 +129,9 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `allow <code> <target> reason "<why>" [until YYYY-MM-DD] [issue #<n>]` | Suppress one finding. Use it only for an intentional, temporary exception. After the `until` day it expires: the finding comes back with the warning C0025. |
 | `require allow until` | Root component only: every `allow` needs an `until` (else C0006). |
 | `require reviewed` | Root component only: an approved component whose code facts changed since the approval fails the check (C0028 instead of the warning C0027). |
+| `require flows for entries` | Root component only: a flow step must name each HTTP route handler and each `entry` (else C0033). See "Spec coverage" in [check.md](check.md). |
+| `require boundary` / `layer` / `expose` / `effects` / `holds` | Root component only: every component but the root needs a `never`, a `layer` (its own or a parent's), an `expose` (only when another component uses it), an `effects`, or a `holds`/`unverified` line (else C0034). Gaps listed in `connor-coverage.json` (`connor check --update-coverage`) do not fail. |
+| `entry <folder>.<symbol>` | An entry point that is not an HTTP route (a CLI command, a job). `connor check -v` counts it with the routes; under `require flows for entries` a flow must name it (C0033). |
 | `flow <name>` | Start a flow. The indented lines below it are its steps. |
 | `  <from> -> <to>` | A call step. Each end is `<folder>` or `<folder>.<symbol>`; a method is `Type::method`. Non-test code in `from` must call `to` (C0011). |
 | `  <from> => <to>` | A use step: `from` uses the type or value `to` (C0011). |

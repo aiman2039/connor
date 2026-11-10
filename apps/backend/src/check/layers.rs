@@ -72,6 +72,14 @@ impl<'a> Layering<'a> {
 }
 
 impl LayerHelpers {
+    /// True when `folder` or a component above it has a `layer` line.
+    pub(super) fn has_layer(components: &[Component], folder: &str) -> bool {
+        Layering::new(components)
+            .chain(folder)
+            .iter()
+            .any(|s| s.layer.is_some())
+    }
+
     /// C0024 for each real edge that goes up the layers or breaks a tag rule, and for each
     /// `layer` that names no layer of the root `layers`.
     pub(super) fn check(components: &[Component], edges: &[Edge]) -> Vec<Diagnostic> {

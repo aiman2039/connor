@@ -37,6 +37,8 @@ impl Code {
             Self::C0026 => C0026,
             Self::C0027 => C0027,
             Self::C0028 => C0028,
+            Self::C0033 => super::coverage::explain::C0033,
+            Self::C0034 => super::coverage::explain::C0034,
             code => super::evidence::explain::page(code),
         }
     }
@@ -765,13 +767,16 @@ Stage: 4 of 4 (flows). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.
 "#;
 
-const C0012: &str = r"C0012: a flow step or `emits` does not name exactly one symbol.
+const C0012: &str = r"C0012: a flow step, `emits` or `entry` does not name exactly one symbol.
 
 Each flow endpoint must name a component folder (a folder with `.connor.jsonc`), and an
 optional symbol defined in that folder. A method must be written with its type,
 `Type::method`. Connor matches the symbol in the SCIP index, and only code outside tests
 counts. A name that matches several symbols is ambiguous; a name that matches none, or
-only test code, is unknown. `emits` must name a `<folder>.<symbol>`.
+only test code, is unknown. `emits` and `entry` must name a `<folder>.<symbol>`. A step
+may not name a folder that the flow's own component lists under `never` (or a folder
+inside one): such a flow describes a path the component forbids, and it does not cover
+an entry point (C0033).
 
 Why it matters: a step with an unknown or ambiguous endpoint cannot be checked. It is
 usually a typo or a rename that the spec did not follow, and a bare name can pass by
