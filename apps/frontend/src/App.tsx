@@ -870,6 +870,8 @@ export default function App() {
               </div>
             </div>
 
+            {center !== 'chart' && <CenterTabBar tabs={centerTabList} active={center} onPick={pickCenter} />}
+
             <CanvasChips
               picking={Boolean(routeFrom)}
               onCancelPick={() => setRouteFrom(null)}
@@ -880,8 +882,6 @@ export default function App() {
               checking={checking}
               noSession={healthState === 'auth'}
             />
-
-            {center !== 'chart' && <CenterTabBar tabs={centerTabList} active={center} onPick={pickCenter} />}
 
             {fleetOpen ? (
               <FleetBoard
