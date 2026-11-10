@@ -137,6 +137,7 @@ mod tests {
             origin: crate::agent::ThreadOrigin::Root,
             worktree: None,
             archived: false,
+            orchestrate: false,
         }
     }
 

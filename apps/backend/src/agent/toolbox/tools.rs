@@ -79,6 +79,10 @@ const PLAN_TOOLS: &[&str] = &[
     "load_rules",
     "todo",
     SCIP_TOOL,
+    // A lead thread's reads and its wait (#657); `spawn_thread` is refused.
+    "list_threads",
+    "read_thread",
+    "wait_threads",
 ];
 /// Read-only tools that never ask for approval: consecutive calls of these run at the
 /// same time (`ToolHelpers::runs_in_parallel`). A new read-only tool joins here.
@@ -349,7 +353,8 @@ impl ToolHelpers {
             SCIP_TOOL => ScipToolHelpers::run(ctx.workspace_root, ctx.scope, input)
                 .await
                 .map(|text| ToolOutcome::ok(Self::cap(text))),
-            "delegate" | "todo" => Err(format!("`{name}` runs only inside the agent loop")),
+            "delegate" | "todo" | "spawn_thread" | "list_threads" | "read_thread"
+            | "wait_threads" => Err(format!("`{name}` runs only inside the agent loop")),
             other => Err(format!("unknown tool `{other}`")),
         };
         result.unwrap_or_else(ToolOutcome::error)
@@ -637,16 +642,38 @@ impl ToolHelpers {
         ctx: &ToolContext<'_>,
         raw: &str,
     ) -> Result<String, String> {
+        Self::component_target(ctx, raw, false)
+    }
+
+    /// The component a lead's `spawn_thread` call (#657) may start a thread on: a folder
+    /// with `.connor.jsonc` inside the lead's scope or equal to it.
+    pub(in crate::agent) fn spawn_target(
+        ctx: &ToolContext<'_>,
+        raw: &str,
+    ) -> Result<String, String> {
+        Self::component_target(ctx, raw, true)
+    }
+
+    fn component_target(
+        ctx: &ToolContext<'_>,
+        raw: &str,
+        allow_scope: bool,
+    ) -> Result<String, String> {
         let (component, path) = Self::resolve(ctx, raw)?;
         let scope = ScopeHelpers::normalize_rel_folder(ctx.scope);
-        if component == scope {
+        if component == scope && !allow_scope {
             return Err(format!(
                 "`{component}` is your own scope; do the work directly"
             ));
         }
         if !Self::in_scope(ctx.scope, &component) {
+            let what = if allow_scope {
+                "start threads"
+            } else {
+                "delegate"
+            };
             return Err(format!(
-                "`{component}` is not a child component of your scope `{scope}`; you may delegate only inside your scope. For a change in another component, call `request_change`."
+                "`{component}` is not a component inside your scope `{scope}`; you may {what} only inside your scope. For a change in another component, call `request_change`."
             ));
         }
         if !path.join(META_FILE).is_file() {

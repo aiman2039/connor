@@ -51,6 +51,7 @@ async fn run(client: &ModelClient, root: &Path) -> (RunEnd, AgentThread) {
             compact_at_tokens: 0,
         },
         saver: None,
+        threads: None,
     };
     let mut thread = AgentThread::new("t1".to_string(), "a".to_string(), "Greet".to_string());
     let end = runner.send(&mut thread, PROMPT, &mut |_| {}).await.unwrap();
@@ -163,6 +164,7 @@ async fn replay_rejects_a_changed_prompt() {
             compact_at_tokens: 0,
         },
         saver: None,
+        threads: None,
     };
     let mut thread = AgentThread::new("t1".to_string(), "a".to_string(), "Greet".to_string());
     let err = runner

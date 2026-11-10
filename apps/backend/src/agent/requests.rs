@@ -246,6 +246,7 @@ impl RequestStore {
             origin: crate::agent::ThreadOrigin::Root,
             worktree,
             archived: false,
+            orchestrate: false,
         };
         let mut thread = AgentThread::new(id, request.component.clone(), request.title.clone());
         thread.add_context(&Self::context_note(&request));

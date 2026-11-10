@@ -6,17 +6,17 @@ const ON_BOARD: ReadonlySet<AgentThreadStatus> = new Set(['blocked', 'error', 'd
 
 export interface FleetCard {
   thread: AgentThreadHeader;
-  /** Delegated sub-agents of this thread that are on the board, under their parent. */
+  /** Delegated sub-agents and spawned threads (#657) of this thread on the board, under their parent. */
   children: AgentThreadHeader[];
 }
 
 /** The Fleet board's cards: the threads that need the user or work (not idle, not
- * archived), by attention then newest; a delegated child sits under its parent when the
+ * archived), by attention then newest; a delegated or spawned child sits under its parent when the
  * parent is a card, else it is a card of its own. */
 export function fleetCards(threads: readonly AgentThreadHeader[]): FleetCard[] {
   const shown = byAttention(threads.filter((t) => !t.archived && ON_BOARD.has(t.status ?? 'idle')));
   const ids = new Set(shown.map((t) => t.id));
-  const nested = (t: AgentThreadHeader) => Boolean(t.delegated_by_call && t.parent && t.parent !== t.id && ids.has(t.parent));
+  const nested = (t: AgentThreadHeader) => Boolean((t.delegated_by_call ?? t.spawned_by_call) && t.parent && t.parent !== t.id && ids.has(t.parent));
   return shown
     .filter((t) => !nested(t))
     .map((thread) => ({ thread, children: shown.filter((c) => nested(c) && c.parent === thread.id) }));

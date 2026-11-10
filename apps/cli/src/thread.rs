@@ -61,6 +61,11 @@ pub enum ThreadCommands {
         /// Work in the main tree instead of a new git worktree.
         #[arg(long)]
         no_worktree: bool,
+        /// Make a lead thread (#657): in `connor serve` its model may start and follow
+        /// threads on components (`spawn_thread`, `list_threads`, `read_thread`,
+        /// `wait_threads`). Only set here, when the thread is made.
+        #[arg(long)]
+        orchestrate: bool,
         #[command(flatten)]
         wait: WaitAfter,
     },
@@ -158,8 +163,12 @@ impl ThreadCommand {
                 prompt,
                 scope,
                 no_worktree,
+                orchestrate,
                 wait,
-            } => Self::new_thread(server, prompt, scope, *no_worktree, wait).await,
+            } => {
+                let options = (*no_worktree, *orchestrate);
+                Self::new_thread(server, prompt, scope, options, wait).await
+            }
             ThreadCommands::Prompt { id, text, wait } => Self::prompt(server, id, text, wait).await,
             ThreadCommands::Wait { id, until, timeout } => {
                 let (code, row) =
@@ -229,12 +238,15 @@ impl ThreadCommand {
         server: &Server,
         prompt: &str,
         scope: &str,
-        no_worktree: bool,
+        (no_worktree, orchestrate): (bool, bool),
         wait: &WaitAfter,
     ) -> Result<u8, ServerError> {
         let mut body = json!({ "scope": scope, "goal": prompt });
         if no_worktree {
             body["worktree"] = json!(false);
+        }
+        if orchestrate {
+            body["orchestrate"] = json!(true);
         }
         let view = server.post("/api/agent/threads", body).await?;
         let id = view["id"].as_str().unwrap_or_default().to_string();
@@ -644,6 +656,7 @@ mod tests {
             prompt: "hi".into(),
             scope: ".".into(),
             no_worktree: false,
+            orchestrate: false,
             wait: WaitAfter {
                 wait: true,
                 json: true,

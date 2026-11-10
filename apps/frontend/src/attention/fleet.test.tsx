@@ -26,11 +26,12 @@ describe('fleet board', () => {
       t('p', 'blocked'),
       t('child', 'blocked', { parent: 'p', delegated_by_call: 'call1' }),
       t('fork', 'done', { parent: 'p' }),
+      t('kid', 'working', { parent: 'p', spawned_by_call: 'call2' }),
       t('gone', 'error', { archived: true }),
       t('orphan', 'error', { parent: 'missing', delegated_by_call: 'c' }),
     ]);
     expect(cards.map((c) => [c.thread.id, c.children.map((x) => x.id)])).toEqual([
-      ['p', ['child']],
+      ['p', ['child', 'kid']],
       ['orphan', []],
       ['fork', []],
       ['w', []],

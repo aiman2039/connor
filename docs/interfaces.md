@@ -613,7 +613,7 @@ the same session token:
     id=$(connor thread new "Add a test for parse_args" --scope apps/cli)
     connor thread wait "$id" --timeout 900 && connor thread read "$id"
 
-Commands: `list [--json] [--all]`, `new "<prompt>" [--scope] [--no-worktree]`,
+Commands: `list [--json] [--all]`, `new "<prompt>" [--scope] [--no-worktree] [--orchestrate]` (a lead thread, #657),
 `prompt <id> "<text>"`, `wait <id> [--until done|idle|blocked] [--timeout <secs>]`,
 `read <id> [--last N] [--json]`, `approve <id> [--always]`, `deny <id>`, and `events`
 (one JSON line per state change, from `GET /api/agent/attention/events`).

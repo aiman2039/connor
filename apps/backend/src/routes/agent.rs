@@ -54,6 +54,11 @@ pub struct CreateAgentThreadBody {
     /// pull request's head commit the start of the worktree. Needs the `gh` CLI.
     #[serde(default)]
     pub issue: Option<String>,
+    /// Make a lead thread (#657): the model may start and follow threads on components
+    /// (`spawn_thread`, `list_threads`, `read_thread`, `wait_threads`). Only the user sets
+    /// it, here; nothing changes it later.
+    #[serde(default)]
+    pub orchestrate: bool,
 }
 
 /// `POST /api/agent/threads/{id}/model`.
@@ -188,6 +193,8 @@ pub(super) struct NewAgentThread<'a> {
     pub model: RequestedModel,
     /// The GitHub issue or pull request the thread starts from.
     pub forge: Option<ForgeItem>,
+    /// A lead thread (`ThreadHeader::orchestrate`), asked for by the user.
+    pub orchestrate: bool,
 }
 
 /// Provider and model as a request names them; either may be left out.
@@ -464,6 +471,7 @@ impl RouteHelpers {
             provider,
             model,
             issue,
+            orchestrate,
         } = body;
         let forge = match issue {
             Some(reference) => Some(Self::read_forge_item(&state, reference).await?),
@@ -481,6 +489,7 @@ impl RouteHelpers {
                 worktree,
                 model: RequestedModel { provider, model },
                 forge,
+                orchestrate,
             },
         )
         .await?;
@@ -498,6 +507,7 @@ impl RouteHelpers {
             worktree,
             model,
             forge,
+            orchestrate,
         } = input;
         let default_cli = match model.provider {
             None => Self::default_cli()?,
@@ -547,6 +557,7 @@ impl RouteHelpers {
             origin: ThreadOrigin::Root,
             worktree,
             archived: false,
+            orchestrate,
         };
         let mut thread = AgentThread::new(id, scope, goal);
         if let Some(item) = &forge {
@@ -780,6 +791,7 @@ impl RouteHelpers {
             model: choice.model,
             effort: source_header.effort.clone(),
             archived: false,
+            orchestrate: false,
         };
         store.create(&header, &thread)?;
         let mut view = if summary {
@@ -1081,7 +1093,7 @@ impl RouteHelpers {
     }
 
     /// A worktree for a new thread, or `None` when the repo cannot have one.
-    async fn new_worktree(
+    pub(super) async fn new_worktree(
         root: &std::path::Path,
         id: &str,
         from: Option<&str>,

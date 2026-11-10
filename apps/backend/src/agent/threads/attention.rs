@@ -231,6 +231,7 @@ mod tests {
                 origin,
                 worktree: None,
                 archived: false,
+                orchestrate: false,
             },
             preview: None,
             last_ms,

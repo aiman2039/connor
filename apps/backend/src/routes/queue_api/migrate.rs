@@ -253,6 +253,7 @@ impl LegacyThreadImport {
             origin: crate::agent::ThreadOrigin::Root,
             worktree: None,
             archived: false,
+            orchestrate: false,
         }
     }
 

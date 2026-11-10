@@ -63,6 +63,7 @@ fn runner<'a>(
             compact_at_tokens: 0,
         },
         saver: None,
+        threads: None,
     }
 }
 
@@ -518,6 +519,7 @@ async fn a_rate_limit_ends_the_run_with_its_reset_time_in_the_thread_and_its_lis
         origin: crate::agent::ThreadOrigin::Root,
         worktree: None,
         archived: false,
+        orchestrate: false,
     };
     store
         .create(
@@ -622,6 +624,7 @@ fn interrupted_thread(f: &mut Fixture) -> crate::agent::ThreadStore {
         origin: crate::agent::ThreadOrigin::Root,
         worktree: None,
         archived: false,
+        orchestrate: false,
     };
     store.create(&header, &f.thread).unwrap();
     f.thread.run.start(false);
@@ -734,6 +737,7 @@ async fn a_failed_step_is_saved_by_the_step_before_it() {
         origin: crate::agent::ThreadOrigin::Root,
         worktree: None,
         archived: false,
+        orchestrate: false,
     };
     store.create(&header, &f.thread).unwrap();
     let saver = crate::agent::ThreadSaver::new(crate::agent::ThreadStore::new(&f.root), 0);
@@ -1335,6 +1339,7 @@ async fn compaction_replaces_old_turns_with_a_summary_in_the_system_prompt() {
             compact_at_tokens: 500,
         },
         saver: None,
+        threads: None,
     };
     let events = &mut f.events;
     runner
@@ -1814,6 +1819,7 @@ fn saved_header(id: &str, parent: Option<&str>, call: Option<&str>) -> ThreadHea
         ),
         worktree: None,
         archived: false,
+        orchestrate: false,
     }
 }
 

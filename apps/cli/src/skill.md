@@ -22,7 +22,7 @@ Writes outside the folder, unlisted commands and MCP calls pause the run for an 
 ## Commands
 
     connor thread list [--json] [--all]       # id, state, scope, name
-    connor thread new "<prompt>" [--scope <folder>] [--no-worktree]   # prints the id
+    connor thread new "<prompt>" [--scope <folder>] [--no-worktree] [--orchestrate]   # prints the id
     connor thread prompt <id> "<text>"
     # new/prompt with --wait [--until done|idle|blocked] [--timeout <secs>] [--json]:
     # start, wait and print the reply in one call (exit codes as `wait`)

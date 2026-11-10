@@ -37,9 +37,12 @@ mod gate;
 mod prompt;
 #[path = "runner_reads.rs"]
 mod reads;
+#[path = "runner_threads.rs"]
+mod thread_tools;
 
 use delegates::DelegateBatch;
 use reads::ReadBatch;
+use thread_tools::ThreadTools;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {
@@ -76,6 +79,9 @@ pub struct AgentRunner<'a> {
     /// Saves the thread during the run, after each step; `None` = the caller saves when
     /// the run ends.
     pub saver: Option<&'a ThreadSaver>,
+    /// Starts and follows a lead thread's children (`spawn_thread` and the other thread
+    /// tools, #657); `None` = the frontend cannot host them (only `connor serve` can).
+    pub threads: Option<&'a dyn super::thread_host::ThreadHost>,
 }
 
 /// Instructions for the summary that replaces compacted turns.
@@ -86,7 +92,7 @@ const RULES_BUDGET_TOKENS: u64 = 32_000;
 /// Each compacted tool result keeps at most this many characters in the transcript.
 const SUMMARY_RESULT_CHARS: usize = 2_000;
 /// Added to the system prompt while the thread is in plan mode (`/plan`).
-const PLAN_MODE_PROMPT: &str = "PLAN MODE is on. Read and investigate, but do not change anything: writes, `request_change`, `delegate`, MCP tools and commands that are not read-only are refused. Finish with a plan: the steps, the files to change, and how to verify. The user turns plan mode off to let you carry it out.";
+const PLAN_MODE_PROMPT: &str = "PLAN MODE is on. Read and investigate, but do not change anything: writes, `request_change`, `delegate`, `spawn_thread`, MCP tools and commands that are not read-only are refused. Finish with a plan: the steps, the files to change, and how to verify. The user turns plan mode off to let you carry it out.";
 /// Why a cancelled run stopped (see [`AgentThread::cancel`]).
 const CANCELLED: &str = "cancelled by the user";
 
@@ -563,6 +569,7 @@ impl AgentRunner<'_> {
     ) -> Result<RunEnd, AgentError> {
         let mut tools = ToolHelpers::specs();
         tools.extend(mcp.specs().iter().cloned());
+        tools.extend(self.thread_specs(thread));
         let hooks = self.hooks(thread, on_event);
         let cancel = thread.cancel.clone();
         for step in 0..self.limits.max_steps {
@@ -850,6 +857,10 @@ impl AgentRunner<'_> {
                         break 'run (content, is_error, false);
                     }
                 }
+            }
+            if ThreadTools::is_tool(&call.name) {
+                let (content, is_error) = self.thread_tool(thread, call).await;
+                break 'run (content, is_error, false);
             }
             if call.name == "todo" {
                 break 'run match TodoHelpers::parse(&call.input) {
