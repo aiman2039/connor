@@ -177,7 +177,10 @@ When the repo root is a git top-level, each new thread gets its own worktree and
     worktree .connor-state/worktrees/fae9095922ca · branch connor/fae9095922ca (Connor never merges it: `git merge connor/fae9095922ca` or open a PR)
 
 - The worktree starts from `HEAD`. Uncommitted changes in your checkout are not in it,
-  including `.connor.jsonc` and `.connor.md` edits. Commit first.
+  including `.connor.jsonc` and `.connor.md` edits. Commit first. When the main checkout
+  has uncommitted `.connor.md` or `.connor.jsonc` changes at that time, the thread gets
+  one notice at its first run that names the files (`Warning: the main checkout has
+  uncommitted spec changes, …`), in `connor chat`, `connor tui` and the web UI.
 - Tools, sandbox, checks and hooks run in the worktree. The chart, graph and code index
   use your main checkout.
 - The turn-end gate and `connor_check` index the worktree itself. While its sources equal

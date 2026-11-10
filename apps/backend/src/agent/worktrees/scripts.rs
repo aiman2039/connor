@@ -65,9 +65,15 @@ impl WorktreeScriptHelpers {
 
     /// Copies the `copy` paths and runs `scripts.setup` in the worktree at `thread_root`,
     /// once per worktree. Returns notices for the thread. Does nothing outside a thread
-    /// worktree; in an untrusted repo it only says why it did not run.
+    /// worktree; in an untrusted repo it only says why it did not run. The first notice
+    /// of a new worktree names the uncommitted spec files of the main checkout that the
+    /// worktree does not have ([`WorktreeHelpers::take_spec_notice`]).
     pub(crate) async fn setup(thread_root: &Path) -> Vec<String> {
-        Self::setup_with(thread_root, RepoTrust::is_trusted(thread_root)).await
+        let mut notices: Vec<String> = WorktreeHelpers::take_spec_notice(thread_root)
+            .into_iter()
+            .collect();
+        notices.extend(Self::setup_with(thread_root, RepoTrust::is_trusted(thread_root)).await);
+        notices
     }
 
     async fn setup_with(thread_root: &Path, trusted: bool) -> Vec<String> {
@@ -352,6 +358,17 @@ mod tests {
         .unwrap();
         let dir = WorktreeHelpers::thread_root(root, Some(&worktree)).unwrap();
         (worktree, dir)
+    }
+
+    #[tokio::test]
+    async fn the_first_setup_of_a_worktree_gives_the_uncommitted_spec_notice_once() {
+        let root = git_repo("setup-spec-notice");
+        std::fs::write(root.join("a/.connor.md"), "# a\n").unwrap();
+        let (_, dir) = create(&root, "n1");
+        let notices = WorktreeScriptHelpers::setup(&dir).await;
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert!(notices[0].contains("`a/.connor.md`"), "{notices:?}");
+        assert!(WorktreeScriptHelpers::setup(&dir).await.is_empty());
     }
 
     #[tokio::test]
