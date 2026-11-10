@@ -33,9 +33,9 @@ exits 2). The warning lists, one per line, the commands that install what is mis
 
 ## Install
 
-Prebuilt binaries (web UI embedded) for macOS arm64, macOS x86_64 and Linux x86_64 are
-published on GitHub Releases; `scripts/install.sh` downloads the right one, checks its
-sha256 and copies `connor` to `~/.local/bin`:
+Prebuilt binaries (web UI embedded) for macOS arm64, macOS x86_64, Linux x86_64 and
+Linux arm64 (glibc) are published on GitHub Releases; `scripts/install.sh` downloads the
+right one, checks its sha256 and copies `connor` to `~/.local/bin`:
 
     curl -fsSL https://raw.githubusercontent.com/aiman2039/connor/master/scripts/install.sh | sh
 
