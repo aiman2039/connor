@@ -1004,4 +1004,4 @@ For tests, without network or cost:
 
       error: replay mismatch: .../0001.json: system prompt differs (...); first difference at line 3: ...
 
-Example fixture and test: `apps/backend/tests/fixtures/replay/`, `apps/backend/tests/replay.rs`.
+Example fixture and test: `apps/backend/tests/fixtures/replay/`, `apps/backend/tests/it/cases/replay.rs`.

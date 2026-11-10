@@ -11,7 +11,7 @@
 //! The recorded model writes `b/new.txt` from scope `a`, so every run asks for permission.
 //!
 //! Regenerate the fixture (scripted, no provider call):
-//! `cargo test -p connor-backend --test acp -- --ignored record_acp_write_outside_scope`
+//! `cargo test -p connor-backend --test it -- --ignored record_acp_write_outside_scope`
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
