@@ -15,6 +15,7 @@ mod explain;
 mod exposed;
 mod flows;
 mod history;
+mod layers;
 mod list;
 mod machines;
 mod packages;
@@ -38,6 +39,7 @@ use drift::DriftHelpers;
 use exposed::ExposeHelpers;
 use flows::FlowHelpers;
 pub use history::{CheckHistory, FindingsTrend, HistoryEntry, TrendCommit};
+use layers::LayerHelpers;
 pub use list::ComponentSummary;
 use machines::{MachineCheck, MachineHelpers};
 use packages::{PackageCheck, PackageHelpers};
@@ -372,6 +374,7 @@ impl CheckHelpers {
                 )?);
                 out.extend(CycleHelpers::findings(&facts.cycles));
                 out.extend(TransitiveHelpers::check(input.components, &facts.edges));
+                out.extend(LayerHelpers::check(input.components, &facts.edges));
                 out.extend(ExposeHelpers::check(
                     input.components,
                     &input.folders,

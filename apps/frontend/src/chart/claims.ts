@@ -49,8 +49,10 @@ export function claimsOverlay(
     if (!d.component || !d.target) continue;
     if (d.code === 'C0004') set(d.component, d.target, 'undeclared');
     if (d.code === 'C0010') set(d.component, d.target, 'forbidden');
+    // A dependency that goes up the layers or breaks a tag rule.
+    if (d.code === 'C0024') set(d.component, d.target, 'forbidden');
   }
-  for (const e of exceptions) if (e.code === 'C0004' || e.code === 'C0010') set(e.component, e.target, 'excepted');
+  for (const e of exceptions) if (e.code === 'C0004' || e.code === 'C0010' || e.code === 'C0024') set(e.component, e.target, 'excepted');
   for (const cycle of cycles) for (const e of cycle.edges) set(e.from, e.to, 'cycle');
   const rolled = new Map<string, OverlayEdge>();
   for (const [key, status] of pairs) {

@@ -78,6 +78,12 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     cycle's cards. Other code edges stay drawn; flow steps show their verdict. The footer
     gives the verdict counts and where each claim is (drawn, rolled into a node, or hidden by
     a named filter), and marks uncommitted changes and a check that is out of date.
+  - Layer: "By layer" lays the components out in bands by their spec `layer`, top layer
+    first, from the root `layers` order (children inherit the layer of the component
+    above them; components with no layer go in a band below the last). Dependencies that
+    go up a layer are red (C0024 with the violations overlay). It needs a check run and is
+    off when the specs have no layers. Moved cards are remembered apart from the plain
+    chart.
   - Stale: fade components whose code facts did not change since their description was
     reviewed. "Refresh stale" asks the model to rewrite stale descriptions (saved as
     `draft`).
@@ -93,7 +99,8 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   over the dependencies `connor check` counts; a declared but unused `uses`, a parent into
   its own child and a name match do not count. Row order:
   dependencies first (the default; a cell above the diagonal is outlined and shows a cycle,
-  cycle members are last with red names), name, or instability. Click a cell for its
+  cycle members are last with red names), layer (bottom layer first from the spec layers,
+  so a cell above the diagonal goes up; off without layers), name, or instability. Click a cell for its
   symbols and evidence; click a name to show the component on the chart. The data is the
   components graph and `/api/check`; there is no backend part.
 - **Layout**: Direction, Spacing, Arrows (Auto and Right-angled: routed right angles;

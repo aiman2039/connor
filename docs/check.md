@@ -25,7 +25,7 @@ The check runs four stages in order and stops after the first stage with finding
 | --- | --- | --- |
 | 1 | metadata | C0001, C0002, C0008, C0009 |
 | 2 | intent | C0003, C0006, C0007 |
-| 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019, C0020, C0021, C0022, C0023 |
+| 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019, C0020, C0021, C0022, C0023, C0024 |
 | 4 | flows | C0011, C0012, C0016, C0017, C0018 |
 
 `connor check --all` runs every stage and reports every finding.
@@ -62,8 +62,9 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0021 | A third-party package the spec forbids (`never crate:…`, `never npm:…`), or one outside a closed `uses crate:` / `uses npm:` list. Read from the component's own manifest (not dev sections, not workspace packages) and the non-test external references of its code. | Remove the dependency, or change `uses` / `never`. | Yes (target = `crate:<name>`) | No |
 | C0022 | A `uses crate:…` / `uses npm:…` entry that neither the manifest nor the code uses. | Remove the entry. | Yes (target = `crate:<name>`) | No |
 | C0023 | The component's own non-test code (or manifest) uses a member of an effect set that `never effect` forbids or `effects` does not list. | Move the effect, or change `effects`. | Yes (target = `effect:<name>`) | No |
+| C0024 | A real dependency goes up the root `layers` order, or breaks a root `tag … never tag …` rule; or a `layer` names no layer of the root `layers`. The finding names both ends with their layer or tags and points to the reference. Children inherit the layer and tags of the nearest component above them. | Remove the dependency, or change a `layer` or `tag`. | Yes (target = the dependency folder; the layer name for an unknown layer) | No |
 
-The `allow` target is the dependency folder for C0003, C0004, C0005, C0010 and C0019, the folder
+The `allow` target is the dependency folder for C0003, C0004, C0005, C0010, C0019 and C0024, the folder
 without `.connor.jsonc` for C0001, the flow name for C0011, the machine name for C0016 and
 C0017, the component folder for C0013 and C0020, the cycle id from the finding for C0015, the
 package as written (`crate:reqwest`) for C0021 and C0022, and `effect:<name>` for C0023:
@@ -89,6 +90,25 @@ rule off for the whole repo with one line in the root `.connor.md`:
 
 `acyclic` is valid only in the root component. A cycle's id comes from its members, so a
 cycle that gains a member is reported again.
+
+### Layers and tags (C0024)
+
+State the architecture once in the root `.connor.md`, then give each component a layer or
+tags:
+
+    component .
+    layers app > service > domain > infra
+    tag ui never tag infra
+
+    component apps/web
+    layer app
+    tag ui
+
+A component may depend on its own layer and the layers below it. A child component
+without its own `layer` or `tag` gets those of the nearest component above it, so a new
+component under `apps/web` is in the `app` layer and tagged `ui`. The chart draws the
+components by layer with "By layer" (Overlays, components view); upward dependencies are
+red. The dependency matrix can order its rows by layer.
 
 `connor check --explain C0006` lists every code that can be suppressed.
 

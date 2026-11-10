@@ -43,6 +43,11 @@ impl SpecDiff {
             };
             line.push(format!("stability {}", Self::stability(new.stability)));
         }
+        diff.claims(
+            &Self::layering(old),
+            &Self::layering(new),
+            Direction::Tighten,
+        );
         if old.acyclic && !new.acyclic {
             diff.weakens.push("acyclic off".to_string());
         } else if !old.acyclic && new.acyclic {
@@ -178,6 +183,26 @@ impl SpecDiff {
             .collect()
     }
 
+    /// `layer`, `tag`, `layers` and tag rules: each one gives components more rules.
+    fn layering(spec: &Spec) -> BTreeSet<String> {
+        let mut out: BTreeSet<String> = spec
+            .tags
+            .iter()
+            .map(|t| format!("tag {}", t.name))
+            .chain(spec.layer.iter().map(|l| format!("layer {}", l.name)))
+            .chain(
+                spec.tag_rules
+                    .iter()
+                    .map(|r| format!("tag {} never tag {}", r.from, r.to)),
+            )
+            .collect();
+        if !spec.layers.is_empty() {
+            let names: Vec<&str> = spec.layers.iter().map(|l| l.name.as_str()).collect();
+            out.insert(format!("layers {}", names.join(" > ")));
+        }
+        out
+    }
+
     fn empty_spec() -> Spec {
         Spec {
             component: String::new(),
@@ -191,6 +216,10 @@ impl SpecDiff {
             acyclic: true,
             stability: super::Stability::Stable,
             packages: super::PackageRules::default(),
+            layer: None,
+            tags: Vec::new(),
+            layers: Vec::new(),
+            tag_rules: Vec::new(),
         }
     }
 }
@@ -209,6 +238,19 @@ mod tests {
 
     fn spec(body: &str) -> Spec {
         SpecParser::parse_dsl(&format!("component a\n{body}\n"), "a").unwrap()
+    }
+
+    #[test]
+    fn layers_and_tags_tighten_when_added() {
+        let root =
+            |body: &str| SpecParser::parse_dsl(&format!("component .\n{body}\n"), ".").unwrap();
+        let diff = SpecDiff::between(Some(&root("")), &root("layers a > b\ntag ui never tag db"));
+        assert_eq!(
+            diff.tightens,
+            ["adds `layers a > b`", "adds `tag ui never tag db`"]
+        );
+        let diff = SpecDiff::between(Some(&spec("layer a\ntag ui")), &spec(""));
+        assert_eq!(diff.weakens, ["removes `layer a`", "removes `tag ui`"]);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use super::layers::LayerDraft;
 use super::machine::MachineDraft;
 use super::markdown::SpecMarkdown;
 use super::{
@@ -29,6 +30,8 @@ pub struct SpecParser {
     acyclic: Option<(bool, usize)>,
     stability: Option<super::Stability>,
     packages: PackageRules,
+    /// `layer`, `layers` and `tag` lines.
+    layers: LayerDraft,
 }
 
 impl SpecParser {
@@ -70,6 +73,7 @@ impl SpecParser {
             acyclic: None,
             stability: None,
             packages: PackageRules::default(),
+            layers: LayerDraft::default(),
         };
         for (index, raw) in lines.enumerate() {
             parser.line(first_line + index, raw);
@@ -153,6 +157,11 @@ impl SpecParser {
                 None => self.error(line, rest_col, "expected `effects none` or `effects <name>, <name>`"),
             },
             "allow" => self.allow(line, rest_col, rest),
+            keyword if LayerDraft::owns(keyword) => {
+                if let Err(message) = self.layers.line(line, keyword, rest) {
+                    self.error(line, rest_col, &message);
+                }
+            }
             "expose" => self.expose(line, rest_col, rest),
             "stability" => self.stability(line, rest_col, rest),
             "acyclic" => match rest {
@@ -182,7 +191,7 @@ impl SpecParser {
             other => self.error(
                 line,
                 1,
-                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, stability, allow, acyclic, flow, or machine"),
+                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, stability, layer, layers, tag, allow, acyclic, flow, or machine"),
             ),
         }
     }
@@ -443,6 +452,9 @@ impl SpecParser {
         {
             self.error(line, 1, "`acyclic` is only valid in the root component");
         }
+        for (line, message) in self.layers.errors(&component) {
+            self.error(line, 1, &message);
+        }
         let mut names = BTreeSet::new();
         let duplicates: Vec<SpecError> = self
             .flows
@@ -472,6 +484,10 @@ impl SpecParser {
                 acyclic: self.acyclic.is_none_or(|(on, _)| on),
                 stability: self.stability.unwrap_or_default(),
                 packages: self.packages,
+                layer: self.layers.layer,
+                tags: self.layers.tags,
+                layers: self.layers.layers,
+                tag_rules: self.layers.tag_rules,
             })
         } else {
             self.errors.sort_by_key(|e| (e.line, e.column));

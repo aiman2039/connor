@@ -149,10 +149,13 @@ impl MermaidHelpers {
                 continue;
             }
             let id = format!("n{}", ids.len());
-            let label = match collapsed.inside.get(shown) {
+            let mut label = match collapsed.inside.get(shown) {
                 Some(n) => format!("{shown} (+{n} inside)"),
                 None => shown.clone(),
             };
+            if let Some(spec) = specs.iter().find(|s| &s.component == shown) {
+                label.push_str(&Self::layering(spec));
+            }
             let _ = writeln!(out, "  {id}[\"{}\"]", Self::escape(&label));
             ids.insert(shown, id);
         }
@@ -293,6 +296,19 @@ impl MermaidHelpers {
         }
     }
 
+    /// ` · layer domain · tag ui, web` for a component with a layer or tags.
+    fn layering(spec: &Spec) -> String {
+        let mut text = String::new();
+        if let Some(layer) = &spec.layer {
+            text.push_str(&format!(" · layer {}", layer.name));
+        }
+        if !spec.tags.is_empty() {
+            let tags: Vec<&str> = spec.tags.iter().map(|t| t.name.as_str()).collect();
+            text.push_str(&format!(" · tag {}", tags.join(", ")));
+        }
+        text
+    }
+
     /// Mermaid labels: quotes and angle brackets would break the syntax.
     fn escape(text: &str) -> String {
         text.replace('"', "#quot;")
@@ -307,6 +323,18 @@ mod tests {
     use crate::spec::{ClaimIds, SpecParser};
 
     const ARROW_BUDGET: usize = 20;
+
+    #[test]
+    fn labels_show_layer_and_tags() {
+        let a =
+            SpecParser::parse_dsl("component a\nlayer domain\ntag ui, web\nuses b\n", "a").unwrap();
+        let out = MermaidHelpers::render(&[a], None, None);
+        assert!(
+            out.contains("n0[\"a · layer domain · tag ui, web\"]"),
+            "{out}"
+        );
+        assert!(out.contains("n1[\"b\"]"), "{out}");
+    }
 
     #[test]
     fn renders_flowchart_and_sequences() {

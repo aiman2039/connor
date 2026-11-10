@@ -32,6 +32,7 @@ impl Code {
             Self::C0021 => C0021,
             Self::C0022 => C0022,
             Self::C0023 => C0023,
+            Self::C0024 => C0024,
         }
     }
 }
@@ -933,6 +934,46 @@ Suppress: you can suppress this finding. Add the `allow` to the using component'
     allow C0019 b reason "moves behind `hello` in the next change"
 
 An `expose` name that names nothing cannot be suppressed this way; fix or remove it.
+
+Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
+"#;
+
+const C0024: &str = r#"C0024: a dependency breaks the root layers or a tag rule.
+
+The root `.connor.md` can state the architecture once: `layers app > service > domain >
+infra` orders the layers from top to bottom, and `tag ui never tag infra` forbids a
+dependency from a component tagged `ui` to one tagged `infra`. A component joins a layer
+with `layer service` and gets tags with `tag ui, web`. Child components inherit the
+layer and the tags of the nearest component above them that has them, so a new
+component gets the rules when it gets a layer or a tag.
+
+A component may depend on its own layer and on the layers below it. A real dependency
+(the same references as C0004) from a lower layer to a higher one is C0024, and so is a
+dependency that a tag rule forbids. The finding names both ends with their layer or
+tags and points to the reference (the proof). A `layer` that names no layer of the root
+`layers` is also C0024, at the `layer` line.
+
+Why it matters: without layers, each component needs its own `never` lines. Layers and
+tags state the intent once and keep it for new components.
+
+Example:
+
+    .connor.md:  layers app > domain
+    a/.connor.md:  layer domain
+    b/.connor.md:  layer app
+
+    error[C0024]: upward dependency: `a` (layer `domain`) uses `b` (layer `app`) (calls `hello()`); the root `layers` puts `app` above `domain`
+      --> a/src/lib.rs:2
+
+Fix: remove the dependency, move the code to the right layer, or change the `layer` of a
+component.
+
+Suppress: you can suppress this finding. Add the `allow` to the using component's
+`.connor.md`. The target is the folder it depends on (for an unknown layer: the layer
+name):
+
+    allow C0024 b reason "moves to the domain layer in the next change"
 
 Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.

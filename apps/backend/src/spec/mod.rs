@@ -17,6 +17,8 @@
 //! purpose "connor check and connor chat"
 //! uses apps/backend, apps/backend/src/check
 //! never apps/frontend
+//! layer app
+//! tag cli
 //! expose CheckCommand, Phase
 //! stability unstable
 //! uses crate:serde, crate:tokio
@@ -40,6 +42,7 @@
 mod arrows;
 mod diff;
 mod editor;
+mod layers;
 mod machine;
 mod markdown;
 mod mermaid;
@@ -103,6 +106,19 @@ pub struct Spec {
     /// Third-party packages and effects.
     #[serde(skip_serializing_if = "PackageRules::is_empty")]
     pub packages: PackageRules,
+    /// `layer <name>`: the component's layer. Child components inherit it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layer: Option<Named>,
+    /// `tag <name>, …`: the component's tags. Child components inherit them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<Named>,
+    /// Root only, `layers app > service > domain`: the layers from top to bottom. A
+    /// component may depend on its own layer and the layers below it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<Named>,
+    /// Root only, `tag ui never tag infra`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tag_rules: Vec<TagRule>,
 }
 
 /// How a public API change of the component is reported (C0013 or C0020).
@@ -114,6 +130,21 @@ pub enum Stability {
     Stable,
     /// Every public API change is C0020, a warning.
     Unstable,
+}
+
+/// A name with its line: a layer or a tag.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Named {
+    pub name: String,
+    pub line: usize,
+}
+
+/// `tag <from> never tag <to>`: a component tagged `from` must not depend on one tagged `to`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TagRule {
+    pub from: String,
+    pub to: String,
+    pub line: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

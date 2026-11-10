@@ -36,6 +36,7 @@ import {
   type Proposal,
   type StepVerdict,
 } from './chart/chartView.js';
+import { hasLayers, layerModel, layerPartitions, upwardEdges } from './layers/layers.js';
 import { claimsOverlay, placeClaims, placementSummary, uncoveredEdges, verdictSummary, type OverlayStatus } from './chart/claims.js';
 import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, runtimeOverlay, runtimeSummary } from './chart/runtimeView.js';
 import { HistoryControls } from './chart/HistoryControls.js';
@@ -263,6 +264,10 @@ export default function App() {
   const [checking, setChecking] = useState(false);
   /** The dependency matrix replaces the chart (Components view only). */
   const [matrixOn, setMatrixOn] = useState(false);
+  /** Layer view: components in bands by their spec `layer`. */
+  const [byLayer, setByLayer] = useState(false);
+  const layers = useMemo(() => layerModel(checkData?.specs ?? []), [checkData]);
+  const layersKnown = hasLayers(layers);
   const [showViolations, setShowViolations] = useState(true);
   /** The snapshot of the graph on screen, to compare with the check's. */
   const [graphSnapshot, setGraphSnapshot] = useState<CheckSnapshot | null>(null);
@@ -445,6 +450,7 @@ export default function App() {
     trendData && 'trend',
     runtimeData && 'runtime',
     showViolations && 'violations',
+    byLayer && graphMode === 'components' && 'layer',
     showStale && graphMode === 'components' && 'stale',
     traceOrder.length > 0 && 'trace',
   ].filter((x): x is string => Boolean(x));
@@ -602,6 +608,12 @@ export default function App() {
     } finally {
       setChecking(false);
     }
+  }
+
+  /** Layer view: lays the components out by spec layer; needs the specs of a check run. */
+  function toggleByLayer() {
+    setByLayer((on) => !on);
+    if (!byLayer && !checkData && !checking) void refreshCheck();
   }
 
   /** Shows or hides the dependency matrix; its cells are colored by a check run. */
@@ -986,6 +998,11 @@ export default function App() {
   // Violations overlay (components view): declared vs real dependencies, per visible node.
   const overlayActive = showViolations && checkData !== null && graphMode === 'components';
   const visibleFolders = useMemo(() => visibleNodes.map((n) => n.folder), [visibleNodes]);
+  /** Layer view: ELK partition per visible node, and the edges that go up a layer. */
+  const layerParts = useMemo(
+    () => (byLayer && layersKnown && graphMode === 'components' ? layerPartitions(visibleNodes, layers) : null),
+    [byLayer, layersKnown, graphMode, visibleNodes, layers],
+  );
   const overlayEdges = useMemo(
     () => (overlayActive ? claimsOverlay(checkData.claims, checkData.exceptions, checkData.diagnostics, visibleFolders, checkData.cycles) : []),
     [overlayActive, checkData, visibleFolders],
@@ -1502,7 +1519,8 @@ export default function App() {
     }
   }
 
-  const pinLevel = `${graphMode}:${level.path}`;
+  // The layer view keeps its own pins, so moving a card there does not move it on the plain chart.
+  const pinLevel = `${graphMode}:${level.path}${layerParts ? ':layers' : ''}`;
   const runElkLayout = useCallback(async () => {
     if (visibleNodes.length === 0) return;
     const layoutEdges =
@@ -1520,13 +1538,14 @@ export default function App() {
       base: level.path,
       pane: paneSize,
       isStale: () => run !== layoutRun.current,
+      partitions: layerParts ?? undefined,
     });
     if (run !== layoutRun.current) return;
     const moved = loadOverviewPins(pinLevel);
     setOverviewLayoutData(laidOut);
     setElkPositions(new Map([...laidOut.positions].map(([id, p]) => [id, moved.get(id) ?? p])));
     setLayoutVersion((v) => v + 1);
-  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, spacing, overview, gridColumns, level.path, card, paneSize, pinLevel]);
+  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, spacing, overview, gridColumns, level.path, card, paneSize, pinLevel, layerParts]);
 
   useEffect(() => {
     runElkLayout().catch((e) => notifyError(e));
@@ -1823,9 +1842,17 @@ export default function App() {
       },
     ];
   });
+  const upward = layerParts ? upwardEdges(visibleEdges, layerParts, layers.order.length) : null;
   const canvasEdges: Edge[] = [...rfEdges, ...overlayRfEdges, ...flowRfEdges, ...diffRfEdges, ...runtimeRfEdges, ...proposalRfEdges].map(
     (e) =>
-      selectedEdge && e.source === selectedEdge.from && e.target === selectedEdge.to
+      upward?.has(`${e.source}→${e.target}`) && !(selectedEdge && e.source === selectedEdge.from && e.target === selectedEdge.to)
+        ? {
+            ...e,
+            className: `${e.className ?? ''} edge-upward`.trim(),
+            style: { ...e.style, stroke: 'var(--danger)', strokeWidth: 2.5 },
+            markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: 'var(--danger)' },
+          }
+        : selectedEdge && e.source === selectedEdge.from && e.target === selectedEdge.to
         ? {
             ...e,
             zIndex: 1000,
@@ -2238,6 +2265,23 @@ export default function App() {
                         title="Overlay `connor check`: green = declared and used, amber dashed = declared but unused, amber dotted = excepted, grey dotted = unchecked, red = undeclared, red dotted = forbidden by `never`, red dashed = cycle (C0015). Other code edges stay drawn in their usual colors."
                       >
                         {checking ? 'Checking…' : 'Violations'}
+                      </button>
+                    </div>
+
+                    <span className="overlay-label">Layer</span>
+                    <div className="overlay-row">
+                      <button
+                        className={byLayer ? 'on' : ''}
+                        aria-pressed={byLayer}
+                        disabled={graphMode !== 'components' || (checkData !== null && !layersKnown)}
+                        title={
+                          checkData && !layersKnown
+                            ? 'No layers: add `layers top > … > bottom` to the root .connor.md and `layer <name>` to components'
+                            : 'Lay the components out by their spec layer (top to bottom); dependencies that go up are red'
+                        }
+                        onClick={toggleByLayer}
+                      >
+                        By layer
                       </button>
                     </div>
 
