@@ -10,6 +10,8 @@ import type { Lens } from './lens.js';
 export interface LensControlsProps {
   /** Schematic: the proven `uses` one band down, hidden by default (the arrow budget). */
   schematic: { adjacent: number; shown: boolean; onToggle: () => void };
+  /** Layer view (Schematic and Code lenses): cards in bands by their spec `layer`. */
+  layer: { on: boolean; disabled: boolean; title: string; onToggle: () => void };
   rules: {
     checking: boolean;
     onRecheck: () => void;
@@ -58,6 +60,20 @@ export interface LensControlsProps {
   };
 }
 
+/** The `By layer` row of the Schematic and Code lenses. */
+function LayerControl({ on, disabled, title, onToggle }: LensControlsProps['layer']) {
+  return (
+    <>
+      <span className="overlay-label">Layer</span>
+      <div className="overlay-row">
+        <button className={on ? 'on' : ''} aria-pressed={on} disabled={disabled} title={title} onClick={onToggle}>
+          By layer
+        </button>
+      </div>
+    </>
+  );
+}
+
 /** Rows of the options panel for `lens` (labels in the first grid column). */
 export function LensControls({ lens, ...props }: LensControlsProps & { lens: Lens }) {
   switch (lens) {
@@ -66,6 +82,7 @@ export function LensControls({ lens, ...props }: LensControlsProps & { lens: Len
         <>
           <span className="overlay-label">Structure</span>
           <span className="muted">Plain dependency edges; no overlay.</span>
+          <LayerControl {...props.layer} />
         </>
       );
     case 'schematic':
@@ -85,6 +102,7 @@ export function LensControls({ lens, ...props }: LensControlsProps & { lens: Len
               {props.schematic.shown ? `Adjacent: ${props.schematic.adjacent} shown` : `Adjacent: ${props.schematic.adjacent} hidden`}
             </button>
           </div>
+          <LayerControl {...props.layer} />
           <RulesControls {...props.rules} />
         </>
       );

@@ -27935,12 +27935,6 @@
       {
         "path": "apps/frontend/src/lens/ChartToolbar::FilterProps",
         "kind": "Field",
-        "name": "layer",
-        "signature": "layer: { on: boolean; disabled: boolean; title: string; onToggle: () => void }"
-      },
-      {
-        "path": "apps/frontend/src/lens/ChartToolbar::FilterProps",
-        "kind": "Field",
         "name": "outside",
         "signature": "outside: { value: OutsidePref; hidden: boolean; disabled: boolean; onChange: (pref: OutsidePref) => void }"
       },
@@ -28003,6 +27997,12 @@
         "kind": "Field",
         "name": "flow",
         "signature": "flow: { value: string; options: { value: string; label: string }[]; loading: boolean; onFocus: () => void; onChange: (key: string) => void; }"
+      },
+      {
+        "path": "apps/frontend/src/lens/LensControls::LensControlsProps",
+        "kind": "Field",
+        "name": "layer",
+        "signature": "layer: { on: boolean; disabled: boolean; title: string; onToggle: () => void }"
       },
       {
         "path": "apps/frontend/src/lens/LensControls::LensControlsProps",
@@ -28219,6 +28219,12 @@
         "kind": "Constant",
         "name": "LENS_KEY",
         "signature": "const LENS_KEY"
+      },
+      {
+        "path": "apps/frontend/src/lens/lens",
+        "kind": "Function",
+        "name": "layerLens",
+        "signature": "function layerLens(lens: Lens): boolean"
       },
       {
         "path": "apps/frontend/src/lens/lens",
@@ -29711,36 +29717,6 @@
         "signature": "function LayoutPopover({ layoutDir, setLayoutDir, spacing, setSpacing, edgeShape, setEdgeShape, nodeDetail, setNodeDetail, onArrange, onReset }: Props)"
       },
       {
-        "path": "apps/frontend/src/workspace/ToolbarNav",
-        "kind": "Function",
-        "name": "ToolbarNav",
-        "signature": "function ToolbarNav({ drawerOpen, toggleDrawer, trail, onHome, onCrumb, graphMode, drill }: Props)"
-      },
-      {
-        "path": "apps/frontend/src/workspace/ToolbarNav",
-        "kind": "Function",
-        "name": "modeLabel",
-        "signature": "function modeLabel(mode: GraphMode): string"
-      },
-      {
-        "path": "apps/frontend/src/workspace/TopBar",
-        "kind": "Function",
-        "name": "TopBar",
-        "signature": "function TopBar({ activeTab, setActiveTab, scope, onScope, onRefreshUsage, health, healthState, modelAnswered, gateOff, source, graphCommit }: Props)"
-      },
-      {
-        "path": "apps/frontend/src/workspace/TopBar",
-        "kind": "TypeAlias",
-        "name": "AppTab",
-        "signature": "type AppTab = 'workspace' | 'providers' | 'usage' | 'settings'"
-      },
-      {
-        "path": "apps/frontend/src/workspace/ViewSwitch",
-        "kind": "Function",
-        "name": "ViewSwitch",
-        "signature": "function ViewSwitch({ graphMode, onMode, deps, data, tree, toggleDeps, toggleData, toggleTree }: Props)"
-      },
-      {
         "path": "apps/frontend/src/workspace/canvasModel",
         "kind": "Function",
         "name": "canvasRfEdges",
@@ -30678,9 +30654,21 @@
       },
       {
         "path": "apps/frontend/src/workspace/usePreviews",
+        "kind": "Constant",
+        "name": "RESCAN_COMMAND",
+        "signature": "const RESCAN_COMMAND: CommandSpec"
+      },
+      {
+        "path": "apps/frontend/src/workspace/usePreviews",
         "kind": "Function",
         "name": "copyText",
         "signature": "function copyText(text: string, notify: (text: string) => void)"
+      },
+      {
+        "path": "apps/frontend/src/workspace/usePreviews",
+        "kind": "Function",
+        "name": "paletteCommands",
+        "signature": "function paletteCommands(catalog: readonly CommandSpec[]): CommandSpec[]"
       },
       {
         "path": "apps/frontend/src/workspace/usePreviews",
@@ -30692,7 +30680,7 @@
         "path": "apps/frontend/src/workspace/usePreviews",
         "kind": "Function",
         "name": "useCommandPalette",
-        "signature": "function useCommandPalette({ openClaims, showAgent }: { openClaims: () => void; showAgent: () => void })"
+        "signature": "function useCommandPalette({ openClaims, showAgent, rescan }: { openClaims: () => void; showAgent: () => void; rescan: () => void })"
       },
       {
         "path": "apps/frontend/src/workspace/usePreviews",
@@ -30735,6 +30723,62 @@
         "kind": "Function",
         "name": "useQueue",
         "signature": "function useQueue({ goal, config, setBusy, notify, notifyError, refreshUsage, showQueueTab }: QueueDeps)"
+      }
+    ],
+    "apps/frontend/src/workspace/toolbar": [
+      {
+        "path": "apps/frontend/src/workspace/toolbar/ToolbarNav",
+        "kind": "Function",
+        "name": "ToolbarNav",
+        "signature": "function ToolbarNav({ drawerOpen, toggleDrawer, trail, onHome, onCrumb, graphMode, drill }: Props)"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/ToolbarNav",
+        "kind": "Function",
+        "name": "modeLabel",
+        "signature": "function modeLabel(mode: GraphMode): string"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/TopBar",
+        "kind": "Function",
+        "name": "TopBar",
+        "signature": "function TopBar({ activeTab, setActiveTab, scope, onScope, onRefreshUsage, health, healthState, modelAnswered, gateOff, source, graphCommit, onRescan, busy }: Props)"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/TopBar",
+        "kind": "TypeAlias",
+        "name": "AppTab",
+        "signature": "type AppTab = 'workspace' | 'providers' | 'usage' | 'settings'"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/ViewSwitch",
+        "kind": "Constant",
+        "name": "GRAPH_VIEWS",
+        "signature": "const GRAPH_VIEWS: readonly GraphView[]"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/ViewSwitch",
+        "kind": "Function",
+        "name": "ViewSwitch",
+        "signature": "function ViewSwitch({ view, onView, deps, data, tree, toggleDeps, toggleData, toggleTree }: Props)"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/ViewSwitch",
+        "kind": "Function",
+        "name": "graphView",
+        "signature": "function graphView(graphMode: GraphMode, matrixOn: boolean): GraphView"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/ViewSwitch",
+        "kind": "Function",
+        "name": "viewLabel",
+        "signature": "function viewLabel(view: GraphView): string"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/ViewSwitch",
+        "kind": "TypeAlias",
+        "name": "GraphView",
+        "signature": "type GraphView = GraphMode | 'matrix'"
       }
     ]
   }

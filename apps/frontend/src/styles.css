@@ -4432,10 +4432,18 @@ button.sm.plan-toggle.on {
   font-size: var(--fs-mono);
   color: var(--faint);
 }
-button.rescan {
+button.index-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-height: 0;
+  padding: 2px 8px;
+  color: var(--muted);
+  background: transparent;
+}
+button.index-badge:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--hover);
 }
 
 /* ---------- Queue panel ---------- */

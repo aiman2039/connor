@@ -17,7 +17,7 @@ import { MarkLegend } from './lens/MarkLegend.js';
 import { laneBoxes } from './layers/lanes.js';
 import { laneRfNode } from './layers/LaneNode.js';
 import { ChartToolbar } from './lens/ChartToolbar.js';
-import { lensLegend, needsCheck } from './lens/lens.js';
+import { layerLens, lensLegend, needsCheck } from './lens/lens.js';
 import { useLens } from './lens/useLens.js';
 import { FixThreadContext, useFixThreads } from './fixthread/FixButtons.js';
 import { SpecEditContext, SpecEditDialog } from './specedit/SpecEditDialog.js';
@@ -56,10 +56,10 @@ import { useClaimsFilter } from './claims/useClaimsFilter.js';
 import { PendingStatements, StatementApproval, useProposedStatements } from './claims/StatementApproval.js';
 import { useChartOverlays } from './workspace/useChartOverlays.js';
 import { useGraphActions, useGraphData } from './workspace/useGraphActions.js';
-import { copyText, useAgentRequest, useCommandPalette, useFilePreview, usePromptPreview } from './workspace/usePreviews.js';
+import { copyText, paletteCommands, useAgentRequest, useCommandPalette, useFilePreview, usePromptPreview } from './workspace/usePreviews.js';
 import { freshUi } from './chart/nodeUi.js';
 import { canDrill, childComponents, hasSymbols, ownerComponent } from './chart/componentLevel.js';
-import { TopBar, type AppTab } from './workspace/TopBar.js';
+import { TopBar, type AppTab } from './workspace/toolbar/TopBar.js';
 import { useHealth, useUsage } from './workspace/useHealth.js';
 import { checkIsStale, useCheck } from './workspace/useCheck.js';
 import { useQueue } from './workspace/useQueue.js';
@@ -76,10 +76,10 @@ import { ChartCanvas } from './workspace/ChartCanvas.js';
 import { ChartFooter } from './workspace/ChartFooter.js';
 import { LayoutPopover } from './workspace/LayoutPopover.js';
 import { Drawer, type DrawerTab } from './workspace/Drawer.js';
-import { ToolbarNav } from './workspace/ToolbarNav.js';
+import { ToolbarNav } from './workspace/toolbar/ToolbarNav.js';
 import { CanvasChips } from './workspace/CanvasChips.js';
 import { Dock, type RightTab } from './workspace/Dock.js';
-import { ViewSwitch } from './workspace/ViewSwitch.js';
+import { graphView, ViewSwitch, type GraphView } from './workspace/toolbar/ViewSwitch.js';
 import { fitChart, useElkLayout, useFitEffects, useLayoutState, usePaneSize } from './workspace/useChartLayout.js';
 
 export default function App() {
@@ -153,6 +153,7 @@ export default function App() {
       setRightTab('agent');
       setDockOpen(true);
     },
+    rescan: () => void generateGraph(),
   });
 
   const { usageTotals, usageLogs, usageThreads, queueModels, refreshUsage } = useUsage(refreshHealth);
@@ -201,6 +202,17 @@ export default function App() {
   function toggleByLayer() {
     setByLayer((on) => !on);
     if (!byLayer && !checkData && !checking) void refreshCheck();
+  }
+
+  /** The graph view switch: a graph mode, or the matrix (it needs the components mode). */
+  function pickView(view: GraphView) {
+    if (view === 'matrix') {
+      if (!matrixOn) toggleMatrix();
+      if (graphMode !== 'components') void loadGraphMode('components');
+      return;
+    }
+    if (matrixOn) setMatrixOn(false);
+    if (!(matrixOn && view === graphMode)) void loadGraphMode(view);
   }
 
   /** Shows or hides the dependency matrix; its cells are colored by a check run. */
@@ -259,7 +271,7 @@ export default function App() {
     visibleEdges,
     visibleFolders,
     layers,
-    byLayer: byLayer && layersKnown,
+    byLayer: byLayer && layersKnown && layerLens(lens),
     selectedFlow,
     overlayThread,
     agentThreads,
@@ -603,6 +615,8 @@ export default function App() {
         {...healthInfo}
         source={source}
         graphCommit={graphCommit}
+        onRescan={() => void generateGraph()}
+        busy={Boolean(busy)}
       />
 
       {activeTab !== 'workspace' && (
@@ -610,7 +624,7 @@ export default function App() {
       )}
 
       {paletteOpen && (
-        <CommandPalette commands={commandCatalog?.commands ?? []} onRun={runPaletteCommand} onClose={() => setPaletteOpen(false)} />
+        <CommandPalette commands={paletteCommands(commandCatalog?.commands ?? [])} onRun={runPaletteCommand} onClose={() => setPaletteOpen(false)} />
       )}
 
       {activeTab === 'workspace' && (
@@ -658,8 +672,8 @@ export default function App() {
                   onPick={pickSearchResult}
                 />
                 <ViewSwitch
-                  graphMode={graphMode}
-                  onMode={(m) => void loadGraphMode(m)}
+                  view={graphView(graphMode, matrixOn)}
+                  onView={pickView}
                   deps={showDependencyEdges}
                   data={showDataFlowEdges}
                   tree={showHierarchyEdges}
@@ -675,16 +689,16 @@ export default function App() {
                     route: { picking: Boolean(routeFrom), shown: Boolean(routePath), canStart: Boolean(selectedId), onToggle: toggleRoute, onClear: () => setRoutePath(null) },
                     role: { value: roleFilter.size === 1 ? [...roleFilter][0]! : '', roles: rolesOf(nodes), disabled: graphMode !== 'components' || rolesOf(nodes).length <= 1, onChange: (v) => setRoleFilter(v ? new Set([v]) : new Set()) },
                     outside: { value: outsidePref, hidden: hideOutside, disabled: graphMode !== 'components' || level.kind === 'root', onChange: setOutsidePref },
+                    trace: { canRun: traceable(selected) && graphMode !== 'files', shown: traceOrder.length > 0, onRun: () => void runTrace(), onClear: clearTrace },
+                  }}
+                  controls={{
+                    schematic: { adjacent: shown.adjacent, shown: overlays.adjacentOn, onToggle: () => overlays.setAdjacentOn((v) => !v) },
                     layer: {
                       on: byLayer,
                       disabled: graphMode !== 'components' || (checkData !== null && !layersKnown),
                       title: checkData && !layersKnown ? 'No layers: add `layers top > … > bottom` to the root .connor.md and `layer <name>` to components' : 'Lay the components out by their spec layer (top to bottom); dependencies that go up are red',
                       onToggle: toggleByLayer,
                     },
-                    trace: { canRun: traceable(selected) && graphMode !== 'files', shown: traceOrder.length > 0, onRun: () => void runTrace(), onClear: clearTrace },
-                  }}
-                  controls={{
-                    schematic: { adjacent: shown.adjacent, shown: overlays.adjacentOn, onToggle: () => overlays.setAdjacentOn((v) => !v) },
                     rules: { checking, onRecheck: () => void refreshCheck(), boundariesOn, boundariesEnabled: overlayActive, onBoundaries: () => setShowBoundaries((v) => !v) },
                     flow: {
                       value: selectedFlow,
@@ -729,19 +743,6 @@ export default function App() {
                 />
                 <span className="toolbar-sep" aria-hidden="true" />
                 <LayoutPopover {...prefs} onArrange={() => void runElkLayout()} onReset={() => void resetPositions()} />
-                <button
-                  className={`ghost${matrixOn ? ' on' : ''}`}
-                  aria-pressed={matrixOn}
-                  disabled={graphMode !== 'components'}
-                  title="Dependency matrix of all components (Components view)"
-                  onClick={toggleMatrix}
-                >
-                  Matrix
-                </button>
-                <button className="ghost rescan" title="Scan the repository again" onClick={generateGraph} disabled={Boolean(busy)}>
-                  <Icon name="scan" />
-                  <span className="wide-only">Rescan</span>
-                </button>
                 <button
                   className={`icon ghost keep${dockOpen ? ' on' : ''}`}
                   onClick={() => setDockOpen((open) => !open)}

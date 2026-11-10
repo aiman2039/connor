@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { OverlayEdge } from '../chart/claims.js';
-import { LENSES, lensForKey, lensLegend, lensView, readLens, type Lens } from './lens.js';
+import { LENSES, layerLens, lensForKey, lensLegend, lensView, readLens, type Lens } from './lens.js';
 
 const check: OverlayEdge[] = [{ from: 'a', to: 'b', status: 'undeclared', pairs: ['a → b'], codes: ['C0004'] }];
 const inputs = {
@@ -61,5 +61,11 @@ describe('lens keys and storage', () => {
     expect(readLens('change')).toBe('change');
     expect(readLens(null)).toBe('schematic');
     expect(readLens('violations')).toBe('schematic');
+  });
+});
+
+describe('layer view', () => {
+  it('offers By layer in the Schematic and Code lenses only', () => {
+    expect(LENSES.filter((l) => layerLens(l.id)).map((l) => l.id)).toEqual(['schematic', 'structure']);
   });
 });

@@ -62,7 +62,25 @@ export interface PaletteCommand {
 }
 
 /** The slash-command catalog and the ⌘K palette (⌘K / Ctrl+K opens it from anywhere). */
-export function useCommandPalette({ openClaims, showAgent }: { openClaims: () => void; showAgent: () => void }) {
+/** The palette's own command: scan the repository again (the Rescan of the chart). */
+export const RESCAN_COMMAND: CommandSpec = {
+  name: 'rescan',
+  aliases: ['scan'],
+  args: [],
+  summary: 'Scan the repository again and redraw the chart',
+  details: '',
+  group: 'chart',
+  surfaces: { tui: false, web: true },
+  needsThread: false,
+  readOnly: true,
+};
+
+/** The ⌘K palette list: the server catalog plus the web UI's own commands. */
+export function paletteCommands(catalog: readonly CommandSpec[]): CommandSpec[] {
+  return catalog.some((c) => c.name === RESCAN_COMMAND.name) ? [...catalog] : [...catalog, RESCAN_COMMAND];
+}
+
+export function useCommandPalette({ openClaims, showAgent, rescan }: { openClaims: () => void; showAgent: () => void; rescan: () => void }) {
   /** Slash commands (GET /api/commands) for the agent composer and the ⌘K palette. */
   const [commandCatalog, setCommandCatalog] = useState<CommandCatalog | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -85,6 +103,10 @@ export function useCommandPalette({ openClaims, showAgent }: { openClaims: () =>
   /** A palette pick runs in the Agent panel; one that needs arguments goes to its composer. */
   const runPaletteCommand = (spec: CommandSpec) => {
     if (spec.name === 'claims') return openClaims();
+    if (spec === RESCAN_COMMAND) {
+      setPaletteOpen(false);
+      return rescan();
+    }
     const args = needsArgs(spec);
     setPaletteOpen(false);
     setAgentCommand({ line: `/${spec.name}${args ? ' ' : ''}`, run: !args, nonce: Date.now() });

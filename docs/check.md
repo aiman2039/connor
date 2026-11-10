@@ -142,8 +142,8 @@ tags:
 A component may depend on its own layer and the layers below it. A child component
 without its own `layer` or `tag` gets those of the nearest component above it, so a new
 component under `apps/web` is in the `app` layer and tagged `ui`. The chart draws the
-components by layer in the default Schematic lens and with "By layer" (Overlays,
-components view); a C0024 finding is red, an allowed one is not. The dependency matrix can order its rows by layer.
+components by layer in the default Schematic lens and with "By layer" (Options of the Schematic and Code
+lenses, components view); a C0024 finding is red, an allowed one is not. The dependency matrix can order its rows by layer.
 
 `connor check --explain C0006` lists every code that can be suppressed.
 
