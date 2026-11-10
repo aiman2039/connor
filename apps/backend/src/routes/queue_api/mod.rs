@@ -49,25 +49,32 @@ pub struct ThreadQueueView {
 /// `POST /api/agent/queues/open`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
 pub struct OpenQueueBody {
     pub scope: String,
     #[serde(default)]
     pub title: Option<String>,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub goal: String,
 }
 
 /// `POST /api/agent/threads/{id}/queue/items`.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct QueueItemsBody {
     pub request: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub config: HarnessConfig,
 }
 
 /// `POST /api/agent/threads/{id}/queue/stage`; absent fields stay as they are.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
 pub struct QueueStageBody {
     pub item_id: String,
     #[serde(default)]
@@ -81,6 +88,7 @@ pub struct QueueStageBody {
 /// `POST /api/agent/threads/{id}/queue/reopen`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct QueueItemBody {
     pub item_id: String,
 }
@@ -88,20 +96,26 @@ pub struct QueueItemBody {
 /// `POST /api/agent/threads/{id}/queue/split`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
 pub struct QueueSplitBody {
     pub item_id: String,
     #[serde(default)]
     pub question: Option<String>,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub config: HarnessConfig,
 }
 
 /// `POST /api/agent/threads/{id}/queue/submit`; the body is optional.
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
 pub struct QueueSubmitBody {
     /// Targets outside the scope the user allowed once.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub allow_targets: Vec<String>,
     /// The statements the user accepted from `confirm`; absent asks first, empty submits
     /// without writing any.
@@ -111,6 +125,7 @@ pub struct QueueSubmitBody {
 
 /// `POST /api/agent/threads/{id}/queue/widen`.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct QueueWidenBody {
     /// A target from a blocked submit: the thread's scope is widened to cover its folder.
     pub target: String,

@@ -10,6 +10,28 @@
     ]
   },
   "$defs": {
+    "AcceptStatementsBody": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "statements": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "folder",
+        "statements"
+      ],
+      "x-direction": "request"
+    },
     "AgentCommandBody": {
       "type": "object",
       "properties": {
@@ -35,6 +57,16 @@
       "required": [],
       "x-direction": "request"
     },
+    "AgentContextBody": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "x-direction": "request"
+    },
     "AgentDecision": {
       "enum": [
         "allow_once",
@@ -52,6 +84,18 @@
       },
       "required": [
         "decision"
+      ],
+      "x-direction": "request"
+    },
+    "AgentEffortBody": {
+      "type": "object",
+      "properties": {
+        "effort": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "effort"
       ],
       "x-direction": "request"
     },
@@ -493,6 +537,46 @@
       "required": [],
       "x-direction": "request"
     },
+    "AgentGoalBody": {
+      "type": "object",
+      "properties": {
+        "goal": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "goal"
+      ],
+      "x-direction": "request"
+    },
+    "AgentMessageBody": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "x-direction": "request"
+    },
+    "AgentModelBody": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "provider"
+      ],
+      "x-direction": "request"
+    },
     "AgentModelOption": {
       "type": "object",
       "properties": {
@@ -565,6 +649,28 @@
         "providers"
       ],
       "x-direction": "reply"
+    },
+    "AgentPlanBody": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "on"
+      ],
+      "x-direction": "request"
+    },
+    "AgentReviewBody": {
+      "type": "object",
+      "properties": {
+        "base": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "x-direction": "request"
     },
     "AgentRunEnded": {
       "anyOf": [
@@ -778,6 +884,18 @@
             "compact"
           ]
         }
+      ],
+      "x-direction": "request"
+    },
+    "AgentSummaryBody": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "summary"
       ],
       "x-direction": "request"
     },
@@ -1009,6 +1127,18 @@
       ],
       "x-direction": "reply"
     },
+    "AgentTitleBody": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "x-direction": "request"
+    },
     "AgentWorktree": {
       "type": "object",
       "properties": {
@@ -1037,6 +1167,44 @@
       ],
       "x-direction": "reply"
     },
+    "AgentWorktreeBody": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/WorktreeAction"
+        },
+        "force": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "x-direction": "request"
+    },
+    "ApplyBody": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/ApplyMethod"
+        },
+        "removeWorktree": {
+          "type": "boolean"
+        },
+        "target": {
+          "type": "string"
+        },
+        "tip": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "target",
+        "tip"
+      ],
+      "x-direction": "request"
+    },
     "ApplyCommit": {
       "type": "object",
       "properties": {
@@ -1059,7 +1227,7 @@
         "merge",
         "cherry-pick"
       ],
-      "x-direction": "reply"
+      "x-direction": "both"
     },
     "ApplyOutcome": {
       "type": "object",
@@ -1290,6 +1458,30 @@
         }
       ],
       "x-direction": "reply"
+    },
+    "ApproveFactsBody": {
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "x-direction": "request"
+    },
+    "ArchiveBody": {
+      "type": "object",
+      "properties": {
+        "archived": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "archived"
+      ],
+      "x-direction": "request"
     },
     "AttentionReport": {
       "type": "object",
@@ -2039,6 +2231,24 @@
       ],
       "x-direction": "reply"
     },
+    "CommandExpandBody": {
+      "type": "object",
+      "properties": {
+        "args": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "thread": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "x-direction": "request"
+    },
     "CommandGroup": {
       "enum": [
         "thread",
@@ -2104,6 +2314,22 @@
         "surfaces"
       ],
       "x-direction": "reply"
+    },
+    "CompileBody": {
+      "type": "object",
+      "properties": {
+        "config": {
+          "$ref": "#/$defs/HarnessConfig"
+        },
+        "goal": {
+          "type": "string"
+        },
+        "scopeFolder": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "x-direction": "request"
     },
     "CompiledPrompt": {
       "type": "object",
@@ -2325,6 +2551,36 @@
       ],
       "x-direction": "reply"
     },
+    "CreateAgentThreadBody": {
+      "type": "object",
+      "properties": {
+        "goal": {
+          "type": "string"
+        },
+        "issue": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "orchestrate": {
+          "type": "boolean"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "worktree": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "x-direction": "request"
+    },
     "CustomCommand": {
       "type": "object",
       "properties": {
@@ -2439,6 +2695,30 @@
       ],
       "x-direction": "reply"
     },
+    "DecideInferredBody": {
+      "type": "object",
+      "properties": {
+        "approve": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "approve",
+        "evidence",
+        "folder",
+        "to"
+      ],
+      "x-direction": "request"
+    },
     "DelegationStatus": {
       "enum": [
         "started",
@@ -2447,6 +2727,16 @@
         "failed"
       ],
       "x-direction": "reply"
+    },
+    "DeleteBody": {
+      "type": "object",
+      "properties": {
+        "force": {
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "x-direction": "request"
     },
     "EdgeMark": {
       "enum": [
@@ -2539,6 +2829,53 @@
         "passed"
       ],
       "x-direction": "reply"
+    },
+    "ExpandBody": {
+      "type": "object",
+      "properties": {
+        "config": {
+          "$ref": "#/$defs/HarnessConfig"
+        },
+        "goal": {
+          "type": "string"
+        },
+        "node": {
+          "$ref": "#/$defs/ExpandNodePayload"
+        }
+      },
+      "required": [
+        "node"
+      ],
+      "x-direction": "request"
+    },
+    "ExpandNodePayload": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string"
+        },
+        "oneLiner": {
+          "type": "string"
+        },
+        "paragraph": {
+          "type": "string"
+        },
+        "spec": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "oneLiner",
+        "paragraph",
+        "title"
+      ],
+      "x-direction": "request"
     },
     "ExpandReply": {
       "type": "object",
@@ -2669,6 +3006,26 @@
         "truncated"
       ],
       "x-direction": "reply"
+    },
+    "FileSaveBody": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha",
+        "text"
+      ],
+      "x-direction": "request"
     },
     "FileSaved": {
       "type": "object",
@@ -2962,6 +3319,33 @@
       ],
       "x-direction": "reply"
     },
+    "GenerateBody": {
+      "type": "object",
+      "properties": {
+        "config": {
+          "$ref": "#/$defs/HarnessConfig"
+        },
+        "goal": {
+          "type": "string"
+        },
+        "scopeFolder": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "goal"
+      ],
+      "x-direction": "request"
+    },
+    "GrantKind": {
+      "enum": [
+        "path",
+        "command",
+        "unsandboxed",
+        "mcp"
+      ],
+      "x-direction": "request"
+    },
     "GraphApiResponse": {
       "type": "object",
       "properties": {
@@ -3135,7 +3519,7 @@
         "skills",
         "source"
       ],
-      "x-direction": "reply"
+      "x-direction": "both"
     },
     "HealthReply": {
       "type": "object",
@@ -3344,6 +3728,19 @@
         "to"
       ],
       "x-direction": "reply"
+    },
+    "InitBody": {
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "thread": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "x-direction": "request"
     },
     "InstanceDriver": {
       "enum": [
@@ -3858,7 +4255,7 @@
         "model",
         "provider"
       ],
-      "x-direction": "reply"
+      "x-direction": "both"
     },
     "ModelPrice": {
       "type": "object",
@@ -3927,6 +4324,24 @@
         "ok"
       ],
       "x-direction": "reply"
+    },
+    "OpenQueueBody": {
+      "type": "object",
+      "properties": {
+        "goal": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "x-direction": "request"
     },
     "PackageManager": {
       "enum": [
@@ -4318,6 +4733,18 @@
       "required": [],
       "x-direction": "reply"
     },
+    "ProposeEdgesBody": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "folder"
+      ],
+      "x-direction": "request"
+    },
     "Provider": {
       "enum": [
         "openai",
@@ -4325,6 +4752,18 @@
         "openrouter"
       ],
       "x-direction": "reply"
+    },
+    "ProviderKeyBody": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "x-direction": "request"
     },
     "PurposeChange": {
       "type": "object",
@@ -4369,6 +4808,91 @@
       ],
       "x-direction": "reply"
     },
+    "QueueItemBody": {
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "itemId"
+      ],
+      "x-direction": "request"
+    },
+    "QueueItemsBody": {
+      "type": "object",
+      "properties": {
+        "config": {
+          "$ref": "#/$defs/HarnessConfig"
+        },
+        "request": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "request"
+      ],
+      "x-direction": "request"
+    },
+    "QueueSplitBody": {
+      "type": "object",
+      "properties": {
+        "config": {
+          "$ref": "#/$defs/HarnessConfig"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "itemId"
+      ],
+      "x-direction": "request"
+    },
+    "QueueStageBody": {
+      "type": "object",
+      "properties": {
+        "activeItemIndex": {
+          "type": "number"
+        },
+        "answer": {
+          "type": "string"
+        },
+        "comment": {
+          "type": "string"
+        },
+        "itemId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "itemId"
+      ],
+      "x-direction": "request"
+    },
+    "QueueSubmitBody": {
+      "type": "object",
+      "properties": {
+        "allowTargets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "statements": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [],
+      "x-direction": "request"
+    },
     "QueueSubmitResult": {
       "type": "object",
       "properties": {
@@ -4406,6 +4930,18 @@
         "saved"
       ],
       "x-direction": "reply"
+    },
+    "QueueWidenBody": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "x-direction": "request"
     },
     "QuotaWindow": {
       "type": "object",
@@ -4453,6 +4989,22 @@
         "message"
       ],
       "x-direction": "reply"
+    },
+    "RefreshBody": {
+      "type": "object",
+      "properties": {
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "model": {
+          "$ref": "#/$defs/ModelOverride"
+        }
+      },
+      "required": [],
+      "x-direction": "request"
     },
     "RefreshFailure": {
       "type": "object",
@@ -4664,6 +5216,31 @@
       ],
       "x-direction": "reply"
     },
+    "ReviseBody": {
+      "type": "object",
+      "properties": {
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "config": {
+          "$ref": "#/$defs/HarnessConfig"
+        },
+        "goal": {
+          "type": "string"
+        },
+        "node": {
+          "$ref": "#/$defs/ExpandNodePayload"
+        }
+      },
+      "required": [
+        "comments",
+        "node"
+      ],
+      "x-direction": "request"
+    },
     "ReviseReply": {
       "type": "object",
       "properties": {
@@ -4728,6 +5305,41 @@
         "title"
       ],
       "x-direction": "reply"
+    },
+    "RevokeGrantBody": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/GrantKind"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "x-direction": "request"
+    },
+    "RunActionBody": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/RunActionCommand"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "x-direction": "request"
+    },
+    "RunActionCommand": {
+      "enum": [
+        "start",
+        "stop"
+      ],
+      "x-direction": "request"
     },
     "RunActionState": {
       "enum": [
@@ -5221,7 +5833,29 @@
           ]
         }
       ],
-      "x-direction": "reply"
+      "x-direction": "request"
+    },
+    "SpecEditBody": {
+      "type": "object",
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "component": {
+          "type": "string"
+        },
+        "edits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpecEdit"
+          }
+        }
+      },
+      "required": [
+        "component",
+        "edits"
+      ],
+      "x-direction": "request"
     },
     "SpecEndpoint": {
       "type": "object",
@@ -6873,6 +7507,10 @@
         "toName"
       ],
       "x-direction": "reply"
+    },
+    "WorktreeAction": {
+      "const": "remove",
+      "x-direction": "request"
     },
     "WorktreeDiff": {
       "type": "object",

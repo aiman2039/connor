@@ -22,6 +22,8 @@ const MAX_PROMPT_EDGES: usize = 30;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
 pub struct RefreshBody {
     /// Component folders to refresh. Absent = every stale component.
     #[serde(default)]
@@ -34,6 +36,7 @@ pub struct RefreshBody {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ApproveFactsBody {
     pub component: String,
 }
@@ -41,6 +44,8 @@ pub struct ApproveFactsBody {
 /// `POST /api/graph/statements`: the user accepts statements a model proposed.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
 pub struct AcceptStatementsBody {
     pub folder: String,
     pub statements: Vec<String>,

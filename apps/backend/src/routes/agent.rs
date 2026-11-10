@@ -35,9 +35,12 @@ pub const SEND_BODY_LIMIT: usize =
     crate::agent::MAX_IMAGES_PER_MESSAGE * crate::agent::MAX_IMAGE_BYTES * 4 / 3 + 1024 * 1024;
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
 pub struct CreateAgentThreadBody {
     pub scope: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub goal: String,
     /// `false` = run in the main tree. Default: the thread gets its own git worktree and
     /// branch (when the repo is a git repo and `CONNOR_WORKTREES` is not `off`).
@@ -58,11 +61,13 @@ pub struct CreateAgentThreadBody {
     /// (`spawn_thread`, `list_threads`, `read_thread`, `wait_threads`). Only the user sets
     /// it, here; nothing changes it later.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub orchestrate: bool,
 }
 
 /// `POST /api/agent/threads/{id}/model`.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentModelBody {
     pub provider: String,
     pub model: String,
@@ -70,6 +75,7 @@ pub struct AgentModelBody {
 
 /// `POST /api/agent/threads/{id}/effort`.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentEffortBody {
     /// `low`, `medium`, `high`, `xhigh` or `max`.
     pub effort: String,
@@ -77,8 +83,10 @@ pub struct AgentEffortBody {
 
 /// `PUT /api/agent/threads/{id}/context`: the new pending context; empty removes it.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentContextBody {
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub text: String,
 }
 
@@ -207,20 +215,24 @@ pub(super) struct RequestedModel {
 /// `POST /api/agent/threads/{id}/worktree`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum WorktreeAction {
     /// Delete the worktree folder; the branch is kept.
     Remove,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentWorktreeBody {
     pub action: WorktreeAction,
     /// Discard uncommitted changes.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub force: bool,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentMessageBody {
     pub text: String,
 }
@@ -289,6 +301,7 @@ pub struct AgentCompactBody {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentSummaryBody {
     pub summary: String,
 }
@@ -312,6 +325,7 @@ pub enum AgentStartBody {
 
 /// `POST /api/agent/threads/{id}/plan`.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentPlanBody {
     pub on: bool,
 }

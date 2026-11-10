@@ -21,12 +21,16 @@ pub struct CommandsQuery {
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "CommandExpandBody"))]
+#[cfg_attr(test, ts(optional_fields))]
 pub struct ExpandBody {
     #[serde(default)]
     pub thread: Option<String>,
     pub name: String,
     /// The text after `/name`.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub args: String,
 }
 

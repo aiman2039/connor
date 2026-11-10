@@ -24,7 +24,7 @@ use super::todo::TodoHelpers;
 use super::ts_verify::TsVerifyHelpers;
 use crate::agent::requests::{ChangeRequest, NewRequest, RequestStore};
 use crate::agent::worktrees::scripts::WorktreeScriptHelpers;
-use crate::api::BASELINE_FILE;
+use crate::api::{BASELINE_FILE, WIRE_FILE};
 use crate::check::CheckTarget;
 use crate::llm::ToolSpec;
 use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
@@ -897,6 +897,8 @@ impl ToolHelpers {
             format!("`{name}` defines the component; changes need approval")
         } else if rel == BASELINE_FILE {
             format!("`{rel}` is the approved public API; changes need approval")
+        } else if rel == WIRE_FILE {
+            format!("`{rel}` is the approved HTTP wire snapshot; changes need approval")
         } else if rel == crate::config::LOCAL_FILE {
             format!(
                 "`{rel}` holds your settings and worktree scripts (they run unsandboxed); changes need approval"
@@ -1320,6 +1322,18 @@ pub(crate) mod tests {
             ToolOutcome::NeedsApproval(Approval::Write { reason, .. }) if reason.contains("approved public API")
         ));
         assert!(!root.join("connor-api.json").exists());
+        let out = run(
+            &root,
+            ".",
+            "write_file",
+            json!({ "path": "connor-wire.json", "content": "{}" }),
+        )
+        .await;
+        assert!(matches!(
+            out,
+            ToolOutcome::NeedsApproval(Approval::Write { reason, .. }) if reason.contains("approved HTTP wire snapshot")
+        ));
+        assert!(!root.join("connor-wire.json").exists());
     }
 
     #[tokio::test]
@@ -1638,7 +1652,12 @@ pub(crate) mod tests {
             thread_id: "t1",
         };
         let touch = |target: &str| json!({ "argv": ["touch", target] });
-        for target in ["a/.connor.jsonc", "b/.connor.jsonc", "connor-api.json"] {
+        for target in [
+            "a/.connor.jsonc",
+            "b/.connor.jsonc",
+            "connor-api.json",
+            "connor-wire.json",
+        ] {
             let modified = || {
                 std::fs::metadata(root.join(target))
                     .ok()

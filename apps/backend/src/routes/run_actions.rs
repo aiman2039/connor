@@ -15,6 +15,7 @@ use crate::error::BackendError;
 /// `POST /api/agent/threads/{id}/run/{name}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum RunActionCommand {
     Start,
     /// SIGTERM to the process group, SIGKILL after 5 s.
@@ -22,6 +23,7 @@ pub enum RunActionCommand {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct RunActionBody {
     pub action: RunActionCommand,
 }

@@ -1,14 +1,14 @@
 // Generated from the Rust API types by `CONNOR_UPDATE_CONTRACTS=1 cargo test -p connor-backend contract`.
 // Do not edit: `cargo test` fails when this file is stale.
 
-import type { AgentDecision, AgentEvent, ApplyOutcome, Approval, MentionSkip, TodoItem, TurnGateView, UsageReport } from './generated-agent';
+import type { AgentDecision, AgentEvent, ApplyMethod, ApplyOutcome, Approval, GrantKind, MentionSkip, TodoItem, TurnGateView, UsageReport } from './generated-agent';
 import type { CheckClaim, CheckCoverage, CheckCycle, CheckDiagnostic, CheckException, CheckSnapshot, EvidenceSummary } from './generated-check';
-import type { HarnessConfig, SettingLock, ToggleDef } from './generated-config';
+import type { HarnessConfig, ModelOverride, SettingLock, ToggleDef } from './generated-config';
 import type { InstanceStatus, ModelChoice, Provider, StopReason } from './generated-llm';
 import type { ReviewItem } from './generated-queue';
 import type { LiveIndexStatus } from './generated-scip';
 import type { FlowEdge, FlowNode, InferredEdgeMeta } from './generated-scope';
-import type { SpecView, StatementProposal } from './generated-spec';
+import type { SpecEdit, SpecView, StatementProposal } from './generated-spec';
 
 export type GraphApiResponse = { version: number, mode: string, commit: string, workspaceRoot: string, nodes: Array<FlowNode>, edges: Array<FlowEdge>, source: string, warning?: string, 
 /**
@@ -544,6 +544,267 @@ provider?: string,
  * Model for the fork; default: the source thread's.
  */
 model?: string, };
+
+export type CreateAgentThreadBody = { scope: string, goal?: string, 
+/**
+ * `false` = run in the main tree. Default: the thread gets its own git worktree and
+ * branch (when the repo is a git repo and `CONNOR_WORKTREES` is not `off`).
+ */
+worktree?: boolean, 
+/**
+ * `anthropic`, `openai` or `openrouter`; default: the server's provider.
+ */
+provider?: string, 
+/**
+ * A model id of the provider; default: the server's model (or the provider's first).
+ */
+model?: string, 
+/**
+ * Start from a GitHub issue or pull request (`123`, `#123`, `owner/repo#123` or a
+ * URL): its title is the goal (when `goal` is empty), its text a `[context]` note, a
+ * pull request's head commit the start of the worktree. Needs the `gh` CLI.
+ */
+issue?: string, 
+/**
+ * Make a lead thread (#657): the model may start and follow threads on components
+ * (`spawn_thread`, `list_threads`, `read_thread`, `wait_threads`). Only the user sets
+ * it, here; nothing changes it later.
+ */
+orchestrate?: boolean, };
+
+/**
+ * `POST /api/agent/threads/{id}/model`.
+ */
+export type AgentModelBody = { provider: string, model: string, };
+
+/**
+ * `POST /api/agent/threads/{id}/effort`.
+ */
+export type AgentEffortBody = { 
+/**
+ * `low`, `medium`, `high`, `xhigh` or `max`.
+ */
+effort: string, };
+
+/**
+ * `PUT /api/agent/threads/{id}/context`: the new pending context; empty removes it.
+ */
+export type AgentContextBody = { text?: string, };
+
+/**
+ * `POST /api/agent/threads/{id}/worktree`.
+ */
+export type WorktreeAction = "remove";
+
+export type AgentWorktreeBody = { action: WorktreeAction, 
+/**
+ * Discard uncommitted changes.
+ */
+force?: boolean, };
+
+export type AgentMessageBody = { text: string, };
+
+export type AgentSummaryBody = { summary: string, };
+
+/**
+ * `POST /api/agent/threads/{id}/plan`.
+ */
+export type AgentPlanBody = { on: boolean, };
+
+/**
+ * `POST /api/agent/threads/{id}/goal`.
+ */
+export type AgentGoalBody = { goal: string, };
+
+/**
+ * `POST /api/agent/threads/{id}/title`; empty or `-` removes the title.
+ */
+export type AgentTitleBody = { title: string, };
+
+/**
+ * `POST /api/agent/threads/{id}/review`.
+ */
+export type AgentReviewBody = { 
+/**
+ * A git rev to diff against; default: the worktree's base commit.
+ */
+base?: string, };
+
+/**
+ * `POST /api/agent/threads/{id}/run/{name}`.
+ */
+export type RunActionCommand = "start" | "stop";
+
+export type RunActionBody = { action: RunActionCommand, };
+
+/**
+ * `DELETE /api/agent/threads/{id}/grants`.
+ */
+export type RevokeGrantBody = { kind: GrantKind, 
+/**
+ * The grant's `value` from the list.
+ */
+value: string, };
+
+/**
+ * `POST /api/agent/threads/{id}/apply`: the confirmed preview.
+ */
+export type ApplyBody = { method: ApplyMethod, 
+/**
+ * `tip` of the preview.
+ */
+tip: string, 
+/**
+ * `target` of the preview.
+ */
+target: string, 
+/**
+ * Remove the worktree folder after the apply (the branch stays).
+ */
+removeWorktree?: boolean, };
+
+export type CommandExpandBody = { thread?: string, name: string, 
+/**
+ * The text after `/name`.
+ */
+args?: string, };
+
+/**
+ * `POST /api/agent/providers/{provider}/key`. The key is never sent back.
+ */
+export type ProviderKeyBody = { key: string, };
+
+/**
+ * `POST /api/agent/threads/{id}/archive`.
+ */
+export type ArchiveBody = { archived: boolean, };
+
+/**
+ * `POST /api/agent/threads/{id}/delete`.
+ */
+export type DeleteBody = { force?: boolean, };
+
+export type InitBody = { 
+/**
+ * The thread whose scope and model to use; without one, the repo root and the
+ * server model.
+ */
+thread?: string, 
+/**
+ * A component folder; absent = the component that holds the scope.
+ */
+component?: string, };
+
+/**
+ * `POST /api/agent/queues/open`.
+ */
+export type OpenQueueBody = { scope: string, title?: string, goal?: string, };
+
+/**
+ * `POST /api/agent/threads/{id}/queue/items`.
+ */
+export type QueueItemsBody = { request: string, config?: HarnessConfig, };
+
+/**
+ * `POST /api/agent/threads/{id}/queue/stage`; absent fields stay as they are.
+ */
+export type QueueStageBody = { itemId: string, answer?: string, comment?: string, activeItemIndex?: number, };
+
+/**
+ * `POST /api/agent/threads/{id}/queue/reopen`.
+ */
+export type QueueItemBody = { itemId: string, };
+
+/**
+ * `POST /api/agent/threads/{id}/queue/split`.
+ */
+export type QueueSplitBody = { itemId: string, question?: string, config?: HarnessConfig, };
+
+/**
+ * `POST /api/agent/threads/{id}/queue/submit`; the body is optional.
+ */
+export type QueueSubmitBody = { 
+/**
+ * Targets outside the scope the user allowed once.
+ */
+allowTargets?: Array<string>, 
+/**
+ * The statements the user accepted from `confirm`; absent asks first, empty submits
+ * without writing any.
+ */
+statements?: Array<string>, };
+
+/**
+ * `POST /api/agent/threads/{id}/queue/widen`.
+ */
+export type QueueWidenBody = { 
+/**
+ * A target from a blocked submit: the thread's scope is widened to cover its folder.
+ */
+target: string, };
+
+export type CompileBody = { goal?: string, scopeFolder?: string, config?: HarnessConfig, };
+
+export type GenerateBody = { goal: string, scopeFolder?: string, config?: HarnessConfig, };
+
+export type ExpandNodePayload = { title: string, oneLiner: string, paragraph: string, spec?: Array<string>, folder?: string, };
+
+export type ExpandBody = { goal?: string, config?: HarnessConfig, node: ExpandNodePayload, };
+
+export type FileSaveBody = { path: string, text: string, 
+/**
+ * SHA from the preview the edit started from.
+ */
+sha: string, };
+
+export type ProposeEdgesBody = { folder: string, };
+
+export type DecideInferredBody = { 
+/**
+ * Source component folder.
+ */
+folder: string, 
+/**
+ * Target component folder.
+ */
+to: string, evidence: string, approve: boolean, };
+
+export type ReviseBody = { goal?: string, config?: HarnessConfig, node: ExpandNodePayload, comments: Array<string>, };
+
+export type RefreshBody = { 
+/**
+ * Component folders to refresh. Absent = every stale component.
+ */
+components?: Array<string>, 
+/**
+ * The model to ask (an API provider or a CLI instance `cli:<id>`). Absent = the
+ * server's default model.
+ */
+model?: ModelOverride, };
+
+export type ApproveFactsBody = { component: string, };
+
+/**
+ * `POST /api/graph/statements`: the user accepts statements a model proposed.
+ */
+export type AcceptStatementsBody = { folder: string, statements: Array<string>, 
+/**
+ * The accepted new `purpose`, if the proposal had one.
+ */
+purpose?: string, };
+
+/**
+ * `POST /api/spec/propose` and `POST /api/spec/apply`.
+ */
+export type SpecEditBody = { 
+/**
+ * The component folder whose `.connor.md` changes.
+ */
+component: string, edits: Array<SpecEdit>, 
+/**
+ * Apply only: the `base` of the reviewed proposal (the file's SHA-256 then).
+ */
+base?: string, };
 
 export type AgentRunResponse = { events: Array<AgentEvent>, thread: AgentThreadView, } & ({ "end": "done", stop: StopReason, } | { "end": "paused", approval: Approval, } | { "end": "step_limit" } | { "end": "blocked", reason: string, } | { "end": "cancelled" });
 
