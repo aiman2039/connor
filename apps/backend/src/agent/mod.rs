@@ -22,7 +22,7 @@ mod turn_gate;
 mod worktree;
 mod worktrees;
 
-use threads::{attention, export, fork, lifecycle, prune, store};
+use threads::{attention, cli_state, export, fork, lifecycle, prune, store};
 use toolbox::{mcp, sandbox, todo, tools};
 
 pub use attachments::{
@@ -32,6 +32,7 @@ pub use attachments::{
 pub use attention::{AttentionHelpers, AttentionReport, ThreadAttention};
 pub use cancel::RunCancel;
 pub use checks::{CheckRun, ChecksHelpers};
+pub use cli_state::{CLI_PROVIDER_PREFIX, CliRunState, CliStateReport, CliStates, CliThreadRecord};
 pub use decisions::DecideInput;
 pub use display::{CommandRun, DisplayHelpers, DisplayItem};
 pub use export::ThreadExport;

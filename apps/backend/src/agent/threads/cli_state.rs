@@ -1,0 +1,251 @@
+//! State reports of threads that run on a CLI provider instance (`provider` =
+//! `cli:<instance>`): the agent CLI's session id, for resuming, and its state (`working`,
+//! `blocked`, `idle`), beside the log as `<id>.cli.json`.
+//!
+//! Each report carries a sequence number; a report not newer than the saved one is
+//! dropped, so a late report cannot overwrite a newer state. Thread lists show `working`
+//! or `blocked` from the report only while a process holds the thread's writer lock: a
+//! crashed run does not stay `working`.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use serde::{Deserialize, Serialize};
+
+use super::store::ThreadRunStatus;
+
+/// The `provider` prefix of a thread header that runs on a CLI instance.
+pub const CLI_PROVIDER_PREFIX: &str = "cli:";
+
+/// Where a CLI thread's agent stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CliRunState {
+    /// A turn is running.
+    Working,
+    /// The agent waits for a permission answer.
+    Blocked,
+    #[default]
+    Idle,
+}
+
+/// One state report from a CLI turn.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliStateReport {
+    /// Increases with every report, across turns and processes.
+    pub seq: u64,
+    pub state: CliRunState,
+    /// The agent's session id, once known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+}
+
+/// The last sequence number handed out in this process.
+static LAST_SEQ: AtomicU64 = AtomicU64::new(0);
+
+impl CliStateReport {
+    /// A report with the next sequence number: the time in microseconds, or one more than
+    /// the last number when the clock did not move, so numbers rise across processes too.
+    pub fn now(state: CliRunState, session_id: Option<String>) -> Self {
+        let clock = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX));
+        let mut last = LAST_SEQ.load(Ordering::Relaxed);
+        let seq = loop {
+            let next = clock.max(last + 1);
+            match LAST_SEQ.compare_exchange(last, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => break next,
+                Err(seen) => last = seen,
+            }
+        };
+        Self {
+            seq,
+            state,
+            session_id,
+        }
+    }
+}
+
+/// What is saved for a CLI thread.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliThreadRecord {
+    pub instance: String,
+    /// The session to continue (`session/load`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub seq: u64,
+    #[serde(default)]
+    pub state: CliRunState,
+}
+
+/// The `<id>.cli.json` files of one thread store folder.
+pub struct CliStates {
+    dir: PathBuf,
+}
+
+impl CliStates {
+    /// The folder of the main tree's thread logs.
+    pub fn new(workspace_root: &Path) -> Self {
+        Self {
+            dir: workspace_root.join(".connor-state/threads"),
+        }
+    }
+
+    /// The instance of a `cli:<instance>` provider.
+    pub fn instance_of(provider: &str) -> Option<&str> {
+        provider
+            .strip_prefix(CLI_PROVIDER_PREFIX)
+            .filter(|i| !i.is_empty())
+    }
+
+    pub fn load(&self, id: &str) -> Option<CliThreadRecord> {
+        Self::read(&self.path(id))
+    }
+
+    /// Starts the record of a new CLI thread.
+    pub fn create(&self, id: &str, instance: &str) -> std::io::Result<()> {
+        self.write(
+            id,
+            &CliThreadRecord {
+                instance: instance.to_string(),
+                ..CliThreadRecord::default()
+            },
+        )
+    }
+
+    /// Applies `report` unless an equal or newer one was applied. `Ok(false)` = dropped.
+    pub fn apply(&self, id: &str, report: &CliStateReport) -> std::io::Result<bool> {
+        let mut record = self.load(id).unwrap_or_default();
+        if report.seq <= record.seq {
+            return Ok(false);
+        }
+        record.seq = report.seq;
+        record.state = report.state;
+        if let Some(session) = &report.session_id {
+            record.session_id = Some(session.clone());
+        }
+        self.write(id, &record)?;
+        Ok(true)
+    }
+
+    /// `working` or `blocked` while a process holds the thread's writer lock and the last
+    /// report says so; `None` otherwise (the log decides).
+    pub(super) fn live_status(dir: &Path, id: &str) -> Option<ThreadRunStatus> {
+        let record = Self::read(&dir.join(format!("{id}.cli.json")))?;
+        let status = match record.state {
+            CliRunState::Working => ThreadRunStatus::Working,
+            CliRunState::Blocked => ThreadRunStatus::Blocked,
+            CliRunState::Idle => return None,
+        };
+        Self::lock_held(&dir.join(format!("{id}.lock"))).then_some(status)
+    }
+
+    fn lock_held(path: &Path) -> bool {
+        let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) else {
+            return false;
+        };
+        matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+    }
+
+    fn path(&self, id: &str) -> PathBuf {
+        self.dir.join(format!("{id}.cli.json"))
+    }
+
+    fn read(path: &Path) -> Option<CliThreadRecord> {
+        let bytes = std::fs::read(path).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    fn write(&self, id: &str, record: &CliThreadRecord) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        let bytes = serde_json::to_vec_pretty(record).map_err(std::io::Error::other)?;
+        let path = self.path(id);
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, bytes)?;
+        std::fs::rename(&tmp, &path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report(seq: u64, state: CliRunState, session: Option<&str>) -> CliStateReport {
+        CliStateReport {
+            seq,
+            state,
+            session_id: session.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn older_reports_are_dropped_and_the_session_is_kept() {
+        let repo = crate::scope::TestRepo::new("cli-state");
+        let states = CliStates::new(&repo);
+        states.create("t1", "claude-work").unwrap();
+        assert!(
+            states
+                .apply("t1", &report(5, CliRunState::Working, Some("s1")))
+                .unwrap()
+        );
+        assert!(
+            states
+                .apply("t1", &report(7, CliRunState::Blocked, None))
+                .unwrap()
+        );
+        // A late report from before the newest one does not win.
+        assert!(
+            !states
+                .apply("t1", &report(6, CliRunState::Idle, None))
+                .unwrap()
+        );
+        assert!(
+            !states
+                .apply("t1", &report(7, CliRunState::Idle, None))
+                .unwrap()
+        );
+        let record = states.load("t1").unwrap();
+        assert_eq!(record.instance, "claude-work");
+        assert_eq!(record.session_id.as_deref(), Some("s1"));
+        assert_eq!(record.state, CliRunState::Blocked);
+        assert_eq!(record.seq, 7);
+        let first = CliStateReport::now(CliRunState::Working, None);
+        let second = CliStateReport::now(CliRunState::Idle, None);
+        assert!(second.seq > first.seq && first.seq > 7);
+    }
+
+    #[test]
+    fn live_status_needs_the_writer_lock() {
+        let repo = crate::scope::TestRepo::new("cli-state-live");
+        let states = CliStates::new(&repo);
+        states.create("t2", "codex").unwrap();
+        states
+            .apply("t2", &report(1, CliRunState::Blocked, None))
+            .unwrap();
+        let dir = repo.join(".connor-state/threads");
+        // Nobody holds the lock: a crashed run is not shown as blocked.
+        assert_eq!(CliStates::live_status(&dir, "t2"), None);
+        let lock = std::fs::File::create(dir.join("t2.lock")).unwrap();
+        lock.try_lock().unwrap();
+        assert_eq!(
+            CliStates::live_status(&dir, "t2"),
+            Some(ThreadRunStatus::Blocked)
+        );
+        drop(lock);
+        // A child process another test starts at this moment can hold a copy of the
+        // handle until it runs its program: wait for the lock to end.
+        let freed = (0..100).any(|_| {
+            let free = CliStates::live_status(&dir, "t2").is_none();
+            if !free {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            free
+        });
+        assert!(freed, "the lock ended, so the status is no longer live");
+        assert_eq!(CliStates::instance_of("cli:codex"), Some("codex"));
+        assert_eq!(CliStates::instance_of("anthropic"), None);
+    }
+}

@@ -705,7 +705,13 @@ impl ThreadStore {
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
                 let seen_ms = seen.get(&header.id).copied().unwrap_or(0);
-                rows.push(Self::summary(header, &text, modified_ms, seen_ms));
+                let mut row = Self::summary(header, &text, modified_ms, seen_ms);
+                if let Some(live) =
+                    super::cli_state::CliStates::live_status(&self.dir, &row.header.id)
+                {
+                    row.status = live;
+                }
+                rows.push(row);
             }
         }
         rows.sort_by(|a, b| (b.last_ms, &b.header.id).cmp(&(a.last_ms, &a.header.id)));

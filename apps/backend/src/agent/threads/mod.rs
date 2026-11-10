@@ -1,7 +1,8 @@
-//! Saved agent threads: the store, attention states, delete and rename, export, fork and
+//! Saved agent threads: the store, CLI thread state reports, attention states, delete and rename, export, fork and
 //! pruning.
 
 pub(in crate::agent) mod attention;
+pub(in crate::agent) mod cli_state;
 pub(in crate::agent) mod export;
 pub(in crate::agent) mod fork;
 pub(in crate::agent) mod lifecycle;

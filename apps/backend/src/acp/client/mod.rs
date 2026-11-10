@@ -37,7 +37,7 @@ pub use gate::{CliAsk, CliScope};
 use mapper::UpdateMapper;
 use transport::AdapterProcess;
 
-use crate::agent::{AgentEvent, Decision};
+use crate::agent::{AgentEvent, CliRunState, CliStateReport, Decision};
 use crate::llm::{CliLaunch, StopReason};
 
 /// Time for the adapter to start a session.
@@ -52,6 +52,9 @@ pub enum CliEvent {
         ask: CliAsk,
         reply: oneshot::Sender<Decision>,
     },
+    /// The agent's state changed: `working` with the session id once the session is up,
+    /// `blocked` while a permission waits for the user, `idle` when the turn ends.
+    State(CliStateReport),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -99,6 +102,12 @@ impl Shared {
     fn emit(&self, event: AgentEvent) {
         let _ = self.events.send(CliEvent::Agent(event));
     }
+
+    fn report(&self, state: CliRunState, session_id: Option<String>) {
+        let _ = self
+            .events
+            .send(CliEvent::State(CliStateReport::now(state, session_id)));
+    }
 }
 
 impl CliTurn<'_> {
@@ -115,6 +124,7 @@ impl CliTurn<'_> {
         });
         let on_update = Arc::clone(&shared);
         let on_permission = Arc::clone(&shared);
+        let on_end = Arc::clone(&shared);
         let result = Client
             .builder()
             .name("connor")
@@ -129,11 +139,13 @@ impl CliTurn<'_> {
                             responder,
                             cx: ConnectionTo<Agent>| {
                     let options = request.options.clone();
+                    let shared = Arc::clone(&on_permission);
                     match Self::judge(&on_permission, &request) {
                         Ok(decision) => responder.respond(Self::outcome(decision, &options)),
                         Err(asked) => cx.spawn(async move {
                             // A dropped sender (nobody answered) denies.
                             let decision = asked.await.unwrap_or(Decision::Deny);
+                            shared.report(CliRunState::Working, None);
                             responder.respond(Self::outcome(decision, &options))
                         }),
                     }
@@ -150,6 +162,9 @@ impl CliTurn<'_> {
                 reason: err.to_string(),
             }),
         };
+        if end.is_err() {
+            on_end.report(CliRunState::Idle, None);
+        }
         end.map_err(|err| Self::with_stderr(err, &process))
     }
 
@@ -166,6 +181,7 @@ impl CliTurn<'_> {
                     START_TIMEOUT.as_secs()
                 ),
             })??;
+        shared.report(CliRunState::Working, Some(session.0.to_string()));
         let prompt = PromptRequest::new(
             session.clone(),
             vec![ContentBlock::Text(TextContent::new(self.prompt))],
@@ -197,6 +213,7 @@ impl CliTurn<'_> {
             AcpStop::MaxTurnRequests => (StopReason::EndTurn, false),
             _ => (StopReason::EndTurn, true),
         };
+        shared.report(CliRunState::Idle, Some(session.0.to_string()));
         shared.emit(AgentEvent::Done { stop: stop.clone() });
         Ok(CliTurnEnd {
             session_id: session.0.to_string(),
@@ -331,6 +348,7 @@ impl CliTurn<'_> {
             }
             Verdict::Ask(ask) => {
                 let (reply, answer) = oneshot::channel();
+                shared.report(CliRunState::Blocked, None);
                 // No listener: the dropped sender denies.
                 let _ = shared.events.send(CliEvent::Ask { ask, reply });
                 Err(answer)

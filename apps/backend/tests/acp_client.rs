@@ -24,7 +24,10 @@ use agent_client_protocol::schema::v1::{
 };
 use agent_client_protocol::{Agent, Client, ConnectionTo, Stdio};
 use connor_backend::acp::client::{CliError, CliEvent, CliScope, CliTurn, CliTurnEnd};
-use connor_backend::agent::{AgentEvent, Decision};
+use connor_backend::agent::{
+    AgentEvent, AgentThread, CliRunState, CliStateReport, CliStates, Decision, ThreadHeader,
+    ThreadOrigin, ThreadRunStatus, ThreadStore,
+};
 use connor_backend::llm::{CliLaunch, InstanceDriver, StopReason as LlmStop};
 use tokio::sync::mpsc;
 
@@ -48,6 +51,7 @@ fn fake_acp_agent() {
 struct FakeAgent {
     scenario: String,
     mode: Mutex<String>,
+    loaded: std::sync::atomic::AtomicBool,
     cwd: Mutex<PathBuf>,
 }
 
@@ -56,6 +60,7 @@ impl FakeAgent {
         let agent = Arc::new(Self {
             scenario,
             mode: Mutex::new("auto".to_string()),
+            loaded: std::sync::atomic::AtomicBool::new(false),
             cwd: Mutex::new(PathBuf::new()),
         });
         let (on_new, on_load, on_mode, on_prompt) = (
@@ -91,6 +96,9 @@ impl FakeAgent {
                 async move |request: LoadSessionRequest, responder, cx: ConnectionTo<Client>| {
                     on_load.cwd.lock().unwrap().clone_from(&request.cwd);
                     *on_load.mode.lock().unwrap() = "default".to_string();
+                    on_load
+                        .loaded
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
                     let replay = SessionUpdate::AgentMessageChunk(ContentChunk::new(
                         ContentBlock::Text(TextContent::new("old history")),
                     ));
@@ -178,7 +186,12 @@ impl FakeAgent {
             )),
         ))?;
         let mode = self.mode.lock().unwrap().clone();
-        say(&format!("t1={first} t2={second} mode={mode}"))?;
+        let loaded = if self.loaded.load(std::sync::atomic::Ordering::Relaxed) {
+            " loaded"
+        } else {
+            ""
+        };
+        say(&format!("t1={first} t2={second} mode={mode}{loaded}"))?;
         Ok(StopReason::EndTurn)
     }
 
@@ -267,9 +280,41 @@ struct Outcome {
     end: Result<CliTurnEnd, CliError>,
     events: Vec<AgentEvent>,
     asks: Vec<connor_backend::acp::client::CliAsk>,
+    states: Vec<CliStateReport>,
+    /// The thread's list status at each ask (with a [`Probe`]).
+    listed_at_ask: Vec<ThreadRunStatus>,
+}
+
+/// A saved CLI thread the turn reports its state to, as `connor chat` does.
+struct Probe {
+    store: ThreadStore,
+    states: CliStates,
+    id: String,
+}
+
+impl Probe {
+    fn status(&self) -> ThreadRunStatus {
+        self.store
+            .summaries()
+            .unwrap()
+            .into_iter()
+            .find(|row| row.header.id == self.id)
+            .unwrap()
+            .status
+    }
 }
 
 async fn turn(root: &Path, scenario: &str, resume: Option<&str>, answer: Answer) -> Outcome {
+    turn_with(root, scenario, resume, answer, None).await
+}
+
+async fn turn_with(
+    root: &Path,
+    scenario: &str,
+    resume: Option<&str>,
+    answer: Answer,
+    probe: Option<&Probe>,
+) -> Outcome {
     let scope = CliScope::new(root, "a").unwrap();
     let launch = launch(scenario);
     let (tx, mut rx) = mpsc::unbounded_channel();
@@ -283,25 +328,43 @@ async fn turn(root: &Path, scenario: &str, resume: Option<&str>, answer: Answer)
     let collect = async {
         let mut events = Vec::new();
         let mut asks = Vec::new();
+        let mut states = Vec::new();
+        let mut listed_at_ask = Vec::new();
         while let Some(event) = rx.recv().await {
             match event {
                 CliEvent::Agent(event) => events.push(event),
+                CliEvent::State(report) => {
+                    if let Some(probe) = probe {
+                        probe.states.apply(&probe.id, &report).unwrap();
+                    }
+                    states.push(report);
+                }
                 CliEvent::Ask { ask, reply } => {
                     asks.push(ask);
+                    if let Some(probe) = probe {
+                        listed_at_ask.push(probe.status());
+                    }
                     if let Answer::Give(decision) = answer {
                         reply.send(decision).unwrap();
                     }
                 }
             }
         }
-        (events, asks)
+        (events, asks, states, listed_at_ask)
     };
-    let (end, (events, asks)) = tokio::time::timeout(std::time::Duration::from_mins(1), async {
-        tokio::join!(run, collect)
-    })
-    .await
-    .expect("the turn finishes");
-    Outcome { end, events, asks }
+    let (end, (events, asks, states, listed_at_ask)) =
+        tokio::time::timeout(std::time::Duration::from_mins(1), async {
+            tokio::join!(run, collect)
+        })
+        .await
+        .expect("the turn finishes");
+    Outcome {
+        end,
+        events,
+        asks,
+        states,
+        listed_at_ask,
+    }
 }
 
 fn messages(events: &[AgentEvent]) -> Vec<String> {
@@ -410,4 +473,78 @@ async fn a_missing_adapter_is_a_start_error() {
     .await
     .unwrap_err();
     assert!(matches!(err, CliError::Start { .. }), "{err}");
+}
+
+#[tokio::test]
+async fn a_cli_thread_lists_blocked_during_an_ask_and_resumes_its_session() {
+    let repo = repo("thread");
+    let store = ThreadStore::new(&repo.root);
+    let header = ThreadHeader {
+        title: None,
+        id: "clithread1".to_string(),
+        goal: String::new(),
+        provider: "cli:fake".to_string(),
+        model: "claude-cli".to_string(),
+        effort: None,
+        created_ms: 1,
+        origin: ThreadOrigin::Root,
+        worktree: None,
+        archived: false,
+    };
+    store
+        .create(
+            &header,
+            &AgentThread::new(header.id.clone(), "a".to_string(), String::new()),
+        )
+        .unwrap();
+    let probe = Probe {
+        store,
+        states: CliStates::new(&repo.root),
+        id: header.id.clone(),
+    };
+    probe.states.create(&probe.id, "fake").unwrap();
+    // The writer lock is held while the turn runs, as `connor chat` does.
+    let lock = probe.store.lock(&probe.id).unwrap();
+    let out = turn_with(
+        &repo.root,
+        "full",
+        None,
+        Answer::Give(Decision::AllowOnce),
+        Some(&probe),
+    )
+    .await;
+    out.end.unwrap();
+    assert_eq!(out.listed_at_ask, [ThreadRunStatus::Blocked]);
+    let kinds: Vec<CliRunState> = out.states.iter().map(|r| r.state).collect();
+    assert_eq!(
+        kinds,
+        [
+            CliRunState::Working,
+            CliRunState::Blocked,
+            CliRunState::Working,
+            CliRunState::Idle
+        ]
+    );
+    assert!(out.states.windows(2).all(|w| w[0].seq < w[1].seq));
+    assert_eq!(probe.status(), ThreadRunStatus::Idle);
+    drop(lock);
+
+    // A new process (a restart) continues the same agent session from the record.
+    let record = probe.states.load(&probe.id).unwrap();
+    assert_eq!(record.session_id.as_deref(), Some("fake-session"));
+    assert_eq!(record.state, CliRunState::Idle);
+    let again = turn(
+        &repo.root,
+        "full",
+        record.session_id.as_deref(),
+        Answer::Give(Decision::Deny),
+    )
+    .await;
+    assert_eq!(again.end.unwrap().session_id, "fake-session");
+    let said = messages(&again.events);
+    assert!(!said.iter().any(|m| m.contains("old history")), "{said:?}");
+    assert!(
+        said.last().unwrap().ends_with("mode=default loaded"),
+        "{said:?}"
+    );
 }

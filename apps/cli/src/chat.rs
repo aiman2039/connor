@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest, DecideInput, Decision,
-    NewWorktree, RequestStore, RunEnd, RunLimits, ThreadHeader, ThreadLock, ThreadStore,
+    AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest, CliStates, DecideInput,
+    Decision, NewWorktree, RequestStore, RunEnd, RunLimits, ThreadHeader, ThreadLock, ThreadStore,
     ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::config::HarnessConfig;
@@ -65,13 +65,10 @@ pub struct ChatArgs {
     /// With `--remove-worktree`: discard uncommitted changes.
     #[arg(long)]
     force: bool,
-    /// Run one turn of a CLI provider instance (`connor providers` lists them) in the
-    /// scope folder of the main tree, instead of Connor's own agent loop.
+    /// Start a thread on a CLI provider instance (`connor providers` lists them) instead
+    /// of Connor's own agent loop. `--resume <thread>` continues it in the agent's session.
     #[arg(long, value_name = "ID", conflicts_with_all = ["resume", "list", "diff", "remove_worktree"])]
     instance: Option<String>,
-    /// With `--instance`: continue this ACP session (printed after each turn).
-    #[arg(long, value_name = "SESSION", requires = "instance")]
-    session: Option<String>,
     /// Replay model responses from a JSON file instead of calling a provider (tests).
     #[arg(long, hide = true)]
     scripted: Option<PathBuf>,
@@ -102,19 +99,21 @@ impl ChatCommand {
             Self::remove_worktree(&root, id, args.force)?;
             return Ok(ExitCode::SUCCESS);
         }
-        if let Some(instance) = &args.instance {
+        if args.instance.is_some() || Self::is_cli_thread(&store, args.resume.as_deref()) {
             let message = args
                 .message
                 .as_deref()
-                .ok_or("a message is required with `--instance`")?;
+                .ok_or("a message is required for a CLI instance thread")?;
             crate::trust::TrustGate::ensure(&root)?;
-            return crate::instance::InstanceCommand::chat(
-                &root,
-                &args.scope,
-                instance,
-                args.session.as_deref(),
+            return crate::instance::InstanceCommand::chat(&crate::instance::InstanceChat {
+                root: &root,
+                scope: &args.scope,
+                goal: &args.goal,
+                instance: args.instance.as_deref(),
+                resume: args.resume.as_deref(),
+                no_worktree: args.no_worktree,
                 message,
-            );
+            });
         }
         if args.message.is_none() && args.resume.is_none() {
             return Err(
@@ -160,6 +159,13 @@ impl ChatCommand {
         Out::worktree(header.worktree.as_ref());
         runtime.block_on(session.run(args.message.as_deref()))?;
         Ok(ExitCode::SUCCESS)
+    }
+
+    /// `true` when `resume` names a thread that runs on a CLI instance.
+    fn is_cli_thread(store: &ThreadStore, resume: Option<&str>) -> bool {
+        resume
+            .and_then(|id| store.load(id).ok())
+            .is_some_and(|(header, ..)| CliStates::instance_of(&header.provider).is_some())
     }
 
     fn diff(store: &ThreadStore, root: &Path, id: &str) -> Result<(), String> {
@@ -671,7 +677,7 @@ pub(crate) struct Out;
 
 impl Out {
     /// Where the thread works and how to take its work.
-    fn worktree(worktree: Option<&ThreadWorktree>) {
+    pub(crate) fn worktree(worktree: Option<&ThreadWorktree>) {
         Out::line(&match worktree {
             Some(w) => format!(
                 "worktree {} · branch {} (Connor never merges it: `git merge {}` or open a PR)",
