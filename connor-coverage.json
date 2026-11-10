@@ -1,11 +1,6 @@
 {
   "version": 1,
   "findings": {
-    "C0034|apps/backend|expose": 1,
-    "C0034|apps/cli/src/tui/controller|expose": 1,
-    "C0034|apps/cli/src/tui|expose": 1,
-    "C0034|apps/cli|expose": 1,
-    "C0034|scripts|boundary": 1,
-    "C0034|scripts|holds": 1
+    "C0034|apps/backend|expose": 1
   }
 }

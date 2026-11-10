@@ -143,7 +143,7 @@ impl CoverageHelpers {
                 i.uses
                     .into_iter()
                     .map(|d| d.folder)
-                    .filter(move |used| *used != folder)
+                    .filter(move |used| Self::limits(&folder, used))
             })
             .collect();
         let rules = [
@@ -324,6 +324,12 @@ impl CoverageHelpers {
             .and_then(|c| c.spec.as_ref())
             .map(|s| s.requires.iter().map(|r| r.rule).collect())
             .unwrap_or_default()
+    }
+
+    /// True when `user`'s use of `owner` is one that an `expose` line of `owner` limits:
+    /// not a use from inside `owner` (its descendants) nor from one of its ancestors (C0019).
+    fn limits(user: &str, owner: &str) -> bool {
+        DependencyHelpers::counts(user, owner) && !ComponentHelpers::is_inside(user, owner)
     }
 
     fn has(components: &[Component], component: &Component, rule: Requirement) -> bool {
