@@ -35,6 +35,7 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 | Tool | What it does |
 | --- | --- |
 | `read_file`, `list_dir` | Read anywhere in the repo. |
+| `glob`, `grep` | Find files by glob (`pattern`; without `/` it matches the file name at any depth) or lines by regex (`pattern`, Rust `regex` syntax; `glob` filter, `case_insensitive`), in-process, no subprocess. `path` = a repo folder or file, default the scope. They respect `.gitignore`, skip hidden entries and `target`, `node_modules`, `dist`, `__pycache__` below `path`, binary files and secret files (`.env*`), never follow symlinks, and refuse a path outside the repo, in `.git`/`.connor-state`/`.connor-cache`, or that names a secret file. Results are capped (`limit`, default 100, at most 500; lines cut at 240 characters; 50 000 files walked; 2 MB read per file). Code: `agent/toolbox/search.rs`. |
 | `write_file`, `edit_file` | Write; outside the scope needs approval. `edit_file` replaces one unique `old_string`, every occurrence with `replace_all: true`, or a list of hunks `edits: [{old_string, new_string}]` applied in order to one file, all or none (one write, one approval). |
 | `run_command` | Run an argv (no shell) from the repo root. |
 | `load_rules` | Load the rules of a folder below the scope before working there. |
@@ -50,7 +51,7 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 `--target-dir` and `--exec` take a command off the allowlist. Commands time out after
 5 minutes.
 
-Consecutive read-only calls in one model turn (`read_file`, `list_dir`, `load_rules`,
+Consecutive read-only calls in one model turn (`read_file`, `list_dir`, `glob`, `grep`, `load_rules`,
 `scip_query` without `refresh`: `PARALLEL_TOOLS` in
 `apps/backend/src/agent/toolbox/tools.rs`) run at the same time, each on its own
 blocking thread. Plan mode, `pre_tool` hooks (in call order, before any of them runs),
@@ -64,7 +65,7 @@ button in the web composer; `POST /api/agent/threads/{id}/plan {"on": true}`. Sa
 the thread (a fork keeps it; a new thread in the TUI starts in the mode on screen).
 While it is on:
 
-- These run as usual: `read_file`, `list_dir`, `load_rules`, `todo`, `scip_query` without
+- These run as usual: `read_file`, `list_dir`, `glob`, `grep`, `load_rules`, `todo`, `scip_query` without
   `refresh` (the index on disk only; no indexer runs), and `run_command`
   with a command that only reads files: `git status`, `git diff`, `git log`, `git show`,
   `rg`, `ls`, `cargo fmt --check`. The denied flags (`--fix`, `--output`, …) still apply.

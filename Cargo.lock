@@ -472,6 +472,7 @@ dependencies = [
  "notify",
  "petgraph",
  "protobuf",
+ "regex",
  "reqwest",
  "rmcp",
  "rusqlite",

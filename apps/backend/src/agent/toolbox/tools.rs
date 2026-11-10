@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use super::check_tool::{CHECK_TOOL, CheckToolHelpers};
 use super::sandbox::{PROTECTED_DIRS, Sandbox, WritePolicy};
 use super::scip_tool::{SCIP_TOOL, ScipToolHelpers};
+use super::search::{GLOB_TOOL, GREP_TOOL, SearchToolHelpers};
 use super::todo::TodoHelpers;
 use crate::agent::requests::{ChangeRequest, NewRequest, RequestStore};
 use crate::agent::worktrees::scripts::WorktreeScriptHelpers;
@@ -69,10 +70,25 @@ const PLAN_COMMANDS: &[&[&str]] = &[
 ];
 /// Tools that only read (or keep the todo list), so plan mode runs them. `scip_query`
 /// only in its cached form: with `refresh` it runs indexers, and plan mode refuses it.
-const PLAN_TOOLS: &[&str] = &["read_file", "list_dir", "load_rules", "todo", SCIP_TOOL];
+const PLAN_TOOLS: &[&str] = &[
+    "read_file",
+    "list_dir",
+    GLOB_TOOL,
+    GREP_TOOL,
+    "load_rules",
+    "todo",
+    SCIP_TOOL,
+];
 /// Read-only tools that never ask for approval: consecutive calls of these run at the
 /// same time (`ToolHelpers::runs_in_parallel`). A new read-only tool joins here.
-const PARALLEL_TOOLS: &[&str] = &["read_file", "list_dir", "load_rules", SCIP_TOOL];
+const PARALLEL_TOOLS: &[&str] = &[
+    "read_file",
+    "list_dir",
+    GLOB_TOOL,
+    GREP_TOOL,
+    "load_rules",
+    SCIP_TOOL,
+];
 /// Flags that make an allowlisted command write files or run other programs.
 const DENIED_FLAGS: &[&str] = &[
     "--fix",
@@ -185,6 +201,7 @@ impl ToolHelpers {
             description: description.to_string(),
             input_schema: schema,
         };
+        let [glob, grep] = SearchToolHelpers::specs();
         vec![
             spec(
                 "read_file",
@@ -202,6 +219,8 @@ impl ToolHelpers {
                     "path": { "type": "string", "description": "Repo-relative folder, `.` for the root" } },
                     "required": ["path"], "additionalProperties": false }),
             ),
+            glob,
+            grep,
             spec(
                 "write_file",
                 "Create or overwrite a file. Writes outside the active scope need user approval.",
@@ -322,6 +341,10 @@ impl ToolHelpers {
             "run_command" => Self::run_command(ctx, input, gate).await,
             "request_change" => Self::request_change(ctx, input),
             CHECK_TOOL => Self::connor_check(ctx, input).await,
+            GLOB_TOOL => SearchToolHelpers::glob(ctx.workspace_root, ctx.scope, input)
+                .map(|text| ToolOutcome::ok(Self::cap(text))),
+            GREP_TOOL => SearchToolHelpers::grep(ctx.workspace_root, ctx.scope, input)
+                .map(|text| ToolOutcome::ok(Self::cap(text))),
             SCIP_TOOL => ScipToolHelpers::run(ctx.workspace_root, ctx.scope, input)
                 .await
                 .map(|text| ToolOutcome::ok(Self::cap(text))),
@@ -1365,7 +1388,14 @@ pub(crate) mod tests {
 
     #[test]
     fn only_reading_tools_run_in_parallel() {
-        for name in ["read_file", "list_dir", "load_rules", SCIP_TOOL] {
+        for name in [
+            "read_file",
+            "list_dir",
+            GLOB_TOOL,
+            GREP_TOOL,
+            "load_rules",
+            SCIP_TOOL,
+        ] {
             assert!(ToolHelpers::runs_in_parallel(name, &json!({})), "{name}");
         }
         for name in ["write_file", "edit_file", "run_command", "delegate", "todo"] {
