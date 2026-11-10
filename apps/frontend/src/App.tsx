@@ -10,7 +10,7 @@ import { byAttention, scopeForNode, statusPrefix } from './agent/agentView.js';
 import { ContextMenu, type MenuItem } from './ui/ContextMenu.js';
 import { commonFolder, selectionContext, flowKey, rolesOf, staleFolders } from './chart/chartView.js';
 import { hasLayers, layerModel } from './layers/layers.js';
-import { pinSuffix } from './schematic/schematic.js';
+import { droppedLayer, pinSuffix } from './schematic/schematic.js';
 import { boundaryCount } from './chart/claims.js';
 import { ChartLegend } from './lens/ChartLegend.js';
 import { ChartToolbar } from './lens/ChartToolbar.js';
@@ -18,7 +18,7 @@ import { lensLegend, needsCheck } from './lens/lens.js';
 import { useLens } from './lens/useLens.js';
 import { FixThreadContext, useFixThreads } from './fixthread/FixButtons.js';
 import { SpecEditContext, SpecEditDialog } from './specedit/SpecEditDialog.js';
-import type { SpecDraft } from './specedit/specEdit.js';
+import { layerDraft, type SpecDraft } from './specedit/specEdit.js';
 import { FlowPlayback } from './flowplay/FlowPlayback.js';
 import { threadSummary } from './threadmap/threadMap.js';
 import { type Node, type ReactFlowInstance } from '@xyflow/react';
@@ -829,6 +829,18 @@ export default function App() {
                 layoutDir={layoutDir}
                 schematic={view.schematic}
                 pinLevel={pinLevel}
+                onBandDrop={
+                  view.schematic && schematic?.source === 'layers'
+                    ? (id, from, to) => {
+                        const folder = visibleNodes.find((n) => n.id === id)?.folder;
+                        const layer = droppedLayer(schematic, layers.order, { id, at: to, positions: elkPositions, direction: layoutDir });
+                        if (!folder || !layer) return false;
+                        // Cancel puts the card back where the drag started.
+                        setSpecDraft(layerDraft(folder, layer, () => setElkPositions((prev) => new Map(prev).set(id, from))));
+                        return true;
+                      }
+                    : undefined
+                }
                 setHoverId={setHoverId}
                 setLabelsOn={setLabelsOn}
                 openCard={openCard}

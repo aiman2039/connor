@@ -19,6 +19,13 @@ export interface SpecDraft {
   title: string;
   edits?: SpecEdit[];
   ask?: SpecAsk;
+  /** Called when the dialog closes without Apply (a dropped card snaps back). */
+  onCancel?: () => void;
+}
+
+/** A card dropped in another band of the schematic: set its `layer` (a reviewed diff). */
+export function layerDraft(folder: string, layer: string, onCancel: () => void): SpecDraft {
+  return { component: folder, title: `Move ${folder} to layer ${layer}`, edits: [{ kind: 'set_layer', layer }], onCancel };
 }
 
 /** `this edit adds 2 findings · removes 1`, or that it changes no finding. */

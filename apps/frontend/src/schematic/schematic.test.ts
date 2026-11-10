@@ -5,7 +5,7 @@ import { ADJACENT_BAND, OVERLAY_STYLE, claimsOverlay, placeClaims, placementSumm
 import { DENSE_CARD } from '../chart/density.js';
 import { layoutChart } from '../chart/layout.js';
 import { layerModel } from '../layers/layers.js';
-import { keepBand, overlayLook, pinSuffix, schematicView, shownEdges, usesRanks, type SchematicInput } from './schematic.js';
+import { bandAt, droppedLayer, keepBand, overlayLook, pinSuffix, schematicView, shownEdges, usesRanks, type SchematicInput } from './schematic.js';
 
 const named = (name: string) => ({ name, line: 1 });
 const SPECS: SpecView[] = [
@@ -184,6 +184,35 @@ describe('schematic layout', () => {
     expect(y('n-core')).toBe(y('n-rules'));
     expect(y('n-core')).toBeLessThan(y('n-db'));
     expect(a.positions.get('n-core')!.x).toBeLessThan(a.positions.get('n-rules')!.x);
+  });
+});
+
+describe('dropping a card in another band', () => {
+  // Bands at y 0 (web), 100 (api), 200 (core, rules), 300 (db).
+  const positions = new Map([
+    ['n-web', { x: 0, y: 0 }],
+    ['n-api', { x: 0, y: 100 }],
+    ['n-core', { x: 0, y: 200 }],
+    ['n-rules', { x: 200, y: 200 }],
+    ['n-db', { x: 0, y: 300 }],
+  ]);
+  const view = schematicView(input());
+  const drop = (id: string, y: number) => ({ id, at: { x: 0, y }, positions, direction: 'DOWN' as const });
+
+  it('finds the nearest band along the band axis, leaving the dragged card out', () => {
+    expect(bandAt('n-rules', { x: 900, y: 290 }, positions, view.bands, 'DOWN')).toBe(3);
+    expect(bandAt('n-web', { x: 0, y: 40 }, positions, view.bands, 'DOWN')).toBe(1);
+    expect(bandAt('n-web', { x: 0, y: 0 }, new Map(), view.bands, 'DOWN')).toBeNull();
+    const across = new Map([...positions].map(([id, p]) => [id, { x: p.y, y: p.x }]));
+    expect(bandAt('n-rules', { x: 10, y: 0 }, across, view.bands, 'RIGHT')).toBe(0);
+  });
+
+  it('proposes the layer of the new band, and nothing within the band', () => {
+    expect(droppedLayer(view, ['app', 'service', 'domain', 'infra'], drop('n-rules', 310))).toBe('infra');
+    expect(droppedLayer(view, ['app', 'service', 'domain', 'infra'], drop('n-rules', 215))).toBeNull();
+    const byUses = schematicView(input([], [], [{ component: 'core', flows: [] }]));
+    expect(droppedLayer(byUses, [], drop('n-rules', 310))).toBeNull();
+    expect(droppedLayer(null, ['app'], drop('n-rules', 310))).toBeNull();
   });
 });
 

@@ -1,4 +1,4 @@
-import type { Dispatch, RefObject, SetStateAction } from 'react';
+import { useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { Background, Controls, ReactFlow, SelectionMode, type Edge, type Node, type ReactFlowInstance } from '@xyflow/react';
 import type { FlowEdge, FlowNode } from '../api/types.js';
 import { BriefNode } from '../chart/BriefNode.js';
@@ -50,6 +50,9 @@ interface Props {
   schematic: boolean;
   /** Where dragged cards are pinned for this level and view. */
   pinLevel: string;
+  /** Schematic with layers: a card dropped in another band proposes a `layer` change.
+   *  `true` when it opened the proposal (the card then stays until it is decided). */
+  onBandDrop?: (id: string, from: Point, to: Point) => boolean;
   setHoverId: (id: string | null) => void;
   setLabelsOn: (on: boolean) => void;
   openCard: (node: FlowNode) => void;
@@ -58,6 +61,10 @@ interface Props {
 
 /** The React Flow chart and its pointer handlers. */
 export function ChartCanvas(p: Props) {
+  // Where the dragged card started: a drop that stays in its band keeps that band.
+  const dragStart = useRef<Point | undefined>(undefined);
+  // With `onBandDrop` a card may cross bands while dragged; else it keeps its band.
+  const banded = p.schematic && !p.onBandDrop;
   return (
     <ReactFlow
       ref={p.paneRef}
@@ -118,7 +125,7 @@ export function ChartCanvas(p: Props) {
         if (moves.length > 0) {
           p.setPositions((prev) => {
             const next = new Map(prev);
-            for (const [id, pos] of moves) next.set(id, keepBand(pos, prev.get(id), p.layoutDir, p.schematic));
+            for (const [id, pos] of moves) next.set(id, keepBand(pos, prev.get(id), p.layoutDir, banded));
             return next;
           });
         }
@@ -143,8 +150,14 @@ export function ChartCanvas(p: Props) {
         if (canDrill(found)) p.openCard(found);
         else p.openFileAt(found.folder, found.line ?? 1);
       }}
+      onNodeDragStart={(_, n) => {
+        dragStart.current = p.positions.get(n.id);
+      }}
       onNodeDragStop={(_, n) => {
-        const held = keepBand(n.position, p.positions.get(n.id), p.layoutDir, p.schematic);
+        const from = dragStart.current ?? p.positions.get(n.id);
+        dragStart.current = undefined;
+        if (from && p.onBandDrop?.(n.id, from, n.position)) return;
+        const held = keepBand(n.position, from, p.layoutDir, p.schematic);
         const pos = { x: Math.round(held.x), y: Math.round(held.y) };
         p.setPositions((prev) => {
           const next = new Map(prev);
