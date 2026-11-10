@@ -15,6 +15,7 @@
 //! `trace import`: 0 = ok, 2 = could not run.
 //! `hooks install` / `hooks uninstall`: 0 = ok, 2 = refused (a hook Connor did not write,
 //! an untrusted repo) or could not run.
+//! `thread …`: see [`thread`] (0 ok, 1 error, 2 could not run, 3 blocked, 4 timeout, 5 busy).
 
 mod api;
 mod baseline;
@@ -25,6 +26,8 @@ mod model;
 mod notify;
 mod render;
 mod sarif;
+mod server;
+mod thread;
 mod trace;
 mod trust;
 mod tui;
@@ -52,20 +55,33 @@ use connor_backend::spec::{MermaidHelpers, MermaidVerdicts, SpecDate};
 use hooks::{HooksCommand, HooksCommands};
 use render::{FixView, RenderHelpers};
 use sarif::SarifHelpers;
+use thread::{ThreadArgs, ThreadCommand};
 use trace::{TraceCommand, TraceCommands};
 use trust::TrustGate;
 use tui::{TuiArgs, TuiCommand};
 
 #[derive(Parser)]
-#[command(name = "connor", version, about = "Connor scoped agent harness")]
+#[command(
+    name = "connor",
+    version,
+    about = "Connor scoped agent harness",
+    arg_required_else_help = true
+)]
 struct Cli {
     /// Trust the repo for this run only and do not ask (CI). `CONNOR_TRUST_REPO=1` does
     /// the same. Without trust, Connor runs no code from the repo.
     #[arg(long, global = true)]
     trust: bool,
+    /// Print a SKILL.md that teaches an outside agent (such as Claude Code) to drive
+    /// Connor threads with `connor thread`.
+    #[arg(long)]
+    skill: bool,
     #[command(subcommand)]
-    command: Commands,
+    command: Option<Commands>,
 }
+
+/// `connor --skill`.
+const SKILL_MD: &str = include_str!("skill.md");
 
 #[derive(Subcommand)]
 enum Commands {
@@ -99,6 +115,9 @@ enum Commands {
     /// Git hooks that run `connor check`: install (default pre-push) or uninstall.
     #[command(subcommand)]
     Hooks(HooksCommands),
+    /// Drive the agent threads of a running `connor serve`: list, new, prompt, wait,
+    /// read, approve, deny, events. For scripts and outside agents (`connor --skill`).
+    Thread(ThreadArgs),
 }
 
 #[derive(Subcommand)]
@@ -232,7 +251,20 @@ fn main() -> ExitCode {
     if cli.trust {
         RepoTrust::assume_for_this_process();
     }
-    let result = match cli.command {
+    let Some(command) = cli.command else {
+        let text = if cli.skill {
+            SKILL_MD
+        } else {
+            "error: name a command; see `connor --help`\n"
+        };
+        let _ = write!(std::io::stdout(), "{text}");
+        return if cli.skill {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(EXIT_FAILURE)
+        };
+    };
+    let result = match command {
         Commands::Check(args) => CheckCommand::execute(&args),
         Commands::Chat(args) => ChatCommand::execute(&args),
         Commands::Tui(args) => TuiCommand::execute(&args),
@@ -250,6 +282,7 @@ fn main() -> ExitCode {
         Commands::Api(command) => ApiCommand::execute(&command),
         Commands::Trace(command) => TraceCommand::execute(&command),
         Commands::Hooks(command) => HooksCommand::execute(&command),
+        Commands::Thread(args) => ThreadCommand::execute(&args),
     };
     result.unwrap_or_else(|reason| {
         let _ = writeln!(std::io::stderr(), "error: {reason}");

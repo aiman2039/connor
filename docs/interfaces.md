@@ -491,6 +491,29 @@ API: `POST /api/agent/threads/{id}/messages {"text", "images": [{"media_type", "
 thread; the session token gate applies). The transcript entry is `{"kind": "image",
 "sha256", "media_type", "name", "width", "height", "bytes"}`.
 
+## Scripts and outside agents: `connor thread`
+
+`connor thread` drives the threads of a running `connor serve` over its HTTP API, with
+the same session token:
+
+    export CONNOR_URL='http://127.0.0.1:3001/?token=…'   # the URL `connor serve` printed
+    id=$(connor thread new "Add a test for parse_args" --scope apps/cli)
+    connor thread wait "$id" --timeout 900 && connor thread read "$id"
+
+Commands: `list [--json] [--all]`, `new "<prompt>" [--scope] [--no-worktree]`,
+`prompt <id> "<text>"`, `wait <id> [--until done|idle|blocked] [--timeout <secs>]`,
+`read <id> [--last N] [--json]`, `approve <id> [--always]`, `deny <id>`, and `events`
+(one JSON line per state change, from `GET /api/agent/attention/events`).
+
+Exit codes: 0 ok; 1 the run ended in `error`, nothing to approve, or `--until blocked`
+saw the run end; 2 could not run; 3 the thread is blocked on an approval (`prompt`
+refuses then); 4 `wait` timed out; 5 a run is in progress.
+
+The token comes from `CONNOR_URL` (its `?token=`) or `CONNOR_TOKEN`, never from a
+command argument. The client sends it only to loopback hosts and ignores proxy settings.
+`connor --skill` prints a SKILL.md that teaches an outside agent (such as Claude Code)
+these commands and to leave approvals to the user.
+
 ## Zed and other ACP editors: `connor acp`
 
 `connor acp` runs Connor as an [Agent Client Protocol](https://agentclientprotocol.com)
