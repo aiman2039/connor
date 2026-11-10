@@ -20,6 +20,7 @@ use super::{RouteHelpers, SharedState};
 use crate::agent::{
     AttentionHelpers, AttentionReport, ThreadAttention, ThreadRunStatus, ThreadStore, ThreadSummary,
 };
+use crate::config::NotifySettings;
 use crate::error::BackendError;
 
 /// The SSE event name of one thread's new attention state; the data is a `ThreadAttention`.
@@ -27,8 +28,8 @@ pub(super) const EVENT_ATTENTION_CHANGED: &str = "thread.attention_changed";
 /// How often the stream looks again without a signal.
 const ATTENTION_TICK: Duration = Duration::from_secs(5);
 
-/// What the attention stream holds between events.
-struct Watch {
+/// Follows the attention states of the threads: the event stream and the OS notifier.
+pub(super) struct Watch {
     state: Arc<SharedState>,
     changes: watch::Receiver<u64>,
     /// The state of each thread at the last look.
@@ -37,11 +38,47 @@ struct Watch {
     queue: VecDeque<ThreadAttention>,
 }
 
+impl Watch {
+    /// Starts from the states of now: only later changes count.
+    pub(super) fn new(state: Arc<SharedState>) -> Self {
+        let changes = state.agent_runs.attention_changes();
+        let last = RouteHelpers::attention_states(&state);
+        Self {
+            state,
+            changes,
+            last,
+            queue: VecDeque::new(),
+        }
+    }
+
+    /// The next thread whose state changed; waits until there is one.
+    pub(super) async fn next(&mut self) -> ThreadAttention {
+        loop {
+            if let Some(change) = self.queue.pop_front() {
+                return change;
+            }
+            // A timeout or a signal both mean: look again. A closed channel cannot happen
+            // while the state holds the sender; the tick still bounds the wait.
+            let _ = tokio::time::timeout(ATTENTION_TICK, self.changes.changed()).await;
+            let rows = RouteHelpers::thread_rows(&self.state).unwrap_or_default();
+            let (next, changed) = RouteHelpers::attention_diff(&self.last, &rows);
+            self.last = next;
+            self.queue.extend(changed);
+        }
+    }
+}
+
 impl RouteHelpers {
     pub(super) fn attention_routes() -> Router<Arc<SharedState>> {
         Router::new()
             .route("/agent/attention", get(Self::agent_attention))
             .route("/agent/attention/events", get(Self::agent_attention_events))
+            .route("/agent/notify", get(Self::notify_settings))
+    }
+
+    /// `GET /api/agent/notify`: which notifications to send (`CONNOR_NOTIFY`).
+    async fn notify_settings() -> Json<NotifySettings> {
+        Json(NotifySettings::from_env())
     }
 
     /// Thread list rows, with `working` for the runs on this server.
@@ -67,33 +104,16 @@ impl RouteHelpers {
     pub(super) async fn agent_attention_events(
         State(state): State<Arc<SharedState>>,
     ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-        let changes = state.agent_runs.attention_changes();
-        let last = Self::attention_states(&state);
-        let start = Watch {
-            state,
-            changes,
-            last,
-            queue: VecDeque::new(),
-        };
+        let start = Watch::new(state);
         let stream = futures_util::stream::unfold(start, Self::next_attention_event);
         Sse::new(stream).keep_alive(KeepAlive::default())
     }
 
     async fn next_attention_event(mut watch: Watch) -> Option<(Result<Event, Infallible>, Watch)> {
-        loop {
-            if let Some(change) = watch.queue.pop_front() {
-                let data = serde_json::to_string(&change).unwrap_or_default();
-                let event = Event::default().event(EVENT_ATTENTION_CHANGED).data(data);
-                return Some((Ok(event), watch));
-            }
-            // A timeout or a signal both mean: look again. A closed channel cannot happen
-            // while the state holds the sender; the tick still bounds the wait.
-            let _ = tokio::time::timeout(ATTENTION_TICK, watch.changes.changed()).await;
-            let rows = Self::thread_rows(&watch.state).unwrap_or_default();
-            let (next, changed) = Self::attention_diff(&watch.last, &rows);
-            watch.last = next;
-            watch.queue.extend(changed);
-        }
+        let change = watch.next().await;
+        let data = serde_json::to_string(&change).unwrap_or_default();
+        let event = Event::default().event(EVENT_ATTENTION_CHANGED).data(data);
+        Some((Ok(event), watch))
     }
 
     fn attention_states(state: &SharedState) -> BTreeMap<String, ThreadRunStatus> {

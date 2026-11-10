@@ -5,7 +5,8 @@ use std::io::stdout;
 
 use crossterm::cursor::Show;
 use crossterm::event::{
-    KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+    DisableFocusChange, EnableFocusChange, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+    PushKeyboardEnhancementFlags,
 };
 use crossterm::execute;
 use crossterm::terminal::{
@@ -24,9 +25,12 @@ impl TerminalGuard {
     /// `ratatui::try_init` enters raw mode and the alternate screen and installs a panic
     /// hook that restores them. Where the terminal supports it, keys are reported
     /// unambiguously (Shift+Enter differs from Enter); the extra hook undoes that first.
+    /// The terminal reports focus changes where it can (notifications for the open thread
+    /// go out only while the terminal is not focused).
     pub fn enter() -> Result<Self, String> {
         let terminal =
             ratatui::try_init().map_err(|err| format!("cannot start the terminal UI: {err}"))?;
+        let _ = execute!(stdout(), EnableFocusChange);
         let enhanced = supports_keyboard_enhancement().unwrap_or(false)
             && execute!(
                 stdout(),
@@ -50,6 +54,7 @@ impl TerminalGuard {
         if self.enhanced {
             let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
         }
+        let _ = execute!(stdout(), DisableFocusChange);
         execute!(stdout(), LeaveAlternateScreen, Show)
             .and_then(|()| disable_raw_mode())
             .map_err(|err| format!("cannot leave the terminal UI: {err}"))
@@ -60,6 +65,7 @@ impl TerminalGuard {
             .and_then(|()| execute!(stdout(), EnterAlternateScreen))
             .and_then(|()| self.terminal.clear())
             .map_err(|err| format!("cannot restore the terminal UI: {err}"))?;
+        let _ = execute!(stdout(), EnableFocusChange);
         if self.enhanced {
             let _ = execute!(
                 stdout(),
@@ -75,6 +81,7 @@ impl TerminalGuard {
             if enhanced {
                 let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
             }
+            let _ = execute!(stdout(), DisableFocusChange);
             restore(info);
         }));
     }
@@ -85,6 +92,7 @@ impl Drop for TerminalGuard {
         if self.enhanced {
             let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
         }
+        let _ = execute!(stdout(), DisableFocusChange);
         let _ = ratatui::try_restore();
         let _ = self.terminal.show_cursor();
     }

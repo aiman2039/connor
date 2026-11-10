@@ -7525,6 +7525,42 @@
         "kind": "StaticMethod",
         "name": "off",
         "signature": "pub fn off(name: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::config::notify",
+        "kind": "Struct",
+        "name": "NotifySettings",
+        "signature": "pub struct NotifySettings"
+      },
+      {
+        "path": "connor_backend::config::notify::NotifySettings",
+        "kind": "Field",
+        "name": "blocked",
+        "signature": "pub blocked: bool"
+      },
+      {
+        "path": "connor_backend::config::notify::NotifySettings",
+        "kind": "Field",
+        "name": "done",
+        "signature": "pub done: bool"
+      },
+      {
+        "path": "connor_backend::config::notify::NotifySettings",
+        "kind": "Field",
+        "name": "os",
+        "signature": "pub os: bool"
+      },
+      {
+        "path": "connor_backend::config::notify::NotifySettings",
+        "kind": "StaticMethod",
+        "name": "from_env",
+        "signature": "pub fn from_env() -> Self"
+      },
+      {
+        "path": "connor_backend::config::notify::NotifySettings",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(notify: Option<&str>, os: Option<&str>) -> Self"
       }
     ],
     "apps/backend/src/error": [
@@ -17189,6 +17225,12 @@
         "signature": "pub fn run_ended(goal: &str, paused: bool)"
       },
       {
+        "path": "connor_cli::notify::TerminalNotify",
+        "kind": "StaticMethod",
+        "name": "thread_changed",
+        "signature": "pub fn thread_changed(label: &str, status: ThreadRunStatus)"
+      },
+      {
         "path": "connor_cli::render",
         "kind": "Struct",
         "name": "FixView",
@@ -17723,6 +17765,12 @@
         "kind": "Method",
         "name": "set_clipboard",
         "signature": "pub fn set_clipboard(&mut self, clipboard: Box<dyn ClipboardBackend>)"
+      },
+      {
+        "path": "connor_cli::tui::controller::Controller",
+        "kind": "Method",
+        "name": "set_focused",
+        "signature": "pub fn set_focused(&mut self, focused: bool)"
       },
       {
         "path": "connor_cli::tui::controller::Controller",

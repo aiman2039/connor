@@ -25,14 +25,14 @@ import { RunActionsBar } from './RunActionsBar.js';
 import { effortLine, parseModelArg } from '../commands/modelCommands.js';
 import { parseBang, planArg, todoMark, todoSummary } from '../commands/modeCommands.js';
 import { describeError } from '../ui/toasts.js';
-import { attentionBody, attentionCount, attentionTitle, newlyNeedingUser } from './threadAttention.js';
+import { attentionBody, attentionCount, attentionTitle, newlyNeedingUser, toNotify } from './threadAttention.js';
 import { InitProposalView } from './InitProposalView.js';
 import { customRunPlan, initNote, parseInitArg, setupApi, type SpecProposal } from '../commands/setupCommands.js';
 import { Icon } from '../ui/Icon.js';
 import { Select } from '../ui/Select.js';
 import { followAttention, waitForRun } from './agentRun.js';
 import { isPhaseEvent, publishPhase, publishThread } from '../machines/livePhase.js';
-import type { AgentDecision, AgentEvent, AgentModelChoice, AgentModels, AgentRunResponse, AgentRunStarted, AgentThreadHeader, AgentThreadView, ChangeRequest, ImageBody, CommandCatalog, CommandSpec, PromptPreview, WorktreeDiff } from '../api/types.js';
+import type { AgentDecision, AgentEvent, AgentModelChoice, AgentModels, AgentRunResponse, AgentRunStarted, AgentThreadHeader, AgentThreadView, ChangeRequest, ImageBody, CommandCatalog, NotifySettings, CommandSpec, PromptPreview, WorktreeDiff } from '../api/types.js';
 
 export interface AgentScopeRequest {
   scope: string;
@@ -466,17 +466,27 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
       .catch(() => undefined);
   }), []);
 
-  // A hidden tab shows how many threads wait for the user, and a browser notification
-  // for each thread that newly does.
+  // A hidden tab shows how many threads wait for the user. A browser notification goes
+  // out for each thread that newly does, except the open one while the tab shows it;
+  // `CONNOR_NOTIFY` turns kinds off.
   const prevThreads = useRef<AgentThreadHeader[]>([]);
   const baseTitle = useRef(document.title);
+  const notifySettings = useRef<NotifySettings | null>(null);
+  useEffect(() => {
+    api
+      .notifySettings()
+      .then((s) => (notifySettings.current = s))
+      .catch(() => undefined);
+  }, []);
   useEffect(() => {
     const fresh = newlyNeedingUser(prevThreads.current, threads);
     prevThreads.current = threads;
     document.title = attentionTitle(baseTitle.current, attentionCount(threads), document.hidden);
-    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-      for (const t of fresh) new Notification('Connor', { body: attentionBody(t) });
-    }
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const context = { openId: thread?.id ?? null, hidden: document.hidden, settings: notifySettings.current };
+    for (const t of toNotify(fresh, context)) new Notification('Connor', { body: attentionBody(t) });
+    // Only a new list is a reason to notify; the open thread is read as of that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threads]);
   useEffect(() => {
     const restore = () => {
