@@ -57,7 +57,12 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   - Role: show only components with one role.
   - Outside: the dashed stubs for components outside the drilled folder. `auto` hides
     them on dense levels (the footer shows how many are hidden) and shows them on others.
-  - Flow: draw a flow from a `.connor.md`.
+  - Flow: draw a flow from a `.connor.md`. A playback bar over the chart steps through
+    the flow (‹ ›, or Play: one step every 1.6 s). The picked step is drawn thick, earlier
+    steps stay, later steps fade. The bar shows the step as written, its verdict, and for a
+    proven step its witness path from `connor check` (one call site per hop; click one to
+    open the file at that line). An open step (C0011) is dashed and says why it has no
+    witness. "All steps" draws the whole flow again.
   - Compare: diff the components graph at a base revision (default `HEAD~10`) with the
     working tree.
   - History: "Trend" draws a small line of findings per commit on each component card

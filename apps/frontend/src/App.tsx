@@ -39,6 +39,8 @@ import {
 import { claimsOverlay, placeClaims, placementSummary, uncoveredEdges, verdictSummary, type OverlayStatus } from './chart/claims.js';
 import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, runtimeOverlay, runtimeSummary } from './chart/runtimeView.js';
 import { HistoryControls } from './chart/HistoryControls.js';
+import { FlowPlayback } from './flowplay/FlowPlayback.js';
+import { playbackSteps, stepEmphasis } from './flowplay/playback.js';
 import { trendByFolder, type TrendSeries } from './chart/trend.js';
 import {
   ReactFlow,
@@ -268,6 +270,8 @@ export default function App() {
   const [showStale, setShowStale] = useState(false);
   /** `component:flow` of the declared flow drawn on the chart; '' for none. */
   const [selectedFlow, setSelectedFlow] = useState('');
+  /** Flow playback: the picked step of the selected flow; `null` = all steps. */
+  const [flowStep, setFlowStep] = useState<number | null>(null);
   /** Component roles to show; empty = all. */
   const [roleFilter, setRoleFilter] = useState<Set<string>>(new Set());
   /** Change heat (git); `null` when off. */
@@ -991,12 +995,17 @@ export default function App() {
     for (const spec of checkData.specs) {
       for (const flow of spec.flows) {
         if (flowKey(spec, flow) === selectedFlow) {
-          return flowOverlay(spec, flow, checkData.claims, visibleFolders);
+          return {
+            ...flowOverlay(spec, flow, checkData.claims, visibleFolders),
+            steps: playbackSteps(spec, flow, checkData.claims),
+            title: `${spec.component}: ${flow.name}`,
+          };
         }
       }
     }
     return null;
   }, [selectedFlow, checkData, graphMode, visibleFolders]);
+  const flowCurrent = flowView && flowStep !== null && flowStep < flowView.steps.length ? flowStep : null;
   const heat = useMemo(
     () => (heatData && graphMode === 'components' ? heatByFolder(heatData.components, visibleFolders) : new Map<string, number>()),
     [heatData, graphMode, visibleFolders],
@@ -1738,17 +1747,25 @@ export default function App() {
     if (!source || !target) return [];
     const style = FLOW_STEP_STYLE[f.verdict];
     const color = style.color;
+    // Playback: the picked step stands out, earlier steps stay, later steps fade.
+    const emphasis = stepEmphasis(f.step, flowCurrent);
     return [
       {
         id: `flow-${i}-${f.from}-${f.to}`,
         source,
         target,
-        label: style.note ? `${f.label} (${style.note})` : f.label,
+        label: emphasis === 'ahead' ? undefined : style.note ? `${f.label} (${style.note})` : f.label,
         type: edgeType,
-        animated: f.verdict === 'proven',
+        animated: f.verdict === 'proven' && emphasis !== 'ahead',
+        zIndex: emphasis === 'current' ? 900 : undefined,
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color },
-        style: { stroke: color, strokeWidth: 2.2, strokeDasharray: style.dash },
-        className: 'flow-edge',
+        style: {
+          stroke: color,
+          strokeWidth: emphasis === 'current' ? 3.4 : 2.2,
+          strokeDasharray: style.dash,
+          opacity: emphasis === 'ahead' ? 0.15 : 1,
+        },
+        className: `flow-edge flow-${emphasis}`,
       },
     ];
   });
@@ -2170,7 +2187,10 @@ export default function App() {
                           })),
                         ),
                       ]}
-                      onChange={(v) => setSelectedFlow(v)}
+                      onChange={(v) => {
+                        setSelectedFlow(v);
+                        setFlowStep(null);
+                      }}
                     />
 
                     <span className="overlay-label">Compare</span>
@@ -2590,6 +2610,16 @@ export default function App() {
             )}
 
             <ToastStack toasts={toasts} busy={busy} onDismiss={dismissToast} placement="canvas" />
+
+            {flowView && (
+              <FlowPlayback
+                title={flowView.title}
+                steps={flowView.steps}
+                current={flowCurrent}
+                onStep={setFlowStep}
+                onOpen={openFileAt}
+              />
+            )}
 
             <div className="canvas-foot">
               <span>

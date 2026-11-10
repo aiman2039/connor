@@ -126,8 +126,8 @@ describe('declared flows', () => {
     ];
     const { edges, nodes } = flowOverlay({ component: 'apps/cli' }, flow, claims, visible);
     expect(edges).toEqual([
-      { from: 'apps/cli', to: 'apps/backend', label: '1. execute → run', verdict: 'proven' },
-      { from: 'apps/backend', to: 'apps/cli', label: '3. uses', verdict: 'open' },
+      { from: 'apps/cli', to: 'apps/backend', label: '1. execute → run', verdict: 'proven', step: 0 },
+      { from: 'apps/backend', to: 'apps/cli', label: '3. uses', verdict: 'open', step: 2 },
     ]);
     expect([...nodes].sort()).toEqual(['apps/backend', 'apps/cli']);
     expect(flowKey({ component: 'apps/cli' }, flow)).toBe('apps/cli:check');
@@ -312,7 +312,7 @@ describe('overlay edge cases', () => {
       { id: '.|flow|g|1', verdict: { state: 'open' as const } },
     ];
     const { edges, nodes } = flowOverlay({ component: '.' }, flow, claims, ['a', 'b']);
-    expect(edges).toEqual([{ from: 'a', to: 'b', label: '2. go', verdict: 'violated' }]);
+    expect(edges).toEqual([{ from: 'a', to: 'b', label: '2. go', verdict: 'violated', step: 1 }]);
     // A step with no claim reads as unchecked, never as proven.
     expect(flowOverlay({ component: '.' }, flow, [], ['a', 'b']).edges[0]!.verdict).toBe('unchecked');
     expect([...nodes].sort()).toEqual(['a', 'b']);

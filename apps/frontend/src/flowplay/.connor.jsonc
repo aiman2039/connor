@@ -1,0 +1,6 @@
+// Flow playback on the chart: step through a declared flow and its witness call sites.
+{
+  "title": "connor-frontend-flowplay",
+  "oneLiner": "Flow playback on the chart: step through a declared flow and its witness call sites.",
+  "status": "approved"
+}
