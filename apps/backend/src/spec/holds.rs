@@ -134,6 +134,9 @@ pub struct StatementProposal {
     pub lines: Vec<String>,
     /// Why it needs approval and what it tightens or weakens.
     pub reason: String,
+    /// A new `purpose` (the summary line) the model proposed; send `new` back to accept it.
+    #[serde(default)]
+    pub purpose: Option<super::PurposeChange>,
 }
 
 /// The reason of a statement that a model proposed (the review queue, a description refresh).
@@ -191,11 +194,7 @@ impl StatementWriter {
             .as_ref()
             .map(|new| super::SpecDiff::between(old.as_ref(), new).describe())
             .unwrap_or_default();
-        let path = if folder == "." {
-            SPEC_FILE.to_string()
-        } else {
-            format!("{folder}/{SPEC_FILE}")
-        };
+        let path = Self::spec_path(&folder);
         Ok(Some(StatementProposal {
             lines: added
                 .iter()
@@ -209,6 +208,7 @@ impl StatementWriter {
                 .collect(),
             statements: added,
             reason: format!("`{SPEC_FILE}` defines the component; changes need approval{diff}"),
+            purpose: None,
             folder,
             path,
         }))

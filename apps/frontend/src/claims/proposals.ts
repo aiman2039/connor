@@ -6,6 +6,16 @@ export function mergeProposals(pending: StatementProposal[], added: StatementPro
   return [...pending.filter((p) => !folders.has(p.folder)), ...added];
 }
 
+/** The card heading: what the write changes. */
+export function proposalTitle(proposal: StatementProposal): string {
+  const n = proposal.lines.length;
+  const parts = [
+    ...(proposal.purpose ? ['the summary'] : []),
+    ...(n > 0 ? [`${n} model statement${n === 1 ? '' : 's'}`] : []),
+  ];
+  return `Write ${parts.join(' and ')}?`;
+}
+
 /** The text of a proposal as a diff of its `.connor.md`: one `+` line per added statement. */
 export function proposalDiff(proposal: StatementProposal): string {
   return proposal.lines.map((line) => `+ ${line}`).join('\n');

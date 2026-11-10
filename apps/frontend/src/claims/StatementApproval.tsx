@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { api } from '../api/api.js';
 import type { StatementProposal } from '../api/types.js';
-import { mergeProposals, proposalDiff } from './proposals.js';
+import { mergeProposals, proposalDiff, proposalTitle } from './proposals.js';
 
-/** Statements a model proposed for a `.connor.md`, shown as the exact lines the write adds,
- *  with the same approval text an agent's spec write shows. Nothing is written until accepted. */
+/** A model's changes to a `.connor.md`: the old and new summary (`purpose`) and the exact
+ *  statement lines the write adds, with the same approval text an agent's spec write shows.
+ *  Nothing is written until accepted. */
 export function StatementApproval({
   proposal,
   onAccept,
@@ -18,11 +19,17 @@ export function StatementApproval({
 }) {
   return (
     <div className="card approval-banner">
-      <h3>Write {proposal.lines.length} model statement{proposal.lines.length === 1 ? '' : 's'}?</h3>
+      <h3>{proposalTitle(proposal)}</h3>
       <p>
         <code>{proposal.path}</code>
       </p>
-      <pre className="statement-diff diff-add">{proposalDiff(proposal)}</pre>
+      {proposal.purpose && (
+        <div className="statement-purpose">
+          <p className="note">Summary now: {proposal.purpose.old ?? '(none)'}</p>
+          <p>New summary: {proposal.purpose.new}</p>
+        </div>
+      )}
+      {proposal.lines.length > 0 && <pre className="statement-diff diff-add">{proposalDiff(proposal)}</pre>}
       <p className="note">{proposal.reason}</p>
       <div className="row">
         <button className="primary" onClick={onAccept}>
@@ -36,15 +43,21 @@ export function StatementApproval({
   );
 }
 
-/** The statements a chart revise or refresh proposed, waiting for the user. */
-export function useProposedStatements(notify: (text: string) => void, onError: (e: unknown) => void) {
+/** The changes a chart revise or refresh proposed, waiting for the user. `onWritten` runs
+ *  after an accepted change is written (e.g. to reload the chart). */
+export function useProposedStatements(
+  notify: (text: string) => void,
+  onError: (e: unknown) => void,
+  onWritten?: () => void,
+) {
   const [pending, setPending] = useState<StatementProposal[]>([]);
   const drop = (folder: string) => setPending((prev) => prev.filter((p) => p.folder !== folder));
   async function accept(proposal: StatementProposal) {
     try {
-      await api.acceptStatements(proposal.folder, proposal.statements);
+      await api.acceptStatements(proposal.folder, proposal.statements, proposal.purpose?.new);
       drop(proposal.folder);
-      notify(`Added ${proposal.lines.length} unverified statement(s) to ${proposal.path}`);
+      notify(`Updated ${proposal.path}`);
+      onWritten?.();
     } catch (e) {
       onError(e);
     }

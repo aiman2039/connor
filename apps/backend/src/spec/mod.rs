@@ -56,6 +56,7 @@ mod mermaid;
 mod migrate;
 mod packages;
 mod parser;
+mod proposal;
 
 use serde::Serialize;
 
@@ -69,6 +70,7 @@ pub use mermaid::{MermaidHelpers, MermaidVerdicts};
 pub use migrate::{MigrateHelpers, MigrateOutcome};
 pub use packages::{EffectRef, EffectSet, EffectsDecl, PackageManager, PackageRef, PackageRules};
 pub use parser::SpecParser;
+pub use proposal::PurposeChange;
 
 /// Stable ids of spec claims, the same in `connor check` and the Mermaid export.
 pub struct ClaimIds;

@@ -39,6 +39,9 @@ pub struct ApproveFactsBody {
 pub struct AcceptStatementsBody {
     pub folder: String,
     pub statements: Vec<String>,
+    /// The accepted new `purpose`, if the proposal had one.
+    #[serde(default)]
+    pub purpose: Option<String>,
 }
 
 /// What one refresh writes into `.connor.jsonc`.
@@ -115,20 +118,26 @@ impl RouteHelpers {
         })))
     }
 
-    /// Writes the statements the user accepted from a revise or a refresh as
-    /// `unverified "…" reason "proposed by model"` lines of the folder's `.connor.md`.
+    /// Writes what the user accepted from a revise or a refresh: the new `purpose` and the
+    /// statements as `unverified "…" reason "proposed by model"` lines of `.connor.md`.
     pub(super) async fn accept_statements(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<AcceptStatementsBody>,
     ) -> Result<Json<Value>, BackendError> {
         ScopeHelpers::check_folder_in_repo(&state.workspace_root, &body.folder)?;
+        let purpose = match &body.purpose {
+            Some(purpose) => {
+                StatementWriter::set_purpose(&state.workspace_root, &body.folder, purpose)?
+            }
+            None => false,
+        };
         let written = StatementWriter::propose(
             &state.workspace_root,
             &body.folder,
             &body.statements,
             MODEL_REASON,
         )?;
-        Ok(Json(json!({ "written": written })))
+        Ok(Json(json!({ "written": written || purpose })))
     }
 
     /// The node for `component` (a folder) and its current facts fingerprint.
@@ -239,9 +248,10 @@ impl RouteHelpers {
         } = refreshed;
         let lock = ConnorMetaLock::acquire(&state.workspace_root, folder)?;
         let existing = lock.read()?.unwrap_or_default();
-        let in_spec = Self::write_purpose(&state.workspace_root, folder, one_liner)?;
+        let in_spec = StatementWriter::has_spec(&state.workspace_root, folder);
+        // The new `purpose` and statements wait for the user (`POST /api/graph/statements`).
         let statements =
-            StatementWriter::preview(&state.workspace_root, folder, spec, MODEL_REASON)?;
+            StatementWriter::review(&state.workspace_root, folder, spec, MODEL_REASON, one_liner)?;
         lock.save(&ConnorFolderMeta {
             title: Some(title.clone()),
             // The spec `purpose` is the one source when the component has a spec.

@@ -360,7 +360,20 @@ lines: Array<string>,
 /**
  * Why it needs approval and what it tightens or weakens.
  */
-reason: string, };
+reason: string, 
+/**
+ * A new `purpose` (the summary line) the model proposed; send `new` back to accept it.
+ */
+purpose: PurposeChange | null, };
+
+/**
+ * The `purpose` line a model proposed, with the one in the spec now.
+ */
+export type PurposeChange = { 
+/**
+ * The `purpose` now; `None` when the spec has none.
+ */
+old: string | null, new: string, };
 
 export type UsageLogEntry = { id: string, timestampMs: number, model: string, source: string, scopeFolder: string, inputTokens: number, outputTokens: number, cachedTokens: number, 
 /**
