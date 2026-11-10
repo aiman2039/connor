@@ -45,6 +45,7 @@ mod model;
 mod notify;
 mod render;
 mod sarif;
+mod semver;
 mod server;
 mod thread;
 mod tools;
@@ -260,6 +261,15 @@ struct CheckArgs {
     /// `proven` only from a cached pass.
     #[arg(long)]
     evidence: bool,
+    /// Also check Rust semver with `cargo-semver-checks` against the last commit that
+    /// changed `connor-api.json` (see `connor api semver`). Trusted repos only; runs in the
+    /// agent's sandbox. A break exits 1; a missing tool is reported as not checked (exit 2
+    /// when nothing else failed).
+    #[arg(long, conflicts_with_all = ["fix", "baseline", "new_since", "update_coverage"])]
+    semver: bool,
+    /// With `--semver`: the git ref to compare with instead.
+    #[arg(long, value_name = "REF", requires = "semver")]
+    semver_baseline: Option<String>,
 }
 
 /// One `connor check --fix` run.
@@ -450,6 +460,8 @@ impl CheckCommand {
             update_coverage,
             today,
             evidence,
+            semver,
+            semver_baseline,
         } = args;
         if let Some(code) = explain {
             return Self::explain(code);
@@ -523,7 +535,29 @@ impl CheckCommand {
             CheckFormat::Json => RenderHelpers::json(&report).map_err(|err| err.to_string())?,
             CheckFormat::Sarif => SarifHelpers::render(&report).map_err(|err| err.to_string())?,
         };
-        Self::finish(&output, &report)
+        if !*semver {
+            return Self::finish(&output, &report);
+        }
+        let result = crate::semver::SemverRun::run(&root, semver_baseline.as_deref());
+        let output = match format {
+            CheckFormat::Text => output + &result.text(),
+            CheckFormat::Json => {
+                let mut value: serde_json::Value =
+                    serde_json::from_str(&output).map_err(|err| err.to_string())?;
+                value["semver"] = serde_json::to_value(&result).map_err(|err| err.to_string())?;
+                serde_json::to_string_pretty(&value).map_err(|err| err.to_string())? + "\n"
+            }
+            CheckFormat::Sarif => {
+                let _ = std::io::stderr().write_all(result.text().as_bytes());
+                output
+            }
+        };
+        let code = Self::finish_code(&output, &report)?;
+        Ok(ExitCode::from(match (code, result.exit_code()) {
+            (EXIT_FINDINGS, _) | (_, EXIT_FINDINGS) => EXIT_FINDINGS,
+            (0, 0) => 0,
+            _ => EXIT_FAILURE,
+        }))
     }
 
     fn baseline_source<'a>(
@@ -602,16 +636,21 @@ impl CheckCommand {
     /// Prints `output`, and the code that was not indexed on stderr; the exit code follows
     /// the findings in `report`, then whether everything was indexed.
     fn finish(output: &str, report: &CheckReport) -> Result<ExitCode, String> {
+        Self::finish_code(output, report).map(ExitCode::from)
+    }
+
+    /// [`Self::finish`] with the exit code as a number.
+    fn finish_code(output: &str, report: &CheckReport) -> Result<u8, String> {
         std::io::stdout()
             .write_all(output.as_bytes())
             .map_err(|err| format!("cannot write output: {err}"))?;
         let _ = std::io::stderr().write_all(RenderHelpers::not_indexed(report, "check").as_bytes());
         Ok(if report.failed() {
-            ExitCode::from(EXIT_FINDINGS)
+            EXIT_FINDINGS
         } else if report.unverified() {
-            ExitCode::from(EXIT_FAILURE)
+            EXIT_FAILURE
         } else {
-            ExitCode::SUCCESS
+            0
         })
     }
 

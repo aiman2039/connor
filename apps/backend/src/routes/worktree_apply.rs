@@ -27,6 +27,7 @@ pub struct ApplyQuery {
 /// `POST /api/agent/threads/{id}/apply`: the confirmed preview.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ApplyBody {
     pub method: ApplyMethod,
     /// `tip` of the preview.
@@ -35,6 +36,7 @@ pub struct ApplyBody {
     pub target: String,
     /// Remove the worktree folder after the apply (the branch stays).
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub remove_worktree: bool,
 }
 

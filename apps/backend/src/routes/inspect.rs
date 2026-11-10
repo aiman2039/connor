@@ -35,12 +35,14 @@ pub struct HooksView {
 
 /// `POST /api/agent/threads/{id}/goal`.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentGoalBody {
     pub goal: String,
 }
 
 /// `POST /api/agent/threads/{id}/title`; empty or `-` removes the title.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentTitleBody {
     pub title: String,
 }

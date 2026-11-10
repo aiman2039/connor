@@ -7,6 +7,8 @@ mod graph;
 mod runtime;
 
 #[cfg(test)]
+pub(in crate::routes) use facts::{AcceptStatementsBody, ApproveFactsBody, RefreshBody};
+#[cfg(test)]
 pub(in crate::routes) use graph::CodeExplanation;
 pub use graph::{
     CompareQuery, CompileBody, DecideInferredBody, ExpandBody, ExpandNodePayload, ExploreQuery,

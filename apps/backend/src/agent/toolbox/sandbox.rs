@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
-use crate::api::BASELINE_FILE;
+use crate::api::{BASELINE_FILE, WIRE_FILE};
 use crate::config::LOCAL_FILE;
 use crate::scope::{META_FILE, RepoTrust, SECRET_NAME_PREFIX, ScopeHelpers};
 use crate::spec::SPEC_FILE;
@@ -227,7 +227,7 @@ impl WritePolicy {
             .filter(|entry| entry.file_name() == META_FILE || entry.file_name() == SPEC_FILE)
             .map(ignore::DirEntry::into_path)
             .collect();
-        for file in [BASELINE_FILE, LOCAL_FILE] {
+        for file in [BASELINE_FILE, WIRE_FILE, LOCAL_FILE] {
             let path = self.root.join(file);
             if path.exists() {
                 files.insert(path);
@@ -363,9 +363,10 @@ impl WritePolicy {
             .collect();
         let secrets = self.secret_regex();
         format!(
-            "(deny file-write* (regex #\"{specs}\") {} (literal {}) (literal {}))(allow file-write* {})(deny file-read-data file-write-unlink (regex #\"{secrets}\"))",
+            "(deny file-write* (regex #\"{specs}\") {} (literal {}) (literal {}) (literal {}))(allow file-write* {})(deny file-read-data file-write-unlink (regex #\"{secrets}\"))",
             protected.join(" "),
             path(BASELINE_FILE),
+            path(WIRE_FILE),
             path(LOCAL_FILE),
             scratch.join(" ")
         )
@@ -595,6 +596,7 @@ mod tests {
             ".connor-state",
             ".connor-cache",
             "connor-api.json",
+            "connor-wire.json",
             ".connor/settings.local.jsonc",
             "a/.connor.jsonc",
             "a/.connor.md",
@@ -626,6 +628,11 @@ mod tests {
         std::fs::write(root.join("connor-api.json"), "{}").unwrap();
         assert_eq!(policy.remove_new_spec_files(&before), ["connor-api.json"]);
         assert!(!root.join("connor-api.json").exists());
+        std::fs::remove_file(root.join("connor-wire.json")).unwrap();
+        let before = policy.spec_files();
+        std::fs::write(root.join("connor-wire.json"), "{}").unwrap();
+        assert_eq!(policy.remove_new_spec_files(&before), ["connor-wire.json"]);
+        assert!(!root.join("connor-wire.json").exists());
         let local = root.join(LOCAL_FILE);
         std::fs::remove_file(&local).unwrap();
         let before = policy.spec_files();
@@ -709,6 +716,7 @@ mod tests {
         }
         for file in [
             "connor-api.json",
+            "connor-wire.json",
             ".connor/settings.local.jsonc",
             "a/.connor.jsonc",
             "a/.connor.md",

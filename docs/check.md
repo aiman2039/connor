@@ -489,7 +489,42 @@ breaks either side are breaking; an added type is additive. A tagged variant is 
 by its string literal field (`kind=write`). Without `--wire`, `connor api diff` adds the
 wire changes after the component drift when `connor-wire.json` exists, and
 `connor api snapshot` rewrites it too. In this repo the snapshot covers the `ts-rs` types
-(`apps/frontend/src/api/generated-*.ts`); request bodies without `ts-rs` are not in it.
+(`apps/frontend/src/api/generated-*.ts`), including every `*Body` request struct of
+`apps/backend/src/routes` (query-string structs such as `*Query` are not in it yet).
+Agents cannot write `connor-wire.json`: like `connor-api.json`, a write asks for approval
+and a sandboxed command cannot change it.
+
+### Rust semver (`cargo-semver-checks`)
+
+`connor-api.json` compares declaration text, so it misses breaks the text does not show
+(a lost auto trait such as `Send`, a field added to an exhaustive struct, a sealed trait)
+and calls some compatible edits major. `connor api semver` asks
+[`cargo-semver-checks`](https://github.com/obi1kenobi/cargo-semver-checks) instead:
+
+    connor api semver                    # against the approved snapshot's commit
+    connor api semver --baseline v0.3.0  # against any git ref
+    connor api semver --format json
+    connor check --semver                # the check, then the semver result
+    connor check --semver --semver-baseline origin/master
+
+- Baseline: by default the last commit that changed `connor-api.json` (the commit that
+  approved the public API), so `api semver` and `api diff` compare with the same approval.
+  `--baseline <ref>` (`--semver-baseline` in `check`) takes any commit instead. With no such
+  commit the result is "not checked". Every library crate of the workspace is checked
+  (`--workspace`) as if the next release were minor (`--release-type minor`), so each failed
+  lint is a change that needs a major version.
+- Trust and sandbox: the tool builds rustdoc for the current code and the baseline commit,
+  which runs the repo's build scripts and proc macros. So it runs only in a trusted repo
+  (see [Trust](#trust)) and through the agent's OS sandbox, like `--evidence` tests: the repo
+  is read-only except `target`. In an untrusted repo the result is "not checked" and
+  nothing runs.
+- Tool lookup: `PATH`, then `$CARGO_HOME/bin` (`~/.cargo/bin`); never the repo. Connor
+  never downloads it: a missing tool is "not checked" with
+  `cargo install --locked cargo-semver-checks`.
+- Exit codes: `api semver` exits 0 = no break, 1 = a break, 2 = not checked or the tool
+  failed. `check --semver` exits 1 on a break or a finding, 2 when the semver result is
+  not checked (or the check is unverified) and nothing failed, like a missing indexer.
+  JSON adds `"semver": { "status": "checked" | "not_checked", … }`.
 
 ## Trust
 

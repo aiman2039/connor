@@ -38,6 +38,7 @@ impl CheckQuery {
 
 /// `DELETE /api/agent/threads/{id}/grants`.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct RevokeGrantBody {
     pub kind: GrantKind,
     /// The grant's `value` from the list.

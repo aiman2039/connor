@@ -30,12 +30,16 @@ use crate::spec::StatementWriter;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct CompileBody {
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub goal: String,
     #[serde(default = " ScopeHelpers::default_root_scope")]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub scope_folder: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub config: HarnessConfig,
 }
 
@@ -58,21 +62,27 @@ pub struct TraceQuery {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct GenerateBody {
     pub goal: String,
     #[serde(default = "ScopeHelpers::default_root_scope")]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub scope_folder: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub config: HarnessConfig,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
 pub struct ExpandNodePayload {
     pub title: String,
     pub one_liner: String,
     pub paragraph: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub spec: Vec<String>,
     #[serde(default)]
     pub folder: Option<String>,
@@ -80,10 +90,13 @@ pub struct ExpandNodePayload {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ExpandBody {
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub goal: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub config: HarnessConfig,
     pub node: ExpandNodePayload,
 }
@@ -149,6 +162,7 @@ impl ChildSpec {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct FileSaveBody {
     pub path: String,
     pub text: String,
@@ -157,11 +171,13 @@ pub struct FileSaveBody {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ProposeEdgesBody {
     pub folder: String,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct DecideInferredBody {
     /// Source component folder.
     pub folder: String,
@@ -194,10 +210,13 @@ pub struct TrendQuery {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ReviseBody {
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub goal: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub config: HarnessConfig,
     pub node: ExpandNodePayload,
     pub comments: Vec<String>,

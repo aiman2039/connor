@@ -12,4 +12,5 @@ mod cases {
     mod config;
     mod doctor;
     mod init_auto;
+    mod semver;
 }

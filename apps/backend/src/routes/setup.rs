@@ -14,6 +14,8 @@ use crate::init::{ApplyProposal, InitTarget, RefreshInput, SpecInitHelpers, Spec
 use crate::llm::{JsonAskInput, ModelClient, StructuredHelpers};
 
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
 pub struct InitBody {
     /// The thread whose scope and model to use; without one, the repo root and the
     /// server model.

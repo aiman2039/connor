@@ -21,6 +21,8 @@ use crate::spec::{SPEC_FILE, SpecDate, SpecDiff, SpecEdit, SpecParser};
 
 /// `POST /api/spec/propose` and `POST /api/spec/apply`.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
 pub struct SpecEditBody {
     /// The component folder whose `.connor.md` changes.
     pub component: String,

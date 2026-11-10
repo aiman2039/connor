@@ -576,6 +576,8 @@ reason: string, };
  */
 export type AgentDecision = "allow_once" | "allow_always" | "deny";
 
+export type GrantKind = "path" | "command" | "unsandboxed" | "mcp";
+
 /**
  * Where a thread works. Stored in the thread header.
  */

@@ -51,6 +51,22 @@ pub enum ApiCommands {
         #[arg(long)]
         wire: bool,
     },
+    /// Rust semver breaks since a git baseline, by `cargo-semver-checks` (not bundled; never
+    /// downloaded). Trusted repos only: it builds rustdoc for both commits, in the agent's
+    /// sandbox. Exits 0 = no break, 1 = a change needs a major version, 2 = not checked
+    /// (tool missing, repo untrusted, no baseline) or the tool failed.
+    Semver {
+        /// Repo root. Default: git top-level of the current directory.
+        #[arg(long)]
+        root: Option<PathBuf>,
+        /// The git ref to compare with. Default: the last commit that changed
+        /// `connor-api.json` (the approved snapshot).
+        #[arg(long, value_name = "REF")]
+        baseline: Option<String>,
+        /// Output format.
+        #[arg(long, value_enum, default_value_t = Format::Text)]
+        format: Format,
+    },
     /// Propose `expose` lines: for each component, the items other components use today.
     Expose {
         /// Only these component folders. Default: every component that others use.
@@ -79,8 +95,31 @@ impl ApiCommand {
                 wire: true,
             } => Self::wire_diff(root.as_deref(), *format),
             ApiCommands::Diff { root, format, .. } => Self::diff(root.as_deref(), *format),
+            ApiCommands::Semver {
+                root,
+                baseline,
+                format,
+            } => Self::semver(root.as_deref(), baseline.as_deref(), *format),
             ApiCommands::Expose { components, root } => Self::expose(root.as_deref(), components),
         }
+    }
+
+    fn semver(
+        root: Option<&Path>,
+        baseline: Option<&str>,
+        format: Format,
+    ) -> Result<ExitCode, String> {
+        let root = RootHelpers::resolve(root)?;
+        crate::trust::TrustGate::ensure(&root)?;
+        let result = crate::semver::SemverRun::run(&root, baseline);
+        let output = match format {
+            Format::Text => result.text(),
+            Format::Json => Self::json(&serde_json::json!({ "semver": result }))?,
+        };
+        std::io::stdout()
+            .write_all(output.as_bytes())
+            .map_err(|err| format!("cannot write output: {err}"))?;
+        Ok(ExitCode::from(result.exit_code()))
     }
 
     fn snapshot(root: Option<&Path>) -> Result<ExitCode, String> {

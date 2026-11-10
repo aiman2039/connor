@@ -160,20 +160,24 @@ impl ProvidersView {
 
 /// `POST /api/agent/providers/{provider}/key`. The key is never sent back.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ProviderKeyBody {
     pub key: String,
 }
 
 /// `POST /api/agent/threads/{id}/archive`.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ArchiveBody {
     pub archived: bool,
 }
 
 /// `POST /api/agent/threads/{id}/delete`.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct DeleteBody {
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub force: bool,
 }
 

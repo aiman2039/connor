@@ -15,6 +15,8 @@ use crate::review::{AskReviewInput, ReviewHelpers, ReviewReport, TargetInput};
 
 /// `POST /api/agent/threads/{id}/review`.
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
 pub struct AgentReviewBody {
     /// A git rev to diff against; default: the worktree's base commit.
     #[serde(default)]
