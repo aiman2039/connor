@@ -253,3 +253,43 @@ export function pinSuffix(schematic: boolean, byLayer: boolean): string {
   if (schematic) return ':schematic';
   return byLayer ? ':layers' : '';
 }
+
+/** The band a card dropped at `at` lands in: the band whose cards (the dragged one left
+ *  out) sit nearest along the band axis (y when the chart runs down, x when it runs
+ *  right). `null` when no other card has a band. */
+export function bandAt(
+  id: string,
+  at: { x: number; y: number },
+  positions: ReadonlyMap<string, { x: number; y: number }>,
+  bands: ReadonlyMap<string, number>,
+  direction: 'DOWN' | 'RIGHT',
+): number | null {
+  const axis = (p: { x: number; y: number }) => (direction === 'DOWN' ? p.y : p.x);
+  const sums = new Map<number, { total: number; n: number }>();
+  for (const [other, band] of bands) {
+    const p = positions.get(other);
+    if (other === id || !p) continue;
+    const sum = sums.get(band) ?? { total: 0, n: 0 };
+    sums.set(band, { total: sum.total + axis(p), n: sum.n + 1 });
+  }
+  let best: number | null = null;
+  let gap = Infinity;
+  for (const [band, { total, n }] of [...sums].sort((a, b) => a[0] - b[0])) {
+    const d = Math.abs(total / n - axis(at));
+    if (d < gap) [best, gap] = [band, d];
+  }
+  return best;
+}
+
+/** The layer a drop proposes: the layer of the band it lands in, when that differs from
+ *  the card's own band and the bands are layers. `null`: the card stays in its band. */
+export function droppedLayer(
+  view: Pick<Schematic, 'bands' | 'source'> | null,
+  layerOrder: readonly string[],
+  drop: { id: string; at: { x: number; y: number }; positions: ReadonlyMap<string, { x: number; y: number }>; direction: 'DOWN' | 'RIGHT' },
+): string | null {
+  if (!view || view.source !== 'layers') return null;
+  const band = bandAt(drop.id, drop.at, drop.positions, view.bands, drop.direction);
+  if (band === null || band === view.bands.get(drop.id)) return null;
+  return layerOrder[band] ?? null;
+}

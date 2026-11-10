@@ -4,7 +4,7 @@ import type { FlowEdge, FlowNode } from '../api/types.js';
 import { readableWindow, readableZoom } from '../chart/density.js';
 import { layoutChart, type Spacing } from '../chart/layout.js';
 import { loadOverviewPins, type GridCard, type OverviewLayout } from '../chart/overviewLayout.js';
-import type { Schematic } from '../schematic/schematic.js';
+import { keepBand, type Schematic } from '../schematic/schematic.js';
 
 type Point = { x: number; y: number };
 
@@ -90,7 +90,13 @@ export function useElkLayout(i: LayoutInputs) {
     if (run !== layoutRun.current) return;
     const moved = loadOverviewPins(i.pinLevel);
     setOverviewLayoutData(laidOut);
-    setElkPositions(new Map([...laidOut.positions].map(([id, p]) => [id, moved.get(id) ?? p])));
+    // In the schematic a pin keeps only the place along the band: the band is a rule
+    // (after a layer change the card moves to its new band).
+    const pinned = (id: string, p: { x: number; y: number }) => {
+      const pin = moved.get(id);
+      return pin && i.schematic ? keepBand(pin, p, i.layoutDir, true) : (pin ?? p);
+    };
+    setElkPositions(new Map([...laidOut.positions].map(([id, p]) => [id, pinned(id, p)])));
     setLayoutVersion((v) => v + 1);
   }, [i.visibleNodes, i.visibleEdges, i.edges, i.visibleIds, i.layoutDir, i.spacing, i.overview, i.gridColumns, i.basePath, i.card, i.paneSize, i.pinLevel, i.layoutParts, i.schematic]);
 

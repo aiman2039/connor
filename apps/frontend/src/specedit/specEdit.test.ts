@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { cardDrafts, edgeDrafts, effectsList, exposeDraft, findingLine, overlayDrafts, previewText, statementDraft, statementText } from './specEdit.js';
+import { cardDrafts, edgeDrafts, layerDraft, effectsList, exposeDraft, findingLine, overlayDrafts, previewText, statementDraft, statementText } from './specEdit.js';
 
 describe('card actions', () => {
   const drafts = cardDrafts('apps/cli', ['apps/cli', 'apps/backend', 'apps/frontend'], ['app', 'service']);
@@ -47,6 +47,16 @@ describe('edge actions', () => {
     const help = 'use an exposed symbol of `b`, or add `Config` to `expose` in `b/.connor.md`';
     expect(exposeDraft({ target: 'b', help })).toMatchObject({ component: 'b', edits: [{ kind: 'add_expose', name: 'Config' }] });
     expect(exposeDraft({ target: 'b', help: null })).toBeNull();
+  });
+});
+
+describe('a card dropped in another band', () => {
+  it('proposes its layer and snaps back on cancel', () => {
+    let back = 0;
+    const draft = layerDraft('apps/cli', 'service', () => (back += 1));
+    expect(draft).toMatchObject({ component: 'apps/cli', edits: [{ kind: 'set_layer', layer: 'service' }] });
+    draft.onCancel!();
+    expect(back).toBe(1);
   });
 });
 

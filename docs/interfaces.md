@@ -66,7 +66,10 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     them. A proven `uses` one band down is hidden ("Adjacent: N hidden" in Options shows
     them thin and grey); a skip over a band and every finding are always drawn. An
     allowed finding is never red. The card face shows its rules (`service · uses 6 ·
-    never 3`). A dragged card stays in its band; the schematic keeps its own pins. On
+    never 3`). A card dropped in another band (with root `layers`) opens the rule-edit
+    dialog for `layer <that band>`; Cancel puts it back, Apply moves it for good. Dropped
+    in its own band it keeps the band; the schematic keeps its own pins (a pin keeps only
+    the place along the band). On
     this repo's backend level: 53 edges, against 94 in Code.
   - Code: plain dependency edges.
   - Rules: the check overlay (Violations below) and Boundaries; Recheck runs the check again.

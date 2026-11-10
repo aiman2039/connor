@@ -61,9 +61,14 @@ export function SpecEditDialog({ draft, onClose, onApplied }: Props) {
   }
 
   const ask = draft.ask;
+  // Closing without Apply undoes what started the draft (a dropped card snaps back).
+  const cancel = () => {
+    draft.onCancel?.();
+    onClose();
+  };
   return (
-    <div className="agent-dialog-bg spec-dialog-bg" onClick={onClose}>
-      <div className="agent-dialog spec-dialog" role="dialog" aria-label={draft.title} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+    <div className="agent-dialog-bg spec-dialog-bg" onClick={cancel}>
+      <div className="agent-dialog spec-dialog" role="dialog" aria-label={draft.title} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && cancel()}>
         <h3>{draft.title}</h3>
         {ask && !edits && (
           <form
@@ -119,7 +124,7 @@ export function SpecEditDialog({ draft, onClose, onApplied }: Props) {
           <button className="primary" disabled={!proposal || busy !== ''} onClick={() => void apply()}>
             Apply to {proposal?.file ?? '.connor.md'}
           </button>{' '}
-          <button className="ghost" onClick={onClose}>
+          <button className="ghost" onClick={cancel}>
             Cancel
           </button>
         </span>
