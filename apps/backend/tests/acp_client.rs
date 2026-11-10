@@ -28,7 +28,7 @@ use connor_backend::agent::{
     AgentEvent, AgentThread, CliRunState, CliStateReport, CliStates, Decision, ThreadHeader,
     ThreadOrigin, ThreadRunStatus, ThreadStore,
 };
-use connor_backend::llm::{CliLaunch, InstanceDriver, StopReason as LlmStop};
+use connor_backend::llm::{CliLaunch, InstanceDriver, ModelPool, StopReason as LlmStop};
 use connor_backend::routes::{AccessGate, RouteHelpers, SharedState};
 use tokio::sync::mpsc;
 
@@ -84,6 +84,11 @@ impl FakeAgent {
             )
             .on_receive_request(
                 async move |request: NewSessionRequest, responder, _cx| {
+                    if on_new.scenario == "signedout" {
+                        // What an adapter answers when its CLI has no login.
+                        return responder
+                            .respond_with_error(agent_client_protocol::Error::auth_required());
+                    }
                     on_new.cwd.lock().unwrap().clone_from(&request.cwd);
                     let mut response = NewSessionResponse::new("fake-session");
                     if on_new.scenario != "nomodes" {
@@ -182,6 +187,15 @@ impl FakeAgent {
                 ))),
             ))
         };
+        if self.scenario == "whoami" {
+            // Waits on an ask outside the scope, then names the account folder it runs on.
+            let answer = self
+                .ask(session, cx, "w1", ToolKind::Edit, "../b/out.txt")
+                .await?;
+            let account = std::env::var("CLAUDE_CONFIG_DIR").unwrap_or_default();
+            say(&format!("account={account} w1={answer}"))?;
+            return Ok(StopReason::EndTurn);
+        }
         if self.scenario == "leave" {
             cx.send_notification(SessionNotification::new(
                 session.clone(),
@@ -620,12 +634,19 @@ fn serve_runs_a_cli_thread_with_a_live_ask_and_resumes_it() {
             }
         }
     });
+    run_child(&dir, "serve_inner", &providers, &[]);
+}
+
+/// Runs the test `inner` of this binary in a child process with `providers` as the
+/// providers file and `env` added.
+fn run_child(dir: &Path, inner: &str, providers: &serde_json::Value, env: &[(&str, &str)]) {
     let file = dir.join("providers.jsonc");
     std::fs::write(&file, providers.to_string()).unwrap();
-    let output = std::process::Command::new(exe)
-        .args(["serve_inner", "--exact", "--nocapture", "--test-threads=1"])
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([inner, "--exact", "--nocapture", "--test-threads=1"])
         .env(SERVE_ENV, "1")
         .env("CONNOR_PROVIDERS", &file)
+        .envs(env.iter().copied())
         .output()
         .unwrap();
     assert!(
@@ -634,7 +655,214 @@ fn serve_runs_a_cli_thread_with_a_live_ask_and_resumes_it() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("serve_inner ... ok"));
+    assert!(String::from_utf8_lossy(&output.stdout).contains(&format!("{inner} ... ok")));
+}
+
+/// A fake Claude CLI instance on its own account folder, serving `scenario`.
+fn fake_instance(folder: &Path, scenario: &str) -> serde_json::Value {
+    let exe = std::env::current_exe().unwrap();
+    serde_json::json!({
+        "driver": "claude-cli",
+        "command": [exe.display().to_string(), "fake_acp_agent", "--exact", "--nocapture", "--quiet"],
+        "env": {
+            "CLAUDE_CONFIG_DIR": folder.display().to_string(),
+            "CLAUDE_CODE_EXECUTABLE": "/bin/false",
+            SCENARIO_ENV: scenario
+        }
+    })
+}
+
+/// #513 acceptance: two Claude CLI instances on different `CLAUDE_CONFIG_DIR` folders run
+/// threads side by side, each under its own account; a missing or signed-out instance is
+/// unavailable (or its thread fails) with the reason and leaves the other threads alone;
+/// env and `/login` API keys work as before with CLI instances configured.
+#[test]
+fn cli_accounts_run_side_by_side_and_a_broken_one_stays_apart() {
+    if std::env::var(SERVE_ENV).is_ok() {
+        return;
+    }
+    let dir = connor_backend::scope::TestRepo::new("acp-accounts-cfg").canonical();
+    let folder = |name: &str| {
+        let path = dir.join(name);
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    };
+    let mut no_adapter = fake_instance(&folder("claude-noadapter"), "full");
+    no_adapter["command"] = serde_json::json!([dir.join("no-such-adapter").display().to_string()]);
+    let providers = serde_json::json!({
+        "instances": {
+            "work": fake_instance(&folder("claude-work"), "whoami"),
+            "home": fake_instance(&folder("claude-home"), "whoami"),
+            "gone": fake_instance(&dir.join("never-signed-in"), "full"),
+            "noadapter": no_adapter,
+            "signedout": fake_instance(&folder("claude-out"), "signedout"),
+            "codex": { "driver": "codex-cli", "command": ["/bin/false"],
+                       "env": { "CODEX_HOME": folder("codex-out").display().to_string() } }
+        }
+    });
+    run_child(
+        &dir,
+        "accounts_inner",
+        &providers,
+        &[
+            ("OPENROUTER_API_KEY", "env-key-for-the-test"),
+            ("OPENAI_API_KEY", ""),
+            ("CONNOR_REPLAY", ""),
+        ],
+    );
+}
+
+#[tokio::test]
+async fn accounts_inner() {
+    if std::env::var(SERVE_ENV).is_err() {
+        return;
+    }
+    let repo = repo("accounts");
+    // The pool reads env keys as `connor serve` does.
+    let state = SharedState::with_models(
+        repo.root.clone(),
+        Err("no default model".to_string()),
+        ModelPool::from_env("high"),
+    );
+    let create = |provider: String, scope: &'static str| {
+        let state = Arc::clone(&state);
+        async move {
+            let body = serde_json::json!({
+                "scope": scope, "goal": "g", "provider": provider, "worktree": false
+            });
+            call(&state, "POST", "/api/agent/threads", Some(body)).await
+        }
+    };
+    let start = |id: String, body: serde_json::Value| {
+        let state = Arc::clone(&state);
+        async move {
+            let uri = format!("/api/agent/threads/{id}/start");
+            call(&state, "POST", &uri, Some(body)).await
+        }
+    };
+
+    // Status: each broken instance is unavailable with its reason, and no thread starts
+    // on it; the accounts are available.
+    let (_, models) = call(&state, "GET", "/api/agent/models", None).await;
+    let status = |id: &str| {
+        models["instances"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == id)
+            .unwrap_or_else(|| panic!("no {id} in {models}"))
+            .clone()
+    };
+    for id in ["work", "home", "signedout"] {
+        assert_eq!(status(id)["available"], true, "{}", status(id));
+    }
+    for (id, reason) in [
+        ("gone", "does not exist: sign in first"),
+        ("noadapter", "the ACP adapter is not installed"),
+        ("codex", "not signed in: run `CODEX_HOME="),
+    ] {
+        let row = status(id);
+        assert_eq!(row["available"], false, "{row}");
+        assert!(row["reason"].as_str().unwrap().contains(reason), "{row}");
+        let (code, err) = create(format!("cli:{id}"), "a").await;
+        assert_eq!(code.as_u16(), 400, "{err}");
+        assert!(err.to_string().contains(reason), "{err}");
+    }
+
+    // Two accounts side by side: both runs wait on an ask at the same time.
+    let mut ids = Vec::new();
+    for provider in ["cli:work", "cli:home"] {
+        let (code, created) = create(provider.to_string(), "a").await;
+        assert!(code.is_success(), "{code} {created}");
+        ids.push(created["id"].as_str().unwrap().to_string());
+    }
+    for id in &ids {
+        let (code, _) = start(
+            id.clone(),
+            serde_json::json!({ "message": { "text": "go" } }),
+        )
+        .await;
+        assert_eq!(code.as_u16(), 202);
+    }
+    for id in &ids {
+        wait_view(&state, id, |v| !v["pending"].is_null()).await;
+    }
+    for id in &ids {
+        assert_eq!(list_status(&state, id).await, "blocked");
+    }
+
+    // A signed-out instance fails its own thread with the reason; the two waiting runs
+    // are not touched.
+    let (code, created) = create("cli:signedout".to_string(), "a").await;
+    assert!(code.is_success(), "{code} {created}");
+    let out = created["id"].as_str().unwrap().to_string();
+    let (code, err) = call(
+        &state,
+        "POST",
+        &format!("/api/agent/threads/{out}/messages"),
+        Some(serde_json::json!({ "text": "go" })),
+    )
+    .await;
+    assert!(!code.is_success(), "{code} {err}");
+    assert!(err.to_string().contains("uthentication required"), "{err}");
+    assert_eq!(list_status(&state, &out).await, "error");
+    for id in &ids {
+        assert_eq!(list_status(&state, id).await, "blocked");
+    }
+
+    // Each run names the account folder its adapter ran on.
+    for id in &ids {
+        let body = serde_json::json!({ "decision": { "decision": "deny" } });
+        let (code, _) = start(id.clone(), body).await;
+        assert_eq!(code.as_u16(), 202);
+    }
+    for (id, own, other) in [
+        (&ids[0], "claude-work", "claude-home"),
+        (&ids[1], "claude-home", "claude-work"),
+    ] {
+        let view = wait_view(&state, id, |v| v["running"] == false).await;
+        let text = view.to_string();
+        assert!(text.contains(&format!("{own} w1=reject")), "{text}");
+        assert!(!text.contains(other), "{text}");
+    }
+
+    // Env and `/login` keys work as before with CLI instances configured.
+    let api = |view: &serde_json::Value, name: &str| {
+        view["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["provider"] == name)
+            .unwrap()
+            .clone()
+    };
+    let (_, providers) = call(&state, "GET", "/api/agent/providers", None).await;
+    let openrouter = api(&providers, "openrouter");
+    assert_eq!(
+        (&openrouter["envKey"], &openrouter["available"]),
+        (&serde_json::json!(true), &serde_json::json!(true)),
+        "{providers}"
+    );
+    assert_eq!(api(&providers, "openai")["available"], false, "{providers}");
+    let (code, view) = call(
+        &state,
+        "POST",
+        "/api/agent/providers/openai/key",
+        Some(serde_json::json!({ "key": "sk-login-key-for-the-test" })),
+    )
+    .await;
+    assert!(code.is_success(), "{code} {view}");
+    let openai = api(&view, "openai");
+    assert_eq!(
+        (&openai["sessionKey"], &openai["available"]),
+        (&serde_json::json!(true), &serde_json::json!(true)),
+        "{view}"
+    );
+    for provider in ["openrouter", "openai"] {
+        let (code, created) = create(provider.to_string(), ".").await;
+        assert!(code.is_success(), "{provider}: {code} {created}");
+        assert_eq!(created["provider"], provider);
+    }
 }
 
 #[tokio::test]
