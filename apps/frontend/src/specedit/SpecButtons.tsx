@@ -26,3 +26,8 @@ export function StatementEditButton({ claim }: { claim: CheckClaim }) {
   const edit = statementDraft(claim);
   return edit ? <DraftButton draft={edit.draft} label={edit.label} /> : null;
 }
+
+/** `Declare` on an edge not in the spec: adds `uses <to>` to the spec of `from`. */
+export function DeclareUsesButton({ from, to }: { from: string; to: string }) {
+  return <DraftButton draft={{ component: from, title: `Declare that ${from} uses ${to}`, edits: [{ kind: 'add_uses', target: to }] }} label="Declare" />;
+}
