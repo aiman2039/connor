@@ -20,6 +20,7 @@ mod list;
 mod machines;
 mod packages;
 mod reach;
+mod review;
 mod scoped;
 mod transitive;
 
@@ -44,6 +45,8 @@ use layers::LayerHelpers;
 pub use list::ComponentSummary;
 use machines::{MachineCheck, MachineHelpers};
 use packages::{PackageCheck, PackageHelpers};
+pub use review::ComponentFacts;
+use review::{FactsInput, ReviewHelpers};
 pub use scoped::{CheckTarget, ComponentFindings, TouchedFindings};
 use transitive::TransitiveHelpers;
 
@@ -79,6 +82,16 @@ pub enum CheckMode {
     FirstFailingStage,
     /// Run every stage and report every finding (`connor check --all`, the web UI).
     AllStages,
+}
+
+/// What `connor approve` did for one component.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Approval {
+    pub folder: String,
+    /// The stored fingerprint.
+    pub fingerprint: String,
+    /// What changed since the last approval: `None` for the first, empty for no change.
+    pub changes: Option<String>,
 }
 
 /// What one check run reads besides the repo.
@@ -354,6 +367,92 @@ impl CheckHelpers {
         })
     }
 
+    /// Blocking: each component's current code facts (dependencies, top-level public
+    /// items, manifest packages) and their fingerprint, by folder. Runs the indexers.
+    pub fn component_facts(
+        workspace_root: &Path,
+        scip: &ScipIndex,
+    ) -> Result<std::collections::BTreeMap<String, ComponentFacts>, BackendError> {
+        let folders = ComponentHelpers::scan(workspace_root)?;
+        let loaded = ComponentHelpers::load(workspace_root, &folders)?;
+        let names: Vec<&str> = loaded
+            .components
+            .iter()
+            .map(|c| c.folder.as_str())
+            .collect();
+        let graph = DependencyHelpers::load_scip(workspace_root, scip)?;
+        let edges = DependencyHelpers::collect(workspace_root, &graph, &names)?;
+        Ok(ReviewHelpers::facts(&FactsInput {
+            workspace_root,
+            folders: &names,
+            graph: &graph,
+            edges: &edges,
+        }))
+    }
+
+    /// What changed from a stored approval (`factsHash`, `facts`) to `now`, e.g. "1 new
+    /// dependency (`b`)". Empty when the fingerprints match.
+    pub fn review_changes(
+        stored_hash: &str,
+        stored: Option<&crate::scope::ApprovedFacts>,
+        now: &ComponentFacts,
+    ) -> String {
+        if stored_hash == now.fingerprint {
+            return String::new();
+        }
+        ReviewHelpers::changes(stored_hash, stored, now)
+    }
+
+    /// Blocking: the owner's approval. For each of `components` (every component when
+    /// empty), stores the current facts fingerprint and facts list in `.connor.jsonc` and
+    /// sets `status: approved`. Never called for an agent.
+    pub fn approve(
+        workspace_root: &Path,
+        scip: &ScipIndex,
+        components: &[String],
+    ) -> Result<Vec<Approval>, BackendError> {
+        let current = Self::component_facts(workspace_root, scip)?;
+        let targets: Vec<String> = if components.is_empty() {
+            current.keys().cloned().collect()
+        } else {
+            components
+                .iter()
+                .map(|c| crate::scope::ScopeHelpers::normalize_rel_folder(c))
+                .collect()
+        };
+        // Every name is checked before anything is written.
+        let found = targets
+            .into_iter()
+            .map(|folder| match current.get(&folder) {
+                Some(now) => Ok((folder, now)),
+                None => Err(BackendError::NotFound {
+                    item: format!("component '{folder}' (no `.connor.jsonc` there)"),
+                }),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut out = Vec::new();
+        for (folder, now) in found {
+            let lock = crate::scope::ConnorMetaLock::acquire(workspace_root, &folder)?;
+            let existing = lock.read()?.unwrap_or_default();
+            let changes = existing
+                .facts_hash
+                .as_deref()
+                .map(|stored| Self::review_changes(stored, existing.facts.as_ref(), now));
+            lock.save(&crate::scope::ConnorFolderMeta {
+                status: Some(crate::scope::ComponentStatus::Approved),
+                facts_hash: Some(now.fingerprint.clone()),
+                facts: Some(now.facts.clone()),
+                ..existing
+            })?;
+            out.push(Approval {
+                folder,
+                fingerprint: now.fingerprint.clone(),
+                changes,
+            });
+        }
+        Ok(out)
+    }
+
     /// Valid allows that end at most `days` days after `today` (`connor check -v`).
     pub fn expiring_allows(components: &[Component], today: &str, days: i64) -> Vec<ExpiringAllow> {
         AllowHelpers::expiring(components, today, days)
@@ -417,6 +516,13 @@ impl CheckHelpers {
                     folders: &input.folders,
                     graph: &facts.graph,
                 }));
+                let current = ReviewHelpers::facts(&FactsInput {
+                    workspace_root: input.workspace_root,
+                    folders: &input.folders,
+                    graph: &facts.graph,
+                    edges: &facts.edges,
+                });
+                out.extend(ReviewHelpers::check(input.components, &current));
                 out
             }
             Stage::Flows => {

@@ -161,7 +161,7 @@ export const api = {
   refreshStale: (components?: string[]) =>
     post<RefreshResult>('/api/graph/refresh', components ? { components } : {}),
   approveFacts: (component: string) =>
-    post<{ ok: boolean; component: string; factsHash: string }>('/api/graph/approve-facts', { component }),
+    post<{ ok: boolean; component: string; factsHash: string; changes: string | null }>('/api/graph/approve-facts', { component }),
   proposeEdges: (folder: string) =>
     post<{ added: number; rejected: { errors: string[] }[] }>('/api/graph/infer', { folder }),
   decideInferred: (folder: string, to: string, evidence: string, approve: boolean) =>

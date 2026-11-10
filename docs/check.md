@@ -25,7 +25,7 @@ The check runs four stages in order and stops after the first stage with finding
 | --- | --- | --- |
 | 1 | metadata | C0001, C0002, C0008, C0009, C0014, C0026 |
 | 2 | intent | C0003, C0006, C0007, C0025 |
-| 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019, C0020, C0021, C0022, C0023, C0024 |
+| 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019, C0020, C0021, C0022, C0023, C0024, C0027, C0028 |
 | 4 | flows | C0011, C0012, C0016, C0017, C0018 |
 
 `connor check --all` runs every stage and reports every finding.
@@ -65,10 +65,12 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0024 | A real dependency goes up the root `layers` order, or breaks a root `tag … never tag …` rule; or a `layer` names no layer of the root `layers`. The finding names both ends with their layer or tags and points to the reference. Children inherit the layer and tags of the nearest component above them. | Remove the dependency, or change a `layer` or `tag`. | Yes (target = the dependency folder; the layer name for an unknown layer) | No |
 | C0025 | Warning: an `allow` passed its `until` date. It covers nothing from the next day, so its finding is reported again; C0025 at the `allow` line says why. It does not fail the check by itself. | Fix the finding and delete the `allow`, or set a later `until`. | No | No |
 | C0026 | Warning: `.connor.jsonc` `oneLiner` and the spec `purpose` both exist and differ. `purpose` is the one source of the summary line; the chart and the thread scope show it. The Markdown heading and prose of `.connor.md` are not compared. | Remove `oneLiner`. | No | Yes: removes `oneLiner` |
+| C0027 | Warning: a component with `status: approved` whose code facts (real dependencies, top-level public Rust items, manifest packages) differ from the ones stored at approval (`factsHash`, `facts`), or that has no `factsHash`. The message names what changed, e.g. `2 new dependencies (…), 1 new public item (…)`. | Review the description against the code, then `connor approve <component>` (or Approve in the chart). | Yes (target = the component itself) | No |
+| C0028 | C0027 as an error: the root spec says `require reviewed`. | As C0027. | Yes (target = the component itself) | No |
 
 The `allow` target is the dependency folder for C0003, C0004, C0005, C0010, C0019 and C0024, the folder
 without `.connor.jsonc` for C0001, the flow name for C0011, the machine name for C0016 and
-C0017, the component folder for C0013 and C0020, the cycle id from the finding for C0015, the
+C0017, the component folder for C0013, C0020, C0027 and C0028, the cycle id from the finding for C0015, the
 package as written (`crate:reqwest`) for C0021 and C0022, and `effect:<name>` for C0023:
 
     allow C0004 crates/legacy reason "migration to v2" until 2027-01-31 issue #123

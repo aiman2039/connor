@@ -107,10 +107,29 @@ pub struct ConnorFolderMeta {
     /// new thread worktree, before `scripts.setup`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub copy: Vec<String>,
-    /// Fingerprint of the code facts (edges, files, symbols, manifest dependencies) the
-    /// description was last reviewed against. Differs from the current one = stale.
+    /// Fingerprint of the code facts (dependencies, public items, manifest packages) the
+    /// description was approved against. Differs from the current one = stale. Written
+    /// only by the owner (`connor approve`, the chart), never by an agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub facts_hash: Option<String>,
+    /// The facts behind `factsHash`, so a finding can name what changed. Written with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub facts: Option<ApprovedFacts>,
+}
+
+/// The code facts a component's description was approved against.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovedFacts {
+    /// Component folders it depends on (the same dependencies as `connor check`).
+    #[serde(default)]
+    pub uses: Vec<String>,
+    /// Its top-level public Rust items, as `<kind> <name>`.
+    #[serde(default)]
+    pub items: Vec<String>,
+    /// Its manifest packages, as `cargo|<section>|<name>` or `npm|<section>|<name>`.
+    #[serde(default)]
+    pub packages: Vec<String>,
 }
 
 /// `.connor.jsonc` `scripts` of the root folder: commands run in a thread worktree, only
@@ -755,6 +774,28 @@ impl ScopeHelpers {
             path: path.display().to_string(),
             source,
         })
+    }
+
+    /// The first review field (`status`, `factsHash`, `facts`) that differs between the
+    /// `.connor.jsonc` texts `old` (`None`: no file yet) and `new`. Only the owner may
+    /// change them. A missing `status` is `draft`. `None` when `new` does not parse.
+    pub fn review_field_changed(old: Option<&str>, new: &str) -> Option<&'static str> {
+        use serde_json::Value;
+        let parse = |text: &str| {
+            jsonc_parser::parse_to_serde_value(text, &Default::default())
+                .ok()
+                .map(|v| v.unwrap_or(Value::Null))
+        };
+        let new = parse(new)?;
+        let old = old.and_then(parse).unwrap_or(Value::Null);
+        let field = |value: &Value, key: &str| match (key, value.get(key)) {
+            ("status", None | Some(Value::Null)) => Value::String("draft".to_string()),
+            (_, Some(v)) => v.clone(),
+            (_, None) => Value::Null,
+        };
+        ["status", "factsHash", "facts"]
+            .into_iter()
+            .find(|key| field(&old, key) != field(&new, key))
     }
 
     /// `.connor.jsonc` text `raw` without `keys`; comments and layout of the rest are kept.
@@ -1667,6 +1708,33 @@ mod tests {
             };
             assert_eq!(reason, "Path is outside the workspace root.");
         }
+    }
+
+    #[test]
+    fn review_fields_are_compared_with_a_missing_status_as_draft() {
+        let changed = ScopeHelpers::review_field_changed;
+        assert_eq!(
+            changed(None, r#"{ "title": "A", "status": "draft" }"#),
+            None
+        );
+        assert_eq!(changed(None, r#"{ "status": "approved" }"#), Some("status"));
+        let old = r#"{ "title": "A", "factsHash": "h", "facts": { "uses": ["b"] } }"#;
+        assert_eq!(
+            changed(
+                Some(old),
+                r#"{ "title": "B", "factsHash": "h", "facts": { "uses": ["b"] } }"#
+            ),
+            None
+        );
+        assert_eq!(
+            changed(
+                Some(old),
+                r#"{ "factsHash": "h2", "facts": { "uses": ["b"] } }"#
+            ),
+            Some("factsHash")
+        );
+        assert_eq!(changed(Some(old), r#"{ "factsHash": "h" }"#), Some("facts"));
+        assert_eq!(changed(Some(old), "{ not json"), None);
     }
 
     #[test]

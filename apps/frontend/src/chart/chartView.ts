@@ -461,9 +461,16 @@ export function dimmedForStale(node: WithFreshness, staleOverlay: boolean): bool
   return staleOverlay && !isStale(node);
 }
 
-/** The stale badge of a chart card. `show` is false outside components mode. */
-export function staleBadge({ freshness }: WithFreshness, show: boolean): { stale: boolean; staleReason: string | null } {
-  return freshness.state === 'stale' && show ? { stale: true, staleReason: freshness.reason } : { stale: false, staleReason: null };
+/** The review mark of a chart card: an amber `stale` mark with what changed, or a check
+ *  mark when the component is approved and its code facts match the approval. `show` is
+ *  false outside components mode. */
+export function staleBadge(
+  { freshness, status }: WithFreshness & Partial<Pick<FlowNode, 'status'>>,
+  show: boolean,
+): { stale: boolean; staleReason: string | null; reviewed: boolean } {
+  if (!show) return { stale: false, staleReason: null, reviewed: false };
+  if (freshness.state === 'stale') return { stale: true, staleReason: freshness.reason, reviewed: false };
+  return { stale: false, staleReason: null, reviewed: status === 'approved' && freshness.state === 'fresh' };
 }
 
 /** Why the node is stale, for a menu hint; `null` when it is not. */

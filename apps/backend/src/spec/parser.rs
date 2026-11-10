@@ -367,7 +367,11 @@ impl SpecParser {
             .into_iter()
             .find(|r| r.text().split(' ').eq(words.iter().copied()))
         else {
-            self.error(line, column, "expected `require allow until`");
+            self.error(
+                line,
+                column,
+                "expected `require allow until` or `require reviewed`",
+            );
             return;
         };
         if self.requires.iter().any(|r| r.rule == rule) {
@@ -954,7 +958,12 @@ flow chat
             "`require` is only valid in the root component"
         );
         let errors = SpecParser::parse_dsl("component .\nrequire tests\n", ".").unwrap_err();
-        assert_eq!(errors[0].message, "expected `require allow until`");
+        assert_eq!(
+            errors[0].message,
+            "expected `require allow until` or `require reviewed`"
+        );
+        let spec = SpecParser::parse_dsl("component .\nrequire reviewed\n", ".").unwrap();
+        assert_eq!(spec.requires[0].rule, Requirement::Reviewed);
         let errors = SpecParser::parse_dsl(
             "component .\nrequire allow until\nrequire allow until\n",
             ".",

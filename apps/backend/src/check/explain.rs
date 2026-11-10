@@ -35,6 +35,8 @@ impl Code {
             Self::C0024 => C0024,
             Self::C0025 => C0025,
             Self::C0026 => C0026,
+            Self::C0027 => C0027,
+            Self::C0028 => C0028,
         }
     }
 }
@@ -1064,83 +1066,74 @@ Stage: 1 of 4 (metadata). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.
 "#;
 
+const C0027: &str = r#"C0027: an approved component's code facts changed since the approval (a warning).
+
+`status: approved` in `.connor.jsonc` says that a human checked the description (the
+`purpose` and the spec) against the code. `connor approve <component>` (or Approve in
+the chart) stores what the code was at that moment: the fingerprint `factsHash` and a
+short `facts` list (the component's real dependencies, its top-level public Rust items,
+and its manifest packages). C0027 reports an approved component whose facts differ from
+the stored ones, and names what changed. An approved component with no `factsHash` was
+never reviewed against the code, and gets C0027 too.
+
+Only the owner approves: an agent can never write `status`, `factsHash` or `facts`,
+not even with approval for the spec write.
+
+C0027 is a warning. The root `.connor.md` line `require reviewed` turns it into the
+error C0028.
+
+Why it matters: "approved" must say something about the code that exists now.
+
+Example:
+
+    (approved with `uses` b; now `a` also calls `c`)
+
+    warning[C0027]: approved, but the code facts changed since: 1 new dependency (`c`)
+      --> a/.connor.jsonc
+
+Fix: read the description against the code. Change the `purpose` or the spec if they
+are no longer true, then run `connor approve a`. It prints what changed since the last
+approval.
+
+Suppress: you can suppress this finding. The target is the component itself:
+
+    allow C0027 a reason "review after the migration"
+
+Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
+"#;
+
+const C0028: &str = r#"C0028: under `require reviewed`, an approved component's code facts changed since the approval.
+
+The same finding as C0027, as an error: the root `.connor.md` says `require reviewed`.
+An approved component must match the facts it was approved against (`factsHash`).
+
+Why it matters: with `require reviewed`, a change to an approved component's
+dependencies, public items or packages cannot land until a human looks at the
+description again.
+
+Example:
+
+    .connor.md (root):
+      ```connor
+      component .
+      require reviewed
+      ```
+
+    error[C0028]: approved, but the code facts changed since: 1 new public item (`Function run`)
+      --> a/.connor.jsonc
+
+Fix: review the description against the code, then run `connor approve a` (or Approve
+in the chart).
+
+Suppress: you can suppress this finding. The target is the component itself:
+
+    allow C0028 a reason "approved in the next release review"
+
+Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
+"#;
+
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_code_has_a_page_that_names_it() {
-        for code in Code::ALL {
-            let page = code.explain();
-            assert!(
-                page.starts_with(&format!("{code}: ")),
-                "{code} page must start with its code"
-            );
-            assert!(page.contains("Example"), "{code} page needs an example");
-            assert!(page.contains("Fix:"), "{code} page needs a fix");
-            let stage = code.stage();
-            assert!(
-                page.contains(&format!(
-                    "Stage: {} of 4 ({})",
-                    stage.number(),
-                    stage.name()
-                )),
-                "{code} page must name its stage"
-            );
-        }
-    }
-
-    #[test]
-    fn fixable_codes_name_the_fix_flag() {
-        for code in Code::ALL {
-            let page = code.explain();
-            match code {
-                Code::C0001 | Code::C0005 | Code::C0007 | Code::C0026 => {
-                    assert!(page.contains("`connor check --fix` can fix this"), "{code}");
-                }
-                Code::C0004 => {
-                    assert!(page.contains("`connor check --fix --fix-uses` can fix this"));
-                }
-                _ => assert!(!page.contains("can fix this"), "{code}"),
-            }
-        }
-    }
-
-    #[test]
-    fn c0006_lists_every_allowable_code_and_no_other() {
-        let page = Code::C0006.explain();
-        let line = page
-            .lines()
-            .skip_while(|l| !l.contains("only these codes can be suppressed"))
-            .nth(1)
-            .unwrap();
-        for code in Code::ALL {
-            assert_eq!(
-                line.contains(&code.to_string()),
-                code.allowable(),
-                "{code} in the C0006 list: {line}"
-            );
-        }
-        let last = Code::ALL[Code::ALL.len() - 1];
-        assert!(page.contains(&format!("(C0001 to {last})")), "{page}");
-        assert!(!page.contains('{'), "unfilled placeholder: {page}");
-    }
-
-    #[test]
-    fn suppress_section_matches_allowable() {
-        for code in Code::ALL {
-            let page = code.explain();
-            if code.allowable() {
-                assert!(
-                    page.contains(&format!("allow {code} ")),
-                    "{code} page must show its `allow` line"
-                );
-            } else {
-                assert!(
-                    page.contains(&format!("you cannot suppress {code}")),
-                    "{code} page must say it cannot be suppressed"
-                );
-            }
-        }
-    }
-}
+#[path = "explain_test.rs"]
+mod tests;

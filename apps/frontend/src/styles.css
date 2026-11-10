@@ -2865,6 +2865,11 @@ textarea.agent-selection {
   background: var(--warn-bg);
   font-weight: 600;
 }
+.brief-reviewed {
+  font-size: var(--fs-sm);
+  color: var(--ok);
+  font-weight: 600;
+}
 .brief-node.dimmed {
   opacity: 0.35;
 }

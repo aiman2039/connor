@@ -695,13 +695,23 @@ impl ToolHelpers {
                 return Err(format!("writes to `{folder}/` are not allowed"));
             }
         }
-        if gate == Gate::Approved {
-            return Ok(None);
-        }
         let name = Path::new(rel)
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
+        // Approval is the owner's (`connor approve`, the chart): refused even when the
+        // user would approve the write.
+        if name == META_FILE {
+            let current = std::fs::read_to_string(path).ok();
+            if let Some(field) = ScopeHelpers::review_field_changed(current.as_deref(), proposed) {
+                return Err(format!(
+                    "agents cannot change `{field}` in `{META_FILE}`: only the owner approves a component (`connor approve` or Approve in the chart); keep `status`, `factsHash` and `facts` as they are"
+                ));
+            }
+        }
+        if gate == Gate::Approved {
+            return Ok(None);
+        }
         let reason = if name == crate::spec::SPEC_FILE {
             format!(
                 "`{name}` defines the component; changes need approval{}",
@@ -1366,6 +1376,56 @@ pub(crate) mod tests {
         assert!(matches!(
             outcome,
             ToolOutcome::NeedsApproval(Approval::Write { reason, .. }) if reason.contains("not a valid spec")
+        ));
+    }
+
+    #[tokio::test]
+    async fn agents_never_change_the_approval_even_when_approved() {
+        let root = repo();
+        std::fs::write(
+            root.join("a/.connor.jsonc"),
+            "{ \"title\": \"A\", \"status\": \"draft\" }",
+        )
+        .unwrap();
+        let ctx = ToolContext {
+            workspace_root: &root,
+            scope: "a",
+            thread_id: "t1",
+        };
+        for (old, new) in [
+            ("\"status\": \"draft\"", "\"status\": \"approved\""),
+            (
+                "\"status\": \"draft\"",
+                "\"status\": \"draft\", \"factsHash\": \"x\"",
+            ),
+        ] {
+            let outcome = ToolHelpers::execute(
+                &ctx,
+                "edit_file",
+                &json!({ "path": "a/.connor.jsonc", "old_string": old, "new_string": new }),
+                Gate::Approved,
+            )
+            .await;
+            let text = format!("{outcome:?}");
+            assert!(text.contains("agents cannot change"), "{text}");
+        }
+        assert!(
+            std::fs::read_to_string(root.join("a/.connor.jsonc"))
+                .unwrap()
+                .contains("\"draft\" }"),
+            "unchanged"
+        );
+        // Other fields still go through the normal approval.
+        let outcome = ToolHelpers::execute(
+            &ctx,
+            "edit_file",
+            &json!({ "path": "a/.connor.jsonc", "old_string": "\"A\"", "new_string": "\"A2\"" }),
+            Gate::Check,
+        )
+        .await;
+        assert!(matches!(
+            outcome,
+            ToolOutcome::NeedsApproval(Approval::Write { .. })
         ));
     }
 
