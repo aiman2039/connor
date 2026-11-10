@@ -71,6 +71,7 @@ fn typescript() -> String {
         crate::queue::ReviewItem,
         super::BlockedTarget,
         crate::spec::StatementProposal,
+        crate::spec::PurposeChange,
         super::UsageLogEntry,
         crate::agent::Approval,
         crate::agent::TodoStatus,

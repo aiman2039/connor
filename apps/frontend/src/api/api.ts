@@ -103,8 +103,8 @@ export const api = {
       ...(statements ? { statements } : {}),
     }),
   /** Writes statements a model proposed, after the user accepted them. */
-  acceptStatements: (folder: string, statements: string[]) =>
-    post<{ written: boolean }>('/api/graph/statements', { folder, statements }),
+  acceptStatements: (folder: string, statements: string[], purpose?: string) =>
+    post<{ written: boolean }>('/api/graph/statements', { folder, statements, ...(purpose ? { purpose } : {}) }),
   queueWiden: (threadId: string, target: string) =>
     post<ThreadQueue>(`/api/agent/threads/${threadId}/queue/widen`, { target }),
   usage: () =>

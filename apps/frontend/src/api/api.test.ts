@@ -62,6 +62,7 @@ describe('api client', () => {
     await api.queueSubmit('t1');
     await api.queueSubmit('t1', ['b/x.rs'], []);
     await api.acceptStatements('a', ['Saves once']);
+    await api.acceptStatements('a', [], 'New summary');
     await api.saveLayout('files', { a: [1, 2] });
     expect(calls).toEqual([
       { url: '/api/compile', method: 'POST', body: { goal: 'goal', scopeFolder: 'apps/cli', config }, contentType: 'application/json' },
@@ -73,6 +74,12 @@ describe('api client', () => {
         contentType: 'application/json',
       },
       { url: '/api/graph/statements', method: 'POST', body: { folder: 'a', statements: ['Saves once'] }, contentType: 'application/json' },
+      {
+        url: '/api/graph/statements',
+        method: 'POST',
+        body: { folder: 'a', statements: [], purpose: 'New summary' },
+        contentType: 'application/json',
+      },
       { url: '/api/graph/layout?mode=files', method: 'POST', body: { positions: { a: [1, 2] }, replace: false }, contentType: 'application/json' },
     ]);
   });

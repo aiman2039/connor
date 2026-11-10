@@ -19,10 +19,10 @@ use crate::graph::{
     GraphHelpers, GraphMode, LayoutSaveInput, LayoutSaveRequest, TraceResult, VersionedGraph,
 };
 use crate::scope::{
-    AtomicFile, ComponentStatus, ConnorFolderMeta, ConnorMetaLock, FlowEdge, FlowNode,
-    GraphScanHelpers, ScopeHelpers,
+    ComponentStatus, ConnorFolderMeta, ConnorMetaLock, FlowEdge, FlowNode, GraphScanHelpers,
+    ScopeHelpers,
 };
-use crate::spec::{SPEC_FILE, SpecEditor, SpecParser};
+use crate::spec::StatementWriter;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -857,19 +857,31 @@ impl RouteHelpers {
         }
         let (revised, source, warning) = Self::revision(&state, &body).await;
         let mut statements = None;
+        let mut shown_summary = revised.one_liner.clone();
         if let Some(folder) = &body.node.folder {
             let lock = ConnorMetaLock::acquire(&state.workspace_root, folder)?;
             // Keep fields this flow does not edit (declaredDeps, inferredEdges, allow).
             let existing = lock.read()?.unwrap_or_default();
-            let in_spec = Self::write_purpose(&state.workspace_root, folder, &revised.one_liner)?;
-            // The model's statements become `unverified` lines only when the user accepts
-            // them (`POST /api/graph/statements`); the response shows the exact lines.
-            statements = crate::spec::StatementWriter::preview(
+            let in_spec = StatementWriter::has_spec(&state.workspace_root, folder);
+            // The model's statements and new `purpose` reach `.connor.md` only when the user
+            // accepts them (`POST /api/graph/statements`); the response shows them.
+            statements = StatementWriter::review(
                 &state.workspace_root,
                 folder,
                 &revised.spec,
                 crate::spec::MODEL_REASON,
+                &revised.one_liner,
             )?;
+            if in_spec {
+                // The summary shown stays the spec's until the user accepts the new one.
+                if let Some(old) = statements
+                    .as_ref()
+                    .and_then(|p| p.purpose.as_ref())
+                    .and_then(|c| c.old.clone())
+                {
+                    shown_summary = old;
+                }
+            }
             lock.save(&ConnorFolderMeta {
                 title: Some(revised.title.clone()),
                 // The spec `purpose` is the one source when the component has a spec.
@@ -882,7 +894,7 @@ impl RouteHelpers {
         Ok(Json(json!({
             "node": {
                 "title": revised.title,
-                "oneLiner": revised.one_liner,
+                "oneLiner": shown_summary,
                 "paragraph": revised.paragraph,
                 "spec": body.node.spec,
             },
@@ -890,30 +902,6 @@ impl RouteHelpers {
             "source": source,
             "warning": warning,
         })))
-    }
-
-    /// Writes `summary` as the `purpose` of `<folder>/.connor.md`. False when the folder has
-    /// no `.connor.md` that parses; the caller then keeps the summary as `oneLiner`.
-    pub(super) fn write_purpose(
-        workspace_root: &std::path::Path,
-        folder: &str,
-        summary: &str,
-    ) -> Result<bool, BackendError> {
-        let folder = ScopeHelpers::normalize_rel_folder(folder);
-        let path = workspace_root.join(&folder).join(SPEC_FILE);
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            return Ok(false);
-        };
-        if SpecParser::parse(&text, &folder).is_err() || summary.trim().is_empty() {
-            return Ok(false);
-        }
-        if let Some(edited) = SpecEditor::set_purpose(&text, &folder, summary) {
-            AtomicFile::write(&path, edited.as_bytes()).map_err(|source| BackendError::Io {
-                path: path.display().to_string(),
-                source,
-            })?;
-        }
-        Ok(true)
     }
 
     /// The model's revision, or the deterministic one (`mock`, or the model failed).
@@ -1156,6 +1144,57 @@ mod tests {
         assert_eq!(out["source"], "deterministic");
         assert_eq!(out["warning"], "model unavailable: no key");
         assert_eq!(out["nodes"].as_array().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_revised_purpose_waits_for_the_user_and_is_written_on_accept() {
+        let root = repo();
+        std::fs::create_dir_all(root.join("core")).unwrap();
+        std::fs::write(root.join("core/.connor.jsonc"), r#"{ "title": "Core" }"#).unwrap();
+        let spec = "```connor\ncomponent core\npurpose \"Old summary\"\n```\n";
+        std::fs::write(root.join("core/.connor.md"), spec).unwrap();
+        let reply = r#"{"title":"Core","oneLiner":"New summary","paragraph":"P","spec":[]}"#;
+        let state = SharedState::new(root.to_path_buf(), scripted(&[reply]));
+        let out = RouteHelpers::revise_node(
+            State(Arc::clone(&state)),
+            Json(ReviseBody {
+                goal: String::new(),
+                config: HarnessConfig::default(),
+                node: node_payload("core"),
+                comments: vec!["c".to_string()],
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(
+            out["statements"]["purpose"],
+            json!({ "old": "Old summary", "new": "New summary" })
+        );
+        assert_eq!(
+            out["node"]["oneLiner"], "Old summary",
+            "the spec's until accepted"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("core/.connor.md")).unwrap(),
+            spec,
+            "nothing written before accepting"
+        );
+        let meta = ScopeHelpers::read_connor_meta(&root, "core")
+            .unwrap()
+            .unwrap();
+        assert_eq!(meta.one_liner, None, "no copy in .connor.jsonc");
+
+        let (status, accepted) = super::super::tests::call(
+            state,
+            "POST",
+            "/api/graph/statements",
+            Some(json!({ "folder": "core", "statements": [], "purpose": "New summary" })),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK, "{accepted}");
+        let text = std::fs::read_to_string(root.join("core/.connor.md")).unwrap();
+        assert!(text.contains("purpose \"New summary\""), "{text}");
     }
 
     #[tokio::test]

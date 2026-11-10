@@ -131,7 +131,8 @@ export default function App() {
 
   // Node inspector comment draft
   const [nodeCommentDraft, setNodeCommentDraft] = useState('');
-  const proposedStatements = useProposedStatements(notify, notifyError);
+  // After an accepted model change is written, the chart reloads in its mode.
+  const proposedStatements = useProposedStatements(notify, notifyError, () => void loadGraphMode(graphModeRef.current));
   const evidenceRun = useEvidenceRun(setCheckData, notifyError);
   const healthInfo = useHealth();
   const { modelLabel, healthState, refreshHealth } = healthInfo;

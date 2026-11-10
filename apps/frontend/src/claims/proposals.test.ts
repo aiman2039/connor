@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StatementProposal } from '../api/types.js';
-import { mergeProposals, proposalDiff } from './proposals.js';
+import { mergeProposals, proposalDiff, proposalTitle } from './proposals.js';
 
 const proposal = (folder: string, statements: string[]): StatementProposal => ({
   folder,
@@ -8,6 +8,7 @@ const proposal = (folder: string, statements: string[]): StatementProposal => ({
   statements,
   lines: statements.map((s) => `unverified "${s}" reason "proposed by model"`),
   reason: '`.connor.md` defines the component; changes need approval',
+  purpose: null,
 });
 
 describe('statement proposals', () => {
@@ -17,6 +18,13 @@ describe('statement proposals', () => {
       ['b', 'y'],
       ['a', 'z'],
     ]);
+  });
+
+  it('names what the write changes', () => {
+    expect(proposalTitle(proposal('a', ['x']))).toBe('Write 1 model statement?');
+    const both = { ...proposal('a', ['x', 'y']), purpose: { old: 'Old', new: 'New' } };
+    expect(proposalTitle(both)).toBe('Write the summary and 2 model statements?');
+    expect(proposalTitle({ ...proposal('a', []), purpose: { old: null, new: 'New' } })).toBe('Write the summary?');
   });
 
   it('shows the exact lines a write adds', () => {

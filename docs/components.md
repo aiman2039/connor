@@ -282,8 +282,11 @@ component's block only after the user accepts them. The web shows the exact line
 adds, with the approval text an agent's spec write shows (`Tightens: adds …`), and Accept or
 Reject; nothing is written before Accept. A queue submit waits for the decision
 (`confirm` in its reply; Reject submits the answers without the lines; `/bisect submit
-accept` or `/bisect submit reject` in the TUI). A revise or refresh saves the description
-and returns the lines as `statements`; Accept sends them to `POST /api/graph/statements`. A
+accept` or `/bisect submit reject` in the TUI). A revise or refresh saves the title and
+paragraph and returns the lines as `statements`, with `purpose: {old, new}` when the model's
+summary differs from the spec's `purpose` (the card shows both; the spec keeps the old one
+until Accept). Accept sends them to `POST /api/graph/statements` (`folder`, `statements`,
+`purpose`). A component without a spec keeps its summary as `oneLiner`. A
 statement already in the block is not added twice. A reviewer turns one into a `holds` by
 naming the tests that prove it. No prose goes into `.connor.jsonc`.
 

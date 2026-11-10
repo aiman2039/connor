@@ -13881,6 +13881,12 @@
       {
         "path": "connor_backend::routes::facts::AcceptStatementsBody",
         "kind": "Field",
+        "name": "purpose",
+        "signature": "pub purpose: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::facts::AcceptStatementsBody",
+        "kind": "Field",
         "name": "statements",
         "signature": "pub statements: Vec<String, Global>"
       },
@@ -18583,6 +18589,12 @@
       {
         "path": "connor_backend::spec::holds::StatementProposal",
         "kind": "Field",
+        "name": "purpose",
+        "signature": "pub purpose: Option<PurposeChange>"
+      },
+      {
+        "path": "connor_backend::spec::holds::StatementProposal",
+        "kind": "Field",
         "name": "reason",
         "signature": "pub reason: String"
       },
@@ -18969,6 +18981,42 @@
         "kind": "StaticMethod",
         "name": "summary",
         "signature": "pub fn summary(workspace_root: &std::path::Path, folder: &str, one_liner: Option<&str>) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::proposal",
+        "kind": "Struct",
+        "name": "PurposeChange",
+        "signature": "pub struct PurposeChange"
+      },
+      {
+        "path": "connor_backend::spec::proposal::PurposeChange",
+        "kind": "Field",
+        "name": "new",
+        "signature": "pub new: String"
+      },
+      {
+        "path": "connor_backend::spec::proposal::PurposeChange",
+        "kind": "Field",
+        "name": "old",
+        "signature": "pub old: Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::proposal::StatementWriter",
+        "kind": "StaticMethod",
+        "name": "has_spec",
+        "signature": "pub fn has_spec(workspace_root: &Path, folder: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::spec::proposal::StatementWriter",
+        "kind": "StaticMethod",
+        "name": "review",
+        "signature": "pub fn review( workspace_root: &Path, folder: &str, statements: &[String], reason: &str, purpose: &str ) -> Result<Option<StatementProposal>, BackendError>"
+      },
+      {
+        "path": "connor_backend::spec::proposal::StatementWriter",
+        "kind": "StaticMethod",
+        "name": "set_purpose",
+        "signature": "pub fn set_purpose(workspace_root: &Path, folder: &str, purpose: &str) -> Result<bool, BackendError>"
       }
     ],
     "apps/backend/src/text": [
