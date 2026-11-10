@@ -3,11 +3,23 @@ import { Popover } from '../ui/Popover.js';
 import { Select } from '../ui/Select.js';
 import { modeLabel } from './ToolbarNav.js';
 
-const MODES: GraphMode[] = ['files', 'functions', 'components'];
+/** A graph view: a graph mode, or the dependency matrix (it replaces the chart). */
+export type GraphView = GraphMode | 'matrix';
+
+export const GRAPH_VIEWS: readonly GraphView[] = ['components', 'matrix', 'files', 'functions'];
+
+/** The view shown: the matrix is on only in the components mode. */
+export function graphView(graphMode: GraphMode, matrixOn: boolean): GraphView {
+  return matrixOn && graphMode === 'components' ? 'matrix' : graphMode;
+}
+
+export function viewLabel(view: GraphView): string {
+  return view === 'matrix' ? 'Matrix' : modeLabel(view);
+}
 
 interface Props {
-  graphMode: GraphMode;
-  onMode: (mode: GraphMode) => void;
+  view: GraphView;
+  onView: (view: GraphView) => void;
   deps: boolean;
   data: boolean;
   tree: boolean;
@@ -16,26 +28,32 @@ interface Props {
   toggleTree: () => void;
 }
 
-/** The graph view (a select on narrow screens, buttons on wide ones) and the edge layers. */
-export function ViewSwitch({ graphMode, onMode, deps, data, tree, toggleDeps, toggleData, toggleTree }: Props) {
+/** The graph view (a select on narrow screens, buttons on wide ones) and the edge kinds. */
+export function ViewSwitch({ view, onView, deps, data, tree, toggleDeps, toggleData, toggleTree }: Props) {
   return (
     <>
-      <Select<GraphMode>
+      <Select<GraphView>
         className="graph-select"
-        value={graphMode}
+        value={view}
         aria-label="Graph view"
-        options={MODES.map((m) => ({ value: m, label: modeLabel(m) }))}
-        onChange={onMode}
+        options={GRAPH_VIEWS.map((v) => ({ value: v, label: viewLabel(v) }))}
+        onChange={onView}
       />
       <div className="seg graph-seg" role="group" aria-label="Graph view">
-        {MODES.map((m) => (
-          <button key={m} className={graphMode === m ? 'on' : ''} onClick={() => onMode(m)}>
-            {modeLabel(m)}
+        {GRAPH_VIEWS.map((v) => (
+          <button
+            key={v}
+            className={view === v ? 'on' : ''}
+            aria-pressed={view === v}
+            title={v === 'matrix' ? 'Dependency matrix of all components' : undefined}
+            onClick={() => onView(v)}
+          >
+            {viewLabel(v)}
           </button>
         ))}
       </div>
-      <Popover label="Layers" title="Edge layers">
-        <div className="seg" role="group" aria-label="Edge layers">
+      <Popover label="Edges" title="Edge kinds: dependencies, data flow, folder tree">
+        <div className="seg" role="group" aria-label="Edge kinds">
           <button className={deps ? 'on' : ''} aria-pressed={deps} onClick={toggleDeps}>
             Deps
           </button>

@@ -21,10 +21,13 @@ interface Props {
   /** Graph data source, e.g. `repo-static+scip · components · 1a2b3c4d`. */
   source: string;
   graphCommit: string;
+  /** Scans the repository again (the index badge). */
+  onRescan: () => void;
+  busy: boolean;
 }
 
 /** The top bar: brand and scope switch, page tabs, health and graph badges. */
-export function TopBar({ activeTab, setActiveTab, scope, onScope, onRefreshUsage, health, healthState, modelAnswered, gateOff, source, graphCommit }: Props) {
+export function TopBar({ activeTab, setActiveTab, scope, onScope, onRefreshUsage, health, healthState, modelAnswered, gateOff, source, graphCommit, onRescan, busy }: Props) {
   const reachable = serverReachable(healthState);
   return (
     <header className="topbar">
@@ -60,7 +63,7 @@ export function TopBar({ activeTab, setActiveTab, scope, onScope, onRefreshUsage
           Usage
         </button>
         <button className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}>
-          Rules
+          Settings
         </button>
       </nav>
       <div className="actions">
@@ -74,9 +77,15 @@ export function TopBar({ activeTab, setActiveTab, scope, onScope, onRefreshUsage
           </span>
         )}
         {reachable && (
-          <span className="badge" title={`Graph data: ${source} (repo-static = folder scan, +scip = code index)`}>
+          <button
+            className="badge index-badge"
+            title={`Graph data: ${source} (repo-static = folder scan, +scip = code index). Click to scan the repository again (also ⌘K rescan).`}
+            disabled={busy}
+            onClick={onRescan}
+          >
+            <Icon name="scan" size={11} />
             {source.includes('scip') ? 'Code index ready' : 'Folder scan only'}
-          </span>
+          </button>
         )}
         {graphCommit && <span className="badge mono">{graphCommit.slice(0, 8)}</span>}
       </div>

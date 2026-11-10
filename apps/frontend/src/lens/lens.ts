@@ -32,6 +32,11 @@ export function lensForKey(key: string): Lens | null {
   return key.length === 1 && index >= 0 ? LENSES[index]!.id : null;
 }
 
+/** True when `lens` offers the layer view (`By layer`): the Schematic and Code lenses. */
+export function layerLens(lens: Lens): boolean {
+  return lens === 'schematic' || lens === 'structure';
+}
+
 /** True when `lens` draws the claims of a check run, so the chart runs one. */
 export function needsCheck(lens: Lens): boolean {
   return lens === 'schematic' || lens === 'rules' || lens === 'flow';

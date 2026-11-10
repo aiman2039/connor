@@ -51,7 +51,10 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   components on its own level. A symbol opens its file at the line. The backend part is
   `GET /api/search?query=` → `{folders, files, symbols: [{name, kind, file, line}],
   symbolsNote}` (`symbolsNote` says why symbols are missing when there is no SCIP index).
-- **Layers**: which edge kinds to draw.
+- **Graph view**: Components, Matrix, Files, Functions (Matrix is the dependency matrix
+  of the components view, below). **Edges**: which edge kinds to draw (Deps, Data, Tree).
+- **Rescan**: the index badge in the top bar (`Code index ready` / `Folder scan only`)
+  scans the repository again; so does `rescan` in the ⌘K palette.
 - **Lens** (components view): one segmented control (a themed Select on a narrow
   toolbar) picks what the edge colors mean; exactly one lens is active, remembered in this
   browser (`connor.lens`, default Schematic). Keys `1`–`7` switch it while the canvas (or
@@ -72,6 +75,8 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     the place along the band). On
     this repo's backend level: 53 edges, against 94 in Code.
   - Code: plain dependency edges.
+  Schematic and Code have "By layer" in Options (see Layer below); the other lenses do not
+  use the layer view.
   - Rules: the check overlay (Violations below) and Boundaries; Recheck runs the check again.
   - Flow: one flow with playback.
   - Change: Compare, History (Trend), Heat and Stale.
@@ -79,7 +84,7 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   - Thread: the thread overlay.
   Data a lens loaded (a trace, a compare, a picked flow) stays when you switch away and
   shows again when you switch back. **Options** shows the controls of the active lens and
-  the filters that work in every lens: Route, Role, Outside, By layer, Trace.
+  the filters that work in every lens: Route, Role, Outside, Trace.
 - **Overlays** (what each lens draws):
   - Route: the shortest dependency route from the selected node to the next node you click.
   - Role: show only components with one role.
@@ -177,7 +182,7 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   dash (dotted: in code, not declared; `2 4`: declared only) and a runtime sighting is
   the runtime color; the legend's `Marks` group names them. Marks are not findings: never
   red, and an edge the check does not count keeps its faint dashed look.
-- **Matrix** (toolbar or canvas menu "Dependency matrix", components view): a dependency
+- **Matrix** (graph view switch or canvas menu "Dependency matrix", components view): a dependency
   structure matrix of all components in place of the chart. Row uses column; a cell counts
   the symbols that cross (calls plus types, HTTP routes, a manifest line counts 1). Cells
   are colored by `connor check` (run when the matrix opens): green = declared `uses`, red =

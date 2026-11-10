@@ -1,7 +1,7 @@
 import type { OutsidePref } from '../chart/density.js';
 import { Popover } from '../ui/Popover.js';
 import { Select } from '../ui/Select.js';
-import { LENSES, type Lens } from './lens.js';
+import { LENSES, layerLens, type Lens } from './lens.js';
 import { LensControls, type LensControlsProps } from './LensControls.js';
 
 /** Filters that work in every lens. */
@@ -9,7 +9,6 @@ export interface FilterProps {
   route: { picking: boolean; shown: boolean; canStart: boolean; onToggle: () => void; onClear: () => void };
   role: { value: string; roles: readonly string[]; disabled: boolean; onChange: (role: string) => void };
   outside: { value: OutsidePref; hidden: boolean; disabled: boolean; onChange: (pref: OutsidePref) => void };
-  layer: { on: boolean; disabled: boolean; title: string; onToggle: () => void };
   trace: { canRun: boolean; shown: boolean; onRun: () => void; onClear: () => void };
 }
 
@@ -28,7 +27,7 @@ export function ChartToolbar({ lens, onLens, enabled, filters, controls }: Props
   const active = [
     (filters.route.picking || filters.route.shown) && 'route',
     filters.role.value && 'role',
-    filters.layer.on && 'layer',
+    enabled && layerLens(lens) && controls.layer.on && 'layer',
     filters.trace.shown && 'trace',
   ].filter((x): x is string => Boolean(x));
   const current = enabled ? lens : 'structure';
@@ -72,7 +71,7 @@ export function ChartToolbar({ lens, onLens, enabled, filters, controls }: Props
   );
 }
 
-function Filters({ route, role, outside, layer, trace }: FilterProps) {
+function Filters({ route, role, outside, trace }: FilterProps) {
   return (
     <>
       <span className="overlay-label">Route</span>
@@ -111,13 +110,6 @@ function Filters({ route, role, outside, layer, trace }: FilterProps) {
         ]}
         onChange={(v) => outside.onChange(v as OutsidePref)}
       />
-
-      <span className="overlay-label">Layer</span>
-      <div className="overlay-row">
-        <button className={layer.on ? 'on' : ''} aria-pressed={layer.on} disabled={layer.disabled} title={layer.title} onClick={layer.onToggle}>
-          By layer
-        </button>
-      </div>
 
       <span className="overlay-label">Trace</span>
       <div className="overlay-row">
