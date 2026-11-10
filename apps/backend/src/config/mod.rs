@@ -252,3 +252,26 @@ impl ConfigHelpers {
 }
 
 type ToggleDefId = String;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_prompt_carries_the_whole_agents_chain_in_order() {
+        let chain = [
+            ("AGENTS.md".to_string(), "Root rule.".to_string()),
+            ("a/AGENTS.md".to_string(), "Scope rule.".to_string()),
+        ];
+        let prompt = ConfigHelpers::compile_system_prompt(&CompilePromptInput {
+            config: &HarnessConfig::default(),
+            goal: "g",
+            scope_folder: "a",
+            agents_chain: &chain,
+        });
+        let root = prompt.find("Root rule.").unwrap();
+        let scope = prompt.find("Scope rule.").unwrap();
+        assert!(root < scope, "{prompt}");
+        assert!(prompt.contains("## AGENTS.md [a/AGENTS.md]"), "{prompt}");
+    }
+}

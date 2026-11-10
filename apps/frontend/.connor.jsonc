@@ -1,8 +1,8 @@
 // Frontend application metadata (JSONC)
 {
   "title": "connor-frontend",
-  "oneLiner": "Unified React Flow canvas, Main/Scoped Chat, One-by-One review card, and OAuth/Usage views.",
-  "paragraph": "Combines ai-flow's React Flow canvas and progressive disclosure with ai-proxy's OAuth Browser/Device flows, Model selector, Usage/Context logs, and the One-by-One review queue.",
+  "oneLiner": "Unified React Flow canvas, Main/Scoped Chat, One-by-One review card, and provider/usage views.",
+  "paragraph": "Combines ai-flow's React Flow canvas and progressive disclosure with ai-proxy's provider keys, Model selector, Usage/Context logs, and the One-by-One review queue.",
   "status": "approved",
   "checks": [
     {"command": ["npm", "--prefix", "apps/frontend", "test"]},

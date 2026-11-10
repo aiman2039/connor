@@ -1156,6 +1156,23 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_shell_string_is_never_a_command() {
+        // Runs nothing, so it also runs inside the evidence sandbox.
+        let root = repo();
+        for input in [
+            json!({ "argv": "ls -la" }),
+            json!({ "argv": [] }),
+            json!({}),
+        ] {
+            let out = run(&root, ".", "run_command", input).await;
+            assert_eq!(
+                content(&out),
+                ("`argv` must be a non-empty array of strings", true)
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn commands_follow_the_allowlist() {
         let root = repo();
         let out = run(&root, ".", "run_command", json!({ "argv": ["ls", "a"] })).await;
