@@ -8761,6 +8761,188 @@
         "signature": "pub diagnostics: Vec<Diagnostic, Global>"
       }
     ],
+    "apps/backend/src/check/compose": [
+      {
+        "path": "connor_backend::check::compose::trace",
+        "kind": "Struct",
+        "name": "TraceBreak",
+        "signature": "pub struct TraceBreak"
+      },
+      {
+        "path": "connor_backend::check::compose::trace",
+        "kind": "Struct",
+        "name": "TraceFields",
+        "signature": "pub struct TraceFields"
+      },
+      {
+        "path": "connor_backend::check::compose::trace",
+        "kind": "Struct",
+        "name": "TraceStream",
+        "signature": "pub struct TraceStream"
+      },
+      {
+        "path": "connor_backend::check::compose::trace",
+        "kind": "Struct",
+        "name": "TraceVerifier",
+        "signature": "pub struct TraceVerifier"
+      },
+      {
+        "path": "connor_backend::check::compose::trace",
+        "kind": "Struct",
+        "name": "TraceVerifyInput",
+        "signature": "pub struct TraceVerifyInput<'a, R> where R: Read,"
+      },
+      {
+        "path": "connor_backend::check::compose::trace",
+        "kind": "Struct",
+        "name": "TraceVerifyReport",
+        "signature": "pub struct TraceVerifyReport"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceBreak",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceBreak",
+        "kind": "Field",
+        "name": "message",
+        "signature": "pub message: String"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceFields",
+        "kind": "Field",
+        "name": "event",
+        "signature": "pub event: String"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceFields",
+        "kind": "Field",
+        "name": "from",
+        "signature": "pub from: String"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceFields",
+        "kind": "Field",
+        "name": "instance",
+        "signature": "pub instance: String"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceFields",
+        "kind": "Field",
+        "name": "machine",
+        "signature": "pub machine: String"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceFields",
+        "kind": "Field",
+        "name": "to",
+        "signature": "pub to: String"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceFields",
+        "kind": "Method",
+        "name": "map",
+        "signature": "pub fn map(&mut self, mapping: &str) -> Result<(), String>"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceStream",
+        "kind": "Field",
+        "name": "broken",
+        "signature": "pub broken: Option<TraceBreak>"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceStream",
+        "kind": "Field",
+        "name": "instance",
+        "signature": "pub instance: Option<String>"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceStream",
+        "kind": "Field",
+        "name": "machine",
+        "signature": "pub machine: String"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceStream",
+        "kind": "Field",
+        "name": "runs",
+        "signature": "pub runs: usize"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceStream",
+        "kind": "Field",
+        "name": "steps",
+        "signature": "pub steps: usize"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceVerifier",
+        "kind": "StaticMethod",
+        "name": "verify",
+        "signature": "pub fn verify<R>(input: TraceVerifyInput<'_, R>) -> Result<TraceVerifyReport, String> where R: Read,"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceVerifyInput",
+        "kind": "Field",
+        "name": "fields",
+        "signature": "pub fields: &'a TraceFields"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceVerifyInput",
+        "kind": "Field",
+        "name": "machine",
+        "signature": "pub machine: Option<&'a str>"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceVerifyInput",
+        "kind": "Field",
+        "name": "max_bytes",
+        "signature": "pub max_bytes: u64"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceVerifyInput",
+        "kind": "Field",
+        "name": "reader",
+        "signature": "pub reader: R"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceVerifyInput",
+        "kind": "Field",
+        "name": "specs",
+        "signature": "pub specs: &'a [Spec]"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceVerifyReport",
+        "kind": "Field",
+        "name": "lines",
+        "signature": "pub lines: usize"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceVerifyReport",
+        "kind": "Field",
+        "name": "skipped",
+        "signature": "pub skipped: usize"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceVerifyReport",
+        "kind": "Field",
+        "name": "streams",
+        "signature": "pub streams: Vec<TraceStream, Global>"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceVerifyReport",
+        "kind": "Field",
+        "name": "unknown",
+        "signature": "pub unknown: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::check::compose::trace::TraceVerifyReport",
+        "kind": "Method",
+        "name": "failed",
+        "signature": "pub fn failed(&self) -> bool"
+      }
+    ],
     "apps/backend/src/check/coverage": [
       {
         "path": "connor_backend::check::coverage",
@@ -25409,6 +25591,12 @@
       {
         "path": "apps/frontend/src/api/types::SpecView",
         "kind": "Field",
+        "name": "compositions",
+        "signature": "compositions?: { name: string; line: number; machines: { folder?: string; name: string }[] }[]"
+      },
+      {
+        "path": "apps/frontend/src/api/types::SpecView",
+        "kind": "Field",
         "name": "flows",
         "signature": "flows: SpecFlow[]"
       },
@@ -30869,6 +31057,126 @@
         "kind": "Function",
         "name": "MachineList",
         "signature": "function MachineList({ component, check, onOpen }: Props)"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample",
+        "kind": "Function",
+        "name": "counterexamples",
+        "signature": "function counterexamples( component: string, machine: Pick<SpecMachine, 'name'>, specs: readonly SpecView[], diagnostics: readonly CheckDiagnostic[], ): Counterexample[]"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample",
+        "kind": "Function",
+        "name": "parseTrace",
+        "signature": "function parseTrace(message: string): { headline: string; trace: ParsedTrace } | null"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample",
+        "kind": "Function",
+        "name": "traceMarks",
+        "signature": "function traceMarks(trace: ParsedTrace, machine: Pick<SpecMachine, 'name' | 'transitions'>): TraceMarks"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample",
+        "kind": "Interface",
+        "name": "Counterexample",
+        "signature": "interface Counterexample"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample",
+        "kind": "Interface",
+        "name": "ParsedTrace",
+        "signature": "interface ParsedTrace"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample",
+        "kind": "Interface",
+        "name": "TraceMarks",
+        "signature": "interface TraceMarks"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample",
+        "kind": "Interface",
+        "name": "TraceState",
+        "signature": "interface TraceState"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample::Counterexample",
+        "kind": "Field",
+        "name": "component",
+        "signature": "component: string"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample::Counterexample",
+        "kind": "Field",
+        "name": "composition",
+        "signature": "composition: string"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample::Counterexample",
+        "kind": "Field",
+        "name": "headline",
+        "signature": "headline: string"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample::Counterexample",
+        "kind": "Field",
+        "name": "line",
+        "signature": "line: number | null"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample::Counterexample",
+        "kind": "Field",
+        "name": "trace",
+        "signature": "trace: ParsedTrace"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample::ParsedTrace",
+        "kind": "Field",
+        "name": "hidden",
+        "signature": "hidden: number"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample::ParsedTrace",
+        "kind": "Field",
+        "name": "states",
+        "signature": "states: TraceState[]"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample::TraceMarks",
+        "kind": "Field",
+        "name": "edges",
+        "signature": "edges: Map<string, number[]>"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample::TraceMarks",
+        "kind": "Field",
+        "name": "last",
+        "signature": "last: string | null"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample::TraceMarks",
+        "kind": "Field",
+        "name": "states",
+        "signature": "states: Map<string, number[]>"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample::TraceState",
+        "kind": "Field",
+        "name": "at",
+        "signature": "at: Record<string, string>"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample::TraceState",
+        "kind": "Field",
+        "name": "index",
+        "signature": "index: number"
+      },
+      {
+        "path": "apps/frontend/src/machines/counterexample::TraceState",
+        "kind": "Field",
+        "name": "via",
+        "signature": "via: string | null"
       },
       {
         "path": "apps/frontend/src/machines/livePhase",
