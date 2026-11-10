@@ -1288,6 +1288,61 @@ async fn agent_threads_work_in_their_own_worktree() {
 }
 
 #[tokio::test]
+async fn thread_compare_gives_the_uses_its_worktree_changed() {
+    let root = repo().canonical();
+    write(
+        &root,
+        "a/.connor.jsonc",
+        "{ \"title\": \"A\", \"oneLiner\": \"a\" }",
+    );
+    write(
+        &root,
+        "b/.connor.jsonc",
+        "{ \"title\": \"B\", \"oneLiner\": \"b\" }",
+    );
+    git(&root, &["init", "-q"]);
+    git(&root, &["config", "user.email", "t@t"]);
+    git(&root, &["config", "user.name", "t"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "base"]);
+    let state = SharedState::new(root.to_path_buf(), scripted(&[]));
+    let (status, created) = call(
+        Arc::clone(&state),
+        "POST",
+        "/api/agent/threads",
+        Some(json!({ "scope": "a" })),
+    )
+    .await;
+    assert_eq!(status, 200, "{created}");
+    let id = created["id"].as_str().unwrap().to_string();
+    let dir = root.join(created["worktree"]["path"].as_str().unwrap());
+    // The thread declares a new dependency in its worktree only.
+    write(
+        &dir,
+        "a/.connor.md",
+        "# A\n\n```connor\ncomponent a\nuses b\n```\n",
+    );
+    let uri = format!("/api/agent/threads/{id}/compare");
+    let (status, diff) = call(Arc::clone(&state), "GET", &uri, None).await;
+    assert_eq!(status, 200, "{diff}");
+    assert_eq!(diff["addedEdges"], json!([["a", "b"]]));
+    assert_eq!(diff["removedEdges"], json!([]));
+    assert!(!root.join("a/.connor.md").exists(), "main tree untouched");
+
+    let (status, plain) = call(
+        Arc::clone(&state),
+        "POST",
+        "/api/agent/threads",
+        Some(json!({ "scope": "a", "worktree": false })),
+    )
+    .await;
+    assert_eq!(status, 200, "{plain}");
+    let plain_id = plain["id"].as_str().unwrap();
+    let uri = format!("/api/agent/threads/{plain_id}/compare");
+    assert_eq!(call(state, "GET", &uri, None).await.0, 400);
+}
+
+#[tokio::test]
 async fn non_git_repos_run_threads_in_the_main_tree() {
     let repo_dir = repo();
     let state = SharedState::new(repo_dir.to_path_buf(), scripted(&[]));

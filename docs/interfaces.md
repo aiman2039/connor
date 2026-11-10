@@ -63,6 +63,13 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     proven step its witness path from `connor check` (one call site per hop; click one to
     open the file at that line). An open step (C0011) is dashed and says why it has no
     witness. "All steps" draws the whole flow again.
+  - Thread: show one agent thread on the chart. The card that holds the thread's scope
+    gets a blue ring; cards with files its worktree changed get an amber border. Arrows:
+    green = a `uses` the thread added, red dashed = one it removed (its worktree against
+    its base commit), amber dashed = its open change requests (`request_change`), blue
+    dotted = its delegated sub-agents (`delegate`). The footer counts them. A thread in
+    the main tree (no worktree) shows only its scope, requests and sub-agents. The
+    overlay reloads when the thread saves.
   - Compare: diff the components graph at a base revision (default `HEAD~10`) with the
     working tree.
   - History: "Trend" draws a small line of findings per commit on each component card

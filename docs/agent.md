@@ -190,7 +190,10 @@ Work in place instead: `--no-worktree` (chat, tui) or `CONNOR_WORKTREES=off` for
 new thread.
 
 HTTP API: `GET /api/agent/threads/{id}/diff`, `POST /api/agent/threads/{id}/worktree`
-with `{"action":"remove"}`.
+with `{"action":"remove"}`. `GET /api/agent/threads/{id}/compare` gives the components
+and declared dependencies (`uses`) the worktree added or removed against its base commit,
+uncommitted changes included (same shape as `GET /api/graph/compare`); a thread with no
+worktree, or a removed one, is a 400. The chart's thread overlay draws it.
 
 Archive and delete threads (TUI and web):
 
