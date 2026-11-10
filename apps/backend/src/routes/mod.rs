@@ -31,6 +31,7 @@ mod run_actions;
 mod search;
 mod setup;
 mod spec_api;
+mod sse;
 mod usage;
 mod worktree_apply;
 

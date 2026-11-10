@@ -151,7 +151,9 @@ A web run is a background task on the server: `POST /api/agent/threads/{id}/star
 `{"message": {...}}`, `{"decision": {"decision": ...}}`, `{"command": {"argv": [...]}}` or
 `{"compact": {...}}` answers at once (202). `GET /api/agent/threads/{id}/events` streams
 the run as Server-Sent Events (`agent` events, then one `end` event; a reconnect continues
-after `Last-Event-ID`). The run goes on when the client leaves; opening the thread again
+after `Last-Event-ID`). Each SSE route (this one and `GET /api/agent/attention/events`)
+sends a `: open` comment at once and a keep-alive comment every 15 s with no event, so a
+client behind a proxy sees the stream open. The run goes on when the client leaves; opening the thread again
 shows `running` and follows it. `POST .../cancel` stops it. The other thread requests that
 change the thread answer 409 during a run.
 
