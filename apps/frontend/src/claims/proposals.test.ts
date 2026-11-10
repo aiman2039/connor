@@ -22,9 +22,9 @@ describe('statement proposals', () => {
 
   it('names what the write changes', () => {
     expect(proposalTitle(proposal('a', ['x']))).toBe('Write 1 model statement?');
-    const both = { ...proposal('a', ['x', 'y']), purpose: { old: 'Old', new: 'New' } };
+    const both = { ...proposal('a', ['x', 'y']), purpose: { old: 'Old', new: 'New', file: 'a/.connor.md' } };
     expect(proposalTitle(both)).toBe('Write the summary and 2 model statements?');
-    expect(proposalTitle({ ...proposal('a', []), purpose: { old: null, new: 'New' } })).toBe('Write the summary?');
+    expect(proposalTitle({ ...proposal('a', []), purpose: { old: null, new: 'New', file: 'a/.connor.jsonc' } })).toBe('Write the summary?');
   });
 
   it('shows the exact lines a write adds', () => {

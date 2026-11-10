@@ -367,13 +367,18 @@ reason: string,
 purpose: PurposeChange | null, };
 
 /**
- * The `purpose` line a model proposed, with the one in the spec now.
+ * The summary a model proposed, with the one there now.
  */
 export type PurposeChange = { 
 /**
- * The `purpose` now; `None` when the spec has none.
+ * The summary now; `None` when there is none.
  */
-old: string | null, new: string, };
+old: string | null, new: string, 
+/**
+ * The repo-relative file it goes into: the `purpose` of `.connor.md`, or `oneLiner`
+ * of `.connor.jsonc` when the folder has no spec.
+ */
+file: string, };
 
 export type UsageLogEntry = { id: string, timestampMs: number, model: string, source: string, scopeFolder: string, inputTokens: number, outputTokens: number, cachedTokens: number, 
 /**

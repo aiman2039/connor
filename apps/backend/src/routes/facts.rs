@@ -249,13 +249,13 @@ impl RouteHelpers {
         let lock = ConnorMetaLock::acquire(&state.workspace_root, folder)?;
         let existing = lock.read()?.unwrap_or_default();
         let in_spec = StatementWriter::has_spec(&state.workspace_root, folder);
-        // The new `purpose` and statements wait for the user (`POST /api/graph/statements`).
+        // The new summary and statements wait for the user (`POST /api/graph/statements`).
         let statements =
             StatementWriter::review(&state.workspace_root, folder, spec, MODEL_REASON, one_liner)?;
         lock.save(&ConnorFolderMeta {
             title: Some(title.clone()),
-            // The spec `purpose` is the one source when the component has a spec.
-            one_liner: (!in_spec).then(|| one_liner.clone()),
+            // No copy of the spec `purpose`; a new `oneLiner` waits for the user.
+            one_liner: existing.one_liner.clone().filter(|_| !in_spec),
             paragraph: Some(paragraph.clone()),
             // The owner approves the new text (`connor approve`, the chart); until then the
             // stored approval (`factsHash`, `facts`) stays as it was.
@@ -405,11 +405,26 @@ mod tests {
         // The model's statements wait for the user; accepting writes the exact lines.
         assert_eq!(body["statements"][0]["path"], "a/.connor.md");
         assert!(!root.join("a/.connor.md").exists(), "nothing written yet");
+        let proposal = &body["statements"][0];
+        assert_eq!(
+            proposal["purpose"],
+            json!({ "old": "old a", "new": "Reads notes", "file": "a/.connor.jsonc" })
+        );
+        let before = ScopeHelpers::read_connor_meta(&root, "a").unwrap().unwrap();
+        assert_eq!(
+            before.one_liner.as_deref(),
+            Some("old a"),
+            "summary waits too"
+        );
         let (status, accepted) = call(
             Arc::clone(&state),
             "POST",
             "/api/graph/statements",
-            Some(json!({ "folder": "a", "statements": body["statements"][0]["statements"] })),
+            Some(json!({
+                "folder": "a",
+                "statements": proposal["statements"],
+                "purpose": proposal["purpose"]["new"],
+            })),
         )
         .await;
         assert_eq!(

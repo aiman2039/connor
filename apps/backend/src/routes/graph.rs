@@ -863,8 +863,8 @@ impl RouteHelpers {
             // Keep fields this flow does not edit (declaredDeps, inferredEdges, allow).
             let existing = lock.read()?.unwrap_or_default();
             let in_spec = StatementWriter::has_spec(&state.workspace_root, folder);
-            // The model's statements and new `purpose` reach `.connor.md` only when the user
-            // accepts them (`POST /api/graph/statements`); the response shows them.
+            // The model's statements and new summary are written only when the user accepts
+            // them (`POST /api/graph/statements`); the response shows them.
             statements = StatementWriter::review(
                 &state.workspace_root,
                 folder,
@@ -872,20 +872,14 @@ impl RouteHelpers {
                 crate::spec::MODEL_REASON,
                 &revised.one_liner,
             )?;
-            if in_spec {
-                // The summary shown stays the spec's until the user accepts the new one.
-                if let Some(old) = statements
-                    .as_ref()
-                    .and_then(|p| p.purpose.as_ref())
-                    .and_then(|c| c.old.clone())
-                {
-                    shown_summary = old;
-                }
+            // The summary shown stays the current one until the user accepts the new one.
+            if let Some(change) = statements.as_ref().and_then(|p| p.purpose.as_ref()) {
+                shown_summary = change.old.clone().unwrap_or_default();
             }
             lock.save(&ConnorFolderMeta {
                 title: Some(revised.title.clone()),
-                // The spec `purpose` is the one source when the component has a spec.
-                one_liner: (!in_spec).then(|| revised.one_liner.clone()),
+                // No copy of the spec `purpose`; a new `oneLiner` waits for the user.
+                one_liner: existing.one_liner.clone().filter(|_| !in_spec),
                 paragraph: Some(revised.paragraph.clone()),
                 status: Some(ComponentStatus::Draft),
                 ..existing
@@ -1169,7 +1163,7 @@ mod tests {
         .0;
         assert_eq!(
             out["statements"]["purpose"],
-            json!({ "old": "Old summary", "new": "New summary" })
+            json!({ "old": "Old summary", "new": "New summary", "file": "core/.connor.md" })
         );
         assert_eq!(
             out["node"]["oneLiner"], "Old summary",
@@ -1220,14 +1214,19 @@ mod tests {
         .await
         .unwrap()
         .0;
+        // Without a spec the summary is `oneLiner`; it waits for the user too.
         assert_eq!(
             (out["source"].as_str(), out["node"]["oneLiner"].as_str()),
-            (Some("model"), Some("Parses config files"))
+            (Some("model"), Some("old"))
+        );
+        assert_eq!(
+            out["statements"]["purpose"],
+            json!({ "old": "old", "new": "Parses config files", "file": "core/.connor.jsonc" })
         );
         let meta = ScopeHelpers::read_connor_meta(&root, "core")
             .unwrap()
             .unwrap();
-        assert_eq!(meta.one_liner.as_deref(), Some("Parses config files"));
+        assert_eq!(meta.one_liner.as_deref(), Some("old"), "not written yet");
         assert_eq!(meta.declared_deps, ["lib"]);
         assert_eq!(meta.status, Some(ComponentStatus::Draft));
         assert!(meta.spec.is_empty(), "no prose in .connor.jsonc");
