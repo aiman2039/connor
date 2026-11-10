@@ -139,6 +139,7 @@ impl EventMapper {
             // Shown through `session/request_permission`; context, usage and the run phase
             // are not shown.
             AgentEvent::PermissionRequest { .. }
+            | AgentEvent::DelegateProgress { .. }
             | AgentEvent::Context { .. }
             | AgentEvent::Usage { .. } => None,
         }

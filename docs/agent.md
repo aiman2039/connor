@@ -376,6 +376,13 @@ to a component folder strictly inside its own scope.
   provider, model and worktree, and has its own limit of 20 steps.
 - The caller gets the child's last message and one summary line (outcome, model calls,
   files written), not its transcript.
+- While the child runs, the caller's stream gets `delegate_progress` events: the child's
+  model calls so far, its run phase, the tool it runs now and its todo count
+  (`{"type": "delegate_progress", "tool_call_id", "child_thread", "component",
+  "progress": {"steps", "phase", "tool", "todos_done", "todos_total"}}`). The Web UI's
+  Agent panel and `connor tui` show them as one live status line (`⇢ a/c (thread …):
+  step 3 · read_file · todo 2/5`). They are for display only: not saved, and never sent
+  to the caller's model. The child's messages and tool output stay in the child thread.
 - An approval in the child pauses the caller; your answer resumes the child. The answer
   applies only while the child still asks the same thing. When you answered in the child
   and it moved on to another request, the caller shows the new request instead.

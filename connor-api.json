@@ -2355,6 +2355,12 @@
       {
         "path": "connor_backend::agent::thread",
         "kind": "Struct",
+        "name": "ChildProgress",
+        "signature": "pub struct ChildProgress"
+      },
+      {
+        "path": "connor_backend::agent::thread",
+        "kind": "Struct",
         "name": "ChildRef",
         "signature": "pub struct ChildRef"
       },
@@ -2399,6 +2405,12 @@
         "kind": "EnumMember",
         "name": "Context",
         "signature": "Context"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent",
+        "kind": "EnumMember",
+        "name": "DelegateProgress",
+        "signature": "DelegateProgress"
       },
       {
         "path": "connor_backend::agent::thread::AgentEvent",
@@ -2555,6 +2567,30 @@
         "kind": "Field",
         "name": "total_tokens",
         "signature": "pub total_tokens: u64"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::DelegateProgress",
+        "kind": "Field",
+        "name": "child_thread",
+        "signature": "pub child_thread: String"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::DelegateProgress",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::DelegateProgress",
+        "kind": "Field",
+        "name": "progress",
+        "signature": "pub progress: ChildProgress"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent::DelegateProgress",
+        "kind": "Field",
+        "name": "tool_call_id",
+        "signature": "pub tool_call_id: String"
       },
       {
         "path": "connor_backend::agent::thread::AgentEvent::Delegated",
@@ -2927,6 +2963,42 @@
         "kind": "StaticMethod",
         "name": "new",
         "signature": "pub fn new(id: String, scope: String, goal: String) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::thread::ChildProgress",
+        "kind": "Field",
+        "name": "phase",
+        "signature": "pub phase: RunPhase"
+      },
+      {
+        "path": "connor_backend::agent::thread::ChildProgress",
+        "kind": "Field",
+        "name": "steps",
+        "signature": "pub steps: usize"
+      },
+      {
+        "path": "connor_backend::agent::thread::ChildProgress",
+        "kind": "Field",
+        "name": "todos_done",
+        "signature": "pub todos_done: usize"
+      },
+      {
+        "path": "connor_backend::agent::thread::ChildProgress",
+        "kind": "Field",
+        "name": "todos_total",
+        "signature": "pub todos_total: usize"
+      },
+      {
+        "path": "connor_backend::agent::thread::ChildProgress",
+        "kind": "Field",
+        "name": "tool",
+        "signature": "pub tool: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::thread::ChildProgress",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(&self) -> String"
       },
       {
         "path": "connor_backend::agent::thread::ChildRef",

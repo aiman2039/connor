@@ -774,7 +774,10 @@ impl AgentRunner<'_> {
                 let mut delegated = Vec::new();
                 let end = self
                     .delegate(thread, call, resume_child, &mut |event: AgentEvent| {
-                        delegated.push(event.clone());
+                        // Only the notice lines are kept; child progress is display only.
+                        if event.is_notice() {
+                            delegated.push(event.clone());
+                        }
                         on_event(event);
                     })
                     .await;

@@ -304,6 +304,7 @@ fn declaration_list() -> Vec<Declaration> {
         crate::scope::HookEvent,
         crate::agent::CheckRun,
         crate::agent::DelegationStatus,
+        crate::agent::ChildProgress,
         crate::agent::AgentEvent,
         super::agent::TranscriptEntry,
         super::agent::AgentThreadView,

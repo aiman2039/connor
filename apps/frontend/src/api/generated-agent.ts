@@ -424,13 +424,31 @@ output: string, };
 export type DelegationStatus = "started" | "paused" | "done" | "failed";
 
 /**
+ * What the child thread of a running `delegate` call does now, for the caller's stream.
+ * For display only: it is not saved, and the caller's model never gets it.
+ */
+export type ChildProgress = { 
+/**
+ * Model calls of the child's run so far (this `delegate` call or its resume).
+ */
+steps: number, phase: RunPhase, 
+/**
+ * The tool the child runs now.
+ */
+tool: string | null, 
+/**
+ * Finished items and all items of the child's todo list (0 of 0: no list).
+ */
+todos_done: number, todos_total: number, };
+
+/**
  * Progress of a run, shaped like ACP `session/update` so an ACP frontend can map it 1:1.
  */
 export type AgentEvent = { "type": "message", text: string, } | { "type": "message_delta", text: string, } | { "type": "reasoning_delta", text: string, } | { "type": "stream_reset" } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, content: string, is_error: boolean, } | { "type": "permission_request", tool_call_id: string, approval: Approval, 
 /**
  * The delegated thread that asks (the call is the parent's `delegate` call).
  */
-child_thread?: string, } | { "type": "delegated", tool_call_id: string, child_thread: string, component: string, status: DelegationStatus, } | { "type": "scope_changed", scope: string, } | { "type": "context", items: Array<ContextItem>, total_tokens: number, } | { "type": "compacted", summary: string, removed_messages: number, 
+child_thread?: string, } | { "type": "delegated", tool_call_id: string, child_thread: string, component: string, status: DelegationStatus, } | { "type": "delegate_progress", tool_call_id: string, child_thread: string, component: string, progress: ChildProgress, } | { "type": "scope_changed", scope: string, } | { "type": "context", items: Array<ContextItem>, total_tokens: number, } | { "type": "compacted", summary: string, removed_messages: number, 
 /**
  * Estimated tokens of the summary and the history before and after.
  */

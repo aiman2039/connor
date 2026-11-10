@@ -8,6 +8,10 @@
 //! answers in the child itself). The caller gets the child's final message and a one-line
 //! summary, never the child's transcript.
 //!
+//! While the child runs, the caller's stream gets a compact progress update each time the
+//! child's state changes ([`ChildWatch`]: model calls, phase, active tool, todo count).
+//! It is for display only: not saved, and never in the caller's model context.
+//!
 //! Persistence: the child is saved after each of its steps, and the caller's pending state
 //! names the child, so a paused delegation survives a restart. A child that cannot be
 //! loaded on resume gives the error result "delegation interrupted; open thread <id>".
@@ -19,10 +23,11 @@ use serde_json::Value;
 
 use super::checks::ChecksHelpers;
 use super::limits::RunLimits;
+use super::run_phase::RunPhase;
 use super::runner::{AgentError, AgentRunner};
 use super::store::{StoreError, ThreadHeader, ThreadOrigin, ThreadSaver, ThreadStore};
 use super::thread::{
-    AgentEvent, AgentThread, ChildRef, Decision, DelegationStatus, RunEnd, ToolCall,
+    AgentEvent, AgentThread, ChildProgress, ChildRef, Decision, DelegationStatus, RunEnd, ToolCall,
 };
 use super::tools::{Approval, ToolContext, ToolHelpers};
 use crate::llm::{ContentBlock, Role, StopReason};
@@ -72,6 +77,69 @@ struct Plan {
     header: ThreadHeader,
     thread: AgentThread,
     task: String,
+}
+
+/// Follows a child run and tells the caller's stream what the child does now. Only the
+/// compact [`ChildProgress`] goes up, and only when it changed; the child's events stay
+/// with the child.
+struct ChildWatch<'a> {
+    call_id: &'a str,
+    child_thread: String,
+    component: String,
+    progress: ChildProgress,
+    /// The child's tool calls of the current step that have no result yet, in call order
+    /// (id, name).
+    open: Vec<(String, String)>,
+    on_event: &'a mut (dyn FnMut(AgentEvent) + Send),
+}
+
+impl<'a> ChildWatch<'a> {
+    fn new(
+        call: &'a ToolCall,
+        child: &AgentThread,
+        on_event: &'a mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Self {
+        let mut progress = ChildProgress::default();
+        progress.set_todos(&child.todos);
+        Self {
+            call_id: &call.id,
+            child_thread: child.id.clone(),
+            component: child.scope.clone(),
+            progress,
+            open: Vec::new(),
+            on_event,
+        }
+    }
+
+    /// Takes one event of the child run.
+    fn see(&mut self, event: &AgentEvent) {
+        let before = self.progress.clone();
+        match event {
+            AgentEvent::Phase(view) => {
+                // Each move into `CallingModel` is one model call.
+                if view.phase == RunPhase::CallingModel {
+                    self.progress.steps += 1;
+                }
+                if view.phase != RunPhase::RunningTools {
+                    self.open.clear();
+                }
+                self.progress.phase = view.phase;
+            }
+            AgentEvent::ToolCall { id, name, .. } => self.open.push((id.clone(), name.clone())),
+            AgentEvent::ToolResult { id, .. } => self.open.retain(|(open, _)| open != id),
+            AgentEvent::Todo { items } => self.progress.set_todos(items),
+            _ => return,
+        }
+        self.progress.tool = self.open.first().map(|(_, name)| name.clone());
+        if self.progress != before {
+            (self.on_event)(AgentEvent::DelegateProgress {
+                tool_call_id: self.call_id.to_string(),
+                child_thread: self.child_thread.clone(),
+                component: self.component.clone(),
+                progress: self.progress.clone(),
+            });
+        }
+    }
 }
 
 /// The `delegate` future, boxed: the child run calls back into the tool loop.
@@ -127,9 +195,14 @@ impl AgentRunner<'_> {
         thread.cancel.clone_from(&parent.cancel);
         let saver = Self::child_saver(self.workspace_root, 0);
         let child = self.child_runner(&saver);
-        let result = child
-            .send(&mut thread, &task, &mut |_: AgentEvent| {})
-            .await;
+        let result = {
+            let mut watch = ChildWatch::new(call, &thread, on_event);
+            child
+                .send(&mut thread, &task, &mut |event: AgentEvent| {
+                    watch.see(&event);
+                })
+                .await
+        };
         Self::finish(store, call, thread, saver.saved(), result, on_event)
     }
 
@@ -196,9 +269,14 @@ impl AgentRunner<'_> {
         thread.cancel.clone_from(&parent.cancel);
         let saver = Self::child_saver(self.workspace_root, saved);
         let child = self.child_runner(&saver);
-        let result = child
-            .resume(&mut thread, decision, &mut |_: AgentEvent| {})
-            .await;
+        let result = {
+            let mut watch = ChildWatch::new(call, &thread, on_event);
+            child
+                .resume(&mut thread, decision, &mut |event: AgentEvent| {
+                    watch.see(&event);
+                })
+                .await
+        };
         Self::finish(store, call, thread, saver.saved(), result, on_event)
     }
 

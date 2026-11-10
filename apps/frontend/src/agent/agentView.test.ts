@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { IDLE_RUN, NO_LIVE_REPLY, byAttention, isStreamPiece, liveReasoningTail, liveReplySaved, liveReplyStep, rateLimitText, runStateReducer, statusPrefix, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip } from './agentView.js';
+import { IDLE_RUN, NO_LIVE_REPLY, byAttention, childLineStep, childProgressLine, isStreamPiece, liveReasoningTail, liveReplySaved, liveReplyStep, rateLimitText, runStateReducer, statusPrefix, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip } from './agentView.js';
 import type { AgentEvent, AgentThreadHeader, AgentThreadStatus, TranscriptEntry } from '../api/types.js';
 
 describe('agent view helpers', () => {
@@ -371,5 +371,29 @@ describe('the live reply of a model call that streams', () => {
     const long = `${'x'.repeat(700)}\nlast line`;
     expect(liveReasoningTail(long)).toBe('…last line');
     expect(liveReasoningTail('y'.repeat(700))).toBe(`…${'y'.repeat(600)}`);
+  });
+});
+
+describe('the live status of a delegated child', () => {
+  const progress = (steps: number, tool: string | null, todos = 0): AgentEvent => ({
+    type: 'delegate_progress',
+    tool_call_id: 'd1',
+    child_thread: 'c9',
+    component: 'a/c',
+    progress: { steps, phase: tool ? 'running_tools' : 'calling_model', tool, todos_done: todos ? 1 : 0, todos_total: todos },
+  });
+
+  it('shows the step, the active tool or the phase, and the todo count', () => {
+    expect(childLineStep(null, progress(1, null))).toBe('⇢ a/c (thread c9): step 1 · thinking');
+    expect(childLineStep('old', progress(3, 'read_file', 5))).toBe('⇢ a/c (thread c9): step 3 · read_file · todo 1/5');
+    expect(childProgressLine({ component: 'x', child_thread: 't', progress: { steps: 2, phase: 'paused', tool: null, todos_done: 0, todos_total: 0 } })).toBe(
+      '⇢ x (thread t): step 2 · waiting for approval',
+    );
+  });
+
+  it('goes when the delegation pauses or ends, and stays for other events', () => {
+    const line = childLineStep(null, progress(1, null));
+    expect(childLineStep(line, { type: 'usage', usage: {} })).toBe(line);
+    expect(childLineStep(line, { type: 'delegated', tool_call_id: 'd1', child_thread: 'c9', component: 'a/c', status: 'done' })).toBeNull();
   });
 });

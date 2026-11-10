@@ -14,6 +14,8 @@ interface Props {
   running: boolean;
   /** The reply of the model call in progress, as it streams. */
   live: LiveReply;
+  /** What the child of a running `delegate` call does now. */
+  childLine: string | null;
   diff: WorktreeDiff | null;
   /** `/clear`: the first entry shown. */
   shownFrom: number;
@@ -30,7 +32,7 @@ interface Props {
 
 /** The open thread's change requests, worktree diff, notices, transcript and notes. */
 export function Transcript(p: Props) {
-  const { thread, threads, requests, requestsOpen, busy, running, live, diff, shownFrom, setClearedAt, notes, threadModel, composerRef, setInput, setForkDraft, open, acceptRequest, dismissRequest } = p;
+  const { thread, threads, requests, requestsOpen, busy, running, live, childLine, diff, shownFrom, setClearedAt, notes, threadModel, composerRef, setInput, setForkDraft, open, acceptRequest, dismissRequest } = p;
   return (
     <>
       {requestsOpen && requests.length > 0 && (
@@ -197,6 +199,11 @@ export function Transcript(p: Props) {
               );
           }
         })}
+        {childLine && (
+          <div className="agent-tool delegation mono agent-child-progress" aria-live="polite">
+            {childLine}
+          </div>
+        )}
         {live.reasoning.trim() && (
           <div className="agent-live-reasoning" aria-label="The model's reasoning, live">
             {liveReasoningTail(live.reasoning)}

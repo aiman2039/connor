@@ -1785,6 +1785,73 @@ async fn delegate_runs_a_child_thread_and_returns_its_summary() {
             .iter()
             .any(|e| matches!(e, AgentEvent::Message { text } if text == "child added x"))
     );
+    assert!(
+        !f.events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::ToolCall { name, .. } if name == "write_file"))
+    );
+    // The caller's stream gets the child's compact progress, between started and done.
+    let progress: Vec<(usize, crate::agent::RunPhase, Option<&str>)> = f
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::DelegateProgress {
+                tool_call_id,
+                component,
+                progress,
+                ..
+            } => {
+                assert_eq!((tool_call_id.as_str(), component.as_str()), ("d1", "a/c"));
+                Some((progress.steps, progress.phase, progress.tool.as_deref()))
+            }
+            _ => None,
+        })
+        .collect();
+    use crate::agent::RunPhase::{CallingModel, Ended, RunningTools};
+    assert_eq!(
+        progress,
+        [
+            (1, CallingModel, None),
+            (1, CallingModel, Some("write_file")),
+            (1, RunningTools, Some("write_file")),
+            (1, RunningTools, None),
+            (2, CallingModel, None),
+            (2, Ended, None),
+        ]
+    );
+    let at = |want: &dyn Fn(&AgentEvent) -> bool| f.events.iter().position(want).unwrap();
+    let started = at(&|e| {
+        matches!(
+            e,
+            AgentEvent::Delegated {
+                status: DelegationStatus::Started,
+                ..
+            }
+        )
+    });
+    let done = at(&|e| {
+        matches!(
+            e,
+            AgentEvent::Delegated {
+                status: DelegationStatus::Done,
+                ..
+            }
+        )
+    });
+    let first = at(&|e| matches!(e, AgentEvent::DelegateProgress { .. }));
+    assert!(started < first && first < done);
+    // Progress is for display only: it is not a saved notice, and the caller's model gets
+    // the child's last message and summary line, nothing else of the child.
+    assert!(
+        !f.thread
+            .notices
+            .iter()
+            .any(|n| matches!(n.event, AgentEvent::DelegateProgress { .. }))
+    );
+    assert_eq!(f.thread.notices.len(), 2);
+    let sent = &f.requests()[3].messages;
+    assert_eq!(sent.len(), 3);
+    assert_eq!(tool_results(&sent[2]), results);
     let requests = f.requests();
     assert!(requests[1].system.contains("ACTIVE SCOPE: `a/c`"));
     assert!(requests[1].system.contains("GOAL: add x"));
@@ -1892,6 +1959,22 @@ async fn child_approval_pauses_the_parent_and_resume_continues_the_child() {
     assert_eq!(
         delegated(&f.events).last().map(|d| d.1),
         Some(DelegationStatus::Done)
+    );
+    // The resumed child streams its progress too, and none of it is saved.
+    let last = f.events.iter().rev().find_map(|e| match e {
+        AgentEvent::DelegateProgress {
+            child_thread,
+            progress,
+            ..
+        } => Some((child_thread.clone(), progress.phase)),
+        _ => None,
+    });
+    assert_eq!(last, Some((child_id, crate::agent::RunPhase::Ended)));
+    assert!(
+        !f.thread
+            .notices
+            .iter()
+            .any(|n| matches!(n.event, AgentEvent::DelegateProgress { .. }))
     );
 }
 

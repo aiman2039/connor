@@ -75,12 +75,15 @@ pub struct Transcript {
 pub struct LiveReply {
     pub text: String,
     pub reasoning: String,
+    /// What the child of a running `delegate` call does now, as one status line.
+    pub child: Option<String>,
 }
 
 impl LiveReply {
     fn clear(&mut self) {
         self.text.clear();
         self.reasoning.clear();
+        self.child = None;
     }
 }
 
@@ -176,6 +179,20 @@ impl Transcript {
                 self.live.reasoning.push_str(text);
                 return;
             }
+            AgentEvent::DelegateProgress {
+                child_thread,
+                component,
+                progress,
+                ..
+            } => {
+                self.live.child = Some(format!(
+                    "delegated `{component}` (thread {child_thread}): {}",
+                    progress.label()
+                ));
+                return;
+            }
+            // Started, paused, done or failed: the notice line says it.
+            AgentEvent::Delegated { .. } => self.live.child = None,
             // The full reply, a tool call, the end of the model call (a phase change) or a
             // stream that starts again: the pieces shown so far go.
             AgentEvent::Message { .. }
@@ -272,6 +289,7 @@ impl Transcript {
             | AgentEvent::Context { .. }
             | AgentEvent::MessageDelta { .. }
             | AgentEvent::ReasoningDelta { .. }
+            | AgentEvent::DelegateProgress { .. }
             | AgentEvent::StreamReset
             | AgentEvent::Phase(_) => {}
         }
@@ -429,6 +447,36 @@ mod tests {
         });
         assert_eq!(t.live, LiveReply::default());
         assert_eq!(t.entries.last(), Some(&Entry::Assistant("Hello".into())));
+
+        // A delegated child's progress is one live status line, not an entry.
+        let entries = t.entries.len();
+        let progress = |steps: usize, tool: Option<&str>| AgentEvent::DelegateProgress {
+            tool_call_id: "d1".into(),
+            child_thread: "c9".into(),
+            component: "a/c".into(),
+            progress: connor_backend::agent::ChildProgress {
+                steps,
+                phase: connor_backend::agent::RunPhase::RunningTools,
+                tool: tool.map(str::to_string),
+                todos_done: 1,
+                todos_total: 3,
+            },
+        };
+        t.apply(&progress(1, None));
+        t.apply(&progress(2, Some("read_file")));
+        assert_eq!(
+            t.live.child.as_deref(),
+            Some("delegated `a/c` (thread c9): step 2 · read_file · todo 1/3")
+        );
+        assert_eq!(t.entries.len(), entries);
+        t.apply(&AgentEvent::Delegated {
+            tool_call_id: "d1".into(),
+            child_thread: "c9".into(),
+            component: "a/c".into(),
+            status: connor_backend::agent::DelegationStatus::Done,
+        });
+        assert_eq!(t.live.child, None);
+        assert_eq!(t.entries.len(), entries + 1);
         let tool = tool_at(&t, 1);
         assert_eq!(
             (tool.status, tool.result.as_deref()),

@@ -394,6 +394,16 @@ export interface AgentCliInstance {
   configDir: string;
 }
 
+/** A delegated child thread's state, as the caller's stream gets it. */
+export interface ChildProgress {
+  /** Model calls of the child's run so far. */
+  steps: number;
+  phase: RunPhaseView['phase'];
+  tool: string | null;
+  todos_done: number;
+  todos_total: number;
+}
+
 /** Only the event fields the panel reads; the server sends ACP-shaped events. */
 export type AgentEvent =
   | { type: 'notice'; text: string }
@@ -405,6 +415,8 @@ export type AgentEvent =
   | { type: 'message_delta' | 'reasoning_delta'; text: string }
   /** The stream broke and the model call starts again: the pieces so far are void. */
   | { type: 'stream_reset' }
+  /** What the child of a running `delegate` call does now (display only). */
+  | { type: 'delegate_progress'; tool_call_id: string; child_thread: string; component: string; progress: ChildProgress }
   /** The run machine took a transition. */
   | ({ type: 'phase' } & RunPhaseView)
   | { type: string; [key: string]: unknown };
