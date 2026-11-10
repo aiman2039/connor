@@ -2086,13 +2086,46 @@ button.scope-switch {
   align-items: center;
 }
 .agent-head .select {
-  flex: 1;
+  flex: none;
   min-width: 0;
   margin-right: 4px;
 }
-.agent-usage {
+.agent-thread-name {
+  flex: 1 1 auto;
+  min-width: 35%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--ink);
+  padding: 0 4px;
+}
+/* A thread's attention state (blocked, error, done, working). */
+.thread-state {
   flex: none;
-  max-width: 40%;
+  font-size: var(--fs-sm);
+  border-radius: var(--radius);
+  padding: 1px 6px;
+  margin-right: 4px;
+  color: var(--muted);
+  background: var(--panel-3);
+}
+.thread-state.state-blocked {
+  color: var(--warn);
+}
+.thread-state.state-error {
+  color: var(--danger);
+}
+.thread-state.state-done {
+  color: var(--ok);
+}
+.thread-state.state-working {
+  color: var(--accent-ink);
+  background: var(--accent-bg);
+}
+.agent-usage {
+  flex: 0 1 auto;
+  max-width: 30%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

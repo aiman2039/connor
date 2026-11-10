@@ -54,6 +54,10 @@ export interface AgentCommandRequest {
 interface Props {
   /** Set by "Agent here" on a node: start a new thread with this scope. */
   request: AgentScopeRequest | null;
+  /** The app's active thread (the Threads drawer, the Queue tab, the Thread lens); the
+   * panel opens it, and reports each thread it opens with `onActiveThread`. */
+  activeThreadId?: string | null;
+  onActiveThread?: (id: string) => void;
   /** Server model label, shown so the user knows what runs. */
   modelLabel: string;
   /** Where the agent's context and settings views render (the center pane). */
@@ -77,7 +81,7 @@ interface Props {
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onOpenQueue }: Props) {
+export function AgentPanel({ onModelCall, request, activeThreadId = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onOpenQueue }: Props) {
   const core = useAgentThread();
   const { threads, thread, notes, busy, running, error, setError, showError, setNotes, setThread, models, refreshModels, mainId, setMainId, listed, requests, refreshRequests, refreshList } = core;
   const views = useCenterViews(thread !== null, onCenterChange);
@@ -146,9 +150,21 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     return () => window.clearTimeout(timer);
   }, [threadId, previewOpen, previewOpen ? input : '']);
 
+  // One active thread for the whole app: open the one picked elsewhere, report the one
+  // opened here (a pick, a new thread, a fork, a hand-off).
+  useEffect(() => {
+    if (activeThreadId && activeThreadId !== core.threadRef.current?.id) void open(activeThreadId);
+    // Only a new active thread opens; `open` is stable enough for this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeThreadId]);
+  useEffect(() => {
+    if (thread?.id) onActiveThread?.(thread.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [thread?.id]);
+
   // This browser's main thread: open it, or create it at the repo root the first time.
   useEffect(() => {
-    if (!listed || thread || request) return;
+    if (!listed || thread || request || activeThreadId) return;
     const known = mainId && threads.some((t) => t.id === mainId);
     if (known) {
       void open(mainId);

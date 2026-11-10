@@ -125,8 +125,9 @@ export default function App() {
   const [selectedFlow, setSelectedFlow] = useState('');
   /** Flow playback: the picked step of the selected flow; `null` = all steps. */
   const [flowStep, setFlowStep] = useState<number | null>(null);
-  /** Thread overlay: the agent thread shown on the chart; '' for none. */
-  const [overlayThread, setOverlayThread] = useState('');
+  /** The one active agent thread: the Threads drawer, the Agent tab, the Queue tab and
+   * the Thread lens all show it; null before the first thread is known. */
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   /** Component roles to show; empty = all. */
   const [roleFilter, setRoleFilter] = useState<Set<string>>(new Set());
   /** The visible folders of the latest render, for the change loaders' messages. */
@@ -160,7 +161,7 @@ export default function App() {
 
   const { usageTotals, usageLogs, usageThreads, queueModels, refreshUsage } = useUsage(refreshHealth);
 
-  const queue = useQueue({ goal, config, setBusy, notify, notifyError, refreshUsage, showQueueTab: () => setRightTab('queue') });
+  const queue = useQueue({ goal, config, setBusy, notify, notifyError, refreshUsage, showQueueTab: () => setRightTab('queue'), onThread: setActiveThreadId });
   const { agentThreads, threadQueue, blockedTarget, refreshAgentThreads, selectQueueThread, openQueueAtScope, submitQueue } = queue;
 
   const activeScopeFolder = threadQueue?.scope ?? '.';
@@ -193,12 +194,19 @@ export default function App() {
     void refreshAgentThreads().then((list) => {
       const main = readStored('connor.mainThread');
       const first = list.find((t) => t.id === main) ?? list.find((t) => !t.archived && !t.delegated_by_call);
-      if (first) void selectQueueThread(first.id);
+      if (first) setActiveThreadId((current) => current ?? first.id);
     });
 
     void refreshUsage();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshUsage, refreshAgentThreads]);
+
+  // The Queue tab follows the active thread.
+  useEffect(() => {
+    if (activeThreadId && threadQueue?.threadId !== activeThreadId) void selectQueueThread(activeThreadId);
+    // Only a new active thread loads its queue.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeThreadId]);
 
   const { compiledPrompt, injectedFiles } = usePromptPreview(goal, activeScopeFolder, config);
 
@@ -277,7 +285,8 @@ export default function App() {
     layers,
     byLayer: byLayer && layersKnown && layerLens(lens),
     selectedFlow,
-    overlayThread,
+    // The thread lens draws the active thread; its diff loads only while the lens shows.
+    overlayThread: lens === 'thread' ? (activeThreadId ?? '') : '',
     agentThreads,
     notifyError,
     diffData,
@@ -657,10 +666,10 @@ export default function App() {
             resize={panels.drawerResize}
             files={<FileTree activePath={level.path} onOpen={openFromTree} />}
             threads={visibleAgentThreads}
-            activeThreadId={threadQueue?.threadId}
+            activeThreadId={activeThreadId ?? undefined}
             queueCounts={queue.queueCounts}
             statusOf={statusPrefix}
-            onPickThread={(id) => void selectQueueThread(id)}
+            onPickThread={setActiveThreadId}
             onRefreshThreads={() => void refreshAgentThreads()}
             injectedFiles={injectedFiles}
             compiledPrompt={compiledPrompt}
@@ -754,7 +763,7 @@ export default function App() {
                         setFlowStep(null);
                       },
                     },
-                    thread: { threads: agentThreads, value: overlayThread, onChange: setOverlayThread, onRefresh: () => void refreshAgentThreads() },
+                    thread: { threads: agentThreads, value: activeThreadId ?? '', onChange: setActiveThreadId, onRefresh: () => void refreshAgentThreads() },
                     change: {
                       base: compareBase,
                       onBase: change.setCompareBase,
@@ -984,6 +993,8 @@ export default function App() {
               {rightTab === 'agent' && (
                 <AgentPanel
                   request={agent.request}
+                  activeThreadId={activeThreadId}
+                  onActiveThread={setActiveThreadId}
                   modelLabel={modelLabel}
                   centerSlot={agentCenterSlot}
                   onCenterChange={setAgentCenterOpen}

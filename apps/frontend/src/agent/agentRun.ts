@@ -17,13 +17,32 @@ function followRun(id: string, onEvent: (event: AgentEvent) => void): Promise<Ag
   });
 }
 
+/** The one attention stream of the page and its listeners (a browser allows few streams
+ * per host, so the panels share it). */
+const attention: { source: EventSource | null; listeners: Set<() => void> } = { source: null, listeners: new Set() };
+
 /** Calls `onChange` when the stream (re)connects and on each `thread.attention_changed`
- * event of `GET /api/agent/attention/events`. Returns the function that stops it. */
+ * event of `GET /api/agent/attention/events`. Returns the function that stops it; the
+ * stream closes when its last listener stops. */
 export function followAttention(onChange: () => void): () => void {
-  const source = new EventSource('/api/agent/attention/events');
-  source.addEventListener('open', onChange);
-  source.addEventListener('thread.attention_changed', onChange);
-  return () => source.close();
+  attention.listeners.add(onChange);
+  if (attention.source) {
+    // Already connected: this listener reads its data once now, as on a connect.
+    if (attention.source.readyState === EventSource.OPEN) onChange();
+  } else {
+    const source = new EventSource('/api/agent/attention/events');
+    const notify = () => attention.listeners.forEach((listener) => listener());
+    source.addEventListener('open', notify);
+    source.addEventListener('thread.attention_changed', notify);
+    attention.source = source;
+  }
+  return () => {
+    attention.listeners.delete(onChange);
+    if (attention.listeners.size === 0 && attention.source) {
+      attention.source.close();
+      attention.source = null;
+    }
+  };
 }
 
 /** The run's result, built from the stream: its events (without the pieces of streamed
