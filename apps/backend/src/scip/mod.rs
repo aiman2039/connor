@@ -627,10 +627,13 @@ impl ScipHelpers {
             || [".test.", ".spec."].iter().any(|m| name.contains(m))
     }
 
-    /// True for `#[test]`, `#[tokio::test]` and `#[cfg(test)]`.
+    /// True for `#[test]`, `#[tokio::test]`, `#[cfg(test)]` and `#[cfg(all(test, …))]`.
     fn is_test_attribute(text: &str) -> bool {
         let inner = text.trim_start_matches("#[").trim_start();
-        inner.starts_with("cfg(test)") || inner.starts_with("test") || inner.contains("::test")
+        inner.starts_with("cfg(test)")
+            || inner.starts_with("cfg(all(test")
+            || inner.starts_with("test")
+            || inner.contains("::test")
     }
 
     fn walk_spans(node: tree_sitter::Node<'_>, source: &str, out: &mut FileSpans) {
@@ -704,10 +707,17 @@ mod tests {
         for file in ["a/src/lib.rs", "a/src/contest.rs", "web/src/latest.ts"] {
             assert!(!ScipHelpers::is_test_path(file), "{file}");
         }
-        for attr in ["#[test]", "#[tokio::test]", "#[cfg(test)]"] {
+        for attr in [
+            "#[test]",
+            "#[tokio::test]",
+            "#[cfg(test)]",
+            "#[cfg(all(test, unix))]",
+        ] {
             assert!(ScipHelpers::is_test_attribute(attr), "{attr}");
         }
-        assert!(!ScipHelpers::is_test_attribute("#[derive(Clone)]"));
+        for attr in ["#[derive(Clone)]", "#[cfg(any(test, unix))]"] {
+            assert!(!ScipHelpers::is_test_attribute(attr), "{attr}");
+        }
         let dir = crate::scope::TestRepo::new("scip-spans");
         std::fs::write(
             dir.join("lib.rs"),
