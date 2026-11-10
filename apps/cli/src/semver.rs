@@ -13,7 +13,7 @@ use connor_backend::scope::{GitHelpers, RepoTrust};
 use serde::Serialize;
 
 /// Two builds of rustdoc for every library crate: allow a slow first build.
-const TIMEOUT: Duration = Duration::from_secs(30 * 60);
+const TIMEOUT: Duration = Duration::from_mins(30);
 
 /// The result of one semver check.
 #[derive(Debug, Serialize)]
