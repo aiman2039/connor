@@ -12,6 +12,7 @@ use protobuf::Message;
 use serde::Serialize;
 
 use super::sources::{SourceHelpers, SourceMap};
+use super::worktree::WorktreeIndexHelpers;
 use super::{SCIP_TYPESCRIPT_VERSION, ScipHelpers};
 use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
 use crate::scope::{AtomicFile, RepoTrust, ScopeHelpers};
@@ -180,6 +181,8 @@ impl IndexCacheHelpers {
                     (Self::fresh(workspace_root, plan, &target)?, false)
                 }
             }
+        } else if let Some(index) = Self::from_main(workspace_root, plan) {
+            (index, true)
         } else {
             (Self::fresh(workspace_root, plan, &target)?, false)
         };
@@ -190,6 +193,20 @@ impl IndexCacheHelpers {
             from_cache,
         };
         Ok((index, status))
+    }
+
+    /// In a linked worktree, the main checkout's cached index for the same key. Read only:
+    /// an unreadable file is skipped, not removed, and its time is not touched.
+    fn from_main(workspace_root: &Path, plan: &IndexPlan) -> Option<scip::types::Index> {
+        let file = WorktreeIndexHelpers::main_file(workspace_root, plan)?;
+        Self::read(&file)
+            .inspect_err(|reason| {
+                tracing::warn!(
+                    "{}: main checkout's index is unreadable ({reason})",
+                    plan.label
+                );
+            })
+            .ok()
     }
 
     /// Runs the indexer into the cache file `target` and decodes it.
@@ -276,9 +293,9 @@ impl IndexCacheHelpers {
             IndexerKind::Ts { project } => {
                 let project_dir = workspace_root.join(project);
                 let Some(bin) = ScipHelpers::ts_indexer(workspace_root, &project_dir) else {
-                    return Err(format!(
-                        "scip-typescript not found for `{project}`; run `npm install` there (with \
-                         `@sourcegraph/scip-typescript` as a dev dependency) or install it globally"
+                    return Err(WorktreeIndexHelpers::missing_ts_indexer(
+                        workspace_root,
+                        project,
                     ));
                 };
                 let run = Self::utf8(&bin).and_then(|bin| {
