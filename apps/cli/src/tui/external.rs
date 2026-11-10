@@ -57,7 +57,7 @@ impl ExternalEditor {
 
     fn run(&self, path: &std::path::Path) -> Result<Option<String>, String> {
         // `sh -c '<editor> "$1"'` lets the editor value carry flags (`code -w`).
-        let status = Command::new("sh")
+        let status = connor_backend::scope::ChildEnv::scrub(&mut Command::new("sh"))
             .arg("-c")
             .arg(format!("{} \"$1\"", self.command))
             .arg("connor-editor")

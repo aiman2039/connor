@@ -115,6 +115,15 @@ indexer's own error.
 open the new URL. For scripts, send the header `x-connor-token: <token>`, or start the
 server with `CONNOR_TOKEN=<value>`.
 
+## 403: request from another origin refused
+
+    {"error":"request from another origin refused"}
+
+The request's `Origin` (or, for a POST without one, its `Referer`) is not the server's
+own `http://<host>:<port>`. Open the UI from the URL `connor serve` printed, not from
+another port or a page that embeds it. A script that sends an `Origin` header must send
+the server's own origin, or none.
+
 ## "Backend unreachable or restarting"
 
 The web UI shows this when the API does not answer (a 5xx with an empty body, or a network

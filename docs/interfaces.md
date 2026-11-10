@@ -12,6 +12,26 @@ Open the URL it prints (`http://127.0.0.1:3001/?token=…`). The token is set as
 and removed from the address bar. The server listens on 127.0.0.1 only.
 `CONNOR_TOKEN=<value>` fixes the token; `CONNOR_TOKEN=off` turns the token check off. All `CONNOR_*=off` flags ignore case and surrounding spaces.
 
+Security (`routes/gate.rs`):
+
+- Host check: the `Host` header must be `localhost`, `127.0.0.1` or `[::1]` (no DNS
+  rebinding).
+- The cookie is `connor_token`, `HttpOnly; SameSite=Strict; Path=/`. Scripts send the
+  `x-connor-token` header instead.
+- Origin check, also with `CONNOR_TOKEN=off`: a request whose `Origin` is not exactly
+  `http://<Host>` gets 403. A request that is not GET or HEAD and has no `Origin` is
+  checked on its `Referer`. A WebSocket upgrade needs an `Origin`. Another port is another
+  origin: a page on `http://localhost:<other port>`, such as a worktree's
+  `scripts.run.dev` server, is refused, although the browser sends it the cookie. Clients
+  that send neither header (`connor thread`, `curl`) pass to the token check. Behind the
+  Vite dev proxy (`scripts/run_local.sh`) the Host stays the dev server's, so the dev UI
+  passes.
+- No child process that Connor starts gets `CONNOR_TOKEN` or `CONNOR_URL` (agent
+  commands, sandboxed or not, hooks, checks, worktree scripts and run actions, indexers,
+  evidence tests, MCP servers, ACP adapters, git): `scope::ChildEnv::scrub` in the shared
+  builders (`ProcessHelpers`, `GitHelpers`). So an agent command cannot call the API
+  with the token.
+
 The page has three areas. Both side panels can be resized and hidden.
 
 ### Chart (center)
@@ -609,7 +629,8 @@ saw the run end; 2 could not run; 3 the thread is blocked on an approval (`promp
 refuses then); 4 `wait` (or `--wait`) timed out; 5 a run is in progress.
 
 The token comes from `CONNOR_URL` (its `?token=`) or `CONNOR_TOKEN`, never from a
-command argument. The client sends it only to loopback hosts and ignores proxy settings.
+command argument. Connor removes both variables from its own child processes, so an
+agent command inside Connor cannot use `connor thread`. The client sends it only to loopback hosts and ignores proxy settings.
 `connor --skill` prints a SKILL.md that teaches an outside agent (such as Claude Code)
 these commands and to leave approvals to the user.
 

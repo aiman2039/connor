@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use crate::error::BackendError;
 
 pub mod atomic;
+pub mod child_env;
 pub mod git;
 #[cfg(test)]
 pub(crate) mod test_skip;
@@ -15,6 +16,7 @@ pub mod trust;
 
 mod test_repo;
 pub use atomic::{AtomicFile, ConnorMetaLock};
+pub use child_env::{CONNOR_SECRETS, ChildEnv};
 pub use git::GitHelpers;
 pub use test_repo::TestRepo;
 pub use trust::{RepoTrust, TRUST_ENV};

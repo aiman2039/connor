@@ -298,7 +298,7 @@ impl DependencyHelpers {
                 path: workspace_root.display().to_string(),
                 source,
             })?;
-        let output = Command::new("cargo")
+        let output = crate::scope::ChildEnv::scrub(&mut Command::new("cargo"))
             .args(["metadata", "--no-deps", "--format-version", "1"])
             .current_dir(&root)
             // Never a `rustc` or wrapper named in the repo's `.cargo/config.toml` (#619).

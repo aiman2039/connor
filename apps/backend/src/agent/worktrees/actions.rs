@@ -205,7 +205,7 @@ impl RunActions {
         let (out_read, out_write) = std::io::pipe().map_err(pipe_error)?;
         let (err_read, err_write) = std::io::pipe().map_err(pipe_error)?;
         let mut command = Command::new(program);
-        command
+        crate::scope::ChildEnv::scrub(&mut command)
             .args(args)
             .envs(WorktreeScriptHelpers::env(dir))
             .current_dir(dir)
