@@ -144,6 +144,7 @@ mod tests {
                 evidence: None,
                 inferred: false,
                 data_type: None,
+                marks: Default::default(),
             },
         ];
         assert_eq!(

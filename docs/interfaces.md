@@ -165,8 +165,18 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   dashed and never red, in the chart, the "By layer" view and the matrix.
 - **Legend** (under the chart): what each edge color means, one group per overlay that
   draws something (Check, Flow, Compare, Runtime, Thread, the plain code edges, edges the
-  check does not count, model proposals, edges that go up a layer), listing only the kinds
-  on screen.
+  check does not count, model proposals, edges that go up a layer, edge marks), listing
+  only the kinds on screen.
+- **Edge marks** (#626, components view): each edge says where it is known from:
+  **declared** (a `uses` line or a flow step in a `.connor.md`), **in code** (a SCIP
+  reference, or an HTTP call to a route from `RouteHelpers::extract`) and **seen at
+  runtime** (an edge of the imported trace; the UI adds it, the server keeps no trace).
+  The server sets `marks` on every edge of a component pair in `GET /api/graph` (`edges`
+  and `declared`). The edge inspector's "Known from" lists the three marks and the gap:
+  "in code, not declared" or "declared, never in code". In the code edges a gap is a
+  dash (dotted: in code, not declared; `2 4`: declared only) and a runtime sighting is
+  the runtime color; the legend's `Marks` group names them. Marks are not findings: never
+  red, and an edge the check does not count keeps its faint dashed look.
 - **Matrix** (toolbar or canvas menu "Dependency matrix", components view): a dependency
   structure matrix of all components in place of the chart. Row uses column; a cell counts
   the symbols that cross (calls plus types, HTTP routes, a manifest line counts 1). Cells

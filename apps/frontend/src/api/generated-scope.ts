@@ -58,7 +58,17 @@ export type FlowEdge = { from: string, to: string, kind: string, label: string |
 /**
  * Type or signature that crosses this edge, when known.
  */
-dataType: string | null, };
+dataType: string | null, 
+/**
+ * Components mode: where the component pair of this edge is known from. Empty in
+ * the other modes.
+ */
+marks?: Array<EdgeMark>, };
+
+/**
+ * Where a chart edge is known from. An edge can carry more than one mark.
+ */
+export type EdgeMark = "declared" | "code" | "runtime";
 
 export type InferredEdgeMeta = { to: string, label: string, dataType: string | null, 
 /**

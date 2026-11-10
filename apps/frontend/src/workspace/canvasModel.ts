@@ -8,7 +8,8 @@ import type { RuntimeOverlayEdge } from '../chart/runtimeView.js';
 import { countedPairs, isUncounted } from '../counted/counted.js';
 import { layerBreaks } from '../layers/layers.js';
 import type { ThreadEdge } from '../threadmap/threadMap.js';
-import { codeRfEdge, diffRfEdges, flowRfEdges, markEdges, overlayRfEdges, proposalRfEdges, runtimeRfEdges, threadRfEdges } from './chartEdges.js';
+import type { MarkKey } from '../lens/marks.js';
+import { codeEdgeMarks, codeRfEdge, diffRfEdges, flowRfEdges, markEdges, overlayRfEdges, proposalRfEdges, runtimeRfEdges, threadRfEdges } from './chartEdges.js';
 import { routedPoints } from './chartNodes.js';
 
 /** The code edges drawn under the overlays, and the focused card's neighbourhood. */
@@ -61,17 +62,21 @@ export function canvasRfEdges(i: {
   threadEdges: readonly ThreadEdge[];
   diffEdges: readonly DiffEdge[];
   runtimeEdges: readonly RuntimeOverlayEdge[];
+  /** Every pair of the imported runtime trace between visible folders, any lens. */
+  runtimeSeen: readonly { from: string; to: string }[];
   proposals: Map<string, { from: string; to: string; items: Proposal[] }>;
   /** The C0024 findings to draw red; null when no layer layout is on. */
   diagnostics: readonly CheckDiagnostic[] | null;
   selectedEdge: { from: string; to: string } | null;
-}): { edges: Edge[]; uncounted: number; upward: Set<string> | null } {
+}): { edges: Edge[]; uncounted: number; upward: Set<string> | null; marks: Set<MarkKey> } {
   const { edgeType } = i;
   const ids = new Map(i.visibleNodes.map((n) => [n.folder, n.id]));
   // The chart follows the check: an edge it does not count is faint and never red.
   const counted = countedPairs(i.visibleEdges);
   const uncounted = i.drawnEdges.filter((e) => isUncounted(e, counted)).length;
-  const look = { routeEdges: i.routeEdges, focusId: i.focusId, counted, dense: i.dense, edgeType, points: (e: BundledEdge) => routedPoints(e, i.positions, i.layout, edgeType) };
+  const runtime = new Set(i.runtimeSeen.flatMap((r) => (ids.has(r.from) && ids.has(r.to) ? [`${ids.get(r.from)}→${ids.get(r.to)}`] : [])));
+  const look = { routeEdges: i.routeEdges, focusId: i.focusId, counted, dense: i.dense, edgeType, runtime, points: (e: BundledEdge) => routedPoints(e, i.positions, i.layout, edgeType) };
+  const marks = new Set(i.drawnEdges.filter((e) => e.kind !== 'contains').flatMap((e) => codeEdgeMarks(e, look).keys));
   // The chart follows the check: only its C0024 findings go red (an allowed one is not).
   const upward = i.diagnostics ? layerBreaks(i.diagnostics, i.visibleNodes) : null;
   const edges = markEdges(
@@ -87,5 +92,5 @@ export function canvasRfEdges(i: {
     upward,
     i.selectedEdge,
   );
-  return { edges, uncounted, upward };
+  return { edges, uncounted, upward, marks };
 }

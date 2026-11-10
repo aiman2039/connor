@@ -152,6 +152,8 @@ export function useChartOverlays(i: OverlayInputs) {
 
   return {
     view,
+    /** The imported trace's edges on the visible cards, whatever the lens (edge marks). */
+    runtimeAll,
     layerParts,
     schematic,
     layoutParts,

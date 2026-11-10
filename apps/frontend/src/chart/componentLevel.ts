@@ -72,7 +72,7 @@ export interface ComponentLevelInput {
   ownEntries: readonly FlowNode[];
 }
 
-/** Merges edges with the same ends and kind: labels and types joined, first evidence kept. */
+/** Merges edges with the same ends and kind: labels, types and marks joined, first evidence kept. */
 function mergeEdges(edges: readonly FlowEdge[]): FlowEdge[] {
   const out = new Map<string, { edge: FlowEdge; labels: string[]; types: string[] }>();
   const parts = (s: string | null | undefined) => (s ? s.split(', ').filter((p) => !/^\+\d+$/.test(p)) : []);
@@ -86,6 +86,7 @@ function mergeEdges(edges: readonly FlowEdge[]): FlowEdge[] {
     for (const l of parts(e.label)) if (!prev.labels.includes(l)) prev.labels.push(l);
     for (const t of parts(e.dataType)) if (!prev.types.includes(t)) prev.types.push(t);
     prev.edge.inferred = Boolean(prev.edge.inferred && e.inferred);
+    if (e.marks?.length) prev.edge.marks = [...new Set([...(prev.edge.marks ?? []), ...e.marks])];
   }
   return [...out.values()]
     .map(({ edge, labels, types }) => ({

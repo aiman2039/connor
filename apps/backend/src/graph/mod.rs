@@ -3,6 +3,7 @@ mod compare;
 mod facts;
 mod heat;
 mod inferred;
+mod marks;
 
 pub use cache::GraphCache;
 pub use compare::{CompareHelpers, GraphDiff};
@@ -21,8 +22,9 @@ use crate::error::BackendError;
 use crate::scip::{
     RouteDef, RouteHelpers, ScipGraph, ScipHelpers, ScipIndex, TYPE_KINDS, VALUE_KINDS,
 };
-use crate::scope::{AtomicFile, FlowEdge, FlowNode, GraphScanHelpers, ScopeHelpers};
-use crate::spec::{SPEC_FILE, SpecParser};
+use crate::scope::{AtomicFile, EdgeMark, FlowEdge, FlowNode, GraphScanHelpers, ScopeHelpers};
+use crate::spec::SpecParser;
+use marks::MarkHelpers;
 
 pub const GRAPH_VERSION: u32 = 1;
 const MAX_FILE_NODES: usize = 2000;
@@ -137,7 +139,9 @@ impl GraphHelpers {
         };
         Self::normalize(&mut nodes, &mut edges);
         let declared = if mode == GraphMode::Components {
-            Self::declared_edges(workspace_root, &nodes)
+            let mut declared = MarkHelpers::declared_edges(workspace_root, &nodes);
+            MarkHelpers::merge(&mut edges, &mut declared);
+            declared
         } else {
             Vec::new()
         };
@@ -164,49 +168,6 @@ impl GraphHelpers {
             facts,
             snapshot,
         })
-    }
-
-    /// The `uses` of each component's `.connor.md`, as `uses` edges to other components.
-    /// Specs that do not parse and targets that are not components are skipped.
-    fn declared_edges(workspace_root: &Path, nodes: &[FlowNode]) -> Vec<FlowEdge> {
-        let by_folder: BTreeMap<&str, &str> = nodes
-            .iter()
-            .map(|n| (n.folder.as_str(), n.id.as_str()))
-            .collect();
-        let mut edges = Vec::new();
-        for node in nodes {
-            let rel = if node.folder == "." {
-                SPEC_FILE.to_string()
-            } else {
-                format!("{}/{SPEC_FILE}", node.folder)
-            };
-            let Ok(text) = std::fs::read_to_string(workspace_root.join(&rel)) else {
-                continue;
-            };
-            let Ok(spec) = SpecParser::parse(&text, &node.folder) else {
-                continue;
-            };
-            for target in &spec.uses {
-                let Some(to) = by_folder.get(target.folder.as_str()) else {
-                    continue;
-                };
-                if *to == node.id {
-                    continue;
-                }
-                edges.push(FlowEdge {
-                    from: node.id.clone(),
-                    to: (*to).to_string(),
-                    kind: "uses".to_string(),
-                    label: Some("uses (declared)".to_string()),
-                    evidence: Some(format!("{rel}:{}", target.line)),
-                    inferred: false,
-                    data_type: None,
-                });
-            }
-        }
-        edges.sort_by(|a, b| (&a.from, &a.to).cmp(&(&b.from, &b.to)));
-        edges.dedup_by(|a, b| a.from == b.from && a.to == b.to);
-        edges
     }
 
     pub fn commit(workspace_root: &Path) -> String {
@@ -416,6 +377,7 @@ impl GraphHelpers {
             evidence: None,
             inferred: false,
             data_type: None,
+            marks: Default::default(),
         }
     }
 
@@ -616,6 +578,7 @@ impl GraphHelpers {
                             evidence: Some(format!("{from_folder}/Cargo.toml:1")),
                             inferred: false,
                             data_type: None,
+                            marks: Default::default(),
                         });
                     }
                 }
@@ -685,6 +648,7 @@ impl GraphHelpers {
                 evidence: c.evidence,
                 inferred: false,
                 data_type: Self::summarize(&c.types, 4),
+                marks: BTreeSet::from([EdgeMark::Code]),
             })
             .collect()
     }
@@ -733,6 +697,7 @@ impl GraphHelpers {
                 evidence: Some(evidence),
                 inferred: true,
                 data_type: Some("HTTP JSON".to_string()),
+                marks: BTreeSet::from([EdgeMark::Code]),
             })
             .collect()
     }
@@ -856,6 +821,7 @@ impl GraphHelpers {
                     evidence: Some(format!("{}:{}", c.from_file, c.line)),
                     inferred: false,
                     data_type: (!c.callee_signature.is_empty()).then(|| c.callee_signature.clone()),
+                    marks: Default::default(),
                 })
             })
             .collect();
@@ -910,6 +876,7 @@ impl GraphHelpers {
                     evidence: Some(format!("{}:{}", route.file, route.line)),
                     inferred: false,
                     data_type: None,
+                    marks: Default::default(),
                 });
             }
         }
@@ -1426,6 +1393,15 @@ mod tests {
             ]
         );
         assert!(graph.edges.iter().all(|e| e.kind != "uses"));
+        // No SCIP here: the declared pairs are not in code. The HTTP call is in code only.
+        let declared_only = BTreeSet::from([EdgeMark::Declared]);
+        assert!(graph.declared.iter().all(|e| e.marks == declared_only));
+        let http = graph
+            .edges
+            .iter()
+            .find(|e| e.from == "web" && e.to == "crates__a" && e.inferred)
+            .expect("the fetch of /api/things/{id} reaches crates/a");
+        assert_eq!(http.marks, BTreeSet::from([EdgeMark::Code]));
         assert!(build(&dir, GraphMode::Files).declared.is_empty());
     }
 
@@ -1484,6 +1460,7 @@ mod tests {
             (edges[0].from.as_str(), edges[0].to.as_str()),
             ("id:a", "id:b")
         );
+        assert_eq!(edges[0].marks, BTreeSet::from([EdgeMark::Code]));
     }
 
     #[test]
@@ -1497,6 +1474,7 @@ mod tests {
             evidence: None,
             inferred: false,
             data_type: None,
+            marks: Default::default(),
         };
         let mut edges = vec![
             edge("a", "a/inner", "data-flow"),
@@ -1627,6 +1605,7 @@ mod tests {
             evidence: None,
             inferred: false,
             data_type: None,
+            marks: Default::default(),
         };
         let graph = VersionedGraph {
             version: 1,
