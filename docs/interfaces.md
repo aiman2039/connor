@@ -54,10 +54,21 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
 - **Layers**: which edge kinds to draw.
 - **Lens** (components view): one segmented control (a themed Select on a narrow
   toolbar) picks what the edge colors mean; exactly one lens is active, remembered in this
-  browser (`connor.lens`, default Rules). Keys `1`–`6` switch it while the canvas (or
+  browser (`connor.lens`, default Schematic). Keys `1`–`7` switch it while the canvas (or
   nothing) has focus; the canvas menu has one "Lens: …" entry per lens. Switching keeps the
-  selection, the drill level and every card position.
-  - Structure: plain dependency edges.
+  selection and the drill level.
+  - Schematic (the default): the picture is the spec. A card's band is its spec `layer`
+    (root `layers`), else its longest-path rank in the declared `uses` (a cycle shares a
+    band); inside a band, cards go by tag, then folder. The edges are the claims of the
+    check, one per `uses` between visible cards, colored by verdict, plus the findings
+    (C0004, C0010, C0019, C0024, cycles); no code edge is drawn. A claim's label (on hover)
+    carries the code edges of the pair (`12 data-flow · 1 dependency`); the inspector lists
+    them. A proven `uses` one band down is hidden ("Adjacent: N hidden" in Options shows
+    them thin and grey); a skip over a band and every finding are always drawn. An
+    allowed finding is never red. The card face shows its rules (`service · uses 6 ·
+    never 3`). A dragged card stays in its band; the schematic keeps its own pins. On
+    this repo's backend level: 53 edges, against 94 in Code.
+  - Code: plain dependency edges.
   - Rules: the check overlay (Violations below) and Boundaries; Recheck runs the check again.
   - Flow: one flow with playback.
   - Change: Compare, History (Trend), Heat and Stale.
@@ -92,11 +103,11 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     [check.md](check.md#findings-trend)); a commit with no saved run is a gap. The slider
     picks a commit and runs Compare against it, so the chart shows what changed since then.
   - Shade: shade components by files changed in the last 10 commits plus uncommitted work.
-  - Violations (the Rules lens, the default): the claims from `connor check` on
+  - Violations (the Rules lens): the claims from `connor check` on
     the edges. Green = proven `uses`, amber dashed = declared but unused, amber dotted =
     excepted by an `allow`, grey dotted = unchecked, red = undeclared, red dotted = forbidden
     by `never`, red dashed = part of a dependency cycle (C0015), with a dashed box around the
-    cycle's cards. Other code edges stay drawn; flow steps show their verdict. The footer
+    cycle's cards. Red long-dashed = a symbol that is not exposed (C0019). Other code edges stay drawn; flow steps show their verdict. The footer
     gives the verdict counts and where each claim is (drawn, rolled into a node, or hidden by
     a named filter), and marks uncommitted changes and a check that is out of date. Each
     count is a link: it opens the **Claims** tab with that filter set.
@@ -113,7 +124,8 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   - Layer: "By layer" lays the components out in bands by their spec `layer`, top layer
     first, from the root `layers` order (children inherit the layer of the component
     above them; components with no layer go in a band below the last). Dependencies that
-    go up a layer are red (C0024 in the Rules lens). It needs a check run and is
+    go up a layer are red: the C0024 findings of the check, so an allowed one is not
+    red (the chart never derives them). It needs a check run and is
     off when the specs have no layers. Moved cards are remembered apart from the plain
     chart.
   - Stale: fade components whose code facts did not change since their description was

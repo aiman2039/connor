@@ -36,13 +36,14 @@ import {
   staleHint,
   type Proposal,
 } from './chart/chartView.js';
-import { hasLayers, layerModel, layerPartitions, upwardEdges } from './layers/layers.js';
+import { hasLayers, layerBreaks, layerModel, layerPartitions } from './layers/layers.js';
+import { keepBand, overlayLook, pinSuffix, schematicView, shownEdges } from './schematic/schematic.js';
 import { UNCOUNTED_CLASS, UNCOUNTED_DASH, canShowViolation, countedPairs, isUncounted, uncountedOpacity } from './counted/counted.js';
-import { OVERLAY_STYLE, boundaryCount, boundaryMarks, claimsOverlay, placeClaims, statementCounts, uncoveredEdges } from './chart/claims.js';
+import { boundaryCount, boundaryMarks, claimsOverlay, placeClaims, statementCounts, uncoveredEdges } from './chart/claims.js';
 import { ChartLegend } from './lens/ChartLegend.js';
 import { COMPARE_STYLE, FLOW_STEP_STYLE } from './lens/legend.js';
 import { ChartToolbar } from './lens/ChartToolbar.js';
-import { LENSES, lensLegend, lensView } from './lens/lens.js';
+import { LENSES, lensLegend, lensView, needsCheck } from './lens/lens.js';
 import { useLens } from './lens/useLens.js';
 import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, runtimeOverlay, runtimeSummary } from './chart/runtimeView.js';
 import { FlowPlayback } from './flowplay/FlowPlayback.js';
@@ -739,7 +740,7 @@ export default function App() {
 
   // The check overlay is on by default in the components view, so load its data once.
   useEffect(() => {
-    if (graphMode === 'components' && (lens === 'rules' || lens === 'flow') && !checkData && !checking) void refreshCheck();
+    if (graphMode === 'components' && needsCheck(lens) && !checkData && !checking) void refreshCheck();
   }, [graphMode, lens, checkData, checking]);
 
 
@@ -1065,8 +1066,20 @@ export default function App() {
     runtime: runtimeAll,
     thread: threadAll,
   });
+  // Schematic: bands, model order and edges come from the rules, not from the code.
+  const schematic = useMemo(
+    () =>
+      view.schematic && checkData && checkEdges
+        ? schematicView({ nodes: visibleNodes, overlay: checkEdges, claims: checkData.claims, specs: checkData.specs, layers, code: visibleEdges })
+        : null,
+    [view.schematic, checkData, checkEdges, visibleNodes, layers, visibleEdges],
+  );
+  const layoutParts = view.schematic ? (schematic?.partitions ?? null) : layerParts;
+  // The arrow budget: proven `uses` one band down are hidden until asked for.
+  const [adjacentOn, setAdjacentOn] = useState(false);
+  const shown = useMemo(() => shownEdges(schematic, adjacentOn), [schematic, adjacentOn]);
   const overlayActive = view.check !== null && checkData !== null;
-  const overlayEdges = view.check ?? [];
+  const overlayEdges = shown.edges ?? view.check ?? [];
   const { flow: flowView, compare: diffView, runtime: runtimeView, thread: threadView } = view;
   const flowCurrent = flowView && flowStep !== null && flowStep < flowView.steps.length ? flowStep : null;
   const heat = useMemo(
@@ -1107,8 +1120,8 @@ export default function App() {
   const claimPlacements = useMemo(() => {
     if (!checkData || graphMode !== 'components') return null;
     const hiddenFilter = hiddenFilterName(roleFilter.size > 0, hiddenIds.size > 0);
-    return placeClaims(checkData.claims, { visible: visibleFolders, selectedFlow, hiddenFilter, boundaryOf });
-  }, [checkData, graphMode, visibleFolders, selectedFlow, roleFilter, hiddenIds, boundaryOf]);
+    return placeClaims(checkData.claims, { visible: visibleFolders, selectedFlow, hiddenFilter, boundaryOf, quiet: shown.quiet });
+  }, [checkData, graphMode, visibleFolders, selectedFlow, roleFilter, hiddenIds, boundaryOf, shown]);
   const [claimsFilter, setClaimsFilter] = useClaimsFilter();
   /** Opens the Claims tab with `filter` set (the footer counts, the palette). */
   const openClaims = (filter: Partial<ClaimsFilter>) => {
@@ -1621,13 +1634,11 @@ export default function App() {
   }
 
   // The layer view keeps its own pins, so moving a card there does not move it on the plain chart.
-  const pinLevel = `${graphMode}:${level.path}${layerParts ? ':layers' : ''}`;
+  const pinLevel = `${graphMode}:${level.path}${pinSuffix(view.schematic, layerParts !== null)}`;
   const runElkLayout = useCallback(async () => {
     if (visibleNodes.length === 0) return;
     const layoutEdges =
-      visibleEdges.length > 0
-        ? visibleEdges
-        : edges.filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to));
+      schematic?.links ?? (visibleEdges.length > 0 ? visibleEdges : edges.filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to)));
     if (!overview) return;
     // A newer layout (level change, resize) wins over one still running.
     const run = ++layoutRun.current;
@@ -1639,14 +1650,15 @@ export default function App() {
       base: level.path,
       pane: paneSize,
       isStale: () => run !== layoutRun.current,
-      partitions: layerParts ?? undefined,
+      partitions: layoutParts ?? undefined,
+      order: schematic?.order,
     });
     if (run !== layoutRun.current) return;
     const moved = loadOverviewPins(pinLevel);
     setOverviewLayoutData(laidOut);
     setElkPositions(new Map([...laidOut.positions].map(([id, p]) => [id, moved.get(id) ?? p])));
     setLayoutVersion((v) => v + 1);
-  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, spacing, overview, gridColumns, level.path, card, paneSize, pinLevel, layerParts]);
+  }, [visibleNodes, visibleEdges, edges, visibleIds, layoutDir, spacing, overview, gridColumns, level.path, card, paneSize, pinLevel, layoutParts, schematic]);
 
   useEffect(() => {
     runElkLayout().catch((e) => notifyError(e));
@@ -1689,7 +1701,7 @@ export default function App() {
 
   // The check overlay colors the code edges; it does not replace them.
   const baseEdges = (
-    flowView || diffView || runtimeView
+    flowView || diffView || runtimeView || view.schematic
       ? visibleEdges.filter((e) => e.kind === 'contains')
       : overlayActive
         ? uncoveredEdges(visibleEdges, overlayEdges, (id) => folderById.get(id))
@@ -1699,9 +1711,11 @@ export default function App() {
   // own edges drawn strong, with labels; everything else faint.
   const drawnEdges: BundledEdge[] = bundleEdges(baseEdges);
   const depEdges = drawnEdges.filter((e) => e.kind !== 'contains');
-  const nodeDegrees = degrees(depEdges);
+  // The schematic's links are its claims: degrees and the focused card's neighbours follow them.
+  const focusEdges = schematic?.links ?? depEdges;
+  const nodeDegrees = degrees(focusEdges);
   const focusId = [hoverId, selectedId].find((id) => id !== null && visibleIds.has(id)) ?? null;
-  const focus = focusId ? neighborhood(depEdges, focusId) : null;
+  const focus = focusId ? neighborhood(focusEdges, focusId) : null;
   fitChartRef.current = (duration) => {
     const flow = flowRef.current;
     if (!flow) return;
@@ -1776,6 +1790,7 @@ export default function App() {
         status: u.status,
         hasAgentsMd: n.hasAgentsMd,
         hasConnorFile: n.hasConnorFile,
+        rules: schematic?.faces.get(n.folder) || undefined,
         childCount: n.childCount || rootChildCounts[n.slug] || 0,
         commentCount: u.comments.length,
         impacted: focus?.outgoing.has(n.id) ?? false,
@@ -1812,7 +1827,7 @@ export default function App() {
     level,
     shown: visibleNodes.length,
     total: allLevelNodes.length,
-    links: depEdges.length,
+    links: shown.edges?.length ?? depEdges.length,
     capped,
     canShowMore,
   });
@@ -1826,17 +1841,17 @@ export default function App() {
     const source = nodeIdByFolder.get(o.from);
     const target = nodeIdByFolder.get(o.to);
     if (!source || !target) return [];
-    const style = OVERLAY_STYLE[o.status];
+    const look = overlayLook(o);
     return [
       {
         id: `overlay-${o.from}-${o.to}`,
         source,
         target,
-        label: [o.pairs.length > 1 ? `${o.status} ×${o.pairs.length}` : o.status, ...o.codes].join(' · '),
+        label: look.label,
         type: edgeType,
-        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: style.color },
-        style: { stroke: style.color, strokeWidth: style.width, strokeDasharray: style.dash },
-        className: `overlay-edge overlay-${o.status}`,
+        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: look.color },
+        style: { stroke: look.color, strokeWidth: look.width, strokeDasharray: look.dash },
+        className: look.className,
       },
     ];
   });
@@ -1974,7 +1989,8 @@ export default function App() {
       },
     ];
   });
-  const upward = layerParts ? upwardEdges(visibleEdges, layerParts, layers.order.length) : null;
+  // The chart follows the check: only its C0024 findings go red (an allowed one is not).
+  const upward = layoutParts && checkData ? layerBreaks(checkData.diagnostics, visibleNodes) : null;
   const canvasEdges: Edge[] = [...rfEdges, ...overlayRfEdges, ...flowRfEdges, ...threadRfEdges, ...diffRfEdges, ...runtimeRfEdges, ...proposalRfEdges].map(
     (e) =>
       upward?.has(`${e.source}→${e.target}`) && canShowViolation(e) && !(selectedEdge && e.source === selectedEdge.from && e.target === selectedEdge.to)
@@ -2299,6 +2315,7 @@ export default function App() {
                     trace: { canRun: traceable(selected) && graphMode !== 'files', shown: traceOrder.length > 0, onRun: () => void runTrace(), onClear: clearTrace },
                   }}
                   controls={{
+                    schematic: { adjacent: shown.adjacent, shown: adjacentOn, onToggle: () => setAdjacentOn((v) => !v) },
                     rules: { checking, onRecheck: () => void refreshCheck(), boundariesOn, boundariesEnabled: overlayActive, onBoundaries: () => setShowBoundaries((v) => !v) },
                     flow: {
                       value: selectedFlow,
@@ -2592,7 +2609,7 @@ export default function App() {
                   if (moves.length > 0) {
                     setElkPositions((prev) => {
                       const next = new Map(prev);
-                      for (const [id, p] of moves) next.set(id, { x: p.x, y: p.y });
+                      for (const [id, p] of moves) next.set(id, keepBand(p, prev.get(id), layoutDir, view.schematic));
                       return next;
                     });
                   }
@@ -2618,7 +2635,8 @@ export default function App() {
                   else openFileAt(found.folder, found.line ?? 1);
                 }}
                 onNodeDragStop={(_, n) => {
-                  const pos = { x: Math.round(n.position.x), y: Math.round(n.position.y) };
+                  const held = keepBand(n.position, elkPositions.get(n.id), layoutDir, view.schematic);
+                  const pos = { x: Math.round(held.x), y: Math.round(held.y) };
                   setElkPositions((prev) => {
                     const next = new Map(prev);
                     next.set(n.id, pos);
@@ -2673,7 +2691,7 @@ export default function App() {
                 {overlayActive && claimCount > 0 && claimPlacements && <ClaimsFooter claims={checkData.claims} placements={claimPlacements} evidence={checkData.evidence} onPick={openClaims} />}
                 {boundariesOn && !boundaryOf && ` · ${boundaryCount(checkData.claims, visibleFolders)} boundaries (select a card)`}
               </span>
-              <ChartLegend groups={lensLegend(view, { code: overview && depEdges.length > 0, proposals: proposals.size, upward: upward?.size ?? 0, uncounted })} />
+              <ChartLegend groups={lensLegend(view, { code: overview && depEdges.length > 0, proposals: proposals.size, upward: upward?.size ?? 0, uncounted, adjacent: shown.edges?.filter((e) => e.adjacent).length })} />
               <span className="canvas-foot-right">
                 {selectedIds.size > 1 && `${selectedIds.size} selected`}
                 <button

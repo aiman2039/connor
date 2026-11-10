@@ -17,8 +17,9 @@ describe('lensView', () => {
   it('draws exactly the overlay of the active lens', () => {
     const drawn = (lens: Lens) =>
       Object.entries(lensView(lens, inputs))
-        .filter(([k, v]) => k !== 'shade' && v !== null)
+        .filter(([k, v]) => k !== 'shade' && k !== 'schematic' && v !== null)
         .map(([k]) => k);
+    expect(drawn('schematic')).toEqual(['check']);
     expect(drawn('structure')).toEqual([]);
     expect(drawn('rules')).toEqual(['check']);
     expect(drawn('flow')).toEqual(['flow']);
@@ -30,12 +31,13 @@ describe('lensView', () => {
 
   it('structure draws the same edges as today with every overlay off', () => {
     const off = { check: null, flow: null, compare: null, runtime: null, thread: null };
-    expect(lensView('structure', inputs)).toEqual({ ...off, shade: false });
-    expect(lensView('rules', off)).toEqual({ ...off, shade: false });
+    expect(lensView('structure', inputs)).toEqual({ ...off, shade: false, schematic: false });
+    expect(lensView('rules', off)).toEqual({ ...off, shade: false, schematic: false });
+    expect(LENSES.filter((l) => lensView(l.id, inputs).schematic).map((l) => l.id)).toEqual(['schematic']);
   });
 
   it('every lens returns one legend that matches its edges', () => {
-    const titles: Record<Lens, string> = { structure: 'Code', rules: 'Check', flow: 'Flow', change: 'Compare', runtime: 'Runtime', thread: 'Thread' };
+    const titles: Record<Lens, string> = { schematic: 'Check', structure: 'Code', rules: 'Check', flow: 'Flow', change: 'Compare', runtime: 'Runtime', thread: 'Thread' };
     for (const { id } of LENSES) {
       const legend = lensLegend(lensView(id, inputs), extras);
       expect(legend.length, id).toBeGreaterThan(0);
@@ -48,16 +50,16 @@ describe('lensView', () => {
 });
 
 describe('lens keys and storage', () => {
-  it('maps 1–6 to the lenses in order and ignores other keys', () => {
-    expect(['1', '2', '3', '4', '5', '6'].map(lensForKey)).toEqual(LENSES.map((l) => l.id));
-    expect(lensForKey('7')).toBeNull();
+  it('maps 1–7 to the lenses in order and ignores other keys', () => {
+    expect(['1', '2', '3', '4', '5', '6', '7'].map(lensForKey)).toEqual(LENSES.map((l) => l.id));
+    expect(lensForKey('8')).toBeNull();
     expect(lensForKey('12')).toBeNull();
     expect(lensForKey('')).toBeNull();
   });
 
-  it('reads a stored lens and falls back to rules', () => {
+  it('reads a stored lens and falls back to the schematic', () => {
     expect(readLens('change')).toBe('change');
-    expect(readLens(null)).toBe('rules');
-    expect(readLens('violations')).toBe('rules');
+    expect(readLens(null)).toBe('schematic');
+    expect(readLens('violations')).toBe('schematic');
   });
 });

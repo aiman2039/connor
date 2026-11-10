@@ -90,6 +90,9 @@ interface ChartOptions {
   /** Layer view: ELK partition per node id (0 = top). The level is laid out flat, one
    *  band per partition in layer order. */
   partitions?: ReadonlyMap<string, number>;
+  /** Node ids in the model order ELK keeps (the schematic: band, tag, folder); others
+   *  follow, code first. */
+  order?: readonly string[];
 }
 
 /** Time a dense level may spend on alternatives. */
@@ -142,13 +145,15 @@ function readingGrid(nodes: readonly FlowNode[], card: GridCard, columns: number
 export async function layoutChart(
   nodes: readonly FlowNode[],
   edges: readonly FlowEdge[],
-  { spacing = 'normal', direction = 'DOWN', card, columns, base = '', pane, isStale, partitions }: ChartOptions,
+  { spacing = 'normal', direction = 'DOWN', card, columns, base = '', pane, isStale, partitions, order }: ChartOptions,
 ): Promise<OverviewLayout> {
   const known = new Set(nodes.map((n) => n.id));
   const links = bundleEdges(
     edges.filter((e) => e.kind !== 'contains' && e.from !== e.to && known.has(e.from) && known.has(e.to)),
   ).sort((a, b) => edgeKey(a).localeCompare(edgeKey(b)));
-  const sorted = [...nodes].sort((a, b) => codeRank(a) - codeRank(b) || a.id.localeCompare(b.id));
+  const modelOrder = new Map((order ?? []).map((id, i) => [id, i]));
+  const rankOf = (n: FlowNode) => modelOrder.get(n.id) ?? modelOrder.size;
+  const sorted = [...nodes].sort((a, b) => rankOf(a) - rankOf(b) || codeRank(a) - codeRank(b) || a.id.localeCompare(b.id));
   const groups = new Map<string, FlowNode[]>();
   for (const n of sorted) {
     const g = groupOf(n.folder, base);

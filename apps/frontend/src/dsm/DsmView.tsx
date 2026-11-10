@@ -21,6 +21,7 @@ interface Props {
 const STATE_TEXT: Record<LegendKey, string> = {
   ok: 'declared',
   undeclared: 'undeclared',
+  unexposed: 'symbol not exposed',
   forbidden: 'forbidden',
   unused: 'declared, unused',
   cycle: 'in a cycle',
@@ -31,7 +32,7 @@ const STATE_TEXT: Record<LegendKey, string> = {
   inferred: 'not counted by check',
 };
 
-const LEGEND: LegendKey[] = ['ok', 'undeclared', 'forbidden', 'unused', 'cycle', 'excepted', 'invalid', 'unchecked', 'code', 'inferred'];
+const LEGEND: LegendKey[] = ['ok', 'undeclared', 'unexposed', 'forbidden', 'unused', 'cycle', 'excepted', 'invalid', 'unchecked', 'code', 'inferred'];
 
 /** Dependency structure matrix: row uses column. Counts are symbols that cross. */
 export function DsmView({ nodes, edges, check, checking, onRunCheck, onOpenFile, onOpenOnChart, onClose }: Props) {

@@ -5,11 +5,12 @@ import { chartLegend, type CompareChange, type LegendGroup } from './legend.js';
 import type { StepVerdict } from '../chart/chartView.js';
 
 /** What the chart's edge colors mean. Exactly one lens is active. */
-export type Lens = 'structure' | 'rules' | 'flow' | 'change' | 'runtime' | 'thread';
+export type Lens = 'schematic' | 'structure' | 'rules' | 'flow' | 'change' | 'runtime' | 'thread';
 
-/** The lenses in key order (`1`–`6`), with their toolbar label and tooltip. */
+/** The lenses in key order (`1`–`7`), with their toolbar label and tooltip. */
 export const LENSES: readonly { id: Lens; label: string; hint: string }[] = [
-  { id: 'structure', label: 'Structure', hint: 'Plain dependency edges' },
+  { id: 'schematic', label: 'Schematic', hint: 'The spec as the picture: bands from layers, edges from `uses` claims; only findings are red' },
+  { id: 'structure', label: 'Code', hint: 'Plain dependency edges from the code' },
   { id: 'rules', label: 'Rules', hint: '`connor check` on the edges: declared, undeclared, forbidden, cycles; boundaries of the selected card' },
   { id: 'flow', label: 'Flow', hint: 'One flow from a .connor.md, step by step' },
   { id: 'change', label: 'Change', hint: 'Compare with a base revision, findings history, change heat, stale descriptions' },
@@ -19,15 +20,20 @@ export const LENSES: readonly { id: Lens; label: string; hint: string }[] = [
 
 export const LENS_KEY = 'connor.lens';
 
-/** The stored lens, or `rules` (the check overlay was on by default before lenses). */
+/** The stored lens, or `schematic`: the default picture is the spec. */
 export function readLens(stored: string | null): Lens {
-  return LENSES.find((l) => l.id === stored)?.id ?? 'rules';
+  return LENSES.find((l) => l.id === stored)?.id ?? 'schematic';
 }
 
-/** The lens of key `1`–`6`, or null for any other key. */
+/** The lens of key `1`–`7`, or null for any other key. */
 export function lensForKey(key: string): Lens | null {
-  const index = '123456'.indexOf(key);
+  const index = '1234567'.indexOf(key);
   return key.length === 1 && index >= 0 ? LENSES[index]!.id : null;
+}
+
+/** True when `lens` draws the claims of a check run, so the chart runs one. */
+export function needsCheck(lens: Lens): boolean {
+  return lens === 'schematic' || lens === 'rules' || lens === 'flow';
 }
 
 /** Every overlay as computed from its data; `null` = no data for it. */
@@ -40,20 +46,23 @@ export interface LensInputs<F, C, T> {
 }
 
 /** The overlays the active lens draws; the others are `null`. `shade` = change marks on
- *  the cards (heat, findings trend, stale fade). */
+ *  the cards (heat, findings trend, stale fade). `schematic` = bands and edges come from
+ *  the rules: no code edges are drawn, only the check's claims. */
 export interface LensView<F, C, T> extends LensInputs<F, C, T> {
   shade: boolean;
+  schematic: boolean;
 }
 
 /** Picks what `lens` draws. `structure` draws no overlay: the plain code edges. */
 export function lensView<F, C, T>(lens: Lens, inputs: LensInputs<F, C, T>): LensView<F, C, T> {
   return {
-    check: lens === 'rules' ? inputs.check : null,
+    check: lens === 'rules' || lens === 'schematic' ? inputs.check : null,
     flow: lens === 'flow' ? inputs.flow : null,
     compare: lens === 'change' ? inputs.compare : null,
     runtime: lens === 'runtime' ? inputs.runtime : null,
     thread: lens === 'thread' ? inputs.thread : null,
     shade: lens === 'change',
+    schematic: lens === 'schematic',
   };
 }
 
@@ -64,7 +73,7 @@ export function lensLegend(
     { edges: readonly { change: CompareChange }[] },
     { edges: readonly Pick<ThreadEdge, 'kind'>[] }
   >,
-  extras: { code: boolean; proposals: number; upward: number; uncounted?: number },
+  extras: { code: boolean; proposals: number; upward: number; uncounted?: number; adjacent?: number },
 ): LegendGroup[] {
   return chartLegend({
     check: view.check,
