@@ -17,8 +17,8 @@ impl RouteHelpers {
     /// The SSE response of `events`: first an `open` comment, then the events, with a
     /// keep-alive comment every [`SSE_KEEP_ALIVE`] while no event comes.
     pub(super) fn sse(
-        events: impl Stream<Item = Result<Event, Infallible>>,
-    ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+        events: impl Stream<Item = Result<Event, Infallible>> + Send + 'static,
+    ) -> Sse<impl Stream<Item = Result<Event, Infallible>> + Send + 'static> {
         let open = Event::default().comment(SSE_OPEN_COMMENT);
         let stream = futures_util::stream::once(std::future::ready(Ok(open))).chain(events);
         Sse::new(stream).keep_alive(KeepAlive::new().interval(SSE_KEEP_ALIVE))
