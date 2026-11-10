@@ -222,7 +222,8 @@ When the repo root is a git top-level, each new thread gets its own worktree and
   in the worktree, so
   set `scripts.setup` (for example `cd apps/frontend && npm ci`) or `copy`. Without it the
   gate pauses as unverified and says so.
-- Connor never merges. You merge the branch or open a pull request.
+- Connor never merges by itself. You merge the branch, open a pull request, or use
+  "Apply to main checkout" (below): a preview, then only your confirm applies it.
 
 See what a thread changed:
 
@@ -237,6 +238,28 @@ Take the work, then remove the worktree (the branch stays):
     git merge connor/fae9095922ca
     connor chat --remove-worktree fae9095922ca
     connor chat --remove-worktree fae9095922ca --force   # discard uncommitted changes
+
+Or apply it from Connor, with a preview first ("Apply to main checkout"):
+
+- Web UI: **Apply…** in the worktree row. `connor tui`: `/worktree apply [ff|merge|cherry-pick]`.
+  The preview names the method, the branch tip and the main checkout's branch and HEAD,
+  the commits and files it brings in, and the files a merge would conflict on (cherry-pick
+  cannot predict conflicts). It writes nothing.
+- Methods: fast-forward (only when the main branch has no commits the thread branch does
+  not have; the default then), merge (a merge commit, `Merge branch 'connor/<id>'`; the
+  default otherwise), cherry-pick (copies the commits; not for a branch with merge commits).
+- Confirm: **Confirm apply** (web) or `/worktree apply confirm` (TUI). It applies only the
+  preview you saw: when the branch tip or the main HEAD changed since, it is refused and you
+  preview again. **Remove the worktree folder after** / `--remove` removes the folder when
+  the apply worked and the worktree has no uncommitted changes; the branch stays.
+- Refused: during a run on the thread (or while another process has it open), for a
+  delegated thread (apply from its parent), when the main checkout has uncommitted changes
+  (untracked files count, `.connor-state/` does not), a merge, cherry-pick, revert or rebase
+  in progress, or no branch checked out, and when there is nothing to apply. Uncommitted
+  changes in the worktree are never applied: commit them first.
+- A conflict, or any other git failure, aborts the merge or cherry-pick: the main checkout
+  keeps its HEAD and files, and the error names the conflicting files.
+- Connor never applies by itself; an agent has no tool for it.
 
 Work in place instead: `--no-worktree` (chat, tui) or `CONNOR_WORKTREES=off` for every
 new thread.
@@ -307,7 +330,10 @@ can write in its worktree, and a script it wrote there must not run unsandboxed.
 sandbox still blocks the agent from reading a copied `.env`.
 
 HTTP API: `GET /api/agent/threads/{id}/diff`, `POST /api/agent/threads/{id}/worktree`
-with `{"action":"remove"}`. `GET /api/agent/threads/{id}/compare` gives the components
+with `{"action":"remove"}`. `GET /api/agent/threads/{id}/apply?method=<fast-forward|merge|cherry-pick>`
+gives the apply preview; `POST /api/agent/threads/{id}/apply` with `{"method", "tip",
+"target", "removeWorktree"}` (`tip` and `target` from the preview) applies it (409 when
+refused or on a conflict). `GET /api/agent/threads/{id}/compare` gives the components
 and declared dependencies (`uses`) the worktree added or removed against its base commit,
 uncommitted changes included (same shape as `GET /api/graph/compare`); a thread with no
 worktree, or a removed one, is a 400. The chart's thread overlay draws it.

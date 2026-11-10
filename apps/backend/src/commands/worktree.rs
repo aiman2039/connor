@@ -17,11 +17,11 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(
         "worktree",
         CommandGroup::Worktree,
-        "Show the thread's worktree, copy the merge command, or remove it",
+        "Show the thread's worktree, apply it to the main checkout, or remove it",
     )
     .args(&[ArgSpec::optional("action", ArgKind::Text)])
     .details(
-        "`/worktree` shows the path, branch, base commit, whether the folder exists, and how many files have uncommitted changes. `/worktree merge-command` gives `git merge connor/<id>` (Connor never merges). `/worktree remove` deletes the folder and keeps the branch; it refuses uncommitted changes unless you add `--force`, refuses during a run, and refuses for a delegated thread (remove it from the parent thread).",
+        "`/worktree` shows the path, branch, base commit, whether the folder exists, and how many files have uncommitted changes. `/worktree merge-command` gives `git merge connor/<id>`. `/worktree apply [ff|merge|cherry-pick]` previews applying the branch's commits to the branch of the main checkout (method, commits, files, predicted conflicts) and writes nothing; `/worktree apply confirm [--remove]` applies that preview, only when the branch and the main checkout did not change since, and with `--remove` removes the worktree folder after (the branch stays). It is refused during a run, for a delegated thread, and when the main checkout has uncommitted changes, a merge or rebase in progress, or no branch checked out; a conflict aborts it and leaves the main checkout as it was. Connor never applies by itself. `/worktree remove` deletes the folder and keeps the branch; it refuses uncommitted changes unless you add `--force`, refuses during a run, and refuses for a delegated thread (remove it from the parent thread).",
     )
     .needs_thread()
     .read_only(),

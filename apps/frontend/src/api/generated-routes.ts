@@ -1,7 +1,7 @@
 // Generated from the Rust API types by `CONNOR_UPDATE_CONTRACTS=1 cargo test -p connor-backend contract`.
 // Do not edit: `cargo test` fails when this file is stale.
 
-import type { AgentDecision, AgentEvent, Approval, MentionSkip, TodoItem, TurnGateView, UsageReport } from './generated-agent';
+import type { AgentDecision, AgentEvent, ApplyOutcome, Approval, MentionSkip, TodoItem, TurnGateView, UsageReport } from './generated-agent';
 import type { CheckClaim, CheckCoverage, CheckCycle, CheckDiagnostic, CheckException, CheckSnapshot, EvidenceSummary } from './generated-check';
 import type { HarnessConfig, SettingLock, ToggleDef } from './generated-config';
 import type { InstanceStatus, ModelChoice, Provider, StopReason } from './generated-llm';
@@ -125,6 +125,11 @@ exists: boolean,
  * Its `scripts.setup` ran and failed (the thread notice has the output).
  */
 setupFailed: boolean, };
+
+/**
+ * What `POST …/apply` did, and the thread after it.
+ */
+export type ApplyReply = { outcome: ApplyOutcome, thread: AgentThreadView, };
 
 /**
  * One symbol definition.

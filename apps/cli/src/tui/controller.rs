@@ -156,6 +156,8 @@ pub struct Controller {
     focused: bool,
     /// Each listed thread's state at the last read; `None` before the first read.
     statuses: Option<HashMap<String, ThreadRunStatus>>,
+    /// `/worktree apply`: the thread and the preview that `/worktree apply confirm` applies.
+    apply_preview: Option<(String, connor_backend::agent::ApplyPreview)>,
 }
 
 /// How often the thread list is read again without a change here.
@@ -214,6 +216,7 @@ impl Controller {
             mention_closed: None,
             stash: Vec::new(),
             esc_armed: false,
+            apply_preview: None,
             redraw: false,
             suspend: false,
             clipboard: Box::new(SystemClipboard),

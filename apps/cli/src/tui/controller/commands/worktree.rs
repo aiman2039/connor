@@ -1,6 +1,9 @@
 //! Worktree group (#268): diff, worktree. `/run` is in `run_actions.rs`.
 
-use connor_backend::agent::{ThreadHeader, ThreadWorktree, WorktreeHelpers};
+use connor_backend::agent::{
+    ApplyAsk, ApplyConfirm, ApplyMethod, ApplyPreview, ThreadHeader, ThreadWorktree,
+    WorktreeHelpers,
+};
 use connor_backend::commands::ParsedCommand;
 
 use super::Controller;
@@ -56,8 +59,14 @@ impl Controller {
             ["merge-command"] => self.merge_command(),
             ["remove"] => self.remove_worktree(false),
             ["remove", "--force"] => self.remove_worktree(true),
+            ["apply"] => self.preview_apply(None),
+            ["apply", "confirm"] => self.confirm_apply(false),
+            ["apply", "confirm", "--remove"] => self.confirm_apply(true),
+            ["apply", method] if ApplyMethod::parse(method).is_some() => {
+                self.preview_apply(ApplyMethod::parse(method))
+            }
             _ => Err(format!(
-                "unknown `/worktree {action}`; use `/worktree`, `/worktree merge-command` or `/worktree remove [--force]`"
+                "unknown `/worktree {action}`; use `/worktree`, `/worktree merge-command`, `/worktree apply [ff|merge|cherry-pick]`, `/worktree apply confirm [--remove]` or `/worktree remove [--force]`"
             )),
         }
     }
@@ -88,7 +97,7 @@ impl Controller {
             "Connor never merges: run it in your main checkout, or open a pull request."
                 .to_string(),
             String::new(),
-            "/diff shows the changes; /worktree remove deletes the folder (the branch stays)."
+            "/diff shows the changes; /worktree apply previews applying the branch to the main checkout; /worktree remove deletes the folder (the branch stays)."
                 .to_string(),
         ];
         self.app.overlay = Some(Overlay::new("Worktree", lines));
@@ -133,6 +142,114 @@ impl Controller {
         self.app.transcript.notice(format!(
             "Worktree removed. Branch `{branch}` is kept: merge it with `git merge {branch}`, open a pull request, or delete it with `git branch -D {branch}`. The next message restores the folder from the branch."
         ));
+        Ok(())
+    }
+
+    /// `/worktree apply [method]`: what applying the branch to the main checkout will do.
+    /// Writes nothing; `/worktree apply confirm` applies this preview.
+    fn preview_apply(&mut self, method: Option<ApplyMethod>) -> Result<(), String> {
+        let header = self.required_header()?;
+        Self::not_delegated(header)?;
+        let Some(worktree) = header.worktree.clone() else {
+            self.app.transcript.notice(NO_WORKTREE.to_string());
+            return Ok(());
+        };
+        let id = header.id.clone();
+        let preview = WorktreeHelpers::apply_preview(ApplyAsk {
+            root: &self.root,
+            worktree: &worktree,
+            method,
+            running: self.app.status.running,
+        })
+        .map_err(|err| err.to_string())?;
+        self.app.overlay = Some(Overlay::new(
+            "Apply to main checkout",
+            Self::apply_lines(&preview),
+        ));
+        self.apply_preview = Some((id, preview));
+        Ok(())
+    }
+
+    fn apply_lines(preview: &ApplyPreview) -> Vec<String> {
+        let short = |c: &str| c.chars().take(10).collect::<String>();
+        let into = preview
+            .target_branch
+            .as_deref()
+            .unwrap_or("(detached HEAD)");
+        let mut lines = vec![
+            preview.summary.clone(),
+            String::new(),
+            format!("From   {} at {}", preview.branch, short(&preview.tip)),
+            format!("Into   {into} at {}", short(&preview.target)),
+            format!(
+                "Methods possible: {}",
+                if preview.methods.is_empty() {
+                    "none".to_string()
+                } else {
+                    preview
+                        .methods
+                        .iter()
+                        .map(|m| m.label())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                }
+            ),
+            String::new(),
+            format!("Commits ({})", preview.commits.len()),
+        ];
+        lines.extend(
+            preview
+                .commits
+                .iter()
+                .map(|c| format!("  {} {}", short(&c.id), c.summary)),
+        );
+        lines.push(format!("Files ({})", preview.files.len()));
+        lines.extend(preview.files.iter().map(|f| format!("  {f}")));
+        if !preview.conflicts_known {
+            lines.push("Conflicts cannot be predicted for this method; a conflict aborts and leaves the main checkout as it was.".to_string());
+        }
+        if preview.uncommitted > 0 {
+            lines.push(format!(
+                "{} uncommitted file(s) in the worktree are not applied; commit them first.",
+                preview.uncommitted
+            ));
+        }
+        lines.push(String::new());
+        if preview.blockers.is_empty() {
+            lines.push("Confirm: /worktree apply confirm   (add --remove to remove the worktree folder after; the branch stays)".to_string());
+        } else {
+            lines.push("Refused now:".to_string());
+            lines.extend(preview.blockers.iter().map(|b| format!("  - {b}")));
+        }
+        lines.push("Other method: /worktree apply ff | merge | cherry-pick. Connor never applies by itself.".to_string());
+        lines
+    }
+
+    /// `/worktree apply confirm [--remove]`: applies the last preview of the open thread,
+    /// only when the branch and the main checkout did not change since it.
+    fn confirm_apply(&mut self, remove_worktree: bool) -> Result<(), String> {
+        self.not_running("apply to the main checkout")?;
+        let header = self.required_header()?;
+        Self::not_delegated(header)?;
+        let Some(worktree) = header.worktree.clone() else {
+            self.app.transcript.notice(NO_WORKTREE.to_string());
+            return Ok(());
+        };
+        let id = header.id.clone();
+        let Some((_, preview)) = self.apply_preview.take().filter(|(seen, _)| *seen == id) else {
+            return Err("preview it first with `/worktree apply`".to_string());
+        };
+        let outcome = WorktreeHelpers::apply(ApplyConfirm {
+            root: &self.root,
+            worktree: &worktree,
+            method: preview.method,
+            tip: &preview.tip,
+            target: &preview.target,
+            running: false,
+            remove_worktree,
+        })
+        .map_err(|err| err.to_string())?;
+        self.app.transcript.notice(outcome.notice);
         Ok(())
     }
 
@@ -418,6 +535,98 @@ mod tests {
         assert!(text.contains("Folder       removed"), "{text}");
         run(&mut c, "/diff");
         assert!(c.app.flash.as_deref().unwrap().contains("was removed"));
+    }
+
+    fn commit(dir: &Path, file: &str, text: &str) {
+        std::fs::write(dir.join(file), text).unwrap();
+        git(dir, &["add", "-A"]);
+        git(dir, &["commit", "-qm", &format!("edit {file}")]);
+    }
+
+    fn head(root: &Path) -> String {
+        git(root, &["rev-parse", "HEAD"]).trim().to_string()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn worktree_apply_previews_refuses_and_applies_only_on_confirm() {
+        let root = git_repo();
+        let mut c = controller(&root, true);
+        run(&mut c, "/new");
+        let dir = worktree_dir(&c, &root);
+        commit(&dir, "b/new.txt", "new\n");
+        let before = head(&root);
+
+        // Confirm without a preview is refused.
+        run(&mut c, "/worktree apply confirm");
+        assert!(c.app.flash.as_deref().unwrap().contains("preview it first"));
+
+        run(&mut c, "/worktree apply");
+        let text = c.app.overlay.take().unwrap().lines.join("\n");
+        assert!(
+            text.starts_with("Fast-forward `main`: 1 commit(s), 1 file(s)."),
+            "{text}"
+        );
+        assert!(
+            text.contains("edit b/new.txt") && text.contains("  b/new.txt"),
+            "{text}"
+        );
+        assert!(text.contains("Confirm: /worktree apply confirm"), "{text}");
+        assert_eq!(head(&root), before, "the preview writes nothing");
+
+        // Refused during a run, and with a dirty main checkout.
+        c.app.status.running = true;
+        run(&mut c, "/worktree apply confirm");
+        assert!(c.app.flash.as_deref().unwrap().contains("during a run"));
+        c.app.status.running = false;
+        std::fs::write(root.join("a/f.txt"), "dirty\n").unwrap();
+        run(&mut c, "/worktree apply");
+        let text = c.app.overlay.take().unwrap().lines.join("\n");
+        assert!(
+            text.contains("Refused now:") && text.contains("uncommitted changes"),
+            "{text}"
+        );
+        run(&mut c, "/worktree apply confirm");
+        assert!(
+            c.app
+                .flash
+                .as_deref()
+                .unwrap()
+                .contains("uncommitted changes")
+        );
+        assert_eq!(head(&root), before);
+        git(&root, &["checkout", "--", "a/f.txt"]);
+
+        // A conflict aborts; the main checkout keeps its HEAD and files.
+        commit(&dir, "a/f.txt", "thread\n");
+        commit(&root, "a/f.txt", "main\n");
+        let main = head(&root);
+        run(&mut c, "/worktree apply cherry-pick");
+        c.app.overlay.take();
+        run(&mut c, "/worktree apply confirm");
+        let flash = c.app.flash.clone().unwrap();
+        assert!(
+            flash.contains("conflicts in `a/f.txt`") && flash.contains("unchanged"),
+            "{flash}"
+        );
+        assert_eq!(head(&root), main);
+        assert_eq!(
+            std::fs::read_to_string(root.join("a/f.txt")).unwrap(),
+            "main\n"
+        );
+
+        // Resolve on the thread branch, then merge and remove the worktree.
+        git(&dir, &["merge", "-q", "-X", "ours", "main"]);
+        run(&mut c, "/worktree apply merge");
+        c.app.overlay.take();
+        run(&mut c, "/worktree apply confirm --remove");
+        assert!(c.app.flash.is_none(), "{:?}", c.app.flash);
+        assert!(last_notice(&c).contains("by merge"), "{}", last_notice(&c));
+        assert!(!dir.exists());
+        assert_eq!(
+            std::fs::read_to_string(root.join("a/f.txt")).unwrap(),
+            "thread\n"
+        );
+        assert!(root.join("b/new.txt").is_file());
     }
 
     #[tokio::test(flavor = "multi_thread")]

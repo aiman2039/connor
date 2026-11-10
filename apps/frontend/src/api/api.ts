@@ -21,6 +21,9 @@ import type {
   ChangeRequest,
   MentionsResponse,
   WorktreeDiff,
+  ApplyMethod,
+  ApplyPreview,
+  ApplyReply,
   RunActionView,
   SpecApplied,
   SpecEdit,
@@ -167,6 +170,12 @@ export const api = {
   /** Starts an action, or stops it (SIGTERM, then SIGKILL after 5 s). */
   runAction: (id: string, name: string, action: 'start' | 'stop') =>
     post<RunActionView>(`/api/agent/threads/${id}/run/${encodeURIComponent(name)}`, { action }),
+  /** What "Apply to main checkout" will do; writes nothing. */
+  applyPreview: (id: string, method?: ApplyMethod) =>
+    get<ApplyPreview>(`/api/agent/threads/${id}/apply${method ? `?method=${method}` : ''}`),
+  /** Applies the previewed branch to the main checkout; refused (409) when anything changed or blocks it. */
+  applyWorktree: (id: string, body: { method: ApplyMethod; tip: string; target: string; removeWorktree: boolean }) =>
+    post<ApplyReply>(`/api/agent/threads/${id}/apply`, body),
   removeAgentWorktree: (id: string, force = false) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/worktree`, { action: 'remove', force }),
   /** `focus`: what the summary must keep in detail (`/compact <focus>`). */

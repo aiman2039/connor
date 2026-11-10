@@ -116,7 +116,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
   const inputs = { ...core, ...views, ...composer, commands, threadModel, onModelCall };
   const actions = useThreadActions(inputs);
   const { diff, setDiff, removing, setRemoving, requestsOpen, setRequestsOpen, contextBox, setContextBox, forkDraft, setForkDraft, setClearedAt, clearedAt, review, providersFocus, deleting, setDeleting, runningRef, live, childLine, queued, setQueue } = actions;
-  const { pickModel, saveContext, acceptRequest, dismissRequest, toggleDiff, removeWorktree, startThread, continueWith, fork, open, run, stopRun, send, applyInit, sendReview, sendDiffComments, archiveThread, deleteThread, setPlan, decide } = actions;
+  const { pickModel, saveContext, acceptRequest, dismissRequest, toggleDiff, removeWorktree, appliedToMain, startThread, continueWith, fork, open, run, stopRun, send, applyInit, sendReview, sendDiffComments, archiveThread, deleteThread, setPlan, decide } = actions;
 
   // A different thread: close its diff and any pending remove confirmation.
   useEffect(() => {
@@ -362,6 +362,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
             deleteThread={deleteThread}
             setNotes={setNotes}
             setInput={setInput}
+            onApplied={appliedToMain}
           />
 
           <div className="agent-scroll">

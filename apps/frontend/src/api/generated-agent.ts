@@ -252,6 +252,102 @@ truncated: boolean,
 uncommitted: number, };
 
 /**
+ * How the thread branch comes into the main checkout's branch.
+ */
+export type ApplyMethod = "fast-forward" | "merge" | "cherry-pick";
+
+/**
+ * One commit the apply brings in.
+ */
+export type ApplyCommit = { id: string, 
+/**
+ * The first line of the message.
+ */
+summary: string, };
+
+/**
+ * What "Apply to main checkout" will do now. Nothing is written to make it.
+ */
+export type ApplyPreview = { 
+/**
+ * The thread branch, `connor/<id>`.
+ */
+branch: string, 
+/**
+ * The commit of the thread branch that would be applied; the confirm repeats it.
+ */
+tip: string, 
+/**
+ * The branch checked out in the main checkout; `None` = detached HEAD.
+ */
+targetBranch: string | null, 
+/**
+ * The main checkout's HEAD commit; the confirm repeats it.
+ */
+target: string, 
+/**
+ * The method asked for, else the default (fast-forward when it can, else merge).
+ */
+method: ApplyMethod, 
+/**
+ * The methods that can apply this branch now.
+ */
+methods: Array<ApplyMethod>, 
+/**
+ * Commits on the thread branch that the main branch does not have, oldest first.
+ */
+commits: Array<ApplyCommit>, 
+/**
+ * Files those commits change, repo-relative, sorted.
+ */
+files: Array<string>, 
+/**
+ * Files predicted to conflict (merge only); empty when none or not known.
+ */
+conflicts: Array<string>, 
+/**
+ * `false` when conflicts could not be predicted (cherry-pick); a conflict then aborts.
+ */
+conflictsKnown: boolean, 
+/**
+ * Uncommitted files in the thread's worktree: they are not applied.
+ */
+uncommitted: number, 
+/**
+ * Why the apply is refused now; empty = it can be confirmed.
+ */
+blockers: Array<string>, 
+/**
+ * One line: what will happen.
+ */
+summary: string, };
+
+/**
+ * What a confirmed apply did.
+ */
+export type ApplyOutcome = { method: ApplyMethod, 
+/**
+ * The main branch that got the commits.
+ */
+targetBranch: string, 
+/**
+ * The main checkout's new HEAD.
+ */
+head: string, 
+/**
+ * Commits brought in.
+ */
+commits: number, 
+/**
+ * The worktree folder was removed (asked for, and it had no uncommitted changes).
+ */
+removed: boolean, 
+/**
+ * One line for the user.
+ */
+notice: string, };
+
+/**
  * A GitHub issue or pull request.
  */
 export type ForgeLink = { 

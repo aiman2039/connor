@@ -3561,6 +3561,18 @@
       {
         "path": "connor_backend::agent::worktree::WorktreeError",
         "kind": "EnumMember",
+        "name": "ApplyFailed",
+        "signature": "ApplyFailed"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeError",
+        "kind": "EnumMember",
+        "name": "ApplyRefused",
+        "signature": "ApplyRefused"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeError",
+        "kind": "EnumMember",
         "name": "BranchGone",
         "signature": "BranchGone"
       },
@@ -3587,6 +3599,18 @@
         "kind": "EnumMember",
         "name": "Timeout",
         "signature": "Timeout"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeError::ApplyFailed",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeError::ApplyRefused",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
       },
       {
         "path": "connor_backend::agent::worktree::WorktreeError::BranchGone",
@@ -3743,6 +3767,276 @@
         "kind": "StaticMethod",
         "name": "uncommitted_specs",
         "signature": "pub fn uncommitted_specs(dir: &Path) -> Result<Vec<String>, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply",
+        "kind": "Enum",
+        "name": "ApplyMethod",
+        "signature": "pub enum ApplyMethod"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply",
+        "kind": "Struct",
+        "name": "ApplyAsk",
+        "signature": "pub struct ApplyAsk<'a>"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply",
+        "kind": "Struct",
+        "name": "ApplyCommit",
+        "signature": "pub struct ApplyCommit"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply",
+        "kind": "Struct",
+        "name": "ApplyConfirm",
+        "signature": "pub struct ApplyConfirm<'a>"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply",
+        "kind": "Struct",
+        "name": "ApplyOutcome",
+        "signature": "pub struct ApplyOutcome"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply",
+        "kind": "Struct",
+        "name": "ApplyPreview",
+        "signature": "pub struct ApplyPreview"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyAsk",
+        "kind": "Field",
+        "name": "method",
+        "signature": "pub method: Option<ApplyMethod>"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyAsk",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyAsk",
+        "kind": "Field",
+        "name": "running",
+        "signature": "pub running: bool"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyAsk",
+        "kind": "Field",
+        "name": "worktree",
+        "signature": "pub worktree: &'a ThreadWorktree"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyCommit",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyCommit",
+        "kind": "Field",
+        "name": "summary",
+        "signature": "pub summary: String"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyConfirm",
+        "kind": "Field",
+        "name": "method",
+        "signature": "pub method: ApplyMethod"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyConfirm",
+        "kind": "Field",
+        "name": "remove_worktree",
+        "signature": "pub remove_worktree: bool"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyConfirm",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: &'a Path"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyConfirm",
+        "kind": "Field",
+        "name": "running",
+        "signature": "pub running: bool"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyConfirm",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyConfirm",
+        "kind": "Field",
+        "name": "tip",
+        "signature": "pub tip: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyConfirm",
+        "kind": "Field",
+        "name": "worktree",
+        "signature": "pub worktree: &'a ThreadWorktree"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyMethod",
+        "kind": "EnumMember",
+        "name": "CherryPick",
+        "signature": "CherryPick"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyMethod",
+        "kind": "EnumMember",
+        "name": "FastForward",
+        "signature": "FastForward"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyMethod",
+        "kind": "EnumMember",
+        "name": "Merge",
+        "signature": "Merge"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyMethod",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyMethod",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(text: &str) -> Option<Self>"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyOutcome",
+        "kind": "Field",
+        "name": "commits",
+        "signature": "pub commits: usize"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyOutcome",
+        "kind": "Field",
+        "name": "head",
+        "signature": "pub head: String"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyOutcome",
+        "kind": "Field",
+        "name": "method",
+        "signature": "pub method: ApplyMethod"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyOutcome",
+        "kind": "Field",
+        "name": "notice",
+        "signature": "pub notice: String"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyOutcome",
+        "kind": "Field",
+        "name": "removed",
+        "signature": "pub removed: bool"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyOutcome",
+        "kind": "Field",
+        "name": "target_branch",
+        "signature": "pub target_branch: String"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
+        "kind": "Field",
+        "name": "blockers",
+        "signature": "pub blockers: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
+        "kind": "Field",
+        "name": "branch",
+        "signature": "pub branch: String"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
+        "kind": "Field",
+        "name": "commits",
+        "signature": "pub commits: Vec<ApplyCommit, Global>"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
+        "kind": "Field",
+        "name": "conflicts",
+        "signature": "pub conflicts: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
+        "kind": "Field",
+        "name": "conflicts_known",
+        "signature": "pub conflicts_known: bool"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
+        "kind": "Field",
+        "name": "files",
+        "signature": "pub files: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
+        "kind": "Field",
+        "name": "method",
+        "signature": "pub method: ApplyMethod"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
+        "kind": "Field",
+        "name": "methods",
+        "signature": "pub methods: Vec<ApplyMethod, Global>"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
+        "kind": "Field",
+        "name": "summary",
+        "signature": "pub summary: String"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: String"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
+        "kind": "Field",
+        "name": "target_branch",
+        "signature": "pub target_branch: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
+        "kind": "Field",
+        "name": "tip",
+        "signature": "pub tip: String"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::ApplyPreview",
+        "kind": "Field",
+        "name": "uncommitted",
+        "signature": "pub uncommitted: usize"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "apply",
+        "signature": "pub fn apply(confirm: ApplyConfirm<'_>) -> Result<ApplyOutcome, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktree_apply::WorktreeHelpers",
+        "kind": "StaticMethod",
+        "name": "apply_preview",
+        "signature": "pub fn apply_preview(ask: ApplyAsk<'_>) -> Result<ApplyPreview, WorktreeError>"
       }
     ],
     "apps/backend/src/agent/forge": [
@@ -19827,9 +20121,39 @@
         "kind": "Function",
         "name": "toNotify",
         "signature": "function toNotify( fresh: AgentThreadHeader[], context: { openId: string | null; hidden: boolean; settings: NotifySettings | null }, ): AgentThreadHeader[]"
+      },
+      {
+        "path": "apps/frontend/src/agent/worktreeApply",
+        "kind": "Constant",
+        "name": "APPLY_METHODS",
+        "signature": "const APPLY_METHODS: readonly ApplyMethod[]"
+      },
+      {
+        "path": "apps/frontend/src/agent/worktreeApply",
+        "kind": "Function",
+        "name": "applyBody",
+        "signature": "function applyBody(preview: ApplyPreview, removeWorktree: boolean)"
+      },
+      {
+        "path": "apps/frontend/src/agent/worktreeApply",
+        "kind": "Function",
+        "name": "applyMethodLabel",
+        "signature": "function applyMethodLabel(method: ApplyMethod): string"
+      },
+      {
+        "path": "apps/frontend/src/agent/worktreeApply",
+        "kind": "Function",
+        "name": "canConfirmApply",
+        "signature": "function canConfirmApply(preview: ApplyPreview): boolean"
       }
     ],
     "apps/frontend/src/agent/panel": [
+      {
+        "path": "apps/frontend/src/agent/panel/ApplyPanel",
+        "kind": "Function",
+        "name": "ApplyPanel",
+        "signature": "function ApplyPanel({ threadId, busy, onApplied, onClose }: Props)"
+      },
       {
         "path": "apps/frontend/src/agent/panel/ApprovalBanner",
         "kind": "Function",
@@ -20239,6 +20563,30 @@
         "kind": "TypeAlias",
         "name": "AgentThreadHeader",
         "signature": "type AgentThreadHeader = { /** * The first user message, on one line, cut to 80 characters. `None` = no message. */ preview?: string, /** * Last activity (the newest save), in ms. Old logs use the file time. */ last_ms: number, /** * The scope at the newest save; `None` = the log has no state record. */ scope?: string, /** * Where the thread stands. `summaries()` gives `blocked`, `error`, `done` or `idle`; a * frontend that knows of a run in progress sets `working`. */ status: ThreadRunStatus, /** * Tokens of every model call of the thread, summed (zero for a CLI instance, which * reports none: see `cost.tokens_reported`). */ usage: Usage, /** * The estimated cost of `usage` at the thread's current model. */ cost: CostEstimate, /** * The rate limit the last run stopped on, while it still holds. */ rate_limit?: RateLimit, id: string, /** * Re-sent to the model every turn (`/goal` changes it from the next model call). */ goal: string, /** * A name for thread lists, separate from the goal (`/rename`). `None` = lists show * the goal, else the first message. */ title?: string, provider: string, model: string, /** * Reasoning effort for this thread (`low` … `max`); `None` = the default * (`CONNOR_EFFORT` / `--effort`). Only Anthropic uses it. */ effort?: string, created_ms: number, /** * The thread's own git worktree and branch. `None` (old threads, non-git repos, * worktrees off) = the thread runs in the main tree. */ worktree?: ThreadWorktree, /** * Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and * the worktree stay. */ archived?: boolean, parent?: string, /** * The parent's `delegate` tool call that started this thread. */ delegated_by_call?: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-agent",
+        "kind": "TypeAlias",
+        "name": "ApplyCommit",
+        "signature": "type ApplyCommit = { id: string, /** * The first line of the message. */ summary: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-agent",
+        "kind": "TypeAlias",
+        "name": "ApplyMethod",
+        "signature": "type ApplyMethod = \"fast-forward\" | \"merge\" | \"cherry-pick\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-agent",
+        "kind": "TypeAlias",
+        "name": "ApplyOutcome",
+        "signature": "type ApplyOutcome = { method: ApplyMethod, /** * The main branch that got the commits. */ targetBranch: string, /** * The main checkout's new HEAD. */ head: string, /** * Commits brought in. */ commits: number, /** * The worktree folder was removed (asked for, and it had no uncommitted changes). */ removed: boolean, /** * One line for the user. */ notice: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-agent",
+        "kind": "TypeAlias",
+        "name": "ApplyPreview",
+        "signature": "type ApplyPreview = { /** * The thread branch, `connor/<id>`. */ branch: string, /** * The commit of the thread branch that would be applied; the confirm repeats it. */ tip: string, /** * The branch checked out in the main checkout; `None` = detached HEAD. */ targetBranch: string | null, /** * The main checkout's HEAD commit; the confirm repeats it. */ target: string, /** * The method asked for, else the default (fast-forward when it can, else merge). */ method: ApplyMethod, /** * The methods that can apply this branch now. */ methods: Array<ApplyMethod>, /** * Commits on the thread branch that the main branch does not have, oldest first. */ commits: Array<ApplyCommit>, /** * Files those commits change, repo-relative, sorted. */ files: Array<string>, /** * Files predicted to conflict (merge only); empty when none or not known. */ conflicts: Array<string>, /** * `false` when conflicts could not be predicted (cherry-pick); a conflict then aborts. */ conflictsKnown: boolean, /** * Uncommitted files in the thread's worktree: they are not applied. */ uncommitted: number, /** * Why the apply is refused now; empty = it can be confirmed. */ blockers: Array<string>, /** * One line: what will happen. */ summary: string, }"
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -20839,6 +21187,12 @@
         "kind": "TypeAlias",
         "name": "AgentWorktree",
         "signature": "type AgentWorktree = { /** * Repo-relative folder, `.connor-state/worktrees/<id>`. */ path: string, /** * `connor/<id>`. Connor never merges it: `git merge connor/<id>` or open a pull request. */ branch: string, /** * The commit the branch started from. */ base: string, /** * `false` after removal; the next run restores it from the branch. */ exists: boolean, /** * Its `scripts.setup` ran and failed (the thread notice has the output). */ setupFailed: boolean, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "ApplyReply",
+        "signature": "type ApplyReply = { outcome: ApplyOutcome, thread: AgentThreadView, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
