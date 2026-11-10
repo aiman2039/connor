@@ -93,7 +93,7 @@ impl Populate<'_> {
                 pending.push(item);
             }
         }
-        for batch in Self::batches(pending) {
+        for batch in Self::batches(pending, |p| (p.folder.as_str(), p.part.len())) {
             self.ask(&batch, &rules_note, draft, &mut outcome)?;
         }
         Ok(outcome)
@@ -240,12 +240,13 @@ impl Populate<'_> {
 
     /// Small siblings share an ask (at most [`BATCH_COMPONENTS`] and [`BATCH_BYTES`]); a
     /// large component, or one without small siblings, is asked alone. Order is kept.
-    fn batches(pending: Vec<Pending>) -> Vec<Vec<Pending>> {
-        let mut out: Vec<Vec<Pending>> = Vec::new();
+    /// `key` gives an item's component folder and the size of its part of the prompt.
+    pub(super) fn batches<T>(items: Vec<T>, key: impl Fn(&T) -> (&str, usize)) -> Vec<Vec<T>> {
+        let mut out: Vec<Vec<T>> = Vec::new();
         let mut open: Option<(String, usize)> = None;
-        for item in pending {
-            let parent = Self::parent(&item.folder);
-            let size = item.part.len();
+        for item in items {
+            let (folder, size) = key(&item);
+            let parent = Self::parent(folder);
             let joins = size <= SMALL_BYTES
                 && open.as_ref().is_some_and(|(open_parent, bytes)| {
                     *open_parent == parent && bytes + size <= BATCH_BYTES

@@ -1,6 +1,7 @@
 //! The check that decides what a `connor init --auto` run keeps (#596): a spec line is
 //! kept only when `connor check` (all stages) gives no finding that it did not give
-//! without the line. A line that causes a finding is dropped, never excused.
+//! without the line. A line that causes a finding is dropped, never excused. The repair
+//! loop (#597) also removes lines the run wrote, only when that repairs a finding.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -8,7 +9,7 @@ use std::path::Path;
 use connor_backend::check::{CheckHelpers, CheckMode, Code, Diagnostic};
 use connor_backend::init::SectionHelpers;
 use connor_backend::scip::ScipIndex;
-use connor_backend::spec::{Spec, SpecEditor, SpecParser};
+use connor_backend::spec::{Spec, SpecEditor, SpecMarkdown, SpecParser};
 
 use super::Draft;
 
@@ -155,6 +156,72 @@ impl Gate<'_> {
         Ok(None)
     }
 
+    /// Removes `lines` (block lines, trimmed) from the folder's spec when the check then
+    /// has fewer findings and no new one; else why not. The caller decides which lines
+    /// may go (only lines the run wrote).
+    pub fn remove(
+        &self,
+        draft: &mut Draft,
+        findings: &mut Vec<Diagnostic>,
+        folder: &str,
+        lines: &[String],
+    ) -> Result<Option<String>, String> {
+        let path = Draft::spec_path(folder);
+        let Some((text, spec)) = draft
+            .read(&path)
+            .and_then(|text| Self::without(&text, folder, lines))
+        else {
+            return Ok(Some("the spec does not parse without them".to_string()));
+        };
+        let after = self.findings(draft, std::slice::from_ref(&spec))?;
+        if let Some(first) = Self::new_findings(findings, &after).first() {
+            return Ok(Some(format!(
+                "`connor check` fails without them: [{}] {}",
+                first.code, first.message
+            )));
+        }
+        if after.len() >= findings.len() {
+            return Ok(Some("it repairs no finding".to_string()));
+        }
+        *findings = after;
+        Self::write(self.root, draft, folder, text, &spec)?;
+        Ok(None)
+    }
+
+    /// `text` without one block line per entry of `lines`.
+    fn without(text: &str, folder: &str, lines: &[String]) -> Option<(String, Spec)> {
+        let block = SpecMarkdown::block(text).ok()?;
+        let mut left: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let mut out = String::new();
+        for (index, raw) in text.split_inclusive('\n').enumerate() {
+            let inside = block.fence_line < index + 1 && index + 1 < block.close_line;
+            if let Some(i) = left.iter().position(|l| inside && *l == raw.trim()) {
+                left.remove(i);
+                continue;
+            }
+            out.push_str(raw);
+        }
+        if !left.is_empty() {
+            return None;
+        }
+        let spec = SpecParser::parse(&out, folder).ok()?;
+        Some((out, spec))
+    }
+
+    /// Writes a spec text with its generated sections brought up to date.
+    fn write(
+        root: &Path,
+        draft: &mut Draft,
+        folder: &str,
+        text: String,
+        spec: &Spec,
+    ) -> Result<(), String> {
+        let generated = SectionHelpers::generated(root, spec);
+        let text = SectionHelpers::refresh(&text, &generated).unwrap_or(text);
+        draft.write(&Draft::spec_path(folder), &text)?;
+        Ok(())
+    }
+
     /// Writes the set's lines (and the generated sections that follow from them).
     fn commit(
         root: &Path,
@@ -165,9 +232,7 @@ impl Gate<'_> {
         let Some((text, spec)) = Self::edited(draft, set) else {
             return Ok(());
         };
-        let generated = SectionHelpers::generated(root, &spec);
-        let text = SectionHelpers::refresh(&text, &generated).unwrap_or(text);
-        draft.write(&Draft::spec_path(&set.folder), &text)?;
+        Self::write(root, draft, &set.folder, text, &spec)?;
         outcome.kept.extend(
             set.lines
                 .iter()

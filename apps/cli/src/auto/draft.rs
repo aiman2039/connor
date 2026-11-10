@@ -44,6 +44,14 @@ impl Draft {
         }
     }
 
+    /// The file's text before the run; `None` when it did not exist.
+    pub fn before(&self, path: &str) -> Option<String> {
+        match self.changes.get(path) {
+            Some(change) => change.before.clone(),
+            None => self.read(path),
+        }
+    }
+
     /// Sets the file's text. False when it already says `text`. A normal run writes it now.
     pub fn write(&mut self, path: &str, text: &str) -> Result<bool, String> {
         let current = self.read(path);

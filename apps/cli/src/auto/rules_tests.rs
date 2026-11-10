@@ -51,6 +51,7 @@ fn run(dir: &TestRepo, asker: &ScriptedAsker) -> AutoOutcome {
             scip: &scip,
             dry_run: false,
             component: None,
+            max_rounds: super::DEFAULT_ROUNDS,
         },
         asker,
     )

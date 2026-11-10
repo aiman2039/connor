@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use connor_backend::acp::client::{CliEvent, CliScope, CliTurn};
 use connor_backend::agent::{AgentEvent, Decision};
+use connor_backend::check::Diagnostic;
 use connor_backend::llm::{
     CliLaunch, JsonAskInput, ModelClient, ModelPool, ProviderInstances, StructuredHelpers,
     SystemHost,
@@ -28,6 +29,7 @@ pub(crate) struct InitAutoArgs<'a> {
     pub(crate) root: &'a Path,
     pub(crate) dry_run: bool,
     pub(crate) component: Option<&'a str>,
+    pub(crate) max_rounds: usize,
     pub(crate) instance: Option<&'a str>,
     pub(crate) model: &'a ModelArgs,
 }
@@ -45,11 +47,16 @@ impl InitAutoCommand {
                 scip: &scip,
                 dry_run: args.dry_run,
                 component: args.component,
+                max_rounds: args.max_rounds,
             },
             asker.as_ref(),
         )?;
         Self::print(&outcome);
-        Ok(ExitCode::SUCCESS)
+        Ok(if outcome.failed() {
+            ExitCode::from(crate::EXIT_FINDINGS)
+        } else {
+            ExitCode::SUCCESS
+        })
     }
 
     fn asker(args: &InitAutoArgs<'_>) -> Result<Box<dyn JsonAsker>, String> {
@@ -105,6 +112,13 @@ impl InitAutoCommand {
         for line in &outcome.rules.dropped {
             let _ = writeln!(out, "rule dropped {line}");
         }
+        let repair = &outcome.repair;
+        for line in &repair.kept {
+            let _ = writeln!(out, "repair kept {line}");
+        }
+        for line in &repair.dropped {
+            let _ = writeln!(out, "repair dropped {line}");
+        }
         for note in &outcome.notes {
             let _ = writeln!(out, "note: {note}");
         }
@@ -114,12 +128,13 @@ impl InitAutoCommand {
         let changed = outcome.draft.changed();
         let _ = writeln!(
             out,
-            "{} component(s) filled in {} ask(s), {} statement(s) proposed, {} rule(s) kept, {} dropped; {} file(s) {}",
+            "{} component(s) filled in {} ask(s), {} statement(s) proposed, {} rule(s) kept, {} dropped, {} repair round(s); {} file(s) {}",
             populate.filled.len(),
-            populate.asks,
+            populate.asks + repair.asks,
             populate.statements,
-            outcome.rules.kept.len(),
-            outcome.rules.dropped.len(),
+            outcome.rules.kept.len() + repair.kept.len(),
+            outcome.rules.dropped.len() + repair.dropped.len(),
+            repair.rounds,
             changed.len(),
             if dry {
                 "to change (dry run, nothing written)"
@@ -127,13 +142,35 @@ impl InitAutoCommand {
                 "changed (nothing committed; review with `git diff`)"
             }
         );
-        if !outcome.findings.is_empty() {
-            let _ = writeln!(out, "next steps (`connor check`):");
-            for d in &outcome.findings {
+        Self::report(&mut out, outcome);
+    }
+
+    /// The findings left, in three groups, each with its `--explain` hint.
+    fn report(out: &mut impl Write, outcome: &AutoOutcome) {
+        let left = &outcome.repair.left;
+        let (warnings, errors): (Vec<&Diagnostic>, Vec<&Diagnostic>) =
+            outcome.findings.iter().partition(|d| d.code.is_warning());
+        let (spec, code): (Vec<&Diagnostic>, Vec<&Diagnostic>) =
+            errors.into_iter().partition(|d| left.contains(d));
+        let groups = [
+            (
+                "the code breaks a rule (the run never changes code and never excuses a finding):",
+                code,
+            ),
+            ("spec findings the repair rounds could not fix:", spec),
+            ("warnings:", warnings),
+        ];
+        for (title, list) in groups {
+            if list.is_empty() {
+                continue;
+            }
+            let _ = writeln!(out, "{title}");
+            for d in list {
                 let at = d
                     .line
                     .map_or_else(|| d.file.clone(), |line| format!("{}:{line}", d.file));
                 let _ = writeln!(out, "  - {at}: [{}] {}", d.code, d.message);
+                let _ = writeln!(out, "    see `connor check --explain {}`", d.code);
             }
         }
     }

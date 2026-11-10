@@ -15,6 +15,29 @@ pub(super) struct ScriptedAsker {
     pub(super) asks: RefCell<Vec<Ask>>,
     /// The `rules` answer per component folder.
     pub(super) rules: Vec<(&'static str, Vec<&'static str>)>,
+    /// The repair answer per component folder: (folder, lines to add, lines to remove).
+    pub(super) repairs: Vec<Repairs>,
+}
+
+pub(super) type Repairs = (&'static str, Vec<&'static str>, Vec<&'static str>);
+
+impl ScriptedAsker {
+    /// True for an ask of the repair loop (its answers have `add`).
+    pub(super) fn is_repair(ask: &Ask) -> bool {
+        ask.schema["properties"]["components"]["items"]["properties"]
+            .get("add")
+            .is_some()
+    }
+
+    fn repair(&self, folder: &str) -> Value {
+        let (add, remove) = self
+            .repairs
+            .iter()
+            .find(|(f, _, _)| *f == folder)
+            .map(|(_, add, remove)| (add.clone(), remove.clone()))
+            .unwrap_or_default();
+        json!({ "component": folder, "add": add, "remove": remove })
+    }
 }
 
 impl ScriptedAsker {
@@ -43,6 +66,11 @@ impl ScriptedAsker {
 impl JsonAsker for ScriptedAsker {
     fn ask(&self, ask: &Ask) -> Result<Value, String> {
         self.asks.borrow_mut().push(ask.clone());
+        if Self::is_repair(ask) {
+            let components: Vec<Value> =
+                Self::folders(ask).iter().map(|f| self.repair(f)).collect();
+            return Ok(json!({ "components": components }));
+        }
         let components: Vec<Value> = Self::folders(ask)
             .iter()
             .map(|f| {
@@ -76,6 +104,7 @@ pub(super) fn run(dir: &TestRepo, dry_run: bool, component: Option<&str>) -> (Au
             scip: &scip,
             dry_run,
             component,
+            max_rounds: super::DEFAULT_ROUNDS,
         },
         &asker,
     )
@@ -115,6 +144,7 @@ fn fills_every_component_leaves_first_and_a_second_run_changes_nothing() {
             scip: &scip,
             dry_run: false,
             component: None,
+            max_rounds: super::DEFAULT_ROUNDS,
         },
         &asker,
     )
@@ -160,6 +190,9 @@ fn fills_every_component_leaves_first_and_a_second_run_changes_nothing() {
     assert!(read(&dir, "app/.connor.md").contains("purpose \"The app\""));
     assert!(read(&dir, "lib/c/.connor.md").contains("purpose \"c\""));
     assert!(outcome.findings.is_empty(), "{:?}", outcome.findings);
+    // Clean: exit 0, and nothing for the repair loop to do.
+    assert!(!outcome.failed());
+    assert_eq!(outcome.repair.rounds, 0);
     assert!(!outcome.draft.diff().contains("allow "));
 
     let before: Vec<String> = ["lib/a", "lib/c", "app"]
@@ -238,6 +271,7 @@ fn an_unusable_answer_leaves_the_spec_as_it_is() {
             scip: &scip,
             dry_run: false,
             component: Some("a"),
+            max_rounds: super::DEFAULT_ROUNDS,
         },
         &Empty,
     )
