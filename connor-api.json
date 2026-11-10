@@ -28361,6 +28361,12 @@
       {
         "path": "apps/frontend/src/lens/marks",
         "kind": "Function",
+        "name": "edgeShown",
+        "signature": "function edgeShown(marks: ReadonlySet<EdgeMark>, shown: ReadonlySet<EdgeMark>): boolean"
+      },
+      {
+        "path": "apps/frontend/src/lens/marks",
+        "kind": "Function",
         "name": "markGap",
         "signature": "function markGap(marks: ReadonlySet<EdgeMark>): MarkGap | null"
       },
@@ -28381,6 +28387,12 @@
         "kind": "Function",
         "name": "notInSpec",
         "signature": "function notInSpec(list: readonly NeighborEdge[]): NeighborEdge[]"
+      },
+      {
+        "path": "apps/frontend/src/lens/marks",
+        "kind": "Function",
+        "name": "overlayMarks",
+        "signature": "function overlayMarks(status: string): Set<EdgeMark>"
       },
       {
         "path": "apps/frontend/src/lens/marks",
@@ -29738,7 +29750,7 @@
         "path": "apps/frontend/src/workspace/canvasModel",
         "kind": "Function",
         "name": "canvasRfEdges",
-        "signature": "function canvasRfEdges(i: { drawnEdges: BundledEdge[]; visibleEdges: FlowEdge[]; visibleNodes: FlowNode[]; routeEdges: Set<string>; focusId: string | null; dense: boolean; edgeType: string; positions: Map<string, { x: number; y: number }>; layout: OverviewLayout | null; overlayEdges: readonly OverlayEdge[]; flowEdges: readonly FlowStepEdge[]; flowCurrent: number | null; threadEdges: readonly ThreadEdge[]; diffEdges: readonly DiffEdge[]; runtimeEdges: readonly RuntimeOverlayEdge[]; /** Every pair of the imported runtime trace between visible folders, any lens. */ runtimeSeen: readonly { from: string; to: string }[]; /** Declared `uses` and flow steps between cards (card ids) that have no code edge. */ declared: readonly { from: string; to: string }[]; proposals: Map<string, { from: string; to: string; items: Proposal[] }>; /** The C0024 findings to draw red; null when no layer layout is on. */ diagnostics: readonly CheckDiagnostic[] | null; selectedEdge: { from: string; to: string } | null; }): { edges: Edge[]; uncounted: number; upward: Set<string> | null; marks: Set<MarkKey>; runtimeOnly: { from: string; to: string }[] }"
+        "signature": "function canvasRfEdges(i: { drawnEdges: BundledEdge[]; visibleEdges: FlowEdge[]; visibleNodes: FlowNode[]; routeEdges: Set<string>; focusId: string | null; dense: boolean; edgeType: string; positions: Map<string, { x: number; y: number }>; layout: OverviewLayout | null; overlayEdges: readonly OverlayEdge[]; flowEdges: readonly FlowStepEdge[]; flowCurrent: number | null; threadEdges: readonly ThreadEdge[]; diffEdges: readonly DiffEdge[]; runtimeEdges: readonly RuntimeOverlayEdge[]; /** Every pair of the imported runtime trace between visible folders, any lens. */ runtimeSeen: readonly { from: string; to: string }[]; /** Declared `uses` and flow steps between cards (card ids) that have no code edge. */ declared: readonly { from: string; to: string }[]; proposals: Map<string, { from: string; to: string; items: Proposal[] }>; /** The C0024 findings to draw red; null when no layer layout is on. */ diagnostics: readonly CheckDiagnostic[] | null; selectedEdge: { from: string; to: string } | null; /** `Show edges`: an edge known only from hidden marks is not drawn (findings always are). */ shownMarks: ReadonlySet<EdgeMark>; }): { edges: Edge[]; uncounted: number; upward: Set<string> | null; marks: Set<MarkKey>; runtimeOnly: { from: string; to: string }[] }"
       },
       {
         "path": "apps/frontend/src/workspace/canvasModel",
@@ -30745,6 +30757,12 @@
     ],
     "apps/frontend/src/workspace/toolbar": [
       {
+        "path": "apps/frontend/src/workspace/toolbar/ChartHeader",
+        "kind": "Function",
+        "name": "ChartHeader",
+        "signature": "function ChartHeader({ title, summary, threads, search, marks, zoom }: Props)"
+      },
+      {
         "path": "apps/frontend/src/workspace/toolbar/ToolbarNav",
         "kind": "Function",
         "name": "ToolbarNav",
@@ -30797,6 +30815,42 @@
         "kind": "TypeAlias",
         "name": "GraphView",
         "signature": "type GraphView = GraphMode | 'matrix'"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/headerModel",
+        "kind": "Constant",
+        "name": "ALL_MARKS",
+        "signature": "const ALL_MARKS: ReadonlySet<EdgeMark>"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/headerModel",
+        "kind": "Constant",
+        "name": "SHOW_MARKS",
+        "signature": "const SHOW_MARKS: readonly { mark: EdgeMark; label: string; title: string }[]"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/headerModel",
+        "kind": "Function",
+        "name": "chartSummary",
+        "signature": "function chartSummary(s: { components: number; layers: number; edges: number; notInSpec: number }): string"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/headerModel",
+        "kind": "Function",
+        "name": "markedPairs",
+        "signature": "function markedPairs( cards: ReadonlySet<string>, edges: readonly Pick<FlowEdge, 'from' | 'to' | 'kind' | 'marks'>[], declared: readonly Pair[], runtimeOnly: readonly Pair[], ): { edges: number; notInSpec: number }"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/headerModel",
+        "kind": "Function",
+        "name": "toggleMark",
+        "signature": "function toggleMark(shown: ReadonlySet<EdgeMark>, mark: EdgeMark): Set<EdgeMark>"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/headerModel",
+        "kind": "Function",
+        "name": "zoomPercent",
+        "signature": "function zoomPercent(zoom: number): string"
       }
     ]
   }

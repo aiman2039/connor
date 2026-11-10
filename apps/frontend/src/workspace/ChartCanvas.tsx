@@ -1,5 +1,5 @@
 import { useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import { Controls, ReactFlow, SelectionMode, type Edge, type Node, type ReactFlowInstance } from '@xyflow/react';
+import { ReactFlow, SelectionMode, type Edge, type Node, type ReactFlowInstance } from '@xyflow/react';
 import type { FlowEdge, FlowNode } from '../api/types.js';
 import { BriefNode } from '../chart/BriefNode.js';
 import { applySelect, shortestPath } from '../chart/chartView.js';
@@ -55,7 +55,8 @@ interface Props {
    *  `true` when it opened the proposal (the card then stays until it is decided). */
   onBandDrop?: (id: string, from: Point, to: Point) => boolean;
   setHoverId: (id: string | null) => void;
-  setLabelsOn: (on: boolean) => void;
+  /** The zoom after every pan or zoom (the header shows it). */
+  onZoom: (zoom: number) => void;
   openCard: (node: FlowNode) => void;
   openFileAt: (path: string, line: number) => void;
 }
@@ -134,7 +135,7 @@ export function ChartCanvas(p: Props) {
       onEdgeClick={(_, e) => p.selectEdge(e.source, e.target)}
       onNodeMouseEnter={(_, n) => p.setHoverId(n.id)}
       onNodeMouseLeave={() => p.setHoverId(null)}
-      onMove={(_, viewport) => p.setLabelsOn(viewport.zoom >= 1)}
+      onMove={(_, viewport) => p.onZoom(viewport.zoom)}
       className="labels-hover"
       defaultEdgeOptions={{ interactionWidth: 16 }}
       zoomOnDoubleClick={false}
@@ -169,7 +170,6 @@ export function ChartCanvas(p: Props) {
       }}
       onPaneClick={p.clearSelection}
     >
-      <Controls showInteractive={false} />
     </ReactFlow>
   );
 }

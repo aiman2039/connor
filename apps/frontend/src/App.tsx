@@ -26,7 +26,7 @@ import { FlowPlayback } from './flowplay/FlowPlayback.js';
 import { threadSummary } from './threadmap/threadMap.js';
 import { type Node, type ReactFlowInstance } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { defaultConfig, type FlowNode, type HarnessConfig } from './api/types.js';
+import { defaultConfig, type EdgeMark, type FlowNode, type HarnessConfig } from './api/types.js';
 import { api } from './api/api.js';
 import { Icon } from './ui/Icon.js';
 import { readStored } from './ui/safeStorage.js';
@@ -80,6 +80,8 @@ import { ToolbarNav } from './workspace/toolbar/ToolbarNav.js';
 import { CanvasChips } from './workspace/CanvasChips.js';
 import { Dock, type RightTab } from './workspace/Dock.js';
 import { graphView, ViewSwitch, type GraphView } from './workspace/toolbar/ViewSwitch.js';
+import { ChartHeader } from './workspace/toolbar/ChartHeader.js';
+import { ALL_MARKS, chartSummary, markedPairs, toggleMark } from './workspace/toolbar/headerModel.js';
 import { fitChart, useElkLayout, useFitEffects, useLayoutState, usePaneSize } from './workspace/useChartLayout.js';
 
 export default function App() {
@@ -176,8 +178,10 @@ export default function App() {
   );
   const preview = useFilePreview(selected);
   const selectedUi = selectedId ? (ui[selectedId] ?? freshUi()) : freshUi();
-  /** Zoom ≥ 1: show every edge label; below that, labels appear on hover/selection. */
-  const [, setLabelsOn] = useState(false);
+  /** The chart's zoom, for the header's percent. */
+  const [zoom, setZoom] = useState(1);
+  /** `Show edges`: the edge marks drawn (declared, in code, runtime). */
+  const [shownMarks, setShownMarks] = useState<ReadonlySet<EdgeMark>>(ALL_MARKS);
   /** Node under the pointer; on dense levels its edges are highlighted. */
   const [hoverId, setHoverId] = useState<string | null>(null);
   /** Stubs for components outside the drilled folder: `auto` hides them on dense levels. */
@@ -574,7 +578,8 @@ export default function App() {
   const noSubComponents = levelOwner !== null && level.kind === 'folder' && childComponents(rootNodes, level.path).length === 0;
   const openFileSelected = (node: FlowNode) => node.kind === 'file' && level.kind === 'file' && level.path === node.folder;
 
-  const { edges: canvasEdges, uncounted, upward, marks: edgeMarkKeys } = canvasRfEdges({
+  const declaredPairs = level.kind === 'root' ? rootDeclared.current : [];
+  const { edges: canvasEdges, uncounted, upward, marks: edgeMarkKeys, runtimeOnly } = canvasRfEdges({
     drawnEdges,
     visibleEdges,
     visibleNodes,
@@ -591,11 +596,21 @@ export default function App() {
     diffEdges: diffView?.edges ?? [],
     runtimeEdges: runtimeView ?? [],
     runtimeSeen: overlays.runtimeAll ?? [],
-    declared: level.kind === 'root' ? rootDeclared.current : [],
+    declared: declaredPairs,
     proposals,
     diagnostics: layoutParts && checkData ? checkData.diagnostics : null,
     selectedEdge,
+    shownMarks,
   });
+  const headSummary =
+    graphMode === 'components' && overview
+      ? chartSummary({ components: visibleNodes.length, layers: layersKnown ? layers.order.length : 0, ...markedPairs(visibleIds, visibleEdges, declaredPairs, runtimeOnly) })
+      : footText;
+  const threadsOn = drawerOpen && drawerTab === 'threads';
+  /** Runs a zoom action on the chart, then reads the zoom back for the percent. */
+  const zoomBy = (run: (flow: ReactFlowInstance) => Promise<boolean>) => {
+    if (flowInstance) void run(flowInstance).then(() => setZoom(flowInstance.getZoom()));
+  };
 
   return (
     <FixThreadContext.Provider value={fixThreads}>
@@ -652,6 +667,40 @@ export default function App() {
           />
 
           <section className="canvas-col">
+            <ChartHeader
+              title="Architecture"
+              summary={headSummary}
+              threads={{
+                count: visibleAgentThreads.length,
+                on: threadsOn,
+                onThreads: () => {
+                  setDrawerOpen(true);
+                  setDrawerTab('threads');
+                  void refreshAgentThreads();
+                },
+                onChart: () => {
+                  if (threadsOn) setDrawerTab('files');
+                },
+              }}
+              search={
+                <ChartSearch
+                  levelNodes={visibleNodes}
+                  components={searchComponents}
+                  enabled={!agentCenterOpen && level.kind !== 'file'}
+                  onQuery={setSearchQuery}
+                  onPick={pickSearchResult}
+                />
+              }
+              marks={{ shown: shownMarks, enabled: graphMode === 'components' && overview && !matrixOn, onToggle: (m) => setShownMarks((s) => toggleMark(s, m)) }}
+              zoom={{
+                value: zoom,
+                enabled: overview && !agentCenterOpen && !matrixOn && flowInstance !== null,
+                onFit: () => zoomBy((f) => f.fitView({ padding: 0.18, maxZoom: 1.15, duration: 250 })),
+                onIn: () => zoomBy((f) => f.zoomIn({ duration: 150 })),
+                onOut: () => zoomBy((f) => f.zoomOut({ duration: 150 })),
+                onReset: () => zoomBy((f) => f.zoomTo(1, { duration: 150 })),
+              }}
+            />
             <div className="canvas-toolbar">
               <ToolbarNav
                 drawerOpen={drawerOpen}
@@ -664,13 +713,6 @@ export default function App() {
               />
 
               <div className={`toolbar-group toolbar-tools${overview && !agentCenterOpen ? '' : ' chart-off'}`}>
-                <ChartSearch
-                  levelNodes={visibleNodes}
-                  components={searchComponents}
-                  enabled={!agentCenterOpen && level.kind !== 'file'}
-                  onQuery={setSearchQuery}
-                  onPick={pickSearchResult}
-                />
                 <ViewSwitch
                   view={graphView(graphMode, matrixOn)}
                   onView={pickView}
@@ -854,7 +896,7 @@ export default function App() {
                     : undefined
                 }
                 setHoverId={setHoverId}
-                setLabelsOn={setLabelsOn}
+                onZoom={setZoom}
                 openCard={openCard}
                 openFileAt={openFileAt}
               />
