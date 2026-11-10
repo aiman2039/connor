@@ -5,11 +5,15 @@ use scip::types::Descriptor;
 use scip::types::descriptor::Suffix;
 
 use super::modules::Reach;
+use super::typescript::TsExports;
 use super::{ApiBaseline, ApiHelpers, ApiItem, BASELINE_VERSION, ComponentDrift, ItemUsers};
 use crate::scip::{ScipGraph, ScipSymbol};
 
 /// SCIP scheme of rust-analyzer symbols.
 const RUST_SCHEME: &str = "rust-analyzer ";
+
+/// SCIP scheme of scip-typescript symbols.
+const TS_SCHEME: &str = "scip-typescript ";
 
 /// Kinds whose members (fields, methods, associated items) are hidden when the kind
 /// itself is not public.
@@ -181,10 +185,38 @@ impl<'a> Visible<'a> {
 type UserKey<'a> = (&'a str, String, &'a str, &'a str);
 
 impl ApiHelpers {
+    /// The public items of each component in `folders`: the Rust items of
+    /// [`ApiHelpers::rust_surface`] and the exported TypeScript items of the component's
+    /// entry files (`typescript.rs`), from the TypeScript files in the index.
+    pub fn surface(workspace_root: &Path, graph: &ScipGraph, folders: &[&str]) -> ApiBaseline {
+        let mut api = Self::rust_surface(workspace_root, graph, folders);
+        let mut files: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for symbol in &graph.symbols {
+            if symbol.symbol.starts_with(TS_SCHEME)
+                && let Some(owner) = Self::owner(folders, &symbol.file)
+            {
+                files.entry(owner).or_default().insert(&symbol.file);
+            }
+        }
+        let mut exports = TsExports::new(workspace_root);
+        for (folder, files) in files {
+            let files: Vec<&str> = files.into_iter().collect();
+            let mut items = exports.items(folder, &files);
+            if items.is_empty() {
+                continue;
+            }
+            let all = api.components.entry(folder.to_string()).or_default();
+            all.append(&mut items);
+            all.sort();
+            all.dedup();
+        }
+        api
+    }
+
     /// The public Rust items of each component in `folders`. An item belongs to the
     /// deepest component folder that holds its definition file.
     /// Sources are read from `workspace_root` to find `pub use` lines.
-    pub fn surface(workspace_root: &Path, graph: &ScipGraph, folders: &[&str]) -> ApiBaseline {
+    pub fn rust_surface(workspace_root: &Path, graph: &ScipGraph, folders: &[&str]) -> ApiBaseline {
         let visible = Visible::new(workspace_root, graph);
         let mut components: BTreeMap<String, Vec<ApiItem>> = BTreeMap::new();
         for symbol in &graph.symbols {
@@ -218,16 +250,32 @@ impl ApiHelpers {
     }
 
     /// Fills `users` of each drift: for every removed or changed item, the other
-    /// components whose code refers to a Rust symbol with the same path, kind and name.
+    /// components whose code refers to a Rust symbol with the same path, kind and name,
+    /// or to a TypeScript symbol with the same path and name (the index gives no kind).
     /// A removed item that no code defines any more has no users here.
     pub fn add_users(drift: &mut [ComponentDrift], graph: &ScipGraph, folders: &[&str]) {
         let by_id: BTreeMap<&str, &ScipSymbol> =
             graph.symbols.iter().map(|s| (s.id.as_str(), s)).collect();
         let mut users: BTreeMap<UserKey<'_>, BTreeSet<&str>> = BTreeMap::new();
+        let mut ts_users: BTreeMap<(&str, String, &str), BTreeSet<&str>> = BTreeMap::new();
         for r in &graph.refs {
             let Some(symbol) = by_id.get(r.to_id.as_str()) else {
                 continue;
             };
+            if symbol.symbol.starts_with(TS_SCHEME) {
+                if let (Some(owner), Some(from), Some(path)) = (
+                    Self::owner(folders, &symbol.file),
+                    Self::owner(folders, &r.from_file),
+                    Self::ts_path(symbol),
+                ) && owner != from
+                {
+                    ts_users
+                        .entry((owner, path, symbol.name.as_str()))
+                        .or_default()
+                        .insert(from);
+                }
+                continue;
+            }
             if !symbol.symbol.starts_with(RUST_SCHEME) {
                 continue;
             }
@@ -261,7 +309,8 @@ impl ApiHelpers {
                 .into_iter()
                 .filter_map(|(path, kind, name)| {
                     let key = (component.component.as_str(), path.to_string(), kind, name);
-                    let found = users.get(&key)?;
+                    let ts_key = (component.component.as_str(), path.to_string(), name);
+                    let found = users.get(&key).or_else(|| ts_users.get(&ts_key))?;
                     Some(ItemUsers {
                         path: path.to_string(),
                         kind: kind.to_string(),
@@ -270,6 +319,26 @@ impl ApiHelpers {
                     })
                 })
                 .collect();
+        }
+    }
+
+    /// The path a TypeScript symbol has as an API item: its file without the extension,
+    /// plus `::Type` for a member. `None` for a symbol deeper than a member.
+    fn ts_path(symbol: &ScipSymbol) -> Option<String> {
+        let parsed = scip::symbol::parse_symbol(&symbol.symbol).ok()?;
+        let inner: Vec<&Descriptor> = parsed
+            .descriptors
+            .iter()
+            .skip_while(|d| Self::suffix(d) == Suffix::Namespace)
+            .collect();
+        let file = symbol
+            .file
+            .rsplit_once('.')
+            .map_or(symbol.file.as_str(), |(stem, _)| stem);
+        match inner.as_slice() {
+            [_] => Some(file.to_string()),
+            [owner, _] => Some(format!("{file}::{}", owner.name)),
+            _ => None,
         }
     }
 

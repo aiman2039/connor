@@ -59,14 +59,14 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0010 | A real dependency, or a chain of real dependencies through other components, goes to a folder under `never` (`never direct` ignores chains). | Remove the dependency or a link in the chain, or change the `never` line. | Yes (target = the reached folder) | No |
 | C0011 | A flow step or `emits` has no non-test reference behind it (a `~>` step: no chain of at most `within` calls). A `Cargo.toml` line does not count. | Implement the call, or change the step. | Yes (target = flow name) | No |
 | C0012 | A flow step or `emits` names an unknown folder or symbol, an ambiguous name, a test-only symbol, or a method without its type. | Fix the name; write `Type::method`. | No | No |
-| C0013 | A breaking (major) change to the public Rust API of a stable component since `connor-api.json`: an item removed or its signature changed. Names the components that use the changed items. | Review with `connor api diff`, then `connor api snapshot`. | Yes (target = the component itself) | No |
+| C0013 | A breaking (major) change to the public API (public Rust items, exported TypeScript items) of a stable component since `connor-api.json`: an item removed or its signature changed. Names the components that use the changed items. | Review with `connor api diff`, then `connor api snapshot`. | Yes (target = the component itself) | No |
 | C0014 | Warning: a component owns more than 40 source files or 10,000 lines directly, without tests. Also one warning (`file <path> has <n> lines`) for each owned source file (rs, ts, tsx, mts, cts, js, jsx, mjs, cjs, py, go; not CSS; not test files) over 1,500 lines; a Rust file counts only the lines before its first `#[cfg(test)]`. It does not fail the check. | Move the code into sub-folders with their own `.connor.jsonc`. `connor init` proposes a split from the imports and moves nothing. Split a large file into smaller modules. `allow C0014 <file>` (repo-relative path) silences one file. | Yes | No |
 | C0015 | Components depend on each other in a cycle (one finding per cycle, listing its edges). | Remove one dependency: move the shared code to a third component. | Yes (target = the cycle id, in the first member's `.connor.md`) | No |
 | C0016 | A `machine` block and its enum or transition table differ. | Change the block or the code so they match. | Yes (target = machine name) | No |
 | C0017 | The search of a `machine` found a dead end, an unreachable state, a terminal state with a way out, or a broken invariant. | Fix the transitions or the invariant. | Yes (target = machine name) | No |
 | C0018 | A flow is not a connected path, has no steps, or an arrow does not fit its symbols (`->` and `~>` need functions, `=>` a type or value). | Chain the steps, use `branch`, or pick the right arrow. | No | No |
 | C0019 | Another component uses a symbol that the owner's `expose` list leaves out (one finding per user, owner and symbol), or an `expose` name names no symbol outside tests. The edge inspector of the chart shows these uses in red. | Use an exposed symbol, or add the symbol or its type to `expose`. `connor api expose` proposes a list. | Yes (target = the owner folder, in the user's `.connor.md`) | No |
-| C0020 | Warning: the public Rust API changed since `connor-api.json`, but not as C0013: only added items (minor), or a component with `stability unstable`. It does not fail the check. | Run `connor api snapshot`. | Yes (target = the component itself) | No |
+| C0020 | Warning: the public API changed since `connor-api.json`, but not as C0013: only added items (minor), or a component with `stability unstable`. It does not fail the check. | Run `connor api snapshot`. | Yes (target = the component itself) | No |
 | C0021 | A third-party package the spec forbids (`never crate:…`, `never npm:…`), or one outside a closed `uses crate:` / `uses npm:` list. Read from the component's own manifest (not dev sections, not workspace packages, not the TypeScript project's own package) and the non-test external references of its code. | Remove the dependency, or change `uses` / `never`. | Yes (target = `crate:<name>`) | No |
 | C0022 | A `uses crate:…` / `uses npm:…` entry that neither the manifest nor the code uses. | Remove the entry. | Yes (target = `crate:<name>`) | No |
 | C0023 | The component's own non-test code (or manifest) uses a member of an effect set that `never effect` forbids or `effects` does not list. | Move the effect, or change `effects`. | Yes (target = `effect:<name>`) | No |
@@ -379,7 +379,8 @@ those with their `--explain` hint and exits 1. See
 
 ## Public API baseline
 
-`connor-api.json` at the repo root holds the approved public Rust items of each component.
+`connor-api.json` at the repo root holds the approved public items of each component: its
+public Rust items and its exported TypeScript items.
 Without the file there are no C0013 or C0020 findings.
 
 An item is public when its declaration starts with `pub ` and code outside its crate can
@@ -388,6 +389,18 @@ a reachable module re-exports the item or its module. A `pub fn` in a private `m
 in the baseline unless it is re-exported. A re-exported item is listed with the path of its
 definition. A binary crate with only private modules has no public items. Connor reads the
 `pub use` lines from the source text and the SCIP index; it does not build the project.
+
+A TypeScript item is public when an entry file of its component exports it. The entry file
+is the `index.*` file in the component's folder; without one, every source file of the
+component is an entry (test files and `*.d.ts` files are not). Connor reads the `export`
+statements from the source text: functions, classes (with the members that are not
+`private`, `protected` or `#private`), interfaces and enums (with their members), type
+aliases, namespaces and `const` / `let` bindings. `export { a as b }` and
+`export … from './x'` / `export * from './x'` are followed through relative paths; a
+re-export from a package is listed as a `Reexport`. The signature is the declaration text
+without the body, so a type that TypeScript infers is not in it (`const x = f()` is
+`const x`). The path of an item is its file without the extension, plus `::Type` for a
+member.
 
     connor api snapshot      # approve the current API; writes connor-api.json
     connor api diff          # what changed since the snapshot
