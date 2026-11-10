@@ -407,7 +407,7 @@ Start a thread from an issue or a pull request:
 - The worktree branch is `connor/123-<title-slug>` (`-<id>` is added when the name is
   taken). A pull request's worktree starts from its head commit, fetched from GitHub.
 
-Open a pull request (web UI: **Draft PR…** in the GitHub row below the worktree):
+Open a pull request (web UI: **Draft PR…** in the Agent status strip's **Actions ▾** menu):
 
 1. Connor drafts the title (the issue title, else the goal), the body (goal,
    `Closes #123`, commits, changed files), the branch to push to and the base (the
@@ -667,7 +667,7 @@ Before you send, see exactly what the model gets:
 
       ≡ context ~225 tokens: instructions 119, rule toggle: one-by-one 31, rule toggle: brief 26, ...
 
-- Web UI: the composer's context buttons open a center view with tabs Message (the message
+- Web UI: **Inspect prompt…** in the thread's **⋯** menu opens a center view with tabs Message (the message
   as sent, with prefix and suffix), System (each part with a token estimate),
   Prefix/suffix, Rules, History, and Settings.
 - TUI: `c` opens the context view.
@@ -1056,7 +1056,7 @@ model (`openai/gpt-5`), or a CLI instance (`cli:claude-home`):
 
 Each thread keeps its own provider and model. Every provider with a key is available.
 
-- Web UI: the model chip on the thread, New thread, and Fork. Settings in the agent center
+- Web UI: the model chip in the composer bar, New thread, and Fork. Settings in the agent center
   view.
 - `connor chat --resume <id> --provider … --model …` moves the thread to that model from now on.
 - API: `GET /api/agent/models`; `provider` and `model` on `POST /api/agent/threads` and

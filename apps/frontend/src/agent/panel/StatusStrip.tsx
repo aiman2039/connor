@@ -1,0 +1,227 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+
+import type { AgentThreadView, WorktreeDiff } from '../../api/types.js';
+import { deleteConfirmText } from '../../commands/accountCommands.js';
+import { PrChips, PrDetails, usePrPanel, type PrState } from '../../forge/PrPanel.js';
+import { mergeCommand, threadTitle } from '../agentView.js';
+import { RunOutput, useRunActions, type RunActionsState } from '../RunOutput.js';
+import { isLive, runStateLabel } from '../runActions.js';
+import { ApplyPanel } from './ApplyPanel.js';
+
+interface Props {
+  thread: AgentThreadView;
+  mainId: string | null;
+  busy: string;
+  diff: WorktreeDiff | null;
+  toggleDiff: () => Promise<void>;
+  removing: 'idle' | 'confirm' | 'dirty';
+  setRemoving: (state: 'idle' | 'confirm' | 'dirty') => void;
+  removeWorktree: (force: boolean) => Promise<void>;
+  deleting: { force: boolean; dirty: boolean } | null;
+  setDeleting: (state: null) => void;
+  deleteThread: (force: boolean) => Promise<void>;
+  setNotes: (notes: string[]) => void;
+  setInput: (text: string) => void;
+  /** The thread after "Apply to main checkout". */
+  onApplied: (thread: AgentThreadView) => void;
+  /** The change-requests button text, or null when there are none. */
+  requestsLabel: string | null;
+  requestsOpen: boolean;
+  toggleRequests: () => void;
+}
+
+/** The one status row under the thread header: scope, tokens, branch, GitHub links, live
+ *  run actions, Diff and the `Actions ▾` menu (merge, apply, run actions, pull request,
+ *  checks). What an action opens (apply preview, run output, PR draft, checks) and the
+ *  remove and delete confirmations show under it, only while open. */
+export function StatusStrip(p: Props) {
+  const { thread, mainId, busy, diff, toggleDiff, removing, setRemoving, removeWorktree, deleting, setDeleting, deleteThread, setNotes, setInput, onApplied } = p;
+  const [applying, setApplying] = useState(false);
+  const wt = thread.worktree;
+  const live = wt?.exists ? thread.id : null;
+  const run = useRunActions(live);
+  const pr = usePrPanel(live, setInput);
+  return (
+    <>
+      <div className="agent-strip" aria-label="Thread status">
+        <span className="mono agent-strip-scope" title="Scope">
+          {thread.scope === '.' ? 'repo root' : thread.scope}
+        </span>
+        <span className="agent-strip-tokens" title="Tokens the last model call used">
+          {Math.round(thread.contextTokens / 1000)}k
+        </span>
+        {wt && (
+          <span className="agent-branch mono" title={`Worktree ${wt.path}, from ${wt.base.slice(0, 10)}`}>
+            {wt.branch}
+          </span>
+        )}
+        {wt && !wt.exists && (
+          <span className="chip muted" title="The folder was removed; the next run restores it from the branch">
+            folder removed
+          </span>
+        )}
+        {wt?.setupFailed && (
+          <span className="chip danger-text" title="scripts.setup failed; its output is in the thread. It does not run again for this worktree">
+            setup failed
+          </span>
+        )}
+        <PrChips forge={pr.forge} />
+        {run.actions.filter(isLive).map((a) => (
+          <button
+            key={a.name}
+            className={`sm ghost run-chip${run.open === a.name ? ' on' : ''}`}
+            title={`${a.command} · ${runStateLabel(a)}: show its output`}
+            onClick={() => run.setOpen(run.open === a.name ? null : a.name)}
+          >
+            ● {a.name}
+          </button>
+        ))}
+        {p.requestsLabel && (
+          <button className={`sm ghost${p.requestsOpen ? ' on' : ''}`} title="Changes agents asked for in other components" aria-expanded={p.requestsOpen} onClick={p.toggleRequests}>
+            {p.requestsLabel}
+          </button>
+        )}
+        <span className="agent-strip-gap" />
+        {wt?.exists && (
+          <>
+            <button className={`sm ghost${diff ? ' on' : ''}`} title="What the thread changed in its worktree" onClick={() => void toggleDiff()}>
+              Diff
+            </button>
+            <ActionsButton>
+              {(close) => (
+                <ActionsMenu
+                  applying={applying}
+                  run={run}
+                  pr={pr}
+                  close={close}
+                  onCopyMerge={() => {
+                    const cmd = mergeCommand(wt.branch);
+                    void navigator.clipboard?.writeText(cmd).catch(() => {});
+                    setNotes([`Copied: ${cmd}`]);
+                  }}
+                  onApply={() => setApplying((a) => !a)}
+                />
+              )}
+            </ActionsButton>
+          </>
+        )}
+      </div>
+
+      {removing === 'confirm' && (
+        <div className="agent-worktree" role="alertdialog" aria-label="Remove worktree">
+          <span className="muted">Delete the worktree folder? The branch is kept.</span>
+          <button className="sm danger" onClick={() => void removeWorktree(false)}>
+            Remove
+          </button>
+          <button className="sm" onClick={() => setRemoving('idle')}>Cancel</button>
+        </div>
+      )}
+      {removing === 'dirty' && (
+        <div className="agent-worktree" role="alertdialog" aria-label="Remove worktree">
+          <span className="muted">It has uncommitted changes.</span>
+          <button className="sm danger" onClick={() => void removeWorktree(true)}>
+            Discard and remove
+          </button>
+          <button className="sm" onClick={() => setRemoving('idle')}>Keep</button>
+        </div>
+      )}
+      {wt && applying && <ApplyPanel threadId={thread.id} busy={!!busy} onApplied={onApplied} onClose={() => setApplying(false)} />}
+      <RunOutput run={run} />
+      <PrDetails pr={pr} busy={!!busy} />
+
+      {deleting && (
+        <div className="agent-worktree agent-delete" role="alertdialog" aria-label="Delete thread">
+          <span className="muted">
+            {deleting.dirty
+              ? 'The worktree has uncommitted changes. Discard them and delete the thread? The branch is kept.'
+              : deleteConfirmText({ title: threadTitle(thread), isMain: thread.id === mainId, worktree: thread.worktree ?? null, force: deleting.force })}
+          </span>
+          <button className="sm danger" disabled={!!busy} onClick={() => void deleteThread(deleting.force || deleting.dirty)}>
+            {deleting.dirty ? 'Discard and delete' : thread.id === mainId ? 'Delete main thread' : 'Delete'}
+          </button>
+          <button className="sm" onClick={() => setDeleting(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** `Actions ▾`: a menu under the button. Closes on a pick, Escape or an outside click. */
+function ActionsButton({ children }: { children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('mousedown', outside, true);
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('mousedown', outside, true);
+      window.removeEventListener('keydown', key);
+    };
+  }, [open]);
+  return (
+    <div className="agent-menu-wrap" ref={ref}>
+      <button className={`sm ghost${open ? ' on' : ''}`} aria-haspopup="menu" aria-expanded={open} title="Merge, apply, run actions, pull request and checks" onClick={() => setOpen((o) => !o)}>
+        Actions ▾
+      </button>
+      {open && children(() => setOpen(false))}
+    </div>
+  );
+}
+
+interface MenuProps {
+  /** The apply preview is open. */
+  applying: boolean;
+  run: RunActionsState;
+  pr: PrState;
+  close: () => void;
+  onCopyMerge: () => void;
+  onApply: () => void;
+}
+
+/** The worktree's actions: merge and apply, each run action (start or stop, output), and
+ *  the pull request (draft or push, checks). */
+export function ActionsMenu({ applying, run, pr, close, onCopyMerge, onApply }: MenuProps) {
+  const pick = (action: () => void) => () => {
+    close();
+    action();
+  };
+  return (
+    <div className="agent-menu" role="menu" aria-label="Worktree actions">
+      <button role="menuitem" title="Copy `git merge <branch>`. Connor never merges; run it in your main checkout" onClick={pick(onCopyMerge)}>
+        Copy merge command
+      </button>
+      <button role="menuitem" className={applying ? 'on' : ''} title="Preview, then confirm: bring this branch's commits into the branch of your main checkout" onClick={pick(onApply)}>
+        Apply to main checkout…
+      </button>
+      {run.actions.length > 0 && <div className="agent-menu-label">Run</div>}
+      {run.actions.map((a) => (
+        <div key={a.name} className="agent-menu-row">
+          <button role="menuitem" className={isLive(a) ? 'danger-text' : ''} disabled={a.state === 'stopping'} title={`${a.command} · ${runStateLabel(a)}`} onClick={pick(() => run.act(a))}>
+            {isLive(a) ? `Stop ${a.name}` : `Start ${a.name}`}
+          </button>
+          <button role="menuitem" className={`agent-menu-aside${run.open === a.name ? ' on' : ''}`} title={`Output of ${a.name}`} onClick={pick(() => run.setOpen(run.open === a.name ? null : a.name))}>
+            {runStateLabel(a)}
+          </button>
+        </div>
+      ))}
+      <div className="agent-menu-label">GitHub</div>
+      <button role="menuitem" className={pr.draft ? 'on' : ''} disabled={!!pr.work} onClick={pick(pr.toggleDraft)}>
+        {pr.forge.pr ? 'Push…' : 'Draft PR…'}
+      </button>
+      {pr.forge.pr && (
+        <button role="menuitem" className={pr.panel ? 'on' : ''} disabled={!!pr.work} onClick={pick(pr.toggleChecks)}>
+          Checks
+        </button>
+      )}
+    </div>
+  );
+}

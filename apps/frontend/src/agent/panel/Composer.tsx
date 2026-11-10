@@ -4,7 +4,7 @@ import { CommandList } from '../../commands/CommandMenu.js';
 import { completion, moveSelection } from '../../commands/commands.js';
 import { todoMark, todoSummary } from '../../commands/modeCommands.js';
 import type { AgentCenterTab } from '../AgentCenterView.js';
-import { wrapChip } from '../agentView.js';
+import { promptWarning } from '../agentView.js';
 import type { QueuedMessage } from '../composerInput.js';
 import { HistorySearch } from '../HistorySearch.js';
 import { imageCaption, imageFiles, removeImage } from '../imageAttach.js';
@@ -16,8 +16,9 @@ interface Props {
   busy: string;
   running: boolean;
   error: string;
-  /** The context tabs (they open in the center pane). */
-  tabs: { id: AgentCenterTab; label: string; title: string }[];
+  /** The model chip's text and title; a click opens the agent settings. */
+  model: { label: string; title: string };
+  onModel: () => void;
   center: AgentCenterTab | null;
   setCenter: (update: (cur: AgentCenterTab | null) => AgentCenterTab | null) => void;
   preview: PromptPreview | null;
@@ -33,10 +34,14 @@ interface Props {
   pickCommand: (spec: CommandSpec) => void;
 }
 
-/** The todo list, the context tabs, the attached context, and the message composer. */
+/** The todo list, the attached context, and the message composer. Its footer has the
+ * model chip, the Plan toggle and, when the prompt is wrapped or the rules are over
+ * budget, a warning that opens the context view (the full views: "Inspect prompt…" in the
+ * thread menu). */
 export function Composer(p: Props) {
-  const { thread, busy, running, error, tabs, center, setCenter, preview, contextBox, setContextBox, saveContext, queued, setQueue, setPlan, stopRun, submit, pickCommand } = p;
+  const { thread, busy, running, error, model, onModel, center, setCenter, preview, contextBox, setContextBox, saveContext, queued, setQueue, setPlan, stopRun, submit, pickCommand } = p;
   const { input, setInput, hintsOpen, setHintsOpen, setPopup, composerRef, history, setRecall, historySearch, setHistorySearch, setCaret, setMentionPick } = p.composer;
+  const warning = promptWarning(preview);
   const { images, setImages, dragging, setDragging, attachFiles, recallKey, mention, mentionItems, mentionActive, pickMention, popupCommands, popupActive } = p.composer;
   return (
     <>
@@ -57,20 +62,6 @@ export function Composer(p: Props) {
     )}
 
     <div className="agent-composer">
-    <div className="agent-ctx-tabs" role="tablist" aria-label="Context">
-      {tabs.map((t) => (
-        <button
-          key={t.id}
-          role="tab"
-          aria-selected={center === t.id}
-          className={`pill${center === t.id ? ' on' : ''}${t.id === 'wraps' && preview && wrapChip(preview) ? ' warn' : ''}`}
-          title={`${t.title} (opens in the center)`}
-          onClick={() => setCenter((cur) => (cur === t.id ? null : t.id))}
-        >
-          {t.label}
-        </button>
-      ))}
-    </div>
     {contextChip(thread.pendingContext) && (
       <div className="agent-context-attached">
         <button
@@ -300,6 +291,19 @@ export function Composer(p: Props) {
             ?
           </button>
         )}
+        {warning && (
+          <button className="sm ghost prompt-warn" title={`${warning.title} (opens the context view)`} onClick={() => setCenter((cur) => (cur === warning.tab ? null : warning.tab))}>
+            ⚠ {warning.label}
+          </button>
+        )}
+        <button
+          className={`agent-model-chip${center === 'settings' ? ' on' : ''}`}
+          title={model.title}
+          aria-label={`Model ${model.label}; open agent settings`}
+          onClick={onModel}
+        >
+          {model.label} ▾
+        </button>
         <button
           className={`sm plan-toggle${thread.plan ? ' on' : ''}`}
           aria-pressed={!!thread.plan}

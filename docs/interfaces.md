@@ -318,18 +318,24 @@ The **Agent** tab:
   run event such as a compaction, a check or a hook), so a reopened thread shows the same
   lines as the live run (see [agent.md](agent.md#reopening-a-thread)).
 - Permission prompts: allow once, allow always ("Widen scope" for writes), deny.
-- The model chip (switch the thread's model), the scope, and the token count.
-- The worktree bar: the branch name, **Diff** (what the thread changed), **Copy merge**
-  (copies `git merge connor/<id>`; Connor never merges), **Remove worktree…** in the thread's **⋯** menu (deletes the worktree
+- Above the transcript, two rows: the thread header (name, state, Switch, fork, new, **⋯**)
+  and one status strip: the scope, the token count, the branch, the issue and pull request
+  links, each running run action, the requests button when agents filed change requests
+  (Accept or Dismiss), **Diff** (what the thread changed) and **Actions ▾**: **Copy merge
+  command** (`git merge connor/<id>`; Connor never merges), **Apply to main checkout…**,
+  start or stop each run action and show its output, **Draft PR…** / **Push…** and
+  **Checks**. **Remove worktree…** is in the thread's **⋯** menu (deletes the worktree
   folder; the branch stays; asks "Discard and remove" when there are uncommitted changes).
-- A requests button when agents filed change requests: Accept or Dismiss.
 - "Compact history" and handoff.
 - The todo list of the model (`todo` tool) above the composer; click its header to fold.
-- In the composer bar: the **Plan** toggle and a **PLAN** badge while plan mode is on
+- In the composer bar: the model chip (switch the thread's model; opens Settings), the
+  **Plan** toggle and a **PLAN** badge while plan mode is on
   (see [agent.md](agent.md#plan-mode)). A line that starts with `!` runs a command
   ([`!cmd`](agent.md#cmd)); its output goes with the next message.
-- Context buttons above the composer. They open a center view: Message, System,
-  Prefix/suffix, Rules, History, Settings. Esc goes back to the chart.
+- **Inspect prompt…** in the thread's **⋯** menu opens a center view with tabs Message,
+  System, Prefix/suffix, Rules, History, Settings. Esc goes back to the chart. The composer
+  bar shows a warning (it opens the tab) when a prefix or suffix wraps the prompt or the
+  rules are over their budget (32k tokens).
 
 ### Commands in the web UI
 

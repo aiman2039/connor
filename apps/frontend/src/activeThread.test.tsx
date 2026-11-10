@@ -70,6 +70,7 @@ describe('one active thread', () => {
         showError={noop}
         archiveThread={asyncNoop}
         onDelete={noop}
+        onInspectPrompt={noop}
       />,
     );
     expect(html).toMatch(/data-testid="agent-thread-name"[^>]*>goal a</);

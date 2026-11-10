@@ -7,20 +7,32 @@ import { answerPrompt, checkMark, checkState, checksPending } from './prChecks.j
 
 const POLL_MS = 15000;
 
-interface Props {
-  threadId: string;
-  /** The agent is working: creating waits. */
-  busy: boolean;
-  /** Puts a prompt in the composer (fix a check, answer a comment). */
+/** The thread's GitHub state and its actions; `PrChips` and `PrDetails` render it. */
+export interface PrState {
+  forge: ThreadForge;
+  draft: (PrDraft & { commit: boolean }) | null;
+  setDraft: (draft: (PrDraft & { commit: boolean }) | null) => void;
+  panel: PrPanelView | null;
+  /** What is being done now ("Drafting…"), or empty. */
+  work: string;
+  error: string;
+  /** "Draft PR…" / "Push…": opens the draft, or closes it when open. */
+  toggleDraft: () => void;
+  /** "Checks": reads the checks, or closes them when open. */
+  toggleChecks: () => void;
+  loadChecks: () => Promise<void>;
+  confirm: () => void;
+  fix: (checkId: number) => void;
   onPrompt: (text: string) => void;
 }
 
 /**
- * The thread's GitHub row: its issue and pull request, "Draft PR" (edit, then confirm: only
- * then is the branch pushed and the pull request opened), and the checks panel with
- * one-click prompts. Connor never merges.
+ * The thread's GitHub state: its issue and pull request, "Draft PR" (edit, then confirm:
+ * only then is the branch pushed and the pull request opened), and the checks with
+ * one-click prompts (`onPrompt` puts them in the composer). Connor never merges. Empty
+ * for `null` (a thread without a worktree folder).
  */
-export function PrPanel({ threadId, busy, onPrompt }: Props) {
+export function usePrPanel(threadId: string | null, onPrompt: (text: string) => void): PrState {
   const [forge, setForge] = useState<ThreadForge>({});
   const [draft, setDraft] = useState<(PrDraft & { commit: boolean }) | null>(null);
   const [panel, setPanel] = useState<PrPanelView | null>(null);
@@ -32,10 +44,11 @@ export function PrPanel({ threadId, busy, onPrompt }: Props) {
     setDraft(null);
     setPanel(null);
     setError('');
-    api.threadForge(threadId).then(setForge, () => setForge({}));
+    if (threadId) api.threadForge(threadId).then(setForge, () => setForge({}));
   }, [threadId]);
 
   const run = useCallback(async (label: string, job: () => Promise<void>) => {
+    if (!threadId) return;
     setError('');
     setWork(label);
     try {
@@ -45,19 +58,19 @@ export function PrPanel({ threadId, busy, onPrompt }: Props) {
     } finally {
       setWork('');
     }
-  }, []);
+  }, [threadId]);
 
-  const loadChecks = useCallback(() => run('Reading checks…', async () => setPanel(await api.prChecks(threadId))), [run, threadId]);
+  const loadChecks = useCallback(() => run('Reading checks…', async () => setPanel(await api.prChecks(threadId!))), [run, threadId]);
 
   useEffect(() => {
-    if (!panel || !checksPending(panel.checks)) return;
+    if (!threadId || !panel || !checksPending(panel.checks)) return;
     const timer = window.setTimeout(() => void api.prChecks(threadId).then(setPanel, () => {}), POLL_MS);
     return () => window.clearTimeout(timer);
   }, [panel, threadId]);
 
   const openDraft = () =>
     run('Drafting…', async () => {
-      const d = await api.draftPr(threadId);
+      const d = await api.draftPr(threadId!);
       setDraft({ ...d, commit: d.uncommitted > 0 });
     });
 
@@ -65,37 +78,58 @@ export function PrPanel({ threadId, busy, onPrompt }: Props) {
     draft &&
     run(draft.existing ? 'Pushing…' : 'Pushing and opening the pull request…', async () => {
       const { title, body, branch, base, commit } = draft;
-      setForge(await api.createPr(threadId, { title, body, branch, base, commit }));
+      setForge(await api.createPr(threadId!, { title, body, branch, base, commit }));
       setDraft(null);
     });
 
-  const fix = (checkId: number) => run('Reading the log…', async () => onPrompt((await api.prCheckPrompt(threadId, checkId)).text));
+  const fix = (checkId: number) => run('Reading the log…', async () => onPrompt((await api.prCheckPrompt(threadId!, checkId)).text));
 
+  return {
+    forge,
+    draft,
+    setDraft,
+    panel,
+    work,
+    error,
+    toggleDraft: () => (draft ? setDraft(null) : void openDraft()),
+    toggleChecks: () => (panel ? setPanel(null) : void loadChecks()),
+    loadChecks,
+    confirm: () => void confirm(),
+    fix: (checkId) => void fix(checkId),
+    onPrompt,
+  };
+}
+
+/** The issue and pull request links of the thread. */
+export function PrChips({ forge }: { forge: ThreadForge }) {
+  return (
+    <>
+      {forge.issue && (
+        <a className="chip" href={forge.issue.url} target="_blank" rel="noreferrer" title={forge.issue.title}>
+          Issue #{forge.issue.number}
+        </a>
+      )}
+      {forge.pr && (
+        <a className="chip" href={forge.pr.url} target="_blank" rel="noreferrer" title={forge.pr.title}>
+          PR #{forge.pr.number}
+        </a>
+      )}
+    </>
+  );
+}
+
+/** The open pull request draft and the checks panel; nothing while both are closed. */
+export function PrDetails({ pr, busy }: { pr: PrState; busy: boolean }) {
+  const { draft, setDraft, panel, work, error, loadChecks, confirm, fix, onPrompt } = pr;
+  if (!draft && !panel && !work && !error) return null;
   return (
     <div className="pr-panel" aria-label="GitHub">
-      <div className="agent-worktree">
-        <span className="muted">GitHub</span>
-        {forge.issue && (
-          <a className="chip" href={forge.issue.url} target="_blank" rel="noreferrer" title={forge.issue.title}>
-            Issue #{forge.issue.number}
-          </a>
-        )}
-        {forge.pr && (
-          <a className="chip" href={forge.pr.url} target="_blank" rel="noreferrer" title={forge.pr.title}>
-            PR #{forge.pr.number}
-          </a>
-        )}
-        <button className={`sm ghost${draft ? ' on' : ''}`} disabled={!!work} onClick={() => (draft ? setDraft(null) : void openDraft())}>
-          {forge.pr ? 'Push…' : 'Draft PR…'}
-        </button>
-        {forge.pr && (
-          <button className={`sm ghost${panel ? ' on' : ''}`} disabled={!!work} onClick={() => (panel ? setPanel(null) : void loadChecks())}>
-            Checks
-          </button>
-        )}
-        {work && <span className="muted">{work}</span>}
-        {error && <span className="danger-text">{error}</span>}
-      </div>
+      {(work || error) && (
+        <div className="agent-worktree">
+          {work && <span className="muted">{work}</span>}
+          {error && <span className="danger-text">{error}</span>}
+        </div>
+      )}
 
       {draft && (
         <div className="pr-draft" role="dialog" aria-label="Pull request draft">
@@ -131,7 +165,7 @@ export function PrPanel({ threadId, busy, onPrompt }: Props) {
             Connor never merges.
           </p>
           <div className="agent-worktree">
-            <button className="sm primary" disabled={!!work || busy || !draft.title.trim()} onClick={() => void confirm()}>
+            <button className="sm primary" disabled={!!work || busy || !draft.title.trim()} onClick={confirm}>
               {draft.existing ? 'Push' : 'Push and open PR'}
             </button>
             <button className="sm" onClick={() => setDraft(null)}>Cancel</button>
@@ -161,7 +195,7 @@ export function PrPanel({ threadId, busy, onPrompt }: Props) {
                 {c.url ? <a href={c.url} target="_blank" rel="noreferrer">{c.name}</a> : <span>{c.name}</span>}
                 <span className="muted">{checkState(c)}</span>
                 {c.failed && (
-                  <button className="sm" disabled={!!work} onClick={() => void fix(c.id)} title="Put a fix prompt with the end of the log in the composer">
+                  <button className="sm" disabled={!!work} onClick={() => fix(c.id)} title="Put a fix prompt with the end of the log in the composer">
                     Fix
                   </button>
                 )}
