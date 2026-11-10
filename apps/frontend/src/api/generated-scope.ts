@@ -70,3 +70,8 @@ evidence: string, approved: boolean, };
  * `.connor.jsonc` `prompt`: fixed text around prompts. Every field is optional.
  */
 export type PromptWrapFields = { systemPrefix?: string, systemSuffix?: string, userPrefix?: string, userSuffix?: string, };
+
+/**
+ * When a hook runs.
+ */
+export type HookEvent = "user_prompt_submit" | "pre_tool" | "post_tool" | "turn_end";

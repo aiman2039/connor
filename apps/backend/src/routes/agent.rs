@@ -288,6 +288,7 @@ pub struct AgentCommandBody {
 
 /// One line of the conversation as the UI shows it.
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TranscriptEntry {
     User {
@@ -297,11 +298,13 @@ pub enum TranscriptEntry {
         text: String,
         /// Set on the last text of a finished turn: pass it as `keep` to fork here.
         #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
         fork_at: Option<usize>,
     },
     ToolCall {
         id: String,
         name: String,
+        #[cfg_attr(test, ts(type = "unknown"))]
         input: Value,
     },
     ToolResult {
@@ -329,6 +332,7 @@ pub enum TranscriptEntry {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AgentThreadView {
     pub id: String,
@@ -360,6 +364,7 @@ pub struct AgentThreadView {
     pub worktree: Option<WorktreeView>,
     /// Things the user should know about this response (e.g. what a fork did not carry over).
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
     pub notices: Vec<String>,
     /// A run is in progress on this server: follow it on `GET …/events`.
     pub running: bool,

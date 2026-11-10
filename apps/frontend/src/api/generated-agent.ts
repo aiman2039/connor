@@ -1,8 +1,8 @@
 // Generated from the Rust API types by `CONNOR_UPDATE_CONTRACTS=1 cargo test -p connor-backend contract`.
 // Do not edit: `cargo test` fails when this file is stale.
 
-import type { CostEstimate, PriceRow, RateLimit, Usage } from './generated-llm';
-import type { PromptWrapFields } from './generated-scope';
+import type { CostEstimate, PriceRow, RateLimit, StopReason, Usage } from './generated-llm';
+import type { HookEvent, PromptWrapFields } from './generated-scope';
 
 /**
  * Something only the user can allow.
@@ -408,3 +408,39 @@ wraps: Array<WrapSource>,
  * `user_prompt_submit` hooks that run on send and may block or add context.
  */
 promptHooks: Array<string>, };
+
+/**
+ * Result of one check command.
+ */
+export type CheckRun = { component: string, command: string, ok: boolean, 
+/**
+ * Tail of stdout + stderr; empty when the check passed.
+ */
+output: string, };
+
+/**
+ * Where a delegated child thread is.
+ */
+export type DelegationStatus = "started" | "paused" | "done" | "failed";
+
+/**
+ * Progress of a run, shaped like ACP `session/update` so an ACP frontend can map it 1:1.
+ */
+export type AgentEvent = { "type": "message", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, } | { "type": "tool_result", id: string, content: string, is_error: boolean, } | { "type": "permission_request", tool_call_id: string, approval: Approval, 
+/**
+ * The delegated thread that asks (the call is the parent's `delegate` call).
+ */
+child_thread?: string, } | { "type": "delegated", tool_call_id: string, child_thread: string, component: string, status: DelegationStatus, } | { "type": "scope_changed", scope: string, } | { "type": "context", items: Array<ContextItem>, total_tokens: number, } | { "type": "compacted", summary: string, removed_messages: number, 
+/**
+ * Estimated tokens of the summary and the history before and after.
+ */
+tokens_before: number, tokens_after: number, } | { "type": "pruned", results: number, chars_before: number, chars_after: number, } | { "type": "hook", event: HookEvent, command: string, outcome: string, text: string | null, } | { "type": "notice", text: string, } | { "type": "check", run: CheckRun, } | { "type": "todo", items: Array<TodoItem>, } | { "type": "usage", usage: Usage, } | { "type": "done", stop: StopReason, } | { "type": "step_limit", steps: number, } | { "type": "phase" } & RunPhaseView;
+
+/**
+ * A mention that was not attached, and why.
+ */
+export type MentionSkip = { path: string, 
+/**
+ * `not found`, `a folder`, `outside the repo`, `binary`, `too large`, or a read error.
+ */
+reason: string, };

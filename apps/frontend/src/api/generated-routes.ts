@@ -1,7 +1,7 @@
 // Generated from the Rust API types by `CONNOR_UPDATE_CONTRACTS=1 cargo test -p connor-backend contract`.
 // Do not edit: `cargo test` fails when this file is stale.
 
-import type { TurnGateView, UsageReport } from './generated-agent';
+import type { AgentEvent, Approval, MentionSkip, TodoItem, TurnGateView, UsageReport } from './generated-agent';
 import type { CheckClaim, CheckCoverage, CheckCycle, CheckDiagnostic, CheckException, CheckSnapshot, EvidenceSummary } from './generated-check';
 import type { HarnessConfig, SettingLock, ToggleDef } from './generated-config';
 import type { InstanceStatus, ModelChoice, Provider } from './generated-llm';
@@ -393,3 +393,82 @@ blocked: BlockedTarget | null,
  * was saved. Submit again with `statements` to accept (all or some) or reject (`[]`).
  */
 confirm: StatementProposal | null, };
+
+/**
+ * One line of the conversation as the UI shows it.
+ */
+export type TranscriptEntry = { "kind": "user", text: string, } | { "kind": "assistant", text: string, 
+/**
+ * Set on the last text of a finished turn: pass it as `keep` to fork here.
+ */
+fork_at?: number, } | { "kind": "tool_call", id: string, name: string, input: unknown, } | { "kind": "tool_result", id: string, content: string, is_error: boolean, } | { "kind": "notice", text: string, } | { "kind": "event", event: AgentEvent, } | { "kind": "image", sha256: string, media_type: string, name: string | null, width: number | null, height: number | null, bytes: number, };
+
+export type AgentThreadView = { id: string, scope: string, goal: string, 
+/**
+ * The thread's own name (`/rename`); `None` = lists show the goal.
+ */
+title: string | null, provider: string, model: string, 
+/**
+ * The thread's own effort (`/effort`); `None` = the server default.
+ */
+effort: string | null, 
+/**
+ * The thread this one was forked or handed off from.
+ */
+parent: string | null, pending: Approval | null, 
+/**
+ * The delegated child thread that asks for `pending`; the decision resumes it.
+ */
+pendingChild: string | null, transcript: Array<TranscriptEntry>, 
+/**
+ * Summary of compacted turns (editable).
+ */
+summary: string | null, 
+/**
+ * Tokens the last model call used.
+ */
+contextTokens: number, 
+/**
+ * `[context]` notes waiting for the next message (editable until it is sent).
+ */
+pendingContext: string | null, 
+/**
+ * Plan mode: writes and commands that are not read-only are refused.
+ */
+plan: boolean, 
+/**
+ * The model's todo list (`todo` tool).
+ */
+todos: Array<TodoItem>, 
+/**
+ * The thread's git worktree; `None` = it runs in the main tree.
+ */
+worktree: AgentWorktree | null, 
+/**
+ * Things the user should know about this response (e.g. what a fork did not carry over).
+ */
+notices?: Array<string>, 
+/**
+ * A run is in progress on this server: follow it on `GET …/events`.
+ */
+running: boolean, };
+
+export type MentionsResponse = { 
+/**
+ * The text to send (`@@` is now `@`).
+ */
+message: string, attached: Array<string>, skipped: Array<MentionSkip>, 
+/**
+ * One line for the user, e.g. `attached: 2 files (a.rs, b.md)`; `None` = no files.
+ */
+summary: string | null, thread: AgentThreadView, };
+
+/**
+ * `POST /api/agent/threads/{id}/start`: the run goes on in the background.
+ */
+export type AgentRunStarted = { running: boolean, thread: AgentThreadView, };
+
+/**
+ * The last `GET …/events` message of a run that failed: why, and the thread as saved.
+ */
+export type AgentRunFailed = { error: string, thread: AgentThreadView, };

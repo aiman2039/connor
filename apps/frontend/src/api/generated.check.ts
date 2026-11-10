@@ -4,21 +4,26 @@
 // narrows them (`GraphResponse.mode`).
 import type * as Gen from './generated';
 import type {
+  AgentEvent,
   AgentModelChoice,
-  AgentThreadStatus,
   AgentModels,
+  AgentRunEnded,
+  AgentRunStarted,
+  AgentThreadStatus,
+  AgentThreadView,
   ChangeRequest,
-  ExploredLevel,
-  HarnessConfig,
   CheckClaim,
   CheckCycle,
   CheckDiagnostic,
   CheckResponse,
   CommandCatalog,
   CommandSpec,
+  ExploredLevel,
   FlowEdge,
   FlowNode,
   GraphResponse,
+  HarnessConfig,
+  MentionsResponse,
   RefreshResult,
   RepoSearch,
   ReviewItem,
@@ -29,6 +34,7 @@ import type {
   SpecView,
   ThreadStatus,
   TraceResult,
+  TranscriptEntry,
   UsageLogEntry,
   WitnessHop,
 } from './types';
@@ -70,4 +76,13 @@ export type GeneratedFitsHandWritten = [
   // The UI adds `custom` to a catalog entry for a custom command.
   Fits<Gen.CommandSpec, CommandSpec>,
   Fits<Gen.CommandCatalog, CommandCatalog>,
+  // Agent threads: the UI reads a few event kinds and keeps a catch-all for the rest, and
+  // marks fields optional that the server always sends.
+  Fits<Gen.AgentEvent, AgentEvent>,
+  Fits<Gen.TranscriptEntry, TranscriptEntry>,
+  Fits<Gen.AgentThreadView, AgentThreadView>,
+  Fits<Gen.MentionsResponse, MentionsResponse>,
+  Fits<Gen.AgentRunStarted, AgentRunStarted>,
+  // The `end` message of a failed run: `AgentRunEnded` without `end`.
+  Fits<Gen.AgentRunFailed, Pick<AgentRunEnded, 'error' | 'thread'>>,
 ];

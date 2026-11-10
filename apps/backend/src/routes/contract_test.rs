@@ -299,6 +299,17 @@ fn declaration_list() -> Vec<Declaration> {
         crate::agent::ContextItem,
         crate::agent::WrapSource,
         crate::agent::PromptPreview,
+        crate::llm::StopReason,
+        crate::scope::HookEvent,
+        crate::agent::CheckRun,
+        crate::agent::DelegationStatus,
+        crate::agent::AgentEvent,
+        super::agent::TranscriptEntry,
+        super::agent::AgentThreadView,
+        crate::agent::MentionSkip,
+        super::input::MentionsResponse,
+        super::agent_runs::AgentRunStarted,
+        super::agent_runs::AgentRunFailed,
     )
 }
 
