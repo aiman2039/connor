@@ -17,11 +17,22 @@ use tokio::sync::watch;
 use super::store::{ThreadHeader, ThreadSummary};
 use super::thread::AgentThread;
 
+/// The provider and model a `spawn_thread` call asked for (#657); a `None` field keeps
+/// the lead's. The runner checked them against the managed locks.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChildModel {
+    pub provider: Option<String>,
+    pub model: Option<String>,
+}
+
 /// A child thread to make and start.
 pub struct ThreadSpawn {
     /// The child's header: origin `Spawned`, the lead's provider, model and effort,
-    /// `orchestrate` off. The host sets `worktree`.
+    /// `orchestrate` off. The host sets `worktree`, and `provider` and `model` from
+    /// `model` when it is set.
     pub header: ThreadHeader,
+    /// The model the call asked for; `None` = the lead's.
+    pub model: Option<ChildModel>,
     pub thread: AgentThread,
     /// The first message of the child's run.
     pub prompt: String,
@@ -36,6 +47,8 @@ pub struct SpawnedThread {
     pub id: String,
     /// The child's branch; `None` = it runs in the main tree (no git, or worktrees off).
     pub branch: Option<String>,
+    /// The child's provider and model, `provider/model`.
+    pub model: String,
 }
 
 /// The future of a [`ThreadHost`] call.
@@ -47,10 +60,11 @@ pub trait ThreadHost: Send + Sync {
     /// Returns once the run started; the run goes on after the call.
     fn spawn(&self, spawn: ThreadSpawn) -> HostFuture<'_, Result<SpawnedThread, String>>;
 
-    /// Starts a run of the saved child `id` with `prompt` as its next message. The caller
-    /// checked that the child is not working or blocked; a run that started since is
-    /// refused. Returns once the run started.
-    fn prompt(&self, id: &str, prompt: String) -> HostFuture<'_, Result<(), String>>;
+    /// Starts a run of the saved child `id` with `prompt` as its next message, and saves
+    /// `call` (the lead's `prompt_thread` call) as the child's `prompted_by_call` first, so
+    /// a replayed call is seen. The caller checked that the child is not working or
+    /// blocked; a run that started since is refused. Returns once the run started.
+    fn prompt(&self, id: &str, call: &str, prompt: String) -> HostFuture<'_, Result<(), String>>;
 
     /// Thread list rows, with `working` and `stalled_secs` for the runs of this host.
     fn rows(&self) -> Result<Vec<ThreadSummary>, String>;

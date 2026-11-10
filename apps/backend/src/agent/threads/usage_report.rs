@@ -122,6 +122,7 @@ mod tests {
                 worktree: None,
                 archived: false,
                 orchestrate: false,
+                prompted_by_call: None,
             },
             preview: None,
             last_ms: 1,

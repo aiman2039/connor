@@ -48,7 +48,7 @@ pub struct SettingKey {
     pub user_only: bool,
 }
 
-pub const SETTING_KEYS: [SettingKey; 11] = [
+pub const SETTING_KEYS: [SettingKey; 12] = [
     SettingKey {
         key: "model.provider",
         env: "CONNOR_PROVIDER",
@@ -123,6 +123,13 @@ pub const SETTING_KEYS: [SettingKey; 11] = [
         key: "index.skip",
         env: "CONNOR_SKIP_INDEX",
         default: "(none)",
+        personal: true,
+        user_only: true,
+    },
+    SettingKey {
+        key: "threads.costCap",
+        env: "CONNOR_THREADS_COST_CAP",
+        default: "10",
         personal: true,
         user_only: true,
     },
@@ -280,14 +287,23 @@ impl LayeredSettings {
         model: Option<&str>,
         effort: Option<&str>,
     ) -> Option<String> {
-        let settings = Self::global()?;
+        Self::global()?.model_conflict_in(provider, model, effort)
+    }
+
+    /// [`Self::model_conflict`] against these settings.
+    pub fn model_conflict_in(
+        &self,
+        provider: Option<&str>,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> Option<String> {
         [
             ("model.provider", provider),
             ("model.name", model),
             ("model.effort", effort),
         ]
         .into_iter()
-        .find_map(|(key, wanted)| settings.conflict(key, wanted?))
+        .find_map(|(key, wanted)| self.conflict(key, wanted?))
     }
 
     /// The keys of this process that the managed file locks (empty before

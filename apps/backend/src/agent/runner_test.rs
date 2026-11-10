@@ -520,6 +520,7 @@ async fn a_rate_limit_ends_the_run_with_its_reset_time_in_the_thread_and_its_lis
         worktree: None,
         archived: false,
         orchestrate: false,
+        prompted_by_call: None,
     };
     store
         .create(
@@ -625,6 +626,7 @@ fn interrupted_thread(f: &mut Fixture) -> crate::agent::ThreadStore {
         worktree: None,
         archived: false,
         orchestrate: false,
+        prompted_by_call: None,
     };
     store.create(&header, &f.thread).unwrap();
     f.thread.run.start(false);
@@ -738,6 +740,7 @@ async fn a_failed_step_is_saved_by_the_step_before_it() {
         worktree: None,
         archived: false,
         orchestrate: false,
+        prompted_by_call: None,
     };
     store.create(&header, &f.thread).unwrap();
     let saver = crate::agent::ThreadSaver::new(crate::agent::ThreadStore::new(&f.root), 0);
@@ -1820,6 +1823,7 @@ fn saved_header(id: &str, parent: Option<&str>, call: Option<&str>) -> ThreadHea
         worktree: None,
         archived: false,
         orchestrate: false,
+        prompted_by_call: None,
     }
 }
 

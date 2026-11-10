@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentThreadHeader, AgentThreadStatus } from '../api/types.js';
 import { FleetBoard } from './FleetBoard.js';
-import { changedLine, fleetCards, workingChildren } from './fleet.js';
+import { changedLine, fleetCards, offBoardLeads, workingChildren } from './fleet.js';
 
 const t = (id: string, status: AgentThreadStatus, more: Partial<AgentThreadHeader> = {}): AgentThreadHeader => ({
   id,
@@ -103,5 +103,26 @@ describe('fleet stop children (#657)', () => {
     expect(confirm).toContain('>Stop 2</button>');
     expect(confirm).toContain('>Cancel</button>');
     expect(confirm).not.toContain('>Stop children<');
+  });
+
+  it('offers Stop children for a lead that is not on the board', () => {
+    const idle = [
+      t('lead', 'idle', { orchestrate: true, title: 'Big lead' }),
+      t('k1', 'working', { parent: 'lead', spawned_by_call: 'c1' }),
+      t('k2', 'working', { parent: 'gone', spawned_by_call: 'c2' }),
+      t('k3', 'done', { parent: 'quiet', spawned_by_call: 'c3' }),
+    ];
+    expect(offBoardLeads(idle, fleetCards(idle))).toEqual([
+      { id: 'lead', lead: idle[0], working: 1 },
+      { id: 'gone', lead: undefined, working: 1 },
+    ]);
+    expect(offBoardLeads(threads, fleetCards(threads))).toEqual([]);
+    const html = renderToStaticMarkup(
+      <FleetBoard threads={idle} activeId={null} nowMs={1} onOpen={() => undefined} onClose={() => undefined} onChanged={() => undefined} details={{}} confirmStop="lead" />,
+    );
+    expect(html).toContain('Lead Big lead (idle) · 1 working thread');
+    expect(html).toContain('Lead gone (not listed) · 1 working thread');
+    expect(html.match(/>Stop children</g)).toHaveLength(1);
+    expect(html).toContain('Stop 1 working thread this lead started? The lead runs on.');
   });
 });

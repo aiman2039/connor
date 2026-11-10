@@ -790,6 +790,7 @@ impl Controller {
             worktree,
             archived: false,
             orchestrate: false,
+            prompted_by_call: None,
         };
         let mut thread = AgentThread::new(id, self.defaults.scope.clone(), goal);
         // A new thread keeps the plan mode that is on screen.
@@ -1131,6 +1132,7 @@ mod notify_tests {
                 worktree: None,
                 archived: false,
                 orchestrate: false,
+                prompted_by_call: None,
             },
             preview: None,
             last_ms: 1,

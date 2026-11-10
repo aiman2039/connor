@@ -27,6 +27,25 @@ export function workingChildren(threads: readonly AgentThreadHeader[], lead: str
   return threads.filter((t) => t.spawned_by_call && t.parent === lead && t.status === 'working' && !t.archived);
 }
 
+/** A lead that is not a card on the board (idle, archived or not listed) but has working
+ * spawned threads (#657): the board still offers "Stop children" for it. */
+export interface OffBoardLead {
+  id: string;
+  /** The lead's row, when the list has it. */
+  lead?: AgentThreadHeader;
+  working: number;
+}
+
+/** The leads of working spawned threads that have no card of their own, in first-seen order. */
+export function offBoardLeads(threads: readonly AgentThreadHeader[], cards: readonly FleetCard[]): OffBoardLead[] {
+  const onBoard = new Set(cards.map((c) => c.thread.id));
+  const ids: string[] = [];
+  for (const t of threads) {
+    if (t.parent && !onBoard.has(t.parent) && !ids.includes(t.parent) && workingChildren(threads, t.parent).length > 0) ids.push(t.parent);
+  }
+  return ids.map((id) => ({ id, lead: threads.find((t) => t.id === id), working: workingChildren(threads, id).length }));
+}
+
 /** The card's change line: `3 files changed`, `no changes`, or `no worktree`. */
 export function changedLine(thread: Pick<AgentThreadHeader, 'worktree'>, files: number | null | undefined): string {
   if (!thread.worktree) return 'no worktree';

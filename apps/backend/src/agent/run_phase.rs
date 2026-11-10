@@ -63,6 +63,8 @@ pub enum RunEvent {
     GateOverride,
     /// The next run found the previous one stopped mid-step (a server restart, a crash).
     Interrupted,
+    /// A restarted `connor serve` resumes a lead's saved `wait_threads` call (#657).
+    ResumeWait,
 }
 
 /// The one table of legal transitions: `(from, event, to)`.
@@ -70,6 +72,7 @@ pub const RUN_TRANSITIONS: &[(RunPhase, RunEvent, RunPhase)] = &[
     (RunPhase::Idle, RunEvent::Send, RunPhase::CallingModel),
     (RunPhase::Idle, RunEvent::HookBlock, RunPhase::Ended),
     (RunPhase::Idle, RunEvent::Command, RunPhase::RunningTools),
+    (RunPhase::Idle, RunEvent::ResumeWait, RunPhase::RunningTools),
     (
         RunPhase::CallingModel,
         RunEvent::ToolUse,

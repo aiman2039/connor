@@ -169,7 +169,7 @@ export type RunPhase = "idle" | "calling_model" | "running_tools" | "paused" | "
 /**
  * What moves a run from one phase to another.
  */
-export type RunEvent = "send" | "command" | "hook_block" | "tool_use" | "end_turn" | "turn_end_block" | "model_error" | "cancel" | "step_limit" | "results" | "needs_approval" | "decision" | "command_done" | "gate_override" | "interrupted";
+export type RunEvent = "send" | "command" | "hook_block" | "tool_use" | "end_turn" | "turn_end_block" | "model_error" | "cancel" | "step_limit" | "results" | "needs_approval" | "decision" | "command_done" | "gate_override" | "interrupted" | "resume_wait";
 
 /**
  * The gate state in the health and status replies: `turnGate: { on, reason }`.
@@ -630,7 +630,12 @@ archived?: boolean,
  * is made (`POST /api/agent/threads {"orchestrate": true}`,
  * `connor thread new --orchestrate`); no tool, repo file or setting changes it.
  */
-orchestrate?: boolean, parent?: string, 
+orchestrate?: boolean, 
+/**
+ * The lead's last `prompt_thread` call that ran this spawned child (#657): a
+ * replayed call (after a restart) does not send the prompt twice.
+ */
+prompted_by_call?: string, parent?: string, 
 /**
  * The parent's `delegate` tool call that started this thread.
  */
@@ -709,7 +714,12 @@ archived?: boolean,
  * is made (`POST /api/agent/threads {"orchestrate": true}`,
  * `connor thread new --orchestrate`); no tool, repo file or setting changes it.
  */
-orchestrate?: boolean, parent?: string, 
+orchestrate?: boolean, 
+/**
+ * The lead's last `prompt_thread` call that ran this spawned child (#657): a
+ * replayed call (after a restart) does not send the prompt twice.
+ */
+prompted_by_call?: string, parent?: string, 
 /**
  * The parent's `delegate` tool call that started this thread.
  */

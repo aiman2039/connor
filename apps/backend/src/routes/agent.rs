@@ -572,6 +572,7 @@ impl RouteHelpers {
             worktree,
             archived: false,
             orchestrate,
+            prompted_by_call: None,
         };
         let mut thread = AgentThread::new(id, scope, goal);
         if let Some(item) = &forge {
@@ -806,6 +807,7 @@ impl RouteHelpers {
             effort: source_header.effort.clone(),
             archived: false,
             orchestrate: false,
+            prompted_by_call: None,
         };
         store.create(&header, &thread)?;
         let mut view = if summary {
@@ -1443,6 +1445,9 @@ pub(super) enum AgentInput {
     Compact(Option<String>),
     /// `!cmd`.
     Command(Vec<String>),
+    /// A lead's saved `wait_threads` call, resumed when `connor serve` starts (#657).
+    /// Never from a request.
+    ResumeWait,
 }
 
 /// `RunEnd` has a hand-written `Serialize`; the TypeScript comes from this enum of the same

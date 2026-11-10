@@ -4,7 +4,7 @@ import { describeApproval, threadTitle, timeAgo, lastActive } from '../agent/age
 import { api } from '../api/api.js';
 import type { AgentDecision, AgentThreadHeader, Approval, WorktreeDiff } from '../api/types.js';
 import { describeError } from '../ui/toasts.js';
-import { changedLine, fleetCards, workingChildren } from './fleet.js';
+import { changedLine, fleetCards, offBoardLeads, workingChildren } from './fleet.js';
 import { stalledText } from './groups.js';
 
 /** What a card loads for itself: the pending request of a blocked thread, the worktree diff. */
@@ -57,6 +57,7 @@ function useDetails(threads: AgentThreadHeader[], given: Record<string, CardDeta
  * thread list, which follows `thread.attention_changed`. */
 export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChanged, details, confirmStop }: Props) {
   const cards = fleetCards(threads);
+  const orphans = offBoardLeads(threads, cards);
   const shown = cards.flatMap((c) => [c.thread, ...c.children]);
   const loaded = useDetails(shown, details);
   const [diffOpen, setDiffOpen] = useState<string | null>(null);
@@ -92,6 +93,31 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
       setBusy(null);
     }
   }
+
+  /** The "Stop children" confirm of `lead`, which has `kids` working children. */
+  const stopConfirm = (lead: string, kids: number) =>
+    stopping === lead && (
+      <div className="row fleet-confirm" role="alertdialog" aria-label="Stop children">
+        <span>
+          Stop {kids} working thread{kids === 1 ? '' : 's'} this lead started? The lead runs on.
+        </span>
+        <button className="danger sm" onClick={() => void stopChildren(lead)}>
+          Stop {kids}
+        </button>
+        <button className="sm" onClick={() => setStopping(null)}>
+          Cancel
+        </button>
+      </div>
+    );
+
+  /** The "Stop children" button of `lead`, until its confirm opens. */
+  const stopButton = (lead: string, kids: number) =>
+    kids > 0 &&
+    stopping !== lead && (
+      <button className="danger sm" disabled={busy === lead} onClick={() => setStopping(lead)}>
+        Stop children
+      </button>
+    );
 
   const card = (t: AgentThreadHeader, child: boolean) => {
     const d = loaded[t.id];
@@ -132,25 +158,9 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
           <button className="sm" onClick={() => onOpen(t.id)}>
             Open
           </button>
-          {kids > 0 && stopping !== t.id && (
-            <button className="danger sm" disabled={busy === t.id} onClick={() => setStopping(t.id)}>
-              Stop children
-            </button>
-          )}
+          {stopButton(t.id, kids)}
         </div>
-        {stopping === t.id && (
-          <div className="row fleet-confirm" role="alertdialog" aria-label="Stop children">
-            <span>
-              Stop {kids} working thread{kids === 1 ? '' : 's'} this lead started? The lead runs on.
-            </span>
-            <button className="danger sm" onClick={() => void stopChildren(t.id)}>
-              Stop {kids}
-            </button>
-            <button className="sm" onClick={() => setStopping(null)}>
-              Cancel
-            </button>
-          </div>
-        )}
+        {stopConfirm(t.id, kids)}
         {diffOpen === t.id && d?.diff && (
           <div className="fleet-diff">
             <div className="note mono">
@@ -175,6 +185,17 @@ export function FleetBoard({ threads, activeId, nowMs, onOpen, onClose, onChange
         </button>
       </header>
       {error && <div className="agent-error">{error}</div>}
+      {orphans.map((o) => (
+        <div key={o.id} className="fleet-lead" data-testid="fleet-lead">
+          <div className="row fleet-actions">
+            <span className="note">
+              Lead {o.lead ? threadTitle(o.lead) : o.id} ({o.lead?.status ?? 'not listed'}) · {o.working} working thread{o.working === 1 ? '' : 's'}
+            </span>
+            {stopButton(o.id, o.working)}
+          </div>
+          {stopConfirm(o.id, o.working)}
+        </div>
+      ))}
       <div className="fleet-grid">
         {cards.map((c) => (
           <div key={c.thread.id} className="fleet-stack">

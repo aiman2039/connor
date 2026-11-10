@@ -91,6 +91,11 @@ pub struct AgentThread {
     /// thread lists show the limit and its reset time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
+    /// A lead's `wait_threads` call in progress (#657). Saved when the wait starts and
+    /// cleared when it ends, so `connor serve` resumes the wait after a restart
+    /// (`AgentRunner::resume_wait`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parked_wait: Option<ParkedWait>,
     /// Where the current run is (see [`RunMachine`]). Not saved as a phase: a saved
     /// thread is `Paused` when `pending` is set, else `Idle`. The transitions go into
     /// the thread log for replay.
@@ -125,6 +130,7 @@ impl AgentThread {
             turn_gate: None,
             handoff_seed: None,
             rate_limit: None,
+            parked_wait: None,
             run: RunMachine::default(),
         }
     }
@@ -262,7 +268,25 @@ impl AgentThread {
 
 /// The result of a tool call whose run was interrupted (see
 /// [`AgentThread::close_interrupted`]).
-const INTERRUPTED: &str = "interrupted: the run stopped before this call finished; it may have partly run. Check its effects before repeating it.";
+pub(crate) const INTERRUPTED: &str = "interrupted: the run stopped before this call finished; it may have partly run. Check its effects before repeating it.";
+
+/// A lead's `wait_threads` call that waits (#657): what a restarted `connor serve` needs
+/// to wait again on the same threads for the time left. Never a reason to run a call again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParkedWait {
+    /// The `wait_threads` call; its result is still missing.
+    pub call_id: String,
+    /// The threads it waits on, fixed when the wait started.
+    pub ids: Vec<String>,
+    /// `until: all` (else `any`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all: bool,
+    /// When the wait started and when it times out, in ms since the Unix epoch.
+    pub started_ms: u64,
+    pub deadline_ms: u64,
+    /// The `timeout_secs` the call asked for (for the result text).
+    pub timeout_secs: u64,
+}
 
 /// A run event kept in the thread log.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

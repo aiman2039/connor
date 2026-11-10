@@ -227,6 +227,7 @@ impl RouteHelpers {
         Self::warm_scip(&state);
         Self::watch_index(&state);
         Self::spawn_os_notify(&state);
+        thread_host::ServeThreads::resume_parked(&state);
         let app = Self::build_router(state, gate.clone());
         let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
         let listener =

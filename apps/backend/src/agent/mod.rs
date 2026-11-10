@@ -75,9 +75,9 @@ pub use store::{
 };
 pub use thread::{
     AgentEvent, AgentThread, Ahead, ChildProgress, ChildRef, ContextItem, Decision,
-    DelegationStatus, Pending, RunEnd, ThreadNotice, ToolCall, ToolStep,
+    DelegationStatus, ParkedWait, Pending, RunEnd, ThreadNotice, ToolCall, ToolStep,
 };
-pub use thread_host::{HostFuture, SpawnedThread, ThreadHost, ThreadSpawn};
+pub use thread_host::{ChildModel, HostFuture, SpawnedThread, ThreadHost, ThreadSpawn};
 pub use todo::{TodoItem, TodoStatus};
 pub use tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 pub use turn_gate::{
