@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 use std::sync::{Mutex, PoisonError};
 
-use super::{LlmError, Message, ModelRequest, ModelResponse};
+use super::{LlmError, Message, ModelDelta, ModelRequest, ModelResponse};
 
 /// What a request looked like when it reached the client.
 #[derive(Clone, Debug)]
@@ -18,6 +18,8 @@ pub struct RecordedRequest {
 pub struct ScriptedClient {
     responses: Mutex<VecDeque<ModelResponse>>,
     requests: Mutex<Vec<RecordedRequest>>,
+    /// The pieces a streamed call sends before its response, one list per call.
+    deltas: Mutex<VecDeque<Vec<ModelDelta>>>,
 }
 
 impl ScriptedClient {
@@ -25,7 +27,33 @@ impl ScriptedClient {
         Self {
             responses: Mutex::new(responses.into()),
             requests: Mutex::new(Vec::new()),
+            deltas: Mutex::default(),
         }
+    }
+
+    /// [`Self::new`], with the pieces each streamed call sends first (in call order).
+    pub fn with_deltas(responses: Vec<ModelResponse>, deltas: Vec<Vec<ModelDelta>>) -> Self {
+        Self {
+            deltas: Mutex::new(deltas.into()),
+            ..Self::new(responses)
+        }
+    }
+
+    pub fn stream(
+        &self,
+        request: &ModelRequest<'_>,
+        on_delta: &mut (dyn FnMut(ModelDelta) + Send),
+    ) -> Result<ModelResponse, LlmError> {
+        let deltas = self
+            .deltas
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+            .unwrap_or_default();
+        for delta in deltas {
+            on_delta(delta);
+        }
+        self.complete(request)
     }
 
     pub fn requests(&self) -> Vec<RecordedRequest> {

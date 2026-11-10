@@ -1,6 +1,11 @@
 //! Anthropic Messages API adapter (`POST /v1/messages`).
 //!
-//! - Adaptive thinking; thinking blocks are replayed verbatim via [`super::RawTurn`].
+//! - Adaptive thinking; thinking blocks are replayed verbatim via [`super::RawTurn`]. On
+//!   the first-party API `display: "summarized"` asks for a summary of the reasoning, so a
+//!   streamed turn can show it (the default leaves the thinking text empty).
+//! - [`AnthropicClient::stream`] reads the reply as server-sent events and rebuilds the
+//!   body of a non-streamed reply from them ([`AnthropicStream`]), so the raw turn and
+//!   its thinking signatures are the same either way.
 //! - The system prompt is rebuilt by Connor each call. While the rules are unchanged it is
 //!   byte-identical, so cached prefixes and thinking signatures stay valid. When a rule
 //!   really changes, `prefix_mismatch_behavior: "drop_block"` drops the stale thinking
@@ -10,14 +15,16 @@
 //! - Server-side refusal fallback (`fallbacks: "default"`).
 //!
 //! `fallbacks` and `block_binding` (and their beta headers) exist only on the first-party
-//! Claude API. Through a proxy (`ANTHROPIC_BASE_URL`, e.g. OpenRouter) they are left out:
-//! a rule change then fails the turn instead of dropping stale thinking.
+//! Claude API. Through a proxy (`ANTHROPIC_BASE_URL`, e.g. OpenRouter) they and `display`
+//! are left out: a rule change then fails the turn instead of dropping stale thinking,
+//! and a stream shows reasoning only when the proxy sends it.
 
 use serde_json::{Value, json};
 
+use super::sse::{SseHelpers, StreamAssembler};
 use super::{
-    ContentBlock, HttpHelpers, LlmError, Message, ModelRequest, ModelResponse, Provider, RawTurn,
-    Role, StopReason, Usage,
+    ContentBlock, HttpHelpers, LlmError, Message, ModelDelta, ModelRequest, ModelResponse,
+    Provider, RawTurn, Role, StopReason, Usage,
 };
 
 const DEFAULT_BASE_URL: &str = "https://api.anthropic.com/v1";
@@ -63,18 +70,192 @@ impl AnthropicClient {
 
     pub async fn complete(&self, request: &ModelRequest<'_>) -> Result<ModelResponse, LlmError> {
         let body = AnthropicMapping::request_body(request, &self.effort, self.first_party);
-        let mut builder = self
+        let value = HttpHelpers::post_json(self.builder(), &self.url, &body)
+            .await
+            .map_err(|err| HttpHelpers::image_error(request, err))?;
+        AnthropicMapping::parse_response(&value, request.model)
+    }
+
+    /// [`Self::complete`] over a stream: `on_delta` gets the text and thinking pieces as
+    /// they arrive; the response is rebuilt from the whole stream.
+    pub async fn stream(
+        &self,
+        request: &ModelRequest<'_>,
+        on_delta: &mut (dyn FnMut(ModelDelta) + Send),
+    ) -> Result<ModelResponse, LlmError> {
+        let mut body = AnthropicMapping::request_body(request, &self.effort, self.first_party);
+        body["stream"] = json!(true);
+        let value = SseHelpers::post::<AnthropicStream>(self.builder(), &self.url, &body, on_delta)
+            .await
+            .map_err(|err| HttpHelpers::image_error(request, err))?;
+        AnthropicMapping::parse_response(&value, request.model)
+    }
+
+    fn builder(&self) -> reqwest::RequestBuilder {
+        let builder = self
             .http
             .post(&self.url)
             .header("x-api-key", &self.api_key)
             .header("anthropic-version", API_VERSION);
         if self.first_party {
-            builder = builder.header("anthropic-beta", BETAS);
+            builder.header("anthropic-beta", BETAS)
+        } else {
+            builder
         }
-        let value = HttpHelpers::post_json(builder, &self.url, &body)
-            .await
-            .map_err(|err| HttpHelpers::image_error(request, err))?;
-        AnthropicMapping::parse_response(&value, request.model)
+    }
+}
+
+/// Rebuilds the Messages reply from its stream events: `message_start` gives the message,
+/// each content block is filled by its deltas, `message_delta` adds the stop reason and
+/// the final usage.
+#[derive(Default)]
+struct AnthropicStream {
+    message: Value,
+    /// The JSON text of each `tool_use` input so far, by block index.
+    inputs: std::collections::BTreeMap<usize, String>,
+    done: bool,
+}
+
+impl AnthropicStream {
+    fn block(&mut self, data: &Value) -> Option<(usize, &mut Value)> {
+        let index = usize::try_from(data.get("index")?.as_u64()?).ok()?;
+        let block = self.message.get_mut("content")?.get_mut(index)?;
+        Some((index, block))
+    }
+
+    fn start_block(&mut self, data: &Value) {
+        let Some(index) = data
+            .get("index")
+            .and_then(Value::as_u64)
+            .and_then(|i| usize::try_from(i).ok())
+        else {
+            return;
+        };
+        if !self.message["content"].is_array() {
+            self.message["content"] = json!([]);
+        }
+        if let Some(content) = self.message["content"].as_array_mut() {
+            if content.len() <= index {
+                content.resize(index + 1, Value::Null);
+            }
+            content[index] = data.get("content_block").cloned().unwrap_or(Value::Null);
+        }
+    }
+
+    fn delta(&mut self, data: &Value, on_delta: &mut (dyn FnMut(ModelDelta) + Send)) {
+        let Some(delta) = data.get("delta") else {
+            return;
+        };
+        let piece = |key: &str| HttpHelpers::str_field(delta, key);
+        let kind = piece("type");
+        let Some((index, block)) = self.block(data) else {
+            return;
+        };
+        let append = |block: &mut Value, key: &str, more: &str| {
+            let text = format!("{}{more}", HttpHelpers::str_field(block, key));
+            block[key] = json!(text);
+        };
+        match kind.as_str() {
+            "text_delta" => {
+                let text = piece("text");
+                append(block, "text", &text);
+                on_delta(ModelDelta::Text(text));
+            }
+            "thinking_delta" => {
+                let text = piece("thinking");
+                append(block, "thinking", &text);
+                on_delta(ModelDelta::Reasoning(text));
+            }
+            "signature_delta" => append(block, "signature", &piece("signature")),
+            "citations_delta" => {
+                if !block["citations"].is_array() {
+                    block["citations"] = json!([]);
+                }
+                if let (Some(list), Some(citation)) =
+                    (block["citations"].as_array_mut(), delta.get("citation"))
+                {
+                    list.push(citation.clone());
+                }
+            }
+            "input_json_delta" => self
+                .inputs
+                .entry(index)
+                .or_default()
+                .push_str(&piece("partial_json")),
+            other => tracing::warn!("unknown Anthropic stream delta `{other}` is left out"),
+        }
+    }
+
+    /// The block is complete: its streamed input text becomes the `input` object.
+    fn stop_block(&mut self, data: &Value) {
+        let Some((index, _)) = self.block(data) else {
+            return;
+        };
+        let Some(text) = self.inputs.remove(&index).filter(|t| !t.trim().is_empty()) else {
+            return;
+        };
+        match serde_json::from_str::<Value>(&text) {
+            Ok(input) => self.message["content"][index]["input"] = input,
+            // Cut off (e.g. `max_tokens`): the call keeps the empty input it started with.
+            Err(err) => tracing::warn!("tool input in the stream is not JSON ({err}): {text}"),
+        }
+    }
+
+    /// `message_delta`: `delta` holds message fields, `usage` the final counts; any other
+    /// field (e.g. `input_transformations`) is a message field too.
+    fn message_delta(&mut self, data: &Value) {
+        let Some(fields) = data.as_object() else {
+            return;
+        };
+        for (key, value) in fields {
+            match (key.as_str(), value.as_object()) {
+                ("type", _) => {}
+                ("delta", Some(delta)) => {
+                    for (key, value) in delta {
+                        self.message[key] = value.clone();
+                    }
+                }
+                ("usage", Some(usage)) => {
+                    if !self.message["usage"].is_object() {
+                        self.message["usage"] = json!({});
+                    }
+                    for (key, value) in usage.iter().filter(|(_, v)| !v.is_null()) {
+                        self.message["usage"][key] = value.clone();
+                    }
+                }
+                _ => self.message[key] = value.clone(),
+            }
+        }
+    }
+}
+
+impl StreamAssembler for AnthropicStream {
+    fn event(
+        &mut self,
+        data: &Value,
+        on_delta: &mut (dyn FnMut(ModelDelta) + Send),
+    ) -> Result<(), Value> {
+        match data.get("type").and_then(Value::as_str) {
+            Some("message_start") => {
+                self.message = data.get("message").cloned().unwrap_or_else(|| json!({}));
+            }
+            Some("content_block_start") => self.start_block(data),
+            Some("content_block_delta") => self.delta(data, on_delta),
+            Some("content_block_stop") => self.stop_block(data),
+            Some("message_delta") => self.message_delta(data),
+            Some("message_stop") => self.done = true,
+            Some("error") => return Err(data.clone()),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn done(&self) -> bool {
+        self.done
+    }
+
+    fn finish(self) -> Value {
+        self.message
     }
 }
 
@@ -98,6 +279,7 @@ impl AnthropicMapping {
             "cache_control": { "type": "ephemeral" },
         });
         if first_party {
+            body["thinking"]["display"] = json!("summarized");
             body["thinking"]["block_binding"] = json!({ "prefix_mismatch_behavior": "drop_block" });
             body["fallbacks"] = json!("default");
         }
@@ -390,7 +572,7 @@ mod tests {
                 { "role": "assistant", "content": [{ "type": "tool_use", "id": "call_2", "name": "read_file", "input": { "raw": "{bad" } }] },
             ],
             "tools": [{ "name": "read_file", "description": "Read a file", "input_schema": { "type": "object" } }],
-            "thinking": { "type": "adaptive", "block_binding": { "prefix_mismatch_behavior": "drop_block" } },
+            "thinking": { "type": "adaptive", "display": "summarized", "block_binding": { "prefix_mismatch_behavior": "drop_block" } },
             "output_config": { "effort": "high" },
             "fallbacks": "default",
             "cache_control": { "type": "ephemeral" },
@@ -537,6 +719,138 @@ mod tests {
             ),
             StopReason::Refusal("cyber".to_string())
         );
+    }
+
+    /// The events of one streamed turn: thinking with its signature, text, and a tool call.
+    fn stream_events() -> Vec<Value> {
+        vec![
+            json!({ "type": "message_start", "message": {
+                "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-4-8",
+                "content": [], "stop_reason": null,
+                "usage": { "input_tokens": 50, "output_tokens": 1, "cache_read_input_tokens": 400, "cache_creation_input_tokens": 30 },
+                "input_transformations": [{ "type": "thinking_dropped", "path": "messages.1.content.0", "reason": "prefix_binding_mismatch" }],
+            } }),
+            json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "thinking", "thinking": "", "signature": "" } }),
+            json!({ "type": "ping" }),
+            json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "thinking_delta", "thinking": "Look at " } }),
+            json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "thinking_delta", "thinking": "b.rs." } }),
+            json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "signature_delta", "signature": "s2" } }),
+            json!({ "type": "content_block_stop", "index": 0 }),
+            json!({ "type": "content_block_start", "index": 1, "content_block": { "type": "text", "text": "" } }),
+            json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "text_delta", "text": "rea" } }),
+            json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "text_delta", "text": "ding" } }),
+            json!({ "type": "content_block_stop", "index": 1 }),
+            json!({ "type": "content_block_start", "index": 2, "content_block": { "type": "tool_use", "id": "toolu_2", "name": "read_file", "input": {} } }),
+            json!({ "type": "content_block_delta", "index": 2, "delta": { "type": "input_json_delta", "partial_json": "" } }),
+            json!({ "type": "content_block_delta", "index": 2, "delta": { "type": "input_json_delta", "partial_json": "{\"path\": " } }),
+            json!({ "type": "content_block_delta", "index": 2, "delta": { "type": "input_json_delta", "partial_json": "\"b.rs\"}" } }),
+            json!({ "type": "content_block_stop", "index": 2 }),
+            json!({ "type": "content_block_start", "index": 3, "content_block": { "type": "tool_use", "id": "toolu_3", "name": "list_dir", "input": {} } }),
+            json!({ "type": "content_block_stop", "index": 3 }),
+            json!({ "type": "message_delta", "delta": { "stop_reason": "tool_use", "stop_sequence": null }, "usage": { "output_tokens": 20 } }),
+            json!({ "type": "message_stop" }),
+        ]
+    }
+
+    #[test]
+    fn stream_events_rebuild_the_non_streamed_reply() {
+        let mut stream = AnthropicStream::default();
+        let mut deltas = Vec::new();
+        for event in stream_events() {
+            assert!(!stream.done());
+            stream.event(&event, &mut |d| deltas.push(d)).unwrap();
+        }
+        assert!(stream.done());
+        assert_eq!(
+            deltas,
+            [
+                ModelDelta::Reasoning("Look at ".to_string()),
+                ModelDelta::Reasoning("b.rs.".to_string()),
+                ModelDelta::Text("rea".to_string()),
+                ModelDelta::Text("ding".to_string()),
+            ]
+        );
+        let content = json!([
+            { "type": "thinking", "thinking": "Look at b.rs.", "signature": "s2" },
+            { "type": "text", "text": "reading" },
+            { "type": "tool_use", "id": "toolu_2", "name": "read_file", "input": { "path": "b.rs" } },
+            { "type": "tool_use", "id": "toolu_3", "name": "list_dir", "input": {} },
+        ]);
+        let value = stream.finish();
+        assert_eq!(value["content"], content);
+        let response = AnthropicMapping::parse_response(&value, "claude-opus-5-5").unwrap();
+        assert_eq!(response.stop, StopReason::ToolUse);
+        assert_eq!(
+            response.usage,
+            Usage {
+                input_tokens: 50,
+                output_tokens: 20,
+                cache_read_tokens: 400,
+                cache_write_tokens: 30,
+            }
+        );
+        assert_eq!(
+            response.message.raw.unwrap().items,
+            content.as_array().unwrap().clone()
+        );
+        assert_eq!(
+            response.notices,
+            [
+                "provider thinking_dropped at messages.1.content.0 (prefix_binding_mismatch)",
+                "turn served by fallback model `claude-opus-4-8`",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_stream_error_event_and_a_refusal_are_kept() {
+        let mut stream = AnthropicStream::default();
+        let error =
+            json!({ "type": "error", "error": { "type": "overloaded_error", "message": "busy" } });
+        assert_eq!(stream.event(&error, &mut |_| {}), Err(error.clone()));
+
+        let mut stream = AnthropicStream::default();
+        for event in [
+            json!({ "type": "message_start", "message": { "model": "m", "content": [], "usage": { "input_tokens": 1 } } }),
+            json!({ "type": "message_delta", "delta": { "stop_reason": "refusal", "stop_details": { "type": "refusal", "category": "cyber", "explanation": null } }, "usage": { "output_tokens": 0 } }),
+            json!({ "type": "message_stop" }),
+        ] {
+            stream.event(&event, &mut |_| {}).unwrap();
+        }
+        let response = AnthropicMapping::parse_response(&stream.finish(), "m").unwrap();
+        assert_eq!(response.stop, StopReason::Refusal("cyber".to_string()));
+    }
+
+    /// A local server stands in for the API: the client asks for a stream, shows the
+    /// pieces, and returns the rebuilt turn.
+    #[tokio::test]
+    async fn the_client_streams_a_turn_end_to_end() {
+        use crate::llm::sse::tests::{serve, sse_body, sse_reply};
+        let (base, hits) = serve(vec![sse_reply(&sse_body(&stream_events()))]);
+        let client = AnthropicClient::from_vars("low", &|name| match name {
+            "ANTHROPIC_API_KEY" => Some("k".to_string()),
+            "ANTHROPIC_BASE_URL" => Some(base.clone()),
+            _ => None,
+        })
+        .unwrap();
+        let mut deltas = Vec::new();
+        let response = client
+            .stream(
+                &ModelRequest {
+                    model: "claude-opus-4-8",
+                    system: "S",
+                    messages: &[],
+                    tools: &[],
+                    max_tokens: 100,
+                },
+                &mut |d| deltas.push(d),
+            )
+            .await
+            .unwrap();
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(deltas.len(), 4);
+        assert_eq!(response.stop, StopReason::ToolUse);
+        assert_eq!(response.message.raw.unwrap().items.len(), 4);
     }
 
     #[test]

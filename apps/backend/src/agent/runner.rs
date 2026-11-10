@@ -22,7 +22,7 @@ use super::tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 use super::turn_gate::{GateInput, GateVerdict, TurnGateHelpers, TurnGateState};
 use super::worktrees::scripts::WorktreeScriptHelpers;
 use crate::config::{ConfigHelpers, HarnessConfig};
-use crate::llm::{ContentBlock, LlmError, ModelClient, ModelRequest, StopReason};
+use crate::llm::{ContentBlock, LlmError, ModelClient, ModelDelta, ModelRequest, StopReason};
 use crate::scip::ScipIndex;
 use crate::scope::{HookEntry, HookEvent, META_FILE, PromptWrap, ScopeHelpers};
 
@@ -580,8 +580,18 @@ impl AgentRunner<'_> {
                 tools: &tools,
                 max_tokens: self.limits.max_tokens,
             };
-            let call = Box::pin(self.client.complete(&request));
-            let Some(response) = RunCancel::race(cancel.as_ref(), call).await else {
+            // The pieces go to the frontend only; the thread gets the full response. A
+            // cancel drops the call, which closes the stream.
+            let response = {
+                let mut on_delta = |delta: ModelDelta| {
+                    if let Some(event) = Self::stream_event(delta) {
+                        on_event(event);
+                    }
+                };
+                let call = Box::pin(self.client.stream(&request, &mut on_delta));
+                RunCancel::race(cancel.as_ref(), call).await
+            };
+            let Some(response) = response else {
                 return Self::end_cancelled(thread, on_event);
             };
             let response = match response {
@@ -1038,6 +1048,19 @@ impl AgentRunner<'_> {
             Gate::Approved
         } else {
             Gate::Check
+        }
+    }
+
+    /// The frontend event for a piece of a streamed model call; an empty piece gives none.
+    fn stream_event(delta: ModelDelta) -> Option<AgentEvent> {
+        match delta {
+            ModelDelta::Text(text) => {
+                (!text.is_empty()).then_some(AgentEvent::MessageDelta { text })
+            }
+            ModelDelta::Reasoning(text) => {
+                (!text.is_empty()).then_some(AgentEvent::ReasoningDelta { text })
+            }
+            ModelDelta::Reset => Some(AgentEvent::StreamReset),
         }
     }
 

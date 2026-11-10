@@ -16,7 +16,9 @@ use std::sync::{Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{ContentBlock, LlmError, Message, ModelClient, ModelRequest, ModelResponse, ToolSpec};
+use super::{
+    ContentBlock, LlmError, Message, ModelClient, ModelDelta, ModelRequest, ModelResponse, ToolSpec,
+};
 
 /// The recording file format. Bump it when [`RecordedCall`] changes incompatibly.
 const FORMAT_VERSION: u32 = 1;
@@ -87,6 +89,17 @@ impl RecordingClient {
 
     pub async fn complete(&self, request: &ModelRequest<'_>) -> Result<ModelResponse, LlmError> {
         let response = Box::pin(self.inner.complete(request)).await?;
+        self.write(request, &response)?;
+        Ok(response)
+    }
+
+    /// Streams the wrapped call and records its full response; the pieces are not recorded.
+    pub async fn stream(
+        &self,
+        request: &ModelRequest<'_>,
+        on_delta: &mut (dyn FnMut(ModelDelta) + Send),
+    ) -> Result<ModelResponse, LlmError> {
+        let response = Box::pin(self.inner.stream(request, on_delta)).await?;
         self.write(request, &response)?;
         Ok(response)
     }

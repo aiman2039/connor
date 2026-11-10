@@ -675,7 +675,10 @@ impl Render {
                 }
             }
             // The transcript already shows what the run does.
-            AgentEvent::Phase(_) => {}
+            AgentEvent::MessageDelta { .. }
+            | AgentEvent::ReasoningDelta { .. }
+            | AgentEvent::StreamReset
+            | AgentEvent::Phase(_) => {}
         }
     }
 

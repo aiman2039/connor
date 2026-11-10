@@ -120,6 +120,9 @@ impl EventMapper {
             // Shown through `session/request_permission`; context, usage and the run phase
             // are not shown.
             AgentEvent::PermissionRequest { .. }
+            | AgentEvent::MessageDelta { .. }
+            | AgentEvent::ReasoningDelta { .. }
+            | AgentEvent::StreamReset
             | AgentEvent::Context { .. }
             | AgentEvent::Usage { .. }
             | AgentEvent::Phase(_) => None,
