@@ -1,0 +1,224 @@
+//! Context relief: pruning old tool results and compacting the history into a summary.
+
+use super::*;
+
+impl AgentRunner<'_> {
+    /// Over the threshold: prune old tool results of the current turn first (no model
+    /// call), then compact when the estimate is still over.
+    pub(super) async fn relieve_context(
+        &self,
+        thread: &mut AgentThread,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<(), AgentError> {
+        Self::prune(thread, self.limits.compact_at_tokens * 7 / 10, on_event);
+        if thread.context_tokens > self.limits.compact_at_tokens
+            && let Some(cut) = Self::compact_cut(thread)
+        {
+            self.compact_at(thread, None, &cut, on_event).await?;
+        }
+        Ok(())
+    }
+
+    /// Shortens old tool results of the current turn until the estimated context is under
+    /// `target_tokens`, and records the edits for the store.
+    pub(super) fn prune(
+        thread: &mut AgentThread,
+        target_tokens: u64,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) {
+        let need_chars = thread.context_tokens.saturating_sub(target_tokens) * 4;
+        let report = PruneHelpers::prune(&mut thread.messages, KEEP_STEPS, need_chars as usize);
+        if report.results == 0 {
+            return;
+        }
+        for &index in &report.messages {
+            thread.rewritten_messages.insert(
+                thread.compacted_messages + index,
+                thread.messages[index].content.clone(),
+            );
+        }
+        let removed = (report.chars_before - report.chars_after) as u64;
+        thread.context_tokens = thread.context_tokens.saturating_sub(removed / 4);
+        Self::emit(
+            thread,
+            on_event,
+            AgentEvent::Pruned {
+                results: report.results,
+                chars_before: report.chars_before,
+                chars_after: report.chars_after,
+            },
+        );
+    }
+
+    /// Compacts at `cut`; `false` when the run was cancelled before the summary came back.
+    pub(super) async fn compact_at(
+        &self,
+        thread: &mut AgentThread,
+        focus: Option<&str>,
+        cut: &CompactCut,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<bool, AgentError> {
+        let tokens_before = Self::history_tokens(thread);
+        let Some(summary) = self.summarize(thread, focus, cut).await? else {
+            return Ok(false);
+        };
+        let removed_messages = Self::apply_cut(thread, cut);
+        thread.summary = Some(summary.clone());
+        thread.context_tokens = 0;
+        let tokens_after = Self::history_tokens(thread);
+        Self::emit(
+            thread,
+            on_event,
+            AgentEvent::Compacted {
+                summary,
+                removed_messages,
+                tokens_before,
+                tokens_after,
+            },
+        );
+        Ok(true)
+    }
+
+    /// Asks the model for the summary of the messages `cut` removes; `None` when the run
+    /// was cancelled first.
+    pub(super) async fn summarize(
+        &self,
+        thread: &mut AgentThread,
+        focus: Option<&str>,
+        cut: &CompactCut,
+    ) -> Result<Option<String>, AgentError> {
+        let (removed, mid_turn) = match cut {
+            CompactCut::Prompt(at) => (&thread.messages[..*at], String::new()),
+            CompactCut::MidTurn { at, prompt } => (
+                &thread.messages[..=*at],
+                format!(
+                    "\n\nThe cut is in the middle of the current turn: the conversation ends with earlier tool steps of a task that is still running. Keep what they found and changed. The user's latest prompt, verbatim:\n<prompt>\n{prompt}\n</prompt>"
+                ),
+            ),
+        };
+        let transcript = Self::transcript(thread.summary.as_deref(), removed);
+        let request = crate::llm::Message {
+            role: crate::llm::Role::User,
+            content: vec![ContentBlock::Text {
+                text: format!(
+                    "{}{mid_turn}\n\n<conversation>\n{transcript}\n</conversation>",
+                    Self::summary_prompt(focus)
+                ),
+            }],
+            raw: None,
+        };
+        let cancel = thread.cancel.clone();
+        let ask = ModelRequest {
+            model: self.model,
+            system: "You write concise engineering handoff summaries.",
+            messages: std::slice::from_ref(&request),
+            tools: &[],
+            max_tokens: 4_000,
+        };
+        let call = Box::pin(self.client.complete(&ask));
+        let Some(response) = RunCancel::race(cancel.as_ref(), call).await else {
+            return Ok(None);
+        };
+        let response = response?;
+        thread.usage.add(response.usage);
+        let summary: String = response
+            .message
+            .content
+            .iter()
+            .filter_map(|b| match b {
+                ContentBlock::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        Ok(Some(summary.trim().to_string()))
+    }
+
+    /// Drops the messages `cut` removes; returns how many. A mid-turn cut replaces the
+    /// tool results at the cut with a user note that repeats the prompt, so the history
+    /// still starts with a user message and every tool result keeps its call.
+    pub(super) fn apply_cut(thread: &mut AgentThread, cut: &CompactCut) -> usize {
+        let at = match cut {
+            CompactCut::Prompt(at) => *at,
+            CompactCut::MidTurn { at, prompt } => {
+                let note = PruneHelpers::mid_turn_note(prompt);
+                thread
+                    .rewritten_messages
+                    .insert(thread.compacted_messages + at, note.clone());
+                thread.messages[*at].content = note;
+                *at
+            }
+        };
+        thread.messages.drain(..at);
+        thread.compacted_messages += at;
+        let first = thread.compacted_messages;
+        thread.rewritten_messages.retain(|&index, _| index >= first);
+        at
+    }
+
+    /// The summary instructions, with the user's focus when given.
+    pub(super) fn summary_prompt(focus: Option<&str>) -> String {
+        match focus.map(str::trim).filter(|f| !f.is_empty()) {
+            Some(focus) => format!(
+                "{SUMMARY_PROMPT}\n\nFOCUS (from the user): {focus}\nKeep everything about this focus in detail; shorten the rest."
+            ),
+            None => SUMMARY_PROMPT.to_string(),
+        }
+    }
+
+    /// Estimated tokens of the summary and the history (what compaction makes smaller).
+    pub(super) fn history_tokens(thread: &AgentThread) -> u64 {
+        Self::estimate_tokens(&Self::transcript(
+            thread.summary.as_deref(),
+            &thread.messages,
+        ))
+    }
+
+    /// Where compaction cuts: at the latest user prompt when turns come before it, else
+    /// at a finished tool step inside the current turn that leaves the last
+    /// [`KEEP_STEPS`] steps. `None` = nothing to compact.
+    pub(super) fn compact_cut(thread: &AgentThread) -> Option<CompactCut> {
+        match PruneHelpers::latest_prompt(&thread.messages) {
+            Some(at) if at > 0 => Some(CompactCut::Prompt(at)),
+            _ => PruneHelpers::mid_turn_cut(&thread.messages, KEEP_STEPS).map(|at| {
+                CompactCut::MidTurn {
+                    at,
+                    prompt: PruneHelpers::turn_prompt(&thread.messages),
+                }
+            }),
+        }
+    }
+
+    /// Plain-text rendering of messages for the summarizer (no provider raw items).
+    pub(super) fn transcript(previous: Option<&str>, messages: &[crate::llm::Message]) -> String {
+        let mut out = String::new();
+        if let Some(previous) = previous {
+            out.push_str(&format!("[Earlier summary]\n{previous}\n\n"));
+        }
+        for message in messages {
+            let who = match message.role {
+                crate::llm::Role::User => "User",
+                crate::llm::Role::Assistant => "Assistant",
+            };
+            for block in &message.content {
+                match block {
+                    ContentBlock::Text { text } => out.push_str(&format!("{who}: {text}\n")),
+                    ContentBlock::ToolUse { name, input, .. } => {
+                        out.push_str(&format!("{who} called {name} {input}\n"));
+                    }
+                    ContentBlock::ToolResult {
+                        content, is_error, ..
+                    } => {
+                        let clipped: String = content.chars().take(SUMMARY_RESULT_CHARS).collect();
+                        let mark = if *is_error { "error" } else { "result" };
+                        out.push_str(&format!("Tool {mark}: {clipped}\n"));
+                    }
+                    ContentBlock::Image(image) => {
+                        out.push_str(&format!("{who}: {}\n", image.label()));
+                    }
+                }
+            }
+        }
+        out
+    }
+}
