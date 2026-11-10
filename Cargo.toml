@@ -26,6 +26,7 @@ serde_json = "=1.0.154"
 sha2 = "=0.11.0"
 thiserror = "=2.0.21"
 toml = "=1.1.8"
+which = "=8.0.6"
 
 [workspace.dependencies.axum]
 version = "=0.8.9"

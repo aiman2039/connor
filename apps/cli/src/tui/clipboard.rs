@@ -102,8 +102,7 @@ impl ClipboardBackend for SystemClipboard {
     }
 
     fn has(&self, program: &str) -> bool {
-        std::env::var_os("PATH")
-            .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(program).is_file()))
+        which::which(program).is_ok()
     }
 
     fn env(&self, key: &str) -> Option<String> {
