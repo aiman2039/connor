@@ -8,7 +8,9 @@ use super::deps::DependencyHelpers;
 use super::diagnostic::{Code, Diagnostic, Stage};
 use super::reach::CallGraph;
 use crate::scip::{ScipGraph, ScipRef, ScipSymbol, SymbolPath, TYPE_KINDS, VALUE_KINDS};
-use crate::spec::{ClaimIds, Endpoint, Flow, FlowStep, FolderRef, SPEC_FILE, StepKind};
+use crate::spec::{
+    ClaimIds, Endpoint, Flow, FlowStep, FolderRef, Generated, SPEC_FILE, Spec, StepKind,
+};
 
 /// How many candidates an ambiguous-name message lists.
 const SHOWN_CANDIDATES: usize = 3;
@@ -18,6 +20,14 @@ struct Resolved<'a> {
     folder: &'a str,
     /// The one symbol the name means; `None` for a component-level endpoint.
     symbol: Option<&'a ScipSymbol>,
+    /// The `generated` line the name rests on, when the index has no such symbol.
+    declared: Option<&'a Generated>,
+}
+
+/// What a name means in a component.
+enum Target<'a> {
+    Indexed(&'a ScipSymbol),
+    Declared(&'a Generated),
 }
 
 /// What the whole SCIP graph gives every flow check, built once.
@@ -26,6 +36,16 @@ struct CodeIndex<'a> {
     folders: &'a [&'a str],
     calls: CallGraph<'a>,
     by_id: BTreeMap<&'a str, &'a ScipSymbol>,
+    /// The spec of each component, for its `generated` names.
+    specs: BTreeMap<&'a str, &'a Spec>,
+}
+
+/// What backs a step that has no finding.
+enum Backing<'a> {
+    /// The witness path in the code.
+    Code(Vec<&'a ScipRef>),
+    /// An end is a `generated` name: why the step is not checked.
+    Declared(String),
 }
 
 /// One flow, checked against the code.
@@ -47,6 +67,8 @@ pub(super) struct FlowOutcome {
     pub(super) named: BTreeSet<String>,
     /// Each `entry` line that names one symbol.
     pub(super) entries: Vec<NamedEntry>,
+    /// Flow-step claim ids that rest on a `generated` name, and why they are not checked.
+    pub(super) declared: BTreeMap<String, String>,
 }
 
 /// An `entry` line, resolved to its symbol.
@@ -65,7 +87,9 @@ pub(super) struct FlowHelpers;
 impl FlowHelpers {
     /// C0018 for a flow that is not a connected path or a step whose arrow does not fit its
     /// symbols, C0012 for a name that does not mean exactly one symbol, C0011 for a step or
-    /// `emits` with no code behind it.
+    /// `emits` with no code behind it. A `generated` name stands for a symbol the index
+    /// does not have: a step that rests on one is not checked against code, and a
+    /// `generated` name the index has is C0012 (the index wins).
     pub(super) fn check(
         components: &[Component],
         folders: &[&str],
@@ -76,18 +100,26 @@ impl FlowHelpers {
             folders,
             calls: CallGraph::new(&graph.refs),
             by_id: graph.symbols.iter().map(|s| (s.id.as_str(), s)).collect(),
+            specs: components
+                .iter()
+                .filter_map(|c| Some((c.folder.as_str(), c.spec.as_ref()?)))
+                .collect(),
         };
         let mut outcome = FlowOutcome {
             findings: Vec::new(),
             witnesses: Witnesses::new(),
             named: BTreeSet::new(),
             entries: Vec::new(),
+            declared: BTreeMap::new(),
         };
         for component in components {
             let Some(spec) = &component.spec else {
                 continue;
             };
             let file = ComponentHelpers::rel_file(&component.folder, SPEC_FILE);
+            outcome
+                .findings
+                .extend(code.stale(&component.folder, &file, spec));
             for flow in &spec.flows {
                 let check = FlowCheck {
                     component: &component.folder,
@@ -99,10 +131,13 @@ impl FlowHelpers {
                 check.run(&mut outcome);
             }
             for entry in &spec.entries {
-                match code.resolve(&entry.endpoint).and_then(|r| {
-                    r.symbol
-                        .map(|s| (r.folder, s))
-                        .ok_or_else(|| format!("`{}` is not a symbol", entry.endpoint.text()))
+                match code.resolve(&entry.endpoint).and_then(|r| match (r.symbol, r.declared) {
+                    (Some(s), _) => Ok((r.folder, s)),
+                    (None, Some(_)) => Err(format!(
+                        "`{}` is declared `generated`; an entry point needs a function in the index",
+                        entry.endpoint.text()
+                    )),
+                    (None, None) => Err(format!("`{}` is not a symbol", entry.endpoint.text())),
                 }) {
                     Ok((owner, symbol)) => outcome.entries.push(NamedEntry {
                         component: component.folder.clone(),
@@ -137,9 +172,13 @@ impl<'a> FlowCheck<'a, '_> {
         outcome.findings.extend(self.shape());
         for (index, step) in self.flow.steps.iter().enumerate() {
             match self.step(step) {
-                Ok(path) => {
+                Ok(Backing::Code(path)) => {
                     let id = ClaimIds::flow_step(self.component, &self.flow.name, index);
                     outcome.witnesses.insert(id, self.witness(&path));
+                }
+                Ok(Backing::Declared(why)) => {
+                    let id = ClaimIds::flow_step(self.component, &self.flow.name, index);
+                    outcome.declared.insert(id, why);
                 }
                 Err(findings) => outcome.findings.extend(findings),
             }
@@ -205,8 +244,9 @@ impl<'a> FlowCheck<'a, '_> {
         out
     }
 
-    /// The references that back `step` (its witness path), or the findings against it.
-    fn step(&self, step: &FlowStep) -> Result<Vec<&'a ScipRef>, Vec<Diagnostic>> {
+    /// The references that back `step` (its witness path), the `generated` name it rests
+    /// on, or the findings against it.
+    fn step(&self, step: &FlowStep) -> Result<Backing<'a>, Vec<Diagnostic>> {
         let name = &self.flow.name;
         let label = step.text();
         let (from, to) = match (self.resolve(&step.from), self.resolve(&step.to)) {
@@ -242,8 +282,15 @@ impl<'a> FlowCheck<'a, '_> {
                 "`->` is a call between functions, `~>` a chain of calls; `=>` is the use of a type or value",
             )]);
         }
+        // The index cannot see a call to or from a generated symbol: not C0011.
+        let declared = [(&step.from, &from), (&step.to, &to)]
+            .into_iter()
+            .find_map(|(end, r)| Some(r.declared?.why(end.symbol.as_deref()?)));
+        if let Some(why) = declared {
+            return Ok(Backing::Declared(why));
+        }
         if let Some(path) = self.satisfied(step, &from, &to) {
-            return Ok(path);
+            return Ok(Backing::Code(path));
         }
         let (message, help) = match step.kind {
             StepKind::Reach => (
@@ -337,11 +384,17 @@ impl<'a> FlowCheck<'a, '_> {
             .iter()
             .flat_map(|step| [&step.from, &step.to])
             .filter_map(|endpoint| self.resolve(endpoint).ok())
+            .filter(|end| end.declared.is_none())
             .collect();
         let mut out = Vec::new();
         for emit in &self.flow.emits {
             let shown = emit.event.text();
-            let symbol = self.resolve(&emit.event).and_then(|r| {
+            let resolved = self.resolve(&emit.event);
+            if resolved.as_ref().is_ok_and(|r| r.declared.is_some()) {
+                // A generated symbol: the index cannot see who refers to it.
+                continue;
+            }
+            let symbol = resolved.and_then(|r| {
                 r.symbol
                     .ok_or_else(|| format!("`{shown}` is not a `<folder>.<symbol>`"))
             });
@@ -474,18 +527,23 @@ impl<'a> CodeIndex<'a> {
         let Some(folder) = self.folders.iter().copied().find(|f| *f == endpoint.folder) else {
             return Err(format!("`{}` is not a component", endpoint.folder));
         };
-        let symbol = match &endpoint.symbol {
-            Some(name) => Some(self.resolve_symbol(folder, name)?),
-            None => None,
+        let (symbol, declared) = match &endpoint.symbol {
+            Some(name) => match self.resolve_symbol(folder, name)? {
+                Target::Indexed(symbol) => (Some(symbol), None),
+                Target::Declared(generated) => (None, Some(generated)),
+            },
+            None => (None, None),
         };
-        Ok(Resolved { folder, symbol })
+        Ok(Resolved {
+            folder,
+            symbol,
+            declared,
+        })
     }
 
-    /// The one non-test symbol `name` means in `folder`: unknown, test-only and ambiguous
-    /// names are errors, and so is a method written without its type.
-    fn resolve_symbol(&self, folder: &'a str, name: &str) -> Result<&'a ScipSymbol, String> {
-        let owned: Vec<(&ScipSymbol, SymbolPath)> = self
-            .graph
+    /// The symbols of `folder` (no modules, fields or parameters), with their paths.
+    fn owned(&self, folder: &str) -> Vec<(&'a ScipSymbol, SymbolPath)> {
+        self.graph
             .symbols
             .iter()
             .filter(|s| {
@@ -495,14 +553,60 @@ impl<'a> CodeIndex<'a> {
                 ) && DependencyHelpers::owner(self.folders, &s.file) == Some(folder)
             })
             .filter_map(|s| SymbolPath::parse(&s.symbol).map(|path| (s, path)))
-            .collect();
+            .collect()
+    }
+
+    /// C0012 for each `generated` name of `spec` that the index has (outside tests): the
+    /// line is stale, and the index wins.
+    fn stale(&self, folder: &str, file: &str, spec: &Spec) -> Vec<Diagnostic> {
+        if spec.generated.is_empty() {
+            return Vec::new();
+        }
+        let owned = self.owned(folder);
+        spec.generated
+            .iter()
+            .filter(|g| {
+                owned
+                    .iter()
+                    .any(|(s, path)| !s.test && path.is_named_by(&g.name))
+            })
+            .map(|g| Diagnostic {
+                file: file.to_string(),
+                line: Some(g.line),
+                code: Code::C0012,
+                message: format!("`{}` is in the index; remove it from `generated`", g.name),
+                help: Some(
+                    "`generated` is only for a symbol that the index does not have (made by a build script or a macro)"
+                        .to_string(),
+                ),
+                component: Some(folder.to_string()),
+                target: Some(format!("{folder}|generated|{}", g.name)),
+                stage: Stage::Flows,
+            })
+            .collect()
+    }
+
+    /// The one non-test symbol `name` means in `folder`: unknown, test-only and ambiguous
+    /// names are errors, and so is a method written without its type.
+    /// A name the index does not have resolves to the `generated` line of `folder` that
+    /// covers it.
+    fn resolve_symbol(&self, folder: &'a str, name: &str) -> Result<Target<'a>, String> {
+        let owned = self.owned(folder);
         let live: Vec<_> = owned
             .iter()
             .filter(|(s, path)| !s.test && path.is_named_by(name))
             .collect();
         match live.as_slice() {
-            [(symbol, _)] => return Ok(symbol),
-            [] => {}
+            [(symbol, _)] => return Ok(Target::Indexed(symbol)),
+            [] => {
+                if let Some(generated) = self
+                    .specs
+                    .get(folder)
+                    .and_then(|spec| spec.generated_for(name))
+                {
+                    return Ok(Target::Declared(generated));
+                }
+            }
             many => {
                 let shown: Vec<String> = many
                     .iter()
@@ -535,3 +639,7 @@ impl<'a> CodeIndex<'a> {
         Err(format!("unknown symbol `{name}` in `{folder}`"))
     }
 }
+
+#[cfg(test)]
+#[path = "generated_test.rs"]
+mod generated_tests;

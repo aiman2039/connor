@@ -184,6 +184,7 @@ fn declaration_list() -> Vec<Declaration> {
         crate::spec::TagRule,
         crate::spec::FolderRef,
         crate::spec::Exposed,
+        crate::spec::Generated,
         crate::spec::SpecAllow,
         crate::spec::Flow,
         crate::spec::FlowStep,

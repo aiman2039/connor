@@ -207,6 +207,12 @@ per check:
 | `holds` | `holds "<statement>"` and its `by` tests | every test passed at the current code (`--evidence`, or a cached pass; else `unchecked` with `why: "evidence not run"`) | - | a `by` line names no usable test (C0029), there is no `by` line (C0030), or a test fails (C0032) |
 | `unverified` | `unverified "<statement>" reason "<why>"` | - | - | - (always `unchecked`, with the reason as `why`) |
 
+A flow step or `expose` line that rests on a `generated` name (a symbol that a build
+script or a macro makes, so the index does not have it) is never `proven`: when it has no
+finding, its verdict is `unchecked` with ``why: "`X` is declared `generated` (by "…"): not
+in the index, so this is not verified against code"``. `connor check -v` lists it with
+that reason.
+
 An `allow` that covers the finding makes the verdict `excepted` with its reason (and its
 `until` and `issue`, when written). `unchecked`
 means the stage that decides the claim did not run (the check stopped at an earlier stage)
@@ -457,7 +463,10 @@ scripts and proc macros turned off, and `rust-analyzer` and `cargo metadata` ign
 inside derive attributes (such as clap's `#[arg(default_value_t = …)]`): a dependency
 used only there is not seen. Measured on this repo (2026-11-10): the same findings and
 the same component edges; 28 of 79,247 references fewer, all in clap attributes in
-`apps/cli`.
+`apps/cli`. Declare such symbols with `generated <name>, … by "<what makes them>"` in the
+owning component's `.connor.md` (see [components.md](components.md)): `flow` and `expose`
+then accept them as claims that are not checked against code. Connor still reads nothing
+under `target/`.
 
 ## In CI
 

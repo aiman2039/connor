@@ -17473,6 +17473,12 @@
       {
         "path": "connor_backend::spec",
         "kind": "Struct",
+        "name": "Generated",
+        "signature": "pub struct Generated"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
         "name": "Holds",
         "signature": "pub struct Holds"
       },
@@ -17789,6 +17795,36 @@
         "signature": "pub line: usize"
       },
       {
+        "path": "connor_backend::spec::Generated",
+        "kind": "Field",
+        "name": "by",
+        "signature": "pub by: String"
+      },
+      {
+        "path": "connor_backend::spec::Generated",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::Generated",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::spec::Generated",
+        "kind": "Method",
+        "name": "covers",
+        "signature": "pub fn covers(&self, name: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::spec::Generated",
+        "kind": "Method",
+        "name": "why",
+        "signature": "pub fn why(&self, name: &str) -> String"
+      },
+      {
         "path": "connor_backend::spec::Holds",
         "kind": "Field",
         "name": "by",
@@ -18007,6 +18043,12 @@
       {
         "path": "connor_backend::spec::Spec",
         "kind": "Field",
+        "name": "generated",
+        "signature": "pub generated: Vec<Generated, Global>"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
         "name": "holds",
         "signature": "pub holds: Vec<Holds, Global>"
       },
@@ -18081,6 +18123,12 @@
         "kind": "Field",
         "name": "uses",
         "signature": "pub uses: Vec<FolderRef, Global>"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Method",
+        "name": "generated_for",
+        "signature": "pub fn generated_for(&self, name: &str) -> Option<&Generated>"
       },
       {
         "path": "connor_backend::spec::SpecAllow",
@@ -21611,6 +21659,12 @@
       {
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
+        "name": "SpecGenerated",
+        "signature": "type SpecGenerated = { name: string, /** * What makes the symbol, as written after `by`. */ by: string, line: number, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-spec",
+        "kind": "TypeAlias",
         "name": "SpecHolds",
         "signature": "type SpecHolds = { text: string, by: Array<SpecEvidence>, line: number, }"
       },
@@ -21678,7 +21732,7 @@
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
         "name": "SpecView",
-        "signature": "type SpecView = { component: string, purpose: string | null, uses: Array<SpecFolderRef>, never: Array<SpecFolderRef>, /** * `expose <name>, …`: the only symbols other components may use. Empty: no limit. */ expose: Array<SpecExposed>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, /** * False when the root spec says `acyclic off` (no C0015 findings). */ acyclic: boolean, /** * `stability stable|unstable`; stable when not written. */ stability: SpecStability, /** * Third-party packages and effects. */ packages?: PackageRules, /** * `layer <name>`: the component's layer. Child components inherit it. */ layer?: SpecNamed, /** * `tag <name>, …`: the component's tags. Child components inherit them. */ tags?: Array<SpecNamed>, /** * Root only, `layers app > service > domain`: the layers from top to bottom. A * component may depend on its own layer and the layers below it. */ layers?: Array<SpecNamed>, /** * Root only, `tag ui never tag infra`. */ tag_rules?: Array<SpecTagRule>, /** * Root only, `require <rule>`: opt-in rules for every component. */ requires?: Array<SpecRequired>, /** * `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a * job). With the root `require flows for entries`, a flow must start at each one. */ entries?: Array<SpecEntry>, /** * `holds \"<text>\"` statements with the tests that prove them. */ holds?: Array<SpecHolds>, /** * `unverified \"<text>\" reason \"<why>\"` statements: true, but nothing proves them yet. */ unverified?: Array<SpecUnverified>, }"
+        "signature": "type SpecView = { component: string, purpose: string | null, uses: Array<SpecFolderRef>, never: Array<SpecFolderRef>, /** * `expose <name>, …`: the only symbols other components may use. Empty: no limit. */ expose: Array<SpecExposed>, /** * `generated <name>, … by \"<what makes them>\"`: symbols a build script or a macro * makes, so the index (built without them, #619) does not have them. `flow` and * `expose` accept them as claims that are not checked against code. */ generated?: Array<SpecGenerated>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, /** * False when the root spec says `acyclic off` (no C0015 findings). */ acyclic: boolean, /** * `stability stable|unstable`; stable when not written. */ stability: SpecStability, /** * Third-party packages and effects. */ packages?: PackageRules, /** * `layer <name>`: the component's layer. Child components inherit it. */ layer?: SpecNamed, /** * `tag <name>, …`: the component's tags. Child components inherit them. */ tags?: Array<SpecNamed>, /** * Root only, `layers app > service > domain`: the layers from top to bottom. A * component may depend on its own layer and the layers below it. */ layers?: Array<SpecNamed>, /** * Root only, `tag ui never tag infra`. */ tag_rules?: Array<SpecTagRule>, /** * Root only, `require <rule>`: opt-in rules for every component. */ requires?: Array<SpecRequired>, /** * `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a * job). With the root `require flows for entries`, a flow must start at each one. */ entries?: Array<SpecEntry>, /** * `holds \"<text>\"` statements with the tests that prove them. */ holds?: Array<SpecHolds>, /** * `unverified \"<text>\" reason \"<why>\"` statements: true, but nothing proves them yet. */ unverified?: Array<SpecUnverified>, }"
       },
       {
         "path": "apps/frontend/src/api/generated-spec",

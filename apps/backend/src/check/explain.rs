@@ -744,7 +744,9 @@ non-test code in `from` calls `to`; a `=>` step when non-test code uses the type
 value `to`. A step between two folders needs such a reference too; a `Cargo.toml`
 dependency alone does not close it. An `emits` symbol needs a reference from a function
 of the flow. A call through a trait is a reference to the trait method, not to an
-implementation: name the trait method, `Trait::method`, in the step.
+implementation: name the trait method, `Trait::method`, in the step. A step with an end
+that the component declares `generated` (made by a build script or a macro) is not
+C0011: the index cannot see that call, so the step is `unchecked`.
 
 Why it matters: a flow is a schematic of how the components work together. A step
 with no code behind it is a wire that is not connected. The diagram says something
@@ -786,7 +788,10 @@ counts. A name that matches several symbols is ambiguous; a name that matches no
 only test code, is unknown. `emits` and `entry` must name a `<folder>.<symbol>`. A step
 may not name a folder that the flow's own component lists under `never` (or a folder
 inside one): such a flow describes a path the component forbids, and it does not cover
-an entry point (C0033).
+an entry point (C0033). A name that the index does not have resolves to a `generated`
+name of its component's spec (not for `entry`: an entry point needs an indexed function).
+A `generated` name that the index has is also C0012: the line is stale, and the index
+wins.
 
 Why it matters: a step with an unknown or ambiguous endpoint cannot be checked. It is
 usually a typo or a rename that the spec did not follow, and a bare name can pass by
@@ -941,7 +946,9 @@ statics, enum variants), from the SCIP index. A reference from a component's own
 sub-components does not count; they are inside it. A use of a test-only symbol (a
 helper under `#[cfg(test)]`) does not count either: it is not API. The check reports
 one finding per using component, owner and symbol, at the first reference. An `expose`
-name that names no symbol of the component outside tests is also C0019.
+name that names no symbol of the component outside tests is also C0019, unless the
+component declares it `generated` (made by a build script or a macro): then the line is
+`unchecked`.
 
 Why it matters: without a public surface, agents and people reach into the internals of
 a component, and every internal change then breaks other components.

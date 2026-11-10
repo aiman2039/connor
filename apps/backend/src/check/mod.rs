@@ -418,6 +418,7 @@ impl CheckHelpers {
             today,
         });
         StatementClaims::apply(&mut claims, &extras.evidence);
+        ClaimHelpers::mark_declared(&mut claims, &extras.declared);
         let not_indexed = cache
             .as_ref()
             .map(|facts| facts.not_indexed.clone())
@@ -596,6 +597,7 @@ impl CheckHelpers {
                 let expose = ExposeHelpers::check(input.components, &input.folders, &facts.graph);
                 out.extend(expose.findings);
                 extras.witnesses.extend(expose.witnesses);
+                extras.declared.extend(expose.declared);
                 out.extend(PackageHelpers::check(&PackageCheck {
                     workspace_root: input.workspace_root,
                     components: input.components,
@@ -613,7 +615,7 @@ impl CheckHelpers {
             }
             Stage::Flows => {
                 let facts = Self::code_facts(input, cache)?;
-                let flows = FlowHelpers::check(input.components, &input.folders, &facts.graph);
+                let mut flows = FlowHelpers::check(input.components, &input.folders, &facts.graph);
                 let mut entries = [CoverageHelpers::entries(
                     input.components,
                     &EntryInput {
@@ -626,6 +628,7 @@ impl CheckHelpers {
                 let gaps = CoverageHelpers::findings(&mut entries, &input.coverage_baseline);
                 coverage.rules.splice(0..0, entries);
                 extras.witnesses.extend(flows.witnesses);
+                extras.declared.extend(std::mem::take(&mut flows.declared));
                 let mut out = flows.findings;
                 out.extend(gaps);
                 let code = MachineCheck {

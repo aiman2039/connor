@@ -8,7 +8,13 @@ export type SpecView = { component: string, purpose: string | null, uses: Array<
 /**
  * `expose <name>, …`: the only symbols other components may use. Empty: no limit.
  */
-expose: Array<SpecExposed>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, 
+expose: Array<SpecExposed>, 
+/**
+ * `generated <name>, … by "<what makes them>"`: symbols a build script or a macro
+ * makes, so the index (built without them, #619) does not have them. `flow` and
+ * `expose` accept them as claims that are not checked against code.
+ */
+generated?: Array<SpecGenerated>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, 
 /**
  * False when the root spec says `acyclic off` (no C0015 findings).
  */
@@ -118,6 +124,16 @@ direct?: boolean, };
  * It also exposes the members of a type and the items of a module it names.
  */
 export type SpecExposed = { name: string, line: number, };
+
+/**
+ * One `generated` name: a symbol of the component that a build script or a macro makes
+ * (`function`, `Type`, `Type::method`). A type covers its members.
+ */
+export type SpecGenerated = { name: string, 
+/**
+ * What makes the symbol, as written after `by`.
+ */
+by: string, line: number, };
 
 /**
  * `allow <code> <target> reason "<text>" [until YYYY-MM-DD] [issue #<n>]`.

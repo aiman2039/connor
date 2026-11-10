@@ -234,6 +234,19 @@ impl ClaimHelpers {
         claims
     }
 
+    /// A claim that rests on a `generated` name is a claim, not proof: a proven one is
+    /// `unchecked`, with the reason.
+    pub(super) fn mark_declared(claims: &mut [Claim], declared: &BTreeMap<String, String>) {
+        for claim in claims.iter_mut() {
+            if claim.verdict == Verdict::Proven
+                && let Some(why) = declared.get(&claim.id)
+            {
+                claim.verdict = Verdict::Unchecked { why: why.clone() };
+                claim.witness.clear();
+            }
+        }
+    }
+
     /// Allowed raw findings, the ones with no claim of their own included.
     pub(super) fn exceptions(
         components: &[Component],
