@@ -25,6 +25,8 @@ const SUPPORT_DIRS: [&str; 8] = [
 /// C0014 limits for the code a component owns directly (tests do not count).
 const MAX_OWN_FILES: usize = 40;
 const MAX_OWN_LINES: usize = 10_000;
+/// C0014 limit for one source file (tests and a Rust file's `#[cfg(test)]` part do not count).
+const MAX_FILE_LINES: usize = 1_500;
 
 /// A folder that owns a `.connor.jsonc` file.
 #[derive(Clone, Debug)]
@@ -242,10 +244,25 @@ impl ComponentHelpers {
         names
     }
 
+    /// Lines of a source file that C0014 counts for one file: in a Rust file, only the
+    /// lines before the first `#[cfg(test)]` line.
+    fn file_lines(name: &str, text: &str) -> usize {
+        let lines = text.lines();
+        if name.ends_with(".rs") {
+            lines
+                .take_while(|line| !line.trim_start().starts_with("#[cfg(test)]"))
+                .count()
+        } else {
+            lines.count()
+        }
+    }
+
     /// C0014: a component that owns more code than one component should. Owned code is
-    /// its source files outside child components, without tests.
+    /// its source files outside child components, without tests. Also one finding for
+    /// each owned source file over [`MAX_FILE_LINES`] lines; its target is the file.
     pub(super) fn oversized(workspace_root: &Path, folders: &[FolderFacts]) -> Vec<Diagnostic> {
         let mut owned: std::collections::BTreeMap<&str, (usize, usize)> = Default::default();
+        let mut big_files = Vec::new();
         for f in folders.iter().filter(|f| !Self::is_support(&f.folder)) {
             let owner = folders
                 .iter()
@@ -259,11 +276,28 @@ impl ComponentHelpers {
             let total = owned.entry(owner.folder.as_str()).or_default();
             for name in f.sources.iter().filter(|name| !Self::is_test_file(name)) {
                 let path = workspace_root.join(&f.folder).join(name);
+                let text = std::fs::read_to_string(path).unwrap_or_default();
                 total.0 += 1;
-                total.1 += std::fs::read_to_string(path).map_or(0, |text| text.lines().count());
+                total.1 += text.lines().count();
+                let lines = Self::file_lines(name, &text);
+                if lines > MAX_FILE_LINES {
+                    let file = Self::rel_file(&f.folder, name);
+                    big_files.push(Diagnostic {
+                        file: file.clone(),
+                        line: None,
+                        code: Code::C0014,
+                        message: format!(
+                            "file `{file}` has {lines} lines (limit: {MAX_FILE_LINES} lines)"
+                        ),
+                        help: Some("split the file into smaller modules".to_string()),
+                        component: Some(owner.folder.clone()),
+                        target: Some(file),
+                        stage: Stage::Metadata,
+                    });
+                }
             }
         }
-        owned
+        let components = owned
             .into_iter()
             .filter(|(_, (files, lines))| *files > MAX_OWN_FILES || *lines > MAX_OWN_LINES)
             .map(|(folder, (files, lines))| Diagnostic {
@@ -277,8 +311,8 @@ impl ComponentHelpers {
                 component: Some(folder.to_string()),
                 target: Some(folder.to_string()),
                 stage: Stage::Metadata,
-            })
-            .collect()
+            });
+        components.chain(big_files).collect()
     }
 
     /// True when `path` is a package manifest (repo-relative).
