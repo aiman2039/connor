@@ -23,6 +23,7 @@ const KINDS = [
   { value: 'flow_step', label: 'flow step' },
   { value: 'transition', label: 'transition' },
   { value: 'forbid', label: 'forbid' },
+  { value: 'guard', label: 'guard' },
   { value: 'holds', label: 'holds' },
   { value: 'unverified', label: 'unverified' },
 ];

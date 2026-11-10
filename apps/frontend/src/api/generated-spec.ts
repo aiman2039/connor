@@ -59,6 +59,10 @@ requires?: Array<SpecRequired>,
  */
 entries?: Array<SpecEntry>, 
 /**
+ * `guard <from> -> <sink> via <gate>`: must-pass-through invariants (#686).
+ */
+guards?: Array<SpecGuard>, 
+/**
  * `holds "<text>"` statements with the tests that prove them.
  */
 holds?: Array<SpecHolds>, 
@@ -92,6 +96,13 @@ export type SpecUnverified = { text: string, reason: string, line: number, };
  * `entry <folder>.<symbol>`: an entry point that is not an HTTP route.
  */
 export type SpecEntry = { endpoint: SpecEndpoint, line: number, };
+
+/**
+ * `guard <from> -> <sink> via <gate>` (#686): every non-test call path from `from` to
+ * `sink` passes through `gate`. Each end is a folder (every function in it) or a
+ * `folder.symbol` (a function, or every method of a type).
+ */
+export type SpecGuard = { from: SpecEndpoint, sink: SpecEndpoint, gate: SpecEndpoint, line: number, };
 
 /**
  * One opt-in rule of the root spec.

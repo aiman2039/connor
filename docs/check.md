@@ -26,7 +26,7 @@ The check runs four stages in order and stops after the first stage with finding
 | 1 | metadata | C0001, C0002, C0008, C0009, C0014, C0026, C0031 |
 | 2 | intent | C0003, C0006, C0007, C0025, C0030, C0034 |
 | 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019, C0020, C0021, C0022, C0023, C0024, C0027, C0028, C0035 |
-| 4 | flows | C0011, C0012, C0016, C0017, C0018, C0029, C0032, C0033 |
+| 4 | flows | C0011, C0012, C0016, C0017, C0018, C0029, C0032, C0033, C0036 |
 
 `connor check --all` runs every stage and reports every finding.
 
@@ -82,6 +82,7 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0033 | Under the root `require flows for entries`: an entry point (an HTTP route handler, or the symbol of an `entry` line) that no flow step names. | Add a flow that starts at the handler. | Yes (target = the handler symbol, `Type::method`) | No |
 | C0034 | Under a root `require boundary`, `layer`, `expose`, `effects` or `holds`: a component (not the root) without the line the rule asks for. | Add the line. | Yes (target = the rule, e.g. `boundary`) | No |
 | C0035 | A construct that a `forbid` line names, in the component's own non-test Rust code, at its `file:line`: `unsafe` (block, fn, impl, trait); `panic` (`.unwrap()`, `.expect(…)`, `panic!`, `todo!`, `unimplemented!`, `unreachable!`); `index` (`v[i]`, `&s[1..]`); `blocking_in_async` (a `std::sync` lock guard held across `.await`, or a blocking `std::fs` / `std::thread::sleep` call, in async code). Found with tree-sitter; the SCIP index, when it has the file, confirms the `std` item. | Return an error, use `.get`, drop the guard before `.await`, use `tokio::fs` or `spawn_blocking`. | Yes, only with `until` (target = `<rule>:<file>`, e.g. `panic:a/src/lib.rs`) | No |
+| C0036 | A `guard <from> -> <sink> via <gate>`: a non-test call path from `from` reaches `sink` without passing `gate` (the message has the shortest bypass, `file:line` per call). A guard end that names no function is C0012. | Call the gate on that path, or change the guard. | Yes (target = the sink's folder) | No |
 
 The `allow` target is the dependency folder for C0003, C0004, C0005, C0010, C0019 and C0024, the folder
 without `.connor.jsonc` for C0001, the flow name for C0011, the machine name for C0016 and
@@ -206,6 +207,7 @@ per check:
 | `flow_step` | one flow step | a non-test reference exists (`~>`: a chain of calls) | no reference (C0011) | unknown name, ambiguous name, or wrong shape (C0012, C0018) |
 | `transition` | one `machine` transition | it is in the code table | - | it differs from the code (C0016, C0017) |
 | `forbid` | one rule of a `forbid` line | no C0035 hit of the rule in the component's non-test Rust code | - | a hit (C0035); every hit no `allow` covers is a witness hop at its `file:line` |
+| `guard` | `guard <from> -> <sink> via <gate>` | no non-test call path from `from` reaches `sink` with the gate removed (witness: the shortest path through the gate; with no path at all, `detail` says so) | - | an end names no function (C0012), or a path bypasses the gate (C0036) |
 | `holds` | `holds "<statement>"` and its `by` tests | every test passed at the current code (`--evidence`, or a cached pass; else `unchecked` with `why: "evidence not run"`) | - | a `by` line names no usable test (C0029), there is no `by` line (C0030), or a test fails (C0032) |
 | `unverified` | `unverified "<statement>" reason "<why>"` | - | - | - (always `unchecked`, with the reason as `why`) |
 

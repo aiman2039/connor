@@ -7,8 +7,8 @@ use super::machine::MachineDraft;
 use super::markdown::SpecMarkdown;
 use super::{
     EffectRef, EffectsDecl, Endpoint, EntryPoint, Exposed, Flow, FlowEmit, FlowStep, FolderRef,
-    Forbid, ForbidRule, Generated, Machine, PackageRef, PackageRules, Required, Requirement, Spec,
-    SpecAllow, SpecError, StepKind,
+    Forbid, ForbidRule, Generated, Guard, Machine, PackageRef, PackageRules, Required, Requirement,
+    Spec, SpecAllow, SpecError, StepKind,
 };
 use crate::scope::ScopeHelpers;
 
@@ -39,6 +39,7 @@ pub struct SpecParser {
     layers: LayerDraft,
     requires: Vec<Required>,
     entries: Vec<EntryPoint>,
+    guards: Vec<Guard>,
     /// `holds` and `unverified` lines.
     statements: HoldsDraft,
 }
@@ -120,6 +121,7 @@ impl SpecParser {
             layers: LayerDraft::default(),
             requires: Vec::new(),
             entries: Vec::new(),
+            guards: Vec::new(),
             statements: HoldsDraft::default(),
         };
         for (index, raw) in lines.enumerate() {
@@ -277,6 +279,10 @@ impl SpecParser {
                 }
                 _ => self.error(line, rest_col, "expected `entry <folder>.<symbol>` (e.g. entry apps/cli.CheckCommand::execute)"),
             },
+            "guard" => match Self::guard(rest, line) {
+                Some(guard) => self.guards.push(guard),
+                None => self.error(line, rest_col, "expected `guard <from> -> <sink> via <gate>` (each a `<folder>` or `<folder>.<symbol>`)"),
+            },
             "acyclic" => match rest {
                 "on" => self.acyclic = Some((true, line)),
                 "off" => self.acyclic = Some((false, line)),
@@ -304,7 +310,7 @@ impl SpecParser {
             other => self.error(
                 line,
                 1,
-                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, generated, forbid, stability, layer, layers, tag, allow, require, entry, acyclic, flow, machine, holds, or unverified"),
+                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, generated, forbid, stability, layer, layers, tag, allow, require, entry, guard, acyclic, flow, machine, holds, or unverified"),
             ),
         }
     }
@@ -366,6 +372,18 @@ impl SpecParser {
                 "expected `<folder>[.<symbol>] -> <folder>[.<symbol>]`",
             ),
         }
+    }
+
+    /// `<from> -> <sink> via <gate>` after `guard`.
+    fn guard(rest: &str, line: usize) -> Option<Guard> {
+        let (from, tail) = rest.split_once(" -> ")?;
+        let (sink, gate) = tail.split_once(" via ")?;
+        Some(Guard {
+            from: Self::endpoint(from)?,
+            sink: Self::endpoint(sink)?,
+            gate: Self::endpoint(gate)?,
+            line,
+        })
     }
 
     /// Splits `<to> within <n>` into the endpoint text and `n` (1 to [`FlowStep::MAX_HOPS`]).
@@ -675,6 +693,7 @@ impl SpecParser {
                 tag_rules: self.layers.tag_rules,
                 requires: self.requires,
                 entries: self.entries,
+                guards: self.guards,
                 holds: self.statements.holds,
                 unverified: self.statements.unverified,
             })
@@ -1069,6 +1088,21 @@ flow chat
         assert!(errors("component a\neffects transitive\n", "a")[0].contains("transitive"));
         assert!(errors("component a\nnever transitive effect\n", "a")[0].contains("transitive"));
         assert!(errors("component .\neffect transitive = crate:x\n", ".")[0].contains("keyword"));
+    }
+
+    #[test]
+    fn guard_names_three_ends() {
+        let spec = SpecParser::parse_dsl(
+            "component a\nguard a.Api::handle -> b.spawn via b/sandbox\n",
+            "a",
+        )
+        .unwrap();
+        let guard = &spec.guards[0];
+        assert_eq!(guard.line, 2);
+        assert_eq!(guard.text(), "a.Api::handle -> b.spawn via b/sandbox");
+        assert_eq!(guard.gate.symbol, None);
+        let bad = SpecParser::parse_dsl("component a\nguard a -> b\n", "a").unwrap_err();
+        assert!(bad[0].message.contains("via"), "{bad:?}");
     }
 
     #[test]

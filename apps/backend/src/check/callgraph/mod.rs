@@ -12,8 +12,10 @@ use petgraph::visit::EdgeRef;
 use crate::scip::{ScipGraph, ScipRef};
 
 mod effects;
+mod guards;
 
 pub(super) use effects::{EffectChain, TransitiveEffects};
+pub(super) use guards::{C0036_PAGE, GuardHelpers};
 
 /// One function of the graph.
 pub(in crate::check) type FnNode = NodeIndex;

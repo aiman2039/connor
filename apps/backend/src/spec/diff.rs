@@ -32,6 +32,7 @@ impl SpecDiff {
         );
         diff.claims(&Self::steps(old), &Self::steps(new), Direction::Tighten);
         diff.claims(&Self::entries(old), &Self::entries(new), Direction::Tighten);
+        diff.claims(&Self::guards(old), &Self::guards(new), Direction::Tighten);
         diff.claims(
             &Self::transitions(old),
             &Self::transitions(new),
@@ -215,6 +216,14 @@ impl SpecDiff {
             .collect()
     }
 
+    /// A `guard` claims that every call path passes its gate: adding one tightens.
+    fn guards(spec: &Spec) -> BTreeSet<String> {
+        spec.guards
+            .iter()
+            .map(|g| format!("guard {}", g.text()))
+            .collect()
+    }
+
     fn entries(spec: &Spec) -> BTreeSet<String> {
         spec.entries
             .iter()
@@ -304,6 +313,7 @@ impl SpecDiff {
             tag_rules: Vec::new(),
             requires: Vec::new(),
             entries: Vec::new(),
+            guards: Vec::new(),
             holds: Vec::new(),
             unverified: Vec::new(),
         }
@@ -390,6 +400,16 @@ mod tests {
         );
         let diff = SpecDiff::between(Some(&spec("layer a\ntag ui")), &spec(""));
         assert_eq!(diff.weakens, ["removes `layer a`", "removes `tag ui`"]);
+    }
+
+    #[test]
+    fn adding_a_guard_tightens_and_removing_one_weakens() {
+        let diff = SpecDiff::between(
+            Some(&spec("guard a.f -> b.g via c.h")),
+            &spec("guard a -> b.g via c"),
+        );
+        assert_eq!(diff.tightens, ["adds `guard a -> b.g via c`"]);
+        assert_eq!(diff.weakens, ["removes `guard a.f -> b.g via c.h`"]);
     }
 
     #[test]

@@ -31,6 +31,8 @@ pub enum ClaimKind {
     FlowStep,
     /// One transition of a `machine`.
     Transition,
+    /// A `guard <from> -> <sink> via <gate>` line (#686).
+    Guard,
     /// A `holds` statement and the tests that prove it.
     Holds,
     /// An `unverified` statement: nothing proves it yet, and the spec says why.
@@ -334,8 +336,8 @@ impl ClaimHelpers {
 }
 
 /// Reads the raw findings and allows for one claim.
-struct Judge<'a> {
-    input: &'a ClaimsInput<'a>,
+pub(super) struct Judge<'a> {
+    pub(super) input: &'a ClaimsInput<'a>,
     allows: &'a BTreeMap<(String, Code, String), AllowNote>,
 }
 
@@ -376,13 +378,16 @@ impl Judge<'_> {
         for forbid in &spec.forbids {
             out.push(self.forbid_claim(folder, &file, forbid));
         }
+        for guard in &spec.guards {
+            out.push(self.guard_claim(folder, &file, guard));
+        }
         let statements = StatementInput::new(folder, &file, self.input);
         out.extend(StatementClaims::build(spec, &statements));
         out
     }
 
     /// `why` when the stage that decides the claim did not run.
-    fn not_run(&self, stage: Stage) -> Option<String> {
+    pub(super) fn not_run(&self, stage: Stage) -> Option<String> {
         let last = self.input.stopped_at?;
         (stage > last).then(|| {
             format!(
@@ -416,7 +421,11 @@ impl Judge<'_> {
     }
 
     /// A finding's verdict: excepted when an `allow` covers it, else `fallback`.
-    fn judged(&self, finding: &Diagnostic, fallback: Verdict) -> (Verdict, Option<String>) {
+    pub(super) fn judged(
+        &self,
+        finding: &Diagnostic,
+        fallback: Verdict,
+    ) -> (Verdict, Option<String>) {
         let verdict = match self.allowed(finding) {
             Some(note) => Verdict::Excepted {
                 reason: note.reason.clone(),

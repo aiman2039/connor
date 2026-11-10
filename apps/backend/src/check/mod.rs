@@ -649,6 +649,16 @@ impl CheckHelpers {
                 };
                 out.extend(MachineHelpers::check(&code));
                 out.extend(HoldsHelpers::check(&code, &facts.edges, extras));
+                let guards = callgraph::GuardHelpers::check(
+                    input.components,
+                    &input.folders,
+                    &facts.graph,
+                    facts
+                        .calls
+                        .get_or_init(|| callgraph::FnGraph::new(&facts.graph)),
+                );
+                out.extend(guards.findings);
+                extras.witnesses.extend(guards.witnesses);
                 out
             }
         })

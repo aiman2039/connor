@@ -177,6 +177,7 @@ fn declaration_list() -> Vec<Declaration> {
         crate::spec::EvidenceTest,
         crate::spec::Unverified,
         crate::spec::EntryPoint,
+        crate::spec::Guard,
         crate::spec::Requirement,
         crate::spec::Required,
         crate::spec::Stability,
