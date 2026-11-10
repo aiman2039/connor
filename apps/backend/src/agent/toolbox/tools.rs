@@ -21,6 +21,7 @@ use super::sandbox::{PROTECTED_DIRS, Sandbox, WritePolicy};
 use super::scip_tool::{SCIP_TOOL, ScipToolHelpers};
 use super::search::{GLOB_TOOL, GREP_TOOL, SearchToolHelpers};
 use super::todo::TodoHelpers;
+use super::ts_verify::TsVerifyHelpers;
 use crate::agent::requests::{ChangeRequest, NewRequest, RequestStore};
 use crate::agent::worktrees::scripts::WorktreeScriptHelpers;
 use crate::api::BASELINE_FILE;
@@ -244,7 +245,7 @@ impl ToolHelpers {
             ),
             spec(
                 "run_command",
-                "Run a program with arguments (argv, no shell) from the repo root. Verify commands such as `cargo test`, `cargo clippy`, `connor check`, `git diff`, `rg` run directly; others need user approval.",
+                "Run a program with arguments (argv, no shell) from the repo root. Verify commands such as `cargo test`, `cargo clippy`, `connor check`, `git diff`, `rg`, and in a trusted repo `tsc --noEmit`, `vitest run`, `eslint` (direct, `npx --no-install <tool>` or `<dir>/node_modules/.bin/<tool>`; never `npm run`) run directly; others need user approval.",
                 json!({ "type": "object", "properties": {
                     "argv": { "type": "array", "items": { "type": "string" }, "minItems": 1 } },
                     "required": ["argv"], "additionalProperties": false }),
@@ -786,11 +787,21 @@ impl ToolHelpers {
 
     /// Runs without asking. In an untrusted repo only commands that run no repo code do.
     fn auto_allowed(root: &Path, argv: &[String]) -> bool {
-        if RepoTrust::is_trusted(root) {
-            Self::allowed(argv)
-        } else {
-            Self::plan_allowed(argv)
+        Self::command_allowed(RepoTrust::is_trusted(root), Sandbox::detect(), argv)
+    }
+
+    /// [`Self::auto_allowed`] for a repo that is `trusted` or not, on a machine with
+    /// `sandbox`. TypeScript verify commands ([`TsVerifyHelpers`], #646) run repo code, so
+    /// only a trusted repo with an OS sandbox runs them without asking; [`DENIED_FLAGS`]
+    /// apply to them too.
+    fn command_allowed(trusted: bool, sandbox: Sandbox, argv: &[String]) -> bool {
+        if !trusted {
+            return Self::plan_allowed(argv);
         }
+        Self::allowed(argv)
+            || (sandbox != Sandbox::None
+                && TsVerifyHelpers::allowed(argv)
+                && Self::no_denied_flags(argv))
     }
 
     fn allowed(argv: &[String]) -> bool {
@@ -806,12 +817,15 @@ impl ToolHelpers {
         let prefix_ok = prefixes.iter().any(|prefix| {
             argv.len() >= prefix.len() && prefix.iter().zip(argv).all(|(a, b)| *a == b)
         });
-        let flags_ok = !argv.iter().any(|arg| {
+        prefix_ok && Self::no_denied_flags(argv)
+    }
+
+    fn no_denied_flags(argv: &[String]) -> bool {
+        !argv.iter().any(|arg| {
             DENIED_FLAGS
                 .iter()
                 .any(|flag| arg == flag || arg.starts_with(&format!("{flag}=")))
-        });
-        prefix_ok && flags_ok
+        })
     }
 
     /// `None` when the write may go ahead; otherwise what to ask the user.
@@ -1464,6 +1478,41 @@ pub(crate) mod tests {
         assert!(!ToolHelpers::allowed(&argv(&["cargo", "fmt"])));
         assert!(!ToolHelpers::allowed(&argv(&["git", "-c", "x=y", "diff"])));
         assert!(!ToolHelpers::allowed(&argv(&["rg", "--pre", "sh", "x"])));
+    }
+
+    #[test]
+    fn typescript_verify_needs_a_trusted_repo_and_a_sandbox() {
+        let argv = |a: &[&str]| a.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let tsc = argv(&[
+            "npx",
+            "--no-install",
+            "tsc",
+            "--noEmit",
+            "-p",
+            "apps/frontend",
+        ]);
+        let vitest = argv(&["vitest", "run", "src/api"]);
+        for cmd in [&tsc, &vitest] {
+            assert!(ToolHelpers::command_allowed(true, Sandbox::Seatbelt, cmd));
+            assert!(ToolHelpers::command_allowed(true, Sandbox::Bubblewrap, cmd));
+            assert!(!ToolHelpers::command_allowed(false, Sandbox::Seatbelt, cmd));
+            assert!(!ToolHelpers::command_allowed(true, Sandbox::None, cmd));
+            // They run repo code, so plan mode refuses them.
+            assert!(!ToolHelpers::plan_allowed(cmd));
+        }
+        // DENIED_FLAGS still apply, and untrusted repos keep their read-only commands.
+        let fix = argv(&["eslint", "src", "--fix"]);
+        assert!(!ToolHelpers::command_allowed(true, Sandbox::Seatbelt, &fix));
+        assert!(ToolHelpers::command_allowed(
+            false,
+            Sandbox::None,
+            &argv(&["ls"])
+        ));
+        assert!(!ToolHelpers::command_allowed(
+            false,
+            Sandbox::Seatbelt,
+            &argv(&["cargo", "test"])
+        ));
     }
 
     /// A repo outside the temp folder (temp is writable inside the sandbox).

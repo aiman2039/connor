@@ -1,5 +1,5 @@
 //! What the model can call: the built-in tools, their sandbox, the todo list, `connor_check`,
-//! `scip_query`, `glob`, `grep` and MCP servers.
+//! `scip_query`, `glob`, `grep`, the TypeScript verify allowlist and MCP servers.
 
 pub(in crate::agent) mod check_tool;
 pub(in crate::agent) mod evidence;
@@ -9,3 +9,4 @@ pub(in crate::agent) mod scip_tool;
 pub(in crate::agent) mod search;
 pub(in crate::agent) mod todo;
 pub(in crate::agent) mod tools;
+pub(in crate::agent) mod ts_verify;

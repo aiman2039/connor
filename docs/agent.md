@@ -51,6 +51,26 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 `--target-dir` and `--exec` take a command off the allowlist. Commands time out after
 5 minutes.
 
+TypeScript verify commands (#646) also run without asking, but only in a trusted repo
+(`RepoTrust::is_trusted`, like `cargo`) and only with an OS sandbox; an untrusted repo, or
+a machine without a sandbox, asks. The list is fixed (no setting), in
+`apps/backend/src/agent/toolbox/ts_verify.rs`:
+
+- `tsc --noEmit` (with `-p`/`--project <path>`), `vitest run` (with test filters, `-t`,
+  `--project`, `--root`, `--config`, a built-in `--reporter` such as `dot`), and `eslint
+  <paths>` (with `--max-warnings`, a built-in `-f`/`--format`, `-c`/`--config`).
+- Invoked as the tool itself, `npx --no-install <tool>` / `npx --no <tool>` (never
+  downloads a package), or `<repo folder>/node_modules/.bin/<tool>`. Plain `npx <tool>`,
+  `npm run`, `npm test` and other `package.json` scripts need approval: they run any repo
+  script.
+- Only the flags on each tool's list pass, so a flag that writes files or keeps running
+  needs approval: `--fix`, `--fix-dry-run`, `--watch`, `--build`, `--outDir`,
+  `--generateTrace`, `-u`/`--update`, `--coverage`, `--outputFile`, `-o`/`--output-file`,
+  `--cache`, `--ui`, a reporter or formatter given as a module path, and so on. Every path
+  (positional or flag value) must be repo-relative, without `..`. The denied flags apply too.
+- These commands run repo code (`node_modules` binaries, `vitest`/`eslint` configs), so plan
+  mode refuses them, as it refuses `cargo check`.
+
 Consecutive read-only calls in one model turn (`read_file`, `list_dir`, `glob`, `grep`, `load_rules`,
 `scip_query` without `refresh`: `PARALLEL_TOOLS` in
 `apps/backend/src/agent/toolbox/tools.rs`) run at the same time, each on its own
@@ -72,7 +92,8 @@ While it is on:
   The list is `PLAN_COMMANDS` in `apps/backend/src/agent/toolbox/tools.rs`, a subset of the
   command allowlist. Plan mode is strictly read-only: anything that compiles or runs
   project code (build scripts, proc macros, indexers) is left out, so `cargo check`,
-  `cargo clippy`, `cargo test`, `cargo build`, `cargo run` and `connor check` are refused.
+  `cargo clippy`, `cargo test`, `cargo build`, `cargo run`, `connor check` and the
+  TypeScript verify commands (`tsc --noEmit`, `vitest run`, `eslint`) are refused.
 - Everything else is refused **without asking**: `write_file`, `edit_file`,
   `request_change`, `delegate`, `connor_check`, `scip_query` with `refresh`, MCP tools, and other commands. "Allow always" grants do
   not bypass it. The model gets an error result that says plan mode is on and that it
