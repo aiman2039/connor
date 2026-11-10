@@ -49,14 +49,14 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0008 | `.connor.md` is invalid (no block, two blocks, bad line, wrong `component`, …) or has no `.connor.jsonc` beside it. | Fix the line named in the finding. | No | No |
 | C0009 | `uses`/`allow` are in both `.connor.jsonc` and `.connor.md`. | Remove `declaredDeps`/`allow` from `.connor.jsonc`. | No | No (`connor spec migrate` helps when there is no `.connor.md` yet) |
 | C0010 | A real dependency, or a chain of real dependencies through other components, goes to a folder under `never` (`never direct` ignores chains). | Remove the dependency or a link in the chain, or change the `never` line. | Yes (target = the reached folder) | No |
-| C0011 | A flow step or `emits` has no non-test reference behind it. A `Cargo.toml` line does not count. | Implement the call, or change the step. | Yes (target = flow name) | No |
+| C0011 | A flow step or `emits` has no non-test reference behind it (a `~>` step: no chain of at most `within` calls). A `Cargo.toml` line does not count. | Implement the call, or change the step. | Yes (target = flow name) | No |
 | C0012 | A flow step or `emits` names an unknown folder or symbol, an ambiguous name, a test-only symbol, or a method without its type. | Fix the name; write `Type::method`. | No | No |
 | C0013 | A component's public Rust API changed since `connor-api.json`. | Review with `connor api diff`, then `connor api snapshot`. | Yes (target = the component itself) | No |
 | C0014 | Warning: a component owns more than 40 source files or 10,000 lines directly, without tests. It does not fail the check. | Move the code into sub-folders with their own `.connor.jsonc`. `connor init` proposes a split from the imports and moves nothing. | Yes | No |
 | C0015 | Components depend on each other in a cycle (one finding per cycle, listing its edges). | Remove one dependency: move the shared code to a third component. | Yes (target = the cycle id, in the first member's `.connor.md`) | No |
 | C0016 | A `machine` block and its enum or transition table differ. | Change the block or the code so they match. | Yes (target = machine name) | No |
 | C0017 | The search of a `machine` found a dead end, an unreachable state, a terminal state with a way out, or a broken invariant. | Fix the transitions or the invariant. | Yes (target = machine name) | No |
-| C0018 | A flow is not a connected path, has no steps, or an arrow does not fit its symbols (`->` needs functions, `=>` a type or value). | Chain the steps, use `branch`, or pick the right arrow. | No | No |
+| C0018 | A flow is not a connected path, has no steps, or an arrow does not fit its symbols (`->` and `~>` need functions, `=>` a type or value). | Chain the steps, use `branch`, or pick the right arrow. | No | No |
 
 The `allow` target is the dependency folder for C0003, C0004, C0005 and C0010, the folder
 without `.connor.jsonc` for C0001, the flow name for C0011, the machine name for C0016 and
@@ -134,13 +134,27 @@ per check:
 | --- | --- | --- | --- | --- |
 | `uses` | `uses <folder>` | code depends on the folder | no code depends on it (C0005) | not a component (C0003) |
 | `never` | `never <folder>` | no dependency reaches it | - | a real dependency reaches it (C0010) |
-| `flow_step` | one flow step | a non-test reference exists | no reference (C0011) | unknown name, ambiguous name, or wrong shape (C0012, C0018) |
+| `flow_step` | one flow step | a non-test reference exists (`~>`: a chain of calls) | no reference (C0011) | unknown name, ambiguous name, or wrong shape (C0012, C0018) |
 | `transition` | one `machine` transition | it is in the code table | - | it differs from the code (C0016, C0017) |
 
 An `allow` that covers the finding makes the verdict `excepted` with its reason. `unchecked`
 means the stage that decides the claim did not run (the check stopped at an earlier stage)
 or the code could not be read, with the reason in `why`. A claim is one of `proven`,
 `violated`, `open`, `excepted` or `unchecked`, never two.
+
+A proven flow step has a `witness`: the references that back it, in call order. A `->` or
+`=>` step has one, a `~>` step the shortest chain of calls. Each hop has `from` and `to`
+(node ids, the same as the graph's; `from` is absent for code outside a function),
+`fromName` and `toName` (`Type::method`), `fromFolder` and `toFolder` (the owning
+components), and `file` and `line` of the reference:
+
+    {"id": "apps/cli|flow|check|0", "kind": "flow_step", "verdict": {"state": "proven"},
+     "witness": [{"from": "…", "fromName": "CheckCommand::execute", "fromFolder": "apps/cli",
+                  "to": "…", "toName": "CheckHelpers::run",
+                  "toFolder": "apps/backend/src/check", "file": "apps/cli/src/check.rs", "line": 42}]}
+
+A missing index does not make a step pass: a check that cannot build the index fails, and
+claims of stages that did not run are `unchecked`.
 
 `snapshot` ties a list of claims to the state it was computed from: `head`, `dirty`,
 `changes` (hash of uncommitted changes), `specs` (hash of every `.connor.md` and
