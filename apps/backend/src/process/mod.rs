@@ -35,6 +35,8 @@ pub struct ProcessRequest<'a> {
     pub cwd: &'a Path,
     /// Written to the child's stdin; `None` gives it no stdin.
     pub stdin: Option<Vec<u8>>,
+    /// Environment variables set for the child, on top of Connor's own.
+    pub env: &'a [(String, String)],
     pub timeout: Duration,
     pub max_stream_bytes: usize,
 }
@@ -82,10 +84,11 @@ impl ProcessHelpers {
             argv,
             cwd,
             stdin,
+            env,
             timeout,
             max_stream_bytes,
         } = request;
-        let mut child = Self::spawn(argv, cwd, stdin.is_some())?;
+        let mut child = Self::spawn(argv, cwd, env, stdin.is_some())?;
         let mut group = GroupKiller { pid: child.id() };
         let mut out = Tail::new(max_stream_bytes);
         let mut err = Tail::new(max_stream_bytes);
@@ -129,13 +132,19 @@ impl ProcessHelpers {
         })
     }
 
-    fn spawn(argv: &[String], cwd: &Path, piped_stdin: bool) -> Result<Child, ProcessError> {
+    fn spawn(
+        argv: &[String],
+        cwd: &Path,
+        env: &[(String, String)],
+        piped_stdin: bool,
+    ) -> Result<Child, ProcessError> {
         let (program, args) = argv.split_first().ok_or_else(|| ProcessError::Spawn {
             source: std::io::Error::other("empty command"),
         })?;
         let mut command = Command::new(program);
         command
             .args(args)
+            .envs(env.iter().map(|(key, value)| (key, value)))
             .current_dir(cwd)
             // Never the parent's stdin: under `connor acp` it carries JSON-RPC.
             .stdin(if piped_stdin {
@@ -290,6 +299,7 @@ mod tests {
             argv,
             cwd,
             stdin: None,
+            env: &[],
             timeout: Duration::from_secs(secs),
             max_stream_bytes: 1000,
         }

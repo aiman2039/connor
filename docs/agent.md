@@ -189,6 +189,55 @@ Take the work, then remove the worktree (the branch stays):
 Work in place instead: `--no-worktree` (chat, tui) or `CONNOR_WORKTREES=off` for every
 new thread.
 
+### Setup and archive scripts, ports
+
+A new worktree has no installed dependencies and none of your git-ignored files. The
+root `.connor.jsonc` of your main checkout can fix that:
+
+```jsonc
+{
+  "copy": [".env", "apps/frontend/.env.local"],
+  "scripts": {
+    "setup": "npm ci",
+    "archive": ["sh", "-c", "docker compose down"],
+    "timeoutSecs": 900
+  }
+}
+```
+
+- `copy`: repo-relative paths copied from the main checkout into the worktree (files,
+  folders, links as links). A path that is missing, or that the worktree has already, is
+  left out.
+- `scripts.setup`: runs in the worktree once, before the thread's first model call (after
+  `copy`). Its output shows in the thread as a notice. A failed setup is shown as failed
+  in the thread; the worktree is kept and the setup does not run again for it. Stop the
+  run to stop the setup; it then runs again at the next run.
+- `scripts.archive`: runs in the worktree before Connor removes it (remove worktree,
+  delete thread). A failure is logged; the worktree is still removed.
+- A string runs with `sh -c`; an array is an argv run without a shell. Each script has a
+  time limit of `timeoutSecs` (default 900).
+- Files that a script makes must be git-ignored (such as `node_modules`), or they count
+  as uncommitted changes and removing the worktree needs `--force`.
+
+Scripts and the agent's commands in a worktree get these variables:
+
+| Variable | Value |
+| --- | --- |
+| `CONNOR_WORKTREE_PATH` | the worktree folder |
+| `CONNOR_ROOT_PATH` | the main checkout |
+| `CONNOR_THREAD_ID` | the thread that owns the worktree |
+| `CONNOR_PORT` | first of 10 ports, `CONNOR_PORT` to `CONNOR_PORT+9` |
+
+Each live worktree has its own block of 10 ports in 20000–29999; blocks never overlap.
+Removing the worktree frees its block. Connor does not check that the ports are free on
+the machine.
+
+Security: scripts run without the OS sandbox, like hooks and checks, so they run only
+in a trusted repo; in an untrusted repo the thread shows why setup did not run. Connor
+reads `copy` and `scripts` from the main checkout, never from the worktree: the agent
+can write in its worktree, and a script it wrote there must not run unsandboxed. The
+sandbox still blocks the agent from reading a copied `.env`.
+
 HTTP API: `GET /api/agent/threads/{id}/diff`, `POST /api/agent/threads/{id}/worktree`
 with `{"action":"remove"}`. `GET /api/agent/threads/{id}/compare` gives the components
 and declared dependencies (`uses`) the worktree added or removed against its base commit,

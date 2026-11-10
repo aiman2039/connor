@@ -1,8 +1,8 @@
 //! Per-user record of the repos whose own code Connor may run.
 //!
-//! A repo can run code through Connor: hooks, checks and MCP servers from `.connor.jsonc`,
-//! `build.rs` and proc macros through `rust-analyzer` and `cargo`, and its own
-//! `scip-typescript`. None of that runs until the user trusts the repo. The record is in
+//! A repo can run code through Connor: hooks, checks, MCP servers and worktree scripts
+//! from `.connor.jsonc`, `build.rs` and proc macros through `rust-analyzer` and `cargo`,
+//! and its own `scip-typescript`. None of that runs until the user trusts the repo. The record is in
 //! the home folder, so a repo cannot trust itself. A git worktree shares the trust of its
 //! main checkout.
 
@@ -48,7 +48,7 @@ impl RepoTrust {
     /// Why repo code did not run, and what to do about it.
     pub fn refusal(root: &Path) -> String {
         format!(
-            "repo `{}` is not trusted, so Connor runs no code from it (hooks, checks, MCP servers, build scripts, its scip-typescript). Run Connor in a terminal and answer the trust prompt, or pass `--trust`, or set {TRUST_ENV}=1 (CI).",
+            "repo `{}` is not trusted, so Connor runs no code from it (hooks, checks, MCP servers, worktree scripts, build scripts, its scip-typescript). Run Connor in a terminal and answer the trust prompt, or pass `--trust`, or set {TRUST_ENV}=1 (CI).",
             root.display()
         )
     }

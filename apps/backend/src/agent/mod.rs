@@ -20,6 +20,7 @@ mod threads;
 mod toolbox;
 mod turn_gate;
 mod worktree;
+mod worktrees;
 
 use threads::{export, fork, lifecycle, prune, store};
 use toolbox::{mcp, sandbox, todo, tools};

@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use super::worktrees::scripts::WorktreeScriptHelpers;
+
 /// Folder (repo-relative) that holds the thread worktrees.
 pub const WORKTREES_DIR: &str = ".connor-state/worktrees";
 /// The diff text is cut after this many bytes.
@@ -275,38 +277,56 @@ impl WorktreeHelpers {
         )
     }
 
-    /// Removes the worktree folder; the branch is kept. Refuses uncommitted changes unless
-    /// `force`. A folder that is already gone is pruned.
+    /// Runs `scripts.archive` (trusted repos), then removes the worktree folder; the branch
+    /// is kept. Refuses uncommitted changes unless `force`. A folder that is already gone
+    /// is pruned. The worktree's port block is freed.
     pub fn remove(
         root: &Path,
         worktree: &ThreadWorktree,
         force: bool,
     ) -> Result<(), WorktreeError> {
-        if !Self::exists(root, worktree) {
-            return Self::prune(root);
-        }
-        if !force && Self::is_dirty(root, worktree)? {
+        if Self::exists(root, worktree) && !force && Self::is_dirty(root, worktree)? {
             return Err(WorktreeError::Dirty {
                 path: worktree.path.clone(),
             });
         }
-        let mut args = vec!["worktree", "remove"];
-        if force {
-            args.push("--force");
-        }
-        args.push(&worktree.path);
-        Self::git(root, &args)?;
-        Ok(())
+        WorktreeScriptHelpers::archive(root, &worktree.path);
+        Self::remove_folder(root, worktree, force)
     }
 
     /// Removes a new worktree and its branch that no thread owns (saving the thread failed).
+    /// No archive script runs.
     pub fn discard(root: &Path, worktree: &ThreadWorktree) -> Result<(), WorktreeError> {
-        Self::remove(root, worktree, true)?;
+        Self::remove_folder(root, worktree, true)?;
         Self::git(root, &["branch", "-D", &worktree.branch])?;
         Ok(())
     }
 
+    fn remove_folder(
+        root: &Path,
+        worktree: &ThreadWorktree,
+        force: bool,
+    ) -> Result<(), WorktreeError> {
+        if Self::exists(root, worktree) {
+            let mut args = vec!["worktree", "remove"];
+            if force {
+                args.push("--force");
+            }
+            args.push(&worktree.path);
+            Self::git(root, &args)?;
+        } else {
+            Self::prune(root)?;
+        }
+        if let Some(id) = Path::new(&worktree.path).file_name() {
+            WorktreeScriptHelpers::forget(root, &id.to_string_lossy());
+        }
+        Ok(())
+    }
+
     fn restore(root: &Path, worktree: &ThreadWorktree) -> Result<(), WorktreeError> {
+        if let Some(id) = Path::new(&worktree.path).file_name() {
+            WorktreeScriptHelpers::reset_setup(root, &id.to_string_lossy());
+        }
         Self::prune(root)?;
         let reference = format!("refs/heads/{}", worktree.branch);
         if Self::rev_parse(root, &reference).is_err() {

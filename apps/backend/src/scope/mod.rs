@@ -100,10 +100,58 @@ pub struct ConnorFolderMeta {
     /// threads scoped here or below. A deeper folder replaces a server of the same name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mcp: BTreeMap<String, McpServerConfig>,
+    /// Root only: commands for thread worktrees (`setup`, `archive`).
+    #[serde(default, skip_serializing_if = "WorktreeScripts::is_empty")]
+    pub scripts: WorktreeScripts,
+    /// Root only: git-ignored paths (such as `.env`) copied from the main checkout into a
+    /// new thread worktree, before `scripts.setup`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copy: Vec<String>,
     /// Fingerprint of the code facts (edges, files, symbols, manifest dependencies) the
     /// description was last reviewed against. Differs from the current one = stale.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub facts_hash: Option<String>,
+}
+
+/// `.connor.jsonc` `scripts` of the root folder: commands run in a thread worktree, only
+/// in a trusted repo.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeScripts {
+    /// Runs in a new worktree before the thread's first model call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<ScriptCommand>,
+    /// Runs in the worktree before it is removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive: Option<ScriptCommand>,
+    /// Time limit of each script. Default 900.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
+}
+
+impl WorktreeScripts {
+    pub fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
+/// A script: a string runs with `sh -c`, an array is an argv run without a shell.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ScriptCommand {
+    Shell(String),
+    Argv(Vec<String>),
+}
+
+impl ScriptCommand {
+    /// The program and its arguments; empty for an empty command.
+    pub fn argv(&self) -> Vec<String> {
+        match self {
+            Self::Shell(script) if script.trim().is_empty() => Vec::new(),
+            Self::Shell(script) => vec!["sh".to_string(), "-c".to_string(), script.clone()],
+            Self::Argv(argv) => argv.clone(),
+        }
+    }
 }
 
 /// One `.connor.jsonc` `mcp` entry: a stdio MCP server.

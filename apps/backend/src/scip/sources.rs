@@ -211,6 +211,7 @@ impl SourceHelpers {
             argv: &argv,
             cwd: root,
             stdin,
+            env: &[],
             timeout,
             max_stream_bytes: GIT_OUTPUT_LIMIT,
         })
