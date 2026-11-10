@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+
+import type { OverlayEdge } from '../chart/claims.js';
+import { LENSES, lensForKey, lensLegend, lensView, readLens, type Lens } from './lens.js';
+
+const check: OverlayEdge[] = [{ from: 'a', to: 'b', status: 'undeclared', pairs: ['a → b'], codes: ['C0004'] }];
+const inputs = {
+  check,
+  flow: { edges: [{ verdict: 'proven' as const }] },
+  compare: { edges: [{ change: 'added' as const }] },
+  runtime: [{ from: 'a', to: 'b', count: 1, pairs: ['a → b'], examples: [], undeclared: [] }],
+  thread: { edges: [{ kind: 'added' as const }] },
+};
+const extras = { code: true, proposals: 0, upward: 0 };
+
+describe('lensView', () => {
+  it('draws exactly the overlay of the active lens', () => {
+    const drawn = (lens: Lens) =>
+      Object.entries(lensView(lens, inputs))
+        .filter(([k, v]) => k !== 'shade' && v !== null)
+        .map(([k]) => k);
+    expect(drawn('structure')).toEqual([]);
+    expect(drawn('rules')).toEqual(['check']);
+    expect(drawn('flow')).toEqual(['flow']);
+    expect(drawn('change')).toEqual(['compare']);
+    expect(drawn('runtime')).toEqual(['runtime']);
+    expect(drawn('thread')).toEqual(['thread']);
+    expect(LENSES.filter((l) => lensView(l.id, inputs).shade).map((l) => l.id)).toEqual(['change']);
+  });
+
+  it('structure draws the same edges as today with every overlay off', () => {
+    const off = { check: null, flow: null, compare: null, runtime: null, thread: null };
+    expect(lensView('structure', inputs)).toEqual({ ...off, shade: false });
+    expect(lensView('rules', off)).toEqual({ ...off, shade: false });
+  });
+
+  it('every lens returns one legend that matches its edges', () => {
+    const titles: Record<Lens, string> = { structure: 'Code', rules: 'Check', flow: 'Flow', change: 'Compare', runtime: 'Runtime', thread: 'Thread' };
+    for (const { id } of LENSES) {
+      const legend = lensLegend(lensView(id, inputs), extras);
+      expect(legend.length, id).toBeGreaterThan(0);
+      expect(legend[0]!.title, id).toBe(titles[id]);
+      const overlays = legend.filter((g) => g.title !== 'Code' && g.title !== 'Other');
+      expect(overlays.length, id).toBe(id === 'structure' ? 0 : 1);
+    }
+    expect(lensLegend(lensView('rules', inputs), extras)[0]!.rows.map((r) => r.key)).toEqual(['undeclared']);
+  });
+});
+
+describe('lens keys and storage', () => {
+  it('maps 1–6 to the lenses in order and ignores other keys', () => {
+    expect(['1', '2', '3', '4', '5', '6'].map(lensForKey)).toEqual(LENSES.map((l) => l.id));
+    expect(lensForKey('7')).toBeNull();
+    expect(lensForKey('12')).toBeNull();
+    expect(lensForKey('')).toBeNull();
+  });
+
+  it('reads a stored lens and falls back to rules', () => {
+    expect(readLens('change')).toBe('change');
+    expect(readLens(null)).toBe('rules');
+    expect(readLens('violations')).toBe('rules');
+  });
+});

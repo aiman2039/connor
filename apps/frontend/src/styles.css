@@ -3147,6 +3147,32 @@ textarea.agent-selection {
   min-width: 300px;
 }
 
+/* Between the active lens's controls and the filters of the options panel. */
+.overlay-sep {
+  grid-column: 1 / -1;
+  height: 1px;
+  background: var(--line);
+}
+
+.lens-seg button {
+  padding: 3px 8px;
+}
+
+/* Lens: segmented on wide toolbars, a themed Select on narrower ones. */
+.select.lens-select {
+  display: none;
+}
+
+@container toolbar (max-width: 1100px) {
+  .lens-seg {
+    display: none;
+  }
+
+  .select.lens-select {
+    display: inline-flex;
+  }
+}
+
 .overlay-label {
   font-size: var(--fs-sm);
   color: var(--faint);

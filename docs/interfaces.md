@@ -52,7 +52,21 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   `GET /api/search?query=` → `{folders, files, symbols: [{name, kind, file, line}],
   symbolsNote}` (`symbolsNote` says why symbols are missing when there is no SCIP index).
 - **Layers**: which edge kinds to draw.
-- **Overlays** (components view):
+- **Lens** (components view): one segmented control (a themed Select on a narrow
+  toolbar) picks what the edge colors mean; exactly one lens is active, remembered in this
+  browser (`connor.lens`, default Rules). Keys `1`–`6` switch it while the canvas (or
+  nothing) has focus; the canvas menu has one "Lens: …" entry per lens. Switching keeps the
+  selection, the drill level and every card position.
+  - Structure: plain dependency edges.
+  - Rules: the check overlay (Violations below) and Boundaries; Recheck runs the check again.
+  - Flow: one flow with playback.
+  - Change: Compare, History (Trend), Heat and Stale.
+  - Runtime: Load trace, Undeclared.
+  - Thread: the thread overlay.
+  Data a lens loaded (a trace, a compare, a picked flow) stays when you switch away and
+  shows again when you switch back. **Options** shows the controls of the active lens and
+  the filters that work in every lens: Route, Role, Outside, By layer, Trace.
+- **Overlays** (what each lens draws):
   - Route: the shortest dependency route from the selected node to the next node you click.
   - Role: show only components with one role.
   - Outside: the dashed stubs for components outside the drilled folder. `auto` hides
@@ -78,7 +92,7 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     [check.md](check.md#findings-trend)); a commit with no saved run is a gap. The slider
     picks a commit and runs Compare against it, so the chart shows what changed since then.
   - Shade: shade components by files changed in the last 10 commits plus uncommitted work.
-  - Violations (on by default in the components view): the claims from `connor check` on
+  - Violations (the Rules lens, the default): the claims from `connor check` on
     the edges. Green = proven `uses`, amber dashed = declared but unused, amber dotted =
     excepted by an `allow`, grey dotted = unchecked, red = undeclared, red dotted = forbidden
     by `never`, red dashed = part of a dependency cycle (C0015), with a dashed box around the
@@ -86,7 +100,7 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     gives the verdict counts and where each claim is (drawn, rolled into a node, or hidden by
     a named filter), and marks uncommitted changes and a check that is out of date. Each
     count is a link: it opens the **Claims** tab with that filter set.
-    "Boundaries" (on with Violations) draws the proven `never` rules of the selected card
+    "Boundaries" (in the Rules lens) draws the proven `never` rules of the selected card
     on the cards, not as edges (a proven `never` means no dependency exists): a red
     hatched card with a `never` badge is one the selected card never reaches, a dashed
     border and `never direct` is a `never direct` rule, and a grey `never →` badge (`⊘` on small cards) is a card
@@ -99,7 +113,7 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   - Layer: "By layer" lays the components out in bands by their spec `layer`, top layer
     first, from the root `layers` order (children inherit the layer of the component
     above them; components with no layer go in a band below the last). Dependencies that
-    go up a layer are red (C0024 with the violations overlay). It needs a check run and is
+    go up a layer are red (C0024 in the Rules lens). It needs a check run and is
     off when the specs have no layers. Moved cards are remembered apart from the plain
     chart.
   - Stale: fade components whose code facts did not change since their description was
