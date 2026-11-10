@@ -1,5 +1,5 @@
 //! The claims list: one verdict per spec claim (`uses`, `never`, `expose` line, flow step,
-//! machine transition, `holds` and `unverified` statement), from one snapshot. `connor check`,
+//! machine transition, `forbid` rule, `holds` and `unverified` statement), from one snapshot. `connor check`,
 //! the chart, Mermaid and the TUI read it.
 
 use std::collections::BTreeMap;
@@ -13,7 +13,7 @@ use super::deps::Edge;
 use super::diagnostic::{Code, Diagnostic, Stage};
 use super::evidence::{StatementClaims, StatementInput};
 use crate::scope::{GitHelpers, ScopeHelpers};
-use crate::spec::{ClaimIds, Exposed, Flow, FlowStep, Machine, SPEC_FILE};
+use crate::spec::{ClaimIds, Exposed, Flow, FlowStep, Forbid, ForbidRule, Machine, SPEC_FILE};
 
 /// What a claim states.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -34,6 +34,8 @@ pub enum ClaimKind {
     Holds,
     /// An `unverified` statement: nothing proves it yet, and the spec says why.
     Unverified,
+    /// One `forbid` rule (`unsafe`, `panic`, `index`, `blocking_in_async`).
+    Forbid,
 }
 
 /// The single verdict of a claim.
@@ -370,6 +372,9 @@ impl Judge<'_> {
         for machine in &spec.machines {
             out.extend(self.transition_claims(folder, &file, machine));
         }
+        for forbid in &spec.forbids {
+            out.push(self.forbid_claim(folder, &file, forbid));
+        }
         let statements = StatementInput::new(folder, &file, self.input);
         out.extend(StatementClaims::build(spec, &statements));
         out
@@ -613,6 +618,75 @@ impl Judge<'_> {
             to: step.to.folder.clone(),
             label: format!("{}: {}", flow.name, step.text()),
             group: Some(flow.name.clone()),
+            verdict,
+            detail,
+            witness,
+            direct: false,
+        }
+    }
+
+    /// One `forbid` rule: violated by a C0035 hit no `allow` covers (every hit is a witness
+    /// hop), excepted when `allow`s cover them all.
+    fn forbid_claim(&self, folder: &str, file: &str, forbid: &Forbid) -> Claim {
+        let hits: Vec<&Diagnostic> = self
+            .input
+            .raw
+            .iter()
+            .filter(|d| {
+                d.code == Code::C0035
+                    && d.component.as_deref() == Some(folder)
+                    && d.target.as_deref().and_then(ForbidRule::of_target) == Some(forbid.rule)
+            })
+            .collect();
+        let open: Vec<&&Diagnostic> = hits.iter().filter(|d| self.allowed(d).is_none()).collect();
+        let (verdict, detail) = if let Some(why) = self.not_run(Stage::Dependencies) {
+            (Verdict::Unchecked { why }, None)
+        } else if let Some(first) = open.first() {
+            let more = match open.len() - 1 {
+                0 => String::new(),
+                n => format!(" (+{n} more)"),
+            };
+            (
+                Verdict::Violated,
+                Some(format!(
+                    "{}:{} {}{more}",
+                    first.file,
+                    first.line.unwrap_or_default(),
+                    first.message
+                )),
+            )
+        } else if let Some(first) = hits.first() {
+            self.judged(first, Verdict::Violated)
+        } else {
+            (Verdict::Proven, None)
+        };
+        let witness = match verdict {
+            Verdict::Violated => open
+                .iter()
+                .map(|d| WitnessHop {
+                    from: None,
+                    from_name: None,
+                    from_folder: Some(folder.to_string()),
+                    to: d.target.clone().unwrap_or_default(),
+                    to_name: d.message.clone(),
+                    to_folder: None,
+                    file: d.file.clone(),
+                    line: d.line.unwrap_or_default() as u32,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let rule = forbid.rule.text();
+        Claim {
+            id: ClaimIds::forbid(folder, forbid.rule),
+            component: folder.to_string(),
+            kind: ClaimKind::Forbid,
+            file: file.to_string(),
+            line: Some(forbid.line),
+            from: folder.to_string(),
+            to: folder.to_string(),
+            label: format!("forbid {rule}"),
+            group: None,
             verdict,
             detail,
             witness,

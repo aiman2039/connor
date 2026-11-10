@@ -48,6 +48,7 @@ impl SpecDiff {
             &Self::generated(new),
             Direction::Loosen,
         );
+        diff.claims(&Self::forbids(old), &Self::forbids(new), Direction::Tighten);
         diff.statements(old, new);
         if old.stability != new.stability {
             let line = match new.stability {
@@ -199,6 +200,14 @@ impl SpecDiff {
             .collect()
     }
 
+    /// A `forbid` rule adds findings: adding one tightens.
+    fn forbids(spec: &Spec) -> BTreeSet<String> {
+        spec.forbids
+            .iter()
+            .map(|f| format!("forbid {}", f.rule.text()))
+            .collect()
+    }
+
     fn requires(spec: &Spec) -> BTreeSet<String> {
         spec.requires
             .iter()
@@ -282,6 +291,7 @@ impl SpecDiff {
             never: Vec::new(),
             expose: Vec::new(),
             generated: Vec::new(),
+            forbids: Vec::new(),
             allows: Vec::new(),
             flows: Vec::new(),
             machines: Vec::new(),

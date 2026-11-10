@@ -17,6 +17,7 @@ mod evidence;
 mod explain;
 mod exposed;
 mod flows;
+mod forbid;
 mod history;
 mod layers;
 mod list;
@@ -48,6 +49,7 @@ pub use evidence::{EvidenceGuard, EvidenceMode, EvidenceRunner, EvidenceSummary,
 use evidence::{HoldsHelpers, StageExtras, StatementClaims};
 use exposed::ExposeHelpers;
 use flows::FlowHelpers;
+use forbid::{ForbidCheck, ForbidHelpers};
 pub use history::{CheckHistory, FindingsTrend, HistoryEntry, TrendCommit};
 use layers::LayerHelpers;
 pub use list::ComponentSummary;
@@ -613,6 +615,12 @@ impl CheckHelpers {
                     edges: &facts.edges,
                 });
                 out.extend(ReviewHelpers::check(input.components, &current));
+                out.extend(ForbidHelpers::check(&ForbidCheck {
+                    workspace_root: input.workspace_root,
+                    components: input.components,
+                    folders: &input.folders,
+                    graph: &facts.graph,
+                }));
                 out
             }
             Stage::Flows => {

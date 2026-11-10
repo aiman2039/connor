@@ -1,0 +1,8 @@
+// The forbid rules (JSONC)
+{
+  "title": "forbid",
+  "oneLiner": "The forbid rules: no unsafe, no panic, no indexing, no blocking in async code in a component's non-test Rust (C0035).",
+  "paragraph": "Part of `connor check`. For each `forbid unsafe|panic|index|blocking_in_async` line, walks the component's own non-test Rust files with tree-sitter (no repo code runs) and reports each hit at its file:line. The SCIP index, when it has the file, confirms that a lock or a blocking call is the std one. An `allow C0035 <rule>:<file>` with `until` covers the hits of one rule in one file. Holds the C0035 `--explain` page.",
+  "status": "draft",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "check::forbid"]}]
+}

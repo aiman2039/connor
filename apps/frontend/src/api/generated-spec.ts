@@ -14,7 +14,12 @@ expose: Array<SpecExposed>,
  * makes, so the index (built without them, #619) does not have them. `flow` and
  * `expose` accept them as claims that are not checked against code.
  */
-generated?: Array<SpecGenerated>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, 
+generated?: Array<SpecGenerated>, 
+/**
+ * `forbid unsafe, panic, index, blocking_in_async`: constructs the component's
+ * non-test Rust code must not have (C0035).
+ */
+forbids?: Array<SpecForbid>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, 
 /**
  * False when the root spec says `acyclic off` (no C0015 findings).
  */
@@ -134,6 +139,16 @@ export type SpecGenerated = { name: string,
  * What makes the symbol, as written after `by`.
  */
 by: string, line: number, };
+
+/**
+ * One rule of a `forbid` line, with its line.
+ */
+export type SpecForbid = { rule: SpecForbidRule, line: number, };
+
+/**
+ * One rule of a `forbid` line.
+ */
+export type SpecForbidRule = "unsafe" | "panic" | "index" | "blocking_in_async";
 
 /**
  * `allow <code> <target> reason "<text>" [until YYYY-MM-DD] [issue #<n>]`.

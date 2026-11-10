@@ -22,6 +22,7 @@ const KINDS = [
   { value: 'expose', label: 'expose' },
   { value: 'flow_step', label: 'flow step' },
   { value: 'transition', label: 'transition' },
+  { value: 'forbid', label: 'forbid' },
   { value: 'holds', label: 'holds' },
   { value: 'unverified', label: 'unverified' },
 ];

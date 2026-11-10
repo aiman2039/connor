@@ -803,6 +803,12 @@ impl ScipHelpers {
         out
     }
 
+    /// True when all of `file` (repo-relative) is test code: by its path, or because a
+    /// parent module declares it as `#[cfg(test)] mod x;`.
+    pub fn is_test_file(workspace_root: &Path, file: &str) -> bool {
+        Self::is_test_path(file) || TestModules::is_test_module(workspace_root, file)
+    }
+
     /// A file that holds only test code, by its path.
     fn is_test_path(file: &str) -> bool {
         let name = file.rsplit('/').next().unwrap_or(file);
@@ -822,7 +828,7 @@ impl ScipHelpers {
     }
 
     /// True for `#[test]`, `#[tokio::test]`, `#[cfg(test)]` and `#[cfg(all(test, …))]`.
-    fn is_test_attribute(text: &str) -> bool {
+    pub fn is_test_attribute(text: &str) -> bool {
         let inner = text.trim_start_matches("#[").trim_start();
         inner.starts_with("cfg(test)")
             || inner.starts_with("cfg(all(test")

@@ -103,7 +103,11 @@ impl UnindexedHelpers {
     /// keeps its verdict, and so do violated and excepted ones.
     pub(super) fn mark_claims(claims: &mut [Claim], list: &[NotIndexed]) {
         for claim in claims.iter_mut() {
-            if matches!(claim.kind, ClaimKind::Holds | ClaimKind::Unverified) {
+            // `forbid` reads the source with tree-sitter: it does not rest on the index.
+            if matches!(
+                claim.kind,
+                ClaimKind::Holds | ClaimKind::Unverified | ClaimKind::Forbid
+            ) {
                 continue;
             }
             let Some(missing) = list.iter().find(|n| {

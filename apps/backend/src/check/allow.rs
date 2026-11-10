@@ -215,6 +215,9 @@ impl AllowHelpers {
             Some(until) if SpecDate::parse(until).is_none() => {
                 return Err(format!("has `until` `{until}`, not a date `YYYY-MM-DD`"));
             }
+            None if code == Code::C0035 => {
+                return Err("has no `until`; an exception to a `forbid` rule must end".to_string());
+            }
             None if require_until => {
                 return Err("has no `until`; the root spec says `require allow until`".to_string());
             }

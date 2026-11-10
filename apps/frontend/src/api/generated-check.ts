@@ -33,7 +33,7 @@ id: string, };
 /**
  * What a claim states.
  */
-export type ClaimKind = "uses" | "never" | "expose" | "flow_step" | "transition" | "holds" | "unverified";
+export type ClaimKind = "uses" | "never" | "expose" | "flow_step" | "transition" | "holds" | "unverified" | "forbid";
 
 /**
  * One reference of a witness path: `from` calls or uses `to` at `file:line`.
@@ -125,7 +125,7 @@ export type FindingsTrend = { commits: Array<TrendCommit>, };
  * Stable rule codes. A diagnostic fails the check unless allowed; [`Code::is_warning`]
  * codes are reported and do not fail it.
  */
-export type CheckCode = "C0001" | "C0002" | "C0003" | "C0004" | "C0005" | "C0006" | "C0007" | "C0008" | "C0009" | "C0010" | "C0011" | "C0012" | "C0013" | "C0014" | "C0015" | "C0016" | "C0017" | "C0018" | "C0019" | "C0020" | "C0021" | "C0022" | "C0023" | "C0024" | "C0025" | "C0026" | "C0027" | "C0028" | "C0029" | "C0030" | "C0031" | "C0032" | "C0033" | "C0034";
+export type CheckCode = "C0001" | "C0002" | "C0003" | "C0004" | "C0005" | "C0006" | "C0007" | "C0008" | "C0009" | "C0010" | "C0011" | "C0012" | "C0013" | "C0014" | "C0015" | "C0016" | "C0017" | "C0018" | "C0019" | "C0020" | "C0021" | "C0022" | "C0023" | "C0024" | "C0025" | "C0026" | "C0027" | "C0028" | "C0029" | "C0030" | "C0031" | "C0032" | "C0033" | "C0034" | "C0035";
 
 /**
  * One finding. Field order defines the sort order: file, line, code, message.
