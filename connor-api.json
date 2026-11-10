@@ -16143,6 +16143,18 @@
       {
         "path": "connor_backend::scip::tools::IndexLanguage",
         "kind": "EnumMember",
+        "name": "Go",
+        "signature": "Go"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexLanguage",
+        "kind": "EnumMember",
+        "name": "Python",
+        "signature": "Python"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexLanguage",
+        "kind": "EnumMember",
         "name": "Rust",
         "signature": "Rust"
       },

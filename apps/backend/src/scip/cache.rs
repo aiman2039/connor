@@ -11,6 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 use protobuf::Message;
 use serde::Serialize;
 
+use super::langs::{self, LangIndexers};
 use super::no_build::{ConfigFile, NoBuild};
 use super::sources::{SourceHelpers, SourceMap};
 use super::tools::{IndexLanguage, IndexSkip};
@@ -33,16 +34,24 @@ pub enum IndexerKind {
     Ts {
         project: String,
     },
+    /// Repo-relative Python project folder (`scip-python`, #651).
+    Python {
+        project: String,
+    },
+    /// Repo-relative Go module folder (`scip-go`, #651).
+    Go {
+        module: String,
+    },
 }
 
 /// One index to load: which indexer, its key, and where its documents live.
 #[derive(Clone, Debug)]
 pub struct IndexPlan {
     pub kind: IndexerKind,
-    /// `rust` or `ts <project>`.
+    /// `rust`, `ts <project>`, `python <project>` or `go <module>`.
     pub label: String,
     pub key: String,
-    /// Cache folder name: `rust` or `ts-<project>`.
+    /// Cache folder name: `rust`, `ts-<project>`, `py-<project>` or `go-<module>`.
     pub dir_name: String,
     /// Workspace-relative prefix of the index's document paths.
     pub prefix: String,
@@ -74,7 +83,7 @@ pub struct IndexError {
 }
 
 impl IndexError {
-    fn failed(reason: String) -> Self {
+    pub(super) fn failed(reason: String) -> Self {
         Self {
             reason,
             missing: None,
@@ -148,7 +157,7 @@ pub struct IndexCacheHelpers;
 
 impl IndexCacheHelpers {
     /// The indexes for the current sources: Rust when a root `Cargo.toml` exists, then one
-    /// per TypeScript project.
+    /// per TypeScript project, Python project and Go module.
     pub fn plan(workspace_root: &Path) -> Vec<IndexPlan> {
         let sources = SourceHelpers::list(workspace_root);
         let mut plans = Vec::new();
@@ -158,7 +167,36 @@ impl IndexCacheHelpers {
         for project in ScipHelpers::ts_projects(workspace_root) {
             plans.push(Self::ts_plan(&sources, project));
         }
+        let (python, go) = LangIndexers::projects(workspace_root);
+        let python = python
+            .into_iter()
+            .map(|project| IndexerKind::Python { project });
+        let go = go.into_iter().map(|module| IndexerKind::Go { module });
+        for kind in python.chain(go) {
+            plans.push(Self::lang_plan(&sources, kind));
+        }
         plans
+    }
+
+    /// A Python or Go index: label `python <project>` / `go <module>`.
+    fn lang_plan(sources: &SourceMap, kind: IndexerKind) -> IndexPlan {
+        let (lang, short, folder) = match &kind {
+            IndexerKind::Go { module } => ("go", "go", module.clone()),
+            IndexerKind::Python { project } => ("python", "py", project.clone()),
+            IndexerKind::Rust | IndexerKind::Ts { .. } => unreachable!("not a Python or Go index"),
+        };
+        let name = if folder == "." {
+            "root".to_string()
+        } else {
+            folder.replace('/', "__")
+        };
+        IndexPlan {
+            label: format!("{lang} {folder}"),
+            key: SourceHelpers::lang_key(sources, &kind, langs::KEY_TAG),
+            dir_name: format!("{short}-{name}"),
+            prefix: if folder == "." { String::new() } else { folder },
+            kind,
+        }
     }
 
     fn rust_plan(workspace_root: &Path, sources: &SourceMap) -> IndexPlan {
@@ -443,7 +481,55 @@ impl IndexCacheHelpers {
                     IndexError::failed(format!("scip-typescript in `{project}`: {err}"))
                 })
             }
+            IndexerKind::Python { project } | IndexerKind::Go { module: project } => {
+                Self::build_lang(workspace_root, plan, project, target)
+            }
         }
+    }
+
+    /// Runs `scip-python` or `scip-go` in the project folder (see [`langs`]).
+    fn build_lang(
+        workspace_root: &Path,
+        plan: &IndexPlan,
+        project: &str,
+        target: &Path,
+    ) -> Result<(), IndexError> {
+        let bin = LangIndexers::program(&plan.kind)?;
+        let bin = Self::utf8(&bin).map_err(IndexError::failed)?;
+        let program = if matches!(plan.kind, IndexerKind::Go { .. }) {
+            "scip-go"
+        } else {
+            "scip-python"
+        };
+        // Kept until the run ends; removed on drop.
+        let environment = match plan.kind {
+            IndexerKind::Python { .. } => {
+                Some(langs::EnvironmentFile::create().map_err(IndexError::failed)?)
+            }
+            _ => None,
+        };
+        let project_dir = workspace_root.join(project);
+        let name = project_dir
+            .canonicalize()
+            .ok()
+            .and_then(|dir| dir.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "root".to_string());
+        LangIndexers::command(
+            &plan.kind,
+            bin,
+            &name,
+            environment.as_ref().map(langs::EnvironmentFile::path),
+        )
+        .and_then(|(argv, env)| {
+            Self::run_indexer(IndexerRun {
+                argv,
+                env,
+                cwd: &project_dir,
+                target,
+                timeout: INDEXER_TIMEOUT,
+            })
+        })
+        .map_err(|err| IndexError::failed(format!("{program} in `{project}`: {err}")))
     }
 
     fn utf8(path: &Path) -> Result<String, String> {
@@ -849,6 +935,41 @@ mod tests {
         std::fs::write(dir.join("src/lib.rs"), "pub fn a() -> u32 { 2 }\n").unwrap();
         assert!(!crate::scip::ScipIndex::is_current(&dir, &statuses));
         assert!(!crate::scip::ScipIndex::is_current(&dir, &[]));
+    }
+
+    /// Runs the real `scip-python` / `scip-go` when installed; skipped otherwise (the
+    /// not-installed path is covered by the CLI tests).
+    #[test]
+    fn python_and_go_indexes_build_when_their_indexer_is_installed() {
+        let dir = fixture(
+            "langs-real",
+            &[
+                ("svc/pyproject.toml", "[project]\nname = \"svc\"\n"),
+                ("svc/app.py", "def handler():\n    return 1\n"),
+                ("svc/main.py", "from app import handler\n\nhandler()\n"),
+                ("gosvc/go.mod", "module example.com/gosvc\n\ngo 1.21\n"),
+                (
+                    "gosvc/main.go",
+                    "package main\n\nfunc helper() int { return 1 }\n\nfunc main() { helper() }\n",
+                ),
+            ],
+        );
+        let plans = IndexCacheHelpers::plan(&dir);
+        let labels: Vec<&str> = plans.iter().map(|p| p.label.as_str()).collect();
+        assert_eq!(labels, ["python svc", "go gosvc"]);
+        for plan in &plans {
+            match IndexCacheHelpers::load(&dir, plan) {
+                Ok((index, status)) => {
+                    assert!(!status.from_cache);
+                    assert!(!index.documents.is_empty(), "{}", plan.label);
+                }
+                Err(err) => {
+                    // Not installed: reported as missing, never as a failure.
+                    let installed = LangIndexers::program(&plan.kind).is_ok();
+                    assert!(installed || err.missing.is_some(), "{err}");
+                }
+            }
+        }
     }
 
     #[test]

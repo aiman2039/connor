@@ -1,7 +1,7 @@
 // SCIP index metadata (JSONC)
 {
   "title": "scip",
-  "oneLiner": "Runs rust-analyzer and scip-typescript, caches the indexes, and parses them into symbols and references.",
+  "oneLiner": "Runs rust-analyzer, scip-typescript, scip-python and scip-go, caches the indexes, and parses them into symbols and references.",
   "paragraph": "Caches each index under its own key in .connor-cache/scip/<indexer>/<key>.scip. The Rust key covers only Rust inputs; each TypeScript project's key covers only that project's inputs. Keeps the current and the last used previous key per indexer. In a linked git worktree with no index for a key, reads the main checkout's cached index for the same key (read only). A repo with nothing to index gives an empty graph; indexer failures are errors or warnings.",
   "status": "approved",
   "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "scip::"]}]

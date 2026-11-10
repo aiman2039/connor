@@ -458,7 +458,12 @@ trust (a pull request runs the code of its author).
 
 The project's own code never runs, trusted or not: `rust-analyzer` indexes with build
 scripts and proc macros turned off, and `rust-analyzer` and `cargo metadata` ignore a
-`rustc` or `rustc` wrapper named in the repo's `.cargo/config.toml`. So code that a
+`rustc` or `rustc` wrapper named in the repo's `.cargo/config.toml`. `scip-python` gets an
+empty package list (`--environment`), so it starts no `python` or `pip`; Python packages
+are then not named in the index. `scip-go` runs with `GOTOOLCHAIN=local` (a `toolchain`
+line in `go.mod` cannot download and run another Go) and `CGO_ENABLED=0` (no C compiler,
+no `#cgo` flags of the repo); `go list` may still download missing modules through your
+`GOPROXY`, but runs none of their code. So code that a
 `build.rs` or a proc macro generates is not in the index, and neither are references
 inside derive attributes (such as clap's `#[arg(default_value_t = …)]`): a dependency
 used only there is not seen. Measured on this repo (2026-11-10): the same findings and

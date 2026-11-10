@@ -921,8 +921,75 @@ fn skip_index_asks_nothing_and_never_passes() {
     assert!(
         String::from_utf8_lossy(&setting.stderr).starts_with("note: TypeScript indexing skipped")
     );
-    let bad = without_scip_typescript(&home, &["check", "--skip-index", "go", "--root", root]);
+    let bad = without_scip_typescript(&home, &["check", "--skip-index", "java", "--root", root]);
     assert_eq!(bad.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&bad.stderr).contains("invalid value 'go'"));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("invalid value 'java'"));
     assert!(!home.join(".connor/tools").exists());
+}
+
+/// A Python project `svc` and a Go module `gosvc`, run where neither indexer is installed.
+const PY_GO_REPO: &[(&str, &str)] = &[
+    (
+        "svc/pyproject.toml",
+        "[project]\nname = \"svc\"\ndescription = \"The service\"\n",
+    ),
+    ("svc/app.py", "def handler():\n    return 1\n"),
+    ("gosvc/go.mod", "module example.com/gosvc\n\ngo 1.22\n"),
+    ("gosvc/main.go", "package main\n\nfunc main() {}\n"),
+];
+
+#[test]
+fn missing_python_and_go_indexers_never_fail_init_or_check() {
+    let dir = fixture(PY_GO_REPO);
+    let home = fixture(&[]);
+    let root = dir.to_str().unwrap();
+    let init = without_scip_typescript(&home, &["init", "--root", root]);
+    assert_eq!(init.status.code(), Some(0), "{init:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&init.stderr),
+        "warning: scip-python not found for svc; its components are not indexed: svc\n\
+         \x20 install:\n\
+         \x20   npm install -g @sourcegraph/scip-python\n\
+         \x20 or skip Python indexing:             connor init --skip-index python\n\
+         \x20 until then the dependency, flow and expose rules of these components are unverified, not passing\n\
+         warning: scip-go not found for gosvc; its components are not indexed: gosvc\n\
+         \x20 install:\n\
+         \x20   go install github.com/sourcegraph/scip-go/cmd/scip-go@latest\n\
+         \x20 or skip Go indexing:                 connor init --skip-index go\n\
+         \x20 until then the dependency, flow and expose rules of these components are unverified, not passing\n"
+    );
+    // `connor init` made both components, the Python one with its description.
+    let spec = std::fs::read_to_string(dir.join("svc/.connor.md")).unwrap();
+    assert!(spec.contains("The service"), "{spec}");
+    assert!(dir.join("gosvc/.connor.jsonc").is_file());
+
+    let check = without_scip_typescript(&home, &["check", "--format", "json", "--root", root]);
+    assert_eq!(check.status.code(), Some(2), "{check:?}");
+    let value: serde_json::Value = serde_json::from_slice(&check.stdout).unwrap();
+    let missing: Vec<&str> = value["notIndexed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["components"][0].as_str().unwrap())
+        .collect();
+    assert_eq!(missing, ["svc", "gosvc"]);
+
+    let skipped = without_scip_typescript(
+        &home,
+        &[
+            "check",
+            "--skip-index",
+            "python",
+            "--skip-index",
+            "go",
+            "--root",
+            root,
+        ],
+    );
+    assert_eq!(skipped.status.code(), Some(2), "never a pass: {skipped:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&skipped.stderr),
+        "note: Python indexing skipped (`--skip-index python`); not indexed: svc (their rules are unverified)\n\
+         note: Go indexing skipped (`--skip-index go`); not indexed: gosvc (their rules are unverified)\n"
+    );
 }

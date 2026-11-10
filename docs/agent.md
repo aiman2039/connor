@@ -661,7 +661,7 @@ first source that sets it, highest first:
 | `worktrees` | `CONNOR_WORKTREES` | `on` | no |
 | `feedback` | `CONNOR_FEEDBACK` | `on` | yes |
 | `watch` | `CONNOR_WATCH` | `on` | yes |
-| `index.skip` | `CONNOR_SKIP_INDEX` | none (`typescript`, `rust`, or both comma-separated: like `--skip-index`) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
+| `index.skip` | `CONNOR_SKIP_INDEX` | none (`typescript`, `rust`, `python`, `go`, comma-separated: like `--skip-index`) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 | `tools.fetch` | `CONNOR_FETCH_TOOLS` | `ask` (`on`: fetch the pinned scip-typescript without asking; `off`: never ask) | no, nor `.connor/settings.local.jsonc`: `~/.connor/settings.jsonc` only |
 
 Keys are nested objects; `true` / `false` mean `on` / `off`. `notify` is a value, or an

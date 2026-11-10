@@ -102,11 +102,12 @@ struct Cli {
     /// same; without either, only a terminal prompt fetches.
     #[arg(long, global = true)]
     fetch_tools: bool,
-    /// Do not run the indexer of this language (`typescript`, `rust`; repeatable). Its
+    /// Do not run the indexer of this language (`typescript`, `rust`, `python`, `go`;
+    /// repeatable). Its
     /// components are reported as not indexed and their rules as unverified, never as
     /// passing; nothing is asked or fetched. `index.skip` in `~/.connor/settings.jsonc`
     /// does the same.
-    #[arg(long = "skip-index", global = true, value_name = "LANGUAGE", value_parser = ["typescript", "rust"])]
+    #[arg(long = "skip-index", global = true, value_name = "LANGUAGE", value_parser = ["typescript", "rust", "python", "go"])]
     skip_index: Vec<String>,
     /// Print a SKILL.md that teaches an outside agent (such as Claude Code) to drive
     /// Connor threads with `connor thread`.

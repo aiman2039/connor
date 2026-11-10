@@ -34,6 +34,16 @@ const INPUT_PATHSPECS: &[&str] = &[
     "*.lock",
     "*.lockb",
     "*pnpm-lock.yaml",
+    "*.py",
+    "*.pyi",
+    "*pyproject.toml",
+    "*setup.cfg",
+    "*requirements*.txt",
+    "*.go",
+    "*go.mod",
+    "*go.sum",
+    "*go.work",
+    "*go.work.sum",
     ".cargo/config",
     ".cargo/config.toml",
 ];
@@ -62,6 +72,14 @@ const TS_PACKAGE_FILES: &[&str] = &[
     "bun.lock",
     "bun.lockb",
 ];
+
+const PY_EXTENSIONS: &[&str] = &[".py", ".pyi"];
+
+/// Python project files besides code: manifests and pyright's config.
+const PY_FILES: &[&str] = &["pyproject.toml", "setup.cfg", "pyrightconfig.json"];
+
+/// Go module files. `go.work` counts from the module's parent folders too.
+const GO_FILES: &[&str] = &["go.mod", "go.sum", "go.work", "go.work.sum"];
 
 /// Folders the walks skip, as in [`ScopeHelpers::walk_folders`].
 const SKIPPED_DIRS: &[&str] = &["target", "node_modules"];
@@ -92,8 +110,27 @@ impl SourceHelpers {
         Self::key(&header, sources, |path| Self::is_ts_input(path, project))
     }
 
+    /// Key of one Python project's or Go module's index: `tag`, its code and its
+    /// project files (a Go module also its parents' `go.work`).
+    pub fn lang_key(sources: &SourceMap, kind: &IndexerKind, tag: &str) -> String {
+        match kind {
+            IndexerKind::Python { project } => {
+                let header = format!("python {project}\n{tag}\n");
+                Self::key(&header, sources, |path| {
+                    Self::is_python_input(path, project)
+                })
+            }
+            IndexerKind::Go { module } => {
+                let header = format!("go {module}\n{tag}\n");
+                Self::key(&header, sources, |path| Self::is_go_input(path, module))
+            }
+            IndexerKind::Rust | IndexerKind::Ts { .. } => Self::key(tag, sources, |_| false),
+        }
+    }
+
     /// The folders that hold code files one index covers (`.rs` for Rust; the project's
-    /// TypeScript and JavaScript files), sorted. `.` for the root.
+    /// TypeScript and JavaScript files; its `.py` files; the module's `.go` files outside
+    /// nested modules), sorted. `.` for the root.
     pub(super) fn code_folders(sources: &SourceMap, kind: &IndexerKind) -> Vec<String> {
         let folders: BTreeSet<String> = sources
             .keys()
@@ -102,6 +139,13 @@ impl SourceHelpers {
                 IndexerKind::Ts { project } => {
                     (project == "." || path.starts_with(&format!("{project}/")))
                         && TS_EXTENSIONS.iter().any(|ext| path.ends_with(ext))
+                }
+                IndexerKind::Python { project } => {
+                    Self::inside(path, project)
+                        && PY_EXTENSIONS.iter().any(|ext| path.ends_with(ext))
+                }
+                IndexerKind::Go { module } => {
+                    path.ends_with(".go") && Self::go_module_of(sources, path) == Some(module)
                 }
             })
             .map(|path| Self::parent_folder(path).to_string())
@@ -115,6 +159,37 @@ impl SourceHelpers {
             material.push_str(&format!("{path} {id}\n"));
         }
         ScopeHelpers::sha256_hex(&material)[..16].to_string()
+    }
+
+    /// True when `path` is in `folder` (`.` holds everything).
+    fn inside(path: &str, folder: &str) -> bool {
+        folder == "." || path.starts_with(&format!("{folder}/"))
+    }
+
+    /// The innermost module folder (with a `go.mod` in `sources`) that holds `path`.
+    fn go_module_of<'a>(sources: &'a SourceMap, path: &str) -> Option<&'a str> {
+        sources
+            .keys()
+            .filter(|p| Self::file_name(p) == "go.mod")
+            .map(|p| Self::parent_folder(p))
+            .filter(|module| Self::inside(path, module))
+            .max_by_key(|module| if *module == "." { 0 } else { module.len() + 1 })
+    }
+
+    fn is_python_input(path: &str, project: &str) -> bool {
+        let name = Self::file_name(path);
+        let file = PY_EXTENSIONS.iter().any(|ext| path.ends_with(ext))
+            || PY_FILES.contains(&name)
+            || (name.starts_with("requirements") && name.ends_with(".txt"));
+        Self::inside(path, project) && file
+    }
+
+    fn is_go_input(path: &str, module: &str) -> bool {
+        let name = Self::file_name(path);
+        let dir = Self::parent_folder(path);
+        let in_parent = dir == "." || module == dir || module.starts_with(&format!("{dir}/"));
+        (Self::inside(path, module) && (path.ends_with(".go") || GO_FILES.contains(&name)))
+            || (in_parent && name.starts_with("go.work"))
     }
 
     fn is_rust_input(path: &str) -> bool {
@@ -143,7 +218,11 @@ impl SourceHelpers {
         let skipped = parts
             .iter()
             .any(|part| part.starts_with('.') || SKIPPED_DIRS.contains(part));
-        !skipped && (Self::is_rust_input(path) || Self::is_ts_input(path, "."))
+        !skipped
+            && (Self::is_rust_input(path)
+                || Self::is_ts_input(path, ".")
+                || Self::is_python_input(path, ".")
+                || Self::is_go_input(path, "."))
     }
 
     fn file_name(path: &str) -> &str {
@@ -349,5 +428,68 @@ mod tests {
             "a hoisted lockfile counts"
         );
         assert!(SourceHelpers::is_ts_input("tools/app.ts", "."));
+    }
+
+    #[test]
+    fn python_and_go_inputs_and_code_folders() {
+        assert!(SourceHelpers::is_input("svc/app/views.py"));
+        assert!(SourceHelpers::is_input("svc/requirements-dev.txt"));
+        assert!(SourceHelpers::is_input("tools/go.sum"));
+        assert!(!SourceHelpers::is_input("notes.txt"));
+        assert!(SourceHelpers::is_python_input("svc/pyproject.toml", "svc"));
+        assert!(!SourceHelpers::is_python_input("other/a.py", "svc"));
+        assert!(
+            SourceHelpers::is_go_input("go.work", "tools"),
+            "a parent go.work counts"
+        );
+        assert!(!SourceHelpers::is_go_input("other/main.go", "tools"));
+
+        let sources: SourceMap = [
+            "go.mod",
+            "main.go",
+            "internal/x/x.go",
+            "tools/go.mod",
+            "tools/gen/gen.go",
+            "svc/pyproject.toml",
+            "svc/app/views.py",
+            "svc/app/types.pyi",
+            "scripts/board.py",
+        ]
+        .into_iter()
+        .map(|p| (p.to_string(), "id".to_string()))
+        .collect();
+        let folders = |kind| SourceHelpers::code_folders(&sources, &kind);
+        assert_eq!(
+            folders(IndexerKind::Go {
+                module: ".".to_string()
+            }),
+            [".", "internal/x"],
+            "a nested module's code is its own"
+        );
+        assert_eq!(
+            folders(IndexerKind::Go {
+                module: "tools".to_string()
+            }),
+            ["tools/gen"]
+        );
+        assert_eq!(
+            folders(IndexerKind::Python {
+                project: "svc".to_string()
+            }),
+            ["svc/app"]
+        );
+        let key = |kind: &IndexerKind, s: &SourceMap| SourceHelpers::lang_key(s, kind, "t");
+        let svc = IndexerKind::Python {
+            project: "svc".to_string(),
+        };
+        let mut edited = sources.clone();
+        edited.insert("scripts/board.py".to_string(), "new".to_string());
+        assert_eq!(
+            key(&svc, &sources),
+            key(&svc, &edited),
+            "outside the project"
+        );
+        edited.insert("svc/app/views.py".to_string(), "new".to_string());
+        assert_ne!(key(&svc, &sources), key(&svc, &edited));
     }
 }

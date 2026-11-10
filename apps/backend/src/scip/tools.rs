@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use super::cache::{IndexError, IndexerKind};
+use super::langs::LangIndexers;
 use super::worktree::WorktreeIndexHelpers;
 use super::{MissingFix, SCIP_TYPESCRIPT_VERSION, ScipHelpers};
 use crate::process::{MAX_STREAM_BYTES, ProcessHelpers, ProcessRequest};
@@ -30,6 +31,8 @@ const INSTALL_TIMEOUT: Duration = Duration::from_mins(10);
 pub enum IndexLanguage {
     Rust,
     Typescript,
+    Python,
+    Go,
 }
 
 impl IndexLanguage {
@@ -37,6 +40,8 @@ impl IndexLanguage {
         match name.trim().to_ascii_lowercase().as_str() {
             "rust" => Some(Self::Rust),
             "typescript" | "ts" => Some(Self::Typescript),
+            "python" | "py" => Some(Self::Python),
+            "go" | "golang" => Some(Self::Go),
             _ => None,
         }
     }
@@ -46,6 +51,8 @@ impl IndexLanguage {
         match self {
             Self::Rust => "rust",
             Self::Typescript => "typescript",
+            Self::Python => "python",
+            Self::Go => "go",
         }
     }
 
@@ -54,6 +61,8 @@ impl IndexLanguage {
         match self {
             Self::Rust => "Rust",
             Self::Typescript => "TypeScript",
+            Self::Python => "Python",
+            Self::Go => "Go",
         }
     }
 
@@ -61,15 +70,19 @@ impl IndexLanguage {
         match kind {
             IndexerKind::Rust => Self::Rust,
             IndexerKind::Ts { .. } => Self::Typescript,
+            IndexerKind::Python { .. } => Self::Python,
+            IndexerKind::Go { .. } => Self::Go,
         }
     }
 
-    /// The language of an index label (`rust`, `ts <project>`).
+    /// The language of an index label (`rust`, `ts <project>`, `python <project>`,
+    /// `go <module>`).
     pub fn of_label(label: &str) -> Self {
-        if label == "rust" {
-            Self::Rust
-        } else {
-            Self::Typescript
+        match label.split(' ').next() {
+            Some("rust") => Self::Rust,
+            Some("python") => Self::Python,
+            Some("go") => Self::Go,
+            _ => Self::Typescript,
         }
     }
 }
@@ -196,7 +209,8 @@ pub enum FetchOutcome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndexerNeed {
     pub language: IndexLanguage,
-    /// The TypeScript project (repo-relative, `.` for the root); `.` for Rust.
+    /// The TypeScript or Python project or Go module (repo-relative, `.` for the root);
+    /// `.` for Rust.
     pub project: String,
     /// The indexer program, when it is installed.
     pub program: Option<PathBuf>,
@@ -401,6 +415,24 @@ impl ScipTools {
                     })
             };
             out.push(IndexerNeed::of(IndexLanguage::Typescript, &project, found));
+        }
+        let (python, go) = LangIndexers::projects(workspace_root);
+        let python = python
+            .into_iter()
+            .map(|project| IndexerKind::Python { project });
+        let go = go.into_iter().map(|module| IndexerKind::Go { module });
+        for kind in python.chain(go) {
+            let language = IndexLanguage::of(&kind);
+            let found = if IndexSkip::skips_language(language) {
+                Err(IndexError::skipped(&kind))
+            } else {
+                LangIndexers::program(&kind)
+            };
+            let (IndexerKind::Python { project } | IndexerKind::Go { module: project }) = &kind
+            else {
+                continue;
+            };
+            out.push(IndexerNeed::of(language, project, found));
         }
         out
     }
@@ -629,9 +661,18 @@ mod tests {
             )
         );
         assert_eq!(
-            IndexSkip::parse_list("ts,go"),
-            (vec![IndexLanguage::Typescript], vec!["go".to_string()])
+            IndexSkip::parse_list("ts,go,py,java"),
+            (
+                vec![
+                    IndexLanguage::Typescript,
+                    IndexLanguage::Go,
+                    IndexLanguage::Python
+                ],
+                vec!["java".to_string()]
+            )
         );
+        assert_eq!(IndexLanguage::of_label("go tools"), IndexLanguage::Go);
+        assert_eq!(IndexLanguage::of_label("python ."), IndexLanguage::Python);
         assert_eq!(
             IndexLanguage::of_label("ts apps/web"),
             IndexLanguage::Typescript

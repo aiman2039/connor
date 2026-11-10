@@ -177,7 +177,7 @@ impl Checks {
             return vec![Finding::ok(
                 "indexer",
                 "indexers",
-                "no Rust or TypeScript project here: nothing to index".to_string(),
+                "no Rust, TypeScript, Python or Go project here: nothing to index".to_string(),
             )];
         }
         needs.iter().map(Self::indexer).collect()
@@ -190,6 +190,8 @@ impl Checks {
                 format!("indexer typescript ({})", need.project),
                 "scip-typescript",
             ),
+            IndexLanguage::Python => (format!("indexer python ({})", need.project), "scip-python"),
+            IndexLanguage::Go => (format!("indexer go ({})", need.project), "scip-go"),
         };
         if let Some(path) = &need.program {
             return Finding::ok("indexer", &name, format!("{program} at {}", path.display()));

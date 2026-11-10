@@ -2,6 +2,7 @@ mod background;
 mod cache;
 mod cached;
 mod descriptor;
+mod langs;
 mod no_build;
 mod routes;
 mod sources;
@@ -143,7 +144,7 @@ pub struct MissingFix {
 /// An index that was not built because its indexer is not installed or skipped (#633).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MissingIndex {
-    /// `rust` or `ts <project>`.
+    /// `rust`, `ts <project>`, `python <project>` or `go <module>`.
     pub indexer: String,
     /// What is missing, on one line.
     pub reason: String,
@@ -156,7 +157,7 @@ pub struct MissingIndex {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ExternalRef {
     pub from_file: String,
-    /// The package manager of the SCIP symbol (`cargo`, `npm`).
+    /// The package manager of the SCIP symbol (`cargo`, `npm`, `python`, `gomod`).
     pub manager: String,
     /// The package name (`serde`, `std`, `@xyflow/react`).
     pub package: String,
@@ -727,6 +728,9 @@ impl ScipHelpers {
             || matches!(name, "tests.rs" | "test.rs")
             || name.ends_with("_test.rs")
             || name.ends_with("_tests.rs")
+            || name.ends_with("_test.go")
+            || (name.ends_with(".py") && (name.starts_with("test_") || name.ends_with("_test.py")))
+            || name == "conftest.py"
             || [".test.", ".spec."].iter().any(|m| name.contains(m))
     }
 
@@ -804,10 +808,20 @@ mod tests {
             "web/__tests__/y.tsx",
             "a/src/foo_test.rs",
             "web/src/x.spec.tsx",
+            "svc/pkg/handler_test.go",
+            "py/app/test_views.py",
+            "py/app/views_test.py",
+            "py/conftest.py",
         ] {
             assert!(ScipHelpers::is_test_path(file), "{file}");
         }
-        for file in ["a/src/lib.rs", "a/src/contest.rs", "web/src/latest.ts"] {
+        for file in [
+            "a/src/lib.rs",
+            "a/src/contest.rs",
+            "web/src/latest.ts",
+            "svc/latest.go",
+            "py/app/contest.py",
+        ] {
             assert!(!ScipHelpers::is_test_path(file), "{file}");
         }
         for attr in [
