@@ -294,6 +294,7 @@ mod tests {
             usage: Default::default(),
             cost: Default::default(),
             rate_limit: limit,
+            stalled_secs: None,
         }
     }
 

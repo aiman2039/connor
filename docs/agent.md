@@ -162,6 +162,23 @@ Each transition of the run machine (`RunPhase`, the `machine agent_run` of the a
 /api/agent/threads/{id}/status` has the same object as `run`, from the saved thread.
 `machine` is the spec `enum` endpoint, so a frontend finds the machine without a fixed name.
 
+### Stalled runs
+
+A run that is `working` but has sent no event (a model piece, a message, a tool call or
+result, a phase change, a sub-agent's progress) for 2 min, or for 15 min while a tool
+call runs, is stalled: a hung HTTP stream or CLI subprocess no longer looks healthy. The
+limits are constants (`STALL_AFTER`, `STALL_AFTER_TOOL` in `agent/threads/attention.rs`),
+so the warning cannot be turned off. Time a CLI run spends waiting for your answer to a
+permission request does not count.
+
+A stalled run keeps its state `working` and its place in the sort order; the thread row
+gets `stalled_secs` (seconds since the last event). It shows in `GET /api/agent/threads`,
+`GET /api/agent/attention` (per thread, and `stalled` counts them; they are in `working`
+too), `thread.attention_changed` (sent when a run stalls and when events come again), the
+web thread lists (`working · stalled 3 min`), `connor tui` (the thread row, and
+`stalled: no events for …` in the footer for its own run) and `connor thread list` /
+`wait`. Nothing stops the run; cancel it if it hangs.
+
 ## Live output
 
 A model call streams (Anthropic Messages and OpenAI Responses, as server-sent events).

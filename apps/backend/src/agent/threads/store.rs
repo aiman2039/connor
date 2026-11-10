@@ -251,6 +251,11 @@ pub struct ThreadSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub rate_limit: Option<RateLimit>,
+    /// Seconds a `working` run has gone without an event, once past the stall limit
+    /// (`RunHeartbeat`). Set by the frontend that runs it, like `working`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub stalled_secs: Option<u64>,
 }
 
 /// Where a thread stands (its attention state), for thread lists.
@@ -828,6 +833,7 @@ impl ThreadStore {
             usage,
             cost,
             rate_limit,
+            stalled_secs: None,
         }
     }
 

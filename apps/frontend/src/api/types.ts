@@ -285,6 +285,8 @@ export interface AgentThreadHeader {
   cost?: CostEstimate;
   /** The rate limit the last run stopped on, while it holds. */
   rate_limit?: RateLimit;
+  /** Seconds a `working` run has sent no event, once past the server's stall limit. */
+  stalled_secs?: number;
 }
 
 export interface TokenUsage {

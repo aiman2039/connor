@@ -15,8 +15,8 @@ use std::sync::Arc;
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, CliStates, Decision, FallbackChoice, ForgeItem,
     ForgeStart, ForkHelpers, ForkInput, Gh, ModelFallback, NewWorktree, RunCancel, RunEnd,
-    ThreadHeader, ThreadLock, ThreadRunStatus, ThreadStore, ThreadSummary, ThreadWorktree,
-    TurnGateHelpers, WorktreeHelpers,
+    RunHeartbeat, ThreadHeader, ThreadLock, ThreadRunStatus, ThreadStore, ThreadSummary,
+    ThreadWorktree, TurnGateHelpers, WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
@@ -156,6 +156,8 @@ pub struct Controller {
     focused: bool,
     /// Each listed thread's state at the last read; `None` before the first read.
     statuses: Option<HashMap<String, ThreadRunStatus>>,
+    /// When the run in progress here last sent an event; `None` without a run.
+    heartbeat: Option<RunHeartbeat>,
     /// `/worktree apply`: the thread and the preview that `/worktree apply confirm` applies.
     apply_preview: Option<(String, connor_backend::agent::ApplyPreview)>,
 }
@@ -225,6 +227,7 @@ impl Controller {
             listed_at: std::time::Instant::now(),
             focused: true,
             statuses: None,
+            heartbeat: None,
         };
         controller.app.status = controller.status();
         controller.app.transcript.notice(format!(
@@ -267,6 +270,12 @@ impl Controller {
         self.poll_mcp_restart();
         self.poll_init();
         self.poll_review();
+        let now = std::time::Instant::now();
+        if let (Some(beat), Some(_)) = (self.heartbeat.as_mut(), &self.live_ask) {
+            // Waiting for the user's answer is not a stall.
+            beat.touch(now);
+        }
+        self.app.status.stalled_secs = self.heartbeat.and_then(|beat| beat.stalled_secs(now));
         if self.listed_at.elapsed() >= LIST_REFRESH {
             let selected = self.app.selected_thread().map(str::to_string);
             self.refresh_threads();
@@ -290,6 +299,9 @@ impl Controller {
     }
 
     pub fn handle(&mut self, msg: BridgeMsg) {
+        if let (BridgeMsg::Event(event), Some(beat)) = (&msg, self.heartbeat.as_mut()) {
+            beat.note(event, std::time::Instant::now());
+        }
         match msg {
             BridgeMsg::Event(AgentEvent::Todo { items }) => self.app.todos = items,
             BridgeMsg::Event(event) => self.app.transcript.apply(&event),
@@ -441,6 +453,12 @@ impl Controller {
         let run = self.open.as_ref().map(|o| &o.run);
         self.app.status.running = run.is_some_and(RunState::running);
         self.app.status.cancelling = run.is_some_and(RunState::cancelling);
+        if !self.app.status.running {
+            self.heartbeat = None;
+            self.app.status.stalled_secs = None;
+        } else if self.heartbeat.is_none() {
+            self.heartbeat = Some(RunHeartbeat::new(std::time::Instant::now()));
+        }
     }
 
     /// Enter: runs the popup's command, a `/command` line, or sends the message.
@@ -1005,6 +1023,7 @@ impl Controller {
                 .find(|t| Some(&t.header.id) == current.as_ref())
         {
             row.status = ThreadRunStatus::Working;
+            row.stalled_secs = self.app.status.stalled_secs;
         }
         // Archived threads are hidden unless `/archive show`; the open one stays listed.
         threads.retain(|t| {
@@ -1037,6 +1056,7 @@ impl Controller {
             thread_id: Some(open.header.id.clone()),
             running: self.app.status.running,
             cancelling: self.app.status.cancelling,
+            stalled_secs: self.app.status.stalled_secs,
             plan: open.run.thread().map_or(self.app.status.plan, |t| t.plan),
         }
     }
@@ -1086,6 +1106,7 @@ mod notify_tests {
             usage: Default::default(),
             cost: Default::default(),
             rate_limit: None,
+            stalled_secs: None,
         }
     }
 

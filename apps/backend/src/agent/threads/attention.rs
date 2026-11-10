@@ -2,11 +2,65 @@
 //! (blocked, error, done, working, idle).
 
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
 use super::store::{ThreadRunStatus, ThreadSummary};
+use crate::agent::AgentEvent;
 use crate::llm::RateLimit;
+
+/// A run with no event (model piece, tool call or result, progress) for this long is
+/// stalled. A constant on purpose: the warning cannot be turned off.
+pub const STALL_AFTER: Duration = Duration::from_mins(2);
+/// The same while a tool call runs (a build or a test can be quiet for minutes).
+pub const STALL_AFTER_TOOL: Duration = Duration::from_mins(15);
+
+/// When a run last showed progress, to tell a stalled run (a hung HTTP stream or CLI
+/// subprocess) from a working one. It only warns: nothing stops the run.
+#[derive(Clone, Copy, Debug)]
+pub struct RunHeartbeat {
+    last: Instant,
+    /// Tool calls started and not answered yet.
+    tools: usize,
+}
+
+impl RunHeartbeat {
+    #[must_use]
+    pub fn new(now: Instant) -> Self {
+        Self {
+            last: now,
+            tools: 0,
+        }
+    }
+
+    /// Time spent waiting for the user (a permission request) is not a stall.
+    pub fn touch(&mut self, now: Instant) {
+        self.last = now;
+    }
+
+    /// Any event is progress; a tool call keeps the longer limit until its result.
+    pub fn note(&mut self, event: &AgentEvent, now: Instant) {
+        self.last = now;
+        match event {
+            AgentEvent::ToolCall { .. } => self.tools += 1,
+            AgentEvent::ToolResult { .. } => self.tools = self.tools.saturating_sub(1),
+            _ => {}
+        }
+    }
+
+    /// Whole seconds since the last event, once past the limit; `None` = not stalled.
+    #[must_use]
+    pub fn stalled_secs(&self, now: Instant) -> Option<u64> {
+        let quiet = now.saturating_duration_since(self.last);
+        let limit = if self.tools > 0 {
+            STALL_AFTER_TOOL
+        } else {
+            STALL_AFTER
+        };
+        (quiet >= limit).then_some(quiet.as_secs())
+    }
+}
 
 impl ThreadRunStatus {
     /// The place in thread lists: `0` = blocked first, `4` = idle last.
@@ -38,6 +92,10 @@ pub struct ThreadAttention {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub rate_limit: Option<RateLimit>,
+    /// A `working` run with no event for this many seconds (see [`STALL_AFTER`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub stalled_secs: Option<u64>,
 }
 
 /// `GET /api/agent/attention`: the threads that are not idle, blocked first, and the
@@ -50,6 +108,8 @@ pub struct AttentionReport {
     pub error: usize,
     pub done: usize,
     pub working: usize,
+    /// The `working` threads that are stalled (counted in `working` too).
+    pub stalled: usize,
 }
 
 pub struct AttentionHelpers;
@@ -133,6 +193,7 @@ impl AttentionHelpers {
             error: count(ThreadRunStatus::Error),
             done: count(ThreadRunStatus::Done),
             working: count(ThreadRunStatus::Working),
+            stalled: threads.iter().filter(|t| t.stalled_secs.is_some()).count(),
             threads,
         }
     }
@@ -147,6 +208,7 @@ impl AttentionHelpers {
             parent: row.header.origin.parent().map(str::to_string),
             last_ms: row.last_ms,
             rate_limit: row.rate_limit.clone(),
+            stalled_secs: row.stalled_secs,
         }
     }
 }
@@ -177,6 +239,7 @@ mod tests {
             usage: Default::default(),
             cost: Default::default(),
             rate_limit: None,
+            stalled_secs: None,
         }
     }
 
@@ -202,6 +265,48 @@ mod tests {
             (1, 1, 2, 1)
         );
         assert_eq!(report.threads[0].label.as_deref(), Some("goal b"));
+    }
+
+    #[test]
+    fn a_quiet_run_stalls_after_the_limit_and_longer_while_a_tool_runs() {
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        let mut beat = RunHeartbeat::new(start);
+        assert_eq!(beat.stalled_secs(at(119)), None);
+        assert_eq!(beat.stalled_secs(at(120)), Some(120));
+        beat.note(&AgentEvent::StreamReset, at(130));
+        assert_eq!(beat.stalled_secs(at(200)), None, "an event is progress");
+        let call = AgentEvent::ToolCall {
+            id: "1".into(),
+            name: "run_command".into(),
+            input: serde_json::json!({}),
+        };
+        beat.note(&call, at(200));
+        assert_eq!(beat.stalled_secs(at(200 + 600)), None, "a tool gets longer");
+        assert_eq!(beat.stalled_secs(at(200 + 900)), Some(900));
+        let result = AgentEvent::ToolResult {
+            id: "1".into(),
+            content: String::new(),
+            is_error: false,
+        };
+        beat.note(&result, at(1000));
+        assert_eq!(beat.stalled_secs(at(1120)), Some(120));
+    }
+
+    #[test]
+    fn the_report_counts_stalled_runs_in_working_too() {
+        let mut stalled = row("s", ThreadOrigin::Root, ThreadRunStatus::Working, 1);
+        stalled.stalled_secs = Some(300);
+        let rows = [
+            stalled,
+            row("w", ThreadOrigin::Root, ThreadRunStatus::Working, 2),
+        ];
+        let report = AttentionHelpers::report(&rows);
+        assert_eq!((report.working, report.stalled), (2, 1));
+        // A stalled run keeps the place of `working`: newest first.
+        let order: Vec<&str> = report.threads.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(order, ["w", "s"]);
+        assert_eq!(report.threads[1].stalled_secs, Some(300));
     }
 
     #[test]

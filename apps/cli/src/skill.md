@@ -24,6 +24,8 @@ Writes outside the folder, unlisted commands and MCP calls pause the run for an 
     connor thread list [--json] [--all]       # id, state, scope, name
     connor thread new "<prompt>" [--scope <folder>] [--no-worktree]   # prints the id
     connor thread prompt <id> "<text>"
+    # new/prompt with --wait [--until done|idle|blocked] [--timeout <secs>] [--json]:
+    # start, wait and print the reply in one call (exit codes as `wait`)
     connor thread wait <id> [--until done|idle|blocked] [--timeout <secs>]
     connor thread read <id> [--last N] [--json]
     connor thread approve <id> [--always]
@@ -32,12 +34,20 @@ Writes outside the folder, unlisted commands and MCP calls pause the run for an 
 
 States: `working` (a run is in progress), `blocked` (waits for an approval), `done` (the
 last run ended; not seen yet), `error` (the last run failed; not seen yet), `idle`.
+A `working` run with no event for 2 min (15 min while a tool runs) is stalled: `list`
+adds `[stalled 3 min]`, `wait` says so on stderr and keeps waiting, `--json` rows have
+`stalled_secs`. Nothing stops it; tell the user.
 
 Exit codes: 0 ok; 1 the run ended in `error`, nothing to approve, or `--until blocked`
 saw the run end; 2 could not run (no server, refused token, unknown thread); 3 the
 thread is blocked on an approval; 4 `wait` timed out; 5 a run is in progress.
 
 ## Typical loop
+
+    out=$(connor thread new "Add a test for parse_args" --scope apps/cli --wait --timeout 900 --json)
+    # $? as below; $out is {"id", "status", "reply", "pending", "stalled_secs"}
+
+or step by step:
 
     id=$(connor thread new "Add a test for parse_args" --scope apps/cli)
     connor thread wait "$id" --timeout 900

@@ -25,6 +25,8 @@ pub struct Status {
     pub running: bool,
     /// Cancel was asked; the run stops after its current step.
     pub cancelling: bool,
+    /// The run has sent no event for this many seconds (past the stall limit).
+    pub stalled_secs: Option<u64>,
     /// Plan mode (`/plan`, Shift+Tab): the footer shows a PLAN badge.
     pub plan: bool,
     /// Why the turn-end gate is off (`repo not trusted`, …); `None` when it is on.

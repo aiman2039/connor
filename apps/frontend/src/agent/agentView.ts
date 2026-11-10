@@ -187,6 +187,7 @@ export function threadLabel(
 ): { label: string; detail: string } {
   const label = thread.id === context.mainId ? 'Main · you' : threadTitle(thread);
   const parts = [timeAgo(context.nowMs, lastActive(thread))];
+  if (thread.stalled_secs !== undefined) parts.unshift(stalledText(thread.stalled_secs));
   if (thread.status && thread.status !== 'idle') parts.unshift(thread.status);
   if (thread.scope && context.scope !== null && thread.scope !== context.scope) parts.push(thread.scope);
   if (thread.delegated_by_call) parts.push('delegated');
@@ -235,10 +236,17 @@ function subtreeRanks(threads: readonly AgentThreadHeader[]): Map<string, number
 }
 
 /** `blocked · ` and the like before a list row's details; empty for an idle thread. A
- * rate-limited thread also says when the limit resets, in local time. */
-export function statusPrefix(thread: Pick<AgentThreadHeader, 'status' | 'rate_limit'>): string {
+ * stalled run says how long it has been quiet; a rate-limited thread says when the limit
+ * resets, in local time. */
+export function statusPrefix(thread: Pick<AgentThreadHeader, 'status' | 'rate_limit' | 'stalled_secs'>): string {
   const status = thread.status && thread.status !== 'idle' ? `${thread.status} · ` : '';
-  return status + rateLimitText(thread.rate_limit);
+  const stalled = thread.stalled_secs === undefined ? '' : `${stalledText(thread.stalled_secs)} · `;
+  return status + stalled + rateLimitText(thread.rate_limit);
+}
+
+/** `stalled 3 min`: a working run that has sent no event for that long. */
+export function stalledText(secs: number): string {
+  return secs < 60 ? `stalled ${secs} s` : `stalled ${Math.ceil(secs / 60)} min`;
 }
 
 /** `rate limit, resets 14:05 · `; empty without a limit. */
