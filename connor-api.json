@@ -19374,7 +19374,7 @@
         "path": "apps/frontend/src/InspectorTab",
         "kind": "Function",
         "name": "InspectorTab",
-        "signature": "function InspectorTab({ selected, selectedEdge, selectedUi, nodes, edges, declared, runtimeSeen, overlayEdges, diagnostics, rules, proposals, graphCommit, level, levelOwner, noSubComponents, preview, descOpenFor, setDescOpenFor, nodeCommentDraft, setNodeCommentDraft, openFileAt, openFileSelected, openCard, onSelectEdge, decideProposal, openScopedThreadForNode, onAgentHere, expandNode, reviseNode, patchUi, extraSections, }: Props)"
+        "signature": "function InspectorTab({ selected, selectedEdge, selectedUi, nodes, edges, declared, runtimeSeen, overlayEdges, diagnostics, rules, proposals, graphCommit, level, levelOwner, noSubComponents, preview, descOpenFor, setDescOpenFor, nodeCommentDraft, setNodeCommentDraft, openFileAt, openFileSelected, openCard, showInCode, onSelectEdge, decideProposal, openScopedThreadForNode, onAgentHere, expandNode, reviseNode, patchUi, extraSections, }: Props)"
       },
       {
         "path": "apps/frontend/src/InspectorTab",
@@ -23903,6 +23903,84 @@
     ],
     "apps/frontend/src/archview": [
       {
+        "path": "apps/frontend/src/archview/InspectorBlocks",
+        "kind": "Function",
+        "name": "ArchBlock",
+        "signature": "function ArchBlock({ title, children }: { title: string; children: ReactNode })"
+      },
+      {
+        "path": "apps/frontend/src/archview/InspectorBlocks",
+        "kind": "Function",
+        "name": "EdgeCalls",
+        "signature": "function EdgeCalls({ labels, calls, onOpen }: { labels: readonly string[]; calls: readonly EdgeCall[]; onOpen: (file: string, line: number) => void })"
+      },
+      {
+        "path": "apps/frontend/src/archview/InspectorBlocks",
+        "kind": "Function",
+        "name": "InspectorHead",
+        "signature": "function InspectorHead({ title, folderIcon, layer, path, status, pill, }: { title: string; /** A folder icon for a component, a file icon otherwise. */ folderIcon: boolean; /** `L2 · Orchestration`, or `null` when the card has no layer. */ layer: string | null; path: string; /** The status of a component; `null` for a file or a symbol (then `pill` is shown). */ status: CardStatus | null; pill: { text: string; className: string }; })"
+      },
+      {
+        "path": "apps/frontend/src/archview/InspectorBlocks",
+        "kind": "Function",
+        "name": "SpecCoverage",
+        "signature": "function SpecCoverage({ coverage, checked, onOpen, }: { coverage: { covered: number; total: number; percent: number; items: UncoveredItem[] } | null; /** A check ran (else the block says how to get the numbers). */ checked: boolean; onOpen: (file: string, line: number) => void; })"
+      },
+      {
+        "path": "apps/frontend/src/archview/InspectorBlocks",
+        "kind": "Interface",
+        "name": "EdgeCall",
+        "signature": "interface EdgeCall"
+      },
+      {
+        "path": "apps/frontend/src/archview/InspectorBlocks",
+        "kind": "Interface",
+        "name": "UncoveredItem",
+        "signature": "interface UncoveredItem"
+      },
+      {
+        "path": "apps/frontend/src/archview/InspectorBlocks::EdgeCall",
+        "kind": "Field",
+        "name": "file",
+        "signature": "file: string"
+      },
+      {
+        "path": "apps/frontend/src/archview/InspectorBlocks::EdgeCall",
+        "kind": "Field",
+        "name": "label",
+        "signature": "label: string"
+      },
+      {
+        "path": "apps/frontend/src/archview/InspectorBlocks::EdgeCall",
+        "kind": "Field",
+        "name": "line",
+        "signature": "line: number | null"
+      },
+      {
+        "path": "apps/frontend/src/archview/InspectorBlocks::UncoveredItem",
+        "kind": "Field",
+        "name": "file",
+        "signature": "file: string"
+      },
+      {
+        "path": "apps/frontend/src/archview/InspectorBlocks::UncoveredItem",
+        "kind": "Field",
+        "name": "key",
+        "signature": "key: string"
+      },
+      {
+        "path": "apps/frontend/src/archview/InspectorBlocks::UncoveredItem",
+        "kind": "Field",
+        "name": "line",
+        "signature": "line: number | null"
+      },
+      {
+        "path": "apps/frontend/src/archview/InspectorBlocks::UncoveredItem",
+        "kind": "Field",
+        "name": "text",
+        "signature": "text: string"
+      },
+      {
         "path": "apps/frontend/src/archview/cardStatus",
         "kind": "Function",
         "name": "cardFace",
@@ -23979,6 +24057,18 @@
         "kind": "Field",
         "name": "title",
         "signature": "title: string"
+      },
+      {
+        "path": "apps/frontend/src/archview/inspector",
+        "kind": "Function",
+        "name": "coveredLine",
+        "signature": "function coveredLine(covered: number, total: number): string"
+      },
+      {
+        "path": "apps/frontend/src/archview/inspector",
+        "kind": "Function",
+        "name": "layerTag",
+        "signature": "function layerTag(index: number | null, order: readonly string[]): string | null"
       }
     ],
     "apps/frontend/src/attention": [

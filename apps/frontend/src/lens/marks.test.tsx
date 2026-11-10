@@ -130,6 +130,27 @@ describe('component dependencies', () => {
     expect(out).not.toMatch(/danger|\bred\b/);
   });
 
+  it('offers Show calls on an edge in code, and the chips say spec', () => {
+    const out = renderToStaticMarkup(
+      <ComponentEdges
+        id="a"
+        edges={[...edges, edge('g', 'a', 'call', ['runtime'])]}
+        runtimeSeen={null}
+        titleOf={(id) => id.toUpperCase()}
+        folderOf={folderOf}
+        onSelectEdge={() => {}}
+        calls={(from, to) => <i>{`calls ${from} ${to}`}</i>}
+      />,
+    );
+    // A → C and E → A are in code; G → A is seen at runtime only, so it has no calls.
+    expect(out.match(/Show calls/g)).toHaveLength(2);
+    expect(out).toContain('seen at runtime only');
+    // The calls show only after a click.
+    expect(out).not.toContain('calls f/');
+    expect(out).toMatch(/>spec</);
+    expect(out).not.toMatch(/>declared</);
+  });
+
   it('shows nothing for a card with no marked edges', () => {
     const out = renderToStaticMarkup(
       <ComponentEdges id="z" edges={edges} runtimeSeen={null} titleOf={(id) => id} folderOf={folderOf} onSelectEdge={() => {}} />,

@@ -1083,6 +1083,7 @@ export default function App() {
                   openFileAt={openFileAt}
                   openFileSelected={openFileSelected}
                   openCard={openCard}
+                  showInCode={openFromTree}
                   onSelectEdge={selectEdge}
                   decideProposal={decideProposal}
                   openScopedThreadForNode={(node) => openQueueAtScope(scopeForNode(node), `Scope: ${node.title}`)}

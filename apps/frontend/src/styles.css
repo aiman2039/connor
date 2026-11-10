@@ -1043,7 +1043,7 @@ button.scope-switch {
 }
 
 .component-edge-list li,
-.not-in-spec li {
+.not-in-spec-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -5904,4 +5904,94 @@ button.topbar-icon {
   max-height: 260px;
   overflow: auto;
   font-size: var(--fs-sm);
+}
+/* Inspector blocks of the chart mockup (#664). */
+.arch-head {
+  align-items: center;
+}
+.arch-head-icon {
+  display: flex;
+  flex: none;
+  align-self: flex-start;
+  padding: 9px;
+  border: 1px solid var(--accent-line);
+  border-radius: 8px;
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+.arch-head-text {
+  flex: 1;
+  min-width: 0;
+}
+.arch-head h3 {
+  font-family: var(--serif);
+  font-size: 18px;
+}
+.arch-layer {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+.arch-pill.is-approved {
+  background: var(--accent-bg);
+}
+.arch-pill.is-needs-ok {
+  background: var(--warn-bg);
+}
+.arch-pill.is-no-spec {
+  background: var(--panel-3);
+}
+.arch-block h4 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 6px;
+  font-size: var(--fs);
+  font-weight: 600;
+  color: var(--ink);
+}
+.arch-coverage-pct {
+  font-variant-numeric: tabular-nums;
+}
+.arch-bar {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--panel-3);
+  overflow: hidden;
+}
+.arch-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.arch-block p.muted {
+  margin: 4px 0 0;
+  font-size: var(--fs-sm);
+}
+.arch-uncovered,
+.arch-calls {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: var(--fs-sm);
+}
+.arch-uncovered .linkish {
+  text-align: left;
+  color: var(--ink-2);
+  text-decoration: underline;
+}
+.arch-actions button {
+  flex: 1;
+}
+.arch-calls,
+.not-in-spec .arch-calls {
+  margin: 4px 0 2px;
+  padding-left: 10px;
+  border-left: 1px solid var(--notspec-line);
+  color: var(--muted);
 }
