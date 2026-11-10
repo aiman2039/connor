@@ -1,0 +1,164 @@
+name: Connor check
+description: >-
+  Installs a pinned connor release binary (SHA-256 verified), caches .connor-cache, runs
+  `connor check --trust`, and can upload the findings as SARIF.
+author: aiman2039
+
+inputs:
+  version:
+    description: Connor release tag to install, for example v0.1.0-alpha.1. Always pin it.
+    required: true
+  sha256:
+    description: >-
+      Expected SHA-256 of the release archive for this runner's target
+      (connor-<version>-<target>.tar.gz). When set, the download must match it. When empty,
+      the download is checked against the .sha256 file of the same release.
+    required: false
+    default: ""
+  args:
+    description: More arguments for `connor check`, for example `--all` or `--new-since origin/main`.
+    required: false
+    default: ""
+  working-directory:
+    description: The repo root to check, relative to the workspace.
+    required: false
+    default: "."
+  cache:
+    description: Cache .connor-cache (the SCIP indexes) between runs.
+    required: false
+    default: "true"
+  sarif:
+    description: >-
+      Also upload the findings to GitHub code scanning. The job needs the permission
+      `security-events: write`.
+    required: false
+    default: "false"
+  sarif-category:
+    description: The code scanning category of the upload.
+    required: false
+    default: connor
+  repository:
+    description: The repository that holds the connor releases.
+    required: false
+    default: aiman2039/connor
+  token:
+    description: >-
+      Token that can read the releases of `repository`. The default job token is enough
+      while that repository is public.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  exit-code:
+    description: "Exit code of `connor check`: 0 no findings, 1 findings, 2 could not run or code not indexed."
+    value: ${{ steps.check.outputs.exit-code }}
+  sarif-file:
+    description: Path of the SARIF file (empty when `sarif` is not true).
+    value: ${{ steps.check.outputs.sarif-file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install connor ${{ inputs.version }}
+      id: install
+      shell: bash
+      env:
+        CONNOR_ACTION_VERSION: ${{ inputs.version }}
+        CONNOR_ACTION_SHA256: ${{ inputs.sha256 }}
+        CONNOR_ACTION_REPO: ${{ inputs.repository }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        fail() { echo "::error title=connor install::$*"; exit 1; }
+        case "$CONNOR_ACTION_VERSION" in
+          v[0-9]*) ;;
+          *) fail "input \`version\` must be a release tag such as v0.1.0-alpha.1 (got '$CONNOR_ACTION_VERSION')" ;;
+        esac
+        case "$RUNNER_OS/$RUNNER_ARCH" in
+          Linux/X64) target=x86_64-unknown-linux-gnu ;;
+          Linux/ARM64) target=aarch64-unknown-linux-gnu ;;
+          macOS/ARM64) target=aarch64-apple-darwin ;;
+          macOS/X64) target=x86_64-apple-darwin ;;
+          *) fail "no connor release binary for $RUNNER_OS/$RUNNER_ARCH" ;;
+        esac
+        name="connor-${CONNOR_ACTION_VERSION#v}-$target"
+        work="$RUNNER_TEMP/connor-action"
+        rm -rf "$work"
+        mkdir -p "$work/bin"
+        gh release download "$CONNOR_ACTION_VERSION" --repo "$CONNOR_ACTION_REPO" \
+          --pattern "$name.tar.gz" --pattern "$name.tar.gz.sha256" --dir "$work" \
+          || fail "cannot download $name.tar.gz from $CONNOR_ACTION_REPO@$CONNOR_ACTION_VERSION (does the release have this target, and can the token read it?)"
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual=$(sha256sum "$work/$name.tar.gz" | cut -d' ' -f1)
+        else
+          actual=$(shasum -a 256 "$work/$name.tar.gz" | cut -d' ' -f1)
+        fi
+        expected=$(cut -d' ' -f1 < "$work/$name.tar.gz.sha256")
+        if [ -n "$CONNOR_ACTION_SHA256" ]; then
+          expected=$(printf '%s' "$CONNOR_ACTION_SHA256" | tr 'A-F' 'a-f')
+        fi
+        if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+          fail "SHA-256 mismatch for $name.tar.gz: expected '$expected', got '$actual'"
+        fi
+        echo "sha256 ok: $actual  $name.tar.gz"
+        tar -xzf "$work/$name.tar.gz" -C "$work"
+        install -m 755 "$work/$name/connor" "$work/bin/connor"
+        "$work/bin/connor" --version
+        echo "$work/bin" >> "$GITHUB_PATH"
+        echo "sha256=$actual" >> "$GITHUB_OUTPUT"
+
+    - name: Cache .connor-cache
+      if: inputs.cache == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ${{ inputs.working-directory }}/.connor-cache
+        # Index files are named by a hash of their sources, so an older cache is safe to
+        # start from: connor reuses what still matches and rebuilds the rest.
+        key: connor-cache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ github.sha }}
+        restore-keys: |
+          connor-cache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-
+
+    - name: connor check
+      id: check
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        CONNOR_ACTION_ARGS: ${{ inputs.args }}
+        CONNOR_ACTION_SARIF: ${{ inputs.sarif }}
+      run: |
+        set -uo pipefail
+        # Word splitting is wanted: `args` holds several arguments.
+        # shellcheck disable=SC2086
+        connor check --trust $CONNOR_ACTION_ARGS
+        code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        if [ "$CONNOR_ACTION_SARIF" = true ]; then
+          sarif="$RUNNER_TEMP/connor-action/connor.sarif"
+          # The indexes are cached by the run above. SARIF always holds every stage.
+          # shellcheck disable=SC2086
+          connor check --trust $CONNOR_ACTION_ARGS --format sarif > "$sarif" 2>/dev/null || true
+          if [ -s "$sarif" ]; then
+            echo "sarif-file=$sarif" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=connor check::no SARIF output (connor check could not run)"
+          fi
+        fi
+        exit 0
+
+    - name: Upload SARIF
+      if: inputs.sarif == 'true' && steps.check.outputs.sarif-file != ''
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ steps.check.outputs.sarif-file }}
+        category: ${{ inputs.sarif-category }}
+
+    - name: Result
+      shell: bash
+      env:
+        CONNOR_ACTION_CODE: ${{ steps.check.outputs.exit-code }}
+      run: |
+        case "$CONNOR_ACTION_CODE" in
+          0) echo "connor check: no findings" ;;
+          1) echo "::error title=connor check::findings (exit 1); see the connor check step"; exit 1 ;;
+          *) echo "::error title=connor check::could not run, or some code was not indexed (exit $CONNOR_ACTION_CODE); see the connor check step"; exit "${CONNOR_ACTION_CODE:-2}" ;;
+        esac

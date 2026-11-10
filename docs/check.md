@@ -462,7 +462,70 @@ This repo runs `connor check` in `.github/workflows/ci.yml` (job `connor-check`)
     exit $code
 ```
 
-In another repo, build or install `connor` first, then use the same step.
+In another repo, use the action below, or install `connor` first
+(`scripts/install.sh`) and use the same step.
+
+### GitHub Action
+
+The repo root has a composite action (`action.yml`). One step installs a pinned `connor`
+release binary, checks its SHA-256, caches `.connor-cache`, and runs
+`connor check --trust`:
+
+```yaml
+jobs:
+  connor:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write   # only for `sarif: true`
+    steps:
+      - uses: actions/checkout@v4
+      # What the indexers need: rust-analyzer for Rust code, node_modules for TypeScript.
+      - run: rustup component add rust-analyzer
+      - run: npm ci
+      - uses: aiman2039/connor@v0.1.0-alpha.1
+        with:
+          version: v0.1.0-alpha.1
+          sarif: true
+```
+
+`@<ref>` picks the action (a tag or commit of this repository that has `action.yml`);
+`version` picks the release whose binary is installed. They can differ.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `version` | (required) | The release tag to install, for example `v0.1.0-alpha.1`. Not `latest`: a pinned tag only. |
+| `sha256` | empty | The expected SHA-256 of `connor-<version>-<target>.tar.gz` for the runner's target. Empty: the archive is checked against the `.sha256` file of the same release. Set it to pin the binary itself (one value per target, so one runner type). |
+| `args` | empty | More arguments for `connor check`: `--all`, `--new-since origin/main`, `--baseline connor-baseline.json`, `--fetch-tools`, `--skip-index typescript`. |
+| `working-directory` | `.` | The repo root to check. |
+| `cache` | `true` | Cache `<working-directory>/.connor-cache` with `actions/cache`. |
+| `sarif` | `false` | `true`: also run `connor check --format sarif` and upload it with `github/codeql-action/upload-sarif` (code scanning). The job needs `security-events: write`. |
+| `sarif-category` | `connor` | The code scanning category. |
+| `repository` | `aiman2039/connor` | Where the releases are. |
+| `token` | the job token | A token that can read the releases of `repository`. |
+
+Outputs: `exit-code` (0 no findings, 1 findings, 2 could not run or some code was not
+indexed) and `sarif-file`. The job fails when the exit code is not 0; with `sarif: true`
+the upload happens first, so the findings reach code scanning also when the job fails.
+
+- Targets: Linux x86_64 and arm64, macOS arm64 and x86_64 (the release targets).
+- The download uses `gh release download`, which GitHub-hosted runners have. A wrong
+  digest stops the job before anything is unpacked or run.
+- `--trust` is always passed: CI has no terminal for the trust prompt (see
+  [Trust](#trust)). Run the action only on code you would run CI on.
+- The action installs no indexer. Without `rust-analyzer` or `node_modules` the check
+  exits 2 and the log names the fix (see
+  [troubleshooting.md](troubleshooting.md#warning--not-found-its-components-are-not-indexed));
+  `args: --fetch-tools` lets Connor fetch its pinned `scip-typescript`.
+- The cache key holds the commit, with a restore key per OS, architecture and Connor
+  version. An older cache is safe: index files are named by a hash of their sources, so
+  Connor reuses what still matches and rebuilds the rest.
+- While this repository is private, another repository cannot use the action or read
+  the releases with its job token: allow access to the action in this repository's
+  Actions settings and pass a `token` that can read its releases.
+
+`scripts/checks/action-steps.sh` tests the action's steps without GitHub (a fake `gh`
+with a local release, a fake `connor`); CI runs it in the job `action`.
 
 ## Before you finish a change
 
