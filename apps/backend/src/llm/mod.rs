@@ -8,6 +8,7 @@
 mod accounts;
 mod adapter_version;
 mod anthropic;
+mod child_keys;
 mod default_provider;
 mod instances;
 mod limits;
@@ -31,6 +32,7 @@ use retry::{RetryHelpers, RetryPolicy};
 
 pub use accounts::{ApiAccount, InstanceKeyState};
 pub use anthropic::AnthropicClient;
+pub use child_keys::ProviderKeys;
 pub use default_provider::DefaultProvider;
 pub use instances::{
     ApiInstance, CliLaunch, InstanceConfig, InstanceDriver, InstanceHost, InstanceStatus,

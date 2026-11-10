@@ -83,7 +83,7 @@ impl Sandbox {
                 "--",
                 "true",
             ];
-            let works = Command::new("bwrap")
+            let works = crate::scope::ChildEnv::scrub(&mut Command::new("bwrap"))
                 .args(args)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())

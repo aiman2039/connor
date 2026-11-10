@@ -86,7 +86,7 @@ impl GitHelpers {
     /// `scope NUL key NUL` for each driver setting. Reading config runs nothing. On an old
     /// git, or outside a repo, the list is empty.
     fn repo_drivers(dir: &Path) -> String {
-        Command::new("git")
+        super::ChildEnv::scrub(&mut Command::new("git"))
             .args(["config", "--show-scope", "--name-only", "-z"])
             .args(["--get-regexp", DRIVER_KEYS])
             .current_dir(dir)

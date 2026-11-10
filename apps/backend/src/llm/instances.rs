@@ -346,9 +346,13 @@ impl ProviderInstances {
             return Ok(Self::default());
         };
         let loaded = match std::fs::read_to_string(&path) {
-            Ok(text) => Self::parse(&text).map_err(|err| LlmError::Config {
-                reason: format!("{}: {err}", path.display()),
-            })?,
+            Ok(text) => {
+                // Its `keyEnv` keys never reach a child process (#732).
+                crate::scope::ChildEnv::protect(super::ProviderKeys::names(Some(&text)));
+                Self::parse(&text).map_err(|err| LlmError::Config {
+                    reason: format!("{}: {err}", path.display()),
+                })?
+            }
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Self::default(),
             Err(err) => {
                 return Err(LlmError::Config {
