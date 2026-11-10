@@ -141,16 +141,19 @@ impl PriceTable {
             cache_write: Some(cache_write),
         };
         let rows = [
-            // Anthropic: cache writes (5 minutes) are 1.25 times the input price.
+            // Anthropic: https://platform.claude.com/docs/en/about-claude/pricing (accessed
+            // 2026-11-10); cache writes are the 5-minute rate, Haiku the up-to-100k-token rate.
             ("claude-opus-5-5", p(4.0, 20.0, 0.20, 5.0)),
-            ("claude-sonnet-5-5", p(2.0, 10.0, 0.20, 2.50)),
+            ("claude-sonnet-5-5", p(2.0, 10.0, 0.10, 2.50)),
             ("claude-haiku-5-5", p(0.10, 0.50, 0.01, 0.125)),
-            // OpenAI: no cache write fee.
+            // OpenAI: https://developers.openai.com/api/docs/pricing (standard tier, accessed
+            // 2026-11-10); no cache write fee.
             ("gpt-5", p(1.25, 10.0, 0.125, 1.25)),
             ("gpt-5-mini", p(0.25, 2.0, 0.025, 0.25)),
             ("gpt-5-nano", p(0.05, 0.40, 0.005, 0.05)),
-            // Google through OpenRouter (prompts up to 200k tokens).
-            ("gemini-2.5-pro", p(1.25, 10.0, 0.31, 1.25)),
+            // Google through OpenRouter: https://aistudio.google.com/docs/pricing (paid tier,
+            // prompts up to 200k tokens, accessed 2026-11-10); cache storage is not counted.
+            ("gemini-2.5-pro", p(1.25, 10.0, 0.125, 1.25)),
         ];
         let source = format!("built-in {PRICES_AS_OF}");
         let models = rows
