@@ -28,6 +28,7 @@ mod run_actions;
 mod runtime;
 mod search;
 mod setup;
+mod spec_api;
 mod usage;
 
 pub use account::{ProviderView, ProvidersView};
@@ -262,6 +263,8 @@ impl RouteHelpers {
             .route("/check/evidence", post(Self::run_evidence))
             .route("/check/history", get(Self::findings_trend))
             .route("/check/explain/{code}", get(Self::explain_code))
+            .route("/spec/propose", post(Self::propose_spec))
+            .route("/spec/apply", post(Self::apply_spec))
             .route("/commands", get(Self::list_commands))
             .route("/commands/expand", post(Self::expand_command))
             .route("/init", post(Self::init_spec))

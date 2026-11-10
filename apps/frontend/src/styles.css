@@ -946,6 +946,40 @@ button.scope-switch {
   gap: 8px;
 }
 
+.spec-dialog-bg {
+  position: fixed;
+  z-index: 60;
+}
+.spec-dialog {
+  max-width: 760px;
+  max-height: calc(100vh - 96px);
+  overflow: auto;
+}
+.spec-rule-change p {
+  margin: 0 0 4px;
+}
+.spec-tightens {
+  color: var(--ok);
+}
+.spec-weakens {
+  color: var(--warn);
+}
+.spec-preview-list {
+  margin: 0;
+  padding-left: 16px;
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+}
+.spec-added {
+  color: var(--danger);
+}
+.spec-removed {
+  color: var(--ok);
+}
+.spec-edit-link {
+  margin-left: 8px;
+  font-size: var(--fs-sm);
+}
 .fix-ends {
   display: flex;
   flex-wrap: wrap;

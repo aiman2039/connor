@@ -3,6 +3,7 @@ import { edgeDetails, evidenceFor, statusLabel, type Proposal, type proposalsByV
 import type { OverlayEdge } from './chart/claims.js';
 import { EdgeFindings } from './lens/EdgeFindings.js';
 import { CardFindings } from './fixthread/FixButtons.js';
+import { ExposeButton } from './specedit/SpecButtons.js';
 import { canDrill, hasSymbols } from './chart/componentLevel.js';
 import { EvidenceGroups } from './chart/EvidenceGroups.js';
 import { isUnexposed, unexposedUses } from './chart/exposure.js';
@@ -137,7 +138,8 @@ export function InspectorTab({
                     <li key={`${h.file}:${h.line}`} className="not-exposed">
                       <button className="linkish mono" title={h.help ?? undefined} onClick={() => openFileAt(h.file, h.line ?? 1)}>
                         {h.message}
-                      </button>
+                      </button>{' '}
+                      <ExposeButton finding={h} />
                     </li>
                   ))}
                 </ul>

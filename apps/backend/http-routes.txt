@@ -97,4 +97,6 @@ POST /api/requests/{id}/accept
 POST /api/requests/{id}/dismiss
 POST /api/revise
 GET /api/search
+POST /api/spec/apply
+POST /api/spec/propose
 GET /api/usage

@@ -108,6 +108,10 @@ fn typescript() -> String {
         crate::agent::RunActionView,
         crate::commands::CustomCommand,
         crate::explore::FilePreview,
+        super::spec_api::PreviewFinding,
+        super::spec_api::SpecPreview,
+        super::spec_api::SpecProposal,
+        super::spec_api::SpecApplied,
     );
     let mut out = String::from(
         "// Generated from the Rust API types by `CONNOR_UPDATE_CONTRACTS=1 cargo test -p connor-backend contract`.\n// Do not edit: `cargo test` fails when this file is stale.\n",

@@ -209,6 +209,13 @@ impl CheckHelpers {
         Ok(edges.into_iter().map(|e| (e.from, e.to)).collect())
     }
 
+    /// Every component folder (no indexers).
+    fn folder_names(workspace_root: &Path) -> Result<Vec<String>, BackendError> {
+        let folders = ComponentHelpers::scan(workspace_root)?;
+        let loaded = ComponentHelpers::load(workspace_root, &folders)?;
+        Ok(loaded.components.into_iter().map(|c| c.folder).collect())
+    }
+
     /// Blocking: what changed in each component's public API since `connor-api.json`, with
     /// its semver class and the users of each removed or changed item (`connor api diff`).
     /// `None` when the repo has no baseline file.
@@ -216,13 +223,8 @@ impl CheckHelpers {
         workspace_root: &Path,
         scip: &ScipIndex,
     ) -> Result<Option<Vec<crate::api::ComponentDrift>>, BackendError> {
-        let folders = ComponentHelpers::scan(workspace_root)?;
-        let loaded = ComponentHelpers::load(workspace_root, &folders)?;
-        let names: Vec<&str> = loaded
-            .components
-            .iter()
-            .map(|c| c.folder.as_str())
-            .collect();
+        let folders = Self::folder_names(workspace_root)?;
+        let names: Vec<&str> = folders.iter().map(String::as_str).collect();
         let graph = DependencyHelpers::load_scip(workspace_root, scip)?;
         DriftHelpers::drift(workspace_root, &names, &graph)
     }
@@ -232,13 +234,8 @@ impl CheckHelpers {
         workspace_root: &Path,
         scip: &ScipIndex,
     ) -> Result<ApiBaseline, BackendError> {
-        let folders = ComponentHelpers::scan(workspace_root)?;
-        let loaded = ComponentHelpers::load(workspace_root, &folders)?;
-        let names: Vec<&str> = loaded
-            .components
-            .iter()
-            .map(|c| c.folder.as_str())
-            .collect();
+        let folders = Self::folder_names(workspace_root)?;
+        let names: Vec<&str> = folders.iter().map(String::as_str).collect();
         let graph = DependencyHelpers::load_scip(workspace_root, scip)?;
         Ok(ApiHelpers::surface(&graph, &names))
     }
@@ -249,13 +246,8 @@ impl CheckHelpers {
         workspace_root: &Path,
         scip: &ScipIndex,
     ) -> Result<std::collections::BTreeMap<String, Vec<String>>, BackendError> {
-        let folders = ComponentHelpers::scan(workspace_root)?;
-        let loaded = ComponentHelpers::load(workspace_root, &folders)?;
-        let names: Vec<&str> = loaded
-            .components
-            .iter()
-            .map(|c| c.folder.as_str())
-            .collect();
+        let folders = Self::folder_names(workspace_root)?;
+        let names: Vec<&str> = folders.iter().map(String::as_str).collect();
         let graph = DependencyHelpers::load_scip(workspace_root, scip)?;
         Ok(ExposeHelpers::proposal(&names, &graph))
     }
@@ -320,13 +312,27 @@ impl CheckHelpers {
         scip: &ScipIndex,
         options: &CheckOptions,
     ) -> Result<CheckReport, BackendError> {
+        Self::run_preview(workspace_root, scip, options, None)
+    }
+
+    /// [`CheckHelpers::run_with`], reading `spec` instead of its component's `.connor.md`.
+    pub fn run_preview(
+        workspace_root: &Path,
+        scip: &ScipIndex,
+        options: &CheckOptions,
+        spec: Option<&crate::spec::Spec>,
+    ) -> Result<CheckReport, BackendError> {
         let CheckOptions { mode, today, .. } = options;
         let folders = ComponentHelpers::scan(workspace_root)?;
         let loaded = ComponentHelpers::load(workspace_root, &folders)?;
         let mut raw = ComponentHelpers::missing_connor(&folders);
         raw.extend(ComponentHelpers::oversized(workspace_root, &folders));
         raw.extend(loaded.diagnostics);
-        let components = loaded.components;
+        let mut components = loaded.components;
+        let preview = spec.map(|s| &s.component);
+        if let Some(c) = components.iter_mut().find(|c| preview == Some(&c.folder)) {
+            c.spec = spec.cloned();
+        }
         let input = StageInput {
             workspace_root,
             scip,
@@ -396,13 +402,8 @@ impl CheckHelpers {
         workspace_root: &Path,
         scip: &ScipIndex,
     ) -> Result<std::collections::BTreeMap<String, ComponentFacts>, BackendError> {
-        let folders = ComponentHelpers::scan(workspace_root)?;
-        let loaded = ComponentHelpers::load(workspace_root, &folders)?;
-        let names: Vec<&str> = loaded
-            .components
-            .iter()
-            .map(|c| c.folder.as_str())
-            .collect();
+        let folders = Self::folder_names(workspace_root)?;
+        let names: Vec<&str> = folders.iter().map(String::as_str).collect();
         let graph = DependencyHelpers::load_scip(workspace_root, scip)?;
         let edges = DependencyHelpers::collect(workspace_root, &graph, &names)?;
         Ok(ReviewHelpers::facts(&FactsInput {

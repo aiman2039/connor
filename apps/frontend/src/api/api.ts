@@ -22,6 +22,9 @@ import type {
   MentionsResponse,
   WorktreeDiff,
   RunActionView,
+  SpecApplied,
+  SpecEdit,
+  SpecProposal,
   PrDraft,
   PrPanel,
   ThreadForge,
@@ -168,6 +171,10 @@ export const api = {
   checkHistory: (limit = 20) => get<FindingsTrend>(`/api/check/history?limit=${limit}`),
   /** The page of `connor check --explain <code>`. */
   explainCode: (code: string) => get<CodeExplanation>(`/api/check/explain/${encodeURIComponent(code)}`),
+  /** A rule edit of one `.connor.md` as a reviewed diff with a check preview; writes nothing. */
+  proposeSpec: (component: string, edits: readonly SpecEdit[]) => post<SpecProposal>('/api/spec/propose', { component, edits }),
+  /** Writes the reviewed edit; refused (409) when the file changed since `base`. */
+  applySpec: (component: string, edits: readonly SpecEdit[], base: string) => post<SpecApplied>('/api/spec/apply', { component, edits, base }),
   /** Posts a `tracing` JSON-lines trace as is (no JSON wrapper). */
   runtime: (trace: Blob): Promise<RuntimeReport> =>
     request<RuntimeReport>('/api/graph/runtime', {

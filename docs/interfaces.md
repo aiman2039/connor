@@ -132,6 +132,20 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     reviewed. "Refresh stale" asks the model to rewrite stale descriptions (saved as
     `draft`).
   - Trace: walk calls and data flow from the selected node.
+- **Rule edits from the chart** (reviewed diffs): a card's menu has `Forbid dependency
+  on…` (pick a card), `Set layer…` and `Set effects…`; a check edge with a finding has
+  `Declare (uses)` (C0004) and `Allow <code> with reason…`; a hidden symbol in the edge
+  inspector has `Expose`; a `holds` claim has `Mark unverified…`, an `unverified` one
+  `Prove with a test…`. Each opens a dialog with the `.connor.md` diff, the `Tightens:` /
+  `Weakens:` lines, and `This edit adds 2 findings · removes 1` (a check run that reads the
+  edited spec from memory). Nothing is written before Apply. API: `POST /api/spec/propose
+  {component, edits}` gives `{file, base, diff, tightens, weakens, preview}`; `POST
+  /api/spec/apply {component, edits, base}` writes it and answers 409 when the file changed
+  since `base`. Edit kinds (`SpecEdit`, comment- and order-keeping): `add_uses`,
+  `remove_uses`, `add_never`, `remove_never`, `set_layer`, `add_tag`, `remove_tag`,
+  `add_expose`, `remove_expose`, `set_effects`, `add_allow` (reason, `until`),
+  `remove_allow`, `to_unverified`, `to_holds`. Only the ```` ```connor ```` block changes;
+  `.connor.jsonc` and its approval fields never do.
 - **Open a thread to fix**: every finding (the edge inspector, the card inspector's
   Findings) and every claim that is not proven (a `holds` or `unverified` statement with
   no proof, a violated or open claim; the inspector Rules section and the Claims tab) has
