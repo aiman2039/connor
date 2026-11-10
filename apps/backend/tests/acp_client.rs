@@ -605,7 +605,6 @@ fn serve_runs_a_cli_thread_with_a_live_ask_and_resumes_it() {
         return;
     }
     let dir = connor_backend::scope::TestRepo::new("acp-serve-cfg").canonical();
-    let exe = std::env::current_exe().unwrap();
     let config = dir.join("claude-config");
     std::fs::create_dir_all(&config).unwrap();
     let echo_config = dir.join("echo-config");
@@ -615,7 +614,7 @@ fn serve_runs_a_cli_thread_with_a_live_ask_and_resumes_it() {
             "fake": {
                 "driver": "claude-cli",
                 "displayName": "Fake CLI",
-                "command": [exe.display().to_string(), "fake_acp_agent", "--exact", "--nocapture", "--quiet"],
+                "command": [fake_adapter(&dir).display().to_string()],
                 "env": {
                     "CLAUDE_CONFIG_DIR": config.display().to_string(),
                     "CLAUDE_CODE_EXECUTABLE": "/bin/false",
@@ -625,7 +624,7 @@ fn serve_runs_a_cli_thread_with_a_live_ask_and_resumes_it() {
             "echo": {
                 "driver": "claude-cli",
                 "displayName": "Echo CLI",
-                "command": [exe.display().to_string(), "fake_acp_agent", "--exact", "--nocapture", "--quiet"],
+                "command": [fake_adapter(&dir).display().to_string()],
                 "env": {
                     "CLAUDE_CONFIG_DIR": echo_config.display().to_string(),
                     "CLAUDE_CODE_EXECUTABLE": "/bin/false",
@@ -658,12 +657,26 @@ fn run_child(dir: &Path, inner: &str, providers: &serde_json::Value, env: &[(&st
     assert!(String::from_utf8_lossy(&output.stdout).contains(&format!("{inner} ... ok")));
 }
 
+/// A fake adapter in `dir`: answers `--version` with a supported version and otherwise
+/// runs [`fake_acp_agent`] of this binary.
+fn fake_adapter(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let exe = std::env::current_exe().unwrap();
+    let path = dir.join("fake-claude-agent-acp");
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 0.104.1; exit 0; fi\nexec '{}' fake_acp_agent --exact --nocapture --quiet \"$@\"\n",
+        exe.display()
+    );
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
 /// A fake Claude CLI instance on its own account folder, serving `scenario`.
 fn fake_instance(folder: &Path, scenario: &str) -> serde_json::Value {
-    let exe = std::env::current_exe().unwrap();
     serde_json::json!({
         "driver": "claude-cli",
-        "command": [exe.display().to_string(), "fake_acp_agent", "--exact", "--nocapture", "--quiet"],
+        "command": [fake_adapter(folder.parent().unwrap()).display().to_string()],
         "env": {
             "CLAUDE_CONFIG_DIR": folder.display().to_string(),
             "CLAUDE_CODE_EXECUTABLE": "/bin/false",

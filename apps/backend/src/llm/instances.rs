@@ -5,6 +5,8 @@
 //! The user installs the CLI and the adapter and signs in with the vendor's own flow;
 //! Connor only finds the programs (`which`), never bundles them, never signs in, and never
 //! reads or copies credentials.
+//! An adapter older than the supported version, or one whose `--version` cannot be read,
+//! makes the instance unavailable (`adapter_version.rs`).
 //!
 //! An API instance (`anthropic-api`, `openai-api`, `openrouter-api`) is one more account of
 //! an API provider, run by Connor's own loop. Threads name it `<provider>:<id>`
@@ -35,6 +37,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::adapter_version::{AdapterVersions, VERSION_TIMEOUT, VERSIONS};
 use super::{LlmError, Provider};
 
 /// Names another instances file.
@@ -217,6 +220,8 @@ pub trait InstanceHost {
     fn find(&self, program: &str) -> Option<PathBuf>;
     fn home(&self) -> Option<PathBuf>;
     fn exists(&self, path: &Path) -> bool;
+    /// What `adapter --version` prints, or why it could not run. Never starts a session.
+    fn adapter_version(&self, adapter: &Path) -> Result<String, String>;
 }
 
 /// The real host: `which`, `HOME` and the file system.
@@ -233,6 +238,10 @@ impl InstanceHost for SystemHost {
 
     fn exists(&self, path: &Path) -> bool {
         path.exists()
+    }
+
+    fn adapter_version(&self, adapter: &Path) -> Result<String, String> {
+        VERSIONS.read(adapter, VERSION_TIMEOUT)
     }
 }
 
@@ -293,8 +302,9 @@ impl ProviderInstances {
         self.instances.iter().find(|i| i.id == id)
     }
 
-    /// One status per CLI instance. Looks up programs and folders only: it never starts
-    /// the adapter, a session or a login. (API instances: `ModelPool::instance_keys`.)
+    /// One status per CLI instance. Looks up programs and folders and asks the adapter
+    /// for `--version` (kept per adapter file): it never starts a session or a login.
+    /// (API instances: `ModelPool::instance_keys`.)
     pub fn statuses(&self, host: &dyn InstanceHost) -> Vec<InstanceStatus> {
         self.instances
             .iter()
@@ -424,6 +434,11 @@ impl ProviderInstance {
                 "CLAUDE_CODE_EXECUTABLE".to_string(),
                 claude.display().to_string(),
             );
+        }
+        if let Some(adapter) = argv.first() {
+            AdapterVersions::check(driver, Path::new(adapter), |path| {
+                host.adapter_version(path)
+            })?;
         }
         Ok(CliLaunch {
             instance: self.id.clone(),
@@ -601,6 +616,7 @@ mod tests {
     struct FakeHost {
         programs: BTreeSet<&'static str>,
         paths: BTreeSet<PathBuf>,
+        version: &'static str,
     }
 
     impl FakeHost {
@@ -608,6 +624,7 @@ mod tests {
             Self {
                 programs: programs.iter().copied().collect(),
                 paths: paths.iter().map(PathBuf::from).collect(),
+                version: "9.0.0",
             }
         }
     }
@@ -623,6 +640,9 @@ mod tests {
         }
         fn exists(&self, path: &Path) -> bool {
             self.paths.contains(path)
+        }
+        fn adapter_version(&self, _: &Path) -> Result<String, String> {
+            Ok(self.version.to_string())
         }
     }
 
@@ -701,6 +721,35 @@ mod tests {
             .launch(&no_cli)
             .unwrap_err();
         assert!(reason.contains("`claude` CLI is not installed"), "{reason}");
+    }
+
+    #[test]
+    fn an_old_or_unreadable_adapter_version_makes_the_instance_unavailable() {
+        let instances = ProviderInstances::parse(TWO_CLAUDE).unwrap();
+        let mut host = FakeHost::new(
+            &["claude", "claude-agent-acp", "codex-acp"],
+            &[
+                "/home/u/.claude-work",
+                "/home/u/.codex-a",
+                "/home/u/.codex-a/auth.json",
+            ],
+        );
+        host.version = "0.102.0";
+        let work = &instances.statuses(&host)[1];
+        assert!(!work.available, "{work:?}");
+        let reason = work.reason.as_deref().unwrap();
+        assert!(
+            reason.starts_with("claude-agent-acp 0.102.0 is older than the supported 0.103.0"),
+            "{reason}"
+        );
+        host.version = "Usage: claude-agent-acp [options]";
+        let reason = instances.get("codex-a").unwrap().launch(&host).unwrap_err();
+        assert!(
+            reason.starts_with("could not read the version of `codex-acp`"),
+            "{reason}"
+        );
+        host.version = "@agentclientprotocol/codex-acp 2.6.0";
+        assert!(instances.get("codex-a").unwrap().launch(&host).is_ok());
     }
 
     #[test]
