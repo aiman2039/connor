@@ -920,9 +920,10 @@ and a module name exposes the items in it. A component without `expose` limits n
 
 Connor checks the same references as the dependency rules (calls, types, constants,
 statics, enum variants), from the SCIP index. A reference from a component's own
-sub-components does not count; they are inside it. The check reports one finding per
-using component, owner and symbol, at the first reference. An `expose` name that names
-no symbol of the component outside tests is also C0019.
+sub-components does not count; they are inside it. A use of a test-only symbol (a
+helper under `#[cfg(test)]`) does not count either: it is not API. The check reports
+one finding per using component, owner and symbol, at the first reference. An `expose`
+name that names no symbol of the component outside tests is also C0019.
 
 Why it matters: without a public surface, agents and people reach into the internals of
 a component, and every internal change then breaks other components.
