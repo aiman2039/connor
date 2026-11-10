@@ -742,6 +742,14 @@ You install the CLI and the adapter and sign in with the vendor's own flow; Conn
 them on `PATH`, never bundles them, never signs in, and never reads, copies or stores
 credentials. The env and `/login` API providers above stay as they are.
 
+No file needed for the usual setup: with the default file, Connor lists `claude` (when
+`claude-agent-acp` and `claude` are on `PATH`), `codex` (`codex-acp`) and `opencode`
+(`opencode`) with each driver's defaults, unless the file configures an instance of that
+driver or with that id. A file named with `CONNOR_PROVIDERS` is the whole list. Claude Code
+and Codex speak ACP only through an adapter (OpenCode has its own): `connor init` offers
+`npm install -g @agentclientprotocol/claude-agent-acp` / `…/codex-acp` when the CLI is
+installed and its adapter is not (asks first; without a terminal it prints the command).
+
 Instances are in `~/.connor/providers.jsonc` (`CONNOR_PROVIDERS` names another file).
 Each one is one account with its own config folder:
 
@@ -829,11 +837,11 @@ Each one is one account with its own config folder:
 
 #### OpenCode (`opencode-cli`)
 
-No setup needed: when `opencode` is on `PATH` and `~/.connor/providers.jsonc` has no
-`opencode-cli` instance (and no instance `opencode`), Connor lists instance `opencode`
-("OpenCode") with the defaults below. A file named with `CONNOR_PROVIDERS` is the whole
-list (no detection). Connor creates its folder `~/.connor/opencode` on first use; a folder
-elsewhere must exist.
+Detected as instance `opencode` (above). Connor creates its folder `~/.connor/opencode`
+on first use; a folder elsewhere must exist. That folder has none of your OpenCode logins
+(OpenCode 2.2.6 keeps them in its database, next to the saved approvals, and
+`opencode auth export` does not export them), so it offers OpenCode's free models,
+providers from your global config, and keys from your environment.
 
 Model: `"model": "provider/model"` in the instance (as `opencode models` lists it) is
 selected in each session; a model the session does not offer stops the turn. Without it,
