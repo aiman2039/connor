@@ -1,8 +1,11 @@
+import { useState } from 'react';
+
 import type { AgentThreadView, WorktreeDiff } from '../../api/types.js';
 import { deleteConfirmText } from '../../commands/accountCommands.js';
 import { PrPanel } from '../../forge/PrPanel.js';
 import { mergeCommand, threadTitle } from '../agentView.js';
 import { RunActionsBar } from '../RunActionsBar.js';
+import { ApplyPanel } from './ApplyPanel.js';
 
 interface Props {
   thread: AgentThreadView;
@@ -18,12 +21,15 @@ interface Props {
   deleteThread: (force: boolean) => Promise<void>;
   setNotes: (notes: string[]) => void;
   setInput: (text: string) => void;
+  /** The thread after "Apply to main checkout". */
+  onApplied: (thread: AgentThreadView) => void;
 }
 
-/** The thread's worktree row (branch, diff, merge command, remove), its run actions and
- *  pull request rows, and the delete confirm row. */
+/** The thread's worktree row (branch, diff, merge command, apply to main checkout, remove),
+ *  its run actions and pull request rows, and the delete confirm row. */
 export function WorktreeBar(p: Props) {
-  const { thread, mainId, busy, diff, toggleDiff, removing, setRemoving, removeWorktree, deleting, setDeleting, deleteThread, setNotes, setInput } = p;
+  const { thread, mainId, busy, diff, toggleDiff, removing, setRemoving, removeWorktree, deleting, setDeleting, deleteThread, setNotes, setInput, onApplied } = p;
+  const [applying, setApplying] = useState(false);
   return (
     <>
       {thread.worktree && (
@@ -46,6 +52,13 @@ export function WorktreeBar(p: Props) {
                 }}
               >
                 Copy merge
+              </button>
+              <button
+                className={`sm ghost${applying ? ' on' : ''}`}
+                title="Preview, then confirm: bring this branch's commits into the branch of your main checkout"
+                onClick={() => setApplying((a) => !a)}
+              >
+                Apply…
               </button>
               {removing === 'confirm' && (
                 <>
@@ -76,6 +89,7 @@ export function WorktreeBar(p: Props) {
           )}
         </div>
       )}
+      {thread.worktree && applying && <ApplyPanel threadId={thread.id} busy={!!busy} onApplied={onApplied} onClose={() => setApplying(false)} />}
       {thread.worktree?.exists && <RunActionsBar threadId={thread.id} />}
       {thread.worktree?.exists && <PrPanel threadId={thread.id} busy={!!busy} onPrompt={(text) => setInput(text)} />}
 

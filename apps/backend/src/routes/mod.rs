@@ -32,6 +32,7 @@ mod search;
 mod setup;
 mod spec_api;
 mod usage;
+mod worktree_apply;
 
 pub use account::{ProviderView, ProvidersView};
 pub use agent::{AgentModelOption, AgentModels};
@@ -348,6 +349,10 @@ impl RouteHelpers {
             .route(
                 "/agent/threads/{id}/worktree",
                 post(Self::agent_thread_worktree),
+            )
+            .route(
+                "/agent/threads/{id}/apply",
+                get(Self::preview_worktree_apply).post(Self::apply_worktree),
             )
             .route("/agent/threads/{id}/forge", get(Self::thread_forge))
             .route("/agent/threads/{id}/pr", post(Self::create_pr))

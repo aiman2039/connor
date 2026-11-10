@@ -48,7 +48,10 @@ impl From<QueueStoreError> for BackendError {
 impl From<WorktreeError> for BackendError {
     fn from(err: WorktreeError) -> Self {
         match err {
-            WorktreeError::Dirty { .. } | WorktreeError::BranchGone { .. } => Self::Conflict {
+            WorktreeError::Dirty { .. }
+            | WorktreeError::BranchGone { .. }
+            | WorktreeError::ApplyRefused { .. }
+            | WorktreeError::ApplyFailed { .. } => Self::Conflict {
                 reason: err.to_string(),
             },
             other => Self::Provider {

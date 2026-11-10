@@ -12,6 +12,8 @@ POST /api/agent/queues/open
 GET /api/agent/threads
 POST /api/agent/threads
 GET /api/agent/threads/{id}
+GET /api/agent/threads/{id}/apply
+POST /api/agent/threads/{id}/apply
 POST /api/agent/threads/{id}/archive
 GET /api/agent/threads/{id}/attachments/{sha}
 POST /api/agent/threads/{id}/cancel

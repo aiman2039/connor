@@ -1,7 +1,8 @@
 //! One git worktree and branch per agent thread: `.connor-state/worktrees/<id>` on branch
 //! `connor/<id>`. The agent's tools, sandbox, checks and hooks run in the worktree, so
-//! parallel threads cannot clash. Connor never merges a branch; that is the user's call
-//! (`git merge connor/<id>` or a pull request).
+//! parallel threads cannot clash. Connor never merges a branch by itself; that is the
+//! user's call: `git merge connor/<id>`, a pull request, or "Apply to main checkout"
+//! (`worktree_apply.rs`: a preview, then only the user's confirm applies it).
 //!
 //! Worktrees are used only when the workspace root is the git top-level and HEAD has a
 //! commit. `CONNOR_WORKTREES=off` turns them off for new threads.
@@ -108,6 +109,10 @@ pub enum WorktreeError {
         "branch `{branch}` of this thread is gone, so its worktree cannot be restored; fork the thread or start a new one"
     )]
     BranchGone { branch: String },
+    #[error("cannot apply to the main checkout: {reason}")]
+    ApplyRefused { reason: String },
+    #[error("apply to the main checkout: {reason}")]
+    ApplyFailed { reason: String },
 }
 
 pub struct WorktreeHelpers;
@@ -326,7 +331,7 @@ impl WorktreeHelpers {
     }
 
     /// The paths of `git status --porcelain -z`; a rename or copy gives its new path.
-    fn status_paths(status: &str) -> Vec<String> {
+    pub(in crate::agent) fn status_paths(status: &str) -> Vec<String> {
         let mut fields = status.split('\0').filter(|f| !f.is_empty());
         let mut paths = Vec::new();
         while let Some(entry) = fields.next() {
@@ -499,7 +504,10 @@ impl WorktreeHelpers {
         top.is_some() && top == root.canonicalize().ok()
     }
 
-    fn rev_parse(root: &Path, reference: &str) -> Result<String, WorktreeError> {
+    pub(in crate::agent) fn rev_parse(
+        root: &Path,
+        reference: &str,
+    ) -> Result<String, WorktreeError> {
         let spec = format!("{reference}^{{commit}}");
         Self::git(root, &["rev-parse", "--verify", "--quiet", &spec]).map(|s| s.trim().to_string())
     }
@@ -522,7 +530,7 @@ impl WorktreeHelpers {
         }
     }
 
-    fn git(dir: &Path, args: &[&str]) -> Result<String, WorktreeError> {
+    pub(in crate::agent) fn git(dir: &Path, args: &[&str]) -> Result<String, WorktreeError> {
         let out = Self::output(dir, args)?;
         if !out.status.success() {
             return Err(Self::failed(dir, args, &out));
@@ -530,7 +538,10 @@ impl WorktreeHelpers {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
-    fn output(dir: &Path, args: &[&str]) -> Result<std::process::Output, WorktreeError> {
+    pub(in crate::agent) fn output(
+        dir: &Path,
+        args: &[&str],
+    ) -> Result<std::process::Output, WorktreeError> {
         Self::output_within(dir, args, GIT_TIMEOUT)
     }
 
@@ -588,7 +599,11 @@ impl WorktreeHelpers {
         })
     }
 
-    fn failed(dir: &Path, args: &[&str], out: &std::process::Output) -> WorktreeError {
+    pub(in crate::agent) fn failed(
+        dir: &Path,
+        args: &[&str],
+        out: &std::process::Output,
+    ) -> WorktreeError {
         WorktreeError::Git {
             args: args.join(" "),
             dir: dir.display().to_string(),

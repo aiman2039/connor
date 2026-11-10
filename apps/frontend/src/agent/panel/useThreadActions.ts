@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 
 import { parseModelKey, modelLabel } from '../../api/agentModels.js';
 import { api } from '../../api/api.js';
-import type { AgentDecision, AgentEvent, AgentModelChoice, AgentRunResponse, AgentRunStarted, ChangeRequest, CommandCatalog, WorktreeDiff } from '../../api/types.js';
+import type { AgentDecision, AgentEvent, AgentModelChoice, AgentRunResponse, AgentRunStarted, AgentThreadView, ChangeRequest, CommandCatalog, WorktreeDiff } from '../../api/types.js';
 import { accountApi } from '../../commands/accountCommands.js';
 import { findCommand, suggestCommand } from '../../commands/commands.js';
 import type { InspectView } from '../../commands/inspectCommands.js';
@@ -134,6 +134,13 @@ export function useThreadActions(c: ActionInputs) {
       if (!force && text.includes('409')) setRemoving('dirty');
       else setError(describeError(e));
     }
+  }
+
+  /** "Apply to main checkout" is done: show the thread as it is now. */
+  function appliedToMain(view: AgentThreadView) {
+    applyThread(view);
+    setRemoving('idle');
+    setDiff(null);
   }
 
   async function startThread(scope: string, goal: string, context?: string, model?: string) {
@@ -546,6 +553,7 @@ export function useThreadActions(c: ActionInputs) {
     dismissRequest,
     toggleDiff,
     removeWorktree,
+    appliedToMain,
     startThread,
     startFromIssue,
     continueWith,

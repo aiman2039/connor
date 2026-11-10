@@ -21,6 +21,7 @@ mod threads;
 mod toolbox;
 mod turn_gate;
 mod worktree;
+mod worktree_apply;
 mod worktrees;
 
 use threads::{
@@ -80,5 +81,8 @@ pub use turn_gate::{
 };
 pub use usage_report::{InstanceUsage, UsageReport};
 pub use worktree::{NewWorktree, ThreadWorktree, WorktreeDiff, WorktreeError, WorktreeHelpers};
+pub use worktree_apply::{
+    ApplyAsk, ApplyCommit, ApplyConfirm, ApplyMethod, ApplyOutcome, ApplyPreview,
+};
 pub use worktrees::actions::{RunActionState, RunActionView, RunActions, STOP_GRACE};
 pub use worktrees::scripts::WorktreeScriptHelpers;
