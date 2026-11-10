@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { IDLE_RUN, byAttention, runStateReducer, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip } from './agentView.js';
+import { IDLE_RUN, byAttention, runStateReducer, statusPrefix, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip } from './agentView.js';
 import type { AgentThreadHeader, AgentThreadStatus, TranscriptEntry } from '../api/types.js';
 
 describe('agent view helpers', () => {
@@ -198,6 +198,12 @@ describe('threadTree', () => {
       'main',
     );
     expect(tree.map((n) => n.thread.id)).toEqual(['old', 'ask', 'bad', 'fin', 'run', 'main']);
+  });
+
+  it('prefixes a row with its state unless idle', () => {
+    expect(statusPrefix({ status: 'error' })).toBe('error · ');
+    expect(statusPrefix({ status: 'idle' })).toBe('');
+    expect(statusPrefix({})).toBe('');
   });
 
   it('sorts a flat list by attention, then newest first', () => {

@@ -8,7 +8,7 @@ import { setupApi } from './commands/setupCommands.js';
 
 /** CodeMirror is large; load the editor only when a file opens. */
 const FileEditor = lazy(() => import('./files/FileEditor.js'));
-import { byAttention, scopeForNode } from './agent/agentView.js';
+import { byAttention, scopeForNode, statusPrefix } from './agent/agentView.js';
 import { ContextMenu, type MenuItem } from './ui/ContextMenu.js';
 import {
   applySelect,
@@ -2120,7 +2120,7 @@ export default function App() {
                       >
                         <span className="thread-title">{t.title || t.goal || t.preview || t.id}</span>
                         <span className="thread-meta">
-                          {t.status && t.status !== 'idle' ? `${t.status} · ` : ''}
+                          {statusPrefix(t)}
                           {displayScope(t.scope ?? '.')} · {queueCounts[t.id] ?? 0} items
                         </span>
                       </button>

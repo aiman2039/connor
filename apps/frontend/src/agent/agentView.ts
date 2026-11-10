@@ -176,6 +176,11 @@ function subtreeRanks(threads: readonly AgentThreadHeader[]): Map<string, number
   return ranks;
 }
 
+/** `blocked · ` and the like before a list row's details; empty for an idle thread. */
+export function statusPrefix(thread: Pick<AgentThreadHeader, 'status'>): string {
+  return thread.status && thread.status !== 'idle' ? `${thread.status} · ` : '';
+}
+
 /** A flat thread list (the sidebar) by attention, then last activity, newest first. */
 export function byAttention<T extends AgentThreadHeader>(threads: readonly T[]): T[] {
   const rank = (t: AgentThreadHeader) => ATTENTION_RANK[t.status ?? 'idle'];
