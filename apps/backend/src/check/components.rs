@@ -558,7 +558,11 @@ impl ComponentHelpers {
 
     /// True when `path` is strictly inside `folder` (everything but `.` is inside `.`).
     pub(super) fn is_inside(path: &str, folder: &str) -> bool {
-        folder == "." && path != "." || path.starts_with(&format!("{folder}/"))
+        if folder == "." {
+            return path != ".";
+        }
+        path.strip_prefix(folder)
+            .is_some_and(|rest| rest.starts_with('/'))
     }
 
     /// `name` inside `folder`, repo-relative (`name` alone for the root).
@@ -574,6 +578,17 @@ impl ComponentHelpers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inside_means_strictly_below_the_folder() {
+        assert!(ComponentHelpers::is_inside("a/b", "a"));
+        assert!(ComponentHelpers::is_inside("a/b/c.rs", "a/b"));
+        assert!(ComponentHelpers::is_inside("x", "."));
+        assert!(!ComponentHelpers::is_inside("a", "a"));
+        assert!(!ComponentHelpers::is_inside("ab/c", "a"));
+        assert!(!ComponentHelpers::is_inside("a", "a/b"));
+        assert!(!ComponentHelpers::is_inside(".", "."));
+    }
 
     #[test]
     fn mcp_server_with_empty_command_is_c0002() {

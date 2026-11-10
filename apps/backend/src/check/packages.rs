@@ -284,7 +284,11 @@ impl PackageHelpers {
                 "npm" => PackageManager::Npm,
                 _ => continue,
             };
-            if DependencyHelpers::owner(input.folders, &r.from_file) != Some(component) {
+            // The cheap test first: only a file inside the component can belong to it.
+            let inside = component == "."
+                || r.from_file == component
+                || ComponentHelpers::is_inside(&r.from_file, component);
+            if !inside || DependencyHelpers::owner(input.folders, &r.from_file) != Some(component) {
                 continue;
             }
             out.push(Used {
