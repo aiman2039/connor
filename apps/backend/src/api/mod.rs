@@ -34,6 +34,14 @@ mod diff;
 mod modules;
 mod surface;
 mod typescript;
+mod wire;
+mod wire_diff;
+mod wire_parse;
+
+pub use wire::{
+    Direction, WIRE_FILE, WIRE_VERSION, WireChange, WireDef, WireHelpers, WireObject, WireSnapshot,
+    WireType,
+};
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -193,3 +201,5 @@ impl ApiHelpers {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wire_tests;

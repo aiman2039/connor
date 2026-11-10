@@ -6819,6 +6819,264 @@
         "kind": "StaticMethod",
         "name": "surface",
         "signature": "pub fn surface(workspace_root: &Path, graph: &ScipGraph, folders: &[&str]) -> ApiBaseline"
+      },
+      {
+        "path": "connor_backend::api::wire",
+        "kind": "Constant",
+        "name": "WIRE_FILE",
+        "signature": "pub const WIRE_FILE: &str"
+      },
+      {
+        "path": "connor_backend::api::wire",
+        "kind": "Constant",
+        "name": "WIRE_VERSION",
+        "signature": "pub const WIRE_VERSION: u32"
+      },
+      {
+        "path": "connor_backend::api::wire",
+        "kind": "Enum",
+        "name": "Direction",
+        "signature": "pub enum Direction"
+      },
+      {
+        "path": "connor_backend::api::wire",
+        "kind": "Enum",
+        "name": "WireType",
+        "signature": "pub enum WireType"
+      },
+      {
+        "path": "connor_backend::api::wire",
+        "kind": "Struct",
+        "name": "WireChange",
+        "signature": "pub struct WireChange"
+      },
+      {
+        "path": "connor_backend::api::wire",
+        "kind": "Struct",
+        "name": "WireDef",
+        "signature": "pub struct WireDef"
+      },
+      {
+        "path": "connor_backend::api::wire",
+        "kind": "Struct",
+        "name": "WireHelpers",
+        "signature": "pub struct WireHelpers"
+      },
+      {
+        "path": "connor_backend::api::wire",
+        "kind": "Struct",
+        "name": "WireObject",
+        "signature": "pub struct WireObject"
+      },
+      {
+        "path": "connor_backend::api::wire",
+        "kind": "Struct",
+        "name": "WireSnapshot",
+        "signature": "pub struct WireSnapshot"
+      },
+      {
+        "path": "connor_backend::api::wire::Direction",
+        "kind": "EnumMember",
+        "name": "Both",
+        "signature": "Both"
+      },
+      {
+        "path": "connor_backend::api::wire::Direction",
+        "kind": "EnumMember",
+        "name": "Reply",
+        "signature": "Reply"
+      },
+      {
+        "path": "connor_backend::api::wire::Direction",
+        "kind": "EnumMember",
+        "name": "Request",
+        "signature": "Request"
+      },
+      {
+        "path": "connor_backend::api::wire::Direction",
+        "kind": "Method",
+        "name": "name",
+        "signature": "pub fn name(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::api::wire::WireChange",
+        "kind": "Field",
+        "name": "bump",
+        "signature": "pub bump: Bump"
+      },
+      {
+        "path": "connor_backend::api::wire::WireChange",
+        "kind": "Field",
+        "name": "change",
+        "signature": "pub change: String"
+      },
+      {
+        "path": "connor_backend::api::wire::WireChange",
+        "kind": "Field",
+        "name": "direction",
+        "signature": "pub direction: Direction"
+      },
+      {
+        "path": "connor_backend::api::wire::WireChange",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::api::wire::WireDef",
+        "kind": "Field",
+        "name": "direction",
+        "signature": "pub direction: Direction"
+      },
+      {
+        "path": "connor_backend::api::wire::WireDef",
+        "kind": "Field",
+        "name": "schema",
+        "signature": "pub schema: WireType"
+      },
+      {
+        "path": "connor_backend::api::wire::WireHelpers",
+        "kind": "StaticMethod",
+        "name": "bump",
+        "signature": "pub fn bump(changes: &[WireChange]) -> Option<Bump>"
+      },
+      {
+        "path": "connor_backend::api::wire::WireHelpers",
+        "kind": "StaticMethod",
+        "name": "current",
+        "signature": "pub fn current(workspace_root: &Path, sources: &[String], requests: &[String]) -> Result<WireSnapshot, BackendError>"
+      },
+      {
+        "path": "connor_backend::api::wire::WireHelpers",
+        "kind": "StaticMethod",
+        "name": "diff",
+        "signature": "pub fn diff(snapshot: &WireSnapshot, current: &WireSnapshot) -> Vec<WireChange>"
+      },
+      {
+        "path": "connor_backend::api::wire::WireHelpers",
+        "kind": "StaticMethod",
+        "name": "read",
+        "signature": "pub fn read(workspace_root: &Path) -> Result<Option<WireSnapshot>, BackendError>"
+      },
+      {
+        "path": "connor_backend::api::wire::WireHelpers",
+        "kind": "StaticMethod",
+        "name": "write",
+        "signature": "pub fn write(workspace_root: &Path, snapshot: &WireSnapshot) -> Result<(), BackendError>"
+      },
+      {
+        "path": "connor_backend::api::wire::WireObject",
+        "kind": "Field",
+        "name": "properties",
+        "signature": "pub properties: BTreeMap<String, WireType, Global>"
+      },
+      {
+        "path": "connor_backend::api::wire::WireObject",
+        "kind": "Field",
+        "name": "required",
+        "signature": "pub required: BTreeSet<String, Global>"
+      },
+      {
+        "path": "connor_backend::api::wire::WireSnapshot",
+        "kind": "Field",
+        "name": "defs",
+        "signature": "pub defs: BTreeMap<String, WireDef, Global>"
+      },
+      {
+        "path": "connor_backend::api::wire::WireSnapshot",
+        "kind": "Field",
+        "name": "requests",
+        "signature": "pub requests: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::api::wire::WireSnapshot",
+        "kind": "Field",
+        "name": "sources",
+        "signature": "pub sources: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::api::wire::WireType",
+        "kind": "EnumMember",
+        "name": "AllOf",
+        "signature": "AllOf(Vec<WireType>)"
+      },
+      {
+        "path": "connor_backend::api::wire::WireType",
+        "kind": "EnumMember",
+        "name": "Any",
+        "signature": "Any"
+      },
+      {
+        "path": "connor_backend::api::wire::WireType",
+        "kind": "EnumMember",
+        "name": "AnyOf",
+        "signature": "AnyOf(Vec<WireType>)"
+      },
+      {
+        "path": "connor_backend::api::wire::WireType",
+        "kind": "EnumMember",
+        "name": "Array",
+        "signature": "Array(Box<WireType>)"
+      },
+      {
+        "path": "connor_backend::api::wire::WireType",
+        "kind": "EnumMember",
+        "name": "Const",
+        "signature": "Const(String)"
+      },
+      {
+        "path": "connor_backend::api::wire::WireType",
+        "kind": "EnumMember",
+        "name": "Map",
+        "signature": "Map(Box<WireType>)"
+      },
+      {
+        "path": "connor_backend::api::wire::WireType",
+        "kind": "EnumMember",
+        "name": "Null",
+        "signature": "Null"
+      },
+      {
+        "path": "connor_backend::api::wire::WireType",
+        "kind": "EnumMember",
+        "name": "Object",
+        "signature": "Object(WireObject)"
+      },
+      {
+        "path": "connor_backend::api::wire::WireType",
+        "kind": "EnumMember",
+        "name": "Other",
+        "signature": "Other(String)"
+      },
+      {
+        "path": "connor_backend::api::wire::WireType",
+        "kind": "EnumMember",
+        "name": "Prim",
+        "signature": "Prim(String)"
+      },
+      {
+        "path": "connor_backend::api::wire::WireType",
+        "kind": "EnumMember",
+        "name": "Ref",
+        "signature": "Ref(String)"
+      },
+      {
+        "path": "connor_backend::api::wire::WireType",
+        "kind": "EnumMember",
+        "name": "Tuple",
+        "signature": "Tuple(Vec<WireType>)"
+      },
+      {
+        "path": "connor_backend::api::wire::WireType",
+        "kind": "Method",
+        "name": "to_json",
+        "signature": "pub fn to_json(&self) -> Value"
+      },
+      {
+        "path": "connor_backend::api::wire::WireType",
+        "kind": "StaticMethod",
+        "name": "from_json",
+        "signature": "pub fn from_json(value: &Value) -> Option<Self>"
       }
     ],
     "apps/backend/src/check": [

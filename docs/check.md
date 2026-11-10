@@ -414,7 +414,8 @@ member.
     connor api diff          # what changed since the snapshot
     connor api diff --format json
 
-`api diff` exits 0 = no drift, 1 = drift, 2 = no baseline or could not run.
+`api diff` exits 0 = no drift, 1 = drift (also wire changes, below), 2 = no baseline or
+could not run.
 
 Each component's change has a semver class: an item removed or with a changed signature
 is `major`, only added items is `minor`. For each removed or changed item, the diff lists
@@ -445,6 +446,36 @@ component's `.connor.md` to start an `expose` list (C0019):
     $ connor api expose apps/backend/src/api
     apps/backend/src/api
       expose ApiBaseline, ApiHelpers, BASELINE_FILE, ComponentDrift
+
+### HTTP wire compatibility
+
+`connor-wire.json` at the repo root is a JSON Schema snapshot (draft 2020-12, one entry
+in `$defs` per type) of the request and reply types of an HTTP API, read from TypeScript
+type declarations such as the `ts-rs` files `cargo test` keeps in sync with the Rust
+types. Connor reads the `export type X = …;` text only: no index, no repo code, so
+`--wire` needs no trust. `x-connor.sources` (file globs, `*` in the file name only, inside
+the repo) and `x-connor.requests` (name patterns of the request bodies, `*` = any text) are
+kept in the file. A type a request body reaches is a request type, a type another type
+reaches is a reply type, a type reached from both is `both` (`x-direction`).
+
+    connor api snapshot --wire --wire-source 'apps/frontend/src/api/generated-*.ts' --wire-request '*Body'
+    connor api snapshot --wire   # later: same sources and patterns
+    connor api diff --wire       # changes since the snapshot; exits 0, 1 or 2 as api diff
+    connor api diff --wire --format json
+
+A change is breaking (`major`, `!`) when a client built against the snapshot can fail:
+
+| On | Breaking | Additive (`minor`, `+`) |
+|----|----------|-------------------------|
+| a reply (the server writes, an old client reads) | a field removed, a field now optional or nullable, an enum value or tagged-union variant added | a field added, a field now required or not nullable, a value or variant removed |
+| a request (an old client writes, the server reads) | a required field added, a field now required or not nullable, an enum value or variant removed | an optional field added, a field removed (the server ignores it), a field now optional or nullable, a value or variant added |
+
+A changed type (`string` to `number`), a removed type, and a change to a `both` type that
+breaks either side are breaking; an added type is additive. A tagged variant is matched
+by its string literal field (`kind=write`). Without `--wire`, `connor api diff` adds the
+wire changes after the component drift when `connor-wire.json` exists, and
+`connor api snapshot` rewrites it too. In this repo the snapshot covers the `ts-rs` types
+(`apps/frontend/src/api/generated-*.ts`); request bodies without `ts-rs` are not in it.
 
 ## Trust
 
