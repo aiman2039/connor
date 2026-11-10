@@ -1,17 +1,20 @@
 import { serverModelLabel } from '../api/agentModels.js';
 import { displayScope } from '../chart/chartView.js';
-import type { UsageLogEntry } from '../api/types.js';
+import { dollars, shortTokens } from '../api/cost.js';
+import type { UsageLogEntry, UsageReport } from '../api/types.js';
 
 interface Props {
   totals: Record<string, number>;
   logs: readonly UsageLogEntry[];
+  /** Tokens and estimated cost per provider instance; null = not loaded (older server). */
+  threads?: UsageReport | null;
 }
 
 const fmt = (n: number | undefined) => (n ?? 0).toLocaleString();
 const isEstimated = (log: UsageLogEntry) => log.estimated !== false;
 
 /** Token audit per scoped turn. Rows without a model answer are estimates. */
-export function UsagePage({ totals, logs }: Props) {
+export function UsagePage({ totals, logs, threads }: Props) {
   const widest = Math.max(1, ...logs.map((l) => l.inputTokens));
   const estimates = logs.filter(isEstimated).length;
   const mark = estimates > 0 ? '~' : '';
@@ -28,6 +31,8 @@ export function UsagePage({ totals, logs }: Props) {
           </span>
         )}
       </div>
+
+      {threads && <InstanceTable report={threads} />}
 
       <div className="usage-stats">
         <div>
@@ -99,5 +104,64 @@ export function UsagePage({ totals, logs }: Props) {
         </table>
       </div>
     </div>
+  );
+}
+
+/** Saved threads summed by provider instance and model, with the estimated cost. */
+function InstanceTable({ report }: { report: UsageReport }) {
+  const tokens = (n: number | undefined) => (n === undefined ? 'n/a' : shortTokens(n));
+  return (
+    <section className="usage-instances" aria-label="Usage per provider instance">
+      <h2>Per provider instance</h2>
+      <p className="note">
+        Saved threads. Costs are estimates from the price table of {report.pricesAsOf} (USD list prices; <code>prices</code> in the settings overrides one), not a bill. CLI instances report no tokens: n/a.
+      </p>
+      <table className="data-table usage-table">
+        <thead>
+          <tr>
+            <th>Instance</th>
+            <th>Model</th>
+            <th className="num">Threads</th>
+            <th className="num">Input</th>
+            <th className="num">Cached</th>
+            <th className="num">Output</th>
+            <th className="num">Est. cost</th>
+          </tr>
+        </thead>
+        <tbody>
+          {report.instances.map((row) => {
+            const u = row.usage ?? undefined;
+            return (
+              <tr key={`${row.instance} ${row.model}`}>
+                <td><code>{row.instance}</code></td>
+                <td><code>{row.model}</code></td>
+                <td className="num">{row.threads}</td>
+                <td className="num">{tokens(u && u.input_tokens + u.cache_write_tokens)}</td>
+                <td className="num">{tokens(u?.cache_read_tokens)}</td>
+                <td className="num">{tokens(u?.output_tokens)}</td>
+                <td className="num" title={row.cost.priceSource ? `Price: ${row.cost.priceSource}` : 'No estimate'}>
+                  {row.cost.microUsd == null ? 'n/a' : dollars(row.cost.microUsd)}
+                </td>
+              </tr>
+            );
+          })}
+          {report.instances.length === 0 && (
+            <tr>
+              <td colSpan={7} className="note">No saved threads yet.</td>
+            </tr>
+          )}
+        </tbody>
+        {report.instances.length > 0 && (
+          <tfoot>
+            <tr>
+              <td colSpan={6}>
+                Total{report.unpricedThreads > 0 ? ` (${report.unpricedThreads} thread${report.unpricedThreads === 1 ? '' : 's'} without an estimate)` : ''}
+              </td>
+              <td className="num">{dollars(report.totalMicroUsd)} est.</td>
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </section>
   );
 }

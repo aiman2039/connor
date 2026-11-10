@@ -30,6 +30,7 @@ const status: ThreadStatus = {
   worktree: { path: '.connor-state/worktrees/t1', branch: 'connor/t1' },
   contextTokens: 12345,
   usage: { input_tokens: 2000, output_tokens: 40, cache_read_tokens: 10, cache_write_tokens: 0 },
+  cost: { tokensReported: true, microUsd: 8_802, priceSource: 'built-in 2026-11-10' },
   compactAtTokens: 150000,
   sandbox: 'seatbelt',
   mcp: [{ name: 'docs', state: 'running' }],
@@ -44,7 +45,7 @@ describe('status', () => {
     expect(formatTokens(0)).toBe('0');
   });
 
-  it('lists every row and never a price', () => {
+  it('lists every row and the estimated cost with its price date', () => {
     const rows = Object.fromEntries(statusRows(status));
     expect(rows.Goal).toBe('(none)');
     expect(rows.Scope).toBe('repo root');
@@ -53,7 +54,7 @@ describe('status', () => {
     expect(rows.Effort).toBe('high (default)');
     expect(rows.Context).toBe('12,345 on the last call; compacts above 150,000');
     expect(rows.Tokens).toBe('in 2,000 (cache read 10, cache write 0) · out 40');
-    expect(rows.Cost).toContain('no price table');
+    expect(rows.Cost).toBe('<$0.01 est. (price: built-in 2026-11-10; an estimate, not a bill)');
     expect(rows.MCP).toBe('docs: running');
     expect(rows['Turn gate']).toBe('off: repo not trusted');
     expect(rows['Gate help']).toBe(gateOffHelp('repo not trusted'));
@@ -65,6 +66,9 @@ describe('status', () => {
     expect(plain.Effort).toBe('not used by openai');
     expect(plain.MCP).toBe('none configured');
     expect(plain.Worktree).toBe('none (main tree)');
+    const cli = Object.fromEntries(statusRows({ ...status, provider: 'cli:claude', cost: { tokensReported: false, microUsd: null, priceSource: null } }));
+    expect(cli.Tokens).toBe('n/a (the CLI instance reports none)');
+    expect(cli.Cost).toBe('n/a: this CLI instance reports no tokens');
   });
 
   it('says where the effort comes from', () => {

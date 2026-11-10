@@ -1,3 +1,4 @@
+import { costDetail } from '../api/cost.js';
 import type { AgentModelChoice, ThreadStatus } from '../api/types.js';
 
 /** Providers whose name may start a `/model` argument (as `ModelChoice::parse` in the backend). */
@@ -54,9 +55,11 @@ export function statusRows(s: ThreadStatus): [string, string][] {
   rows.push(['Context', `${formatTokens(s.contextTokens)} on the last call; ${compact}`]);
   rows.push([
     'Tokens',
-    `in ${formatTokens(u.input_tokens)} (cache read ${formatTokens(u.cache_read_tokens)}, cache write ${formatTokens(u.cache_write_tokens)}) · out ${formatTokens(u.output_tokens)}`,
+    s.cost.tokensReported
+      ? `in ${formatTokens(u.input_tokens)} (cache read ${formatTokens(u.cache_read_tokens)}, cache write ${formatTokens(u.cache_write_tokens)}) · out ${formatTokens(u.output_tokens)}`
+      : 'n/a (the CLI instance reports none)',
   ]);
-  rows.push(['Cost', 'not shown: Connor has no price table']);
+  rows.push(['Cost', costDetail(s.cost, s.model)]);
   rows.push(['Sandbox', s.sandbox]);
   rows.push(['Turn gate', s.turnGate.on ? 'on' : `off: ${s.turnGate.reason ?? 'unknown'}`]);
   if (!s.turnGate.on && s.turnGate.reason) rows.push(['Gate help', gateOffHelp(s.turnGate.reason)]);

@@ -9,6 +9,7 @@ mod anthropic;
 mod instances;
 mod openai;
 mod pool;
+mod prices;
 mod replay;
 mod retry;
 mod scripted;
@@ -27,6 +28,7 @@ pub use instances::{
 };
 pub use openai::{OpenAiClient, OpenAiConfig};
 pub use pool::{ModelChoice, ModelPool, ProviderKeyState};
+pub use prices::{CostEstimate, ModelPrice, PRICES_AS_OF, PRICES_KEY, PriceRow, PriceTable};
 pub use replay::{RecordedCall, RecordedPrompt, RecordingClient, ReplayClient, ReplayMatcher};
 pub use scripted::{RecordedRequest, ScriptedClient};
 pub use settings::ModelSettings;

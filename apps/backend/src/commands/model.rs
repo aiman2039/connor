@@ -33,7 +33,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .aliases(&["usage", "cost"])
     .details(
-        "Token totals sum every model call of the thread. Connor has no price table, so no cost is shown. Works during a run.",
+        "Token totals sum every model call of the thread. Cost is an estimate from the price table (built-in list prices with their date; `prices` in the settings overrides one); a CLI instance reports no tokens, so both are n/a. Works during a run.",
     )
     .read_only(),
 ];

@@ -29,6 +29,8 @@ pub struct Status {
     pub plan: bool,
     /// Why the turn-end gate is off (`repo not trusted`, …); `None` when it is on.
     pub gate_off: Option<String>,
+    /// The open thread's `(provider, model)`, for its estimated cost; `None` = no thread.
+    pub priced: Option<(String, String)>,
 }
 
 /// A scrollable text view over the panes (context, help, and later command views).

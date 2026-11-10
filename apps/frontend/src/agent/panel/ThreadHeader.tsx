@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { initialModel } from '../../api/agentModels.js';
 import { api } from '../../api/api.js';
+import { costDetail, usageShort } from '../../api/cost.js';
 import type { AgentModels, AgentRunStarted, AgentThreadHeader, AgentThreadView } from '../../api/types.js';
 import { visibleThreads } from '../../commands/accountCommands.js';
 import { Icon } from '../../ui/Icon.js';
@@ -42,6 +43,9 @@ export function ThreadHeader(p: Props) {
   const { thread, threads, threadPicker, showArchived, setShowArchived, mainId, labelContext, busy, models, threadModel, removing, setRemoving } = p;
   const { open, setForkDraft, setNewDraft, refreshModels, run, setThread, setNotes, refreshList, showError, archiveThread, onDelete } = p;
   const [menuOpen, setMenuOpen] = useState(false);
+  // The open thread's tokens and estimated cost, from its list row.
+  const row = thread ? threads.find((t) => t.id === thread.id) : undefined;
+  const usage = row ? usageShort(row.usage, row.cost) : null;
   return (
     <div className="agent-head">
       <Select
@@ -61,6 +65,11 @@ export function ThreadHeader(p: Props) {
         })}
         onChange={(id) => void open(id)}
       />
+      {usage && row?.cost && (
+        <span className="agent-usage" data-testid="thread-usage" title={costDetail(row.cost, row.model)}>
+          {row.cost.microUsd != null ? `${usage} est.` : usage}
+        </span>
+      )}
       <button
         className="icon ghost"
         disabled={!thread || !!busy || !!thread.pending}

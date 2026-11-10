@@ -152,7 +152,7 @@ export default function App() {
     },
   });
 
-  const { usageTotals, usageLogs, queueModels, refreshUsage } = useUsage(refreshHealth);
+  const { usageTotals, usageLogs, usageThreads, queueModels, refreshUsage } = useUsage(refreshHealth);
 
   const queue = useQueue({ goal, config, setBusy, notify, notifyError, refreshUsage, showQueueTab: () => setRightTab('queue') });
   const { agentThreads, threadQueue, blockedTarget, refreshAgentThreads, selectQueueThread, openQueueAtScope, submitQueue } = queue;
@@ -986,7 +986,7 @@ export default function App() {
       )}
 
       {activeTab === 'usage' && (
-        <UsagePage totals={usageTotals} logs={usageLogs} />
+        <UsagePage totals={usageTotals} logs={usageLogs} threads={usageThreads} />
       )}
 
       {activeTab === 'settings' && (

@@ -18,6 +18,7 @@
 //! an untrusted repo) or could not run.
 //! `thread …`: see [`thread`] (0 ok, 1 error, 2 could not run, 3 blocked, 4 timeout, 5 busy).
 //! `config show`: 0 = printed, 2 = a settings file is not valid.
+//! `usage`: 0 = printed, 2 = could not run.
 //! Every command: 2 when `~/.connor/settings.managed.jsonc`, `~/.connor/settings.jsonc` or
 //! `.connor/settings.local.jsonc` is not valid JSONC.
 
@@ -37,6 +38,7 @@ mod thread;
 mod trace;
 mod trust;
 mod tui;
+mod usage;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -67,6 +69,7 @@ use thread::{ThreadArgs, ThreadCommand};
 use trace::{TraceCommand, TraceCommands};
 use trust::TrustGate;
 use tui::{TuiArgs, TuiCommand};
+use usage::{UsageArgs, UsageCommand};
 
 #[derive(Parser)]
 #[command(
@@ -133,6 +136,9 @@ enum Commands {
     /// Layered settings: `config show --origin` prints each value and the file it came from.
     #[command(subcommand)]
     Config(ConfigCommands),
+    /// Tokens and estimated cost per provider instance and model, over the saved threads.
+    /// CLI instances report no tokens ("n/a"). `--prices` prints the price table.
+    Usage(UsageArgs),
 }
 
 #[derive(Subcommand)]
@@ -294,6 +300,7 @@ fn main() -> ExitCode {
         Commands::Serve(args) => args.root.clone(),
         Commands::Chat(args) => args.root.clone(),
         Commands::Tui(args) => args.root.clone(),
+        Commands::Usage(args) => args.root.clone(),
         _ => None,
     };
     let result = ConfigCommand::init(settings_root.as_deref()).and_then(|()| command.run());
@@ -326,6 +333,7 @@ impl Commands {
             Commands::Approve(args) => ApproveCommand::execute(&args),
             Commands::Hooks(command) => HooksCommand::execute(&command),
             Commands::Thread(args) => ThreadCommand::execute(&args),
+            Commands::Usage(args) => UsageCommand::execute(&args),
         }
     }
 }

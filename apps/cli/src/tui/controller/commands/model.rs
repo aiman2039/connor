@@ -353,14 +353,18 @@ impl StatusLines {
                 "Context    {} on the last call; {compact}",
                 Self::tokens(s.context_tokens)
             ),
-            format!(
-                "Tokens     in {} (cache read {}, cache write {}) · out {}",
-                Self::tokens(u.input_tokens),
-                Self::tokens(u.cache_read_tokens),
-                Self::tokens(u.cache_write_tokens),
-                Self::tokens(u.output_tokens)
-            ),
-            "Cost       not shown: Connor has no price table".to_string(),
+            if s.cost.tokens_reported {
+                format!(
+                    "Tokens     in {} (cache read {}, cache write {}) · out {}",
+                    Self::tokens(u.input_tokens),
+                    Self::tokens(u.cache_read_tokens),
+                    Self::tokens(u.cache_write_tokens),
+                    Self::tokens(u.output_tokens)
+                )
+            } else {
+                "Tokens     n/a (the CLI instance reports none)".to_string()
+            },
+            format!("Cost       {}", s.cost.detail(&s.model)),
             String::new(),
             format!("Sandbox    {}", s.sandbox),
             format!(

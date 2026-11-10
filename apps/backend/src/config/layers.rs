@@ -349,6 +349,21 @@ impl LayeredSettings {
         out
     }
 
+    /// The object at `key` (e.g. `prices`) in each file that sets one, highest first, with
+    /// the file. For tables that are not one value, so they have no `CONNOR_*` variable.
+    pub fn objects(&self, key: &str) -> Vec<(String, serde_json::Map<String, Value>)> {
+        self.files
+            .iter()
+            .filter_map(|f| {
+                let leaf = key
+                    .split('.')
+                    .try_fold(f.value.as_ref()?, |v, part| v.get(part))?;
+                let map = leaf.as_object()?.clone();
+                Some((f.path.display().to_string(), map))
+            })
+            .collect()
+    }
+
     fn layer(&self, layer: SettingsLayer) -> Option<&LayerFile> {
         self.files.iter().find(|f| f.layer == layer)
     }

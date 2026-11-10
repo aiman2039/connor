@@ -1,3 +1,4 @@
+import { usageShort } from '../api/cost.js';
 import { compactedNote, prunedNote } from '../commands/historyCommands.js';
 import type { AgentEvent, AgentRunResponse, AgentThreadHeader, AgentThreadStatus, Approval, ChangeRequest, FlowNode, PromptPreview, PromptWrapFields, TranscriptEntry } from '../api/types.js';
 
@@ -124,7 +125,8 @@ export function lastActive(thread: Pick<AgentThreadHeader, 'created_ms' | 'last_
 }
 
 /** A thread picker row: the readable name, and a muted part with the age, the scope when it
- * is not `scope` (the open thread's), and delegated / archived marks. */
+ * is not `scope` (the open thread's), delegated / archived marks, and the tokens with the
+ * estimated cost (`tokens n/a` for a CLI instance). */
 export function threadLabel(
   thread: AgentThreadHeader & { transcript?: TranscriptEntry[] },
   context: { nowMs: number; scope: string | null; mainId: string | null },
@@ -135,6 +137,8 @@ export function threadLabel(
   if (thread.scope && context.scope !== null && thread.scope !== context.scope) parts.push(thread.scope);
   if (thread.delegated_by_call) parts.push('delegated');
   if (thread.archived) parts.push('archived');
+  const usage = usageShort(thread.usage, thread.cost);
+  if (usage) parts.push(usage);
   return { label, detail: parts.join(' · ') };
 }
 

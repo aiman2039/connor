@@ -589,6 +589,28 @@ JSONC stops every `connor` command (exit 2).
 and each value it hides, with the reason (`overridden by local (…)`, `locked by managed
 settings (…)`, `a per-machine key: …`).
 
+### Usage and cost
+
+Each thread sums the tokens of its model calls. The thread list (web thread picker,
+`GET /api/agent/threads`: `usage`, `cost`), the web thread header, the `connor tui` status
+line and `/status` show the tokens and an estimated cost in US dollars. `connor usage`
+(and `threads` in `GET /api/usage`, shown on the Usage page) sums the saved threads per
+provider instance and model; `connor usage --prices` prints the price table.
+
+Costs are estimates, never a bill: they use the built-in list prices of the date in
+`PRICES_AS_OF` (`apps/backend/src/llm/prices.rs`, now 2026-11-10), the thread's current
+model for all its tokens, and no discounts, batch tiers or long-context surcharges.
+OpenRouter models use the price of the model id after `vendor/`. A model without a price
+shows `cost n/a`. CLI provider instances (`cli:<id>`) report no tokens, so their tokens and
+cost are `n/a`, never a guess.
+
+The `prices` key, in any settings file above (managed, local, shared or user; there is
+no variable), sets the price of a model id in USD per million tokens; a higher file wins
+per model, and `cacheRead` / `cacheWrite` default to `input`:
+
+    // ~/.connor/settings.jsonc
+    { "prices": { "gpt-5": { "input": 1.25, "output": 10, "cacheRead": 0.125 } } }
+
 ## Providers
 
 The default model comes from the settings above: `CONNOR_PROVIDER`, `CONNOR_MODEL` and

@@ -64,10 +64,12 @@ use axum::{Json, Router};
 use serde_json::{Value, json};
 use tokio::sync::RwLock;
 
+use crate::agent::{ThreadStore, UsageReport};
 use crate::config::{ConfigHelpers, HarnessConfig, ModelOverride};
 use crate::error::BackendError;
 use crate::llm::{
-    JsonAskInput, ModelChoice, ModelClient, ModelPool, ModelSettings, Provider, StructuredHelpers,
+    JsonAskInput, ModelChoice, ModelClient, ModelPool, ModelSettings, PriceTable, Provider,
+    StructuredHelpers,
 };
 use crate::scip::ScipIndex;
 use crate::scope::ScopeHelpers;
@@ -601,9 +603,13 @@ impl RouteHelpers {
     async fn get_usage(State(state): State<Arc<SharedState>>) -> Json<Value> {
         let logs = state.usage_logs.read().await;
         let totals = UsageHelpers::totals(&logs);
+        let threads = ThreadStore::new(&state.workspace_root)
+            .summaries()
+            .unwrap_or_default();
         Json(json!({
             "totals": totals,
             "logs": logs.clone(),
+            "threads": UsageReport::of(&threads, PriceTable::current()),
         }))
     }
 }

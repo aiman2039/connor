@@ -235,7 +235,10 @@ async fn status_shows_the_thread_and_works_during_a_run() {
         text.contains("Tokens     in 1,000 (cache read 5, cache write 0) · out 20"),
         "{text}"
     );
-    assert!(text.contains("no price table"), "{text}");
+    assert!(
+        text.contains("Cost       <$0.01 est. (price: built-in 2026-11-10"),
+        "{text}"
+    );
     assert!(text.contains("MCP        none configured"), "{text}");
 
     // During a run: `/cost` (read-only) opens, `/model x` waits for the run.
