@@ -38,6 +38,11 @@ Security (`routes/gate.rs`):
   own provider's key (Claude: Anthropic; Codex: OpenAI; OpenCode: the provider its model
   names), never a `keyEnv` key. A repo file cannot change this.
 
+The `/api` request and reply types are checked twice: `cargo test` keeps the generated
+TypeScript types and `apps/backend/http-routes.txt` in sync with the code, and
+`connor api diff --wire` compares them with the `connor-wire.json` snapshot and flags
+breaking wire changes (see [check.md](check.md#http-wire-compatibility)).
+
 The page has three areas. Both side panels can be resized and hidden.
 
 ### Chart (center)
