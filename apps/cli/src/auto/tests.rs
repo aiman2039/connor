@@ -13,6 +13,8 @@ use super::{Ask, AutoInit, AutoInput, AutoOutcome, JsonAsker};
 #[derive(Default)]
 pub(super) struct ScriptedAsker {
     pub(super) asks: RefCell<Vec<Ask>>,
+    /// The `rules` answer per component folder.
+    pub(super) rules: Vec<(&'static str, Vec<&'static str>)>,
 }
 
 impl ScriptedAsker {
@@ -41,7 +43,16 @@ impl ScriptedAsker {
 impl JsonAsker for ScriptedAsker {
     fn ask(&self, ask: &Ask) -> Result<Value, String> {
         self.asks.borrow_mut().push(ask.clone());
-        let components: Vec<Value> = Self::folders(ask).iter().map(|f| Self::answer(f)).collect();
+        let components: Vec<Value> = Self::folders(ask)
+            .iter()
+            .map(|f| {
+                let mut answer = Self::answer(f);
+                if let Some((_, rules)) = self.rules.iter().find(|(folder, _)| folder == f) {
+                    answer["rules"] = json!(rules);
+                }
+                answer
+            })
+            .collect();
         Ok(json!({ "components": components }))
     }
 }
@@ -73,7 +84,7 @@ pub(super) fn run(dir: &TestRepo, dry_run: bool, component: Option<&str>) -> (Au
     (outcome, asks)
 }
 
-fn read(dir: &TestRepo, path: &str) -> String {
+pub(super) fn read(dir: &TestRepo, path: &str) -> String {
     std::fs::read_to_string(dir.join(path)).unwrap()
 }
 

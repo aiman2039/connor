@@ -4,13 +4,20 @@
 //! 2. `connor check --fix --fix-uses`: the mechanical fixes.
 //! 3. The populate pass ([`populate`]): the model writes the prose sections and proposes
 //!    invariants, which become `unverified "…" reason "proposed by model"` lines.
+//! 4. The rule pass ([`rules`]): the model's `never`, `effects` and `layer` lines and
+//!    `expose` from today's uses, each kept only when `connor check` passes with it
+//!    ([`gate`]).
 //!
 //! This component never calls a model itself: the CLI hands it a [`JsonAsker`]. It writes
 //! only `.connor.md` files (and what `connor init` / `--fix` write), never source code,
 //! and never `status`, `factsHash` or `facts`. A dry run keeps every change in a [`Draft`].
 
 mod draft;
+mod gate;
 mod populate;
+mod rules;
+#[cfg(test)]
+mod rules_tests;
 #[cfg(test)]
 mod tests;
 
@@ -24,8 +31,11 @@ use connor_backend::scope::META_FILE;
 use serde_json::Value;
 
 pub use draft::Draft;
+use gate::Gate;
 use populate::Populate;
 pub use populate::PopulateOutcome;
+use rules::Rules;
+pub use rules::RulesOutcome;
 
 /// One question whose answer must be a JSON object.
 #[derive(Clone, Debug)]
@@ -59,6 +69,8 @@ pub struct AutoOutcome {
     /// What the mechanical fixes did, one line each.
     pub fixed: Vec<String>,
     pub populate: PopulateOutcome,
+    /// The proposed rule lines kept and dropped.
+    pub rules: RulesOutcome,
     /// Notes for the user (steps a dry run cannot take).
     pub notes: Vec<String>,
     /// The findings `connor check` reports at the end.
@@ -119,26 +131,22 @@ impl AutoInit {
             only: component,
         }
         .run(&mut draft)?;
-        let findings = Self::findings(root, scip, &draft)?;
+        let gate = Gate { root, scip };
+        let mut findings = gate.findings(&draft, &[])?;
+        let names: Vec<String> = components.iter().map(|c| c.folder.clone()).collect();
+        let rules = Rules {
+            gate: &gate,
+            folders: &names,
+        }
+        .run(&mut draft, &mut findings, &populate.proposals)?;
         Ok(AutoOutcome {
             draft,
             created,
             fixed,
             populate,
+            rules,
             notes,
             findings,
         })
-    }
-
-    /// Every finding of `connor check` (all stages), reading the draft's specs in a dry run.
-    fn findings(root: &Path, scip: &ScipIndex, draft: &Draft) -> Result<Vec<Diagnostic>, String> {
-        let specs = if draft.dry_run() {
-            draft.specs()
-        } else {
-            Vec::new()
-        };
-        CheckHelpers::run_overlay(root, scip, CheckMode::AllStages, &specs)
-            .map(|report| report.diagnostics)
-            .map_err(|e| e.to_string())
     }
 }
