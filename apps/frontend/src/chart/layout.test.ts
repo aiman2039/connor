@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DENSE_CARD } from './density.js';
-import { layoutChart } from './layout.js';
+import { layoutBoxes, layoutChart } from './layout.js';
 import { edgeKey } from './chartView.js';
 import { gridCard, type Point } from './overviewLayout.js';
 import type { FlowEdge, FlowNode } from '../api/types.js';
@@ -100,5 +100,26 @@ describe('layoutChart', () => {
     expect(down.routes.has('backend→cli')).toBe(false);
     const right = await layoutChart(NODES, EDGES, { ...options, direction: 'RIGHT' });
     expect(crossings(right.positions, right.routes, EDGES)).toBe(0);
+  });
+});
+
+describe('layoutBoxes', () => {
+  const boxes = [
+    { id: 'a', width: 100, height: 40 },
+    { id: 'b', width: 100, height: 40 },
+  ];
+  const links = [
+    { id: 'a->b', from: 'a', to: 'b', label: { text: 'go', width: 40, height: 16 } },
+    { id: 'a->a', from: 'a', to: 'a', label: { text: 'retry', width: 50, height: 16 } },
+  ];
+
+  it('places boxes, routes edges and self-loops, and places labels', async () => {
+    const out = await layoutBoxes(boxes, links);
+    expect(out.positions.size).toBe(2);
+    expect(out.positions.get('b')!.x).toBeGreaterThan(out.positions.get('a')!.x);
+    expect(out.routes.get('a->b')?.length).toBeGreaterThanOrEqual(2);
+    expect(out.routes.has('a->a')).toBe(true);
+    expect(out.labels.get('a->b')!.x).toBeGreaterThan(out.positions.get('a')!.x + 100);
+    expect(await layoutBoxes(boxes, links)).toEqual(out);
   });
 });

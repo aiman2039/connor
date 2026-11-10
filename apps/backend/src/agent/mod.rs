@@ -47,7 +47,8 @@ pub use requests::{
     RequestStatus, RequestStore,
 };
 pub use run_phase::{
-    IllegalTransition, RUN_TRANSITIONS, ReplayError, RunEvent, RunMachine, RunPhase, RunTransition,
+    IllegalTransition, RUN_PHASE_ENUM, RUN_TRANSITIONS, ReplayError, RunEvent, RunMachine,
+    RunPhase, RunPhaseView, RunTransition,
 };
 pub use runner::{AgentError, AgentRunner, PromptPreview, WrapSource};
 pub use sandbox::Sandbox;

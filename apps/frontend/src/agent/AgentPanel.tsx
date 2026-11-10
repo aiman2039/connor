@@ -30,6 +30,7 @@ import { customRunPlan, initNote, parseInitArg, setupApi, type SpecProposal } fr
 import { Icon } from '../ui/Icon.js';
 import { Select } from '../ui/Select.js';
 import { waitForRun } from './agentRun.js';
+import { isPhaseEvent, publishPhase, publishThread } from '../machines/livePhase.js';
 import type { AgentDecision, AgentEvent, AgentModelChoice, AgentModels, AgentRunResponse, AgentRunStarted, AgentThreadHeader, AgentThreadView, ChangeRequest, ImageBody, CommandCatalog, CommandSpec, PromptPreview, WorktreeDiff } from '../api/types.js';
 
 export interface AgentScopeRequest {
@@ -289,6 +290,8 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
   }, [refreshModels]);
   // Composer images belong to the open thread.
   useEffect(() => setImages([]), [thread?.id]);
+  // The machine diagram shows the run phase of the open thread.
+  useEffect(() => publishThread(thread?.id ?? null), [thread?.id]);
 
   useEffect(() => {
     onCenterChange((center !== null || diffView !== null || connorView !== null || inspectView !== null || initView !== null) && thread !== null);
@@ -628,7 +631,8 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
   }
 
   /** A progress event of a running run: refresh what the server saved so far. */
-  function progressEvent(id: string, _event: AgentEvent) {
+  function progressEvent(id: string, event: AgentEvent) {
+    if (isPhaseEvent(event)) publishPhase(id, event);
     if (refreshTimer.current) return;
     refreshTimer.current = setTimeout(() => {
       refreshTimer.current = null;

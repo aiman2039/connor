@@ -123,6 +123,13 @@ after `Last-Event-ID`). The run goes on when the client leaves; opening the thre
 shows `running` and follows it. `POST .../cancel` stops it. The other thread requests that
 change the thread answer 409 during a run.
 
+Each transition of the run machine (`RunPhase`, the `machine agent_run` of the agent's
+`.connor.md`) is an `agent` event `{"type": "phase", "machine":
+"apps/backend/src/agent.RunPhase", "phase": "running_tools", "last": {"from":
+"calling_model", "event": "tool_use", "to": "running_tools"}}`. `GET
+/api/agent/threads/{id}/status` has the same object as `run`, from the saved thread.
+`machine` is the spec `enum` endpoint, so a frontend finds the machine without a fixed name.
+
 The thread is saved after each step. A server restart leaves the last saved step: tool
 calls with no result are answered "interrupted" the next time the thread runs (the
 transcript shows them), and the thread goes on. `connor spec replay` shows the run as

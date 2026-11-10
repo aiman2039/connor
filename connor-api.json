@@ -1423,6 +1423,12 @@
       {
         "path": "connor_backend::agent::run_phase",
         "kind": "Constant",
+        "name": "RUN_PHASE_ENUM",
+        "signature": "pub const RUN_PHASE_ENUM: &str"
+      },
+      {
+        "path": "connor_backend::agent::run_phase",
+        "kind": "Constant",
         "name": "RUN_TRANSITIONS",
         "signature": "pub const RUN_TRANSITIONS: &[(RunPhase, RunEvent, RunPhase)]"
       },
@@ -1455,6 +1461,12 @@
         "kind": "Struct",
         "name": "RunMachine",
         "signature": "pub struct RunMachine"
+      },
+      {
+        "path": "connor_backend::agent::run_phase",
+        "kind": "Struct",
+        "name": "RunPhaseView",
+        "signature": "pub struct RunPhaseView"
       },
       {
         "path": "connor_backend::agent::run_phase",
@@ -1634,7 +1646,7 @@
         "path": "connor_backend::agent::run_phase::RunMachine",
         "kind": "Method",
         "name": "restore",
-        "signature": "pub fn restore(&mut self, phase: RunPhase)"
+        "signature": "pub fn restore(&mut self, last: RunTransition)"
       },
       {
         "path": "connor_backend::agent::run_phase::RunMachine",
@@ -1647,6 +1659,12 @@
         "kind": "Method",
         "name": "unsaved",
         "signature": "pub fn unsaved(&self) -> &[RunTransition]"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunMachine",
+        "kind": "Method",
+        "name": "view",
+        "signature": "pub fn view(&self) -> RunPhaseView"
       },
       {
         "path": "connor_backend::agent::run_phase::RunMachine",
@@ -1683,6 +1701,24 @@
         "kind": "EnumMember",
         "name": "RunningTools",
         "signature": "RunningTools"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunPhaseView",
+        "kind": "Field",
+        "name": "last",
+        "signature": "pub last: Option<RunTransition>"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunPhaseView",
+        "kind": "Field",
+        "name": "machine",
+        "signature": "pub machine: String"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunPhaseView",
+        "kind": "Field",
+        "name": "phase",
+        "signature": "pub phase: RunPhase"
       },
       {
         "path": "connor_backend::agent::run_phase::RunTransition",
@@ -2005,6 +2041,12 @@
       {
         "path": "connor_backend::agent::status::ThreadStatus",
         "kind": "Field",
+        "name": "run",
+        "signature": "pub run: RunPhaseView"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
         "name": "sandbox",
         "signature": "pub sandbox: &'static str"
       },
@@ -2151,6 +2193,12 @@
         "kind": "EnumMember",
         "name": "PermissionRequest",
         "signature": "PermissionRequest"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentEvent",
+        "kind": "EnumMember",
+        "name": "Phase",
+        "signature": "Phase(RunPhaseView)"
       },
       {
         "path": "connor_backend::agent::thread::AgentEvent",

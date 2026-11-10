@@ -626,7 +626,7 @@ impl ThreadStore {
         thread.notices = notices;
         // A saved phase mid-run (not `Ended` or `Paused`) means the run was interrupted.
         if let Some(transition) = last_transition {
-            thread.run.restore(transition.to);
+            thread.run.restore(transition);
         }
         Ok((header, thread, saved))
     }

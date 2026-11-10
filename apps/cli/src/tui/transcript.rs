@@ -233,8 +233,8 @@ impl Transcript {
                 "stopped after {steps} model calls; send a message to continue"
             )),
             // Shown as the checklist above the input (the controller keeps it); the
-            // context receipt is in the context view (`c`).
-            AgentEvent::Todo { .. } | AgentEvent::Context { .. } => {}
+            // context receipt is in the context view (`c`); the run phase is not shown.
+            AgentEvent::Todo { .. } | AgentEvent::Context { .. } | AgentEvent::Phase(_) => {}
         }
     }
 

@@ -420,13 +420,45 @@ sandbox: string, mcp: Array<McpServerState>,
 /**
  * Problems found while reading the status (e.g. a `.connor.jsonc` that cannot be read).
  */
-notes: Array<string>, };
+notes: Array<string>, 
+/**
+ * The run phase as last saved, and the transition that led to it.
+ */
+run: RunPhaseView, };
 
 export type StatusWorktree = { 
 /**
  * Repo-relative folder.
  */
 path: string, branch: string, };
+
+/**
+ * The phase of a thread's run for the frontends: the thread status and the run stream.
+ */
+export type RunPhaseView = { 
+/**
+ * The `enum` endpoint of the spec machine the phase belongs to ([`RUN_PHASE_ENUM`]).
+ */
+machine: string, phase: RunPhase, 
+/**
+ * The transition that led to `phase`; `None` before the first one.
+ */
+last: RunTransition | null, };
+
+/**
+ * One taken transition, as the thread log keeps it.
+ */
+export type RunTransition = { from: RunPhase, event: RunEvent, to: RunPhase, };
+
+/**
+ * Where a run is. At rest a thread is `Idle` (nothing pending) or `Paused`.
+ */
+export type RunPhase = "idle" | "calling_model" | "running_tools" | "paused" | "ended";
+
+/**
+ * What moves a run from one phase to another.
+ */
+export type RunEvent = "send" | "command" | "hook_block" | "tool_use" | "end_turn" | "turn_end_block" | "model_error" | "cancel" | "step_limit" | "results" | "needs_approval" | "decision" | "command_done" | "gate_override" | "interrupted";
 
 /**
  * One configured MCP server of a thread.

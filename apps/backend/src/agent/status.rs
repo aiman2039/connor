@@ -6,6 +6,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use super::mcp::{McpServerState, McpStart, McpTools};
+use super::run_phase::RunPhaseView;
 use super::sandbox::Sandbox;
 use super::store::ThreadHeader;
 use super::thread::AgentThread;
@@ -38,6 +39,8 @@ pub struct ThreadStatus {
     pub mcp: Vec<McpServerState>,
     /// Problems found while reading the status (e.g. a `.connor.jsonc` that cannot be read).
     pub notes: Vec<String>,
+    /// The run phase as last saved, and the transition that led to it.
+    pub run: RunPhaseView,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -106,6 +109,7 @@ impl StatusHelpers {
             sandbox: Sandbox::detect().label(),
             mcp,
             notes,
+            run: thread.run.view(),
         }
     }
 }
@@ -164,5 +168,34 @@ mod tests {
         let s = status(&header("openai", Some("low")), false);
         assert_eq!(s.effort, None, "openai has no effort setting");
         assert_eq!(s.missing_key.as_deref(), Some("OPENAI_API_KEY"));
+    }
+
+    #[test]
+    fn the_status_carries_the_run_phase_after_apply() {
+        use crate::agent::{RUN_PHASE_ENUM, RunEvent, RunPhase, RunTransition};
+        let root = std::env::temp_dir();
+        let mut thread = AgentThread::new("t1".to_string(), "a".to_string(), "g".to_string());
+        thread.run.apply(RunEvent::Send).unwrap();
+        let s = StatusHelpers::thread(StatusInput {
+            thread_root: &root,
+            header: &header("anthropic", None),
+            thread: &thread,
+            default_effort: "high",
+            compact_at_tokens: 150_000,
+            has_key: true,
+        });
+        assert_eq!(s.run.machine, RUN_PHASE_ENUM);
+        assert_eq!(s.run.phase, RunPhase::CallingModel);
+        assert_eq!(
+            s.run.last,
+            Some(RunTransition {
+                from: RunPhase::Idle,
+                event: RunEvent::Send,
+                to: RunPhase::CallingModel
+            })
+        );
+        let json = serde_json::to_value(&s).unwrap();
+        assert_eq!(json["run"]["phase"], "calling_model");
+        assert_eq!(json["run"]["last"]["event"], "send");
     }
 }

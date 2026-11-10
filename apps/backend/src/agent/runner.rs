@@ -179,10 +179,10 @@ impl AgentRunner<'_> {
             )
             .await;
         if let Some(reason) = verdict.block {
-            thread.run.apply(RunEvent::HookBlock)?;
+            Self::step(thread, RunEvent::HookBlock, on_event)?;
             return Ok(RunEnd::Blocked(reason));
         }
-        thread.run.apply(RunEvent::Send)?;
+        Self::step(thread, RunEvent::Send, on_event)?;
         // A message of attached images only has no text block (providers reject empty
         // text).
         let images_only = text.trim().is_empty()
@@ -220,7 +220,7 @@ impl AgentRunner<'_> {
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
         Self::begin(thread, RunEvent::Decision)?;
-        thread.run.apply(RunEvent::Decision)?;
+        Self::step(thread, RunEvent::Decision, on_event)?;
         let pending = thread.pending.take().ok_or(AgentError::NothingPending)?;
         match pending {
             Pending::UserCommand { call, approval } => {
@@ -306,7 +306,7 @@ impl AgentRunner<'_> {
         if thread.cancel_requested() {
             return Self::end_cancelled(thread, on_event);
         }
-        thread.run.apply(RunEvent::CommandDone)?;
+        Self::step(thread, RunEvent::CommandDone, on_event)?;
         Ok(RunEnd::Done(StopReason::EndTurn))
     }
 
@@ -322,7 +322,7 @@ impl AgentRunner<'_> {
                 text: CANCELLED.to_string(),
             },
         );
-        thread.run.apply(RunEvent::Cancel)?;
+        Self::step(thread, RunEvent::Cancel, on_event)?;
         Ok(RunEnd::Cancelled)
     }
 
@@ -434,7 +434,7 @@ impl AgentRunner<'_> {
             approval: approval.clone(),
             child_thread: pending.child_thread().map(str::to_string),
         });
-        thread.run.apply(RunEvent::NeedsApproval)?;
+        Self::step(thread, RunEvent::NeedsApproval, on_event)?;
         thread.pending = Some(pending);
         Ok(approval)
     }
@@ -451,7 +451,7 @@ impl AgentRunner<'_> {
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<RunEnd, AgentError> {
         Self::begin(thread, RunEvent::Command)?;
-        thread.run.apply(RunEvent::Command)?;
+        Self::step(thread, RunEvent::Command, on_event)?;
         let call = ToolCall {
             id: format!("cmd_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]),
             name: "run_command".to_string(),
@@ -504,6 +504,17 @@ impl AgentRunner<'_> {
         Ok(())
     }
 
+    /// Moves the run machine by `event` and tells the frontend the new phase.
+    fn step(
+        thread: &mut AgentThread,
+        event: RunEvent,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<(), AgentError> {
+        thread.run.apply(event)?;
+        on_event(AgentEvent::Phase(thread.run.view()));
+        Ok(())
+    }
+
     /// Starts the run machine from the thread's state and checks `event` is legal.
     fn begin(thread: &mut AgentThread, event: RunEvent) -> Result<(), AgentError> {
         Self::recover(thread)?;
@@ -543,7 +554,7 @@ impl AgentRunner<'_> {
                 && thread.context_tokens > self.limits.compact_at_tokens
                 && let Err(err) = self.relieve_context(thread, on_event).await
             {
-                thread.run.apply(RunEvent::ModelError)?;
+                Self::step(thread, RunEvent::ModelError, on_event)?;
                 return Err(err);
             }
             let wrap = PromptWrap::collect(self.workspace_root, &thread.scope);
@@ -567,7 +578,7 @@ impl AgentRunner<'_> {
             let response = match response {
                 Ok(response) => response,
                 Err(err) => {
-                    thread.run.apply(RunEvent::ModelError)?;
+                    Self::step(thread, RunEvent::ModelError, on_event)?;
                     return Err(err.into());
                 }
             };
@@ -600,13 +611,13 @@ impl AgentRunner<'_> {
                         thread.push_user_blocks(vec![ContentBlock::Text {
                             text: format!("[hook] {reason}"),
                         }]);
-                        thread.run.apply(RunEvent::TurnEndBlock)?;
+                        Self::step(thread, RunEvent::TurnEndBlock, on_event)?;
                         continue;
                     }
                     match self.turn_gate(thread, on_event).await? {
                         GateStep::Pass => {}
                         GateStep::Back => {
-                            thread.run.apply(RunEvent::TurnEndBlock)?;
+                            Self::step(thread, RunEvent::TurnEndBlock, on_event)?;
                             continue;
                         }
                         GateStep::Paused(approval) => return Ok(RunEnd::Paused(approval)),
@@ -621,10 +632,10 @@ impl AgentRunner<'_> {
                         stop: response.stop.clone(),
                     },
                 );
-                thread.run.apply(RunEvent::EndTurn)?;
+                Self::step(thread, RunEvent::EndTurn, on_event)?;
                 return Ok(RunEnd::Done(response.stop));
             }
-            thread.run.apply(RunEvent::ToolUse)?;
+            Self::step(thread, RunEvent::ToolUse, on_event)?;
             self.checkpoint(thread);
             match self
                 .run_calls(thread, &hooks, mcp, &calls, Vec::new(), on_event)
@@ -641,7 +652,7 @@ impl AgentRunner<'_> {
                 steps: self.limits.max_steps,
             },
         );
-        thread.run.apply(RunEvent::StepLimit)?;
+        Self::step(thread, RunEvent::StepLimit, on_event)?;
         Ok(RunEnd::StepLimit)
     }
 
@@ -700,7 +711,7 @@ impl AgentRunner<'_> {
                 }
             }
         }
-        thread.run.apply(RunEvent::Results)?;
+        Self::step(thread, RunEvent::Results, on_event)?;
         Ok(StepEnd::Finished(results))
     }
 
@@ -996,7 +1007,7 @@ impl AgentRunner<'_> {
             thread.push_user_blocks(vec![ContentBlock::Text {
                 text: TurnGateHelpers::note(&reason),
             }]);
-            thread.run.apply(RunEvent::Results)?;
+            Self::step(thread, RunEvent::Results, on_event)?;
             let mcp = self.mcp(thread, on_event).await;
             return self.drive(thread, &mcp, on_event).await;
         }
@@ -1007,7 +1018,7 @@ impl AgentRunner<'_> {
                 text: "turn-end gate overridden by the user".to_string(),
             },
         );
-        thread.run.apply(RunEvent::GateOverride)?;
+        Self::step(thread, RunEvent::GateOverride, on_event)?;
         self.run_checks(thread, on_event).await;
         Self::emit(
             thread,
@@ -1914,6 +1925,18 @@ mod tests {
             ]
         );
         assert_eq!(RunMachine::replay(f.thread.run.unsaved()), Ok(6));
+        // The stream gets one `phase` event per transition, with the transition.
+        let phases: Vec<(RunPhase, Option<RunEvent>)> = f
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                AgentEvent::Phase(view) => Some((view.phase, view.last.map(|t| t.event))),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(phases.len(), 6);
+        assert_eq!(phases[2], (RunPhase::Paused, Some(RunEvent::NeedsApproval)));
+        assert_eq!(phases[5], (RunPhase::Ended, Some(RunEvent::EndTurn)));
     }
 
     #[tokio::test]
@@ -3727,8 +3750,13 @@ done
         if super::super::sandbox::Sandbox::detect() == super::super::sandbox::Sandbox::None {
             assert!(note.contains("no OS sandbox available"), "{note}");
         }
+        let shown: Vec<&AgentEvent> = f
+            .events
+            .iter()
+            .filter(|e| !matches!(e, AgentEvent::Phase(_)))
+            .collect();
         assert!(matches!(
-            &f.events[..],
+            &shown[..],
             [AgentEvent::ToolCall { name, .. }, AgentEvent::ToolResult { is_error: false, .. }]
                 if name == "run_command"
         ));

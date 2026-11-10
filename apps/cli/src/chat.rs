@@ -564,6 +564,8 @@ impl Render {
                     Out::line(&format!("  {} {}", item.status.mark(), item.text));
                 }
             }
+            // The transcript already shows what the run does.
+            AgentEvent::Phase(_) => {}
         }
     }
 
