@@ -8,9 +8,11 @@
 //! the worktree stops its actions first. They end when the Connor process ends.
 
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::io::{PipeWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -24,8 +26,6 @@ pub const STOP_GRACE: Duration = Duration::from_secs(5);
 /// Output kept per action: the last bytes of stdout and stderr together.
 const OUTPUT_BYTES: usize = 64 * 1024;
 const POLL: Duration = Duration::from_millis(50);
-/// After the action ends, how long its output may still come in.
-const READ_GRACE: Duration = Duration::from_secs(2);
 
 /// Where a run action is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -201,19 +201,24 @@ impl RunActions {
         let (program, args) = argv
             .split_first()
             .ok_or_else(|| "the command is empty".to_string())?;
+        let pipe_error = |err: std::io::Error| format!("could not make a pipe: {err}");
+        let (out_read, out_write) = std::io::pipe().map_err(pipe_error)?;
+        let (err_read, err_write) = std::io::pipe().map_err(pipe_error)?;
         let mut command = Command::new(program);
         command
             .args(args)
             .envs(WorktreeScriptHelpers::env(dir))
             .current_dir(dir)
             .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .stdout(out_write.try_clone().map_err(pipe_error)?)
+            .stderr(err_write.try_clone().map_err(pipe_error)?);
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = command
             .spawn()
             .map_err(|err| format!("could not run `{program}`: {err}"))?;
+        // The child's copies of the write ends; only the watcher's copies stay here.
+        drop(command);
         let started = Arc::new(Mutex::new(Started {
             pid: child.id(),
             command: WorktreeScriptHelpers::shown(script),
@@ -221,25 +226,30 @@ impl RunActions {
             exit_code: None,
             output: Vec::new(),
         }));
+        let mark = Self::end_mark(child.id());
         let (done, read) = std::sync::mpsc::channel();
-        if let Some(out) = child.stdout.take() {
-            Self::read_into(out, Arc::clone(&started), done.clone());
-        }
-        if let Some(err) = child.stderr.take() {
-            Self::read_into(err, Arc::clone(&started), done);
-        }
+        Self::read_into(
+            out_read,
+            Arc::clone(&started),
+            done.clone(),
+            Arc::clone(&mark),
+        );
+        Self::read_into(err_read, Arc::clone(&started), done, Arc::clone(&mark));
         let watched = Arc::clone(&started);
         std::thread::spawn(move || {
             let status = child.wait();
             let pid = Self::lock(&watched).pid;
             // Children it left behind in its group end with it.
             Self::signal(pid, "KILL");
-            // The last output comes before the end state (a process outside the group
-            // that holds a pipe does not hold the state for more than READ_GRACE).
-            let deadline = Instant::now() + READ_GRACE;
+            // The group is gone, so all its output is in the pipes, before the mark. When
+            // each reader reaches the mark, everything before it is in `output`: the end
+            // state never comes before the output, and no timer decides it. A process
+            // outside the group that still holds a pipe only adds output after it.
+            for mut writer in [out_write, err_write] {
+                Self::write_mark(&mut writer, &mark);
+            }
             for _ in 0..2 {
-                let left = deadline.saturating_duration_since(Instant::now());
-                if read.recv_timeout(left).is_err() {
+                if read.recv().is_err() {
                     break;
                 }
             }
@@ -277,25 +287,86 @@ impl RunActions {
         }
     }
 
-    /// Appends `stream` to the output until it closes, then sends on `done`.
+    /// A marker no action prints: a NUL byte, this process and a counter.
+    fn end_mark(child: u32) -> Arc<[u8]> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        format!("\0connor-run-end:{}:{child}:{n}\0", std::process::id())
+            .into_bytes()
+            .into()
+    }
+
+    /// Writes the end mark and closes this copy of the write end. A reader that is gone
+    /// (the write fails) has already sent `done`.
+    fn write_mark(writer: &mut PipeWriter, mark: &[u8]) {
+        if let Err(err) = writer.write_all(mark) {
+            tracing::debug!("run action end mark not written: {err}");
+        }
+    }
+
+    /// Appends `stream` to the output. Sends on `done` when it reads the end `mark`
+    /// (dropped from the output), or when the stream closes first; after the mark it
+    /// keeps the output of processes that left the group until the stream closes.
     fn read_into(
         mut stream: impl Read + Send + 'static,
         started: Shared,
-        done: std::sync::mpsc::Sender<()>,
+        done: Sender<()>,
+        mark: Arc<[u8]>,
     ) {
         std::thread::spawn(move || {
+            let mut done = Some(done);
+            // Bytes not yet in the output: possibly the start of the mark.
+            let mut held: Vec<u8> = Vec::new();
             let mut chunk = [0u8; 8192];
             while let Ok(n) = stream.read(&mut chunk) {
                 if n == 0 {
                     break;
                 }
-                let mut guard = Self::lock(&started);
-                guard.output.extend_from_slice(&chunk[..n]);
-                let extra = guard.output.len().saturating_sub(OUTPUT_BYTES);
-                guard.output.drain(..extra);
+                held.extend_from_slice(&chunk[..n]);
+                let found = done
+                    .as_ref()
+                    .and(held.windows(mark.len()).position(|w| *w == *mark));
+                if let Some(at) = found {
+                    held.drain(at..at + mark.len());
+                    Self::append(&started, &held);
+                    held.clear();
+                    if let Some(sender) = done.take() {
+                        let _ = sender.send(());
+                    }
+                    continue;
+                }
+                let keep = if done.is_some() {
+                    Self::mark_start(&held, &mark)
+                } else {
+                    0
+                };
+                let ready = held.len() - keep;
+                Self::append(&started, &held[..ready]);
+                held.drain(..ready);
             }
-            let _ = done.send(());
+            Self::append(&started, &held);
+            if let Some(sender) = done {
+                let _ = sender.send(());
+            }
         });
+    }
+
+    /// Length of the longest end of `bytes` that starts the mark (kept back one read).
+    fn mark_start(bytes: &[u8], mark: &[u8]) -> usize {
+        (1..mark.len().min(bytes.len() + 1))
+            .rev()
+            .find(|&k| bytes.ends_with(&mark[..k]))
+            .unwrap_or(0)
+    }
+
+    fn append(started: &Shared, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        let mut guard = Self::lock(started);
+        guard.output.extend_from_slice(bytes);
+        let extra = guard.output.len().saturating_sub(OUTPUT_BYTES);
+        guard.output.drain(..extra);
     }
 
     /// `true` when the action ended within `limit`.
@@ -428,6 +499,40 @@ mod tests {
             (RunActionState::Failed, Some(4))
         );
         assert!(view.output.contains("no"));
+    }
+
+    #[test]
+    fn the_end_state_waits_for_the_output_but_not_for_an_escaped_process() {
+        // `set -m` puts the background job in its own process group, so the group kill
+        // does not end it and it keeps the output pipes open. It prints only after the
+        // test creates `go`, so nothing here depends on timing.
+        let (_root, dir) = worktree(
+            "run-escape",
+            r#"{ "escape": "set -m; (i=0; while [ ! -f go ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done; echo late) & echo early" }"#,
+        );
+        RunActions::start_with(&dir, "escape", true).unwrap();
+        let view = wait_for(&dir, "escape", |v| v.state == RunActionState::Exited);
+        assert_eq!(view.state, RunActionState::Exited, "{view:?}");
+        assert_eq!(view.output, "early\n", "{view:?}");
+        std::fs::write(dir.join("go"), "").unwrap();
+        let view = wait_for(&dir, "escape", |v| v.output.contains("late"));
+        assert_eq!(view.output, "early\nlate\n", "{view:?}");
+    }
+
+    #[test]
+    fn a_mark_split_over_two_reads_is_held_back() {
+        let mark = RunActions::end_mark(7);
+        assert_eq!(RunActions::mark_start(b"output", &mark), 0);
+        assert_eq!(RunActions::mark_start(b"output\0con", &mark), 4);
+        assert_eq!(
+            RunActions::mark_start(&mark[..mark.len() - 1], &mark),
+            mark.len() - 1
+        );
+        assert_ne!(
+            RunActions::end_mark(7),
+            mark,
+            "each action gets its own mark"
+        );
     }
 
     #[test]
