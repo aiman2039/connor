@@ -401,6 +401,11 @@ machine agent_run_ends
 `connor spec mermaid` draws each machine as a state diagram. The agent refuses a
 transition that the table does not allow, and writes each transition to the thread log.
 `connor spec replay [<thread>]` checks the logged transitions against the table.
+`connor trace verify <log.jsonl>` does the same for any machine or `compose` block, from a
+`tracing` JSON-lines log (see [check.md](check.md#trace-verify)). In the web UI, the
+diagram of a composed machine lists the C0017 findings of its `compose` blocks; the shown
+one highlights the trace's states (numbered by their place in the trace) and the steps the
+machine takes.
 
 ## `/init`
 

@@ -3,6 +3,12 @@
 //! searches the composed states breadth first, so a broken property comes with a shortest
 //! trace. Findings are C0017.
 
+mod trace;
+
+pub use trace::{
+    TraceBreak, TraceFields, TraceStream, TraceVerifier, TraceVerifyInput, TraceVerifyReport,
+};
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use stateright::{Checker, Model, Property};

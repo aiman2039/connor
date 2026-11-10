@@ -18,7 +18,7 @@ impl Composition {
 
 impl MachineRef {
     /// `<name>` or `<folder>.<name>` (root: `.<name>`).
-    pub(super) fn parse(text: &str) -> Option<Self> {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         let text = text.trim();
         let last_slash = text.rfind('/').map_or(0, |i| i + 1);
         let (folder, name) = match text[last_slash..].rfind('.') {
