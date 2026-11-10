@@ -2944,6 +2944,31 @@ textarea.agent-selection {
   border: 1px solid var(--line-2);
   font-weight: 500;
 }
+.brief-boundary.missing {
+  color: var(--muted);
+  border: 1px dashed var(--line-2);
+  font-weight: 500;
+}
+
+/* Spec coverage gaps in the inspector Rules section. */
+.coverage-head {
+  margin: 8px 0 4px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.coverage-gaps {
+  margin: 0;
+  padding-left: 16px;
+  font-size: var(--fs-sm);
+}
+.coverage-gaps .linkish {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.coverage-new {
+  color: var(--danger);
+  font-weight: 600;
+}
 
 /* --- Stale components --- */
 .brief-stale {

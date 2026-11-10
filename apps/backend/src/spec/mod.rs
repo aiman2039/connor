@@ -148,6 +148,10 @@ pub struct Spec {
     /// Root only, `require <rule>`: opt-in rules for every component.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<Required>,
+    /// `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a
+    /// job). With the root `require flows for entries`, a flow must start at each one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<EntryPoint>,
     /// `holds "<text>"` statements with the tests that prove them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub holds: Vec<Holds>,
@@ -210,6 +214,13 @@ impl Quote {
     }
 }
 
+/// `entry <folder>.<symbol>`: an entry point that is not an HTTP route.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct EntryPoint {
+    pub endpoint: Endpoint,
+    pub line: usize,
+}
+
 /// One opt-in rule of the root spec.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -219,17 +230,46 @@ pub enum Requirement {
     /// `require reviewed`: an approved component whose code facts changed since the
     /// approval fails the check (C0028 instead of the warning C0027).
     Reviewed,
+    /// `require flows for entries`: a flow step names each HTTP route handler and each
+    /// `entry` (else C0033).
+    FlowsForEntries,
+    /// `require boundary`: every component but the root has a `never` line (else C0034).
+    Boundary,
+    /// `require layer`: every component but the root has a `layer`, its own or a parent's.
+    Layer,
+    /// `require expose`: every component that another component's `uses` names has an
+    /// `expose` line.
+    Expose,
+    /// `require effects`: every component but the root has an `effects` line.
+    Effects,
+    /// `require holds`: every component but the root has a `holds` or `unverified` line.
+    Holds,
 }
 
 impl Requirement {
     /// Every rule.
-    pub const ALL: [Self; 2] = [Self::AllowUntil, Self::Reviewed];
+    pub const ALL: [Self; 8] = [
+        Self::AllowUntil,
+        Self::Reviewed,
+        Self::FlowsForEntries,
+        Self::Boundary,
+        Self::Layer,
+        Self::Expose,
+        Self::Effects,
+        Self::Holds,
+    ];
 
     /// The rule as written after `require`.
     pub fn text(self) -> &'static str {
         match self {
             Self::AllowUntil => "allow until",
             Self::Reviewed => "reviewed",
+            Self::FlowsForEntries => "flows for entries",
+            Self::Boundary => "boundary",
+            Self::Layer => "layer",
+            Self::Expose => "expose",
+            Self::Effects => "effects",
+            Self::Holds => "holds",
         }
     }
 }

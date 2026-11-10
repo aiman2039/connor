@@ -31,6 +31,7 @@ impl SpecDiff {
             Direction::Tighten,
         );
         diff.claims(&Self::steps(old), &Self::steps(new), Direction::Tighten);
+        diff.claims(&Self::entries(old), &Self::entries(new), Direction::Tighten);
         diff.claims(
             &Self::transitions(old),
             &Self::transitions(new),
@@ -184,6 +185,13 @@ impl SpecDiff {
             .collect()
     }
 
+    fn entries(spec: &Spec) -> BTreeSet<String> {
+        spec.entries
+            .iter()
+            .map(|e| format!("entry {}", e.endpoint.text()))
+            .collect()
+    }
+
     fn allows(spec: &Spec) -> BTreeSet<String> {
         spec.allows
             .iter()
@@ -263,6 +271,7 @@ impl SpecDiff {
             layers: Vec::new(),
             tag_rules: Vec::new(),
             requires: Vec::new(),
+            entries: Vec::new(),
             holds: Vec::new(),
             unverified: Vec::new(),
         }

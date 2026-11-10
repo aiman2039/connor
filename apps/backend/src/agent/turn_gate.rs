@@ -325,6 +325,7 @@ mod tests {
             claims: Vec::new(),
             exceptions: Vec::new(),
             snapshot: Default::default(),
+            coverage: Default::default(),
         }
     }
 

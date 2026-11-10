@@ -24,9 +24,9 @@ The check runs four stages in order and stops after the first stage with finding
 | Stage | Name | Codes |
 | --- | --- | --- |
 | 1 | metadata | C0001, C0002, C0008, C0009, C0014, C0026, C0031 |
-| 2 | intent | C0003, C0006, C0007, C0025, C0030 |
+| 2 | intent | C0003, C0006, C0007, C0025, C0030, C0034 |
 | 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019, C0020, C0021, C0022, C0023, C0024, C0027, C0028 |
-| 4 | flows | C0011, C0012, C0016, C0017, C0018, C0029, C0032 |
+| 4 | flows | C0011, C0012, C0016, C0017, C0018, C0029, C0032, C0033 |
 
 `connor check --all` runs every stage and reports every finding.
 
@@ -79,6 +79,8 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0030 | A `holds` statement has no `by` line. | Add `by` lines, or write `unverified "…" reason "…"`. | No | No |
 | C0031 | Warning: `.connor.jsonc` still has prose `spec` statements. Nothing checks them; they belong in the `.connor.md` block. | Run `connor spec migrate`. | No | No |
 | C0032 | A `holds` evidence test fails (`connor check --evidence`, `POST /api/check/evidence`, the turn gate), with the end of its output. | Fix the code; changing the test is a spec change. | No | No |
+| C0033 | Under the root `require flows for entries`: an entry point (an HTTP route handler, or the symbol of an `entry` line) that no flow step names. | Add a flow that starts at the handler. | Yes (target = the handler symbol, `Type::method`) | No |
+| C0034 | Under a root `require boundary`, `layer`, `expose`, `effects` or `holds`: a component (not the root) without the line the rule asks for. | Add the line. | Yes (target = the rule, e.g. `boundary`) | No |
 
 The `allow` target is the dependency folder for C0003, C0004, C0005, C0010, C0019 and C0024, the folder
 without `.connor.jsonc` for C0001, the flow name for C0011, the machine name for C0016 and
@@ -185,7 +187,10 @@ index was obtained and the verdict counts of the claims (see below) to the text 
 With `holds` or `unverified` statements the line goes on:
 `; holds: 12 proven, 0 violated, 3 not run; 40 unverified`.
 
-The JSON output also has `claims`, `exceptions` and `snapshot`.
+With coverage (see "Spec coverage" below), `-v` also prints
+`coverage: entries 1/104 in flows (required) · boundary 38/53 (required) · …`.
+
+The JSON output also has `claims`, `exceptions`, `snapshot` and `coverage`.
 
 ## Claims and verdicts
 
@@ -305,6 +310,36 @@ Both run every stage, so a baselined stage does not hide findings in later stage
 use the exit codes 0 = no new findings, 1 = new findings, 2 = could not run. `--format
 json` adds `baseline` (`base`, `new`, `fixed`, `unchanged`). They do not work with `--fix`
 or `--format sarif`.
+
+## Spec coverage
+
+`connor check` is strict about what a spec says and silent about what it leaves out.
+Coverage counts the gaps, rule by rule:
+
+| Rule | Counts | Covered when |
+| --- | --- | --- |
+| `flows for entries` | Each HTTP route (Axum `.route("/path", get(handler))`, the handler a non-test function of the route file's component or a component inside it) and each `entry <folder>.<symbol>` line | A step of some flow names the handler, at either end. A step through a `never` folder of its flow's component covers nothing (C0012). |
+| `boundary` | Each component but the root | It has a `never` line (a folder, a package or an effect). |
+| `layer` | Each component but the root | It, or a component above it, has a `layer`. |
+| `expose` | Each component that another component `uses` | It has an `expose` line. |
+| `effects` | Each component but the root | It has an `effects` line. |
+| `holds` | Each component but the root | It has a `holds` or `unverified` line. |
+
+`connor check -v` prints the counts, `--format json` and `/api/check` give `coverage`
+(`rules`: `rule`, `required`, `covered`, `total`, `gaps` with `file`, `line`, `component`,
+`target`, `label`, `baselined`). Without a `require` line nothing changes: no repo gets a
+new finding.
+
+The root `.connor.md` turns a rule on with `require <rule>` (for example
+`require flows for entries`, `require boundary`). A gap is then C0033 (entries, stage 4)
+or C0034 (components, stage 2). With many gaps on day one, record them first:
+
+    connor check --update-coverage
+
+It runs every stage and writes the gaps of the required rules to `connor-coverage.json`
+(key `code|component|target` to a count, the format of `--baseline`). Commit it. A gap in
+the file is not a finding, so only new gaps fail; `-v` still counts it and says how many
+gaps the file holds. Run it again after you close gaps, so they cannot come back.
 
 ## Mechanical fixes
 

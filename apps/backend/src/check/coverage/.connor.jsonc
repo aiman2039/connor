@@ -1,0 +1,8 @@
+// Spec coverage (JSONC)
+{
+  "title": "coverage",
+  "oneLiner": "Spec coverage: entry points in no flow and components without a required spec line.",
+  "paragraph": "Part of `connor check`. Counts the HTTP route handlers and `entry` lines that a flow step names, and the components with a `never`, `layer`, `expose`, `effects` and `holds` line. The root `require` lines turn the gaps into C0032 / C0033, except the gaps that `connor-coverage.json` records. Holds the `--explain` pages of both codes.",
+  "status": "draft",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "check::coverage"]}]
+}

@@ -533,6 +533,35 @@ export interface CheckCycle {
   edges: { from: string; to: string }[];
 }
 
+/** An entry point or component that a coverage rule does not cover. */
+export interface CoverageGap {
+  file: string;
+  line: number | null;
+  /** The component an `allow` for the gap goes into. */
+  component: string;
+  /** The `allow` target: the handler symbol or the rule. */
+  target: string;
+  /** `GET /api/check -> run_check`, `entry apps/cli.Run::run`, or the component. */
+  label: string;
+  /** `connor-coverage.json` records it, so it is not a finding. */
+  baselined: boolean;
+}
+
+/** One coverage rule: `flows for entries`, `boundary`, `layer`, `expose`, `effects`, `holds`. */
+export interface CoverageRule {
+  rule: string;
+  /** The root spec says `require <rule>`. */
+  required: boolean;
+  covered: number;
+  total: number;
+  gaps: CoverageGap[];
+}
+
+/** What the specs cover (`connor check -v`). `flows for entries` only when stage 4 ran. */
+export interface CheckCoverage {
+  rules: CoverageRule[];
+}
+
 export interface CheckResponse {
   diagnostics: CheckDiagnostic[];
   /** How the `holds` evidence stands; absent from older servers. */
@@ -543,6 +572,8 @@ export interface CheckResponse {
   intents: ComponentIntent[];
   specs: SpecView[];
   cycles: CheckCycle[];
+  /** Absent from servers before spec coverage. */
+  coverage?: CheckCoverage;
 }
 
 /** POST /api/agent/threads/{id}/preview: what a send would put in front of the model. */

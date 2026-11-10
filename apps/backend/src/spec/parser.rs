@@ -6,8 +6,8 @@ use super::layers::LayerDraft;
 use super::machine::MachineDraft;
 use super::markdown::SpecMarkdown;
 use super::{
-    EffectRef, EffectsDecl, Endpoint, Exposed, Flow, FlowEmit, FlowStep, FolderRef, Machine,
-    PackageRef, PackageRules, Required, Requirement, Spec, SpecAllow, SpecError, StepKind,
+    EffectRef, EffectsDecl, Endpoint, EntryPoint, Exposed, Flow, FlowEmit, FlowStep, FolderRef,
+    Machine, PackageRef, PackageRules, Required, Requirement, Spec, SpecAllow, SpecError, StepKind,
 };
 use crate::scope::ScopeHelpers;
 
@@ -35,6 +35,7 @@ pub struct SpecParser {
     /// `layer`, `layers` and `tag` lines.
     layers: LayerDraft,
     requires: Vec<Required>,
+    entries: Vec<EntryPoint>,
     /// `holds` and `unverified` lines.
     statements: HoldsDraft,
 }
@@ -113,6 +114,7 @@ impl SpecParser {
             packages: PackageRules::default(),
             layers: LayerDraft::default(),
             requires: Vec::new(),
+            entries: Vec::new(),
             statements: HoldsDraft::default(),
         };
         for (index, raw) in lines.enumerate() {
@@ -217,6 +219,12 @@ impl SpecParser {
             "expose" => self.expose(line, rest_col, rest),
             "stability" => self.stability(line, rest_col, rest),
             "require" => self.require(line, rest_col, rest),
+            "entry" => match Self::endpoint(rest) {
+                Some(endpoint) if endpoint.symbol.is_some() => {
+                    self.entries.push(EntryPoint { endpoint, line });
+                }
+                _ => self.error(line, rest_col, "expected `entry <folder>.<symbol>` (e.g. entry apps/cli.CheckCommand::execute)"),
+            },
             "acyclic" => match rest {
                 "on" => self.acyclic = Some((true, line)),
                 "off" => self.acyclic = Some((false, line)),
@@ -244,7 +252,7 @@ impl SpecParser {
             other => self.error(
                 line,
                 1,
-                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, stability, layer, layers, tag, allow, require, acyclic, flow, machine, holds, or unverified"),
+                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, stability, layer, layers, tag, allow, require, entry, acyclic, flow, machine, holds, or unverified"),
             ),
         }
     }
@@ -391,10 +399,14 @@ impl SpecParser {
             .into_iter()
             .find(|r| r.text().split(' ').eq(words.iter().copied()))
         else {
+            let rules: Vec<String> = Requirement::ALL
+                .iter()
+                .map(|r| format!("`require {}`", r.text()))
+                .collect();
             self.error(
                 line,
                 column,
-                "expected `require allow until` or `require reviewed`",
+                &format!("expected one of {}", rules.join(", ")),
             );
             return;
         };
@@ -574,6 +586,7 @@ impl SpecParser {
                 layers: self.layers.layers,
                 tag_rules: self.layers.tag_rules,
                 requires: self.requires,
+                entries: self.entries,
                 holds: self.statements.holds,
                 unverified: self.statements.unverified,
             })
@@ -984,10 +997,20 @@ flow chat
             "`require` is only valid in the root component"
         );
         let errors = SpecParser::parse_dsl("component .\nrequire tests\n", ".").unwrap_err();
-        assert_eq!(
-            errors[0].message,
-            "expected `require allow until` or `require reviewed`"
+        assert!(
+            errors[0]
+                .message
+                .starts_with("expected one of `require allow until`, `require reviewed`"),
+            "{}",
+            errors[0].message
         );
+        let spec = SpecParser::parse_dsl(
+            "component .\nrequire flows for entries\nrequire boundary\nrequire layer\nrequire expose\nrequire effects\nrequire holds\n",
+            ".",
+        )
+        .unwrap();
+        let rules: Vec<Requirement> = spec.requires.iter().map(|r| r.rule).collect();
+        assert_eq!(rules, Requirement::ALL[2..]);
         let spec = SpecParser::parse_dsl("component .\nrequire reviewed\n", ".").unwrap();
         assert_eq!(spec.requires[0].rule, Requirement::Reviewed);
         let errors = SpecParser::parse_dsl(
@@ -996,6 +1019,22 @@ flow chat
         )
         .unwrap_err();
         assert_eq!(errors[0].message, "`require allow until` appears twice");
+    }
+
+    #[test]
+    fn entry_names_one_symbol() {
+        let spec =
+            SpecParser::parse_dsl("component apps/cli\nentry apps/cli.Cli::run\n", "apps/cli")
+                .unwrap();
+        assert_eq!(spec.entries[0].endpoint.text(), "apps/cli.Cli::run");
+        assert_eq!(spec.entries[0].line, 2);
+        let errors =
+            SpecParser::parse_dsl("component apps/cli\nentry apps/cli\n", "apps/cli").unwrap_err();
+        assert!(
+            errors[0]
+                .message
+                .starts_with("expected `entry <folder>.<symbol>`")
+        );
     }
 
     #[test]

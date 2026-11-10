@@ -133,6 +133,7 @@ import {
 import { META_FILE, SPEC_FILE, componentFile } from './files/componentFiles.js';
 import { ClaimsPanel } from './claims/ClaimsPanel.js';
 import { ClaimsFooter } from './claims/CountLinks.js';
+import { coverageText, hasNoBoundary } from './claims/coverage.js';
 import { useEvidenceRun } from './claims/useEvidenceRun.js';
 import { NO_FILTER, hiddenFilterName, type ClaimsFilter, type ShowAction } from './claims/panel.js';
 import { useClaimsFilter } from './claims/useClaimsFilter.js';
@@ -1820,6 +1821,7 @@ export default function App() {
         added: diffView?.addedNodes.has(n.folder) ?? false,
         inFlow: flowView?.nodes.has(n.folder) ?? false,
         boundary: boundaries.get(n.folder),
+        noBoundary: overlayActive && graphMode === 'components' && n.folder !== '.' && hasNoBoundary(checkData?.coverage, n.folder),
         thread: threadView ? threadMark(threadView, n.folder) : undefined,
         direction: layoutDir,
         detail: nodeDetail,
@@ -2701,6 +2703,7 @@ export default function App() {
                 )}
                 {threadView && ` · ${threadSummary(threadView)}`}
                 {overlayActive && claimCount > 0 && claimPlacements && <ClaimsFooter claims={checkData.claims} placements={claimPlacements} evidence={checkData.evidence} onPick={openClaims} />}
+                {overlayActive && coverageText(checkData.coverage) && ` · coverage: ${coverageText(checkData.coverage)}`}
                 {boundariesOn && !boundaryOf && ` · ${boundaryCount(checkData.claims, visibleFolders)} boundaries (select a card)`}
               </span>
               <ChartLegend groups={lensLegend(view, { code: overview && depEdges.length > 0, proposals: proposals.size, upward: upward?.size ?? 0, uncounted, adjacent: shown.edges?.filter((e) => e.adjacent).length })} />

@@ -6051,6 +6051,12 @@
       {
         "path": "connor_backend::check::CheckHelpers",
         "kind": "StaticMethod",
+        "name": "coverage_snapshot",
+        "signature": "pub fn coverage_snapshot(report: &CheckReport) -> Baseline"
+      },
+      {
+        "path": "connor_backend::check::CheckHelpers",
+        "kind": "StaticMethod",
         "name": "declared",
         "signature": "pub fn declared(workspace_root: &Path) -> Result<Vec<(String, Vec<String>)>, BackendError>"
       },
@@ -6155,6 +6161,12 @@
         "kind": "Field",
         "name": "components",
         "signature": "pub components: Vec<Component, Global>"
+      },
+      {
+        "path": "connor_backend::check::CheckReport",
+        "kind": "Field",
+        "name": "coverage",
+        "signature": "pub coverage: Coverage"
       },
       {
         "path": "connor_backend::check::CheckReport",
@@ -7082,6 +7094,18 @@
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0033",
+        "signature": "C0033"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0034",
+        "signature": "C0034"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
         "kind": "Method",
         "name": "allowable",
         "signature": "pub fn allowable(self) -> bool"
@@ -7457,6 +7481,110 @@
         "kind": "Field",
         "name": "diagnostics",
         "signature": "pub diagnostics: Vec<Diagnostic, Global>"
+      }
+    ],
+    "apps/backend/src/check/coverage": [
+      {
+        "path": "connor_backend::check::coverage",
+        "kind": "Constant",
+        "name": "COVERAGE_FILE",
+        "signature": "pub const COVERAGE_FILE: &str"
+      },
+      {
+        "path": "connor_backend::check::coverage",
+        "kind": "Struct",
+        "name": "Coverage",
+        "signature": "pub struct Coverage"
+      },
+      {
+        "path": "connor_backend::check::coverage",
+        "kind": "Struct",
+        "name": "CoverageGap",
+        "signature": "pub struct CoverageGap"
+      },
+      {
+        "path": "connor_backend::check::coverage",
+        "kind": "Struct",
+        "name": "RuleCoverage",
+        "signature": "pub struct RuleCoverage"
+      },
+      {
+        "path": "connor_backend::check::coverage::Coverage",
+        "kind": "Field",
+        "name": "rules",
+        "signature": "pub rules: Vec<RuleCoverage, Global>"
+      },
+      {
+        "path": "connor_backend::check::coverage::Coverage",
+        "kind": "Method",
+        "name": "line",
+        "signature": "pub fn line(&self) -> String"
+      },
+      {
+        "path": "connor_backend::check::coverage::CoverageGap",
+        "kind": "Field",
+        "name": "baselined",
+        "signature": "pub baselined: bool"
+      },
+      {
+        "path": "connor_backend::check::coverage::CoverageGap",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::check::coverage::CoverageGap",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::check::coverage::CoverageGap",
+        "kind": "Field",
+        "name": "label",
+        "signature": "pub label: String"
+      },
+      {
+        "path": "connor_backend::check::coverage::CoverageGap",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: Option<usize>"
+      },
+      {
+        "path": "connor_backend::check::coverage::CoverageGap",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: String"
+      },
+      {
+        "path": "connor_backend::check::coverage::RuleCoverage",
+        "kind": "Field",
+        "name": "covered",
+        "signature": "pub covered: usize"
+      },
+      {
+        "path": "connor_backend::check::coverage::RuleCoverage",
+        "kind": "Field",
+        "name": "gaps",
+        "signature": "pub gaps: Vec<CoverageGap, Global>"
+      },
+      {
+        "path": "connor_backend::check::coverage::RuleCoverage",
+        "kind": "Field",
+        "name": "required",
+        "signature": "pub required: bool"
+      },
+      {
+        "path": "connor_backend::check::coverage::RuleCoverage",
+        "kind": "Field",
+        "name": "rule",
+        "signature": "pub rule: String"
+      },
+      {
+        "path": "connor_backend::check::coverage::RuleCoverage",
+        "kind": "Field",
+        "name": "total",
+        "signature": "pub total: usize"
       }
     ],
     "apps/backend/src/check/evidence": [
@@ -9619,12 +9747,6 @@
       {
         "path": "connor_backend::graph",
         "kind": "Struct",
-        "name": "RouteDef",
-        "signature": "pub struct RouteDef"
-      },
-      {
-        "path": "connor_backend::graph",
-        "kind": "Struct",
         "name": "TraceResult",
         "signature": "pub struct TraceResult"
       },
@@ -9753,36 +9875,6 @@
         "kind": "Field",
         "name": "workspace_root",
         "signature": "pub workspace_root: &'a Path"
-      },
-      {
-        "path": "connor_backend::graph::RouteDef",
-        "kind": "Field",
-        "name": "file",
-        "signature": "pub file: String"
-      },
-      {
-        "path": "connor_backend::graph::RouteDef",
-        "kind": "Field",
-        "name": "handler",
-        "signature": "pub handler: String"
-      },
-      {
-        "path": "connor_backend::graph::RouteDef",
-        "kind": "Field",
-        "name": "line",
-        "signature": "pub line: u32"
-      },
-      {
-        "path": "connor_backend::graph::RouteDef",
-        "kind": "Field",
-        "name": "method",
-        "signature": "pub method: String"
-      },
-      {
-        "path": "connor_backend::graph::RouteDef",
-        "kind": "Field",
-        "name": "path",
-        "signature": "pub path: String"
       },
       {
         "path": "connor_backend::graph::TraceResult",
@@ -15945,6 +16037,54 @@
         "signature": "pub fn parse(symbol: &str) -> Option<Self>"
       },
       {
+        "path": "connor_backend::scip::routes",
+        "kind": "Struct",
+        "name": "RouteDef",
+        "signature": "pub struct RouteDef"
+      },
+      {
+        "path": "connor_backend::scip::routes",
+        "kind": "Struct",
+        "name": "RouteHelpers",
+        "signature": "pub struct RouteHelpers"
+      },
+      {
+        "path": "connor_backend::scip::routes::RouteDef",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::scip::routes::RouteDef",
+        "kind": "Field",
+        "name": "handler",
+        "signature": "pub handler: String"
+      },
+      {
+        "path": "connor_backend::scip::routes::RouteDef",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: u32"
+      },
+      {
+        "path": "connor_backend::scip::routes::RouteDef",
+        "kind": "Field",
+        "name": "method",
+        "signature": "pub method: String"
+      },
+      {
+        "path": "connor_backend::scip::routes::RouteDef",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::scip::routes::RouteHelpers",
+        "kind": "StaticMethod",
+        "name": "extract",
+        "signature": "pub fn extract(workspace_root: &Path, files: &[PathBuf]) -> Vec<RouteDef>"
+      },
+      {
         "path": "connor_backend::scip::sources",
         "kind": "Struct",
         "name": "SourceHelpers",
@@ -17067,6 +17207,12 @@
       {
         "path": "connor_backend::spec",
         "kind": "Struct",
+        "name": "EntryPoint",
+        "signature": "pub struct EntryPoint"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
         "name": "Evidence",
         "signature": "pub struct Evidence"
       },
@@ -17231,6 +17377,18 @@
         "kind": "Method",
         "name": "text",
         "signature": "pub fn text(&self) -> String"
+      },
+      {
+        "path": "connor_backend::spec::EntryPoint",
+        "kind": "Field",
+        "name": "endpoint",
+        "signature": "pub endpoint: Endpoint"
+      },
+      {
+        "path": "connor_backend::spec::EntryPoint",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
       },
       {
         "path": "connor_backend::spec::Evidence",
@@ -17541,6 +17699,42 @@
       {
         "path": "connor_backend::spec::Requirement",
         "kind": "EnumMember",
+        "name": "Boundary",
+        "signature": "Boundary"
+      },
+      {
+        "path": "connor_backend::spec::Requirement",
+        "kind": "EnumMember",
+        "name": "Effects",
+        "signature": "Effects"
+      },
+      {
+        "path": "connor_backend::spec::Requirement",
+        "kind": "EnumMember",
+        "name": "Expose",
+        "signature": "Expose"
+      },
+      {
+        "path": "connor_backend::spec::Requirement",
+        "kind": "EnumMember",
+        "name": "FlowsForEntries",
+        "signature": "FlowsForEntries"
+      },
+      {
+        "path": "connor_backend::spec::Requirement",
+        "kind": "EnumMember",
+        "name": "Holds",
+        "signature": "Holds"
+      },
+      {
+        "path": "connor_backend::spec::Requirement",
+        "kind": "EnumMember",
+        "name": "Layer",
+        "signature": "Layer"
+      },
+      {
+        "path": "connor_backend::spec::Requirement",
+        "kind": "EnumMember",
         "name": "Reviewed",
         "signature": "Reviewed"
       },
@@ -17567,6 +17761,12 @@
         "kind": "Field",
         "name": "component",
         "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
+        "name": "entries",
+        "signature": "pub entries: Vec<EntryPoint, Global>"
       },
       {
         "path": "connor_backend::spec::Spec",
@@ -18491,6 +18691,12 @@
         "signature": "pub fn execute(&self) -> Result<ExitCode, String>"
       },
       {
+        "path": "connor_cli::baseline::BaselineRun<'_>",
+        "kind": "StaticMethod",
+        "name": "update_coverage",
+        "signature": "pub fn update_coverage(root: &Path, today: &str) -> Result<ExitCode, String>"
+      },
+      {
         "path": "connor_cli::baseline::BaselineSource",
         "kind": "EnumMember",
         "name": "File",
@@ -18735,6 +18941,12 @@
         "kind": "StaticMethod",
         "name": "claims",
         "signature": "pub fn claims(report: &CheckReport) -> String"
+      },
+      {
+        "path": "connor_cli::render::RenderHelpers",
+        "kind": "StaticMethod",
+        "name": "coverage",
+        "signature": "pub fn coverage(report: &CheckReport) -> String"
       },
       {
         "path": "connor_cli::render::RenderHelpers",

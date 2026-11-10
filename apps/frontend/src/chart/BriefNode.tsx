@@ -35,6 +35,8 @@ export interface BriefNodeData {
   /** Boundaries: the selected card's spec says `never` (`direct`: `never direct`) this
    *  card, or this card's spec says `never` the selected card (`for`). */
   boundary?: BoundaryMark;
+  /** Spec coverage: the component's spec has no `never` line (violations overlay). */
+  noBoundary?: boolean;
   /** Thread overlay: holds the thread's scope, has files its worktree changed, or both. */
   thread?: 'scope' | 'touched' | 'both';
   /** The selected node depends on this one (focus). */
@@ -158,6 +160,11 @@ export function BriefNode({ id, data, selected }: NodeProps) {
           <span className={`brief-boundary ${d.boundary}`} title={BOUNDARY_BADGE[d.boundary].title}>
             {/* Small cards keep room for the title: the muted mark is one glyph. */}
             {d.dense && d.boundary === 'for' ? '⊘' : BOUNDARY_BADGE[d.boundary].text}
+          </span>
+        )}
+        {d.noBoundary && !d.dense && (
+          <span className="brief-boundary missing" title="Spec coverage: no `never` line, so the spec says nothing this component must not use">
+            no boundary
           </span>
         )}
         {d.trend && !compact && <Sparkline values={d.trend} />}

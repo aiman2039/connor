@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use connor_backend::check::{
-    Baseline, BaselineDiff, BaselineHelpers, CheckHelpers, CheckMode, CheckReport,
+    Baseline, BaselineDiff, BaselineHelpers, COVERAGE_FILE, CheckHelpers, CheckMode, CheckOptions,
+    CheckReport, EvidenceMode,
 };
 use connor_backend::scip::ScipIndex;
 use serde_json::json;
@@ -99,6 +100,28 @@ impl BaselineRun<'_> {
         )
         .map_err(|err| format!("cannot write output: {err}"))?;
         Ok(None)
+    }
+
+    /// `connor check --update-coverage`: writes the gaps of the required coverage rules to
+    /// [`COVERAGE_FILE`].
+    pub fn update_coverage(root: &Path, today: &str) -> Result<ExitCode, String> {
+        let options = CheckOptions {
+            mode: CheckMode::AllStages,
+            today: today.to_string(),
+            evidence: EvidenceMode::Cached,
+        };
+        let report =
+            CheckHelpers::run_with(root, &ScipIndex::new(), &options).map_err(|e| e.to_string())?;
+        let snapshot = CheckHelpers::coverage_snapshot(&report);
+        let path = root.join(COVERAGE_FILE);
+        BaselineHelpers::write(&path, &snapshot).map_err(|e| e.to_string())?;
+        let count: usize = snapshot.findings.values().sum();
+        writeln!(
+            std::io::stdout(),
+            "coverage: wrote {count} gap(s) to {COVERAGE_FILE}"
+        )
+        .map_err(|err| format!("cannot write output: {err}"))?;
+        Ok(ExitCode::SUCCESS)
     }
 
     /// New findings, plus warnings (never baselined).

@@ -209,6 +209,11 @@ struct CheckArgs {
     /// check in a temporary worktree of that commit. Runs every stage.
     #[arg(long, value_name = "REV", conflicts_with = "fix")]
     new_since: Option<String>,
+    /// Write the gaps of the root `require` coverage rules (entry points in no flow,
+    /// components without a required line) to `connor-coverage.json`, then exit 0. Gaps in
+    /// that file are not findings, so only new gaps fail. Runs every stage.
+    #[arg(long, conflicts_with_all = ["fix", "baseline", "new_since"])]
+    update_coverage: bool,
     /// Check as of this UTC date (`YYYY-MM-DD`) instead of today: an `allow` whose
     /// `until` is earlier has expired. For tests and reproducible output.
     #[arg(long, hide = true, value_name = "YYYY-MM-DD")]
@@ -368,6 +373,7 @@ impl CheckCommand {
             baseline,
             update_baseline,
             new_since,
+            update_coverage,
             today,
             evidence,
         } = args;
@@ -389,6 +395,9 @@ impl CheckCommand {
                 add_uses: *fix_uses,
                 dry_run: *dry_run,
             });
+        }
+        if *update_coverage {
+            return BaselineRun::update_coverage(&root, &today);
         }
         if let Some(source) =
             Self::baseline_source(baseline.as_deref(), *update_baseline, new_since.as_deref())
@@ -431,6 +440,7 @@ impl CheckCommand {
             CheckFormat::Text if *verbose => {
                 RenderHelpers::text(&report)
                     + &RenderHelpers::index_line(&report)
+                    + &RenderHelpers::coverage(&report)
                     + &RenderHelpers::claims(&report)
                     + &RenderHelpers::expiring(&report, &today)
             }
