@@ -414,11 +414,7 @@ impl Runs {
                     packages.entry(package.as_str()).or_default().push(target);
                 }
                 TestTarget::Vitest { dir, file, title } => {
-                    let argv: Vec<String> = ["npx", "vitest", "run", file, "-t"]
-                        .iter()
-                        .map(ToString::to_string)
-                        .chain([Self::title_pattern(title)])
-                        .collect();
+                    let argv = Self::vitest_argv(file, title);
                     let result = match runner.run(&argv, &workspace_root.join(dir), RUN_TIMEOUT) {
                         Ok(run) if run.success => TestResult::Passed,
                         Ok(run) => TestResult::Failed(Self::tail(&run.text)),
@@ -481,6 +477,26 @@ impl Runs {
             }
             None => TestResult::Failed(format!("the test did not run\n{}", Self::tail(text))),
         }
+    }
+
+    /// One vitest test. The sandbox keeps `node_modules` read-only, so the config is loaded
+    /// without the temp file vite bundles it to (`--configLoader runner`) and no result
+    /// cache is written (`--no-cache`).
+    pub(super) fn vitest_argv(file: &str, title: &str) -> Vec<String> {
+        [
+            "npx",
+            "vitest",
+            "run",
+            "--configLoader",
+            "runner",
+            "--no-cache",
+            file,
+            "-t",
+        ]
+        .iter()
+        .map(ToString::to_string)
+        .chain([Self::title_pattern(title)])
+        .collect()
     }
 
     /// A vitest `-t` pattern that matches `title` literally at the end of the full name.

@@ -13857,6 +13857,12 @@
       {
         "path": "connor_backend::routes::facts",
         "kind": "Struct",
+        "name": "AcceptStatementsBody",
+        "signature": "pub struct AcceptStatementsBody"
+      },
+      {
+        "path": "connor_backend::routes::facts",
+        "kind": "Struct",
         "name": "ApproveFactsBody",
         "signature": "pub struct ApproveFactsBody"
       },
@@ -13865,6 +13871,18 @@
         "kind": "Struct",
         "name": "RefreshBody",
         "signature": "pub struct RefreshBody"
+      },
+      {
+        "path": "connor_backend::routes::facts::AcceptStatementsBody",
+        "kind": "Field",
+        "name": "folder",
+        "signature": "pub folder: String"
+      },
+      {
+        "path": "connor_backend::routes::facts::AcceptStatementsBody",
+        "kind": "Field",
+        "name": "statements",
+        "signature": "pub statements: Vec<String, Global>"
       },
       {
         "path": "connor_backend::routes::facts::ApproveFactsBody",
@@ -15085,10 +15103,22 @@
         "signature": "pub allow_targets: Vec<String, Global>"
       },
       {
+        "path": "connor_backend::routes::queue_api::QueueSubmitBody",
+        "kind": "Field",
+        "name": "statements",
+        "signature": "pub statements: Option<Vec<String, Global>>"
+      },
+      {
         "path": "connor_backend::routes::queue_api::QueueSubmitView",
         "kind": "Field",
         "name": "blocked",
         "signature": "pub blocked: Option<BlockedTarget>"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::QueueSubmitView",
+        "kind": "Field",
+        "name": "confirm",
+        "signature": "pub confirm: Option<StatementProposal>"
       },
       {
         "path": "connor_backend::routes::queue_api::QueueSubmitView",
@@ -15315,6 +15345,12 @@
       {
         "path": "connor_backend::routes::queue_api::flow::SubmitOutcome",
         "kind": "EnumMember",
+        "name": "Confirm",
+        "signature": "Confirm(StatementProposal)"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::SubmitOutcome",
+        "kind": "EnumMember",
         "name": "Submitted",
         "signature": "Submitted"
       },
@@ -15353,6 +15389,12 @@
         "kind": "Field",
         "name": "scope",
         "signature": "pub scope: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::queue_api::flow::SubmitQueueInput",
+        "kind": "Field",
+        "name": "statements",
+        "signature": "pub statements: Option<&'a [String]>"
       },
       {
         "path": "connor_backend::routes::queue_api::flow::SubmitQueueInput",
@@ -18505,6 +18547,12 @@
       {
         "path": "connor_backend::spec::holds",
         "kind": "Struct",
+        "name": "StatementProposal",
+        "signature": "pub struct StatementProposal"
+      },
+      {
+        "path": "connor_backend::spec::holds",
+        "kind": "Struct",
         "name": "StatementWriter",
         "signature": "pub struct StatementWriter"
       },
@@ -18513,6 +18561,42 @@
         "kind": "StaticMethod",
         "name": "collect",
         "signature": "pub fn collect(workspace_root: &Path, scope: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::holds::StatementProposal",
+        "kind": "Field",
+        "name": "folder",
+        "signature": "pub folder: String"
+      },
+      {
+        "path": "connor_backend::spec::holds::StatementProposal",
+        "kind": "Field",
+        "name": "lines",
+        "signature": "pub lines: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::spec::holds::StatementProposal",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
+      },
+      {
+        "path": "connor_backend::spec::holds::StatementProposal",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::spec::holds::StatementProposal",
+        "kind": "Field",
+        "name": "statements",
+        "signature": "pub statements: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::spec::holds::StatementWriter",
+        "kind": "StaticMethod",
+        "name": "preview",
+        "signature": "pub fn preview(workspace_root: &Path, folder: &str, statements: &[String], reason: &str) -> Result<Option<StatementProposal>, crate::error::BackendError>"
       },
       {
         "path": "connor_backend::spec::holds::StatementWriter",

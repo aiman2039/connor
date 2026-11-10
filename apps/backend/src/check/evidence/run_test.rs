@@ -60,6 +60,12 @@ fn vitest_runs_from_the_package_folder() {
         }
     );
     assert_eq!(Runs::title_pattern("a (b).c"), "a \\(b\\)\\.c$");
+    // The sandbox keeps `node_modules` read-only: no bundled config file, no result cache.
+    let argv = Runs::vitest_argv("src/a/x.test.ts", "draws");
+    assert_eq!(
+        argv[2..].join(" "),
+        "run --configLoader runner --no-cache src/a/x.test.ts -t draws$"
+    );
 }
 
 #[test]

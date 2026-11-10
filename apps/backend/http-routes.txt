@@ -86,6 +86,7 @@ GET /api/graph/layout
 POST /api/graph/layout
 POST /api/graph/refresh
 POST /api/graph/runtime
+POST /api/graph/statements
 GET /api/graph/trace
 GET /api/health
 GET /api/heat

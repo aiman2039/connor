@@ -2514,6 +2514,13 @@ button.sm.agent-queued-drop {
 .diff-add {
   color: var(--ok);
 }
+.statement-diff {
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: var(--fs-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .diff-del {
   color: var(--danger);
 }

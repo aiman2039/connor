@@ -114,7 +114,27 @@ impl HoldsDraft {
 }
 
 /// Writes statements that a person or a model proposed into a component's `.connor.md`.
+/// A model's statements are shown first ([`StatementWriter::preview`]) and written only
+/// when the user accepts them.
 pub struct StatementWriter;
+
+/// Statements waiting for the user: the exact lines a write would add to a spec, with the
+/// approval text an agent's spec write shows. Nothing is written until accepted.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StatementProposal {
+    /// The component folder.
+    pub folder: String,
+    /// The repo-relative `.connor.md` the lines go into.
+    pub path: String,
+    /// The statements to send back to accept them.
+    pub statements: Vec<String>,
+    /// The exact lines added to the block.
+    pub lines: Vec<String>,
+    /// Why it needs approval and what it tightens or weakens.
+    pub reason: String,
+}
 
 /// The reason of a statement that a model proposed (the review queue, a description refresh).
 pub const MODEL_REASON: &str = "proposed by model";
@@ -129,6 +149,79 @@ impl StatementWriter {
         statements: &[String],
         reason: &str,
     ) -> Result<bool, crate::error::BackendError> {
+        let Some((path, _, edited)) = Self::edit(workspace_root, folder, statements, reason)?
+        else {
+            return Ok(false);
+        };
+        crate::scope::AtomicFile::write(&path, edited.as_bytes()).map_err(|source| {
+            crate::error::BackendError::Io {
+                path: path.display().to_string(),
+                source,
+            }
+        })?;
+        Ok(true)
+    }
+
+    /// What [`StatementWriter::propose`] would add, without writing; `None` when every
+    /// statement is already in the block.
+    pub fn preview(
+        workspace_root: &Path,
+        folder: &str,
+        statements: &[String],
+        reason: &str,
+    ) -> Result<Option<StatementProposal>, crate::error::BackendError> {
+        let Some((_, text, edited)) = Self::edit(workspace_root, folder, statements, reason)?
+        else {
+            return Ok(None);
+        };
+        let folder = ScopeHelpers::normalize_rel_folder(folder);
+        let old = SpecParser::parse(&text, &folder).ok();
+        let new = SpecParser::parse(&edited, &folder).ok();
+        let known: BTreeSet<&str> = old
+            .iter()
+            .flat_map(|s| s.unverified.iter().map(|u| u.text.as_str()))
+            .collect();
+        let added: Vec<String> = new
+            .iter()
+            .flat_map(|s| s.unverified.iter())
+            .filter(|u| !known.contains(u.text.as_str()))
+            .map(|u| u.text.clone())
+            .collect();
+        let diff = new
+            .as_ref()
+            .map(|new| super::SpecDiff::between(old.as_ref(), new).describe())
+            .unwrap_or_default();
+        let path = if folder == "." {
+            SPEC_FILE.to_string()
+        } else {
+            format!("{folder}/{SPEC_FILE}")
+        };
+        Ok(Some(StatementProposal {
+            lines: added
+                .iter()
+                .map(|t| {
+                    format!(
+                        "unverified {} reason {}",
+                        Quote::text(t),
+                        Quote::text(reason)
+                    )
+                })
+                .collect(),
+            statements: added,
+            reason: format!("`{SPEC_FILE}` defines the component; changes need approval{diff}"),
+            folder,
+            path,
+        }))
+    }
+
+    /// The spec path, its current text (a minimal spec when missing) and the edited text;
+    /// `None` when nothing is new. A spec that does not parse is an error.
+    fn edit(
+        workspace_root: &Path,
+        folder: &str,
+        statements: &[String],
+        reason: &str,
+    ) -> Result<Option<(std::path::PathBuf, String, String)>, crate::error::BackendError> {
         let folder = ScopeHelpers::normalize_rel_folder(folder);
         let path = workspace_root.join(&folder).join(SPEC_FILE);
         let text = match std::fs::read_to_string(&path) {
@@ -140,17 +233,10 @@ impl StatementWriter {
                 reason: format!("`{folder}/{SPEC_FILE}` does not parse; fix it first"),
             });
         }
-        let Some(edited) = super::SpecEditor::add_unverified(&text, &folder, statements, reason)
-        else {
-            return Ok(false);
-        };
-        crate::scope::AtomicFile::write(&path, edited.as_bytes()).map_err(|source| {
-            crate::error::BackendError::Io {
-                path: path.display().to_string(),
-                source,
-            }
-        })?;
-        Ok(true)
+        Ok(
+            super::SpecEditor::add_unverified(&text, &folder, statements, reason)
+                .map(|edited| (path, text, edited)),
+        )
     }
 }
 
@@ -220,6 +306,33 @@ mod tests {
             "{text}"
         );
         assert!(!StatementWriter::propose(&dir, "a", &lines, MODEL_REASON).unwrap());
+        let more = ["Saves once".to_string(), "Never  retries".to_string()];
+        let proposal = StatementWriter::preview(&dir, "a", &more, MODEL_REASON)
+            .unwrap()
+            .unwrap();
+        assert_eq!(proposal.statements, ["Never retries"]);
+        assert_eq!(
+            proposal.lines,
+            ["unverified \"Never retries\" reason \"proposed by model\""]
+        );
+        assert_eq!(proposal.path, "a/.connor.md");
+        assert!(
+            proposal
+                .reason
+                .contains("changes need approval\nTightens: adds `unverified \"Never retries\"`"),
+            "{}",
+            proposal.reason
+        );
+        let unchanged = std::fs::read_to_string(dir.join("a/.connor.md")).unwrap();
+        assert!(
+            !unchanged.contains("Never retries"),
+            "a preview writes nothing"
+        );
+        assert!(
+            StatementWriter::preview(&dir, "a", &lines, MODEL_REASON)
+                .unwrap()
+                .is_none()
+        );
         std::fs::write(dir.join("a/.connor.md"), "no block").unwrap();
         assert!(StatementWriter::propose(&dir, "a", &lines, MODEL_REASON).is_err());
     }

@@ -29,6 +29,7 @@ use crate::config::{ConfigHelpers, HarnessConfig, ModelOverride};
 use crate::error::BackendError;
 use crate::queue::{ProposedItems, QueueCount, QueueStore, ReviewItem, ReviewQueue, StageInput};
 use crate::scope::{ScopeHelpers, WriteCheckInput, WriteGateDecision};
+use crate::spec::StatementProposal;
 
 /// A thread's queue as the UI shows it.
 #[derive(Debug, Serialize)]
@@ -100,6 +101,10 @@ pub struct QueueSubmitBody {
     /// Targets outside the scope the user allowed once.
     #[serde(default)]
     pub allow_targets: Vec<String>,
+    /// The statements the user accepted from `confirm`; absent asks first, empty submits
+    /// without writing any.
+    #[serde(default)]
+    pub statements: Option<Vec<String>>,
 }
 
 /// `POST /api/agent/threads/{id}/queue/widen`.
@@ -114,10 +119,13 @@ pub struct QueueWidenBody {
 #[serde(rename_all = "camelCase")]
 pub struct QueueSubmitView {
     pub queue: ThreadQueueView,
-    /// Answers saved to the scope's `.connor.jsonc`.
+    /// Answers submitted.
     pub saved: usize,
     /// Set when a staged answer targets a file outside the scope; nothing was saved.
     pub blocked: Option<BlockedTarget>,
+    /// The `unverified` lines the answers would add to the scope's `.connor.md`; nothing
+    /// was saved. Submit again with `statements` to accept (all or some) or reject (`[]`).
+    pub confirm: Option<StatementProposal>,
 }
 
 impl ThreadQueueView {
@@ -407,7 +415,10 @@ impl RouteHelpers {
         AxumPath(id): AxumPath<String>,
         body: Option<Json<QueueSubmitBody>>,
     ) -> Result<Json<QueueSubmitView>, BackendError> {
-        let QueueSubmitBody { allow_targets } = body.map(|Json(b)| b).unwrap_or_default();
+        let QueueSubmitBody {
+            allow_targets,
+            statements,
+        } = body.map(|Json(b)| b).unwrap_or_default();
         Self::refuse_during_run(&state, &id).await?;
         let mut open = Self::open_thread(&state, &id).await?;
         let allowed: BTreeSet<String> = allow_targets.into_iter().collect();
@@ -420,17 +431,19 @@ impl RouteHelpers {
                 scope: &scope,
                 thread_id: &id,
                 allowed: &allowed,
+                statements: statements.as_deref(),
                 queue,
             })
         })?;
-        let (saved, blocked) = match outcome {
-            SubmitOutcome::Blocked(blocked) => (0, Some(blocked)),
+        let (saved, blocked, confirm) = match outcome {
+            SubmitOutcome::Blocked(blocked) => (0, Some(blocked), None),
+            SubmitOutcome::Confirm(proposal) => (0, None, Some(proposal)),
             SubmitOutcome::Submitted { saved, note } => {
                 if let Some(note) = note {
                     open.thread.add_context(&note);
                     open.saved = open.store.save(&mut open.thread, open.saved)?;
                 }
-                (saved, None)
+                (saved, None, None)
             }
         };
         let queue = store.load(&id)?;
@@ -438,6 +451,7 @@ impl RouteHelpers {
             queue: ThreadQueueView::new(&open.header, &open.thread, &queue),
             saved,
             blocked,
+            confirm,
         }))
     }
 
@@ -664,13 +678,30 @@ mod tests {
         assert_eq!(staged["items"][0]["state"]["answer"], "rename");
         assert_eq!(staged["active"], 1);
 
-        let submitted = post(
+        let confirm = post(
             &state,
             &format!("/api/agent/threads/{id}/queue/submit"),
             json!({}),
         )
         .await;
+        assert_eq!(confirm["saved"], 0);
+        assert_eq!(
+            confirm["confirm"]["lines"][0],
+            "unverified \"1. Name: rename\" reason \"proposed by model\""
+        );
+        assert_eq!(confirm["queue"]["items"][0]["state"]["kind"], "drafted");
+        assert!(
+            !root.join("a/.connor.md").exists(),
+            "nothing written before accepting"
+        );
+        let submitted = post(
+            &state,
+            &format!("/api/agent/threads/{id}/queue/submit"),
+            json!({ "statements": confirm["confirm"]["statements"] }),
+        )
+        .await;
         assert_eq!(submitted["saved"], 1);
+        assert_eq!(submitted["confirm"], Value::Null);
         assert_eq!(submitted["blocked"], Value::Null);
         assert_eq!(submitted["queue"]["items"][0]["state"]["kind"], "locked");
         let meta = std::fs::read_to_string(root.join("a/.connor.jsonc")).unwrap();
@@ -763,7 +794,7 @@ mod tests {
         let allowed = post(
             &state,
             &format!("/api/agent/threads/{id}/queue/submit"),
-            json!({ "allowTargets": ["b/out.rs"] }),
+            json!({ "allowTargets": ["b/out.rs"], "statements": [] }),
         )
         .await;
         assert_eq!(allowed["saved"], 1);

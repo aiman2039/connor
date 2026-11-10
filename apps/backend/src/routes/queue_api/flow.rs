@@ -17,7 +17,7 @@ use crate::queue::{ItemState, ProposedItems, ReviewItem, ReviewQueue};
 use crate::scope::{
     ComponentStatus, ConnorMetaLock, META_FILE, ScopeHelpers, WriteCheckInput, WriteGateDecision,
 };
-use crate::spec::{MODEL_REASON, SPEC_FILE, StatementWriter};
+use crate::spec::{MODEL_REASON, SPEC_FILE, StatementProposal, StatementWriter};
 
 const QUEUE_MAX_TOKENS: u32 = 8_000;
 
@@ -56,6 +56,9 @@ pub struct SubmitQueueInput<'a> {
     pub thread_id: &'a str,
     /// Targets the user allowed once for this submit.
     pub allowed: &'a BTreeSet<String>,
+    /// The statements the user accepted from a `Confirm`; `None` asks first. An empty
+    /// list submits the answers without writing any statement.
+    pub statements: Option<&'a [String]>,
     pub queue: &'a mut ReviewQueue,
 }
 
@@ -72,12 +75,15 @@ pub struct BlockedTarget {
 /// How a submit ended.
 #[derive(Debug, PartialEq, Eq)]
 pub enum SubmitOutcome {
-    /// `saved` answers went to the scope's `.connor.jsonc`; `note` is for the agent.
+    /// `saved` answers were submitted; `note` is for the agent.
     Submitted {
         saved: usize,
         note: Option<String>,
     },
     Blocked(BlockedTarget),
+    /// The answers would add these statements to the scope's spec; nothing was saved
+    /// until the user accepts (or rejects) them.
+    Confirm(StatementProposal),
 }
 
 /// Fields of a new open item.
@@ -289,8 +295,9 @@ impl QueueFlow {
     }
 
     /// Submit Batch: `Blocked` when a staged answer targets a file outside the scope and
-    /// is not in `allowed`; otherwise saves the staged answers as spec lines of the
-    /// scope's `.connor.jsonc`, logs them and locks them. Items already locked are not
+    /// is not in `allowed`; `Confirm` with the exact `unverified` lines the answers would
+    /// add to the scope's `.connor.md` while the user has not decided; otherwise writes the
+    /// accepted statements, logs the answers and locks them. Items already locked are not
     /// saved or logged again. A failed save leaves the queue as it was.
     pub fn submit(input: SubmitQueueInput<'_>) -> Result<SubmitOutcome, BackendError> {
         let SubmitQueueInput {
@@ -298,6 +305,7 @@ impl QueueFlow {
             scope,
             thread_id,
             allowed,
+            statements,
             queue,
         } = input;
         let gate = TargetGate {
@@ -309,15 +317,30 @@ impl QueueFlow {
             return Ok(SubmitOutcome::Blocked(blocked));
         }
         let drafted = Self::drafted(queue);
+        let lines = Self::statement_lines(&drafted);
+        let accepted: Vec<String> = match statements {
+            None => {
+                if let Some(proposal) = StatementWriter::preview(root, scope, &lines, MODEL_REASON)?
+                {
+                    return Ok(SubmitOutcome::Confirm(proposal));
+                }
+                Vec::new()
+            }
+            // Only statements these answers propose: a client cannot add others.
+            Some(list) => lines
+                .into_iter()
+                .filter(|line| list.iter().any(|a| Self::same(a, line)))
+                .collect(),
+        };
         let saved = drafted.len();
-        Self::save_specs(root, scope, &drafted)?;
+        Self::save_specs(root, scope, &drafted, &accepted)?;
         RouteHelpers::record_review_answers(&ReviewBatch {
             root,
             scope,
             thread_id,
             drafted: &drafted,
         });
-        let note = Self::agent_note(scope, &drafted);
+        let note = Self::agent_note(scope, &drafted, !accepted.is_empty());
         queue.lock_answered();
         Ok(SubmitOutcome::Submitted { saved, note })
     }
@@ -336,8 +359,21 @@ impl QueueFlow {
             .collect()
     }
 
+    /// The statement each answer proposes: `<item title>: <answer>`.
+    fn statement_lines(drafted: &[(ReviewItem, String)]) -> Vec<String> {
+        drafted
+            .iter()
+            .map(|(item, answer)| format!("{}: {answer}", item.title))
+            .collect()
+    }
+
+    /// Equal up to runs of whitespace (the spec keeps statements on one line).
+    fn same(a: &str, b: &str) -> bool {
+        a.split_whitespace().eq(b.split_whitespace())
+    }
+
     /// The `[context]` note for the agent thread; `None` when nothing was submitted.
-    fn agent_note(scope: &str, drafted: &[(ReviewItem, String)]) -> Option<String> {
+    fn agent_note(scope: &str, drafted: &[(ReviewItem, String)], written: bool) -> Option<String> {
         if drafted.is_empty() {
             return None;
         }
@@ -352,10 +388,12 @@ impl QueueFlow {
                 format!("- {}: {answer}{comments}", item.title)
             })
             .collect();
-        Some(format!(
-            "Review answers saved as `unverified` statements in the `{SPEC_FILE}` of `{scope}`:\n{}",
-            lines.join("\n")
-        ))
+        let place = if written {
+            format!("added as `unverified` statements to the `{SPEC_FILE}` of `{scope}`")
+        } else {
+            format!("for `{scope}`; not written to its `{SPEC_FILE}`")
+        };
+        Some(format!("Review answers {place}:\n{}", lines.join("\n")))
     }
 
     fn open_item(fields: OpenItem) -> ReviewItem {
@@ -454,19 +492,16 @@ impl QueueFlow {
         root: &Path,
         scope: &str,
         drafted: &[(ReviewItem, String)],
+        accepted: &[String],
     ) -> Result<(), BackendError> {
         if drafted.is_empty() {
             return Ok(());
         }
         let lock = ConnorMetaLock::acquire(root, scope)?;
         let mut meta = lock.read()?.unwrap_or_default();
-        // The answers are statements a model proposed: `unverified` lines in the spec block,
-        // never prose in `.connor.jsonc`.
-        let lines: Vec<String> = drafted
-            .iter()
-            .map(|(item, answer)| format!("{}: {answer}", item.title))
-            .collect();
-        StatementWriter::propose(root, scope, &lines, MODEL_REASON)?;
+        // The accepted answers are `unverified` lines in the spec block, never prose in
+        // `.connor.jsonc`.
+        StatementWriter::propose(root, scope, accepted, MODEL_REASON)?;
         meta.status = Some(ComponentStatus::Approved);
         lock.save(&meta)
     }
@@ -516,13 +551,31 @@ mod tests {
             .unwrap();
     }
 
+    /// A submit that accepts every proposed statement after the `Confirm`.
     fn submit(root: &Path, queue: &mut ReviewQueue, allowed: &[&str]) -> SubmitOutcome {
         let allowed: BTreeSet<String> = allowed.iter().map(|s| (*s).to_string()).collect();
+        let first = QueueFlow::submit(SubmitQueueInput {
+            root,
+            scope: "a",
+            thread_id: "t1",
+            allowed: &allowed,
+            statements: None,
+            queue: &mut *queue,
+        })
+        .unwrap();
+        let SubmitOutcome::Confirm(proposal) = first else {
+            return first;
+        };
+        assert!(
+            proposed(root, "a").is_empty(),
+            "nothing written before accepting"
+        );
         QueueFlow::submit(SubmitQueueInput {
             root,
             scope: "a",
             thread_id: "t1",
             allowed: &allowed,
+            statements: Some(&proposal.statements),
             queue,
         })
         .unwrap()
@@ -598,6 +651,34 @@ mod tests {
     }
 
     #[test]
+    fn a_rejected_confirm_submits_without_writing_statements() {
+        let root = root();
+        let mut queue = queue_with(vec![QueueFlow::fallback_item("a", "x", 1)]);
+        answer(&mut queue, 0, "strict");
+        let only_foreign = ["Something the model never proposed".to_string()];
+        for accepted in [&[][..], &only_foreign[..]] {
+            let mut copy = queue.clone();
+            let outcome = QueueFlow::submit(SubmitQueueInput {
+                root: &root,
+                scope: "a",
+                thread_id: "t1",
+                allowed: &BTreeSet::new(),
+                statements: Some(accepted),
+                queue: &mut copy,
+            })
+            .unwrap();
+            let SubmitOutcome::Submitted { saved, note } = outcome else {
+                panic!("{outcome:?}");
+            };
+            assert_eq!(saved, 1);
+            assert!(note.unwrap().contains("not written"));
+            assert_eq!(copy.items()[0].state.label(), "locked");
+            assert!(proposed(&root, "a").is_empty(), "{accepted:?}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_target_outside_the_scope_blocks_until_allowed() {
         let root = root();
         std::fs::create_dir_all(root.join("b")).unwrap();
@@ -650,6 +731,7 @@ mod tests {
             })
             .unwrap();
 
+        let accept = ["1. Scoped step for 'a': yes".to_string()];
         let dir = root.join("a");
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
         let failed = store.update::<_, BackendError>("t1", |queue| {
@@ -658,6 +740,7 @@ mod tests {
                 scope: "a",
                 thread_id: "t1",
                 allowed: &BTreeSet::new(),
+                statements: Some(&accept),
                 queue,
             })
             .map(|_| ())
@@ -674,6 +757,7 @@ mod tests {
                     scope: "a",
                     thread_id: "t1",
                     allowed: &BTreeSet::new(),
+                    statements: Some(&accept),
                     queue,
                 })
                 .map(|_| ())

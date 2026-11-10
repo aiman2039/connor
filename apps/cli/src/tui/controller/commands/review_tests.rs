@@ -218,6 +218,16 @@ async fn bisect_fills_answers_splits_and_submits_the_scope_queue() {
 
     press(&mut c, KeyCode::Char('s'));
     assert!(
+        notices(&c).iter().any(|n| n.contains("submit waits")
+            && n.contains("+ unverified \"1. Name: rename\" reason \"proposed by model\"")),
+        "{:?}",
+        notices(&c)
+    );
+    assert!(overlay_text(&c).contains("Submit waits: 1 statement(s)"));
+    assert!(!root.join("a/.connor.md").exists(), "nothing written yet");
+    press(&mut c, KeyCode::Esc);
+    type_line(&mut c, "/bisect submit accept");
+    assert!(
         notices(&c).iter().any(|n| n.contains("batch submitted")),
         "{:?}",
         notices(&c)

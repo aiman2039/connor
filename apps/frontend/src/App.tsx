@@ -83,6 +83,7 @@ import {
   type HarnessConfig,
   type AgentThreadHeader,
   type BlockedTarget,
+  type StatementProposal,
   type ThreadQueue,
   type UsageLogEntry,
 } from './api/types.js';
@@ -139,6 +140,7 @@ import { coverageText, hasNoBoundary } from './claims/coverage.js';
 import { useEvidenceRun } from './claims/useEvidenceRun.js';
 import { NO_FILTER, hiddenFilterName, type ClaimsFilter, type ShowAction } from './claims/panel.js';
 import { useClaimsFilter } from './claims/useClaimsFilter.js';
+import { PendingStatements, StatementApproval, useProposedStatements } from './claims/StatementApproval.js';
 import { visibleOwner } from './chart/chartView.js';
 import { type NodeUi, freshUi, syncedUi } from './chart/nodeUi.js';
 import { EXTERNAL_KIND, OWN_FILES_KIND, canDrill, childComponents, hasSymbols, componentLevel, edgesWithin, expandParts, ownerComponent, splitOwnEntries, withoutIdleRoot } from './chart/componentLevel.js';
@@ -327,6 +329,8 @@ export default function App() {
   const [queueCounts, setQueueCounts] = useState<Record<string, number>>({});
   const [threadQueue, setThreadQueue] = useState<ThreadQueue | null>(null);
   const [blockedTarget, setBlockedTarget] = useState<BlockedTarget | null>(null);
+  /** A queue submit that waits for the user to accept the statements it would write. */
+  const [queueConfirm, setQueueConfirm] = useState<{ proposal: StatementProposal; allowTargets?: string[] } | null>(null);
   const [queueCommentInput, setQueueCommentInput] = useState('');
   const [queueSplitQuestion, setQueueSplitQuestion] = useState('');
 
@@ -351,6 +355,7 @@ export default function App() {
     setToasts((prev) => pushToast(prev, text, level, id, Date.now()));
   }, []);
   const notifyError = useCallback((e: unknown) => notify(describeError(e), 'error'), [notify]);
+  const proposedStatements = useProposedStatements(notify, notifyError);
   const evidenceRun = useEvidenceRun(setCheckData, notifyError);
   const dismissToast = useCallback((id: number) => setToasts((prev) => prev.filter((t) => t.id !== id)), []);
   // Drop faded notices when the next one expires.
@@ -496,6 +501,7 @@ export default function App() {
       const queue = await api.threadQueue(id);
       showQueue(queue);
       setBlockedTarget(null);
+      setQueueConfirm(null);
       return queue;
     } catch (e) {
       notifyError(e);
@@ -853,6 +859,7 @@ export default function App() {
       setRootNodes((prev) => prev.map(patchNode));
       setLevel((prev) => ({ ...prev, nodes: prev.nodes.map(patchNode) }));
       patchUi(selected.id, { status: 'draft' });
+      proposedStatements.add(res.statements ? [res.statements] : []);
       setSource(res.source);
     } catch (e) {
       notifyError(e);
@@ -888,6 +895,7 @@ export default function App() {
       const queue = await api.openScopeQueue(scope, goal, title);
       showQueue(queue);
       setBlockedTarget(null);
+      setQueueConfirm(null);
       setRightTab('queue');
       await refreshAgentThreads();
     } catch (e) {
@@ -911,14 +919,15 @@ export default function App() {
     await openQueueAtScope(scopeForNode(node), `Scope: ${node.title}`);
   }
 
-  async function submitQueue(allowTargets?: string[]) {
+  async function submitQueue(allowTargets?: string[], statements?: string[]) {
     if (!threadQueue) return;
     setBusy('Submitting batch…');
     try {
-      const result = await api.queueSubmit(threadQueue.threadId, allowTargets);
+      const result = await api.queueSubmit(threadQueue.threadId, allowTargets, statements);
       showQueue(result.queue);
       setBlockedTarget(result.blocked ?? null);
-      if (!result.blocked) {
+      setQueueConfirm(result.confirm ? { proposal: result.confirm, allowTargets } : null);
+      if (!result.blocked && !result.confirm) {
         const n = result.saved;
         notify(`Saved ${n} answer${n === 1 ? '' : 's'} to ${displayScope(result.queue.scope)}`);
       }
@@ -1403,7 +1412,9 @@ export default function App() {
   async function refreshDescriptions(folders?: string[]) {
     setBusy(folders ? `Refreshing ${folders.join(', ')} with the model…` : `Refreshing ${staleList.length} stale description(s)…`);
     try {
-      const summary = refreshSummary(await api.refreshStale(folders));
+      const result = await api.refreshStale(folders);
+      proposedStatements.add(result.statements);
+      const summary = refreshSummary(result);
       notify(summary.text, summary.level);
       await loadGraphMode('components');
     } catch (e) {
@@ -2805,6 +2816,18 @@ export default function App() {
                   </div>
                 </div>
               )}
+
+              {queueConfirm && threadQueue && (
+                <StatementApproval
+                  proposal={queueConfirm.proposal}
+                  rejectLabel="Submit without them"
+                  onAccept={() =>
+                    void submitQueue(queueConfirm.allowTargets, queueConfirm.proposal.statements).catch((e) => notifyError(e))
+                  }
+                  onReject={() => void submitQueue(queueConfirm.allowTargets, []).catch((e) => notifyError(e))}
+                />
+              )}
+              <PendingStatements statements={proposedStatements} />
 
               {rightTab === 'queue' && (
                 <ScopedQueue

@@ -262,7 +262,7 @@ on the check module" is `never apps/backend/src/check`; "Pure: no I/O" is `effec
 
 `connor check` checks that each `by` test exists and runs (C0029, C0030). `connor check
 --evidence` also runs the tests in the agent's sandbox (`cargo test -p <package> --
---exact <path>`, one run per package; `npx vitest run <file> -t <title>`): every test
+--exact <path>`, one run per package; `npx vitest run --configLoader runner --no-cache <file> -t <title>`, so nothing is written to the read-only `node_modules`): every test
 passes → `proven`, one fails → `violated` with C0032 and the end of its output. A pass is
 cached in `.connor-cache/evidence/` while the test, the toolchain files and the sources of
 the component and of the components it depends on are unchanged, so a plain `connor check`
@@ -277,10 +277,15 @@ an approval for a spec write, removing a `holds` or a `by` line, or turning a `h
 statement with its verdict and tests in the inspector.
 
 Statements a model proposes (the answers of a submitted review queue, a chart revise or a
-description refresh) are written into the component's block as
-`unverified "<text>" reason "proposed by model"` lines, through the same spec write as a
-person's edit; a statement already in the block is not added twice. A reviewer turns one
-into a `holds` by naming the tests that prove it. No prose goes into `.connor.jsonc`.
+description refresh) become `unverified "<text>" reason "proposed by model"` lines of the
+component's block only after the user accepts them. The web shows the exact lines the write
+adds, with the approval text an agent's spec write shows (`Tightens: adds …`), and Accept or
+Reject; nothing is written before Accept. A queue submit waits for the decision
+(`confirm` in its reply; Reject submits the answers without the lines; `/bisect submit
+accept` or `/bisect submit reject` in the TUI). A revise or refresh saves the description
+and returns the lines as `statements`; Accept sends them to `POST /api/graph/statements`. A
+statement already in the block is not added twice. A reviewer turns one into a `holds` by
+naming the tests that prove it. No prose goes into `.connor.jsonc`.
 
 ### Machines
 

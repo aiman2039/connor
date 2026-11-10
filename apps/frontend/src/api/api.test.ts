@@ -60,10 +60,19 @@ describe('api client', () => {
     const config = defaultConfig();
     await api.compile('goal', 'apps/cli', config);
     await api.queueSubmit('t1');
+    await api.queueSubmit('t1', ['b/x.rs'], []);
+    await api.acceptStatements('a', ['Saves once']);
     await api.saveLayout('files', { a: [1, 2] });
     expect(calls).toEqual([
       { url: '/api/compile', method: 'POST', body: { goal: 'goal', scopeFolder: 'apps/cli', config }, contentType: 'application/json' },
       { url: '/api/agent/threads/t1/queue/submit', method: 'POST', body: {}, contentType: 'application/json' },
+      {
+        url: '/api/agent/threads/t1/queue/submit',
+        method: 'POST',
+        body: { allowTargets: ['b/x.rs'], statements: [] },
+        contentType: 'application/json',
+      },
+      { url: '/api/graph/statements', method: 'POST', body: { folder: 'a', statements: ['Saves once'] }, contentType: 'application/json' },
       { url: '/api/graph/layout?mode=files', method: 'POST', body: { positions: { a: [1, 2] }, replace: false }, contentType: 'application/json' },
     ]);
   });
