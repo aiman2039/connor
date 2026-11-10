@@ -19643,10 +19643,16 @@
         "signature": "function AgentDiffView({ threadId, diff, path, label, running, onSend, onClose }: Props)"
       },
       {
+        "path": "apps/frontend/src/agent/AgentDiffView",
+        "kind": "Function",
+        "name": "FileLines",
+        "signature": "function FileLines({ part, mode, comments, editing, onStart, onEdit, onSave, onCancel, onDiscard }: FileLinesProps)"
+      },
+      {
         "path": "apps/frontend/src/agent/AgentPanel",
         "kind": "Function",
         "name": "AgentPanel",
-        "signature": "function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue }: Props)"
+        "signature": "function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue }: Props)"
       },
       {
         "path": "apps/frontend/src/agent/AgentPanel",
@@ -19839,6 +19845,12 @@
         "kind": "Constant",
         "name": "STARTER_PROMPTS",
         "signature": "const STARTER_PROMPTS"
+      },
+      {
+        "path": "apps/frontend/src/agent/agentView",
+        "kind": "Function",
+        "name": "agentCenterKind",
+        "signature": "function agentCenterKind(v: { hasThread: boolean; center: unknown; diff: boolean; connor: { kind: string } | null; inspect: boolean; init: boolean }): AgentCenterKind | null"
       },
       {
         "path": "apps/frontend/src/agent/agentView",
@@ -20047,6 +20059,12 @@
       {
         "path": "apps/frontend/src/agent/agentView",
         "kind": "Interface",
+        "name": "AgentCenterRequest",
+        "signature": "interface AgentCenterRequest"
+      },
+      {
+        "path": "apps/frontend/src/agent/agentView",
+        "kind": "Interface",
         "name": "Delegation",
         "signature": "interface Delegation"
       },
@@ -20055,6 +20073,12 @@
         "kind": "Interface",
         "name": "LiveReply",
         "signature": "interface LiveReply"
+      },
+      {
+        "path": "apps/frontend/src/agent/agentView",
+        "kind": "TypeAlias",
+        "name": "AgentCenterKind",
+        "signature": "type AgentCenterKind = 'diff' | 'review' | 'agent'"
       },
       {
         "path": "apps/frontend/src/agent/agentView",
@@ -20073,6 +20097,18 @@
         "kind": "TypeAlias",
         "name": "RunState",
         "signature": "type RunState = { kind: 'idle' } | { kind: 'op'; label: string } | { kind: 'running'; label: string }"
+      },
+      {
+        "path": "apps/frontend/src/agent/agentView::AgentCenterRequest",
+        "kind": "Field",
+        "name": "nonce",
+        "signature": "nonce: number"
+      },
+      {
+        "path": "apps/frontend/src/agent/agentView::AgentCenterRequest",
+        "kind": "Field",
+        "name": "view",
+        "signature": "view: 'diff' | 'review' | 'close'"
       },
       {
         "path": "apps/frontend/src/agent/agentView::Delegation",
@@ -20389,6 +20425,12 @@
       {
         "path": "apps/frontend/src/agent/diffView",
         "kind": "Function",
+        "name": "splitRows",
+        "signature": "function splitRows(part: DiffFilePart): SplitRow[]"
+      },
+      {
+        "path": "apps/frontend/src/agent/diffView",
+        "kind": "Function",
         "name": "worktreeAction",
         "signature": "function worktreeAction(args: string[]): { action: 'show' | 'merge-command' | 'remove'; force: boolean } | { error: string }"
       },
@@ -20403,6 +20445,24 @@
         "kind": "Interface",
         "name": "DiffFilePart",
         "signature": "interface DiffFilePart"
+      },
+      {
+        "path": "apps/frontend/src/agent/diffView",
+        "kind": "Interface",
+        "name": "SplitCell",
+        "signature": "interface SplitCell"
+      },
+      {
+        "path": "apps/frontend/src/agent/diffView",
+        "kind": "TypeAlias",
+        "name": "DiffMode",
+        "signature": "type DiffMode = 'unified' | 'split'"
+      },
+      {
+        "path": "apps/frontend/src/agent/diffView",
+        "kind": "TypeAlias",
+        "name": "SplitRow",
+        "signature": "type SplitRow = { kind: 'full'; cell: SplitCell } | { kind: 'pair'; left: SplitCell | null; right: SplitCell | null }"
       },
       {
         "path": "apps/frontend/src/agent/diffView::DiffFilePart",
@@ -20427,6 +20487,18 @@
         "kind": "Field",
         "name": "removed",
         "signature": "removed: number"
+      },
+      {
+        "path": "apps/frontend/src/agent/diffView::SplitCell",
+        "kind": "Field",
+        "name": "index",
+        "signature": "index: number"
+      },
+      {
+        "path": "apps/frontend/src/agent/diffView::SplitCell",
+        "kind": "Field",
+        "name": "text",
+        "signature": "text: string"
       },
       {
         "path": "apps/frontend/src/agent/imageAttach",
@@ -20968,7 +21040,7 @@
         "path": "apps/frontend/src/agent/panel/useCenterViews",
         "kind": "Function",
         "name": "useCenterViews",
-        "signature": "function useCenterViews(hasThread: boolean, onCenterChange: (open: boolean) => void)"
+        "signature": "function useCenterViews(threadId: string | null, onCenterChange: (kind: AgentCenterKind | null) => void)"
       },
       {
         "path": "apps/frontend/src/agent/panel/useCenterViews",
@@ -30643,6 +30715,12 @@
         "signature": "function CanvasChips({ picking, onCancelPick, routeShown, onClearRoute, traceShown, onClearTrace, checking, noSession }: Props)"
       },
       {
+        "path": "apps/frontend/src/workspace/CenterTabBar",
+        "kind": "Function",
+        "name": "CenterTabBar",
+        "signature": "function CenterTabBar({ tabs, active, onPick }: Props)"
+      },
+      {
         "path": "apps/frontend/src/workspace/ChartCanvas",
         "kind": "Function",
         "name": "ChartCanvas",
@@ -30743,6 +30821,114 @@
         "kind": "Function",
         "name": "codeEdgeModel",
         "signature": "function codeEdgeModel(i: { visibleEdges: FlowEdge[]; /** A flow, compare, runtime or schematic overlay replaces the code edges. */ replaced: boolean; overlayActive: boolean; overlayEdges: readonly OverlayEdge[]; folderById: Map<string, string>; /** The schematic's links: degrees and the focused card's neighbours follow them. */ schematicLinks: { from: string; to: string }[] | undefined; hoverId: string | null; selectedId: string | null; visibleIds: Set<string>; })"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs",
+        "kind": "Function",
+        "name": "activeCenter",
+        "signature": "function activeCenter(s: CenterState): CenterView"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs",
+        "kind": "Function",
+        "name": "centerTabs",
+        "signature": "function centerTabs(active: CenterView, a: CenterAvail): CenterTab[]"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs",
+        "kind": "Interface",
+        "name": "CenterAvail",
+        "signature": "interface CenterAvail"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs",
+        "kind": "Interface",
+        "name": "CenterState",
+        "signature": "interface CenterState"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs",
+        "kind": "Interface",
+        "name": "CenterTab",
+        "signature": "interface CenterTab"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs",
+        "kind": "TypeAlias",
+        "name": "CenterView",
+        "signature": "type CenterView = 'chart' | 'diff' | 'editor' | 'review' | 'fleet' | 'agent' | 'machine' | 'matrix'"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs::CenterAvail",
+        "kind": "Field",
+        "name": "lastFile",
+        "signature": "lastFile: string | null"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs::CenterAvail",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "thread: boolean"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs::CenterAvail",
+        "kind": "Field",
+        "name": "worktree",
+        "signature": "worktree: boolean"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs::CenterState",
+        "kind": "Field",
+        "name": "agent",
+        "signature": "agent: AgentCenterKind | null"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs::CenterState",
+        "kind": "Field",
+        "name": "file",
+        "signature": "file: boolean"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs::CenterState",
+        "kind": "Field",
+        "name": "fleet",
+        "signature": "fleet: boolean"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs::CenterState",
+        "kind": "Field",
+        "name": "machine",
+        "signature": "machine: boolean"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs::CenterState",
+        "kind": "Field",
+        "name": "matrix",
+        "signature": "matrix: boolean"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs::CenterTab",
+        "kind": "Field",
+        "name": "id",
+        "signature": "id: CenterView"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs::CenterTab",
+        "kind": "Field",
+        "name": "label",
+        "signature": "label: string"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs::CenterTab",
+        "kind": "Field",
+        "name": "off",
+        "signature": "off: string | null"
+      },
+      {
+        "path": "apps/frontend/src/workspace/centerTabs::CenterTab",
+        "kind": "Field",
+        "name": "title",
+        "signature": "title: string"
       },
       {
         "path": "apps/frontend/src/workspace/chartEdges",
