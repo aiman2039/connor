@@ -16,11 +16,13 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use super::check_tool::{CHECK_TOOL, CheckToolHelpers};
 use super::sandbox::{Sandbox, WritePolicy};
 use super::todo::TodoHelpers;
 use crate::agent::requests::{ChangeRequest, NewRequest, RequestStore};
 use crate::agent::worktrees::scripts::WorktreeScriptHelpers;
 use crate::api::BASELINE_FILE;
+use crate::check::CheckTarget;
 use crate::llm::ToolSpec;
 use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
 use crate::scope::{META_FILE, RepoTrust, ScopeHelpers};
@@ -241,6 +243,7 @@ impl ToolHelpers {
                     "required": ["component", "task"], "additionalProperties": false }),
             ),
             TodoHelpers::spec(),
+            CheckToolHelpers::spec(),
         ]
     }
 
@@ -288,6 +291,7 @@ impl ToolHelpers {
             "edit_file" => Self::edit_file(ctx, input, gate),
             "run_command" => Self::run_command(ctx, input, gate).await,
             "request_change" => Self::request_change(ctx, input),
+            CHECK_TOOL => Self::connor_check(ctx, input).await,
             "delegate" | "todo" => Err(format!("`{name}` runs only inside the agent loop")),
             other => Err(format!("unknown tool `{other}`")),
         };
@@ -460,6 +464,18 @@ impl ToolHelpers {
         }
         std::fs::write(&path, &edited).map_err(|err| format!("cannot write: {err}"))?;
         Ok(ToolOutcome::ok(format!("edited {rel}")))
+    }
+
+    /// `connor_check`: the findings of the named component, or of the one that holds the
+    /// scope.
+    async fn connor_check(ctx: &ToolContext<'_>, input: &Value) -> Result<ToolOutcome, String> {
+        let target = match input.get("component").and_then(Value::as_str) {
+            Some(raw) => CheckTarget::Named(Self::resolve(ctx, raw)?.0),
+            None => CheckTarget::Holding(ctx.scope.to_string()),
+        };
+        CheckToolHelpers::run(ctx.workspace_root, target)
+            .await
+            .map(ToolOutcome::ok)
     }
 
     /// Files a change request for a component outside the scope. Writes Connor state only.
@@ -1496,6 +1512,42 @@ pub(crate) mod tests {
             outcome,
             ToolOutcome::NeedsApproval(Approval::Write { .. })
         ));
+    }
+
+    #[tokio::test]
+    async fn connor_check_returns_the_findings_of_one_component() {
+        let root = repo();
+        std::fs::write(root.join("a/.connor.jsonc"), "{ \"title\": \"A\" }\n").unwrap();
+        std::fs::write(
+            root.join("b/.connor.jsonc"),
+            "{ \"title\": \"B\", \"oneLiner\": \"b\" }\n",
+        )
+        .unwrap();
+        let check = |input: Value| run(&root, "a", CHECK_TOOL, input);
+        let out = check(json!({})).await;
+        let (text, is_error) = content(&out);
+        assert!(!is_error, "{text}");
+        assert!(
+            text.starts_with("connor check, component `a`: 2 error(s)"),
+            "{text}"
+        );
+        assert!(text.contains("error[C0002] a/.connor.jsonc"), "{text}");
+        let out = check(json!({ "component": "b" })).await;
+        let (text, _) = content(&out);
+        assert!(
+            text.starts_with("connor check, component `b`: 0 error(s)"),
+            "{text}"
+        );
+        let out = check(json!({ "component": "b/x.txt" })).await;
+        let (text, is_error) = content(&out);
+        assert!(is_error, "not a component: {text}");
+        assert!(ToolHelpers::plan_refusal(CHECK_TOOL, &json!({})).is_some());
+        let call = crate::agent::thread::ToolCall {
+            id: "c".into(),
+            name: CHECK_TOOL.into(),
+            input: json!({}),
+        };
+        assert!(!crate::agent::TurnGateHelpers::may_change_files(&call));
     }
 
     #[tokio::test]

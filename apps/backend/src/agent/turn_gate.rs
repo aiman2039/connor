@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::checks::ChecksHelpers;
 use super::thread::{AgentThread, ToolCall};
+use super::toolbox::check_tool::CHECK_TOOL;
 use super::tools::ToolHelpers;
 use super::worktree::WorktreeHelpers;
 use crate::check::{CheckHelpers, CheckMode, CheckOptions, CheckReport, Diagnostic};
@@ -126,9 +127,11 @@ impl TurnGateHelpers {
         GateState::decide(env_off, trusted, has_components)
     }
 
-    /// True for a call that can change files: everything plan mode does not let through.
+    /// True for a call that can change files: everything plan mode does not let through,
+    /// except `connor_check` (plan mode refuses it because it runs indexers, but it writes
+    /// only the index cache).
     pub fn may_change_files(call: &ToolCall) -> bool {
-        ToolHelpers::plan_refusal(&call.name, &call.input).is_some()
+        call.name != CHECK_TOOL && ToolHelpers::plan_refusal(&call.name, &call.input).is_some()
     }
 
     /// Blocking: the findings before the turn's first change. A failed check gives `None`,
