@@ -12,6 +12,7 @@ mod commands;
 #[cfg(test)]
 #[path = "contract_test.rs"]
 mod contract;
+mod default_model;
 mod errors;
 mod feedback;
 mod forge_api;
@@ -213,10 +214,7 @@ impl RouteHelpers {
                 Ok(ModelHandle { settings, client })
             })
             .map_err(|err| err.to_string());
-        match &model {
-            Ok(handle) => tracing::info!("model: {}", handle.settings.label()),
-            Err(reason) => tracing::warn!("model unavailable: {reason}"),
-        }
+        Self::log_default(&model);
         if !AssetHelpers::built() {
             tracing::warn!("web UI not built; run `npm run build` in apps/frontend");
         }
@@ -636,7 +634,8 @@ impl RouteHelpers {
         Json(UsageReply {
             totals: UsageHelpers::totals(&logs),
             logs: logs.clone(),
-            threads: UsageReport::of(&threads, PriceTable::current()),
+            threads: UsageReport::of(&threads, PriceTable::current())
+                .with_cli_quota(&state.workspace_root),
         })
     }
 }

@@ -3,7 +3,9 @@
 
 use clap::ValueEnum;
 use connor_backend::config::LayeredSettings;
-use connor_backend::llm::{ApiAccount, ModelPool, ModelSettings, Provider};
+use connor_backend::llm::{
+    ApiAccount, DefaultProvider, ModelPool, ModelSettings, Provider, ProviderInstances,
+};
 
 #[derive(clap::Args)]
 pub(crate) struct ModelArgs {
@@ -53,17 +55,64 @@ impl ModelHelpers {
     /// `CONNOR_EFFORT` (the env model only when its provider is the chosen one), else the
     /// built-in defaults.
     /// A flag that a managed setting locks to another value is refused, with the reason.
+    /// A `model.provider` that names an instance is refused here (its key is not the
+    /// provider's own); `connor chat` and `connor tui` read it with
+    /// [`Self::settings_and_default`].
     pub(crate) fn settings(args: &ModelArgs, var: EnvVar<'_>) -> Result<ModelSettings, String> {
+        if args.provider.is_none()
+            && let Ok(named) = DefaultProvider::from_vars(var)
+            && named.is_instance()
+        {
+            return Err(format!(
+                "model.provider `{}` is a provider instance; use --instance <id> or --provider",
+                named.label()
+            ));
+        }
+        Self::settings_and_default(args, var, &|| Ok(ProviderInstances::default()))
+            .map(|(settings, _)| settings)
+    }
+
+    /// [`Self::settings`], plus the named instance (`openrouter:work`, `cli:<id>`) that
+    /// `model.provider` makes the default when no `--provider` flag is given (#669). The
+    /// instance is checked against the providers file (`instances`): an unknown one is an
+    /// error that names it. With a CLI instance the settings are the built-in API default
+    /// (for `/model` and the like); with an API instance they are its provider and model.
+    pub(crate) fn settings_and_default(
+        args: &ModelArgs,
+        var: EnvVar<'_>,
+        instances: &dyn Fn() -> Result<ProviderInstances, String>,
+    ) -> Result<(ModelSettings, Option<DefaultProvider>), String> {
         Self::check_locks(args)?;
-        let env_provider = ModelSettings::env_provider(var).map_err(|err| err.to_string())?;
-        let provider = args.provider.map_or(env_provider, ProviderArg::provider);
+        let configured = DefaultProvider::from_vars(var).map_err(|err| err.to_string())?;
+        let named = (args.provider.is_none() && configured.is_instance()).then_some(configured);
+        if let Some(named) = &named {
+            named.check(&instances()?).map_err(|err| err.to_string())?;
+        }
+        let env_provider = match &named {
+            Some(DefaultProvider::Cli(_)) => None,
+            _ => ModelSettings::env_provider(var).ok().or(match &named {
+                Some(DefaultProvider::Api(account)) => Some(account.provider),
+                _ => None,
+            }),
+        };
+        let provider = args
+            .provider
+            .map(ProviderArg::provider)
+            .or(env_provider)
+            .unwrap_or(Provider::Anthropic);
         let model = args.model.clone().or_else(|| {
-            (provider == env_provider)
+            (Some(provider) == env_provider)
                 .then(|| ModelSettings::env_model(var))
                 .flatten()
         });
-        ModelSettings::new(provider, model, &Self::effort(args, var))
-            .map_err(|err| format!("{err} (use --model)"))
+        let settings = ModelSettings::new(provider, model, &Self::effort(args, var))
+            .map_err(|err| format!("{err} (use --model)"))?;
+        Ok((settings, named))
+    }
+
+    /// The providers file, for [`Self::settings_and_default`].
+    pub(crate) fn instances() -> Result<ProviderInstances, String> {
+        ProviderInstances::load().map_err(|err| err.to_string())
     }
 
     /// Fails when a flag asks for a value that the managed settings lock.
@@ -172,6 +221,47 @@ mod tests {
             &vars(&[("CONNOR_PROVIDER", "gemini")]),
         )
         .unwrap_err();
-        assert!(err.contains("CONNOR_PROVIDER `gemini`"), "{err}");
+        assert!(err.contains("model.provider `gemini`"), "{err}");
+    }
+
+    fn file() -> Result<ProviderInstances, String> {
+        ProviderInstances::parse(
+            r#"{ "instances": {
+                "claude-work": { "driver": "claude-cli" },
+                "work": { "driver": "openrouter-api", "keyEnv": "OPENROUTER_WORK_KEY" }
+            } }"#,
+        )
+        .map_err(|err| err.to_string())
+    }
+
+    #[test]
+    fn model_provider_may_name_an_api_or_cli_instance_and_an_unknown_one_fails() {
+        let none = args(None, None, None);
+        let with = |provider: &'static str, model: Option<&'static str>| {
+            let mut pairs = vec![("CONNOR_PROVIDER", provider)];
+            pairs.extend(model.map(|m| ("CONNOR_MODEL", m)));
+            ModelHelpers::settings_and_default(&none, &vars(&pairs), &file)
+        };
+        let (settings, named) = with("cli:claude-work", None).unwrap();
+        assert_eq!(named.unwrap().label(), "cli:claude-work");
+        assert_eq!(settings.label(), "anthropic claude-opus-5-5");
+        let (settings, named) = with("openrouter:work", Some("openai/gpt-5-nano")).unwrap();
+        assert_eq!(named.unwrap().label(), "openrouter:work");
+        assert_eq!(settings.label(), "openrouter openai/gpt-5-nano");
+        let err = with("cli:nope", None).unwrap_err();
+        assert!(
+            err.contains("model.provider `cli:nope`: no CLI instance `nope`"),
+            "{err}"
+        );
+        let err = with("openrouter:home", Some("m")).unwrap_err();
+        assert!(err.contains("no API instance `home`"), "{err}");
+        // `--provider` wins over the default instance; plain `settings` refuses one.
+        let flag = args(Some(ProviderArg::Anthropic), None, None);
+        let env = vars(&[("CONNOR_PROVIDER", "cli:nope")]);
+        let (settings, named) = ModelHelpers::settings_and_default(&flag, &env, &file).unwrap();
+        assert_eq!((settings.provider, named), (Provider::Anthropic, None));
+        let err =
+            ModelHelpers::settings(&none, &vars(&[("CONNOR_PROVIDER", "cli:x")])).unwrap_err();
+        assert!(err.contains("use --instance"), "{err}");
     }
 }

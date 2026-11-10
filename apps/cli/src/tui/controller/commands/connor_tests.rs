@@ -33,6 +33,7 @@ fn controller(root: &Path) -> Controller {
             scope: "a/x".into(),
             goal: "g".into(),
             settings: ModelSettings::new(Provider::Anthropic, None, "high").unwrap(),
+            instance: None,
             worktree: false,
         },
         clients: ClientSource::Fixed(Arc::new(TuiCommand::scripted(Vec::new()))),

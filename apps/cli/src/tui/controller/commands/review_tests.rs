@@ -60,6 +60,7 @@ fn controller(root: &Path, replies: Vec<serde_json::Value>) -> Controller {
             scope: "a".into(),
             goal: "tidy a".into(),
             settings: ModelSettings::new(Provider::Anthropic, None, "high").unwrap(),
+            instance: None,
             worktree: false,
         },
         clients: ClientSource::Fixed(Arc::new(TuiCommand::scripted(turns))),

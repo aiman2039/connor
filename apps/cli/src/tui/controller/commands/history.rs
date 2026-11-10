@@ -324,6 +324,7 @@ mod tests {
                 scope: "a".into(),
                 goal: "g".into(),
                 settings: ModelSettings::new(Provider::Anthropic, None, "high").unwrap(),
+                instance: None,
                 worktree: false,
             },
             clients: ClientSource::Fixed(client.clone()),

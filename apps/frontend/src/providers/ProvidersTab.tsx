@@ -1,5 +1,5 @@
 import type { AgentModels } from '../api/types.js';
-import { sameModel } from '../api/agentModels.js';
+import { quotaText, sameModel } from '../api/agentModels.js';
 import { ProvidersSection } from './ProvidersSection.js';
 
 interface Props {
@@ -21,6 +21,32 @@ export function ProvidersTab({ models, onChanged }: Props) {
       <div className="card">
         <ProvidersSection focus={null} onChanged={onChanged} />
       </div>
+
+      {models?.defaultError && <p className="note">Default provider: {models.defaultError}</p>}
+      {models?.instances && models.instances.length > 0 && (
+        <div className="card">
+          <h3>CLI instances</h3>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Instance</th>
+                <th>Quota (as the adapter reported it)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {models.instances.map((i) => (
+                <tr key={i.id}>
+                  <td>
+                    <code>cli:{i.id}</code>
+                    {models.defaultProvider === `cli:${i.id}` ? <span className="note"> · default</span> : null}
+                  </td>
+                  <td>{quotaText(i.quota)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="card">
         <h3>Available models</h3>

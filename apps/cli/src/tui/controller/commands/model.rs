@@ -144,6 +144,7 @@ impl Controller {
             self.defaults.settings =
                 ModelSettings::new(choice.provider, Some(choice.model), &effort)
                     .map_err(|err| err.to_string())?;
+            self.defaults.instance = None;
             self.app
                 .transcript
                 .notice(format!("new threads start on {label}"));
@@ -154,7 +155,11 @@ impl Controller {
 
     /// `/model cli:<instance>`: the open thread (a new agent session, seeded with the
     /// history handoff) or a new thread runs on the CLI instance from now on.
-    fn switch_to_instance(&mut self, instance: &str) -> Result<(), String> {
+    /// The `(provider, model)` of a new thread on the CLI instance, after its
+    /// availability check.
+    pub(in crate::tui::controller) fn cli_thread_model(
+        instance: &str,
+    ) -> Result<(String, String), String> {
         let instances = ProviderInstances::load().map_err(|err| err.to_string())?;
         let config = instances.get(instance).ok_or_else(|| {
             format!("no CLI instance `{instance}`; `connor providers` lists them")
@@ -163,7 +168,15 @@ impl Controller {
             .launch(&SystemHost)
             .map_err(|reason| format!("CLI instance `{instance}` is unavailable: {reason}"))?;
         let provider = format!("{CLI_PROVIDER_PREFIX}{instance}");
-        let model = config.config.driver.as_str().to_string();
+        Ok((provider, config.config.driver.as_str().to_string()))
+    }
+
+    fn switch_to_instance(&mut self, instance: &str) -> Result<(), String> {
+        let (provider, model) = Self::cli_thread_model(instance)?;
+        let instances = ProviderInstances::load().map_err(|err| err.to_string())?;
+        let config = instances.get(instance).ok_or_else(|| {
+            format!("no CLI instance `{instance}`; `connor providers` lists them")
+        })?;
         match self.open_header()? {
             Some(header) => {
                 let handoff = self.move_thread(ThreadHeader {

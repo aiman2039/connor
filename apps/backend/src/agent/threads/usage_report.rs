@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use super::store::ThreadSummary;
-use crate::llm::{CostEstimate, PRICES_AS_OF, PriceRow, PriceTable, Usage};
+use crate::llm::{CliQuota, CliQuotas, CostEstimate, PRICES_AS_OF, PriceRow, PriceTable, Usage};
 
 /// One provider instance and model.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -20,6 +20,10 @@ pub struct InstanceUsage {
     /// Summed tokens; `None` = the instance reports no token counts (n/a).
     pub usage: Option<Usage>,
     pub cost: CostEstimate,
+    /// A CLI instance's last reported quota windows (#669); `None` for an API instance.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub quota: Option<CliQuota>,
 }
 
 /// Usage per instance, most expensive first, with the price table it used.
@@ -38,6 +42,18 @@ pub struct UsageReport {
 }
 
 impl UsageReport {
+    /// Adds each CLI instance's last reported quota windows from the repo at `root`.
+    #[must_use]
+    pub fn with_cli_quota(mut self, root: &std::path::Path) -> Self {
+        let quotas = CliQuotas::new(root);
+        for row in &mut self.instances {
+            if let Some(id) = crate::agent::CliStates::instance_of(&row.instance) {
+                row.quota = Some(quotas.load(id));
+            }
+        }
+        self
+    }
+
     /// Sums `threads` by provider instance and model.
     pub fn of(threads: &[ThreadSummary], table: &PriceTable) -> Self {
         let mut groups: BTreeMap<(String, String), InstanceUsage> = BTreeMap::new();
@@ -59,6 +75,7 @@ impl UsageReport {
                     micro_usd: Some(0),
                     price_source: None,
                 },
+                quota: None,
             });
             entry.threads += 1;
             if let Some(sum) = entry.usage.as_mut() {

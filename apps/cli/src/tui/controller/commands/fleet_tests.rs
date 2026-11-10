@@ -21,6 +21,7 @@ fn controller(root: &std::path::Path, turns: serde_json::Value) -> Controller {
             scope: "a".into(),
             goal: "update deps".into(),
             settings: ModelSettings::new(Provider::Anthropic, None, "high").unwrap(),
+            instance: None,
             worktree: false,
         },
         clients: ClientSource::Fixed(Arc::new(TuiCommand::scripted(turns))),

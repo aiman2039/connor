@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { contextChip, customModel, groupModels, initialModel, keyedProviders, lockReason, modelKey, modelLabel, modelOptions, parseModelKey, sameModel, serverModelLabel } from './agentModels.js';
+import { contextChip, customModel, groupModels, initialModel, keyedProviders, lockReason, modelKey, modelLabel, modelOptions, parseModelKey, quotaText, sameModel, serverModelLabel } from './agentModels.js';
 import type { AgentModels } from './types.js';
 
 const models: AgentModels = {
@@ -69,6 +69,24 @@ describe('modelOptions and initialModel', () => {
     expect(initialModel(models, { provider: 'openrouter', model: 'm' })).toEqual({ provider: 'openrouter', model: 'm' });
     expect(initialModel(models, null)).toEqual(models.default);
     expect(initialModel(null)).toBeNull();
+  });
+
+  it('starts on the instance model.provider names', () => {
+    const instance = { id: 'claude-work', driver: 'claude-cli', displayName: 'Work', available: true, configDir: '~/.claude-work' };
+    const cli = { ...models, default: null, defaultProvider: 'cli:claude-work', instances: [instance] };
+    expect(initialModel(cli, null)).toEqual({ provider: 'cli:claude-work', model: 'claude-cli' });
+    const api = { ...models, default: { provider: 'openrouter', model: 'm', instance: 'work' }, defaultProvider: 'openrouter:work' };
+    expect(initialModel(api, null)).toEqual({ provider: 'openrouter:work', model: 'm' });
+  });
+});
+
+describe('quotaText', () => {
+  it('shows reported windows as reported and the rest as n/a', () => {
+    expect(quotaText(undefined)).toBe('5-hour: n/a · weekly: n/a');
+    const fiveHour = { kind: 'five_hour', utilization: 0.82, status: 'allowed_warning', resetsAtMs: Date.UTC(2026, 10, 10, 19), seenMs: 1 };
+    expect(quotaText({ fiveHour, weekly: null, windows: {} })).toBe(
+      '5-hour: 0.82 used (allowed_warning), resets 2026-11-10 19:00 UTC · weekly: n/a',
+    );
   });
 });
 

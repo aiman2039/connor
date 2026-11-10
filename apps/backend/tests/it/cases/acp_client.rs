@@ -22,7 +22,7 @@ use agent_client_protocol::schema::v1::{
     SessionModeState, SessionNotification, SessionUpdate, SetSessionConfigOptionRequest,
     SetSessionConfigOptionResponse, SetSessionModeRequest, SetSessionModeResponse, StopReason,
     TextContent, ToolCall, ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate,
-    ToolCallUpdateFields, ToolKind,
+    ToolCallUpdateFields, ToolKind, UsageUpdate,
 };
 use agent_client_protocol::{Agent, Client, ConnectionTo, Stdio};
 use connor_backend::acp::client::{CliError, CliEvent, CliOneShot, CliScope, CliTurn, CliTurnEnd};
@@ -31,7 +31,8 @@ use connor_backend::agent::{
     ThreadOrigin, ThreadRunStatus, ThreadStore,
 };
 use connor_backend::llm::{
-    CliLaunch, InstanceDriver, JsonAskInput, ModelPool, StopReason as LlmStop, StructuredHelpers,
+    CliLaunch, CliQuotas, InstanceDriver, JsonAskInput, ModelPool, StopReason as LlmStop,
+    StructuredHelpers,
 };
 use connor_backend::routes::{AccessGate, RouteHelpers, SharedState};
 use tokio::sync::mpsc;
@@ -245,6 +246,25 @@ impl FakeAgent {
                 ))),
             ))
         };
+        if self.scenario == "quota" {
+            // #669: claude-agent-acp's shape, the SDK's rate-limit info in `_meta`.
+            let meta = serde_json::json!({ "_claude/rateLimit": {
+                "status": "allowed_warning", "rateLimitType": "five_hour",
+                "utilization": 0.9, "resetsAt": 1_900_000_000u64
+            } });
+            cx.send_notification(SessionNotification::new(
+                session.clone(),
+                SessionUpdate::UsageUpdate(
+                    UsageUpdate::new(1_000, 200_000).meta(meta.as_object().cloned()),
+                ),
+            ))?;
+            cx.send_notification(SessionNotification::new(
+                session.clone(),
+                SessionUpdate::UsageUpdate(UsageUpdate::new(2_000, 200_000)),
+            ))?;
+            say("done")?;
+            return Ok(StopReason::EndTurn);
+        }
         if self.scenario == "whoami" {
             // Waits on an ask outside the scope, then names the account folder it runs on.
             let answer = self
@@ -472,6 +492,7 @@ async fn turn_on(
         resume,
         prompt: "go",
         cancel: None,
+        quota_root: Some(root),
     }
     .run(tx);
     let collect = async {
@@ -564,6 +585,22 @@ async fn a_deny_or_no_answer_rejects_the_write() {
     let out = turn(&repo.root, "full", None, Answer::Drop).await;
     out.end.unwrap();
     assert!(messages(&out.events).contains(&"t1=allow t2=reject mode=default".to_string()));
+}
+
+#[tokio::test]
+async fn adapter_quota_windows_are_kept_per_instance_as_reported() {
+    let repo = repo("quota");
+    let quotas = CliQuotas::new(&repo.root);
+    assert_eq!(quotas.load("fake").five_hour, None, "n/a before a report");
+    let out = turn(&repo.root, "quota", None, Answer::Drop).await;
+    out.end.unwrap();
+    assert_eq!(messages(&out.events), ["done"]);
+    let quota = quotas.load("fake");
+    let window = quota.five_hour.unwrap();
+    assert_eq!(window.utilization.unwrap().as_f64(), Some(0.9));
+    assert_eq!(window.resets_at_ms, Some(1_900_000_000_000));
+    assert_eq!(window.status.as_deref(), Some("allowed_warning"));
+    assert_eq!(quota.weekly, None, "not reported: n/a, never estimated");
 }
 
 #[tokio::test]
@@ -695,6 +732,7 @@ async fn a_missing_adapter_is_a_start_error() {
         resume: None,
         prompt: "go",
         cancel: None,
+        quota_root: None,
     }
     .run(tx)
     .await
@@ -1397,4 +1435,117 @@ async fn call(
         .await
         .unwrap();
     (status, serde_json::from_slice(&bytes).unwrap_or_default())
+}
+
+/// #669: `model.provider` (`CONNOR_PROVIDER`) naming a CLI instance makes it the default
+/// of new threads, its quota windows show after a turn (n/a before), and an unknown
+/// instance is a clear error, never another account.
+#[test]
+fn a_cli_instance_as_default_provider_and_its_quota() {
+    if std::env::var(SERVE_ENV).is_ok() {
+        return;
+    }
+    let dir = connor_backend::scope::TestRepo::new("acp-default-cfg").canonical();
+    let folder = dir.join("claude-quota");
+    std::fs::create_dir_all(&folder).unwrap();
+    let providers = serde_json::json!({
+        "instances": { "quota": fake_instance(&folder, "quota") }
+    });
+    let env = [("CONNOR_REPLAY", ""), ("CONNOR_MODEL", "")];
+    run_child(
+        &dir,
+        "default_cli_inner",
+        &providers,
+        &[env[0], env[1], ("CONNOR_PROVIDER", "cli:quota")],
+    );
+    run_child(
+        &dir,
+        "unknown_default_inner",
+        &providers,
+        &[env[0], env[1], ("CONNOR_PROVIDER", "cli:nope")],
+    );
+}
+
+#[tokio::test]
+async fn default_cli_inner() {
+    if std::env::var(SERVE_ENV).is_err() {
+        return;
+    }
+    let repo = repo("default-cli");
+    let state = SharedState::with_models(
+        repo.root.clone(),
+        Err("no default model".to_string()),
+        ModelPool::from_env("high"),
+    );
+    let (_, models) = call(&state, "GET", "/api/agent/models", None).await;
+    assert_eq!(models["defaultProvider"], "cli:quota", "{models}");
+    let row = &models["instances"][0];
+    assert_eq!(
+        row["quota"],
+        serde_json::json!({ "fiveHour": null, "weekly": null, "windows": {} }),
+        "n/a: {row}"
+    );
+
+    let body = serde_json::json!({ "scope": "a", "goal": "g", "worktree": false });
+    let (code, created) = call(&state, "POST", "/api/agent/threads", Some(body)).await;
+    assert!(code.is_success(), "{code} {created}");
+    assert_eq!(created["provider"], "cli:quota", "{created}");
+    let id = created["id"].as_str().unwrap();
+    let (code, ran) = call(
+        &state,
+        "POST",
+        &format!("/api/agent/threads/{id}/messages"),
+        Some(serde_json::json!({ "text": "go" })),
+    )
+    .await;
+    assert!(code.is_success(), "{code} {ran}");
+
+    let (_, models) = call(&state, "GET", "/api/agent/models", None).await;
+    let quota = &models["instances"][0]["quota"];
+    assert_eq!(quota["fiveHour"]["utilization"], 0.9, "{quota}");
+    assert_eq!(quota["fiveHour"]["status"], "allowed_warning", "{quota}");
+    assert!(quota["weekly"].is_null(), "not reported, so n/a: {quota}");
+    let (_, providers) = call(&state, "GET", "/api/agent/providers", None).await;
+    assert_eq!(
+        providers["cliQuota"]["quota"]["fiveHour"]["kind"], "five_hour",
+        "{providers}"
+    );
+    let (_, usage) = call(&state, "GET", "/api/usage", None).await;
+    let cli = usage["threads"]["instances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["instance"] == "cli:quota")
+        .unwrap_or_else(|| panic!("{usage}"));
+    assert_eq!(cli["quota"]["fiveHour"]["utilization"], 0.9, "{cli}");
+}
+
+#[tokio::test]
+async fn unknown_default_inner() {
+    if std::env::var(SERVE_ENV).is_err() {
+        return;
+    }
+    let repo = repo("default-unknown");
+    let state = SharedState::with_models(
+        repo.root.clone(),
+        Err("no default model".to_string()),
+        ModelPool::from_env("high"),
+    );
+    let (_, models) = call(&state, "GET", "/api/agent/models", None).await;
+    let reason = models["defaultError"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains("model.provider `cli:nope`: no CLI instance `nope`"),
+        "{models}"
+    );
+    let body = serde_json::json!({ "scope": "a", "goal": "g", "worktree": false });
+    let (code, err) = call(&state, "POST", "/api/agent/threads", Some(body)).await;
+    assert!(!code.is_success(), "{code} {err}");
+    assert!(err.to_string().contains("no CLI instance `nope`"), "{err}");
+    let body = serde_json::json!({ "scope": "a", "goal": "g", "worktree": false,
+                                   "provider": "cli:quota" });
+    let (code, created) = call(&state, "POST", "/api/agent/threads", Some(body)).await;
+    assert!(
+        code.is_success(),
+        "an explicit choice still works: {code} {created}"
+    );
 }

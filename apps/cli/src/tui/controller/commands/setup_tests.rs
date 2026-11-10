@@ -65,6 +65,7 @@ fn controller(root: &Path, turns: serde_json::Value) -> Controller {
             scope: "a".into(),
             goal: "g".into(),
             settings: ModelSettings::new(Provider::Anthropic, None, "high").unwrap(),
+            instance: None,
             worktree: false,
         },
         clients: ClientSource::Fixed(Arc::new(TuiCommand::scripted(turns))),

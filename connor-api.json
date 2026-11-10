@@ -187,6 +187,12 @@
       {
         "path": "connor_backend::acp::client::CliTurn",
         "kind": "Field",
+        "name": "quota_root",
+        "signature": "pub quota_root: Option<&'a Path>"
+      },
+      {
+        "path": "connor_backend::acp::client::CliTurn",
+        "kind": "Field",
         "name": "resume",
         "signature": "pub resume: Option<&'a str>"
       },
@@ -5797,6 +5803,12 @@
       {
         "path": "connor_backend::agent::threads::usage_report::InstanceUsage",
         "kind": "Field",
+        "name": "quota",
+        "signature": "pub quota: Option<CliQuota>"
+      },
+      {
+        "path": "connor_backend::agent::threads::usage_report::InstanceUsage",
+        "kind": "Field",
         "name": "threads",
         "signature": "pub threads: u64"
       },
@@ -5835,6 +5847,12 @@
         "kind": "Field",
         "name": "unpriced_threads",
         "signature": "pub unpriced_threads: u64"
+      },
+      {
+        "path": "connor_backend::agent::threads::usage_report::UsageReport",
+        "kind": "Method",
+        "name": "with_cli_quota",
+        "signature": "pub fn with_cli_quota(self, root: &std::path::Path) -> Self"
       },
       {
         "path": "connor_backend::agent::threads::usage_report::UsageReport",
@@ -12211,6 +12229,54 @@
         "signature": "pub fn from_vars(effort: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<Self, LlmError>"
       },
       {
+        "path": "connor_backend::llm::default_provider",
+        "kind": "Enum",
+        "name": "DefaultProvider",
+        "signature": "pub enum DefaultProvider"
+      },
+      {
+        "path": "connor_backend::llm::default_provider::DefaultProvider",
+        "kind": "EnumMember",
+        "name": "Api",
+        "signature": "Api(ApiAccount)"
+      },
+      {
+        "path": "connor_backend::llm::default_provider::DefaultProvider",
+        "kind": "EnumMember",
+        "name": "Cli",
+        "signature": "Cli(String)"
+      },
+      {
+        "path": "connor_backend::llm::default_provider::DefaultProvider",
+        "kind": "Method",
+        "name": "check",
+        "signature": "pub fn check(&self, instances: &ProviderInstances) -> Result<(), LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::default_provider::DefaultProvider",
+        "kind": "Method",
+        "name": "is_instance",
+        "signature": "pub fn is_instance(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::llm::default_provider::DefaultProvider",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(&self) -> String"
+      },
+      {
+        "path": "connor_backend::llm::default_provider::DefaultProvider",
+        "kind": "StaticMethod",
+        "name": "from_vars",
+        "signature": "pub fn from_vars(var: &dyn Fn(&str) -> Option<String>) -> Result<Self, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::default_provider::DefaultProvider",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(raw: &str) -> Option<Self>"
+      },
+      {
         "path": "connor_backend::llm::instances",
         "kind": "Constant",
         "name": "PROVIDERS_FILE_ENV",
@@ -12531,6 +12597,12 @@
       {
         "path": "connor_backend::llm::instances::InstanceStatus",
         "kind": "Field",
+        "name": "quota",
+        "signature": "pub quota: Option<CliQuota>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceStatus",
+        "kind": "Field",
         "name": "reason",
         "signature": "pub reason: Option<String>"
       },
@@ -12593,6 +12665,12 @@
         "kind": "Method",
         "name": "statuses",
         "signature": "pub fn statuses(&self, host: &dyn InstanceHost) -> Vec<InstanceStatus>"
+      },
+      {
+        "path": "connor_backend::llm::instances::ProviderInstances",
+        "kind": "Method",
+        "name": "statuses_with_quota",
+        "signature": "pub fn statuses_with_quota(&self, host: &dyn InstanceHost, root: &Path) -> Vec<InstanceStatus>"
       },
       {
         "path": "connor_backend::llm::instances::ProviderInstances",
@@ -13175,6 +13253,132 @@
         "kind": "StaticMethod",
         "name": "current",
         "signature": "pub fn current() -> &'static Self"
+      },
+      {
+        "path": "connor_backend::llm::quota",
+        "kind": "Constant",
+        "name": "CLAUDE_RATE_LIMIT_META",
+        "signature": "pub const CLAUDE_RATE_LIMIT_META: &str"
+      },
+      {
+        "path": "connor_backend::llm::quota",
+        "kind": "Struct",
+        "name": "CliQuota",
+        "signature": "pub struct CliQuota"
+      },
+      {
+        "path": "connor_backend::llm::quota",
+        "kind": "Struct",
+        "name": "CliQuotas",
+        "signature": "pub struct CliQuotas"
+      },
+      {
+        "path": "connor_backend::llm::quota",
+        "kind": "Struct",
+        "name": "QuotaWindow",
+        "signature": "pub struct QuotaWindow"
+      },
+      {
+        "path": "connor_backend::llm::quota::CliQuota",
+        "kind": "Field",
+        "name": "five_hour",
+        "signature": "pub five_hour: Option<QuotaWindow>"
+      },
+      {
+        "path": "connor_backend::llm::quota::CliQuota",
+        "kind": "Field",
+        "name": "weekly",
+        "signature": "pub weekly: Option<QuotaWindow>"
+      },
+      {
+        "path": "connor_backend::llm::quota::CliQuota",
+        "kind": "Field",
+        "name": "windows",
+        "signature": "pub windows: BTreeMap<String, QuotaWindow, Global>"
+      },
+      {
+        "path": "connor_backend::llm::quota::CliQuota",
+        "kind": "Method",
+        "name": "merge",
+        "signature": "pub fn merge(&mut self, windows: &[QuotaWindow])"
+      },
+      {
+        "path": "connor_backend::llm::quota::CliQuota",
+        "kind": "Method",
+        "name": "summary",
+        "signature": "pub fn summary(&self) -> String"
+      },
+      {
+        "path": "connor_backend::llm::quota::CliQuotas",
+        "kind": "Method",
+        "name": "load",
+        "signature": "pub fn load(&self, instance: &str) -> CliQuota"
+      },
+      {
+        "path": "connor_backend::llm::quota::CliQuotas",
+        "kind": "Method",
+        "name": "record",
+        "signature": "pub fn record(&self, instance: &str, windows: &[QuotaWindow]) -> std::io::Result<()>"
+      },
+      {
+        "path": "connor_backend::llm::quota::CliQuotas",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(workspace_root: &Path) -> Self"
+      },
+      {
+        "path": "connor_backend::llm::quota::QuotaWindow",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: String"
+      },
+      {
+        "path": "connor_backend::llm::quota::QuotaWindow",
+        "kind": "Field",
+        "name": "resets_at_ms",
+        "signature": "pub resets_at_ms: Option<u64>"
+      },
+      {
+        "path": "connor_backend::llm::quota::QuotaWindow",
+        "kind": "Field",
+        "name": "seen_ms",
+        "signature": "pub seen_ms: u64"
+      },
+      {
+        "path": "connor_backend::llm::quota::QuotaWindow",
+        "kind": "Field",
+        "name": "status",
+        "signature": "pub status: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::quota::QuotaWindow",
+        "kind": "Field",
+        "name": "utilization",
+        "signature": "pub utilization: Option<Number>"
+      },
+      {
+        "path": "connor_backend::llm::quota::QuotaWindow",
+        "kind": "Method",
+        "name": "is_five_hour",
+        "signature": "pub fn is_five_hour(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::llm::quota::QuotaWindow",
+        "kind": "Method",
+        "name": "is_weekly",
+        "signature": "pub fn is_weekly(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::llm::quota::QuotaWindow",
+        "kind": "Method",
+        "name": "summary",
+        "signature": "pub fn summary(&self) -> String"
+      },
+      {
+        "path": "connor_backend::llm::quota::QuotaWindow",
+        "kind": "StaticMethod",
+        "name": "from_meta",
+        "signature": "pub fn from_meta(meta: &Map<String, Value>, now_ms: u64) -> Option<Self>"
       },
       {
         "path": "connor_backend::llm::replay",
@@ -14699,6 +14903,12 @@
       {
         "path": "connor_backend::routes::account::ProvidersView",
         "kind": "Field",
+        "name": "cli_quota",
+        "signature": "pub cli_quota: BTreeMap<String, CliQuota, Global>"
+      },
+      {
+        "path": "connor_backend::routes::account::ProvidersView",
+        "kind": "Field",
         "name": "default",
         "signature": "pub default: Option<ModelChoice>"
       },
@@ -14719,6 +14929,12 @@
         "kind": "Method",
         "name": "lines",
         "signature": "pub fn lines(&self) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::routes::account::ProvidersView",
+        "kind": "Method",
+        "name": "with_cli_quota",
+        "signature": "pub fn with_cli_quota(self, instances: &ProviderInstances, root: &Path) -> Self"
       },
       {
         "path": "connor_backend::routes::account::ProvidersView",
@@ -14767,6 +14983,18 @@
         "kind": "Field",
         "name": "default",
         "signature": "pub default: Option<ModelChoice>"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentModels",
+        "kind": "Field",
+        "name": "default_error",
+        "signature": "pub default_error: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentModels",
+        "kind": "Field",
+        "name": "default_provider",
+        "signature": "pub default_provider: Option<String>"
       },
       {
         "path": "connor_backend::routes::agent::AgentModels",
@@ -20736,7 +20964,7 @@
         "path": "apps/frontend/src/api/agentModels",
         "kind": "Function",
         "name": "initialModel",
-        "signature": "function initialModel( models: Pick<AgentModels, 'default'> | null, current?: AgentModelChoice | null, ): AgentModelChoice | null"
+        "signature": "function initialModel( models: Pick<AgentModels, 'default' | 'defaultProvider' | 'instances'> | null, current?: AgentModelChoice | null, ): AgentModelChoice | null"
       },
       {
         "path": "apps/frontend/src/api/agentModels",
@@ -20773,6 +21001,12 @@
         "kind": "Function",
         "name": "parseModelKey",
         "signature": "function parseModelKey(key: string): AgentModelChoice | null"
+      },
+      {
+        "path": "apps/frontend/src/api/agentModels",
+        "kind": "Function",
+        "name": "quotaText",
+        "signature": "function quotaText(quota: CliQuota | null | undefined): string"
       },
       {
         "path": "apps/frontend/src/api/agentModels",
@@ -20940,7 +21174,7 @@
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
         "name": "InstanceUsage",
-        "signature": "type InstanceUsage = { /** * `anthropic`, `openai`, `openrouter`, or `cli:<id>`. */ instance: string, model: string, threads: number, /** * Summed tokens; `None` = the instance reports no token counts (n/a). */ usage: Usage | null, cost: CostEstimate, }"
+        "signature": "type InstanceUsage = { /** * `anthropic`, `openai`, `openrouter`, or `cli:<id>`. */ instance: string, model: string, threads: number, /** * Summed tokens; `None` = the instance reports no token counts (n/a). */ usage: Usage | null, cost: CostEstimate, /** * A CLI instance's last reported quota windows (#669); `None` for an API instance. */ quota?: CliQuota, }"
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -21329,6 +21563,12 @@
       {
         "path": "apps/frontend/src/api/generated-llm",
         "kind": "TypeAlias",
+        "name": "CliQuota",
+        "signature": "type CliQuota = { fiveHour?: QuotaWindow, /** * The `seven_day` window, else the last per-model weekly window. */ weekly?: QuotaWindow, /** * Every window seen, by kind (`seven_day_opus` next to `seven_day`). */ windows: { [key in string]: QuotaWindow }, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-llm",
+        "kind": "TypeAlias",
         "name": "CostEstimate",
         "signature": "type CostEstimate = { /** * `false` = the provider reports no token counts (a CLI instance): tokens are n/a. */ tokensReported: boolean, /** * Estimated cost in millionths of a US dollar; `None` = n/a (no token counts, or no * price for the model). */ microUsd: number | null, /** * Where the price comes from (`built-in 2026-11-10` or a settings file); `None` = no * price. */ priceSource: string | null, }"
       },
@@ -21342,7 +21582,7 @@
         "path": "apps/frontend/src/api/generated-llm",
         "kind": "TypeAlias",
         "name": "InstanceStatus",
-        "signature": "type InstanceStatus = { id: string, driver: InstanceDriver, displayName: string, available: boolean, /** * Why the instance is unavailable. */ reason: string | null, /** * The adapter that would run. */ adapter: string | null, /** * The account's config folder. */ configDir: string, }"
+        "signature": "type InstanceStatus = { id: string, driver: InstanceDriver, displayName: string, available: boolean, /** * Why the instance is unavailable. */ reason: string | null, /** * The adapter that would run. */ adapter: string | null, /** * The account's config folder. */ configDir: string, /** * A CLI instance's last reported 5-hour and weekly quota windows (#669); set by the * routes from the repo's `.connor-state`, `None` for an API instance. */ quota?: CliQuota, }"
       },
       {
         "path": "apps/frontend/src/api/generated-llm",
@@ -21367,6 +21607,12 @@
         "kind": "TypeAlias",
         "name": "Provider",
         "signature": "type Provider = \"openai\" | \"anthropic\" | \"openrouter\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-llm",
+        "kind": "TypeAlias",
+        "name": "QuotaWindow",
+        "signature": "type QuotaWindow = { /** * The adapter's name for the window (`five_hour`, `seven_day`, `seven_day_opus`). */ kind: string, /** * The share used, exactly as reported (the SDK's `utilization`); `None` = not sent. */ utilization?: number, /** * When the window resets (ms since the epoch); `None` = not sent. */ resetsAtMs?: number, /** * The adapter's status word (`allowed`, `allowed_warning`, `rejected`). */ status?: string, /** * When Connor saw this report (ms since the epoch). */ seenMs: number, }"
       },
       {
         "path": "apps/frontend/src/api/generated-llm",
@@ -21438,7 +21684,7 @@
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
         "name": "AgentModels",
-        "signature": "type AgentModels = { /** * The server's model (`CONNOR_PROVIDER` / `CONNOR_MODEL`); `None` when it has no key. */ default: ModelChoice | null, /** * Curated models of each provider and named API instance with a key, plus the * default. Any other model id of those providers is accepted too. */ available: Array<AgentModelOption>, /** * Providers with a key, in display order. */ providers: Array<Provider>, /** * CLI provider instances (`~/.connor/providers.jsonc`) with their status. A thread * moves to one with provider `cli:<id>`; its new session gets the history handoff. */ instances: Array<InstanceStatus>, /** * `model.*` keys that the managed settings lock: a choice with another value is * refused. */ locks: Array<SettingLock>, }"
+        "signature": "type AgentModels = { /** * The server's model (`CONNOR_PROVIDER` / `CONNOR_MODEL`); `None` when it has no key. */ default: ModelChoice | null, /** * Curated models of each provider and named API instance with a key, plus the * default. Any other model id of those providers is accepted too. */ available: Array<AgentModelOption>, /** * Providers with a key, in display order. */ providers: Array<Provider>, /** * CLI provider instances (`~/.connor/providers.jsonc`) with their status. A thread * moves to one with provider `cli:<id>`; its new session gets the history handoff. */ instances: Array<InstanceStatus>, /** * `model.*` keys that the managed settings lock: a choice with another value is * refused. */ locks: Array<SettingLock>, /** * What `model.provider` names (`anthropic`, `openrouter:work`, `cli:claude-work`): * a new thread starts on it. Absent when the setting is not valid. */ defaultProvider?: string, /** * Why `model.provider` cannot be used (an unknown instance). */ defaultError?: string, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -22151,6 +22397,12 @@
       {
         "path": "apps/frontend/src/api/types",
         "kind": "Interface",
+        "name": "CliQuota",
+        "signature": "interface CliQuota"
+      },
+      {
+        "path": "apps/frontend/src/api/types",
+        "kind": "Interface",
         "name": "CommandCatalog",
         "signature": "interface CommandCatalog"
       },
@@ -22201,6 +22453,12 @@
         "kind": "Interface",
         "name": "MentionsResponse",
         "signature": "interface MentionsResponse"
+      },
+      {
+        "path": "apps/frontend/src/api/types",
+        "kind": "Interface",
+        "name": "QuotaWindow",
+        "signature": "interface QuotaWindow"
       },
       {
         "path": "apps/frontend/src/api/types",
@@ -22367,6 +22625,12 @@
       {
         "path": "apps/frontend/src/api/types::AgentCliInstance",
         "kind": "Field",
+        "name": "quota",
+        "signature": "quota?: CliQuota"
+      },
+      {
+        "path": "apps/frontend/src/api/types::AgentCliInstance",
+        "kind": "Field",
         "name": "reason",
         "signature": "reason?: string | null"
       },
@@ -22428,7 +22692,19 @@
         "path": "apps/frontend/src/api/types::AgentModels",
         "kind": "Field",
         "name": "default",
-        "signature": "default: AgentModelChoice | null"
+        "signature": "default: (AgentModelChoice & { instance?: string }) | null"
+      },
+      {
+        "path": "apps/frontend/src/api/types::AgentModels",
+        "kind": "Field",
+        "name": "defaultError",
+        "signature": "defaultError?: string"
+      },
+      {
+        "path": "apps/frontend/src/api/types::AgentModels",
+        "kind": "Field",
+        "name": "defaultProvider",
+        "signature": "defaultProvider?: string"
       },
       {
         "path": "apps/frontend/src/api/types::AgentModels",
@@ -22977,6 +23253,24 @@
         "signature": "tool: string | null"
       },
       {
+        "path": "apps/frontend/src/api/types::CliQuota",
+        "kind": "Field",
+        "name": "fiveHour",
+        "signature": "fiveHour?: QuotaWindow | null"
+      },
+      {
+        "path": "apps/frontend/src/api/types::CliQuota",
+        "kind": "Field",
+        "name": "weekly",
+        "signature": "weekly?: QuotaWindow | null"
+      },
+      {
+        "path": "apps/frontend/src/api/types::CliQuota",
+        "kind": "Field",
+        "name": "windows",
+        "signature": "windows: Record<string, QuotaWindow>"
+      },
+      {
         "path": "apps/frontend/src/api/types::CommandCatalog",
         "kind": "Field",
         "name": "commands",
@@ -23401,6 +23695,36 @@
         "kind": "Field",
         "name": "thread",
         "signature": "thread: AgentThreadView"
+      },
+      {
+        "path": "apps/frontend/src/api/types::QuotaWindow",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "kind: string"
+      },
+      {
+        "path": "apps/frontend/src/api/types::QuotaWindow",
+        "kind": "Field",
+        "name": "resetsAtMs",
+        "signature": "resetsAtMs?: number"
+      },
+      {
+        "path": "apps/frontend/src/api/types::QuotaWindow",
+        "kind": "Field",
+        "name": "seenMs",
+        "signature": "seenMs: number"
+      },
+      {
+        "path": "apps/frontend/src/api/types::QuotaWindow",
+        "kind": "Field",
+        "name": "status",
+        "signature": "status?: string"
+      },
+      {
+        "path": "apps/frontend/src/api/types::QuotaWindow",
+        "kind": "Field",
+        "name": "utilization",
+        "signature": "utilization?: number"
       },
       {
         "path": "apps/frontend/src/api/types::RefreshResult",

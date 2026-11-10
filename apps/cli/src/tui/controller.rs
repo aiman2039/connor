@@ -50,6 +50,9 @@ pub struct NewThreadDefaults {
     pub scope: String,
     pub goal: String,
     pub settings: ModelSettings,
+    /// The instance `model.provider` names (`openrouter:work`, `cli:<id>`, #669): new
+    /// threads start on it until `/model` picks another default.
+    pub instance: Option<connor_backend::llm::DefaultProvider>,
     /// Give each new thread its own git worktree (when the root is a git top-level).
     pub worktree: bool,
 }
@@ -720,6 +723,20 @@ impl Controller {
         item: Option<&ForgeItem>,
     ) -> Result<(), String> {
         self.not_running("start a new thread")?;
+        match self.defaults.instance.clone() {
+            Some(connor_backend::llm::DefaultProvider::Cli(id)) => {
+                let (provider, model) = Self::cli_thread_model(&id)?;
+                return self.new_thread_on(goal, item, (provider, model, None), None);
+            }
+            Some(connor_backend::llm::DefaultProvider::Api(account)) => {
+                self.models
+                    .require_account_key(&account)
+                    .map_err(|err| format!("{err}; set it or start with another --provider"))?;
+                let model = (account.label(), self.defaults.settings.model.clone(), None);
+                return self.new_thread_on(goal, item, model, None);
+            }
+            None => {}
+        }
         self.models
             .require_key(self.defaults.settings.provider)
             .map_err(|err| format!("{err}; set it or start with another --provider"))?;
