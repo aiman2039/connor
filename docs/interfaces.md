@@ -51,6 +51,14 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   components on its own level. A symbol opens its file at the line. The backend part is
   `GET /api/search?query=` → `{folders, files, symbols: [{name, kind, file, line}],
   symbolsNote}` (`symbolsNote` says why symbols are missing when there is no SCIP index).
+- **Chart header** (above the toolbar; the chart mockup of #655): the title `Architecture`
+  and `N components · N layers · N edges · N not in spec` (components view: the visible
+  cards, the root `layers` count when the specs have layers, card pairs with an edge, and
+  the pairs in code or seen at runtime that no `uses` declares; other views show the
+  footer line). `Threads` / `Chart` opens the thread list in the left panel or goes back to
+  the files. The search is here. `Show edges` (Declared / In code / Runtime) hides the
+  edges known only from the marks that are off; a check finding is always drawn. `Fit`,
+  `−`, the zoom percent (click: 100%) and `+` replace the React Flow buttons.
 - **Graph view**: Components, Matrix, Files, Functions (Matrix is the dependency matrix
   of the components view, below). **Edges**: which edge kinds to draw (Deps, Data, Tree).
 - **Rescan**: the index badge in the top bar (`Code index ready` / `Folder scan only`)

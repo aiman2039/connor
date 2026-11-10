@@ -119,3 +119,17 @@ export function neighborEdges(
 export function notInSpec(list: readonly NeighborEdge[]): NeighborEdge[] {
   return list.filter((n) => !n.marks.has('declared') && (n.marks.has('code') || n.marks.has('runtime')));
 }
+
+/** An edge stays when one of its marks is shown; an edge with no marks (containment,
+ *  other views) always stays. */
+export function edgeShown(marks: ReadonlySet<EdgeMark>, shown: ReadonlySet<EdgeMark>): boolean {
+  return marks.size === 0 || [...marks].some((m) => shown.has(m));
+}
+
+/** The marks of a check claim: a declared `uses` (proven = also in code). A finding has
+ *  none, so it is always drawn: the chart follows `connor check`. */
+export function overlayMarks(status: string): Set<EdgeMark> {
+  if (status === 'ok') return new Set<EdgeMark>(['declared', 'code']);
+  if (status === 'unused' || status === 'excepted' || status === 'unchecked') return new Set<EdgeMark>(['declared']);
+  return new Set();
+}

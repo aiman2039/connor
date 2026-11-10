@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { EdgeMark, FlowEdge } from '../api/types.js';
 import { EdgeMarks } from './EdgeMarks.js';
 import { ComponentEdges } from './ComponentEdges.js';
-import { MARK_STYLE, markGap, markKeys, neighborEdges, notInSpec, pairMarks, runtimePairs } from './marks.js';
+import { MARK_STYLE, edgeShown, markGap, markKeys, neighborEdges, notInSpec, overlayMarks, pairMarks, runtimePairs } from './marks.js';
 import { chartLegend, type LegendInputs } from './legend.js';
 
 const set = (...marks: EdgeMark[]) => new Set<EdgeMark>(marks);
@@ -135,5 +135,16 @@ describe('component dependencies', () => {
       <ComponentEdges id="z" edges={edges} runtimeSeen={null} titleOf={(id) => id} folderOf={folderOf} onSelectEdge={() => {}} />,
     );
     expect(out).toBe('');
+  });
+});
+
+describe('Show edges', () => {
+  it('hides an edge only when none of its marks is shown, and never a finding', () => {
+    const noCode = set('declared', 'runtime');
+    expect(edgeShown(set('code'), noCode)).toBe(false);
+    expect(edgeShown(set('declared', 'code'), noCode)).toBe(true);
+    expect(edgeShown(set(), set())).toBe(true);
+    expect(edgeShown(overlayMarks('undeclared'), set())).toBe(true);
+    expect(edgeShown(overlayMarks('unused'), set('code'))).toBe(false);
   });
 });
