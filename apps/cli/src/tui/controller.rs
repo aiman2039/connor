@@ -21,7 +21,7 @@ use connor_backend::agent::{
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
 use connor_backend::config::{HarnessConfig, LayeredSettings};
-use connor_backend::llm::{ModelClient, ModelPool, ModelSettings, Provider};
+use connor_backend::llm::{ApiAccount, ModelClient, ModelPool, ModelSettings, Provider};
 use connor_backend::routes::{ImportedThreadModel, LegacyThreadImport};
 use connor_backend::scip::ScipIndex;
 use tokio::runtime::Handle;
@@ -929,10 +929,10 @@ impl Controller {
 
     /// The client for the thread's provider at its effort.
     fn client_for(&self, header: &ThreadHeader) -> Result<Arc<ModelClient>, String> {
-        let provider = Provider::parse(&header.provider)
+        let account = ApiAccount::parse(&header.provider)
             .ok_or_else(|| format!("unknown provider `{}`", header.provider))?;
         self.models
-            .client_with_effort(provider, header.effort.as_deref())
+            .account_client(&account, header.effort.as_deref())
             .map_err(|err| err.to_string())
     }
 

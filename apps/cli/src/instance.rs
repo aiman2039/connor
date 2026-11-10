@@ -1,6 +1,7 @@
 //! Provider instances from the terminal: `connor providers` lists them with their status,
-//! and `connor chat --instance <id>` runs a turn of that instance's agent CLI in a saved
-//! thread (`connor chat --resume <thread>` continues it).
+//! and `connor chat --instance <id>` runs a turn of a CLI instance's agent CLI in a saved
+//! thread (`connor chat --resume <thread>` continues it). An API instance runs in
+//! `connor chat`'s own loop.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -52,12 +53,32 @@ impl InstanceCommand {
             |p| p.display().to_string(),
         );
         let instances = ProviderInstances::load().map_err(|err| err.to_string())?;
-        if instances.list().is_empty() {
+        let api = pool.instance_keys().map_err(|err| err.to_string())?;
+        if !api.is_empty() {
+            Out::line(&format!(
+                "API instances ({file}; a thread names one `<provider>:<id>`):"
+            ));
+        }
+        for state in api {
+            let key = state.key_var.as_deref().unwrap_or("only /login");
+            Out::line(&format!(
+                "  {} {} · {} ({key})",
+                state.label,
+                state.display_name,
+                if state.available {
+                    "available"
+                } else {
+                    "no key"
+                },
+            ));
+        }
+        let statuses = instances.statuses(&SystemHost);
+        if statuses.is_empty() {
             Out::line(&format!("CLI instances: none ({file})"));
             return Ok(ExitCode::SUCCESS);
         }
         Out::line(&format!("CLI instances ({file}):"));
-        for status in instances.statuses(&SystemHost) {
+        for status in statuses {
             let state = if status.available {
                 format!("available · {}", status.adapter.unwrap_or_default())
             } else {

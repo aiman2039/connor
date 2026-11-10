@@ -1,12 +1,12 @@
 import { costDetail } from '../api/cost.js';
 import type { AgentModelChoice, ThreadStatus } from '../api/types.js';
-
-/** Providers whose name may start a `/model` argument (as `ModelChoice::parse` in the backend). */
-const PROVIDERS = ['anthropic', 'openai', 'openrouter'];
+import { isProviderName } from './accountCommands.js';
 
 /**
- * `/model <arg>`: `provider/model`, or a bare model id of `current`. The first `/` splits
- * only when the part before it is a provider, so `meta-llama/llama-4` stays a model id.
+ * `/model <arg>`: `provider/model`, `provider:instance/model` (a named API instance), or a
+ * bare model id of `current`. The first `/` splits only when the part before it is a
+ * provider or an instance, so `meta-llama/llama-4` stays a model id (as
+ * `ModelChoice::parse` in the backend).
  */
 export function parseModelArg(raw: string, current: string): AgentModelChoice | { error: string } {
   const text = raw.trim();
@@ -14,7 +14,7 @@ export function parseModelArg(raw: string, current: string): AgentModelChoice | 
   const cut = text.indexOf('/');
   const head = cut > 0 ? text.slice(0, cut).toLowerCase() : '';
   const rest = cut > 0 ? text.slice(cut + 1) : '';
-  if (PROVIDERS.includes(head) && rest) return { provider: head, model: rest };
+  if (isProviderName(head) && rest) return { provider: head, model: rest };
   return { provider: current, model: text };
 }
 

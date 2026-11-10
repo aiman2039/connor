@@ -7,7 +7,7 @@ use std::path::Path;
 
 use crate::agent::thread::{AgentEvent, AgentThread};
 use crate::agent::{AgentRunner, CliStates, RunLimits, StoreError, ThreadHeader};
-use crate::llm::{ContentBlock, Message, Role};
+use crate::llm::{ApiAccount, ContentBlock, Message, Role};
 use crate::text::{Clip, Limit, TextHelpers};
 
 /// A move of a thread to another provider or instance.
@@ -43,7 +43,7 @@ impl HandoffHelpers {
         to: &ThreadHeader,
         thread: &mut AgentThread,
     ) -> Result<Option<String>, StoreError> {
-        if from.provider == to.provider {
+        if Self::same_conversation(&from.provider, &to.provider) {
             return Ok(None);
         }
         if let Some(instance) = CliStates::instance_of(&to.provider) {
@@ -67,11 +67,19 @@ impl HandoffHelpers {
         ))
     }
 
+    /// The same provider, or the same API provider through another account (`openrouter`
+    /// and `openrouter:work`): Connor sends the full history and the raw items replay, so
+    /// nothing is handed over.
+    fn same_conversation(from: &str, to: &str) -> bool {
+        let provider = |p: &str| ApiAccount::parse(p).map(|a| a.provider);
+        from == to || provider(from).is_some_and(|p| Some(p) == provider(to))
+    }
+
     /// Hands the history over when the provider changes and the thread has history.
     /// Returns the notice text, which is also logged as a thread notice; `None` = no
     /// handoff (same provider, or nothing to carry).
     fn apply(thread: &mut AgentThread, input: &HandoffInput<'_>) -> Option<String> {
-        if input.from_provider == input.to_provider
+        if Self::same_conversation(input.from_provider, input.to_provider)
             || (thread.messages.is_empty() && thread.summary.is_none())
         {
             return None;
@@ -331,6 +339,11 @@ mod tests {
         let mut t = thread(2, 10);
         let before = t.messages.clone();
         assert_eq!(HandoffHelpers::apply(&mut t, &input("anthropic", 10)), None);
+        // Another account of the same API provider keeps the history as it is.
+        assert_eq!(
+            HandoffHelpers::apply(&mut t, &input("anthropic:work", 10)),
+            None
+        );
         assert_eq!(t.messages, before);
         assert!(t.notices.is_empty());
     }

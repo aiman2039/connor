@@ -1480,3 +1480,55 @@ async fn an_approval_in_a_background_thread_reports_it_blocked() {
     assert_eq!(report["threads"][0]["id"], json!(id));
     assert_eq!(report["threads"][0]["status"], json!("blocked"));
 }
+
+fn work_client(_: Provider) -> ModelClient {
+    ModelClient::Scripted(ScriptedClient::new(vec![text_reply("from work")]))
+}
+
+#[tokio::test]
+async fn a_thread_runs_on_a_named_api_instance_with_its_own_key_only() {
+    let repo_dir = repo();
+    let instances = crate::llm::ProviderInstances::parse(
+        r#"{ "instances": { "work": { "driver": "openrouter-api" } } }"#,
+    )
+    .unwrap();
+    let pool = ModelPool::offline_with_fake_build(work_client).with_instances(instances);
+    let state = SharedState::with_models(repo_dir.to_path_buf(), Err("none".to_string()), pool);
+    // The provider's own key does not serve the instance.
+    let own = add_client(&state, Provider::OpenRouter, &[]);
+    let body = || create_body(Some("openrouter:work"), Some("openai/gpt-5-nano"));
+    let refused = RouteHelpers::create_agent_thread(State(Arc::clone(&state)), body())
+        .await
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("no key for openrouter:work"),
+        "{refused}"
+    );
+    let work = crate::llm::ApiAccount::parse("openrouter:work").unwrap();
+    state.models.set_account_key(&work, "sk-test-work").unwrap();
+    let models = RouteHelpers::list_agent_models(State(Arc::clone(&state)))
+        .await
+        .0;
+    assert!(
+        models
+            .available
+            .iter()
+            .any(|o| o.provider == "openrouter:work"),
+        "{:?}",
+        models.available
+    );
+
+    let created = RouteHelpers::create_agent_thread(State(Arc::clone(&state)), body())
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(created.provider, "openrouter:work");
+    send(&state, &created.id, "hi").await.unwrap();
+    assert_eq!(calls(&own), 0);
+    let listed = RouteHelpers::list_agent_threads(State(Arc::clone(&state)))
+        .await
+        .unwrap()
+        .0;
+    let report = crate::agent::UsageReport::of(&listed, crate::llm::PriceTable::current());
+    assert_eq!(report.instances[0].instance, "openrouter:work");
+}

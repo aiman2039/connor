@@ -8,7 +8,7 @@ use connor_backend::agent::{
 use connor_backend::commands::ParsedCommand;
 use connor_backend::config::LayeredSettings;
 use connor_backend::llm::{
-    LlmError, ModelChoice, ModelSettings, Provider, ProviderInstances, SystemHost,
+    ApiAccount, LlmError, ModelChoice, ModelSettings, Provider, ProviderInstances, SystemHost,
 };
 use connor_backend::routes::AgentModels;
 
@@ -31,11 +31,12 @@ impl Controller {
     /// The overlay of models by provider (the same list as `GET /api/agent/models`).
     fn show_models(&mut self) {
         let current = self.current_choice();
-        let default = ModelChoice {
-            provider: self.defaults.settings.provider,
-            model: self.defaults.settings.model.clone(),
-        };
-        let models = AgentModels::new(Some(default), self.models.available());
+        let default = ModelChoice::on(
+            ApiAccount::of(self.defaults.settings.provider),
+            self.defaults.settings.model.clone(),
+        );
+        let models = AgentModels::new(Some(default), self.models.available())
+            .with_api_instances(&self.models.available_instances());
         let mut lines = vec![
             format!("Current: {}", current.label()),
             "Switch with /model <provider/model>; any other model id of a provider works too."
@@ -69,31 +70,37 @@ impl Controller {
         {
             lines.push(format!("{} = {}: {}", lock.key, lock.value, lock.reason));
         }
-        for provider in Provider::ALL {
+        let named = self.models.instance_keys().unwrap_or_default();
+        let groups = Provider::ALL
+            .into_iter()
+            .map(|p| {
+                (
+                    p.as_str().to_string(),
+                    models.providers.contains(&p),
+                    p.key_var().to_string(),
+                )
+            })
+            .chain(named.into_iter().map(|k| {
+                let set = k.key_var.map(|v| format!("{v} or ")).unwrap_or_default();
+                let hint = format!("{set}/login {}", k.label);
+                (k.label, k.available, hint)
+            }));
+        let current_label = current.account().label();
+        for (group, available, hint) in groups {
             lines.push(String::new());
-            if !models.providers.contains(&provider) {
-                lines.push(format!(
-                    "{}  (no key; set {})",
-                    provider.as_str(),
-                    provider.key_var()
-                ));
+            if !available {
+                lines.push(format!("{group}  (no key; set {hint})"));
                 continue;
             }
-            lines.push(provider.as_str().to_string());
-            for option in models.available.iter().filter(|o| o.provider == provider) {
-                let mark = if option.provider == current.provider && option.model == current.model {
-                    "*"
-                } else {
-                    " "
-                };
+            lines.push(group.clone());
+            for option in models.available.iter().filter(|o| o.provider == group) {
+                let current = option.provider == current_label && option.model == current.model;
+                let label = option.label.strip_prefix(option.model.as_str());
                 lines.push(format!(
-                    "  {mark} {}/{}{}",
-                    provider.as_str(),
+                    "  {} {group}/{}{}",
+                    if current { "*" } else { " " },
                     option.model,
-                    option
-                        .label
-                        .strip_prefix(option.model.as_str())
-                        .unwrap_or_default()
+                    label.unwrap_or_default()
                 ));
             }
         }
@@ -108,16 +115,17 @@ impl Controller {
             Self::locked(Some(raw.trim()), None, None)?;
             return self.switch_to_instance(instance);
         }
-        let choice = ModelChoice::parse(raw, self.current_choice().provider)
+        let choice = ModelChoice::parse(raw, &self.current_choice().account())
             .map_err(|err| err.to_string())?;
-        Self::locked(Some(choice.provider.as_str()), Some(&choice.model), None)?;
+        let account = choice.account();
+        Self::locked(Some(&account.label()), Some(&choice.model), None)?;
         self.models
-            .require_key(choice.provider)
+            .require_account_key(&account)
             .map_err(|err| Self::key_error(choice.provider, &err))?;
         let label = choice.label();
         if let Some(header) = self.open_header()? {
             let handoff = self.move_thread(ThreadHeader {
-                provider: choice.provider.as_str().to_string(),
+                provider: account.label(),
                 model: choice.model,
                 ..header
             })?;
@@ -125,6 +133,12 @@ impl Controller {
                 handoff
                     .unwrap_or_else(|| format!("now on {label}; the history goes to it as it is")),
             );
+        } else if account.instance.is_some() {
+            // The defaults for new threads name a provider only: start the thread now.
+            self.new_thread_on(None, None, (account.label(), choice.model, None), None)?;
+            self.app
+                .transcript
+                .notice(format!("this thread runs on {label}"));
         } else {
             let effort = self.defaults.settings.effort.clone();
             self.defaults.settings =
@@ -175,7 +189,7 @@ impl Controller {
     fn show_effort(&mut self) {
         let (provider, effort, own) = match &self.open {
             Some(open) => (
-                Provider::parse(&open.header.provider),
+                ApiAccount::parse(&open.header.provider).map(|a| a.provider),
                 open.header.effort.clone(),
                 true,
             ),
@@ -244,8 +258,8 @@ impl Controller {
                         .1;
                     &loaded
                 };
-                let has_key =
-                    Provider::parse(&open.header.provider).is_some_and(|p| self.models.has_key(p));
+                let has_key = ApiAccount::parse(&open.header.provider)
+                    .is_some_and(|a| self.models.account_has_key(&a));
                 let status = StatusHelpers::thread(StatusInput {
                     thread_root: &open.thread_root,
                     header: &open.header,
@@ -284,14 +298,12 @@ impl Controller {
     /// The open thread's provider and model, or the next new thread's.
     fn current_choice(&self) -> ModelChoice {
         let from_header = self.open.as_ref().and_then(|open| {
-            Some(ModelChoice {
-                provider: Provider::parse(&open.header.provider)?,
-                model: open.header.model.clone(),
-            })
+            let account = ApiAccount::parse(&open.header.provider)?;
+            Some(ModelChoice::on(account, open.header.model.clone()))
         });
-        from_header.unwrap_or_else(|| ModelChoice {
-            provider: self.defaults.settings.provider,
-            model: self.defaults.settings.model.clone(),
+        from_header.unwrap_or_else(|| {
+            let settings = &self.defaults.settings;
+            ModelChoice::on(ApiAccount::of(settings.provider), settings.model.clone())
         })
     }
 

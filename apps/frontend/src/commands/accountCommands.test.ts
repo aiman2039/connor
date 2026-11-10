@@ -23,6 +23,9 @@ describe('account commands', () => {
     expect(parseProviderArg(' OpenAI ')).toEqual({ provider: 'openai' });
     expect(parseProviderArg('openrouter')).toEqual({ provider: 'openrouter' });
     expect(parseProviderArg('gemini')).toHaveProperty('error');
+    expect(parseProviderArg('openrouter:work')).toEqual({ provider: 'openrouter:work' });
+    expect(parseProviderArg('openrouter:')).toHaveProperty('error');
+    expect(parseProviderArg('cli:claude')).toHaveProperty('error');
     expect(parseProviderArg(undefined)).toHaveProperty('error');
     const device = parseProviderArg('openai --device');
     expect('error' in device && device.error).toContain('not an API key');

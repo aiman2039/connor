@@ -72,8 +72,8 @@ use crate::agent::{ThreadStore, UsageReport};
 use crate::config::{ConfigHelpers, HarnessConfig, ModelOverride};
 use crate::error::BackendError;
 use crate::llm::{
-    JsonAskInput, ModelChoice, ModelClient, ModelPool, ModelSettings, PriceTable, Provider,
-    StructuredHelpers,
+    ApiAccount, JsonAskInput, ModelChoice, ModelClient, ModelPool, ModelSettings, PriceTable,
+    Provider, StructuredHelpers,
 };
 use crate::scip::ScipIndex;
 use crate::scope::ScopeHelpers;
@@ -557,14 +557,13 @@ impl RouteHelpers {
     ) -> Result<ModelAnswer, String> {
         let (client, choice) = match chosen {
             Some(m) => {
-                let provider = Provider::parse(&m.provider)
+                let account = ApiAccount::parse(&m.provider)
                     .ok_or_else(|| format!("unknown provider `{}`", m.provider))?;
                 let client = state
                     .models
-                    .client(provider)
+                    .account_client(&account, None)
                     .map_err(|err| err.to_string())?;
-                let model = m.model.clone();
-                (client, ModelChoice { provider, model })
+                (client, ModelChoice::on(account, m.model.clone()))
             }
             None => Self::default_model(state)?,
         };
@@ -587,7 +586,7 @@ impl RouteHelpers {
         };
         Ok(ModelAnswer {
             value,
-            label: format!("{} {}", choice.provider.as_str(), choice.model),
+            label: format!("{} {}", choice.account().label(), choice.model),
             usage: ReportedUsage {
                 input,
                 output: usage.output_tokens,

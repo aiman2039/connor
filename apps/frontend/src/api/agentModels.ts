@@ -28,6 +28,14 @@ export function sameModel(a: AgentModelChoice | null | undefined, b: AgentModelC
   return !!a && !!b && a.provider === b.provider && a.model === b.model;
 }
 
+/** Providers with a key, then the named API instances with one (`openrouter:work`): the
+ * groups of `available` that are not a provider. */
+export function keyedProviders(models: Pick<AgentModels, 'providers' | 'available'> | null): string[] {
+  const keyed: string[] = [...(models?.providers ?? [])];
+  for (const m of models?.available ?? []) if (!keyed.includes(m.provider)) keyed.push(m.provider);
+  return keyed;
+}
+
 export interface ModelGroup {
   provider: string;
   models: { model: string; label: string }[];

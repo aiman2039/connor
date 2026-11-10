@@ -5,21 +5,30 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
-use super::{LlmError, ModelClient, ModelSettings, Provider};
+use super::accounts::{InstanceKeys, PoolView};
+use super::{
+    ApiAccount, InstanceKeyState, LlmError, ModelClient, ModelSettings, Provider, ProviderInstances,
+};
 
-/// A provider and a model id of that provider.
+/// A provider (or a named API instance of it) and a model id of that provider.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ModelChoice {
     pub provider: Provider,
     pub model: String,
+    /// A named API instance of the provider (`work` in `openrouter:work`); `None` = the
+    /// provider's own key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub instance: Option<String>,
 }
 
 impl ModelChoice {
-    /// Reads `provider/model` or a bare `model` of `current`. The first `/` splits only
-    /// when the part before it is a provider name, so `openrouter/openai/gpt-5` is an
-    /// OpenRouter model and `meta-llama/llama-4` stays a model id of `current`.
-    pub fn parse(raw: &str, current: Provider) -> Result<Self, LlmError> {
+    /// Reads `provider/model`, `provider:instance/model` or a bare `model` of `current`.
+    /// The first `/` splits only when the part before it is a provider or an instance, so
+    /// `openrouter/openai/gpt-5` is an OpenRouter model and `meta-llama/llama-4` stays a
+    /// model id of `current`.
+    pub fn parse(raw: &str, current: &ApiAccount) -> Result<Self, LlmError> {
         let raw = raw.trim();
         if raw.is_empty() || raw.contains(char::is_whitespace) {
             return Err(LlmError::Config {
@@ -28,29 +37,38 @@ impl ModelChoice {
         }
         let split = raw
             .split_once('/')
-            .and_then(|(head, rest)| Some((Provider::parse(head)?, rest)))
+            .and_then(|(head, rest)| Some((ApiAccount::parse(head)?, rest)))
             .filter(|(_, rest)| !rest.is_empty());
-        Ok(match split {
-            Some((provider, model)) => Self {
-                provider,
-                model: model.to_string(),
-            },
-            None => Self {
-                provider: current,
-                model: raw.to_string(),
-            },
-        })
+        let (account, model) = split.unwrap_or_else(|| (current.clone(), raw));
+        Ok(Self::on(account, model.to_string()))
     }
 
-    /// `provider/model`, the form [`Self::parse`] reads.
+    /// `model` on `account`.
+    pub fn on(account: ApiAccount, model: String) -> Self {
+        Self {
+            provider: account.provider,
+            model,
+            instance: account.instance,
+        }
+    }
+
+    /// The provider's own account or the named instance.
+    pub fn account(&self) -> ApiAccount {
+        ApiAccount {
+            provider: self.provider,
+            instance: self.instance.clone(),
+        }
+    }
+
+    /// `provider/model` or `provider:instance/model`, the form [`Self::parse`] reads.
     pub fn label(&self) -> String {
-        format!("{}/{}", self.provider.as_str(), self.model)
+        format!("{}/{}", self.account().label(), self.model)
     }
 }
 
 /// An API key set with `/login` for this process. It lives only in this map: it is never
 /// serialized, written to disk or logged, and `Debug` prints `***`.
-struct SessionKey(String);
+pub(super) struct SessionKey(pub(super) String);
 
 impl std::fmt::Debug for SessionKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -92,6 +110,8 @@ pub struct ModelPool {
     /// `/login` keys, in memory only. A session key wins over an inserted client and the
     /// environment.
     session: Mutex<BTreeMap<Provider, SessionKey>>,
+    /// Named API instances (`openrouter:work`): their `/login` keys and clients.
+    instances: InstanceKeys,
     /// Tests: builds the client for a session key in place of a real one (no network).
     #[cfg(test)]
     fake_build: Option<fn(Provider) -> ModelClient>,
@@ -106,6 +126,7 @@ impl ModelPool {
             clients: Mutex::new(BTreeMap::new()),
             fixed: Mutex::new(BTreeMap::new()),
             session: Mutex::new(BTreeMap::new()),
+            instances: InstanceKeys::default(),
             #[cfg(test)]
             fake_build: None,
         }
@@ -119,8 +140,18 @@ impl ModelPool {
             clients: Mutex::new(BTreeMap::new()),
             fixed: Mutex::new(BTreeMap::new()),
             session: Mutex::new(BTreeMap::new()),
+            instances: InstanceKeys::default(),
             #[cfg(test)]
             fake_build: None,
+        }
+    }
+
+    /// Uses `instances` in place of the providers file (tests, offline).
+    #[must_use]
+    pub fn with_instances(self, instances: ProviderInstances) -> Self {
+        Self {
+            instances: InstanceKeys::with_instances(instances),
+            ..self
         }
     }
 
@@ -142,23 +173,101 @@ impl ModelPool {
     /// the process. New requests of the provider use it at once. The error never contains
     /// the key.
     pub fn set_session_key(&self, provider: Provider, key: &str) -> Result<(), LlmError> {
+        let key = Self::session_key(provider.as_str(), key)?;
+        Self::guard(&self.session).insert(provider, key);
+        self.drop_clients(provider);
+        Ok(())
+    }
+
+    /// The checked `/login` key. The error never contains the key.
+    fn session_key(label: &str, key: &str) -> Result<SessionKey, LlmError> {
         let key = key.trim();
         if key.is_empty() {
             return Err(LlmError::Config {
-                reason: format!("the {} key is empty", provider.as_str()),
+                reason: format!("the {label} key is empty"),
             });
         }
         if key.len() > MAX_KEY_LEN || key.chars().any(|c| c.is_whitespace() || c.is_control()) {
             return Err(LlmError::Config {
                 reason: format!(
-                    "the {} key is not valid: it must be one word of at most {MAX_KEY_LEN} characters",
-                    provider.as_str()
+                    "the {label} key is not valid: it must be one word of at most {MAX_KEY_LEN} characters"
                 ),
             });
         }
-        Self::guard(&self.session).insert(provider, SessionKey(key.to_string()));
-        self.drop_clients(provider);
-        Ok(())
+        Ok(SessionKey(key.to_string()))
+    }
+
+    /// [`Self::set_session_key`] for an account: a named instance (it must be in the
+    /// providers file) keeps its own key, apart from the provider's.
+    pub fn set_account_key(&self, account: &ApiAccount, key: &str) -> Result<(), LlmError> {
+        if account.instance.is_none() {
+            return self.set_session_key(account.provider, key);
+        }
+        let key = Self::session_key(&account.label(), key)?;
+        self.instances.set_session_key(&self.view(), account, key)
+    }
+
+    /// [`Self::clear_session_key`] for an account.
+    pub fn clear_account_key(&self, account: &ApiAccount) -> bool {
+        if account.instance.is_none() {
+            return self.clear_session_key(account.provider);
+        }
+        self.instances.clear_session_key(account)
+    }
+
+    /// `true` when a client for `account` exists or can be built. A named instance counts
+    /// only its own key.
+    pub fn account_has_key(&self, account: &ApiAccount) -> bool {
+        if account.instance.is_none() {
+            return self.has_key(account.provider);
+        }
+        self.instances.has_key(&self.view(), account)
+    }
+
+    /// Fails with what to set when `account` has no key (or the instance is not in the
+    /// providers file).
+    pub fn require_account_key(&self, account: &ApiAccount) -> Result<(), LlmError> {
+        if account.instance.is_none() {
+            return self.require_key(account.provider);
+        }
+        self.instances.require_key(&self.view(), account)
+    }
+
+    /// The client for `account` at `effort` (`None` = the default). A named instance is
+    /// built with its own key only, never the provider's or another instance's.
+    pub fn account_client(
+        &self,
+        account: &ApiAccount,
+        effort: Option<&str>,
+    ) -> Result<Arc<ModelClient>, LlmError> {
+        if account.instance.is_none() {
+            return self.client_with_effort(account.provider, effort);
+        }
+        self.instances.client(&self.view(), account, effort)
+    }
+
+    /// Where each named API instance's key comes from, in id order.
+    pub fn instance_keys(&self) -> Result<Vec<InstanceKeyState>, LlmError> {
+        self.instances.states(&self.view())
+    }
+
+    /// The named API instances that can serve a request now.
+    pub fn available_instances(&self) -> Vec<ApiAccount> {
+        self.instance_keys()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|state| state.available)
+            .filter_map(|state| ApiAccount::parse(&state.label))
+            .collect()
+    }
+
+    fn view(&self) -> PoolView<'_> {
+        PoolView {
+            use_env: self.use_env,
+            effort: &self.effort,
+            #[cfg(test)]
+            fake_build: self.fake_build,
+        }
     }
 
     /// Forgets the `/login` key of `provider`. `false` when there was none.
@@ -403,28 +512,106 @@ mod tests {
 
     #[test]
     fn model_choice_reads_provider_and_model() {
-        let parse = |raw| ModelChoice::parse(raw, Provider::Anthropic).unwrap();
+        let anthropic = ApiAccount::of(Provider::Anthropic);
+        let parse = |raw| ModelChoice::parse(raw, &anthropic).unwrap();
         assert_eq!(
             parse("openai/gpt-5"),
-            ModelChoice {
-                provider: Provider::OpenAi,
-                model: "gpt-5".to_string()
-            }
+            ModelChoice::on(ApiAccount::of(Provider::OpenAi), "gpt-5".to_string())
         );
         assert_eq!(
             parse("openrouter/anthropic/claude-sonnet-5-5"),
-            ModelChoice {
-                provider: Provider::OpenRouter,
-                model: "anthropic/claude-sonnet-5-5".to_string()
-            }
+            ModelChoice::on(
+                ApiAccount::of(Provider::OpenRouter),
+                "anthropic/claude-sonnet-5-5".to_string()
+            )
         );
         // No provider prefix: a model id of the current provider.
         assert_eq!(parse("claude-haiku-5-5").provider, Provider::Anthropic);
         assert_eq!(parse("meta-llama/llama-4").model, "meta-llama/llama-4");
         assert_eq!(parse("openai/gpt-5").label(), "openai/gpt-5");
-        assert!(ModelChoice::parse("", Provider::Anthropic).is_err());
-        assert!(ModelChoice::parse("gpt 5", Provider::Anthropic).is_err());
+        assert!(ModelChoice::parse("", &anthropic).is_err());
+        assert!(ModelChoice::parse("gpt 5", &anthropic).is_err());
         // `openai/` has no model: the whole text is a model id of the current provider.
         assert_eq!(parse("openai/").provider, Provider::Anthropic);
+        // A named instance, and a bare model id stays on the current instance.
+        let work = parse("openrouter:work/anthropic/claude-haiku-5-5");
+        assert_eq!(work.instance.as_deref(), Some("work"));
+        assert_eq!(work.model, "anthropic/claude-haiku-5-5");
+        assert_eq!(work.label(), "openrouter:work/anthropic/claude-haiku-5-5");
+        let again = ModelChoice::parse("openai/gpt-5-nano", &work.account()).unwrap();
+        assert_eq!(again.instance, None);
+        let stay = ModelChoice::parse("google/gemini-2.5-pro", &work.account()).unwrap();
+        assert_eq!(stay.account(), work.account());
+        assert_eq!(
+            serde_json::to_value(parse("openai/gpt-5")).unwrap(),
+            serde_json::json!({ "provider": "openai", "model": "gpt-5" })
+        );
+    }
+
+    const INSTANCES: &str = r#"{ "instances": {
+        "work": { "driver": "openrouter-api", "keyEnv": "CONNOR_TEST_UNSET_WORK_KEY" },
+        "home": { "driver": "openrouter-api" },
+        "claude": { "driver": "claude-cli" } } }"#;
+
+    fn instance_pool() -> ModelPool {
+        ModelPool::offline_with_fake_build(|_| ModelClient::Scripted(ScriptedClient::default()))
+            .with_instances(ProviderInstances::parse(INSTANCES).unwrap())
+    }
+
+    #[test]
+    fn an_instance_uses_only_its_own_key_and_never_falls_back() {
+        let pool = instance_pool();
+        let work = ApiAccount::parse("openrouter:work").unwrap();
+        let home = ApiAccount::parse("openrouter:home").unwrap();
+        // The provider's own account has a client; the instances still have no key.
+        pool.insert(
+            Provider::OpenRouter,
+            Arc::new(ModelClient::Scripted(ScriptedClient::default())),
+        );
+        assert!(pool.account_has_key(&ApiAccount::of(Provider::OpenRouter)));
+        assert!(!pool.account_has_key(&work));
+        let err = pool.account_client(&work, None).err().unwrap().to_string();
+        assert!(
+            err.contains("no key for openrouter:work")
+                && err.contains("CONNOR_TEST_UNSET_WORK_KEY")
+                && err.contains("/login openrouter:work"),
+            "{err}"
+        );
+        assert!(pool.require_account_key(&home).is_err());
+        assert!(pool.available_instances().is_empty());
+
+        // A `/login` key of one instance serves that instance only.
+        let secret = "sk-test-work-1";
+        pool.set_account_key(&work, secret).unwrap();
+        assert!(pool.account_has_key(&work) && !pool.account_has_key(&home));
+        assert!(pool.account_client(&work, Some("low")).is_ok());
+        assert!(pool.account_client(&home, None).is_err());
+        assert_eq!(pool.available_instances(), std::slice::from_ref(&work));
+        let states = pool.instance_keys().unwrap();
+        assert_eq!(
+            states.iter().map(|s| s.label.as_str()).collect::<Vec<_>>(),
+            ["openrouter:home", "openrouter:work"]
+        );
+        let shown = format!("{states:?} {}", serde_json::to_string(&states).unwrap());
+        assert!(!shown.contains(secret), "{shown}");
+        assert!(pool.clear_account_key(&work));
+        assert!(!pool.account_has_key(&work));
+
+        // Unknown instances, CLI instances and another driver's prefix are refused.
+        for (raw, needle) in [
+            ("openrouter:nope", "no API instance `nope`"),
+            ("anthropic:claude", "use `cli:claude`"),
+            ("anthropic:work", "use `openrouter:work`"),
+        ] {
+            let account = ApiAccount::parse(raw).unwrap();
+            let err = pool
+                .set_account_key(&account, secret)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains(needle) && !err.contains(secret),
+                "{raw}: {err}"
+            );
+        }
     }
 }

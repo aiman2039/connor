@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { contextChip, customModel, groupModels, initialModel, lockReason, modelKey, modelLabel, modelOptions, parseModelKey, sameModel, serverModelLabel } from './agentModels.js';
+import { contextChip, customModel, groupModels, initialModel, keyedProviders, lockReason, modelKey, modelLabel, modelOptions, parseModelKey, sameModel, serverModelLabel } from './agentModels.js';
 import type { AgentModels } from './types.js';
 
 const models: AgentModels = {
@@ -41,6 +41,16 @@ describe('groupModels', () => {
     expect(groupModels(null, { provider: 'openai', model: 'gpt-5' })).toEqual([
       { provider: 'openai', models: [{ model: 'gpt-5', label: 'gpt-5 (current)' }] },
     ]);
+  });
+
+  it('gives a named API instance its own group, keyed like a provider', () => {
+    const withWork: AgentModels = {
+      ...models,
+      available: [...models.available, { provider: 'openrouter:work', model: 'openai/gpt-5-nano', label: 'openai/gpt-5-nano' }],
+    };
+    expect(groupModels(withWork).map((g) => g.provider)).toEqual(['anthropic', 'openrouter', 'openrouter:work']);
+    expect(keyedProviders(withWork)).toEqual(['anthropic', 'openrouter', 'openrouter:work']);
+    expect(keyedProviders(null)).toEqual([]);
   });
 });
 

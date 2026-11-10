@@ -78,6 +78,7 @@ export function ProvidersSection({ focus, onChanged }: Props) {
               <tr key={p.provider}>
                 <td className="mono">
                   {p.provider}
+                  {p.displayName && p.displayName !== p.provider ? <span className="muted"> · {p.displayName}</span> : null}
                   {p.isDefault ? <span className="muted"> · default</span> : null}
                 </td>
                 <td>{p.available ? <span className="key-ok">{keySource(p)}</span> : <span className="muted">{keySource(p)}</span>}</td>
@@ -98,7 +99,7 @@ export function ProvidersSection({ focus, onChanged }: Props) {
                       spellCheck={false}
                       value={drafts[p.provider] ?? ''}
                       placeholder="API key (this session)"
-                      title={`Replaces ${p.keyVar} for this Connor process`}
+                      title={p.keyVar ? `Replaces ${p.keyVar} for this Connor process` : `The ${p.provider} key for this Connor process`}
                       aria-label={`${p.provider} API key`}
                       onChange={(e) => setDrafts((d) => ({ ...d, [p.provider]: e.target.value }))}
                     />
