@@ -2657,6 +2657,7 @@ export default function App() {
                   nodes={nodes}
                   edges={edges}
                   overlayEdges={overlayEdges}
+                  diagnostics={checkData?.diagnostics ?? []}
                   proposals={proposals}
                   graphCommit={graphCommit}
                   level={level}

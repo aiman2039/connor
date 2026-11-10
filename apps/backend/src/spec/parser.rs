@@ -3,7 +3,8 @@ use std::collections::BTreeSet;
 use super::machine::MachineDraft;
 use super::markdown::SpecMarkdown;
 use super::{
-    Endpoint, Flow, FlowEmit, FlowStep, FolderRef, Machine, Spec, SpecAllow, SpecError, StepKind,
+    Endpoint, Exposed, Flow, FlowEmit, FlowStep, FolderRef, Machine, Spec, SpecAllow, SpecError,
+    StepKind,
 };
 use crate::scope::ScopeHelpers;
 
@@ -18,6 +19,7 @@ pub struct SpecParser {
     purpose: Option<String>,
     uses: Vec<FolderRef>,
     never: Vec<FolderRef>,
+    expose: Vec<Exposed>,
     allows: Vec<SpecAllow>,
     flows: Vec<Flow>,
     machines: Vec<MachineDraft>,
@@ -58,6 +60,7 @@ impl SpecParser {
             purpose: None,
             uses: Vec::new(),
             never: Vec::new(),
+            expose: Vec::new(),
             allows: Vec::new(),
             flows: Vec::new(),
             machines: Vec::new(),
@@ -119,6 +122,7 @@ impl SpecParser {
                     .extend(refs.into_iter().map(|r| FolderRef { direct, ..r }));
             }
             "allow" => self.allow(line, rest_col, rest),
+            "expose" => self.expose(line, rest_col, rest),
             "acyclic" => match rest {
                 "on" => self.acyclic = Some((true, line)),
                 "off" => self.acyclic = Some((false, line)),
@@ -146,7 +150,7 @@ impl SpecParser {
             other => self.error(
                 line,
                 1,
-                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, allow, acyclic, flow, or machine"),
+                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, allow, acyclic, flow, or machine"),
             ),
         }
     }
@@ -250,6 +254,33 @@ impl SpecParser {
         }
     }
 
+    /// `expose <name>, <name>`: symbol names, `::`-qualified for a member.
+    fn expose(&mut self, line: usize, column: usize, rest: &str) {
+        let names: Option<Vec<&str>> = rest
+            .split(',')
+            .map(str::trim)
+            .map(|name| name.split("::").all(Self::is_name).then_some(name))
+            .collect();
+        let Some(names) = names else {
+            self.error(
+                line,
+                column,
+                "expected `expose <name>, <name>` (a symbol, `Type` or `Type::method`)",
+            );
+            return;
+        };
+        for name in names {
+            if self.expose.iter().any(|e| e.name == name) {
+                self.error(line, column, &format!("`expose {name}` appears twice"));
+                continue;
+            }
+            self.expose.push(Exposed {
+                name: name.to_string(),
+                line,
+            });
+        }
+    }
+
     fn folder_list(&mut self, line: usize, column: usize, rest: &str) -> Vec<FolderRef> {
         let mut refs = Vec::new();
         for item in rest.split(',') {
@@ -323,6 +354,7 @@ impl SpecParser {
                 purpose: self.purpose,
                 uses: self.uses,
                 never: self.never,
+                expose: self.expose,
                 allows: self.allows,
                 flows: self.flows,
                 machines,
@@ -528,6 +560,41 @@ flow chat
         assert!(errors[0].message.contains("`~>`"), "{errors:?}");
         let errors = SpecParser::parse_dsl("component a\nflow f\n  a.x::9 -> a.y::\n", "a");
         assert!(errors.is_err(), "empty segment is rejected");
+    }
+
+    #[test]
+    fn expose_lists_symbol_names() {
+        let spec =
+            SpecParser::parse_dsl("component a\nexpose run, Config\nexpose Store::open\n", "a")
+                .unwrap();
+        let names: Vec<(&str, usize)> = spec
+            .expose
+            .iter()
+            .map(|e| (e.name.as_str(), e.line))
+            .collect();
+        assert_eq!(names, [("run", 2), ("Config", 2), ("Store::open", 3)]);
+        assert!(
+            SpecParser::parse_dsl("component a\n", "a")
+                .unwrap()
+                .expose
+                .is_empty()
+        );
+        for bad in [
+            "expose",
+            "expose a,",
+            "expose a.b",
+            "expose A::",
+            "expose a b",
+        ] {
+            let errors = SpecParser::parse_dsl(&format!("component a\n{bad}\n"), "a").unwrap_err();
+            assert!(
+                errors[0].message.starts_with("expected `expose"),
+                "{bad}: {errors:?}"
+            );
+        }
+        let errors =
+            SpecParser::parse_dsl("component a\nexpose run\nexpose run\n", "a").unwrap_err();
+        assert_eq!(errors[0].message, "`expose run` appears twice");
     }
 
     #[test]

@@ -30,6 +30,14 @@ pub enum ApiCommands {
         #[arg(long, value_enum, default_value_t = Format::Text)]
         format: Format,
     },
+    /// Propose `expose` lines: for each component, the items other components use today.
+    Expose {
+        /// Only these component folders. Default: every component that others use.
+        components: Vec<String>,
+        /// Repo root. Default: git top-level of the current directory.
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
 }
 
 pub struct ApiCommand;
@@ -39,6 +47,7 @@ impl ApiCommand {
         match command {
             ApiCommands::Snapshot { root } => Self::snapshot(root.as_deref()),
             ApiCommands::Diff { root, format } => Self::diff(root.as_deref(), *format),
+            ApiCommands::Expose { components, root } => Self::expose(root.as_deref(), components),
         }
     }
 
@@ -84,6 +93,26 @@ impl ApiCommand {
         } else {
             ExitCode::from(EXIT_FINDINGS)
         })
+    }
+
+    fn expose(root: Option<&Path>, only: &[String]) -> Result<ExitCode, String> {
+        let root = RootHelpers::resolve(root)?;
+        crate::trust::TrustGate::ensure(&root)?;
+        let proposal =
+            CheckHelpers::expose_proposal(&root, &ScipIndex::new()).map_err(|e| e.to_string())?;
+        let mut out = String::new();
+        for (folder, names) in &proposal {
+            if only.is_empty() || only.iter().any(|o| o.trim_end_matches('/') == folder) {
+                out.push_str(&format!("{folder}\n  expose {}\n", names.join(", ")));
+            }
+        }
+        if out.is_empty() {
+            out.push_str("no component is used by another component\n");
+        }
+        std::io::stdout()
+            .write_all(out.as_bytes())
+            .map_err(|err| format!("cannot write output: {err}"))?;
+        Ok(ExitCode::SUCCESS)
     }
 
     fn text(drift: &[ComponentDrift]) -> String {

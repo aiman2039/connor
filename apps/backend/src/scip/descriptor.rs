@@ -7,6 +7,8 @@ pub struct SymbolPath {
     pub segments: Vec<String>,
     /// The last segment sits on a type, so a spec must name that type too.
     pub on_type: bool,
+    /// Per segment: true when it is a type.
+    types: Vec<bool>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -42,6 +44,10 @@ impl SymbolPath {
         }
         let on_type = segments.len() >= 2 && segments[segments.len() - 2].1 == Part::Type;
         Some(Self {
+            types: segments
+                .iter()
+                .map(|(_, part)| *part == Part::Type)
+                .collect(),
             segments: segments.into_iter().map(|(name, _)| name).collect(),
             on_type,
         })
@@ -61,6 +67,30 @@ impl SymbolPath {
     /// type written when the symbol sits on one.
     pub fn is_named_by(&self, name: &str) -> bool {
         self.ends_with(name) && (!self.on_type || name.contains("::"))
+    }
+
+    /// True when `name` names this symbol or a type or module that contains it, as a spec
+    /// must (see [`SymbolPath::is_named_by`]): `Type` covers `Type::method`.
+    pub fn is_covered_by(&self, name: &str) -> bool {
+        (1..=self.segments.len()).any(|len| {
+            let prefix = Self {
+                segments: self.segments[..len].to_vec(),
+                on_type: len >= 2 && self.types[len - 2],
+                types: self.types[..len].to_vec(),
+            };
+            prefix.is_named_by(name)
+        })
+    }
+
+    /// The outermost item that holds this symbol: its first type (`CheckHelpers` for
+    /// `CheckHelpers::run`, `Phase` for `Phase::Idle`), else the symbol's own name.
+    pub fn item(&self) -> &str {
+        let at = self
+            .types
+            .iter()
+            .position(|t| *t)
+            .unwrap_or(self.segments.len().saturating_sub(1));
+        self.segments.get(at).map_or("", String::as_str)
     }
 
     /// `Type::method` or the plain name.
@@ -206,6 +236,27 @@ mod tests {
         let free = path("check/load().");
         assert!(free.is_named_by("load"));
         assert!(free.is_named_by("check::load"));
+    }
+
+    #[test]
+    fn a_type_or_module_covers_its_members() {
+        let method = path("check/impl#[CheckHelpers]run().");
+        assert!(method.is_covered_by("CheckHelpers"));
+        assert!(method.is_covered_by("CheckHelpers::run"));
+        assert!(method.is_covered_by("check"));
+        assert!(!method.is_covered_by("run"));
+        assert!(!method.is_covered_by("CheckHelpers::other"));
+        assert_eq!(method.item(), "CheckHelpers");
+        let variant = path("a/Phase#Idle.");
+        assert!(variant.is_covered_by("Phase"));
+        assert_eq!(variant.item(), "Phase");
+        let free = path("a/load().");
+        assert!(free.is_covered_by("load"));
+        assert!(!free.is_covered_by("loa"));
+        assert_eq!(free.item(), "load");
+        let ts = path("src/`a.ts`/Foo#bar().");
+        assert!(ts.is_covered_by("Foo"));
+        assert_eq!(ts.item(), "Foo");
     }
 
     #[test]

@@ -85,11 +85,14 @@ pub enum Code {
     C0017,
     /// A flow is not a connected path, or a step's arrow does not fit its symbols.
     C0018,
+    /// Another component uses a symbol that the component's `expose` list leaves out, or an
+    /// `expose` name matches no symbol of the component.
+    C0019,
 }
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -108,6 +111,7 @@ impl Code {
         Self::C0016,
         Self::C0017,
         Self::C0018,
+        Self::C0019,
     ];
 
     /// The stage that reports this code. C0007 is reported in the later of
@@ -116,7 +120,7 @@ impl Code {
         match self {
             Self::C0001 | Self::C0002 | Self::C0008 | Self::C0009 | Self::C0014 => Stage::Metadata,
             Self::C0003 | Self::C0006 | Self::C0007 => Stage::Intent,
-            Self::C0004 | Self::C0005 | Self::C0010 | Self::C0013 | Self::C0015 => {
+            Self::C0004 | Self::C0005 | Self::C0010 | Self::C0013 | Self::C0015 | Self::C0019 => {
                 Stage::Dependencies
             }
             Self::C0011 | Self::C0012 | Self::C0016 | Self::C0017 | Self::C0018 => Stage::Flows,
@@ -146,6 +150,7 @@ impl Code {
                 | Self::C0015
                 | Self::C0016
                 | Self::C0017
+                | Self::C0019
         )
     }
 

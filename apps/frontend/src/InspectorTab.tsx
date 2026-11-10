@@ -2,9 +2,10 @@ import { edgeDetails, evidenceFor, statusLabel, type Proposal, type proposalsByV
 import type { OverlayEdge } from './chart/claims.js';
 import { canDrill, hasSymbols } from './chart/componentLevel.js';
 import { EvidenceGroups } from './chart/EvidenceGroups.js';
+import { isUnexposed, unexposedUses } from './chart/exposure.js';
 import { META_FILE, componentFile } from './files/componentFiles.js';
 import type { NodeUi } from './chart/nodeUi.js';
-import type { FilePreview, FlowEdge, FlowNode } from './api/types.js';
+import type { CheckDiagnostic, FilePreview, FlowEdge, FlowNode } from './api/types.js';
 
 /** Evidence not already in the grouped list: incoming only for components. */
 function isExtraEvidence(e: FlowEdge, node: FlowNode): boolean {
@@ -22,6 +23,8 @@ interface Props {
   nodes: FlowNode[];
   edges: FlowEdge[];
   overlayEdges: OverlayEdge[];
+  /** Findings of the last check run (C0019 marks uses of symbols that are not exposed). */
+  diagnostics: CheckDiagnostic[];
   proposals: ReturnType<typeof proposalsByVisiblePair>;
   graphCommit: string;
   level: { kind: string; nodes: FlowNode[] };
@@ -51,6 +54,7 @@ export function InspectorTab({
   nodes,
   edges,
   overlayEdges,
+  diagnostics,
   proposals,
   graphCommit,
   level,
@@ -78,6 +82,7 @@ export function InspectorTab({
         const to = nodes.find((n) => n.id === selectedEdge.to);
         const d = edgeDetails(edges, selectedEdge.from, selectedEdge.to);
         const spec = overlayEdges.find((o) => o.from === from?.folder && o.to === to?.folder);
+        const hidden = from && to ? unexposedUses(diagnostics, from.folder, to.folder) : [];
         return (
           <div className="edge-inspector">
             <div className="inspector-head">
@@ -113,12 +118,26 @@ export function InspectorTab({
                 <ul className="evidence-list">{d.types.map((t) => <li key={t} className="mono">{t}</li>)}</ul>
               </div>
             )}
+            {hidden.length > 0 && (
+              <div className="inspector-section">
+                <h4>Not exposed (C0019)</h4>
+                <ul className="evidence-list">
+                  {hidden.map((h) => (
+                    <li key={`${h.file}:${h.line}`} className="not-exposed">
+                      <button className="linkish mono" title={h.help ?? undefined} onClick={() => openFileAt(h.file, h.line ?? 1)}>
+                        {h.message}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {d.evidence.length > 0 && (
               <div className="inspector-section">
                 <h4>Evidence{graphCommit ? ` @ ${graphCommit.slice(0, 8)}` : ''}</h4>
                 <ul className="evidence-list">
                   {d.evidence.map((ev, i) => (
-                    <li key={i}>
+                    <li key={i} className={isUnexposed(hidden, ev.file, ev.line) ? 'not-exposed' : undefined}>
                       <button className="linkish mono" onClick={() => openFileAt(ev.file, ev.line ?? 1)}>
                         {ev.file}
                         {ev.line !== null ? `:${ev.line}` : ''}
