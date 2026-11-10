@@ -6,7 +6,7 @@ mod notify;
 pub use env::EnvFlag;
 pub use layers::{
     IgnoredSetting, LOCAL_FILE, LayeredSettings, MANAGED_FILE, ResolvedSetting, SETTING_KEYS,
-    SHARED_FILE, SettingKey, SettingOrigin, SettingsLayer, USER_FILE,
+    SHARED_FILE, SettingKey, SettingLock, SettingOrigin, SettingsLayer, USER_FILE,
 };
 pub use notify::NotifySettings;
 

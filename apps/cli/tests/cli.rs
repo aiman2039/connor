@@ -407,6 +407,7 @@ fn init_bootstraps_repo_and_check_passes() {
             "created .connor.jsonc\ncreated .connor.md\ncreated a/.connor.jsonc\ncreated a/.connor.md\n\
              created tool/.connor.jsonc\ncreated tool/.connor.md\ncreated web/.connor.jsonc\ncreated web/.connor.md\n\
              added .connor-state/ to .gitignore\nadded .connor-cache/ to .gitignore\n\
+             added .connor/settings.local.jsonc to .gitignore\n\
              8 file(s) created; run `connor check`\nnext steps:\n"
         ),
         "{text}"
@@ -445,7 +446,7 @@ fn init_bootstraps_repo_and_check_passes() {
     assert_eq!(stdout(&again), "0 file(s) created; run `connor check`\n");
     assert_eq!(
         std::fs::read_to_string(dir.join(".gitignore")).unwrap(),
-        ".connor-state/\n.connor-cache/\n"
+        ".connor-state/\n.connor-cache/\n.connor/settings.local.jsonc\n"
     );
 }
 
@@ -459,6 +460,7 @@ fn init_dry_run_writes_nothing() {
         "would create .connor.jsonc\nwould create .connor.md\nwould create b/.connor.jsonc\n\
          would create b/.connor.md\nwould create AGENTS.md\n\
          would add .connor-state/ to .gitignore\nwould add .connor-cache/ to .gitignore\n\
+         would add .connor/settings.local.jsonc to .gitignore\n\
          5 file(s) to create (dry run, nothing written)\n"
     );
     assert!(!dir.join(".connor.jsonc").exists());

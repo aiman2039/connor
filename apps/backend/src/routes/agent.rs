@@ -18,6 +18,7 @@ use crate::agent::{
     StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus, ThreadStore,
     ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers, WorktreeScriptHelpers,
 };
+use crate::config::{LayeredSettings, SettingLock};
 use crate::error::BackendError;
 use crate::llm::{
     ContentBlock, InstanceStatus, LlmError, ModelChoice, ModelClient, ModelSettings, Provider,
@@ -98,6 +99,9 @@ pub struct AgentModels {
     /// CLI provider instances (`~/.connor/providers.jsonc`) with their status. A thread
     /// moves to one with provider `cli:<id>` while it has no messages.
     pub instances: Vec<InstanceStatus>,
+    /// `model.*` keys that the managed settings lock: a choice with another value is
+    /// refused.
+    pub locks: Vec<SettingLock>,
 }
 
 impl AgentModels {
@@ -134,6 +138,10 @@ impl AgentModels {
             available,
             providers,
             instances: Vec::new(),
+            locks: LayeredSettings::locks()
+                .into_iter()
+                .filter(|l| l.key.starts_with("model."))
+                .collect(),
         }
     }
 }
@@ -826,6 +834,7 @@ impl RouteHelpers {
                 reason: err.to_string(),
             }
         })?;
+        Self::model_lock(None, None, Some(&effort))?;
         let header = ThreadHeader {
             effort: Some(effort),
             ..open.header
@@ -1068,6 +1077,7 @@ impl RouteHelpers {
         let instance = CliStates::instance_of(provider?.trim())?;
         let bad = |reason: String| BackendError::BadRequest { reason };
         Some((|| {
+            Self::model_lock(provider, None, None)?;
             let instances = ProviderInstances::load().map_err(|err| bad(err.to_string()))?;
             let config = instances
                 .get(instance)
@@ -1115,6 +1125,7 @@ impl RouteHelpers {
         let model = model
             .map(|m| m.trim().to_string())
             .filter(|m| !m.is_empty());
+        Self::model_lock(provider.as_deref(), model.as_deref(), None)?;
         let fallback = match inherit {
             Some(header) => Some(ModelChoice {
                 provider: Self::parse_provider(&header.provider)?,
@@ -1204,6 +1215,16 @@ impl RouteHelpers {
         Provider::parse(raw).ok_or_else(|| BackendError::BadRequest {
             reason: format!("provider `{raw}` is not `anthropic`, `openai` or `openrouter`"),
         })
+    }
+
+    /// A 400 with the reason when the managed settings lock one of these values.
+    fn model_lock(
+        provider: Option<&str>,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> Result<(), BackendError> {
+        LayeredSettings::model_conflict(provider, model, effort)
+            .map_or(Ok(()), |reason| Err(BackendError::BadRequest { reason }))
     }
 
     fn no_key(provider: Provider, var: &str) -> BackendError {

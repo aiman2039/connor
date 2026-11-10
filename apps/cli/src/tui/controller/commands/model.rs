@@ -5,6 +5,7 @@ use connor_backend::agent::{
     CLI_PROVIDER_PREFIX, CliStates, StatusHelpers, StatusInput, ThreadHeader, ThreadStatus,
 };
 use connor_backend::commands::ParsedCommand;
+use connor_backend::config::LayeredSettings;
 use connor_backend::llm::{
     LlmError, ModelChoice, ModelSettings, Provider, ProviderInstances, SystemHost,
 };
@@ -59,6 +60,12 @@ impl Controller {
         if self.open.is_none() {
             lines.push("No thread is open: the choice is for the next new thread.".to_string());
         }
+        for lock in LayeredSettings::locks()
+            .into_iter()
+            .filter(|l| l.key.starts_with("model."))
+        {
+            lines.push(format!("{} = {}: {}", lock.key, lock.value, lock.reason));
+        }
         for provider in Provider::ALL {
             lines.push(String::new());
             if !models.providers.contains(&provider) {
@@ -95,10 +102,12 @@ impl Controller {
     pub(super) fn switch_model(&mut self, raw: &str) -> Result<(), String> {
         self.not_running("switch the model")?;
         if let Some(instance) = CliStates::instance_of(raw.trim()) {
+            Self::locked(Some(raw.trim()), None, None)?;
             return self.switch_to_instance(instance);
         }
         let choice = ModelChoice::parse(raw, self.current_choice().provider)
             .map_err(|err| err.to_string())?;
+        Self::locked(Some(choice.provider.as_str()), Some(&choice.model), None)?;
         self.models
             .require_key(choice.provider)
             .map_err(|err| Self::key_error(choice.provider, &err))?;
@@ -200,6 +209,7 @@ impl Controller {
         self.not_running("change the effort")?;
         let provider = self.current_choice().provider;
         let effort = ModelSettings::check_effort(provider, raw).map_err(|err| err.to_string())?;
+        Self::locked(None, None, Some(&effort))?;
         if let Some(header) = self.open_header()? {
             self.save_header(ThreadHeader {
                 effort: Some(effort.clone()),
@@ -308,6 +318,15 @@ impl Controller {
         }
         self.refresh_threads();
         Ok(())
+    }
+
+    /// Fails with the reason when the managed settings lock one of these values.
+    fn locked(
+        provider: Option<&str>,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> Result<(), String> {
+        LayeredSettings::model_conflict(provider, model, effort).map_or(Ok(()), Err)
     }
 
     fn key_error(provider: Provider, err: &LlmError) -> String {

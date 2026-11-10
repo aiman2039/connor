@@ -1,10 +1,12 @@
-//! Which notifications Connor sends when a thread needs the user, from the environment.
+//! Which notifications Connor sends when a thread needs the user, from the layered
+//! settings (`notify`, `notify.os`) and their variables.
 
 use serde::Serialize;
 
 /// `CONNOR_NOTIFY`: unset, `on` or `all` = every kind; `off` = none (quiet mode); else a
 /// comma list of kinds, `blocked` (waits for an approval) and `done` (a run finished or
-/// failed). `CONNOR_NOTIFY_OS=on` adds macOS notifications from `connor serve`.
+/// failed). `CONNOR_NOTIFY_OS=on` (or the setting `notify.os`) adds macOS notifications
+/// from `connor serve`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct NotifySettings {
@@ -17,7 +19,7 @@ pub struct NotifySettings {
 impl NotifySettings {
     pub fn from_env() -> Self {
         let notify = super::LayeredSettings::var("CONNOR_NOTIFY");
-        let os = std::env::var("CONNOR_NOTIFY_OS").ok();
+        let os = super::LayeredSettings::var("CONNOR_NOTIFY_OS");
         Self::parse(notify.as_deref(), os.as_deref())
     }
 

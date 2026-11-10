@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { ruleTokens } from './agentView.js';
-import { customModel, groupModels, modelLabel, sameModel } from '../api/agentModels.js';
+import { customModel, groupModels, lockReason, modelLabel, sameModel } from '../api/agentModels.js';
 import { AgentStatusView } from './AgentStatusView.js';
 import { ProvidersSection } from '../providers/ProvidersSection.js';
 import { commandUsage, findCommand, groupCommands } from '../commands/commands.js';
@@ -266,6 +266,14 @@ function SettingsView({
         {thread.pending ? ' Answer the permission request first.' : ''}
       </p>
 
+      {(models?.locks ?? []).map((l) => (
+        <p key={l.key} className="muted">
+          <span className="mono">
+            {l.key} = {l.value}
+          </span>
+          : {l.reason}
+        </p>
+      ))}
       {!models && <p className="muted">Loading models…</p>}
       {models && keyed.length === 0 && <p className="muted">No provider has a key. Set one below with /login (this process only), or set its variable and restart Connor.</p>}
       {groupModels(models, current).map((g) => (
@@ -281,8 +289,8 @@ function SettingsView({
                   role="radio"
                   aria-checked={on}
                   className={`pill${on ? ' on' : ''}`}
-                  disabled={locked || on || !keyed.includes(g.provider)}
-                  title={keyed.includes(g.provider) ? `Use ${modelLabel(choice)}` : `No key for ${g.provider}`}
+                  disabled={locked || on || !keyed.includes(g.provider) || !!lockReason(models, choice)}
+                  title={lockReason(models, choice) ?? (keyed.includes(g.provider) ? `Use ${modelLabel(choice)}` : `No key for ${g.provider}`)}
                   onClick={() => void onPickModel(choice)}
                 >
                   <span className="mono">{m.label}</span>
@@ -307,8 +315,8 @@ function SettingsView({
                   role="radio"
                   aria-checked={on}
                   className={`pill${on ? ' on' : ''}`}
-                  disabled={locked || on || !instance.available || thread.transcript.length > 0}
-                  title={instance.available ? `Use ${instance.displayName}` : `Unavailable: ${instance.reason ?? ''}`}
+                  disabled={locked || on || !instance.available || thread.transcript.length > 0 || !!lockReason(models, choice)}
+                  title={lockReason(models, choice) ?? (instance.available ? `Use ${instance.displayName}` : `Unavailable: ${instance.reason ?? ''}`)}
                   onClick={() => void onPickModel(choice)}
                 >
                   <span className="mono">{instance.displayName}</span>

@@ -38,8 +38,13 @@ const AGENTS_FILE: &str = "AGENTS.md";
 
 const GITIGNORE_FILE: &str = ".gitignore";
 
-/// Connor's local folders (state and index cache); never committed.
-const GITIGNORE_LINES: [&str; 2] = [".connor-state/", ".connor-cache/"];
+/// Connor's local folders (state and index cache) and the repo-local settings file
+/// (`config::LOCAL_FILE`); never committed.
+const GITIGNORE_LINES: [&str; 3] = [
+    ".connor-state/",
+    ".connor-cache/",
+    ".connor/settings.local.jsonc",
+];
 
 const AGENTS_TEXT: &str = "# Agent Rules
 
@@ -63,7 +68,8 @@ pub struct InitPlan {
     /// Files that got the placeholder summary (`purpose` in a new `.connor.md`, else
     /// `oneLiner`); a human should fill them.
     pub placeholders: Vec<String>,
-    /// Connor folders (`.connor-state/`, `.connor-cache/`) to append to `.gitignore`.
+    /// Connor folders (`.connor-state/`, `.connor-cache/`) and the local settings file to
+    /// append to `.gitignore`.
     pub gitignore: Vec<String>,
     /// Proposed sub-components for oversized components. Nothing is moved.
     pub splits: Vec<SplitProposal>,
@@ -439,9 +445,12 @@ mod tests {
         ]);
         let plan = InitHelpers::plan(&dir, &ScipIndex::new()).unwrap();
         assert!(plan.files.is_empty(), "{:?}", paths(&plan));
-        assert_eq!(plan.gitignore, [".connor-state/"]);
+        assert_eq!(
+            plan.gitignore,
+            [".connor-state/", ".connor/settings.local.jsonc"]
+        );
         InitHelpers::write(&dir, &plan).unwrap();
-        let expected = "target\n/.connor-cache\n.connor-state/\n";
+        let expected = "target\n/.connor-cache\n.connor-state/\n.connor/settings.local.jsonc\n";
         let read = || std::fs::read_to_string(dir.join(".gitignore")).unwrap();
         assert_eq!(read(), expected);
         let again = InitHelpers::plan(&dir, &ScipIndex::new()).unwrap();
@@ -454,11 +463,18 @@ mod tests {
     fn gitignore_is_created_when_missing() {
         let dir = fixture(&[("AGENTS.md", "# rules\n")]);
         let plan = InitHelpers::plan(&dir, &ScipIndex::new()).unwrap();
-        assert_eq!(plan.gitignore, [".connor-state/", ".connor-cache/"]);
+        assert_eq!(
+            plan.gitignore,
+            [
+                ".connor-state/",
+                ".connor-cache/",
+                ".connor/settings.local.jsonc"
+            ]
+        );
         InitHelpers::write(&dir, &plan).unwrap();
         assert_eq!(
             std::fs::read_to_string(dir.join(".gitignore")).unwrap(),
-            ".connor-state/\n.connor-cache/\n"
+            ".connor-state/\n.connor-cache/\n.connor/settings.local.jsonc\n"
         );
     }
 

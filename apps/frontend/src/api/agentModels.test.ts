@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { contextChip, customModel, groupModels, initialModel, modelKey, modelLabel, modelOptions, parseModelKey, sameModel, serverModelLabel } from './agentModels.js';
+import { contextChip, customModel, groupModels, initialModel, lockReason, modelKey, modelLabel, modelOptions, parseModelKey, sameModel, serverModelLabel } from './agentModels.js';
 import type { AgentModels } from './types.js';
 
 const models: AgentModels = {
@@ -85,5 +85,17 @@ describe('serverModelLabel', () => {
     expect(serverModelLabel('openai openai/gpt-5-nano')).toBe('openai/gpt-5-nano');
     expect(serverModelLabel('openai gpt-5')).toBe('openai gpt-5');
     expect(serverModelLabel('')).toBe('');
+  });
+});
+
+describe('lockReason', () => {
+  it('refuses another provider or model id of a locked key only', () => {
+    const locked = { locks: [{ key: 'model.provider', value: 'anthropic', reason: 'locked by managed settings (/h/m.jsonc)' }] };
+    expect(lockReason(locked, { provider: 'anthropic', model: 'claude-haiku-5-5' })).toBeNull();
+    expect(lockReason(locked, { provider: 'cli:work', model: 'claude-cli' })).toBe(
+      'model.provider is anthropic: locked by managed settings (/h/m.jsonc)',
+    );
+    expect(lockReason({ locks: [{ key: 'model.effort', value: 'low', reason: 'r' }] }, { provider: 'openai', model: 'x' })).toBeNull();
+    expect(lockReason(models, { provider: 'openai', model: 'x' })).toBeNull();
   });
 });

@@ -12,16 +12,21 @@
 //! 6. the built-in default.
 //!
 //! A key is written as nested objects: `{ "model": { "provider": "openrouter" } }` sets
-//! `model.provider`. `true` / `false` mean `on` / `off`.
+//! `model.provider`. `true` / `false` mean `on` / `off`. `notify` is a value, or an object
+//! `{ "kinds": "blocked", "os": true }` that also sets `notify.os`.
 //!
 //! Security: no key here makes Connor run repo code or turns a safety check off
-//! (`scripts`, `hooks`, `mcp`, `checks` stay in `.connor.jsonc` behind the repo trust
-//! gate; `CONNOR_SANDBOX`, `CONNOR_TURN_GATE` and `CONNOR_TRUST_REPO` stay environment
-//! only), so a committed file cannot get past the trust gate through a setting.
+//! (`hooks`, `mcp`, `checks` stay in `.connor.jsonc` behind the repo trust gate; `copy` and
+//! `scripts` may also be in the local file of the main checkout, read by
+//! `agent::worktrees`, behind the same gate; `CONNOR_SANDBOX`, `CONNOR_TURN_GATE` and
+//! `CONNOR_TRUST_REPO` stay environment only), so a committed file cannot get past the
+//! trust gate through a setting. Agent commands cannot write the local file (sandbox), and
+//! an agent write to it needs approval.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use serde::Serialize;
 use serde_json::Value;
 
 pub const MANAGED_FILE: &str = ".connor/settings.managed.jsonc";
@@ -40,7 +45,7 @@ pub struct SettingKey {
     pub personal: bool,
 }
 
-pub const SETTING_KEYS: [SettingKey; 7] = [
+pub const SETTING_KEYS: [SettingKey; 8] = [
     SettingKey {
         key: "model.provider",
         env: "CONNOR_PROVIDER",
@@ -66,6 +71,12 @@ pub const SETTING_KEYS: [SettingKey; 7] = [
         personal: true,
     },
     SettingKey {
+        key: "notify.os",
+        env: "CONNOR_NOTIFY_OS",
+        default: "off",
+        personal: true,
+    },
+    SettingKey {
         key: "worktrees",
         env: "CONNOR_WORKTREES",
         default: "on",
@@ -84,6 +95,21 @@ pub const SETTING_KEYS: [SettingKey; 7] = [
         personal: false,
     },
 ];
+
+/// Other paths of a key in the files: `notify` may also be written as `notify.kinds`, so
+/// that `{ "notify": { "kinds": "blocked", "os": true } }` sets both notify keys.
+const ALIASES: [(&str, &str); 1] = [("notify", "notify.kinds")];
+
+/// A key that the managed file locks, for a UI that offers other values.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SettingLock {
+    pub key: String,
+    pub value: String,
+    /// `locked by managed settings (<file>)`.
+    pub reason: String,
+}
 
 /// Where a value comes from, highest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,9 +237,56 @@ impl LayeredSettings {
     /// Why `wanted` cannot be used for `key` (a flag or a choice in the UI): the managed
     /// file locks it to another value. `None` when it is free.
     pub fn lock_conflict(key: &str, wanted: &str) -> Option<String> {
+        Self::global()?.conflict(key, wanted)
+    }
+
+    /// Why a model choice (a flag, `/model`, `/effort` or the web picker) cannot be used:
+    /// the first of `model.provider`, `model.name` and `model.effort` that the managed file
+    /// locks to another value. `None` fields are not checked.
+    pub fn model_conflict(
+        provider: Option<&str>,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> Option<String> {
         let settings = Self::global()?;
-        let managed = settings.layer(SettingsLayer::Managed)?;
-        let value = Self::lookup(managed.value.as_ref()?, key)?;
+        [
+            ("model.provider", provider),
+            ("model.name", model),
+            ("model.effort", effort),
+        ]
+        .into_iter()
+        .find_map(|(key, wanted)| settings.conflict(key, wanted?))
+    }
+
+    /// The keys of this process that the managed file locks (empty before
+    /// [`Self::init_global`]).
+    pub fn locks() -> Vec<SettingLock> {
+        Self::global().map(Self::managed_locks).unwrap_or_default()
+    }
+
+    fn managed_locks(&self) -> Vec<SettingLock> {
+        let Some((managed, value)) = self
+            .layer(SettingsLayer::Managed)
+            .and_then(|m| Some((m, m.value.as_ref()?)))
+        else {
+            return Vec::new();
+        };
+        SETTING_KEYS
+            .iter()
+            .filter_map(|key| {
+                Some(SettingLock {
+                    key: key.key.to_string(),
+                    value: Self::lookup_key(value, key.key)?,
+                    reason: format!("locked by managed settings ({})", managed.path.display()),
+                })
+            })
+            .collect()
+    }
+
+    /// Why `wanted` cannot be used for `key` in these settings.
+    fn conflict(&self, key: &str, wanted: &str) -> Option<String> {
+        let managed = self.layer(SettingsLayer::Managed)?;
+        let value = Self::lookup_key(managed.value.as_ref()?, key)?;
         (value != wanted.trim()).then(|| {
             format!(
                 "`{key}` is locked to `{value}` by managed settings ({})",
@@ -249,7 +322,11 @@ impl LayeredSettings {
     ) -> ResolvedSetting {
         let mut found: Vec<(SettingOrigin, String)> = Vec::new();
         for file in &self.files {
-            if let Some(value) = file.value.as_ref().and_then(|v| Self::lookup(v, key.key)) {
+            if let Some(value) = file
+                .value
+                .as_ref()
+                .and_then(|v| Self::lookup_key(v, key.key))
+            {
                 let origin = SettingOrigin {
                     layer: file.layer,
                     source: file.path.display().to_string(),
@@ -376,6 +453,14 @@ impl LayeredSettings {
         };
         jsonc_parser::parse_to_serde_value(&text, &Default::default())
             .map_err(|err| format!("{} is not valid JSONC: {err}", path.display()))
+    }
+
+    /// The value of `key` at its path or one of its [`ALIASES`].
+    fn lookup_key(value: &Value, key: &str) -> Option<String> {
+        let aliases = ALIASES.iter().filter(|(k, _)| *k == key).map(|(_, a)| *a);
+        std::iter::once(key)
+            .chain(aliases)
+            .find_map(|path| Self::lookup(value, path))
     }
 
     /// `a.b` in nested objects, as text; `true` / `false` as `on` / `off`. Empty strings,

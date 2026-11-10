@@ -840,7 +840,12 @@ providers: Array<Provider>,
  * CLI provider instances (`~/.connor/providers.jsonc`) with their status. A thread
  * moves to one with provider `cli:<id>` while it has no messages.
  */
-instances: Array<InstanceStatus>, };
+instances: Array<InstanceStatus>, 
+/**
+ * `model.*` keys that the managed settings lock: a choice with another value is
+ * refused.
+ */
+locks: Array<SettingLock>, };
 
 /**
  * Whether an instance can start now, and why not (`connor providers`).
@@ -1034,13 +1039,23 @@ export type AttentionReport = { threads: Array<ThreadAttention>, blocked: number
 /**
  * `CONNOR_NOTIFY`: unset, `on` or `all` = every kind; `off` = none (quiet mode); else a
  * comma list of kinds, `blocked` (waits for an approval) and `done` (a run finished or
- * failed). `CONNOR_NOTIFY_OS=on` adds macOS notifications from `connor serve`.
+ * failed). `CONNOR_NOTIFY_OS=on` (or the setting `notify.os`) adds macOS notifications
+ * from `connor serve`.
  */
 export type NotifySettings = { blocked: boolean, done: boolean, 
 /**
  * `connor serve` also shows a macOS notification (through `osascript`).
  */
 os: boolean, };
+
+/**
+ * A key that the managed file locks, for a UI that offers other values.
+ */
+export type SettingLock = { key: string, value: string, 
+/**
+ * `locked by managed settings (<file>)`.
+ */
+reason: string, };
 
 export type StatusWorktree = { 
 /**

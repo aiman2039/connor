@@ -68,20 +68,15 @@ impl ModelHelpers {
 
     /// Fails when a flag asks for a value that the managed settings lock.
     pub(crate) fn check_locks(args: &ModelArgs) -> Result<(), String> {
-        let flags = [
-            (
-                "model.provider",
-                args.provider.map(|p| p.provider().as_str().to_string()),
-            ),
-            ("model.name", args.model.clone()),
-            ("model.effort", args.effort.clone()),
-        ];
-        for (key, value) in flags {
-            if let Some(reason) = value.and_then(|v| LayeredSettings::lock_conflict(key, &v)) {
-                return Err(reason);
-            }
+        let provider = args.provider.map(|p| p.provider().as_str());
+        match LayeredSettings::model_conflict(
+            provider,
+            args.model.as_deref(),
+            args.effort.as_deref(),
+        ) {
+            Some(reason) => Err(reason),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     /// `--effort`, else `CONNOR_EFFORT`, else [`ModelSettings::DEFAULT_EFFORT`].

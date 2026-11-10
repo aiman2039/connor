@@ -234,6 +234,13 @@ root `.connor.jsonc` of your main checkout can fix that:
   `archive` have a time limit of `timeoutSecs` (default 900).
 - Files that a script makes must be git-ignored (such as `node_modules`), or they count
   as uncommitted changes and removing the worktree needs `--force`.
+- Your own `.connor/settings.local.jsonc` in the main checkout (git-ignored) may set
+  `copy` and `scripts` too, for this machine only: its `copy` list replaces the shared
+  one, each of its `scripts` fields (`setup`, `archive`, `timeoutSecs`) replaces the shared
+  field, and `scripts.run.<name>` replaces the shared action of that name. The same rules
+  apply: read from the main checkout only, never from the worktree, and nothing runs
+  until the repo is trusted. Agent commands cannot write this file (sandbox), and an
+  agent's file write to it asks for your approval.
 
 Scripts and the agent's commands in a worktree get these variables:
 
@@ -570,19 +577,30 @@ first source that sets it, highest first:
 | `model.name` | `CONNOR_MODEL` | the provider's default | no |
 | `model.effort` | `CONNOR_EFFORT` | `high` | no |
 | `notify` | `CONNOR_NOTIFY` | `on` (or `off`, `blocked`, `done`) | no |
+| `notify.os` | `CONNOR_NOTIFY_OS` | `off` (`on`: macOS notifications from `connor serve`) | no |
 | `worktrees` | `CONNOR_WORKTREES` | `on` | no |
 | `feedback` | `CONNOR_FEEDBACK` | `on` | yes |
 | `watch` | `CONNOR_WATCH` | `on` | yes |
 
-Keys are nested objects; `true` / `false` mean `on` / `off`:
+Keys are nested objects; `true` / `false` mean `on` / `off`. `notify` is a value, or an
+object with `kinds` (the value) and `os`:
 
     // ~/.connor/settings.jsonc
     { "model": { "provider": "openrouter", "name": "openai/gpt-5-nano" }, "notify": false }
 
+    // .connor/settings.local.jsonc
+    { "notify": { "kinds": "blocked", "os": true } }
+
 A per-machine key ("no") in the committed `.connor.jsonc` is ignored. No setting runs repo
-code or turns a safety check off: `scripts`, `copy`, `hooks`, `mcp` and `checks` stay in
-`.connor.jsonc` behind the repo trust gate, and `CONNOR_SANDBOX`, `CONNOR_TURN_GATE` and
-`CONNOR_TRUST_REPO` are variables only. A managed, local or user file that is not valid
+code or turns a safety check off: `hooks`, `mcp` and `checks` stay in `.connor.jsonc`
+behind the repo trust gate; `scripts` and `copy` may also be in the main checkout's
+`.connor/settings.local.jsonc` (see "Setup and archive scripts, ports"), behind the same
+gate; `CONNOR_SANDBOX`, `CONNOR_TURN_GATE` and `CONNOR_TRUST_REPO` are variables only.
+`connor init` adds `.connor/settings.local.jsonc` to `.gitignore`.
+
+A locked model key also holds in the TUI (`/model`, `/effort`) and in the web UI: the model
+picker shows each locked key with its reason and disables the choices it refuses, and
+the API refuses another provider, model or effort (HTTP 400 with the reason). A managed, local or user file that is not valid
 JSONC stops every `connor` command (exit 2).
 
 `connor config show` prints each value; `--origin` adds the layer and file of each value

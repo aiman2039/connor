@@ -29,6 +29,7 @@ export type {
   ModelPrice,
   NotifySettings,
   PrCheck,
+  SettingLock,
   PrComment,
   PrDraft,
   PreviewFinding,
@@ -70,6 +71,7 @@ import type {
   Freshness,
   ItemState,
   RunPhaseView,
+  SettingLock,
   StatementProposal,
   TodoItem,
   TurnGateView,
@@ -390,6 +392,8 @@ export interface AgentModels {
   /** CLI provider instances (`~/.connor/providers.jsonc`); a thread without messages moves
    * to one as provider `cli:<id>`. */
   instances?: AgentCliInstance[];
+  /** `model.*` keys the managed settings lock; another value is refused with the reason. */
+  locks?: SettingLock[];
 }
 
 /** A CLI provider instance and whether it can start now. */

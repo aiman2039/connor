@@ -1,4 +1,5 @@
-//! Worktree scripts from the root `.connor.jsonc` of the main checkout: `copy` and
+//! Worktree scripts from the root `.connor.jsonc` of the main checkout (and its local
+//! `.connor/settings.local.jsonc`, see [`LocalWorktreeSettings`]): `copy` and
 //! `scripts.setup` before the first model call of a thread in a new worktree,
 //! `scripts.archive` before the worktree is removed.
 //!
@@ -17,6 +18,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use super::actions::RunActions;
+use super::local::LocalWorktreeSettings;
 use super::ports::WorktreePorts;
 use crate::agent::checks::ChecksHelpers;
 use crate::agent::worktree::{WORKTREES_DIR, WorktreeHelpers};
@@ -178,8 +180,12 @@ impl WorktreeScriptHelpers {
         Some((main, id))
     }
 
+    /// `copy` and `scripts` of the main checkout: the root `.connor.jsonc`, with the
+    /// values of `.connor/settings.local.jsonc` over it ([`LocalWorktreeSettings`]).
     pub(super) fn config(main_root: &Path) -> Result<Option<ConnorFolderMeta>, String> {
-        ScopeHelpers::read_connor_meta(main_root, ".").map_err(|err| err.to_string())
+        let shared =
+            ScopeHelpers::read_connor_meta(main_root, ".").map_err(|err| err.to_string())?;
+        Ok(LocalWorktreeSettings::read(main_root)?.apply(shared))
     }
 
     /// Runs the script in `dir`; passed or not, and the end of its output.
@@ -386,6 +392,35 @@ mod tests {
         let notices = WorktreeScriptHelpers::setup_with(&dir, true).await;
         assert!(notices.iter().any(|n| n.contains("passed")), "{notices:?}");
         assert!(dir.join("node_modules").is_dir(), "runs once trusted");
+    }
+
+    #[tokio::test]
+    async fn local_settings_override_the_shared_setup_only_when_trusted() {
+        let root = repo(
+            "setup-local",
+            r#""copy": [".env"], "scripts": { "setup": "mkdir shared" }"#,
+        );
+        std::fs::create_dir_all(root.join(".connor")).unwrap();
+        std::fs::write(
+            root.join(crate::config::LOCAL_FILE),
+            r#"{ "copy": [], "scripts": { "setup": "mkdir mine" } }"#,
+        )
+        .unwrap();
+        let (_, dir) = create(&root, "l1");
+        let notices = WorktreeScriptHelpers::setup_with(&dir, false).await;
+        assert!(notices[0].contains("not trusted"), "{notices:?}");
+        assert!(!dir.join("mine").exists());
+        let notices = WorktreeScriptHelpers::setup_with(&dir, true).await;
+        assert!(notices[0].contains("`mkdir mine` passed"), "{notices:?}");
+        assert!(dir.join("mine").is_dir() && !dir.join("shared").exists());
+        assert!(
+            !dir.join(".env").exists(),
+            "the local `copy` replaces the shared one"
+        );
+        assert!(
+            !dir.join(crate::config::LOCAL_FILE).exists(),
+            "read from the main checkout only"
+        );
     }
 
     #[tokio::test]

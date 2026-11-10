@@ -724,6 +724,10 @@ impl ToolHelpers {
             format!("`{name}` defines the component; changes need approval")
         } else if rel == BASELINE_FILE {
             format!("`{rel}` is the approved public API; changes need approval")
+        } else if rel == crate::config::LOCAL_FILE {
+            format!(
+                "`{rel}` holds your settings and worktree scripts (they run unsandboxed); changes need approval"
+            )
         } else if let Some(note) = Self::evidence_edit(ctx.workspace_root, rel, path, proposed) {
             note
         } else if !Self::in_scope(ctx.scope, rel) {
