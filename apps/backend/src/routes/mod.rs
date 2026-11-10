@@ -22,6 +22,7 @@ mod persist;
 mod queue_api;
 mod requests;
 mod review;
+mod run_actions;
 mod runtime;
 mod search;
 mod setup;
@@ -331,6 +332,11 @@ impl RouteHelpers {
             .route(
                 "/agent/threads/{id}/worktree",
                 post(Self::agent_thread_worktree),
+            )
+            .route("/agent/threads/{id}/run", get(Self::list_run_actions))
+            .route(
+                "/agent/threads/{id}/run/{name}",
+                post(Self::act_on_run_action),
             )
             .route(
                 "/agent/threads/{id}/grants",

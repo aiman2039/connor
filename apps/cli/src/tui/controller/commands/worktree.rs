@@ -1,4 +1,4 @@
-//! Worktree group (#268): diff, worktree.
+//! Worktree group (#268): diff, worktree. `/run` is in `run_actions.rs`.
 
 use connor_backend::agent::{ThreadHeader, ThreadWorktree, WorktreeHelpers};
 use connor_backend::commands::ParsedCommand;
@@ -16,6 +16,7 @@ impl Controller {
         match cmd.name() {
             "diff" => self.show_diff(cmd.arg(0)),
             "worktree" => self.worktree_action(cmd.arg(0).unwrap_or_default()),
+            "run" => self.run_action(cmd.arg(0).unwrap_or_default()),
             _ => Err(Self::not_wired(cmd)),
         }
     }
@@ -417,5 +418,51 @@ mod tests {
         assert!(text.contains("Folder       removed"), "{text}");
         run(&mut c, "/diff");
         assert!(c.app.flash.as_deref().unwrap().contains("was removed"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn run_actions_start_show_output_and_stop() {
+        let root = git_repo();
+        std::fs::write(
+            root.join(".connor.jsonc"),
+            r#"{ "title": "Root", "scripts": { "run": { "hi": "echo \"hi $CONNOR_PORT\"; exec sleep 30" } } }"#,
+        )
+        .unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "run"]);
+        let mut c = controller(&root, true);
+        run(&mut c, "/new");
+        run(&mut c, "/run");
+        let text = c.app.overlay.take().unwrap().lines.join("\n");
+        assert!(text.contains("hi  idle"), "{text}");
+        run(&mut c, "/run hi");
+        assert!(
+            last_notice(&c).contains("started `hi`"),
+            "{:?}",
+            c.app.flash
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let output = loop {
+            run(&mut c, "/run hi output");
+            let text = c.app.overlay.take().unwrap().lines.join("\n");
+            if text.contains("hi 20000") || std::time::Instant::now() > deadline {
+                break text;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        assert!(
+            output.contains("running") && output.contains("hi 20000"),
+            "{output}"
+        );
+        run(&mut c, "/run hi stop");
+        assert!(
+            last_notice(&c).contains("stopping `hi`"),
+            "{:?}",
+            c.app.flash
+        );
+        run(&mut c, "/run nope");
+        assert!(c.app.flash.as_deref().unwrap().contains("actions: hi"));
+        run(&mut c, "/run hi bogus");
+        assert!(c.app.flash.as_deref().unwrap().contains("unknown `/run"));
     }
 }

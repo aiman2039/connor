@@ -100,7 +100,7 @@ pub struct ConnorFolderMeta {
     /// threads scoped here or below. A deeper folder replaces a server of the same name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mcp: BTreeMap<String, McpServerConfig>,
-    /// Root only: commands for thread worktrees (`setup`, `archive`).
+    /// Root only: commands for thread worktrees (`setup`, `archive`, `run.<name>`).
     #[serde(default, skip_serializing_if = "WorktreeScripts::is_empty")]
     pub scripts: WorktreeScripts,
     /// Root only: git-ignored paths (such as `.env`) copied from the main checkout into a
@@ -124,7 +124,11 @@ pub struct WorktreeScripts {
     /// Runs in the worktree before it is removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive: Option<ScriptCommand>,
-    /// Time limit of each script. Default 900.
+    /// Named actions (such as a dev server) the user starts and stops in a worktree. They
+    /// have no time limit.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub run: BTreeMap<String, ScriptCommand>,
+    /// Time limit of each `setup` and `archive` script. Default 900.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_secs: Option<u64>,
 }

@@ -2314,6 +2314,32 @@ button.sm.agent-queued-drop {
 .agent-meta button.sm {
   margin-left: auto;
 }
+.agent-worktree .chip.danger-text {
+  color: var(--danger);
+}
+.agent-run {
+  display: grid;
+  gap: 6px;
+}
+.agent-run .run-action {
+  display: inline-flex;
+  gap: 2px;
+}
+.agent-run .run-action.failed > button.ghost {
+  color: var(--danger);
+}
+.agent-run .run-output {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 6px 10px;
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 .agent-requests {
   display: grid;
   gap: 6px;

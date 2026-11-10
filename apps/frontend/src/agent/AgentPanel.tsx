@@ -21,6 +21,7 @@ import { commandBlocked, completeCommands, completion, findCommand, moveSelectio
 import { parseContextArg, parseSummaryArg } from '../commands/historyCommands.js';
 import { activeMention, copyText, exportFileName, finishedReplies, firstLine, insertMention, parseMentions, rankFiles, replyToCopy } from './mentions.js';
 import { worktreeAction, worktreeLines } from './diffView.js';
+import { RunActionsBar } from './RunActionsBar.js';
 import { effortLine, parseModelArg } from '../commands/modelCommands.js';
 import { parseBang, planArg, todoMark, todoSummary } from '../commands/modeCommands.js';
 import { describeError } from '../ui/toasts.js';
@@ -1621,8 +1622,14 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
               ) : (
                 <span className="muted">folder removed · the next run restores it from the branch</span>
               )}
+              {thread.worktree.setupFailed && (
+                <span className="chip danger-text" title="scripts.setup failed; its output is in the thread. It does not run again for this worktree">
+                  setup failed
+                </span>
+              )}
             </div>
           )}
+          {thread.worktree?.exists && <RunActionsBar threadId={thread.id} />}
 
           {deleting && (
             <div className="agent-worktree agent-delete" role="alertdialog" aria-label="Delete thread">

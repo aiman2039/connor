@@ -20,6 +20,7 @@ import type {
   ChangeRequest,
   MentionsResponse,
   WorktreeDiff,
+  RunActionView,
   PromptPreview,
   RepoSearch,
   ExploredLevel,
@@ -123,6 +124,11 @@ export const api = {
   attachMentions: (id: string, text: string) => post<MentionsResponse>(`/api/agent/threads/${id}/mentions`, { text }),
   /** `/export`: the thread as Markdown. */
   exportAgent: (id: string): Promise<string> => getText(`/api/agent/threads/${id}/export.md`),
+  /** The worktree's `scripts.run.<name>` actions: state and the end of their output. */
+  runActions: (id: string) => get<RunActionView[]>(`/api/agent/threads/${id}/run`),
+  /** Starts an action, or stops it (SIGTERM, then SIGKILL after 5 s). */
+  runAction: (id: string, name: string, action: 'start' | 'stop') =>
+    post<RunActionView>(`/api/agent/threads/${id}/run/${encodeURIComponent(name)}`, { action }),
   removeAgentWorktree: (id: string, force = false) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/worktree`, { action: 'remove', force }),
   /** `focus`: what the summary must keep in detail (`/compact <focus>`). */

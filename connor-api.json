@@ -4739,6 +4739,134 @@
         "signature": "pub is_error: bool"
       }
     ],
+    "apps/backend/src/agent/worktrees": [
+      {
+        "path": "connor_backend::agent::worktrees::actions",
+        "kind": "Constant",
+        "name": "STOP_GRACE",
+        "signature": "pub const STOP_GRACE: Duration"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions",
+        "kind": "Enum",
+        "name": "RunActionState",
+        "signature": "pub enum RunActionState"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions",
+        "kind": "Struct",
+        "name": "RunActionView",
+        "signature": "pub struct RunActionView"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions",
+        "kind": "Struct",
+        "name": "RunActions",
+        "signature": "pub struct RunActions"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions::RunActionState",
+        "kind": "EnumMember",
+        "name": "Exited",
+        "signature": "Exited"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions::RunActionState",
+        "kind": "EnumMember",
+        "name": "Failed",
+        "signature": "Failed"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions::RunActionState",
+        "kind": "EnumMember",
+        "name": "Idle",
+        "signature": "Idle"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions::RunActionState",
+        "kind": "EnumMember",
+        "name": "Running",
+        "signature": "Running"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions::RunActionState",
+        "kind": "EnumMember",
+        "name": "Stopped",
+        "signature": "Stopped"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions::RunActionState",
+        "kind": "EnumMember",
+        "name": "Stopping",
+        "signature": "Stopping"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions::RunActionView",
+        "kind": "Field",
+        "name": "command",
+        "signature": "pub command: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions::RunActionView",
+        "kind": "Field",
+        "name": "exit_code",
+        "signature": "pub exit_code: Option<i32>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions::RunActionView",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions::RunActionView",
+        "kind": "Field",
+        "name": "output",
+        "signature": "pub output: String"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions::RunActionView",
+        "kind": "Field",
+        "name": "state",
+        "signature": "pub state: RunActionState"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions::RunActions",
+        "kind": "StaticMethod",
+        "name": "list",
+        "signature": "pub fn list(thread_root: &Path) -> Vec<RunActionView>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions::RunActions",
+        "kind": "StaticMethod",
+        "name": "start",
+        "signature": "pub fn start(thread_root: &Path, name: &str) -> Result<RunActionView, String>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions::RunActions",
+        "kind": "StaticMethod",
+        "name": "stop",
+        "signature": "pub fn stop(thread_root: &Path, name: &str) -> Result<RunActionView, String>"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::actions::RunActions",
+        "kind": "StaticMethod",
+        "name": "stop_all_in",
+        "signature": "pub fn stop_all_in(dir: &Path)"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::scripts",
+        "kind": "Struct",
+        "name": "WorktreeScriptHelpers",
+        "signature": "pub struct WorktreeScriptHelpers"
+      },
+      {
+        "path": "connor_backend::agent::worktrees::scripts::WorktreeScriptHelpers",
+        "kind": "StaticMethod",
+        "name": "setup_failed",
+        "signature": "pub fn setup_failed(main_root: &Path, worktree_path: &str) -> bool"
+      }
+    ],
     "apps/backend/src/api": [
       {
         "path": "connor_backend",
@@ -12197,6 +12325,12 @@
         "signature": "pub path: String"
       },
       {
+        "path": "connor_backend::routes::agent::WorktreeView",
+        "kind": "Field",
+        "name": "setup_failed",
+        "signature": "pub setup_failed: bool"
+      },
+      {
         "path": "connor_backend::routes::assets",
         "kind": "Struct",
         "name": "AssetHelpers",
@@ -12999,6 +13133,36 @@
         "kind": "Field",
         "name": "base",
         "signature": "pub base: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::run_actions",
+        "kind": "Enum",
+        "name": "RunActionCommand",
+        "signature": "pub enum RunActionCommand"
+      },
+      {
+        "path": "connor_backend::routes::run_actions",
+        "kind": "Struct",
+        "name": "RunActionBody",
+        "signature": "pub struct RunActionBody"
+      },
+      {
+        "path": "connor_backend::routes::run_actions::RunActionBody",
+        "kind": "Field",
+        "name": "action",
+        "signature": "pub action: RunActionCommand"
+      },
+      {
+        "path": "connor_backend::routes::run_actions::RunActionCommand",
+        "kind": "EnumMember",
+        "name": "Start",
+        "signature": "Start"
+      },
+      {
+        "path": "connor_backend::routes::run_actions::RunActionCommand",
+        "kind": "EnumMember",
+        "name": "Stop",
+        "signature": "Stop"
       },
       {
         "path": "connor_backend::routes::search",
@@ -15259,6 +15423,12 @@
         "kind": "Field",
         "name": "archive",
         "signature": "pub archive: Option<ScriptCommand>"
+      },
+      {
+        "path": "connor_backend::scope::WorktreeScripts",
+        "kind": "Field",
+        "name": "run",
+        "signature": "pub run: BTreeMap<String, ScriptCommand, Global>"
       },
       {
         "path": "connor_backend::scope::WorktreeScripts",
