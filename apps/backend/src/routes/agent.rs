@@ -14,8 +14,8 @@ use super::{RouteHelpers, SharedState};
 use crate::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore,
     CLI_PROVIDER_PREFIX, CliStates, Decision, DisplayHelpers, DisplayItem, ForgeItem, ForgeRef,
-    ForgeStart, ForkHelpers, ForkInput, Gh, NewWorktree, PromptPreview, RunEnd, RunLimits,
-    StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus, ThreadStore,
+    ForgeStart, ForkHelpers, ForkInput, Gh, HandoffHelpers, NewWorktree, PromptPreview, RunEnd,
+    RunLimits, StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus, ThreadStore,
     ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers, WorktreeScriptHelpers,
 };
 use crate::config::{LayeredSettings, SettingLock};
@@ -97,7 +97,7 @@ pub struct AgentModels {
     /// Providers with a key, in display order.
     pub providers: Vec<Provider>,
     /// CLI provider instances (`~/.connor/providers.jsonc`) with their status. A thread
-    /// moves to one with provider `cli:<id>` while it has no messages.
+    /// moves to one with provider `cli:<id>`; its new session gets the history handoff.
     pub instances: Vec<InstanceStatus>,
     /// `model.*` keys that the managed settings lock: a choice with another value is
     /// refused.
@@ -778,8 +778,8 @@ impl RouteHelpers {
         Json(models)
     }
 
-    /// Moves a thread to another provider or model between turns. The history is replayed
-    /// to the new model as it is (raw provider items only go back to their own provider).
+    /// Moves a thread to another provider or model between turns; another provider or CLI
+    /// instance gets a size-limited history handoff ([`HandoffHelpers`]).
     pub(super) async fn set_agent_model(
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
@@ -800,22 +800,20 @@ impl RouteHelpers {
             )?;
             (choice.provider.as_str().to_string(), choice.model)
         };
-        let open = Self::open_thread(&state, &id).await?;
+        let mut open = Self::open_thread(&state, &id).await?;
         if open.thread.pending.is_some() {
             return Err(BackendError::BadRequest {
                 reason: "answer the pending permission request first".to_string(),
             });
         }
-        if CliStates::instance_of(&provider).is_some() && !open.thread.messages.is_empty() {
-            return Err(BackendError::BadRequest {
-                reason: "a CLI instance starts its own session without this thread's history: start a new thread on it".to_string(),
-            });
-        }
         let header = ThreadHeader {
             provider,
             model,
-            ..open.header
+            ..open.header.clone()
         };
+        if HandoffHelpers::switch(&open.root, &open.header, &header, &mut open.thread)?.is_some() {
+            open.store.save(&mut open.thread, open.saved)?;
+        }
         open.store.set_header(&header)?;
         Ok(Json(Self::view(&open.root, &header, &open.thread)))
     }

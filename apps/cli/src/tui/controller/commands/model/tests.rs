@@ -127,6 +127,13 @@ async fn model_switches_and_saves_the_open_thread() {
     submit(&mut c, "/model openrouter/anthropic/claude-sonnet-5-5");
     assert_eq!(c.app.flash, None);
     assert_eq!(c.app.status.model, "openrouter anthropic/claude-sonnet-5-5");
+    // Another provider: the notice says what goes over (#544); the short history fits.
+    let notice = last_notice(&c);
+    assert!(
+        notice.starts_with("Moved from anthropic/claude-opus-5-5 to openrouter/")
+            && notice.contains("goes over in full"),
+        "{notice}"
+    );
     // A bare id keeps the provider.
     submit(&mut c, "/model google/gemini-2.5-pro");
     assert_eq!(c.app.status.model, "openrouter google/gemini-2.5-pro");

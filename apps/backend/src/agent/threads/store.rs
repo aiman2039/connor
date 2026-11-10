@@ -326,6 +326,8 @@ struct ThreadState {
     todos: Vec<TodoItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     turn_gate: Option<crate::agent::TurnGateState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    handoff_seed: Option<String>,
     /// The trailing user message that was not sent yet.
     tail: Option<Message>,
     /// When the record was written, in ms. `0` = an old log.
@@ -600,6 +602,7 @@ impl ThreadStore {
             transitions: _,
             todos,
             turn_gate,
+            handoff_seed,
             tail,
             saved_ms: _,
         } = *state;
@@ -632,6 +635,7 @@ impl ThreadStore {
         thread.plan = plan;
         thread.todos = todos;
         thread.turn_gate = turn_gate;
+        thread.handoff_seed = handoff_seed;
         // Notices of compacted messages went with them into the summary.
         notices.retain(|n| n.at >= compacted_messages);
         thread.notices_saved = notices.len();
@@ -882,6 +886,7 @@ impl ThreadStore {
             transitions: thread.run.unsaved().to_vec(),
             todos: thread.todos.clone(),
             turn_gate: thread.turn_gate.clone(),
+            handoff_seed: thread.handoff_seed.clone(),
             tail: thread.messages.get(final_len).cloned(),
             saved_ms: Self::now_ms(),
         })))

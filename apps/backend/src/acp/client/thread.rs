@@ -83,7 +83,22 @@ impl CliThreadTurn<'_> {
             cancel: self.cancel,
             events: &events,
         };
-        let mut end = pass.run(self.thread, self.text).await;
+        // A thread that moved here with history (#544): the new session's first prompt
+        // starts with the handoff. It stays for the next turn when no session started.
+        let seed = self.thread.handoff_seed.take();
+        let prompt = match &seed {
+            Some(seed) => format!("{seed}\n\n{}", self.text),
+            None => self.text.to_string(),
+        };
+        let mut end = pass.run(self.thread, &prompt).await;
+        if end.is_err()
+            && states
+                .load(&self.header.id)
+                .and_then(|r| r.session_id)
+                .is_none()
+        {
+            self.thread.handoff_seed = seed;
+        }
         if let (Ok(first), Some(baseline)) = (&end, baseline)
             && !first.cancelled
         {

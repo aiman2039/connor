@@ -2,7 +2,8 @@
 //! and `/effort` set what the next new thread starts with.
 
 use connor_backend::agent::{
-    CLI_PROVIDER_PREFIX, CliStates, StatusHelpers, StatusInput, ThreadHeader, ThreadStatus,
+    CLI_PROVIDER_PREFIX, CliStates, HandoffHelpers, StatusHelpers, StatusInput, ThreadHeader,
+    ThreadStatus,
 };
 use connor_backend::commands::ParsedCommand;
 use connor_backend::config::LayeredSettings;
@@ -44,7 +45,9 @@ impl Controller {
             && !instances.list().is_empty()
         {
             lines.push(String::new());
-            lines.push("CLI instances (/model cli:<id>, on a thread without messages)".to_string());
+            lines.push(
+                "CLI instances (/model cli:<id>; a thread with history hands it over)".to_string(),
+            );
             for status in instances.statuses(&SystemHost) {
                 lines.push(format!(
                     "    cli:{} {}{}",
@@ -113,14 +116,15 @@ impl Controller {
             .map_err(|err| Self::key_error(choice.provider, &err))?;
         let label = choice.label();
         if let Some(header) = self.open_header()? {
-            self.save_header(ThreadHeader {
+            let handoff = self.move_thread(ThreadHeader {
                 provider: choice.provider.as_str().to_string(),
                 model: choice.model,
                 ..header
             })?;
-            self.app
-                .transcript
-                .notice(format!("now on {label}; the history goes to it as it is"));
+            self.app.transcript.notice(
+                handoff
+                    .unwrap_or_else(|| format!("now on {label}; the history goes to it as it is")),
+            );
         } else {
             let effort = self.defaults.settings.effort.clone();
             self.defaults.settings =
@@ -134,8 +138,8 @@ impl Controller {
         Ok(())
     }
 
-    /// `/model cli:<instance>`: the open thread, while it has no messages, or a new
-    /// thread runs on the CLI instance from now on.
+    /// `/model cli:<instance>`: the open thread (a new agent session, seeded with the
+    /// history handoff) or a new thread runs on the CLI instance from now on.
     fn switch_to_instance(&mut self, instance: &str) -> Result<(), String> {
         let instances = ProviderInstances::load().map_err(|err| err.to_string())?;
         let config = instances.get(instance).ok_or_else(|| {
@@ -146,21 +150,18 @@ impl Controller {
             .map_err(|reason| format!("CLI instance `{instance}` is unavailable: {reason}"))?;
         let provider = format!("{CLI_PROVIDER_PREFIX}{instance}");
         let model = config.config.driver.as_str().to_string();
-        let has_messages = self
-            .open
-            .as_ref()
-            .and_then(|o| o.run.thread())
-            .is_some_and(|t| !t.messages.is_empty());
         match self.open_header()? {
-            Some(_) if has_messages => {
-                return Err("a CLI instance starts its own session without this thread's history: run /new first".to_string());
+            Some(header) => {
+                let handoff = self.move_thread(ThreadHeader {
+                    provider,
+                    model,
+                    effort: None,
+                    ..header
+                })?;
+                if let Some(notice) = handoff {
+                    self.app.transcript.notice(notice);
+                }
             }
-            Some(header) => self.save_header(ThreadHeader {
-                provider,
-                model,
-                effort: None,
-                ..header
-            })?,
             None => self.new_thread_on(None, None, (provider, model, None))?,
         }
         self.app.transcript.notice(format!(
@@ -304,6 +305,22 @@ impl Controller {
             return Err("answer the permission request first".to_string());
         }
         Ok(Some(open.header.clone()))
+    }
+
+    /// Moves the open thread to `header`'s provider and model. Another provider or CLI
+    /// instance gets the history handoff (#544); returns its notice.
+    fn move_thread(&mut self, header: ThreadHeader) -> Result<Option<String>, String> {
+        let from = self.open_header()?.ok_or("open a thread first")?;
+        let mut handoff = Ok(None);
+        if from.provider != header.provider {
+            let root = self.root.clone();
+            self.change_thread("switch the model", |thread| {
+                handoff = HandoffHelpers::switch(&root, &from, &header, thread);
+            })?;
+        }
+        let notice = handoff.map_err(|err| err.to_string())?;
+        self.save_header(header)?;
+        Ok(notice)
     }
 
     /// Saves a changed header of the open thread and rebuilds its client.

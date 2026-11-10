@@ -2781,6 +2781,12 @@
       {
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
+        "name": "handoff_seed",
+        "signature": "pub handoff_seed: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
         "name": "id",
         "signature": "pub id: String"
       },
@@ -4491,6 +4497,18 @@
         "kind": "Field",
         "name": "source",
         "signature": "pub source: &'a AgentThread"
+      },
+      {
+        "path": "connor_backend::agent::threads::handoff",
+        "kind": "Struct",
+        "name": "HandoffHelpers",
+        "signature": "pub struct HandoffHelpers"
+      },
+      {
+        "path": "connor_backend::agent::threads::handoff::HandoffHelpers",
+        "kind": "StaticMethod",
+        "name": "switch",
+        "signature": "pub fn switch(workspace_root: &Path, from: &ThreadHeader, to: &ThreadHeader, thread: &mut AgentThread) -> Result<Option<String>, StoreError>"
       },
       {
         "path": "connor_backend::agent::threads::lifecycle",

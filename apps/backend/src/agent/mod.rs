@@ -23,7 +23,7 @@ mod turn_gate;
 mod worktree;
 mod worktrees;
 
-use threads::{attention, cli_state, export, fork, lifecycle, prune, store, usage_report};
+use threads::{attention, cli_state, export, fork, handoff, lifecycle, prune, store, usage_report};
 use toolbox::{evidence, mcp, sandbox, todo, tools};
 
 pub use attachments::{
@@ -45,6 +45,7 @@ pub use forge::{
 };
 pub use fork::{ForkHelpers, ForkInput};
 pub use grants::{Grant, GrantError, GrantHelpers, GrantKind, ScopeLink, ScopeView};
+pub use handoff::HandoffHelpers;
 pub use hooks::{HookHelpers, HookResult, HookRun, HookView};
 pub use lifecycle::{DeleteError, DeleteInput, DeletedThread, ThreadLifecycle};
 pub use limits::RunLimits;

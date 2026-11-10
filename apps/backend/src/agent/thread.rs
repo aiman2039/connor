@@ -83,6 +83,10 @@ pub struct AgentThread {
     /// runs. Saved, so a paused or restarted run keeps its baseline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_gate: Option<TurnGateState>,
+    /// The history handoff a CLI instance's new session gets before the next message,
+    /// after the thread moved to it with history (#544). Cleared once a turn sent it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff_seed: Option<String>,
     /// Where the current run is (see [`RunMachine`]). Not saved as a phase: a saved
     /// thread is `Paused` when `pending` is set, else `Idle`. The transitions go into
     /// the thread log for replay.
@@ -115,8 +119,18 @@ impl AgentThread {
             notices_saved: 0,
             cancel: None,
             turn_gate: None,
+            handoff_seed: None,
             run: RunMachine::default(),
         }
+    }
+
+    /// Drops the first `at` messages from the history sent to the model (compaction, a
+    /// handoff); the thread log keeps them.
+    pub(crate) fn drop_leading(&mut self, at: usize) {
+        self.messages.drain(..at);
+        self.compacted_messages += at;
+        let first = self.compacted_messages;
+        self.rewritten_messages.retain(|&index, _| index >= first);
     }
 
     /// Keeps `event` for the thread log when it is a notice line (see

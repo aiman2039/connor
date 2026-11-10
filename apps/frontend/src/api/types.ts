@@ -389,8 +389,8 @@ export interface AgentModels {
   available: (AgentModelChoice & { label: string })[];
   /** Providers with a key. */
   providers: string[];
-  /** CLI provider instances (`~/.connor/providers.jsonc`); a thread without messages moves
-   * to one as provider `cli:<id>`. */
+  /** CLI provider instances (`~/.connor/providers.jsonc`); a thread moves to one as
+   * provider `cli:<id>` (a new agent session, seeded with the history handoff). */
   instances?: AgentCliInstance[];
   /** `model.*` keys the managed settings lock; another value is refused with the reason. */
   locks?: SettingLock[];
