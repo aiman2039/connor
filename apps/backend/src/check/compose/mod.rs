@@ -500,9 +500,10 @@ mod tests {
     fn a_bounded_search_says_so() {
         // Two chains of 60 steps with their own events: 61 * 61 composed states.
         let chain = |name: &str| {
-            let steps: String = (0..60)
+            let steps: Vec<String> = (0..60)
                 .map(|i| format!("  s{i} -> s{} on {name}{i}\n", i + 1))
                 .collect();
+            let steps = steps.concat();
             format!(
                 "machine {name}\n  enum a.P\n  table a.T\n  initial s0\n  terminal s60\n{steps}"
             )

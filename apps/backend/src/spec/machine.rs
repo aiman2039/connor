@@ -94,13 +94,14 @@ impl MachineDraft {
                     self.compose.push(machine);
                 }
             }
-            "always" => {
+            "always" | "eventually" => {
+                let kind = if keyword == "always" {
+                    PropertyKind::Always
+                } else {
+                    PropertyKind::Eventually
+                };
                 self.properties
-                    .push(StateProperty::parse(PropertyKind::Always, rest, line)?)
-            }
-            "eventually" => {
-                self.properties
-                    .push(StateProperty::parse(PropertyKind::Eventually, rest, line)?)
+                    .push(StateProperty::parse(kind, rest, line)?);
             }
             "bound" => self.bound = Some(parse_bound(rest)?),
             _ if text.contains("->") => self.transitions.push(Self::transition(text, line)?),
