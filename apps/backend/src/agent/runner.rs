@@ -893,7 +893,7 @@ impl AgentRunner<'_> {
         if thread.turn_gate.is_some()
             || thread.plan
             || !TurnGateHelpers::may_change_files(call)
-            || !TurnGateHelpers::applies(self.workspace_root)
+            || !TurnGateHelpers::state(self.workspace_root).is_on()
         {
             return;
         }

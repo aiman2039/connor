@@ -2265,6 +2265,12 @@
       {
         "path": "connor_backend::agent::status::ThreadStatus",
         "kind": "Field",
+        "name": "turn_gate",
+        "signature": "pub turn_gate: TurnGateView"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
         "name": "usage",
         "signature": "pub usage: Usage"
       },
@@ -3099,6 +3105,12 @@
       {
         "path": "connor_backend::agent::turn_gate",
         "kind": "Enum",
+        "name": "GateState",
+        "signature": "pub enum GateState"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate",
+        "kind": "Enum",
         "name": "GateVerdict",
         "signature": "pub enum GateVerdict"
       },
@@ -3119,6 +3131,12 @@
         "kind": "Struct",
         "name": "TurnGateState",
         "signature": "pub struct TurnGateState"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate",
+        "kind": "Struct",
+        "name": "TurnGateView",
+        "signature": "pub struct TurnGateView"
       },
       {
         "path": "connor_backend::agent::turn_gate::GateInput",
@@ -3145,6 +3163,54 @@
         "signature": "pub workspace_root: PathBuf"
       },
       {
+        "path": "connor_backend::agent::turn_gate::GateState",
+        "kind": "EnumMember",
+        "name": "NoComponents",
+        "signature": "NoComponents"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::GateState",
+        "kind": "EnumMember",
+        "name": "OffByEnv",
+        "signature": "OffByEnv"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::GateState",
+        "kind": "EnumMember",
+        "name": "On",
+        "signature": "On"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::GateState",
+        "kind": "EnumMember",
+        "name": "Untrusted",
+        "signature": "Untrusted"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::GateState",
+        "kind": "Method",
+        "name": "is_on",
+        "signature": "pub fn is_on(self) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::GateState",
+        "kind": "Method",
+        "name": "off_reason",
+        "signature": "pub fn off_reason(self) -> Option<&'static str>"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::GateState",
+        "kind": "Method",
+        "name": "view",
+        "signature": "pub fn view(self) -> TurnGateView"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::GateState",
+        "kind": "StaticMethod",
+        "name": "decide",
+        "signature": "pub fn decide(env_off: bool, trusted: bool, has_components: bool) -> Self"
+      },
+      {
         "path": "connor_backend::agent::turn_gate::GateVerdict",
         "kind": "EnumMember",
         "name": "Findings",
@@ -3161,12 +3227,6 @@
         "kind": "EnumMember",
         "name": "Unverified",
         "signature": "Unverified(String)"
-      },
-      {
-        "path": "connor_backend::agent::turn_gate::TurnGateHelpers",
-        "kind": "StaticMethod",
-        "name": "applies",
-        "signature": "pub fn applies(workspace_root: &Path) -> bool"
       },
       {
         "path": "connor_backend::agent::turn_gate::TurnGateHelpers",
@@ -3207,6 +3267,12 @@
       {
         "path": "connor_backend::agent::turn_gate::TurnGateHelpers",
         "kind": "StaticMethod",
+        "name": "state",
+        "signature": "pub fn state(workspace_root: &Path) -> GateState"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::TurnGateHelpers",
+        "kind": "StaticMethod",
         "name": "touched",
         "signature": "pub fn touched(workspace_root: &Path, thread: &AgentThread) -> Vec<String>"
       },
@@ -3221,6 +3287,18 @@
         "kind": "Field",
         "name": "sent_back",
         "signature": "pub sent_back: u32"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::TurnGateView",
+        "kind": "Field",
+        "name": "on",
+        "signature": "pub on: bool"
+      },
+      {
+        "path": "connor_backend::agent::turn_gate::TurnGateView",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: Option<String>"
       },
       {
         "path": "connor_backend::agent::worktree",
@@ -16919,6 +16997,150 @@
         "signature": "pub fn execute(args: &ChatArgs) -> Result<ExitCode, String>"
       },
       {
+        "path": "connor_cli::hooks",
+        "kind": "Constant",
+        "name": "MARKER",
+        "signature": "pub const MARKER: &str"
+      },
+      {
+        "path": "connor_cli::hooks",
+        "kind": "Enum",
+        "name": "HookKind",
+        "signature": "pub enum HookKind"
+      },
+      {
+        "path": "connor_cli::hooks",
+        "kind": "Enum",
+        "name": "HooksCommands",
+        "signature": "pub enum HooksCommands"
+      },
+      {
+        "path": "connor_cli::hooks",
+        "kind": "Enum",
+        "name": "Installed",
+        "signature": "pub enum Installed"
+      },
+      {
+        "path": "connor_cli::hooks",
+        "kind": "Enum",
+        "name": "Removal",
+        "signature": "pub enum Removal"
+      },
+      {
+        "path": "connor_cli::hooks",
+        "kind": "Struct",
+        "name": "HookFiles",
+        "signature": "pub struct HookFiles"
+      },
+      {
+        "path": "connor_cli::hooks",
+        "kind": "Struct",
+        "name": "HooksCommand",
+        "signature": "pub struct HooksCommand"
+      },
+      {
+        "path": "connor_cli::hooks",
+        "kind": "Struct",
+        "name": "InstallArgs",
+        "signature": "pub struct InstallArgs"
+      },
+      {
+        "path": "connor_cli::hooks::HookFiles",
+        "kind": "StaticMethod",
+        "name": "dir",
+        "signature": "pub fn dir(root: &Path) -> Result<PathBuf, String>"
+      },
+      {
+        "path": "connor_cli::hooks::HookFiles",
+        "kind": "StaticMethod",
+        "name": "install",
+        "signature": "pub fn install(dir: &Path, kind: HookKind) -> Result<Installed, String>"
+      },
+      {
+        "path": "connor_cli::hooks::HookFiles",
+        "kind": "StaticMethod",
+        "name": "script",
+        "signature": "pub fn script(kind: HookKind) -> String"
+      },
+      {
+        "path": "connor_cli::hooks::HookFiles",
+        "kind": "StaticMethod",
+        "name": "uninstall",
+        "signature": "pub fn uninstall(dir: &Path) -> Result<Vec<Removal>, String>"
+      },
+      {
+        "path": "connor_cli::hooks::HookKind",
+        "kind": "Constant",
+        "name": "ALL",
+        "signature": "pub const ALL: [Self; {const}]"
+      },
+      {
+        "path": "connor_cli::hooks::HookKind",
+        "kind": "EnumMember",
+        "name": "PreCommit",
+        "signature": "PreCommit"
+      },
+      {
+        "path": "connor_cli::hooks::HookKind",
+        "kind": "EnumMember",
+        "name": "PrePush",
+        "signature": "PrePush"
+      },
+      {
+        "path": "connor_cli::hooks::HookKind",
+        "kind": "Method",
+        "name": "file_name",
+        "signature": "pub fn file_name(self) -> &'static str"
+      },
+      {
+        "path": "connor_cli::hooks::HooksCommand",
+        "kind": "StaticMethod",
+        "name": "execute",
+        "signature": "pub fn execute(command: &HooksCommands) -> Result<ExitCode, String>"
+      },
+      {
+        "path": "connor_cli::hooks::HooksCommands",
+        "kind": "EnumMember",
+        "name": "Install",
+        "signature": "Install(InstallArgs)"
+      },
+      {
+        "path": "connor_cli::hooks::HooksCommands",
+        "kind": "EnumMember",
+        "name": "Uninstall",
+        "signature": "Uninstall"
+      },
+      {
+        "path": "connor_cli::hooks::HooksCommands::Uninstall",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: Option<PathBuf>"
+      },
+      {
+        "path": "connor_cli::hooks::Installed",
+        "kind": "EnumMember",
+        "name": "Created",
+        "signature": "Created(PathBuf)"
+      },
+      {
+        "path": "connor_cli::hooks::Installed",
+        "kind": "EnumMember",
+        "name": "Updated",
+        "signature": "Updated(PathBuf)"
+      },
+      {
+        "path": "connor_cli::hooks::Removal",
+        "kind": "EnumMember",
+        "name": "Foreign",
+        "signature": "Foreign(PathBuf)"
+      },
+      {
+        "path": "connor_cli::hooks::Removal",
+        "kind": "EnumMember",
+        "name": "Removed",
+        "signature": "Removed(PathBuf)"
+      },
+      {
         "path": "connor_cli::notify",
         "kind": "Struct",
         "name": "TerminalNotify",
@@ -19055,6 +19277,12 @@
         "kind": "Field",
         "name": "cancelling",
         "signature": "pub cancelling: bool"
+      },
+      {
+        "path": "connor_cli::tui::state::Status",
+        "kind": "Field",
+        "name": "gate_off",
+        "signature": "pub gate_off: Option<String>"
       },
       {
         "path": "connor_cli::tui::state::Status",

@@ -302,6 +302,13 @@ impl StatusLines {
             "Cost       not shown: Connor has no price table".to_string(),
             String::new(),
             format!("Sandbox    {}", s.sandbox),
+            format!(
+                "Turn gate  {}",
+                s.turn_gate
+                    .reason
+                    .as_deref()
+                    .map_or_else(|| "on".to_string(), |r| format!("off: {r}"))
+            ),
         ]);
         if s.mcp.is_empty() {
             lines.push("MCP        none configured".to_string());

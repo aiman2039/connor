@@ -422,6 +422,10 @@ compactAtTokens: number,
  */
 sandbox: string, mcp: Array<McpServerState>, 
 /**
+ * Whether the turn-end gate runs in the thread's root, and why not.
+ */
+turnGate: TurnGateView, 
+/**
  * Problems found while reading the status (e.g. a `.connor.jsonc` that cannot be read).
  */
 notes: Array<string>, 
@@ -491,6 +495,15 @@ export type RunPhase = "idle" | "calling_model" | "running_tools" | "paused" | "
  * What moves a run from one phase to another.
  */
 export type RunEvent = "send" | "command" | "hook_block" | "tool_use" | "end_turn" | "turn_end_block" | "model_error" | "cancel" | "step_limit" | "results" | "needs_approval" | "decision" | "command_done" | "gate_override" | "interrupted";
+
+/**
+ * The gate state in the health and status replies: `turnGate: { on, reason }`.
+ */
+export type TurnGateView = { on: boolean, 
+/**
+ * Why the gate is off; `None` when it is on.
+ */
+reason: string | null, };
 
 /**
  * One configured MCP server of a thread.

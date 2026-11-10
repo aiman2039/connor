@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { effortLine, formatTokens, parseModelArg, statusRows } from './modelCommands.js';
+import { effortLine, formatTokens, gateOffHelp, parseModelArg, statusRows } from './modelCommands.js';
 import type { ThreadStatus } from '../api/types.js';
 
 describe('parseModelArg', () => {
@@ -33,6 +33,7 @@ const status: ThreadStatus = {
   compactAtTokens: 150000,
   sandbox: 'seatbelt',
   mcp: [{ name: 'docs', state: 'running' }],
+  turnGate: { on: false, reason: 'repo not trusted' },
   notes: [],
   run: { machine: 'apps/backend/src/agent.RunPhase', phase: 'idle', last: null },
 };
@@ -54,7 +55,12 @@ describe('status', () => {
     expect(rows.Tokens).toBe('in 2,000 (cache read 10, cache write 0) · out 40');
     expect(rows.Cost).toContain('no price table');
     expect(rows.MCP).toBe('docs: running');
-    const plain = Object.fromEntries(statusRows({ ...status, missingKey: null, effort: null, provider: 'openai', mcp: [], worktree: null }));
+    expect(rows['Turn gate']).toBe('off: repo not trusted');
+    expect(rows['Gate help']).toBe(gateOffHelp('repo not trusted'));
+    expect(gateOffHelp('repo not trusted')).toContain('trust prompt');
+    const plain = Object.fromEntries(statusRows({ ...status, missingKey: null, effort: null, provider: 'openai', mcp: [], worktree: null, turnGate: { on: true, reason: null } }));
+    expect(plain['Turn gate']).toBe('on');
+    expect(plain['Gate help']).toBeUndefined();
     expect(plain.Key).toBeUndefined();
     expect(plain.Effort).toBe('not used by openai');
     expect(plain.MCP).toBe('none configured');
