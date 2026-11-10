@@ -15535,6 +15535,42 @@
         "signature": "pub key: String"
       },
       {
+        "path": "connor_backend::scip::cached",
+        "kind": "Struct",
+        "name": "CachedGraph",
+        "signature": "pub struct CachedGraph"
+      },
+      {
+        "path": "connor_backend::scip::cached::CachedGraph",
+        "kind": "Field",
+        "name": "graph",
+        "signature": "pub graph: ScipGraph"
+      },
+      {
+        "path": "connor_backend::scip::cached::CachedGraph",
+        "kind": "Field",
+        "name": "missing",
+        "signature": "pub missing: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::scip::cached::CachedGraph",
+        "kind": "Field",
+        "name": "stale",
+        "signature": "pub stale: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::scip::cached::CachedGraph",
+        "kind": "Method",
+        "name": "is_empty",
+        "signature": "pub fn is_empty(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::scip::cached::ScipIndex",
+        "kind": "StaticMethod",
+        "name": "cached",
+        "signature": "pub fn cached(workspace_root: &Path) -> Arc<CachedGraph>"
+      },
+      {
         "path": "connor_backend::scip::descriptor",
         "kind": "Struct",
         "name": "SymbolPath",

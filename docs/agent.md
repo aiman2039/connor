@@ -41,6 +41,7 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 | `request_change` | Ask for a change in another component. |
 | `delegate` | Hand a task to a sub-agent in a child component. |
 | `todo` | Keep a checklist for a task with several steps (see [Todo list](#todo-list)). |
+| `scip_query` | Ask the code index (SCIP) of the thread's checkout: `query` = `definitions`, `callers`, `callees` or `references` of `symbol` (`name` or `Type::name`), with `path` (only symbols defined there), `cross_component` (only uses in another component) and `limit`. Each line has file:line and the component that owns the file; files in the scope come first. It reads the index that is already on disk (the worktree's, or the main checkout's for the same sources) and never runs an indexer: an index of older sources is used and the result says so. `refresh: true` builds a current index first; plan mode refuses that form. |
 | `connor_check` | Run `connor check` (every stage) on the files as they are now and get the findings of one component and the components inside it (`component`, default: the one that holds the scope). Changes no files; refused in plan mode, because building the index runs indexers. |
 
 `run_command` runs these without asking (matched on argv): `cargo check`, `cargo test`,
@@ -56,7 +57,8 @@ button in the web composer; `POST /api/agent/threads/{id}/plan {"on": true}`. Sa
 the thread (a fork keeps it; a new thread in the TUI starts in the mode on screen).
 While it is on:
 
-- These run as usual: `read_file`, `list_dir`, `load_rules`, `todo`, and `run_command`
+- These run as usual: `read_file`, `list_dir`, `load_rules`, `todo`, `scip_query` without
+  `refresh` (the index on disk only; no indexer runs), and `run_command`
   with a command that only reads files: `git status`, `git diff`, `git log`, `git show`,
   `rg`, `ls`, `cargo fmt --check`. The denied flags (`--fix`, `--output`, …) still apply.
   The list is `PLAN_COMMANDS` in `apps/backend/src/agent/toolbox/tools.rs`, a subset of the
@@ -64,7 +66,7 @@ While it is on:
   project code (build scripts, proc macros, indexers) is left out, so `cargo check`,
   `cargo clippy`, `cargo test`, `cargo build`, `cargo run` and `connor check` are refused.
 - Everything else is refused **without asking**: `write_file`, `edit_file`,
-  `request_change`, `delegate`, `connor_check`, MCP tools, and other commands. "Allow always" grants do
+  `request_change`, `delegate`, `connor_check`, `scip_query` with `refresh`, MCP tools, and other commands. "Allow always" grants do
   not bypass it. The model gets an error result that says plan mode is on and that it
   should propose a plan.
 - The system prompt gets a `plan mode` part: read, do not change, finish with a plan

@@ -1,5 +1,6 @@
 mod background;
 mod cache;
+mod cached;
 mod descriptor;
 mod no_build;
 mod routes;
@@ -17,6 +18,7 @@ use background::IndexShared;
 pub use background::LiveIndexStatus;
 pub use cache::IndexStatus;
 use cache::{IndexCacheHelpers, IndexError, IndexPlan};
+pub use cached::CachedGraph;
 pub use descriptor::SymbolPath;
 pub(crate) use no_build::NoBuild;
 pub use routes::{RouteDef, RouteHelpers};

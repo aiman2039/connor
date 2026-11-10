@@ -279,6 +279,34 @@ impl IndexCacheHelpers {
         Ok((index, status))
     }
 
+    /// The file of the index for `plan` that is already on disk, and whether it is the one
+    /// for the current sources. Never runs an indexer and changes no file: the cache file
+    /// for the plan's key, else the main checkout's for the same key (a linked worktree),
+    /// else the newest index of older sources in this checkout's cache (not current).
+    pub(super) fn cached(workspace_root: &Path, plan: &IndexPlan) -> Option<(PathBuf, bool)> {
+        let target = Self::file(workspace_root, plan);
+        if target.is_file() {
+            return Some((target, true));
+        }
+        if let Some(file) = WorktreeIndexHelpers::main_file(workspace_root, plan) {
+            return Some((file, true));
+        }
+        let mut older: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(target.parent()?)
+            .ok()?
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "scip"))
+            .filter_map(|path| Some((path.metadata().ok()?.modified().ok()?, path)))
+            .collect();
+        older.sort();
+        older.pop().map(|(_, path)| (path, false))
+    }
+
+    /// Decodes the index file [`Self::cached`] chose; the file is left as it is.
+    pub(super) fn decode(path: &Path) -> Result<scip::types::Index, String> {
+        Self::read(path)
+    }
+
     /// In a linked worktree, the main checkout's cached index for the same key. Read only:
     /// an unreadable file is skipped, not removed, and its time is not touched.
     fn from_main(workspace_root: &Path, plan: &IndexPlan) -> Option<scip::types::Index> {
