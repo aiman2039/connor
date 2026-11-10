@@ -17321,6 +17321,288 @@
         "signature": "pub fn render(report: &CheckReport) -> Result<String, serde_json::Error>"
       },
       {
+        "path": "connor_cli::server",
+        "kind": "Enum",
+        "name": "ServerError",
+        "signature": "pub enum ServerError"
+      },
+      {
+        "path": "connor_cli::server",
+        "kind": "Struct",
+        "name": "Server",
+        "signature": "pub struct Server"
+      },
+      {
+        "path": "connor_cli::server::Server",
+        "kind": "Method",
+        "name": "get",
+        "signature": "pub async fn get(&self, path: &str) -> Result<Value, ServerError>"
+      },
+      {
+        "path": "connor_cli::server::Server",
+        "kind": "Method",
+        "name": "post",
+        "signature": "pub async fn post(&self, path: &str, body: Value) -> Result<Value, ServerError>"
+      },
+      {
+        "path": "connor_cli::server::Server",
+        "kind": "Method",
+        "name": "stream",
+        "signature": "pub async fn stream(&self, path: &str) -> Result<reqwest::Response, ServerError>"
+      },
+      {
+        "path": "connor_cli::server::Server",
+        "kind": "StaticMethod",
+        "name": "connect",
+        "signature": "pub fn connect(url: Option<&str>) -> Result<Self, String>"
+      },
+      {
+        "path": "connor_cli::server::ServerError",
+        "kind": "EnumMember",
+        "name": "Status",
+        "signature": "Status"
+      },
+      {
+        "path": "connor_cli::server::ServerError",
+        "kind": "EnumMember",
+        "name": "Unreachable",
+        "signature": "Unreachable(String)"
+      },
+      {
+        "path": "connor_cli::server::ServerError",
+        "kind": "Method",
+        "name": "reason",
+        "signature": "pub fn reason(&self) -> String"
+      },
+      {
+        "path": "connor_cli::server::ServerError::Status",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_cli::server::ServerError::Status",
+        "kind": "Field",
+        "name": "status",
+        "signature": "pub status: StatusCode"
+      },
+      {
+        "path": "connor_cli::thread",
+        "kind": "Constant",
+        "name": "EXIT_BLOCKED",
+        "signature": "pub const EXIT_BLOCKED: u8"
+      },
+      {
+        "path": "connor_cli::thread",
+        "kind": "Constant",
+        "name": "EXIT_BUSY",
+        "signature": "pub const EXIT_BUSY: u8"
+      },
+      {
+        "path": "connor_cli::thread",
+        "kind": "Constant",
+        "name": "EXIT_ERROR",
+        "signature": "pub const EXIT_ERROR: u8"
+      },
+      {
+        "path": "connor_cli::thread",
+        "kind": "Constant",
+        "name": "EXIT_TIMEOUT",
+        "signature": "pub const EXIT_TIMEOUT: u8"
+      },
+      {
+        "path": "connor_cli::thread",
+        "kind": "Enum",
+        "name": "ThreadCommands",
+        "signature": "pub enum ThreadCommands"
+      },
+      {
+        "path": "connor_cli::thread",
+        "kind": "Enum",
+        "name": "Until",
+        "signature": "pub enum Until"
+      },
+      {
+        "path": "connor_cli::thread",
+        "kind": "Struct",
+        "name": "ThreadArgs",
+        "signature": "pub struct ThreadArgs"
+      },
+      {
+        "path": "connor_cli::thread",
+        "kind": "Struct",
+        "name": "ThreadCommand",
+        "signature": "pub struct ThreadCommand"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommand",
+        "kind": "StaticMethod",
+        "name": "execute",
+        "signature": "pub fn execute(args: &ThreadArgs) -> Result<ExitCode, String>"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands",
+        "kind": "EnumMember",
+        "name": "Approve",
+        "signature": "Approve"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands",
+        "kind": "EnumMember",
+        "name": "Deny",
+        "signature": "Deny"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands",
+        "kind": "EnumMember",
+        "name": "Events",
+        "signature": "Events"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands",
+        "kind": "EnumMember",
+        "name": "List",
+        "signature": "List"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands",
+        "kind": "EnumMember",
+        "name": "New",
+        "signature": "New"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands",
+        "kind": "EnumMember",
+        "name": "Prompt",
+        "signature": "Prompt"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands",
+        "kind": "EnumMember",
+        "name": "Read",
+        "signature": "Read"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands",
+        "kind": "EnumMember",
+        "name": "Wait",
+        "signature": "Wait"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands::Approve",
+        "kind": "Field",
+        "name": "always",
+        "signature": "pub always: bool"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands::Approve",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands::Deny",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands::List",
+        "kind": "Field",
+        "name": "all",
+        "signature": "pub all: bool"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands::List",
+        "kind": "Field",
+        "name": "json",
+        "signature": "pub json: bool"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands::New",
+        "kind": "Field",
+        "name": "no_worktree",
+        "signature": "pub no_worktree: bool"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands::New",
+        "kind": "Field",
+        "name": "prompt",
+        "signature": "pub prompt: String"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands::New",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: String"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands::Prompt",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands::Prompt",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands::Read",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands::Read",
+        "kind": "Field",
+        "name": "json",
+        "signature": "pub json: bool"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands::Read",
+        "kind": "Field",
+        "name": "last",
+        "signature": "pub last: usize"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands::Wait",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands::Wait",
+        "kind": "Field",
+        "name": "timeout",
+        "signature": "pub timeout: Option<u64>"
+      },
+      {
+        "path": "connor_cli::thread::ThreadCommands::Wait",
+        "kind": "Field",
+        "name": "until",
+        "signature": "pub until: Until"
+      },
+      {
+        "path": "connor_cli::thread::Until",
+        "kind": "EnumMember",
+        "name": "Blocked",
+        "signature": "Blocked"
+      },
+      {
+        "path": "connor_cli::thread::Until",
+        "kind": "EnumMember",
+        "name": "Done",
+        "signature": "Done"
+      },
+      {
+        "path": "connor_cli::thread::Until",
+        "kind": "EnumMember",
+        "name": "Idle",
+        "signature": "Idle"
+      },
+      {
         "path": "connor_cli::trace",
         "kind": "Enum",
         "name": "TraceCommands",
