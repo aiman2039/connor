@@ -270,7 +270,8 @@ impl LayeredSettings {
         Self::global().map(Self::managed_locks).unwrap_or_default()
     }
 
-    fn managed_locks(&self) -> Vec<SettingLock> {
+    /// The keys that the managed file of these settings locks.
+    pub fn managed_locks(&self) -> Vec<SettingLock> {
         let Some((managed, value)) = self
             .layer(SettingsLayer::Managed)
             .and_then(|m| Some((m, m.value.as_ref()?)))

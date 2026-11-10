@@ -841,6 +841,10 @@ model (`openai/gpt-5`), or a CLI instance (`cli:claude-home`):
   you allow it per account. Other skipped targets are logged with the reason.
 - Applies to new threads from the web UI and `POST /api/agent/threads` (also `connor
   thread`), and to `connor tui` (`/new`, `/issue`). `connor chat` does not fall back.
+- A managed lock wins (owner decision in #76): when `~/.connor/settings.managed.jsonc`
+  locks `model.provider` (which also covers its API instances, `openrouter:work`), no
+  thread moves and the run ends with the usual rate-limit error; a target on another model
+  than a locked `model.name` is skipped.
 
 ## Per-thread models
 

@@ -4525,6 +4525,12 @@
       {
         "path": "connor_backend::agent::threads::fallback::FallbackInput",
         "kind": "Field",
+        "name": "locks",
+        "signature": "pub locks: &'a [SettingLock]"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback::FallbackInput",
+        "kind": "Field",
         "name": "now_ms",
         "signature": "pub now_ms: u64"
       },
@@ -4562,7 +4568,7 @@
         "path": "connor_backend::agent::threads::fallback::ModelFallback",
         "kind": "StaticMethod",
         "name": "new_thread",
-        "signature": "pub fn new_thread(root: &Path, provider: &str, setting: Option<&str>, has_key: &dyn Fn(Provider) -> bool) -> Option<FallbackChoice>"
+        "signature": "pub fn new_thread(root: &Path, provider: &str, has_key: &dyn Fn(Provider) -> bool) -> Option<FallbackChoice>"
       },
       {
         "path": "connor_backend::agent::threads::fallback::ModelFallback",
@@ -8965,6 +8971,12 @@
         "kind": "Field",
         "name": "value",
         "signature": "pub value: String"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "Method",
+        "name": "managed_locks",
+        "signature": "pub fn managed_locks(&self) -> Vec<SettingLock>"
       },
       {
         "path": "connor_backend::config::layers::LayeredSettings",
