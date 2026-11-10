@@ -42,7 +42,7 @@ import { InspectorTab, openLabel } from './InspectorTab.js';
 import { ScopedQueue } from './ScopedQueue.js';
 import { DsmView } from './dsm/DsmView.js';
 import { MachineList } from './machines/MachineList.js';
-import { findMachine } from './machines/machineView.js';
+import { findMachine, machineViewKey } from './machines/machineView.js';
 import { MachineDiagram } from './machines/MachineDiagram.js';
 import { SettingsTab } from './SettingsTab.js';
 import { displayScope } from './chart/chartView.js';
@@ -364,6 +364,7 @@ export default function App() {
   // The open state machine diagram takes the center view; opening its spec leaves it.
   const machineCenter = machineOpen && checkData && (
     <MachineDiagram
+      key={machineViewKey(machineOpen)}
       {...machineOpen}
       check={checkData}
       onOpenFile={(path, line) => {

@@ -26237,6 +26237,12 @@
       {
         "path": "apps/frontend/src/attention/useAttention",
         "kind": "Function",
+        "name": "followAttentionReport",
+        "signature": "function followAttentionReport(onReport: (report: AttentionReport) => void): () => void"
+      },
+      {
+        "path": "apps/frontend/src/attention/useAttention",
+        "kind": "Function",
         "name": "useAttention",
         "signature": "function useAttention(): { report: AttentionReport | null; nowMs: number }"
       }
@@ -31255,6 +31261,12 @@
         "kind": "Function",
         "name": "machineSummary",
         "signature": "function machineSummary(model: Pick<MachineModel, 'edges'>): string"
+      },
+      {
+        "path": "apps/frontend/src/machines/machineView",
+        "kind": "Function",
+        "name": "machineViewKey",
+        "signature": "function machineViewKey(open: { component: string; machine: Pick<SpecMachine, 'name'> }): string"
       },
       {
         "path": "apps/frontend/src/machines/machineView",
