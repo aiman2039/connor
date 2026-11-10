@@ -1,7 +1,7 @@
 import type { RefObject } from 'react';
 
 import type { AgentThreadHeader, AgentThreadView, ChangeRequest, WorktreeDiff } from '../../api/types.js';
-import { STARTER_PROMPTS, clip, delegationLine, delegationOf, describeToolCall, diffLineClass, eventNote, requestOrigin } from '../agentView.js';
+import { STARTER_PROMPTS, clip, delegationLine, delegationOf, describeToolCall, diffLineClass, eventNote, liveReasoningTail, requestOrigin, type LiveReply } from '../agentView.js';
 import { attachmentUrl, imageCaption } from '../imageAttach.js';
 import { keyOf, type ForkDraft } from './panelLogic.js';
 
@@ -12,6 +12,8 @@ interface Props {
   requestsOpen: boolean;
   busy: string;
   running: boolean;
+  /** The reply of the model call in progress, as it streams. */
+  live: LiveReply;
   diff: WorktreeDiff | null;
   /** `/clear`: the first entry shown. */
   shownFrom: number;
@@ -28,7 +30,7 @@ interface Props {
 
 /** The open thread's change requests, worktree diff, notices, transcript and notes. */
 export function Transcript(p: Props) {
-  const { thread, threads, requests, requestsOpen, busy, running, diff, shownFrom, setClearedAt, notes, threadModel, composerRef, setInput, setForkDraft, open, acceptRequest, dismissRequest } = p;
+  const { thread, threads, requests, requestsOpen, busy, running, live, diff, shownFrom, setClearedAt, notes, threadModel, composerRef, setInput, setForkDraft, open, acceptRequest, dismissRequest } = p;
   return (
     <>
       {requestsOpen && requests.length > 0 && (
@@ -195,6 +197,17 @@ export function Transcript(p: Props) {
               );
           }
         })}
+        {live.reasoning.trim() && (
+          <div className="agent-live-reasoning" aria-label="The model's reasoning, live">
+            {liveReasoningTail(live.reasoning)}
+          </div>
+        )}
+        {live.text.trim() && (
+          <div className="chat-msg assistant agent-live" aria-live="polite">
+            <span className="chat-role">assistant</span>
+            <span className="agent-text">{live.text}</span>
+          </div>
+        )}
       </div>
 
       {notes.map((note, i) => (

@@ -401,6 +401,10 @@ export type AgentEvent =
   | { type: 'step_limit'; steps: number }
   | { type: 'hook'; event: string; command: string; outcome: string; text: string | null }
   | { type: 'done'; stop: unknown }
+  /** A piece of the reply (or of the model's reasoning) while the model call streams. */
+  | { type: 'message_delta' | 'reasoning_delta'; text: string }
+  /** The stream broke and the model call starts again: the pieces so far are void. */
+  | { type: 'stream_reset' }
   /** The run machine took a transition. */
   | ({ type: 'phase' } & RunPhaseView)
   | { type: string; [key: string]: unknown };

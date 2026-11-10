@@ -131,6 +131,29 @@ Each transition of the run machine (`RunPhase`, the `machine agent_run` of the a
 /api/agent/threads/{id}/status` has the same object as `run`, from the saved thread.
 `machine` is the spec `enum` endpoint, so a frontend finds the machine without a fixed name.
 
+## Live output
+
+A model call streams (Anthropic Messages and OpenAI Responses, as server-sent events).
+While it runs, the run sends the pieces as events: `{"type": "message_delta", "text":
+…}` for the reply and `{"type": "reasoning_delta", "text": …}` for the model's reasoning,
+when the provider shows it (Anthropic first-party requests ask for a summary with
+`thinking.display: "summarized"`; a proxy and OpenAI send reasoning text only when they
+choose to). `{"type": "stream_reset"}` means the stream broke and the call starts again
+(one more try): the pieces so far are void. The full text follows as a `message` event.
+
+The pieces are for display only. They are not saved, not sent to the model, and not in
+the `events` of a run's response; the saved turn is rebuilt from the whole stream, so it
+is the same as without a stream. A cancel closes the stream at once.
+
+- Web UI: the Agent panel shows the reasoning (its end) and the reply as they grow, until
+  the transcript has the full reply.
+- `connor tui`: the same, under the transcript (`thinking ›`, then `connor ›`).
+- `connor chat`: reasoning lines start with `~ `; the reply is written as it comes.
+- `connor acp`: `agent_message_chunk` and `agent_thought_chunk` updates per piece; the
+  full message is not sent a second time.
+
+A replay (`CONNOR_REPLAY`) and CLI instances send no pieces.
+
 The thread is saved after each step. A server restart leaves the last saved step: tool
 calls with no result are answered "interrupted" the next time the thread runs (the
 transcript shows them), and the thread goes on. `connor spec replay` shows the run as

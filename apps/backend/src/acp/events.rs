@@ -29,6 +29,9 @@ pub(super) struct EventMapper {
     live: bool,
     /// File edits waiting for their result, by tool call id.
     edits: HashMap<String, FileEdit>,
+    /// The text of the model call in progress went out as pieces (`MessageDelta`): its
+    /// `Message` events are not sent again.
+    streamed: bool,
 }
 
 struct FileEdit {
@@ -42,12 +45,28 @@ impl EventMapper {
             thread_root,
             live,
             edits: HashMap::new(),
+            streamed: false,
         }
     }
 
     pub(super) fn map(&mut self, event: AgentEvent) -> Option<SessionUpdate> {
         match event {
+            AgentEvent::Message { .. } if self.streamed => None,
             AgentEvent::Message { text } => Some(Self::message(text)),
+            AgentEvent::MessageDelta { text } => {
+                self.streamed = true;
+                Some(Self::message(text))
+            }
+            AgentEvent::ReasoningDelta { text } => Some(Self::thought(text)),
+            // An editor cannot take chunks back: say that the text starts again.
+            AgentEvent::StreamReset => Some(Self::thought(
+                "The connection to the model broke; the reply starts again.".to_string(),
+            )),
+            // Every model call ends with a phase change.
+            AgentEvent::Phase(_) => {
+                self.streamed = false;
+                None
+            }
             AgentEvent::ToolCall { id, name, input } => Some(self.tool_call(&id, &name, input)),
             AgentEvent::ToolResult {
                 id,
@@ -120,12 +139,8 @@ impl EventMapper {
             // Shown through `session/request_permission`; context, usage and the run phase
             // are not shown.
             AgentEvent::PermissionRequest { .. }
-            | AgentEvent::MessageDelta { .. }
-            | AgentEvent::ReasoningDelta { .. }
-            | AgentEvent::StreamReset
             | AgentEvent::Context { .. }
-            | AgentEvent::Usage { .. }
-            | AgentEvent::Phase(_) => None,
+            | AgentEvent::Usage { .. } => None,
         }
     }
 
@@ -237,9 +252,14 @@ impl EventMapper {
 /// chunk, and an editor appends a chunk to the one before it of the same kind, so two
 /// messages in a row would run together ("Done.Next."). A chunk that follows a chunk of
 /// the same kind starts with a blank line.
+///
+/// The pieces of a model call that streams ([`Self::piece`]) are one message: only the
+/// first piece gets the blank line.
 #[derive(Default)]
 pub(super) struct ChunkJoiner {
     last: Option<ChunkKind>,
+    /// The kind of the streamed message the last piece belongs to.
+    streaming: Option<ChunkKind>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -250,7 +270,29 @@ enum ChunkKind {
 }
 
 impl ChunkJoiner {
+    /// A piece of a streamed message: joined like a new chunk when it starts the message,
+    /// sent as it is when it goes on with the message of the piece before it.
+    pub(super) fn piece(&mut self, update: SessionUpdate) -> SessionUpdate {
+        let kind = match &update {
+            SessionUpdate::AgentMessageChunk(_) => Some(ChunkKind::Agent),
+            SessionUpdate::AgentThoughtChunk(_) => Some(ChunkKind::Thought),
+            _ => None,
+        };
+        if kind.is_some() && self.streaming == kind && self.last == kind {
+            return update;
+        }
+        let update = self.join(update);
+        self.streaming = kind;
+        update
+    }
+
+    /// The model call ended: the next piece starts a new message.
+    pub(super) fn end_stream(&mut self) {
+        self.streaming = None;
+    }
+
     pub(super) fn join(&mut self, mut update: SessionUpdate) -> SessionUpdate {
+        self.streaming = None;
         let (kind, chunk) = match &mut update {
             SessionUpdate::UserMessageChunk(chunk) => (ChunkKind::User, chunk),
             SessionUpdate::AgentMessageChunk(chunk) => (ChunkKind::Agent, chunk),
@@ -426,6 +468,73 @@ mod tests {
         joiner.join(EventMapper::message("x".into()));
         joiner.join(EventMapper::started("c1"));
         assert_eq!(text(joiner.join(EventMapper::message("y".into()))), "y");
+    }
+
+    /// A streamed reply goes out piece by piece as one message, and its full `Message`
+    /// event is not sent a second time.
+    #[test]
+    fn stream_pieces_are_one_message_and_the_full_message_is_not_repeated() {
+        let dir = root("pieces");
+        let mut mapper = EventMapper::new(dir.to_path_buf(), true);
+        let mut joiner = ChunkJoiner::default();
+        let text = |update: SessionUpdate| match update {
+            SessionUpdate::AgentMessageChunk(chunk) => match chunk.content {
+                ContentBlock::Text(text) => format!("message:{}", text.text),
+                _ => unreachable!(),
+            },
+            SessionUpdate::AgentThoughtChunk(chunk) => match chunk.content {
+                ContentBlock::Text(text) => format!("thought:{}", text.text),
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        };
+        let delta = |t: &str| AgentEvent::MessageDelta {
+            text: t.to_string(),
+        };
+        let reasoning = |t: &str| AgentEvent::ReasoningDelta {
+            text: t.to_string(),
+        };
+        let message = |t: &str| AgentEvent::Message {
+            text: t.to_string(),
+        };
+        let phase = || AgentEvent::Phase(crate::agent::RunMachine::default().view());
+        joiner.join(EventMapper::message("Before.".into()));
+        let mut sent = Vec::new();
+        for event in [
+            reasoning("think "),
+            reasoning("more"),
+            delta("Hel"),
+            delta("lo"),
+        ] {
+            sent.push(text(joiner.piece(mapper.map(event).unwrap())));
+        }
+        assert_eq!(
+            sent,
+            [
+                "thought:think ",
+                "thought:more",
+                "message:Hel",
+                "message:lo"
+            ]
+        );
+        // The full text of the streamed call is already on screen.
+        assert!(mapper.map(message("Hello")).is_none());
+        assert!(mapper.map(phase()).is_none());
+        joiner.end_stream();
+        // The next call starts a new message; a call that did not stream sends its text.
+        assert_eq!(
+            text(joiner.piece(mapper.map(delta("Next")).unwrap())),
+            "message:\n\nNext"
+        );
+        assert!(mapper.map(phase()).is_none());
+        assert_eq!(
+            text(joiner.join(mapper.map(message("Whole.")).unwrap())),
+            "message:\n\nWhole."
+        );
+        assert!(matches!(
+            mapper.map(AgentEvent::StreamReset),
+            Some(SessionUpdate::AgentThoughtChunk(_))
+        ));
     }
 
     #[test]

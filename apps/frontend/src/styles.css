@@ -2191,6 +2191,15 @@ button.sm {
   font-size: var(--fs-sm);
   color: var(--warn);
 }
+/* The model's reasoning while its call streams; the full reply replaces it. */
+.agent-live-reasoning {
+  font-size: var(--fs-sm);
+  font-style: italic;
+  color: var(--muted);
+  padding: 2px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .agent-input {
   position: relative;
   display: grid;

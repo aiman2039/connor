@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { IDLE_RUN, byAttention, rateLimitText, runStateReducer, statusPrefix, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip } from './agentView.js';
-import type { AgentThreadHeader, AgentThreadStatus, TranscriptEntry } from '../api/types.js';
+import { IDLE_RUN, NO_LIVE_REPLY, byAttention, isStreamPiece, liveReasoningTail, liveReplySaved, liveReplyStep, rateLimitText, runStateReducer, statusPrefix, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip } from './agentView.js';
+import type { AgentEvent, AgentThreadHeader, AgentThreadStatus, TranscriptEntry } from '../api/types.js';
 
 describe('agent view helpers', () => {
   it('scopes folders to themselves and files to their folder', () => {
@@ -337,5 +337,39 @@ describe('runStateReducer', () => {
     expect(running.kind).toBe('running');
     // The run ends, then the operation's `finally` clears nothing further.
     expect(runStateReducer(runStateReducer(running, { type: 'run-end' }), { type: 'op-end' })).toEqual(IDLE_RUN);
+  });
+});
+
+describe('the live reply of a model call that streams', () => {
+  const run = (events: AgentEvent[], from = NO_LIVE_REPLY) => events.reduce(liveReplyStep, from);
+  const text = (t: string): AgentEvent => ({ type: 'message_delta', text: t });
+  const reasoning = (t: string): AgentEvent => ({ type: 'reasoning_delta', text: t });
+
+  it('grows piece by piece and is dropped when the stream starts again', () => {
+    const live = run([reasoning('look '), reasoning('first'), text('Hel'), text('lo')]);
+    expect(live).toEqual({ text: 'Hello', reasoning: 'look first', settled: false });
+    expect(run([{ type: 'stream_reset' }, text('Again')], live)).toEqual({ text: 'Again', reasoning: '', settled: false });
+    expect(run([{ type: 'usage', usage: {} }], live)).toBe(live);
+  });
+
+  it('stays until the saved transcript has the reply, then gives way to it', () => {
+    const live = run([text('Hello')]);
+    // An older transcript read (before the call ended) keeps the live text on screen.
+    expect(liveReplySaved(live)).toBe(live);
+    const ended = run([{ type: 'message', text: 'Hello' }, { type: 'phase', machine: 'm', phase: 'ended', last: null }], live);
+    expect(ended).toEqual({ text: 'Hello', reasoning: '', settled: true });
+    expect(liveReplySaved(ended)).toBe(NO_LIVE_REPLY);
+    // The next model call starts a new reply.
+    expect(run([text('Next')], ended)).toEqual({ text: 'Next', reasoning: '', settled: false });
+    // A call with no pieces settles nothing.
+    expect(run([{ type: 'tool_call', id: 'c', name: 'n', input: {} }])).toBe(NO_LIVE_REPLY);
+  });
+
+  it('names the pieces, which are never kept, and shows the end of long reasoning', () => {
+    expect([text('a'), reasoning('b'), { type: 'stream_reset' }, { type: 'message', text: 'a' }].map(isStreamPiece)).toEqual([true, true, true, false]);
+    expect(liveReasoningTail(' short ')).toBe('short');
+    const long = `${'x'.repeat(700)}\nlast line`;
+    expect(liveReasoningTail(long)).toBe('…last line');
+    expect(liveReasoningTail('y'.repeat(700))).toBe(`…${'y'.repeat(600)}`);
   });
 });

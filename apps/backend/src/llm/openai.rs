@@ -156,6 +156,9 @@ struct OpenAiStream {
     items: std::collections::BTreeMap<u64, Value>,
     /// True once a reasoning piece was shown: the next summary part starts a new paragraph.
     reasoned: bool,
+    /// The output item and content part of the last text piece: the first piece of the
+    /// next one starts a new paragraph on screen.
+    last_text: Option<(u64, u64)>,
 }
 
 impl StreamAssembler for OpenAiStream {
@@ -166,7 +169,18 @@ impl StreamAssembler for OpenAiStream {
     ) -> Result<(), Value> {
         let delta = || HttpHelpers::str_field(data, "delta");
         match data.get("type").and_then(Value::as_str) {
-            Some("response.output_text.delta") => on_delta(ModelDelta::Text(delta())),
+            Some("response.output_text.delta") => {
+                let index = |key: &str| data.get(key).and_then(Value::as_u64).unwrap_or(0);
+                let part = (index("output_index"), index("content_index"));
+                if self
+                    .last_text
+                    .replace(part)
+                    .is_some_and(|last| last != part)
+                {
+                    on_delta(ModelDelta::Text("\n\n".to_string()));
+                }
+                on_delta(ModelDelta::Text(delta()));
+            }
             Some("response.reasoning_summary_text.delta" | "response.reasoning_text.delta") => {
                 self.reasoned = true;
                 on_delta(ModelDelta::Reasoning(delta()));
@@ -203,6 +217,7 @@ impl StreamAssembler for OpenAiStream {
             response,
             items,
             reasoned: _,
+            last_text: _,
         } = self;
         let mut response = response.unwrap_or_else(|| json!({}));
         let empty = response
@@ -666,6 +681,7 @@ mod tests {
             json!({ "type": "response.reasoning_summary_text.delta", "delta": "Read." }),
             json!({ "type": "response.output_text.delta", "output_index": 1, "delta": "let me " }),
             json!({ "type": "response.output_text.delta", "output_index": 1, "delta": "look" }),
+            json!({ "type": "response.output_text.delta", "output_index": 3, "delta": "More." }),
             json!({ "type": "response.function_call_arguments.delta", "output_index": 2, "delta": "{\"path\"" }),
         ];
         // Out of order on purpose: the index decides the place.
@@ -705,6 +721,8 @@ mod tests {
                     ModelDelta::Reasoning("Read.".to_string()),
                     ModelDelta::Text("let me ".to_string()),
                     ModelDelta::Text("look".to_string()),
+                    ModelDelta::Text("\n\n".to_string()),
+                    ModelDelta::Text("More.".to_string()),
                 ]
             );
             let response =
@@ -774,7 +792,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
-        assert_eq!(deltas.len(), 5);
+        assert_eq!(deltas.len(), 7);
         assert_eq!(response.stop, StopReason::EndTurn);
         assert_eq!(
             response.message.content,

@@ -75,6 +75,60 @@ export function unloggedSkips(skipped: readonly { path: string; reason: string }
 
 /** Lines worth showing from a run besides the transcript: the context receipt and a
  * blocked prompt. Notice events (see `eventNote`) are in the transcript. */
+/** The reply of the model call in progress, as it streams (`message_delta`,
+ * `reasoning_delta`). `settled`: the call ended, so the saved transcript has (or will
+ * soon have) this text; the next piece starts a new reply. */
+export interface LiveReply {
+  text: string;
+  reasoning: string;
+  settled: boolean;
+}
+
+export const NO_LIVE_REPLY: LiveReply = { text: '', reasoning: '', settled: false };
+
+/** The live reasoning shows at most this many characters (its end). */
+const LIVE_REASONING_CHARS = 600;
+
+/** True for the pieces of a model call that streams: shown live, never kept. */
+export function isStreamPiece(event: AgentEvent): boolean {
+  return event.type === 'message_delta' || event.type === 'reasoning_delta' || event.type === 'stream_reset';
+}
+
+/** The live reply after `event`. */
+export function liveReplyStep(live: LiveReply, event: AgentEvent): LiveReply {
+  const piece = 'text' in event && typeof event.text === 'string' ? event.text : '';
+  const base = live.settled ? NO_LIVE_REPLY : live;
+  switch (event.type) {
+    case 'message_delta':
+      return { ...base, text: base.text + piece };
+    case 'reasoning_delta':
+      return { ...base, reasoning: base.reasoning + piece };
+    case 'stream_reset':
+      return NO_LIVE_REPLY;
+    // The full reply, a tool call or the end of the model call (a phase change).
+    case 'message':
+    case 'tool_call':
+    case 'phase':
+      return live.text || live.reasoning ? { ...live, settled: true } : live;
+    default:
+      return live;
+  }
+}
+
+/** The live reply once the view shows a transcript read after the call ended. */
+export function liveReplySaved(live: LiveReply): LiveReply {
+  return live.settled ? NO_LIVE_REPLY : live;
+}
+
+/** The end of the live reasoning, cut at a line start when there is one. */
+export function liveReasoningTail(reasoning: string): string {
+  const text = reasoning.trim();
+  if (text.length <= LIVE_REASONING_CHARS) return text;
+  const tail = text.slice(-LIVE_REASONING_CHARS);
+  const line = tail.indexOf('\n');
+  return `…${line >= 0 && line < tail.length - 1 ? tail.slice(line + 1) : tail}`;
+}
+
 export function runNotes(response: Pick<AgentRunResponse, 'end' | 'events'>): string[] {
   const notes: string[] = [];
   for (const event of response.events as AgentEvent[]) {

@@ -14,7 +14,7 @@ use connor_backend::agent::{
 use connor_backend::llm::{ModelPool, ModelSettings, ProviderInstances, SystemHost, Usage};
 use tokio::sync::mpsc;
 
-use crate::chat::{Input, Out, Render};
+use crate::chat::{Input, LiveLine, Out, Render};
 
 /// What `connor chat` passes for a CLI thread.
 pub(crate) struct InstanceChat<'a> {
@@ -128,9 +128,10 @@ impl InstanceCommand {
             .run(tx);
             let show = async {
                 let mut usage = Usage::default();
+                let mut live = LiveLine::default();
                 while let Some(event) = rx.recv().await {
                     match event {
-                        CliEvent::Agent(event) => Render::event(&event, &mut usage),
+                        CliEvent::Agent(event) => Render::event(&event, &mut usage, &mut live),
                         CliEvent::State(_) => {}
                         CliEvent::Ask { ask, reply } => {
                             let decision = tokio::task::spawn_blocking(move || Self::decide(&ask))

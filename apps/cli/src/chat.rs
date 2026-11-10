@@ -475,13 +475,15 @@ impl Session<'_> {
 
     async fn turn(&mut self, text: &str) -> Result<(), String> {
         let mut usage = Usage::default();
+        let mut live = LiveLine::default();
         let result = self
             .runner
             .runner(&self.thread_root)
             .send(&mut self.thread, text, &mut |event| {
-                Render::event(&event, &mut usage);
+                Render::event(&event, &mut usage, &mut live);
             })
             .await;
+        live.end();
         self.add_usage(usage);
         self.after(result).await
     }
@@ -490,6 +492,7 @@ impl Session<'_> {
         while let Some(pending) = &self.thread.pending {
             let decision = Input::decision(pending.approval())?;
             let mut usage = Usage::default();
+            let mut live = LiveLine::default();
             let input = DecideInput {
                 header: &self.header,
                 thread: &mut self.thread,
@@ -499,9 +502,10 @@ impl Session<'_> {
                 .runner
                 .runner(&self.thread_root)
                 .decide(input, &mut |event| {
-                    Render::event(&event, &mut usage);
+                    Render::event(&event, &mut usage, &mut live);
                 })
                 .await;
+            live.end();
             self.add_usage(usage);
             self.save()?;
             self.show_filed();
@@ -568,10 +572,93 @@ impl Session<'_> {
     }
 }
 
+/// What kind of piece the open output line holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Piece {
+    Reasoning,
+    Text,
+}
+
+/// The output line of a model call that streams: its pieces are written as they come,
+/// with no line end, so the next event must first end the line.
+#[derive(Debug, Default)]
+pub(crate) struct LiveLine {
+    open: Option<Piece>,
+    /// The text of this model call is on screen: its `Message` is not printed again.
+    text_shown: bool,
+}
+
+impl LiveLine {
+    /// The mark in front of streamed reasoning.
+    const REASONING: &'static str = "~ ";
+
+    /// What to write for `event` before anything else, and whether the event still
+    /// prints its own line.
+    fn step(&mut self, event: &AgentEvent) -> (String, bool) {
+        match event {
+            AgentEvent::ReasoningDelta { text } => {
+                let lead = match self.open.replace(Piece::Reasoning) {
+                    Some(Piece::Reasoning) => String::new(),
+                    Some(Piece::Text) => format!("\n{}", Self::REASONING),
+                    None => Self::REASONING.to_string(),
+                };
+                // A piece may hold line ends: each line keeps the mark.
+                let text = text.replace('\n', &format!("\n{}", Self::REASONING));
+                (format!("{lead}{text}"), false)
+            }
+            AgentEvent::MessageDelta { text } => {
+                let lead = match self.open.replace(Piece::Text) {
+                    Some(Piece::Reasoning) => "\n",
+                    Some(Piece::Text) | None => "",
+                };
+                self.text_shown = true;
+                (format!("{lead}{text}"), false)
+            }
+            AgentEvent::StreamReset => {
+                self.text_shown = false;
+                (
+                    format!(
+                        "{}! the connection to the model broke; the reply starts again\n",
+                        self.close()
+                    ),
+                    false,
+                )
+            }
+            AgentEvent::Message { .. } => (self.close().to_string(), !self.text_shown),
+            // Every model call ends with a phase change.
+            AgentEvent::Phase(_) => {
+                self.text_shown = false;
+                (self.close().to_string(), true)
+            }
+            _ => (self.close().to_string(), true),
+        }
+    }
+
+    /// Ends the open line, if any.
+    fn close(&mut self) -> &'static str {
+        match self.open.take() {
+            Some(_) => "\n",
+            None => "",
+        }
+    }
+
+    /// The run ended: ends the open line.
+    pub(crate) fn end(&mut self) {
+        Out::text(self.close());
+    }
+}
+
 pub(crate) struct Render;
 
 impl Render {
-    pub(crate) fn event(event: &AgentEvent, usage: &mut Usage) {
+    pub(crate) fn event(event: &AgentEvent, usage: &mut Usage, live: &mut LiveLine) {
+        let (lead, shown) = live.step(event);
+        if !lead.is_empty() {
+            Out::text(&lead);
+        }
+        if !shown {
+            return;
+        }
         match event {
             AgentEvent::Message { text } => Out::line(text),
             AgentEvent::ToolCall { name, input, .. } => {
@@ -674,7 +761,7 @@ impl Render {
                     Out::line(&format!("  {} {}", item.status.mark(), item.text));
                 }
             }
-            // The transcript already shows what the run does.
+            // The pieces are written by `LiveLine`; the phase is not shown.
             AgentEvent::MessageDelta { .. }
             | AgentEvent::ReasoningDelta { .. }
             | AgentEvent::StreamReset
@@ -781,5 +868,59 @@ impl Out {
         let mut stdout = std::io::stdout();
         let _ = write!(stdout, "{text}");
         let _ = stdout.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use connor_backend::agent::RunMachine;
+
+    use super::*;
+
+    /// What `connor chat` writes for a run of events, without the events' own lines.
+    fn written(events: &[AgentEvent]) -> (String, Vec<bool>) {
+        let mut live = LiveLine::default();
+        let mut out = String::new();
+        let mut shown = Vec::new();
+        for event in events {
+            let (lead, show) = live.step(event);
+            out.push_str(&lead);
+            shown.push(show);
+        }
+        out.push_str(live.close());
+        (out, shown)
+    }
+
+    #[test]
+    fn stream_pieces_are_written_live_and_the_full_message_is_not_repeated() {
+        let delta = |t: &str| AgentEvent::MessageDelta {
+            text: t.to_string(),
+        };
+        let reasoning = |t: &str| AgentEvent::ReasoningDelta {
+            text: t.to_string(),
+        };
+        let message = |t: &str| AgentEvent::Message {
+            text: t.to_string(),
+        };
+        let phase = || AgentEvent::Phase(RunMachine::default().view());
+        let (out, shown) = written(&[
+            reasoning("plan\nthe "),
+            reasoning("work"),
+            delta("Hel"),
+            delta("lo"),
+            message("Hello"),
+            phase(),
+            // The next call does not stream: its message is printed.
+            message("Whole."),
+        ]);
+        assert_eq!(out, "~ plan\n~ the work\nHello\n");
+        assert_eq!(shown, [false, false, false, false, false, true, true]);
+
+        let (out, shown) = written(&[delta("par"), AgentEvent::StreamReset, delta("full")]);
+        assert_eq!(
+            out,
+            "par\n! the connection to the model broke; the reply starts again\nfull\n"
+        );
+        assert_eq!(shown, [false, false, false]);
     }
 }
