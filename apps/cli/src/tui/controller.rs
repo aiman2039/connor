@@ -13,14 +13,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, AgentThread, CliStates, Decision, FALLBACK_ENV, FallbackChoice,
-    ForgeItem, ForgeStart, ForkHelpers, ForkInput, Gh, ModelFallback, NewWorktree, RunCancel,
-    RunEnd, ThreadHeader, ThreadLock, ThreadRunStatus, ThreadStore, ThreadSummary, ThreadWorktree,
+    AgentEvent, AgentRunner, AgentThread, CliStates, Decision, FallbackChoice, ForgeItem,
+    ForgeStart, ForkHelpers, ForkInput, Gh, ModelFallback, NewWorktree, RunCancel, RunEnd,
+    ThreadHeader, ThreadLock, ThreadRunStatus, ThreadStore, ThreadSummary, ThreadWorktree,
     TurnGateHelpers, WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
-use connor_backend::config::{HarnessConfig, LayeredSettings};
+use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{ApiAccount, ModelClient, ModelPool, ModelSettings, Provider};
 use connor_backend::routes::{ImportedThreadModel, LegacyThreadImport};
 use connor_backend::scip::ScipIndex;
@@ -701,10 +701,8 @@ impl Controller {
             .map_err(|err| format!("{err}; set it or start with another --provider"))?;
         let effort = &self.defaults.settings.effort;
         let provider = self.defaults.settings.provider.as_str();
-        let setting = LayeredSettings::var(FALLBACK_ENV);
         let has_key = |p| self.models.has_key(p);
-        let fallback =
-            ModelFallback::new_thread(&self.root, provider, setting.as_deref(), &has_key);
+        let fallback = ModelFallback::new_thread(&self.root, provider, &has_key);
         let model = match &fallback {
             Some(f) => (f.provider.clone(), f.model.clone(), None),
             None => (

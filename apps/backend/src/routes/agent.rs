@@ -13,9 +13,9 @@ use serde_json::Value;
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore, CliStates,
-    Decision, DisplayHelpers, DisplayItem, FALLBACK_ENV, ForgeItem, ForgeRef, ForgeStart,
-    ForkHelpers, ForkInput, Gh, HandoffHelpers, ModelFallback, NewWorktree, PromptPreview, RunEnd,
-    RunLimits, StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus, ThreadStore,
+    Decision, DisplayHelpers, DisplayItem, ForgeItem, ForgeRef, ForgeStart, ForkHelpers, ForkInput,
+    Gh, HandoffHelpers, ModelFallback, NewWorktree, PromptPreview, RunEnd, RunLimits,
+    StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus, ThreadStore,
     ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers, WorktreeScriptHelpers,
 };
 use crate::config::{LayeredSettings, SettingLock};
@@ -469,10 +469,9 @@ impl RouteHelpers {
             let choice = Self::choose_model(state, model, None)?;
             (choice.account().label(), choice.model)
         };
-        let setting = LayeredSettings::var(FALLBACK_ENV);
         let has_key = |p| state.models.has_key(p);
         let root = Self::canonical_root(state)?;
-        let fallback = ModelFallback::new_thread(&root, &provider, setting.as_deref(), &has_key);
+        let fallback = ModelFallback::new_thread(&root, &provider, &has_key);
         let (provider, model) = fallback
             .as_ref()
             .map_or((provider, model), |f| (f.provider.clone(), f.model.clone()));

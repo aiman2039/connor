@@ -9,12 +9,18 @@
 //!
 //! Only a new thread moves, and it gets a notice that says why. A running or saved thread
 //! never changes its provider.
+//!
+//! A managed lock wins: when `~/.connor/settings.managed.jsonc` locks `model.provider`, no
+//! thread moves (the lock covers its API instances too, `openrouter:work`), and a target
+//! on another model than a locked `model.name` is skipped. The thread then starts on its
+//! own provider and its run ends with the usual rate-limit error.
 
 use std::path::Path;
 
 use super::cli_state::{CLI_PROVIDER_PREFIX, CliStates};
 use super::store::{ThreadStore, ThreadSummary};
 use crate::agent::{AgentEvent, AgentThread};
+use crate::config::{LayeredSettings, SettingLock};
 use crate::llm::{
     ApiAccount, InstanceHost, ModelChoice, Provider, ProviderInstances, RateLimit, SystemHost,
 };
@@ -53,20 +59,26 @@ pub struct FallbackInput<'a> {
     pub host: &'a dyn InstanceHost,
     /// `true` when an API provider has a key.
     pub has_key: &'a dyn Fn(Provider) -> bool,
+    /// The managed locks (`LayeredSettings::locks`): a `model.provider` lock turns the
+    /// fallback off.
+    pub locks: &'a [SettingLock],
     pub now_ms: u64,
 }
 
 pub struct ModelFallback;
 
 impl ModelFallback {
-    /// The fallback for a new thread on `provider` in the repo at `root`; `None` when the
-    /// setting is off, the provider is not limited, or no target can serve.
+    /// The fallback for a new thread on `provider` in the repo at `root`, from the
+    /// `model.fallback` setting and the managed locks of this process; `None` when the
+    /// setting is off, the managed settings lock the provider, the provider is not
+    /// limited, or no target can serve.
     pub fn new_thread(
         root: &Path,
         provider: &str,
-        setting: Option<&str>,
         has_key: &dyn Fn(Provider) -> bool,
     ) -> Option<FallbackChoice> {
+        let setting = LayeredSettings::var(FALLBACK_ENV);
+        let setting = setting.as_deref();
         Self::targets(setting).first()?;
         let rows = ThreadStore::new(root)
             .summaries()
@@ -82,15 +94,25 @@ impl ModelFallback {
             instances: &instances,
             host: &SystemHost,
             has_key,
+            locks: &LayeredSettings::locks(),
             now_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX)),
         })
     }
 
-    /// The first usable target when `input.provider` is limited.
+    /// The first usable target when `input.provider` is limited; `None` when the managed
+    /// settings lock `model.provider`.
     pub fn pick(input: &FallbackInput<'_>) -> Option<FallbackChoice> {
         let limit = Self::limit_of(input.rows, input.provider, input.now_ms)?;
+        if let Some(lock) = Self::lock(input.locks, "model.provider") {
+            tracing::info!(
+                "model.fallback skipped: `model.provider` is {}",
+                lock.reason
+            );
+            return None;
+        }
+        let name_lock = Self::lock(input.locks, "model.name");
         for target in Self::targets(input.setting) {
             let (provider, model) = match Self::target(input, target) {
                 Ok(found) => found,
@@ -102,6 +124,13 @@ impl ModelFallback {
             if provider == input.provider
                 || Self::limit_of(input.rows, &provider, input.now_ms).is_some()
             {
+                continue;
+            }
+            if let Some(lock) = name_lock.filter(|lock| lock.value != model) {
+                tracing::warn!(
+                    "model.fallback `{target}` skipped: `model.name` is {}",
+                    lock.reason
+                );
                 continue;
             }
             let notice = format!(
@@ -116,6 +145,10 @@ impl ModelFallback {
             });
         }
         None
+    }
+
+    fn lock<'l>(locks: &'l [SettingLock], key: &str) -> Option<&'l SettingLock> {
+        locks.iter().find(|lock| lock.key == key)
     }
 
     /// The limit on `provider` that holds now, the one that ends last.
@@ -259,15 +292,26 @@ mod tests {
     }
 
     fn pick(setting: &str, rows: &[ThreadSummary], instances: &str) -> Option<FallbackChoice> {
+        pick_on("anthropic", setting, rows, instances, &[])
+    }
+
+    fn pick_on(
+        provider: &str,
+        setting: &str,
+        rows: &[ThreadSummary],
+        instances: &str,
+        locks: &[SettingLock],
+    ) -> Option<FallbackChoice> {
         let instances = ProviderInstances::parse(instances).unwrap();
         let has_key = |p: Provider| p != Provider::OpenAi;
         ModelFallback::pick(&FallbackInput {
             setting: Some(setting),
-            provider: "anthropic",
+            provider,
             rows,
             instances: &instances,
             host: &Host,
             has_key: &has_key,
+            locks,
             now_ms: NOW,
         })
     }
@@ -324,6 +368,54 @@ mod tests {
         assert_eq!(pick("cli:sub", &rows, CLI), None);
         assert_eq!(pick("cli:missing", &rows, CLI), None);
         assert_eq!(pick("cli:api", &rows, CLI).unwrap().provider, "cli:api");
+    }
+
+    /// The locks of a temp home whose managed file is `text`.
+    fn managed(text: &str) -> Vec<SettingLock> {
+        let home = crate::scope::TestRepo::new("fallback-home");
+        let repo = crate::scope::TestRepo::new("fallback-repo");
+        let path = home.join(crate::config::MANAGED_FILE);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+        LayeredSettings::load(Some(&home), &repo)
+            .unwrap()
+            .managed_locks()
+    }
+
+    #[test]
+    fn a_managed_provider_lock_keeps_a_limited_thread_on_its_provider() {
+        let limited = [row("anthropic", limit(Some(NOW + 120_000)))];
+        let locks = managed(r#"{ "model": { "provider": "anthropic" } }"#);
+        assert!(pick("openrouter, cli:api", &limited, CLI).is_some());
+        assert_eq!(
+            pick_on("anthropic", "openrouter, cli:api", &limited, CLI, &locks),
+            None
+        );
+        // The thread keeps its limit, so its run ends with the rate-limit error.
+        let held = ModelFallback::limit_of(&limited, "anthropic", NOW).unwrap();
+        assert!(
+            held.notice(NOW).contains("resets at"),
+            "{}",
+            held.notice(NOW)
+        );
+        // A lock on `openrouter` holds for its API instances too.
+        let instance = [row("openrouter:work", limit(Some(NOW + 60_000)))];
+        let locks = managed(r#"{ "model": { "provider": "openrouter" } }"#);
+        let on_instance = |locks: &[SettingLock]| {
+            pick_on(
+                "openrouter:work",
+                "anthropic, cli:api",
+                &instance,
+                CLI,
+                locks,
+            )
+        };
+        assert!(on_instance(&[]).is_some());
+        assert_eq!(on_instance(&locks), None);
+        // A `model.name` lock skips only the targets on another model.
+        let locks = managed(r#"{ "model": { "name": "codex-cli" } }"#);
+        let choice = pick_on("anthropic", "openrouter, cli:api", &limited, CLI, &locks);
+        assert_eq!(choice.unwrap().provider, "cli:api");
     }
 
     #[test]
