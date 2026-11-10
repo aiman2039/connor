@@ -1,10 +1,10 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import type { EdgeMark, FlowEdge } from '../api/types.js';
 import { MARKS, neighborEdges, notInSpec, runtimePairs, type NeighborEdge } from './marks.js';
 
 /** Short chip names of the marks. */
-const CHIP: Record<EdgeMark, string> = { declared: 'declared', code: 'code', runtime: 'runtime' };
+const CHIP: Record<EdgeMark, string> = { declared: 'spec', code: 'code', runtime: 'runtime' };
 
 interface Props {
   /** The selected component card. */
@@ -18,6 +18,8 @@ interface Props {
   onSelectEdge: (from: string, to: string) => void;
   /** The action that declares `from uses to` (a reviewed diff); none outside the app. */
   declare?: (from: string, to: string) => ReactNode;
+  /** The calls behind an edge in code (`Show calls`); none outside the app. */
+  calls?: (from: string, to: string) => ReactNode;
 }
 
 function Chips({ marks }: { marks: ReadonlySet<EdgeMark> }) {
@@ -57,6 +59,7 @@ function EdgeRows({ title, list, out, props }: { title: string; list: NeighborEd
  *  known from, and the edges not in the spec with `Declare`. Amber, never red: a mark is
  *  not a finding. Nothing for a card with no marked edges. */
 export function ComponentEdges(props: Props) {
+  const [shown, setShown] = useState<string | null>(null);
   const { dependsOn, usedBy } = neighborEdges(props.edges, props.id, runtimePairs(props.runtimeSeen), props.folderOf);
   if (dependsOn.length === 0 && usedBy.length === 0) return null;
   const gaps = [...notInSpec(dependsOn).map((n) => ({ from: props.id, to: n.other, n })), ...notInSpec(usedBy).map((n) => ({ from: n.other, to: props.id, n }))];
@@ -72,13 +75,25 @@ export function ComponentEdges(props: Props) {
             {gaps.map(({ from, to, n }) => {
               const fromFolder = props.folderOf(from);
               const toFolder = props.folderOf(to);
+              const key = `${from}→${to}`;
+              const inCode = n.marks.has('code');
               return (
-                <li key={`${from}→${to}`}>
-                  <span>
-                    {props.titleOf(from)} → {props.titleOf(to)}
-                    <span className="muted"> · {n.marks.has('code') ? 'in code' : 'seen at runtime only'}</span>
-                  </span>
-                  {props.declare && fromFolder && toFolder && props.declare(fromFolder, toFolder)}
+                <li key={key}>
+                  <div className="not-in-spec-row">
+                    <span>
+                      {props.titleOf(from)} → {props.titleOf(to)}
+                      <span className="muted"> · {inCode ? 'in code' : 'seen at runtime only'}</span>
+                    </span>
+                    <span className="row">
+                      {props.calls && inCode && (
+                        <button aria-expanded={shown === key} onClick={() => setShown((k) => (k === key ? null : key))}>
+                          {shown === key ? 'Hide calls' : 'Show calls'}
+                        </button>
+                      )}
+                      {props.declare && fromFolder && toFolder && props.declare(fromFolder, toFolder)}
+                    </span>
+                  </div>
+                  {props.calls && inCode && shown === key && props.calls(from, to)}
                 </li>
               );
             })}

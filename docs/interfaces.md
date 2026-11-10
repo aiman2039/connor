@@ -282,6 +282,17 @@ when there are unsaved changes).
 Tabs: **Queue** (One-by-One review items), **Agent**, **Inspector** (details of the
 selected node or edge), **Claims** (every claim of the last check).
 
+For a component card the **Inspector** starts with the blocks of the chart mockup (#664):
+the head (icon, name, `L<n> · <layer>` from the root `layers` line, and the card status
+pill: `● Approved`, `◐ Needs OK` or `◌ No spec`), **Purpose**, **Dependencies** (the
+edges not in the spec with **Show calls**, which lists the calls and their places from
+the edge evidence, and `Declare`; `Depends on` / `Used by` with the chips `spec`, `code`
+and `runtime`), **Spec coverage** (percent, bar, `x of y items covered` and the items
+not covered, from the per-component totals of the check's coverage report; a baselined
+gap counts as not covered) and the buttons **Open spec** (`<folder>/.connor.md`) and
+**Show in code** (opens the component folder in the code tree). The older sections
+follow below.
+
 The **Inspector** has a **Rules** section with the spec claims from `connor check`. For a
 component card: the claims of the component and of the components inside it, grouped as
 `uses`, `never`, each flow and each machine, sorted by label. For an edge between two

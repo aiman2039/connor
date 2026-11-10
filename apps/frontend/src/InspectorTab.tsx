@@ -10,7 +10,12 @@ import { DeclareUsesButton, ExposeButton } from './specedit/SpecButtons.js';
 import { canDrill, hasSymbols } from './chart/componentLevel.js';
 import { EvidenceGroups } from './chart/EvidenceGroups.js';
 import { isUnexposed, unexposedUses } from './chart/exposure.js';
-import { META_FILE, componentFile } from './files/componentFiles.js';
+import { META_FILE, SPEC_FILE, componentFile } from './files/componentFiles.js';
+import { cardStatus } from './archview/cardStatus.js';
+import { layerTag } from './archview/inspector.js';
+import { ArchBlock, EdgeCalls, InspectorHead, SpecCoverage } from './archview/InspectorBlocks.js';
+import { componentCoverage, gapText } from './claims/coverage.js';
+import { layerIndex, layerModel } from './layers/layers.js';
 import type { NodeUi } from './chart/nodeUi.js';
 import type { CheckDiagnostic, FilePreview, FlowEdge, FlowNode } from './api/types.js';
 import { RulesSection, type RulesContext } from './claims/RulesSection.js';
@@ -52,6 +57,8 @@ interface Props {
   openFileAt: (file: string, line: number) => void;
   openFileSelected: (node: FlowNode) => boolean;
   openCard: (node: FlowNode) => void;
+  /** `Show in code`: opens the component folder in the code tree. */
+  showInCode: (node: FlowNode) => void;
   /** Selects the edge between two cards (the component's Dependencies list). */
   onSelectEdge: (from: string, to: string) => void;
   decideProposal: (p: Proposal, approve: boolean) => Promise<void>;
@@ -89,6 +96,7 @@ export function InspectorTab({
   openFileAt,
   openFileSelected,
   openCard,
+  showInCode,
   onSelectEdge,
   decideProposal,
   openScopedThreadForNode,
@@ -224,177 +232,213 @@ export function InspectorTab({
         </div>
       )}
 
-      {selected && (
-        <>
-          <div className="inspector-head">
-            <div>
-              <h3>{selected.title}</h3>
-              <span className="mono">
-                {selected.kind === 'folder'
-                  ? componentFile(selected.folder, META_FILE)
-                  : selected.kind === 'file'
-                    ? selected.folder
-                    : `${selected.folder}:${selected.line ?? '?'}`}
-              </span>
-            </div>
-            <span className={`status status-${selectedUi.status}`}>
-              {selected.kind === 'folder' || selected.kind === 'file'
-                ? statusLabel(selectedUi.status, selected)
-                : (selected.kind ?? 'symbol')}
-            </span>
-          </div>
-
-          <div className="inspector-summary">
-            <p className="lead">{selected.oneLiner}</p>
-            <p className={descOpenFor === selected.id ? '' : 'clamp'}>{selected.paragraph}</p>
-            {selected.paragraph.length > 180 && (
-              <button className="linkish" onClick={() => setDescOpenFor((id) => (id === selected.id ? null : selected.id))}>
-                {descOpenFor === selected.id ? 'Show less' : 'Show more'}
-              </button>
-            )}
-          </div>
-
-          {canDrill(selected) && (
-            <div className="row">
-              <button
-                className="primary"
-                onClick={() => onAgentHere(selected)}
-              >
-                Agent here
-              </button>
-              <button onClick={() => void openScopedThreadForNode(selected)}>
-                Review queue here
-              </button>
-              {!openFileSelected(selected) && (
-                <button onClick={() => openCard(selected)}>
-                  {openLabel(selected)}
-                </button>
-              )}
-            </div>
-          )}
-
-          {!canDrill(selected) && (
-            <div className="row">
-              <button className="primary" onClick={() => openFileAt(selected.folder, selected.line ?? 1)}>
-                Open code
-              </button>
-            </div>
-          )}
-
-          {preview && selected.kind === 'file' && (
-            <p className="muted">
-              {preview.size} bytes{level.kind === 'file' && level.nodes.length === 0 ? ' · no symbols' : ''} · open in the center editor
-            </p>
-          )}
-
-          {selected.kind === 'folder' && (
-            <ComponentEdges
-              id={selected.id}
-              edges={[...edges, ...declared]}
-              runtimeSeen={runtimeSeen}
-              titleOf={(id) => nodes.find((n) => n.id === id)?.title ?? id}
-              folderOf={(id) => nodes.find((n) => n.id === id)?.folder}
-              onSelectEdge={onSelectEdge}
-              declare={(from, to) => <DeclareUsesButton from={from} to={to} />}
-            />
-          )}
-
-          {selected.kind === 'folder' && evidenceFor(edges, selected.id).length > 0 && (
-            <div className="inspector-section">
-              <h4>
-                Evidence{graphCommit ? ` @ ${graphCommit.slice(0, 8)}` : ''}
-              </h4>
-              <EvidenceGroups
-                evidence={evidenceFor(edges, selected.id)}
-                folder={selected.folder}
-                folderOf={(id) => nodes.find((n) => n.id === id)?.folder}
-                titleOf={(id) => nodes.find((n) => n.id === id)?.title ?? id}
-                onOpen={openFileAt}
-              />
-            </div>
-          )}
-
-          {selected.kind === 'folder' && <RulesSection rules={rules} target={{ folder: selected.folder }} />}
-          {selected.kind === 'folder' && <CardFindings diagnostics={diagnostics} folder={selected.folder} onOpen={openFileAt} />}
-
-          {selected.spec.length > 0 && (
-            <div className="inspector-section">
-              <h4>Old notes (not checked)</h4>
-              <ul className="spec-list">
-                {selected.spec.map((s, i) => (
-                  <li key={i}>{s}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {extraSections}
-
-          {edges.some((e) => isExtraEvidence(e, selected)) && (
-            <div className="inspector-section">
-              <h4>{selected.kind === 'folder' ? 'Incoming evidence' : 'Code evidence'}</h4>
-              <ul className="evidence-list">
-                {edges
-                  .filter((e) => isExtraEvidence(e, selected))
-                  .map((e, idx) => (
-                    <li key={idx}>
-                      <span>{e.label ?? e.kind}</span>
-                      <code>{e.evidence}</code>
-                    </li>
-                  ))}
-              </ul>
-            </div>
-          )}
-
-          <h4 className="inspector-subhead">Review</h4>
-          <div className="row inspector-review">
-            {level.kind === 'root' && (
-              <>
-                <button onClick={() => expandNode(selected)}>Expand sub-steps</button>
-                <button onClick={reviseNode}>Revise & save</button>
-              </>
-            )}
-            <button
-              onClick={() =>
-                patchUi(selected.id, {
-                  status: selectedUi.status === 'locked' ? selected.status : 'locked',
-                })
-              }
-            >
-              {selectedUi.status === 'locked' ? 'Unlock' : 'Lock'}
-            </button>
-          </div>
-
-          <div className="inline-form">
-            <input
-              value={nodeCommentDraft}
-              placeholder="Comment on this node…"
-              onChange={(e) => setNodeCommentDraft(e.target.value)}
-            />
-            <button
-              onClick={() => {
-                if (!nodeCommentDraft.trim()) return;
-                patchUi(selected.id, {
-                  comments: [...selectedUi.comments, nodeCommentDraft.trim()],
-                });
-                setNodeCommentDraft('');
+      {selected && (() => {
+        const isComponent = selected.kind === 'folder';
+        const check = rules.check;
+        const hasSpec = check ? check.specs.some((s) => s.component === selected.folder) : null;
+        const layers = check ? layerModel(check.specs) : null;
+        const cov = isComponent ? componentCoverage(check?.coverage, selected.folder) : null;
+        return (
+          <>
+            <InspectorHead
+              title={selected.title}
+              folderIcon={selected.kind !== 'file'}
+              layer={isComponent && layers ? layerTag(layerIndex(layers, selected.folder), layers.order) : null}
+              path={isComponent ? componentFile(selected.folder, META_FILE) : selected.kind === 'file' ? selected.folder : `${selected.folder}:${selected.line ?? '?'}`}
+              status={isComponent ? cardStatus(selected, hasSpec) : null}
+              pill={{
+                className: `status-${selectedUi.status}`,
+                text: selected.kind === 'file' ? statusLabel(selectedUi.status, selected) : (selected.kind ?? 'symbol'),
               }}
-            >
-              Add
-            </button>
-          </div>
+            />
 
-          {selectedUi.comments.length > 0 && (
-            <div className="comments">
-              {selectedUi.comments.map((c, idx) => (
-                <span key={idx} className="pill">
-                  {c}
-                </span>
-              ))}
+            <ArchBlock title="Purpose">
+              <div className="inspector-summary">
+                <p className="lead">{selected.oneLiner}</p>
+                <p className={descOpenFor === selected.id ? '' : 'clamp'}>{selected.paragraph}</p>
+                {selected.paragraph.length > 180 && (
+                  <button className="linkish" onClick={() => setDescOpenFor((id) => (id === selected.id ? null : selected.id))}>
+                    {descOpenFor === selected.id ? 'Show less' : 'Show more'}
+                  </button>
+                )}
+              </div>
+            </ArchBlock>
+
+            {selected.kind === 'folder' && (
+              <ComponentEdges
+                id={selected.id}
+                edges={[...edges, ...declared]}
+                runtimeSeen={runtimeSeen}
+                titleOf={(id) => nodes.find((n) => n.id === id)?.title ?? id}
+                folderOf={(id) => nodes.find((n) => n.id === id)?.folder}
+                onSelectEdge={onSelectEdge}
+                declare={(from, to) => <DeclareUsesButton from={from} to={to} />}
+                calls={(from, to) => {
+                  const d = edgeDetails(edges, from, to);
+                  return <EdgeCalls labels={d.labels} calls={d.evidence} onOpen={openFileAt} />;
+                }}
+              />
+            )}
+
+            {isComponent && (
+              <SpecCoverage
+                checked={check !== null}
+                onOpen={openFileAt}
+                coverage={
+                  cov && {
+                    ...cov,
+                    items: cov.gaps.map(({ rule, gap }) => ({ key: `${rule.rule}|${gap.component}|${gap.target}`, text: gapText(rule.rule, gap), file: gap.file, line: gap.line })),
+                  }
+                }
+              />
+            )}
+
+            {isComponent && (
+              <div className="row arch-actions">
+                <button
+                  className="primary"
+                  disabled={hasSpec === false}
+                  title={hasSpec === false ? 'This component has no .connor.md spec block' : componentFile(selected.folder, SPEC_FILE)}
+                  onClick={() => openFileAt(componentFile(selected.folder, SPEC_FILE), 1)}
+                >
+                  Open spec
+                </button>
+                <button title={selected.folder} onClick={() => showInCode(selected)}>
+                  Show in code
+                </button>
+              </div>
+            )}
+
+            {canDrill(selected) && (
+              <div className="row">
+                <button
+                  className="primary"
+                  onClick={() => onAgentHere(selected)}
+                >
+                  Agent here
+                </button>
+                <button onClick={() => void openScopedThreadForNode(selected)}>
+                  Review queue here
+                </button>
+                {!openFileSelected(selected) && (
+                  <button onClick={() => openCard(selected)}>
+                    {openLabel(selected)}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {!canDrill(selected) && (
+              <div className="row">
+                <button className="primary" onClick={() => openFileAt(selected.folder, selected.line ?? 1)}>
+                  Open code
+                </button>
+              </div>
+            )}
+
+            {preview && selected.kind === 'file' && (
+              <p className="muted">
+                {preview.size} bytes{level.kind === 'file' && level.nodes.length === 0 ? ' · no symbols' : ''} · open in the center editor
+              </p>
+            )}
+
+            {selected.kind === 'folder' && evidenceFor(edges, selected.id).length > 0 && (
+              <div className="inspector-section">
+                <h4>
+                  Evidence{graphCommit ? ` @ ${graphCommit.slice(0, 8)}` : ''}
+                </h4>
+                <EvidenceGroups
+                  evidence={evidenceFor(edges, selected.id)}
+                  folder={selected.folder}
+                  folderOf={(id) => nodes.find((n) => n.id === id)?.folder}
+                  titleOf={(id) => nodes.find((n) => n.id === id)?.title ?? id}
+                  onOpen={openFileAt}
+                />
+              </div>
+            )}
+
+            {selected.kind === 'folder' && <RulesSection rules={rules} target={{ folder: selected.folder }} />}
+            {selected.kind === 'folder' && <CardFindings diagnostics={diagnostics} folder={selected.folder} onOpen={openFileAt} />}
+
+            {selected.spec.length > 0 && (
+              <div className="inspector-section">
+                <h4>Old notes (not checked)</h4>
+                <ul className="spec-list">
+                  {selected.spec.map((s, i) => (
+                    <li key={i}>{s}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {extraSections}
+
+            {edges.some((e) => isExtraEvidence(e, selected)) && (
+              <div className="inspector-section">
+                <h4>{selected.kind === 'folder' ? 'Incoming evidence' : 'Code evidence'}</h4>
+                <ul className="evidence-list">
+                  {edges
+                    .filter((e) => isExtraEvidence(e, selected))
+                    .map((e, idx) => (
+                      <li key={idx}>
+                        <span>{e.label ?? e.kind}</span>
+                        <code>{e.evidence}</code>
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            )}
+
+            <h4 className="inspector-subhead">Review</h4>
+            <div className="row inspector-review">
+              {level.kind === 'root' && (
+                <>
+                  <button onClick={() => expandNode(selected)}>Expand sub-steps</button>
+                  <button onClick={reviseNode}>Revise & save</button>
+                </>
+              )}
+              <button
+                onClick={() =>
+                  patchUi(selected.id, {
+                    status: selectedUi.status === 'locked' ? selected.status : 'locked',
+                  })
+                }
+              >
+                {selectedUi.status === 'locked' ? 'Unlock' : 'Lock'}
+              </button>
             </div>
-          )}
-        </>
-      )}
+
+            <div className="inline-form">
+              <input
+                value={nodeCommentDraft}
+                placeholder="Comment on this node…"
+                onChange={(e) => setNodeCommentDraft(e.target.value)}
+              />
+              <button
+                onClick={() => {
+                  if (!nodeCommentDraft.trim()) return;
+                  patchUi(selected.id, {
+                    comments: [...selectedUi.comments, nodeCommentDraft.trim()],
+                  });
+                  setNodeCommentDraft('');
+                }}
+              >
+                Add
+              </button>
+            </div>
+
+            {selectedUi.comments.length > 0 && (
+              <div className="comments">
+                {selectedUi.comments.map((c, idx) => (
+                  <span key={idx} className="pill">
+                    {c}
+                  </span>
+                ))}
+              </div>
+            )}
+          </>
+        );
+      })()}
     </>
   );
 }
