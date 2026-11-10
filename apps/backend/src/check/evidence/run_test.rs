@@ -64,7 +64,7 @@ fn vitest_runs_from_the_package_folder() {
     let argv = Runs::vitest_argv("src/a/x.test.ts", "draws");
     assert_eq!(
         argv[2..].join(" "),
-        "run --configLoader runner --no-cache src/a/x.test.ts -t draws$"
+        "run --configLoader runner --no-cache --no-fsModuleCache src/a/x.test.ts -t draws$"
     );
 }
 
