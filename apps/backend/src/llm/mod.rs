@@ -33,6 +33,7 @@ pub use instances::{
 };
 pub use limits::RateLimit;
 pub use openai::{OpenAiClient, OpenAiConfig};
+pub use opencode::OpenCodeApprovals;
 pub use pool::{ModelChoice, ModelPool, ProviderKeyState};
 pub use prices::{CostEstimate, ModelPrice, PRICES_AS_OF, PRICES_KEY, PriceRow, PriceTable};
 pub use replay::{RecordedCall, RecordedPrompt, RecordingClient, ReplayClient, ReplayMatcher};

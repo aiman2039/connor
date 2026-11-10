@@ -769,7 +769,7 @@ Each one is one account with its own config folder:
 | --- | --- | --- | --- | --- | --- |
 | `claude-cli` | `claude-agent-acp`, `claude-code-acp` | 0.103.0 (`@agentclientprotocol/claude-agent-acp`) | `claude` on `PATH` (passed as `CLAUDE_CODE_EXECUTABLE`) | `CLAUDE_CONFIG_DIR`, default `~/.claude` | `default` |
 | `codex-cli` | `codex-acp` | 2.6.0 (`@agentclientprotocol/codex-acp`) | `auth.json` in the folder (`codex login`) | `CODEX_HOME`, default `~/.codex` | `read-only` |
-| `opencode-cli` | `opencode acp` | 2.2.6 (`opencode upgrade`) | a model in your OpenCode config (below) | `XDG_DATA_HOME`, default `~/.connor/opencode` (not OpenCode's own) | `build` (agent) |
+| `opencode-cli` | `opencode acp` | 2.2.6 (`opencode upgrade`) | no saved "Always allow" approvals in the folder (below) | `XDG_DATA_HOME`, default yours (`~/.local/share`) | `build` (agent) |
 
 - `command` (argv, no shell) replaces the adapter; `mode` replaces the pinned mode.
 - Two instances of one driver cannot share a folder: one folder per account. `HOME` is
@@ -837,18 +837,25 @@ Each one is one account with its own config folder:
 
 #### OpenCode (`opencode-cli`)
 
-Detected as instance `opencode` (above). Connor creates its folder `~/.connor/opencode`
-on first use; a folder elsewhere must exist. That folder has none of your OpenCode logins
-(OpenCode 2.2.6 keeps them in its database, next to the saved approvals, and
-`opencode auth export` does not export them), so it offers OpenCode's free models,
-providers from your global config, and keys from your environment.
+Detected as instance `opencode` (above). It runs on your own OpenCode data folder
+(`XDG_DATA_HOME`, default `~/.local/share`), so every model your OpenCode has logins for is
+offered. That folder's database also keeps the approvals saved as "Always allow", and a
+saved approval skips every ask, so the instance is unavailable while the folder holds
+any: `connor init` offers to clear them (it asks first; a later "Always allow" clicked in
+OpenCode makes the instance unavailable again until cleared). Connor counts the rows of
+the `permission` table of each `opencode*.db` in the folder, read only, never the
+credentials; a database it cannot read makes the instance unavailable. An "Always allow"
+clicked in OpenCode during a Connor turn applies until the next turn's check. To keep
+Connor apart from your OpenCode, set `XDG_DATA_HOME` in the instance's `env` (Connor
+creates a folder under `~/.connor`; sign in there with
+`XDG_DATA_HOME=<folder> opencode auth login`; `opencode auth export` does not copy logins
+on OpenCode 2.2.6).
 
 Model: `"model": "provider/model"` in the instance (as `opencode models` lists it) is
 selected in each session; a model the session does not offer stops the turn. Without it,
 Connor selects the first of your recent OpenCode models
 (`$XDG_STATE_HOME/opencode/model.json`, default `~/.local/state`) that the session offers,
-else OpenCode's own default (which can be a retired free model). Paid models are offered
-only after `XDG_DATA_HOME=~/.connor/opencode opencode auth login`.
+else OpenCode's own default (which can be a retired free model).
 
 OpenCode has no approval mode: its agents (`build`, `plan`) are not permission policies,
 its own defaults allow most tools, and its config can come from the checked repo. Connor
@@ -863,12 +870,8 @@ check as above (checked on OpenCode 2.2.6, #632):
 - `OPENCODE_DISABLE_AUTOUPDATE=1`: the version check holds only while the program stays.
 - The session is pinned to the agent through ACP's `mode` config option; an agent switch
   stops the turn. Set `mode` to pin another agent (the policy follows it).
-- Its own data folder: `XDG_DATA_HOME` holds OpenCode's credentials, sessions and the
-  approvals saved as "Always allow". A saved approval skips every ask, so Connor never
-  uses your own OpenCode data folder by default: the default is `~/.connor/opencode`.
-  Sign in there with `XDG_DATA_HOME=~/.connor/opencode opencode auth login` (OpenCode's
-  free models need no sign-in). Shell commands the agent runs see the same
-  `XDG_DATA_HOME`.
+- No saved approvals in the data folder (above); Connor never sends "always". Shell
+  commands the agent runs see the folder as `XDG_DATA_HOME`.
 - These variables cannot be set in the instance's `env`. Your global OpenCode config
   (`~/.config/opencode`: providers, `model`, global plugins and agents) still applies; a
   global plugin is your own code, like a Claude hook.

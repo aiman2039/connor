@@ -40,7 +40,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::adapter_version::{AdapterVersions, VERSION_TIMEOUT, VERSIONS};
-use super::opencode::{FORCED_VARS, OpenCodePolicy, RecentModels};
+use super::opencode::{FORCED_VARS, OpenCodeApprovals, OpenCodePolicy, RecentModels};
 use super::{LlmError, Provider};
 
 /// Names another instances file.
@@ -128,14 +128,13 @@ impl InstanceDriver {
         }
     }
 
-    /// The default config folder, under `HOME`: the CLI's own, except for OpenCode, whose
-    /// own data folder holds approvals the user saved outside Connor (an "always allow"
-    /// there skips every ask).
+    /// The CLI's own default config folder, under `HOME` (OpenCode: the XDG data folder,
+    /// where its logins are; Connor runs it there only while it has no saved approvals).
     fn default_config_dir(self) -> &'static str {
         match self {
             Self::ClaudeCli => "~/.claude",
             Self::CodexCli => "~/.codex",
-            Self::OpenCodeCli => "~/.connor/opencode",
+            Self::OpenCodeCli => "~/.local/share",
             Self::AnthropicApi | Self::OpenAiApi | Self::OpenRouterApi => "",
         }
     }
@@ -282,6 +281,8 @@ pub trait InstanceHost {
     fn read(&self, path: &Path) -> Option<String>;
     /// A variable of Connor's environment.
     fn var(&self, name: &str) -> Option<String>;
+    /// Approvals saved as "Always allow" in the OpenCode data folder `data_home`.
+    fn opencode_saved_approvals(&self, data_home: &Path) -> Result<u64, String>;
     /// What `adapter --version` prints, or why it could not run. Never starts a session.
     fn adapter_version(&self, adapter: &Path) -> Result<String, String>;
 }
@@ -312,6 +313,10 @@ impl InstanceHost for SystemHost {
 
     fn var(&self, name: &str) -> Option<String> {
         std::env::var(name).ok()
+    }
+
+    fn opencode_saved_approvals(&self, data_home: &Path) -> Result<u64, String> {
+        OpenCodeApprovals::count(data_home)
     }
 
     fn adapter_version(&self, adapter: &Path) -> Result<String, String> {
@@ -517,7 +522,7 @@ impl ProviderInstance {
         }
         let home = host.home();
         let expand = |raw: &str| Self::expand(raw, home.as_deref());
-        let config_dir = PathBuf::from(expand(&self.config_dir_text()));
+        let config_dir = PathBuf::from(expand(&self.config_dir_on(host)));
         let ours = home
             .as_deref()
             .is_some_and(|home| config_dir.starts_with(home.join(CONNOR_DIR)));
@@ -543,6 +548,15 @@ impl ProviderInstance {
                 config_dir.display(),
                 Self::login_hint(driver)
             ));
+        }
+        if driver == InstanceDriver::OpenCodeCli {
+            let saved = host.opencode_saved_approvals(&config_dir)?;
+            if saved > 0 {
+                return Err(format!(
+                    "OpenCode has {saved} approval(s) saved as \"Always allow\" in `{}`: they would skip Connor's approval. Clear them with `connor init` (it asks), or point the instance at another folder (`env` `XDG_DATA_HOME`)",
+                    config_dir.join("opencode").display()
+                ));
+            }
         }
         if driver == InstanceDriver::CodexCli && !host.exists(&config_dir.join("auth.json")) {
             return Err(format!(
@@ -617,7 +631,7 @@ impl ProviderInstance {
             available: launch.is_ok(),
             adapter: launch.as_ref().ok().and_then(|l| l.argv.first().cloned()),
             reason: launch.err(),
-            config_dir: Self::expand(&self.config_dir_text(), home.as_deref()),
+            config_dir: Self::expand(&self.config_dir_on(host), home.as_deref()),
         }
     }
 
@@ -671,6 +685,18 @@ impl ProviderInstance {
             .get(driver.config_var())
             .cloned()
             .unwrap_or_else(|| driver.default_config_dir().to_string())
+    }
+
+    /// The config folder on this host: OpenCode follows Connor's own `XDG_DATA_HOME` when
+    /// the instance sets none, as OpenCode itself would.
+    fn config_dir_on(&self, host: &dyn InstanceHost) -> String {
+        let driver = self.config.driver;
+        let inherited = (driver == InstanceDriver::OpenCodeCli
+            && !self.config.env.contains_key(driver.config_var()))
+        .then(|| host.var(driver.config_var()))
+        .flatten()
+        .filter(|v| !v.is_empty());
+        inherited.unwrap_or_else(|| self.config_dir_text())
     }
 
     fn expand(raw: &str, home: Option<&Path>) -> String {
@@ -789,6 +815,7 @@ mod tests {
         paths: BTreeSet<PathBuf>,
         version: &'static str,
         created: std::cell::RefCell<Vec<PathBuf>>,
+        approvals: u64,
     }
 
     impl FakeHost {
@@ -798,6 +825,7 @@ mod tests {
                 paths: paths.iter().map(PathBuf::from).collect(),
                 version: "9.0.0",
                 created: std::cell::RefCell::default(),
+                approvals: 0,
             }
         }
     }
@@ -820,6 +848,9 @@ mod tests {
         }
         fn var(&self, _: &str) -> Option<String> {
             None
+        }
+        fn opencode_saved_approvals(&self, _: &Path) -> Result<u64, String> {
+            Ok(self.approvals)
         }
         fn create_dir(&self, path: &Path) -> Result<(), String> {
             self.created.borrow_mut().push(path.to_path_buf());
@@ -887,20 +918,22 @@ mod tests {
         assert!(!launch.env.contains_key("CLAUDE_CODE_EXECUTABLE"));
     }
 
-    /// #632: `opencode acp` on Connor's own data folder (not OpenCode's, whose saved
-    /// approvals skip every ask), with the policy Connor forces.
+    /// #632: `opencode acp` on the user's OpenCode data folder (their logins), refused while
+    /// it holds approvals saved as "Always allow" (they skip every ask), under the forced
+    /// policy.
     #[test]
-    fn opencode_runs_acp_on_its_own_data_folder_under_the_forced_policy() {
+    fn opencode_runs_on_a_data_folder_without_saved_approvals_under_the_forced_policy() {
         let file = r#"{ "instances": {
             "oc": { "driver": "opencode-cli" },
-            "oc2": { "driver": "opencode-cli", "env": { "XDG_DATA_HOME": "~/.oc2" }, "mode": "plan" } } }"#;
+            "oc2": { "driver": "opencode-cli", "env": { "XDG_DATA_HOME": "~/.oc2" }, "mode": "plan" },
+            "oc3": { "driver": "opencode-cli", "env": { "XDG_DATA_HOME": "~/.connor/oc" } } } }"#;
         let instances = ProviderInstances::parse(file).unwrap();
-        let mut host = FakeHost::new(&["opencode"], &["/home/u/.connor/opencode", "/home/u/.oc2"]);
+        let mut host = FakeHost::new(&["opencode"], &["/home/u/.local/share", "/home/u/.oc2"]);
         host.version = "opencode v2.2.6";
         let launch = instances.get("oc").unwrap().launch(&host).unwrap();
         assert_eq!(launch.argv, ["/bin/opencode", "acp"]);
         assert_eq!(launch.mode, "build");
-        assert_eq!(launch.env["XDG_DATA_HOME"], "/home/u/.connor/opencode");
+        assert_eq!(launch.env["XDG_DATA_HOME"], "/home/u/.local/share");
         assert_eq!(launch.env["OPENCODE_DISABLE_PROJECT_CONFIG"], "1");
         let content: serde_json::Value =
             serde_json::from_str(&launch.env["OPENCODE_CONFIG_CONTENT"]).unwrap();
@@ -911,21 +944,28 @@ mod tests {
             serde_json::from_str(&other.env["OPENCODE_CONFIG_CONTENT"]).unwrap();
         assert_eq!(content["agent"]["plan"]["permission"]["*"], "ask");
 
+        host.approvals = 6;
+        let saved = instances.get("oc").unwrap().launch(&host).unwrap_err();
+        assert!(
+            saved.starts_with("OpenCode has 6 approval(s) saved as \"Always allow\" in `/home/u/.local/share/opencode`")
+                && saved.contains("connor init"),
+            "{saved}"
+        );
+        host.approvals = 0;
         host.version = "opencode v2.2.5";
         let old = instances.get("oc").unwrap().launch(&host).unwrap_err();
         assert!(old.contains("update it: `opencode upgrade`"), "{old}");
-        // Connor creates its own folder; one elsewhere must exist.
+        // Connor creates a folder of its own (under ~/.connor); one elsewhere must exist.
         let mut bare = FakeHost::new(&["opencode"], &[]);
         bare.version = "opencode v2.2.6";
-        instances.get("oc").unwrap().launch(&bare).unwrap();
+        instances.get("oc3").unwrap().launch(&bare).unwrap();
         assert_eq!(
             *bare.created.borrow(),
-            [PathBuf::from("/home/u/.connor/opencode")]
+            [PathBuf::from("/home/u/.connor/oc")]
         );
         let missing = instances.get("oc2").unwrap().launch(&bare).unwrap_err();
         assert!(
-            missing.contains("XDG_DATA_HOME=/home/u/.oc2 opencode auth login")
-                && missing.contains("mkdir -p /home/u/.oc2"),
+            missing.contains("XDG_DATA_HOME=/home/u/.oc2 opencode auth login"),
             "{missing}"
         );
         assert_eq!(bare.created.borrow().len(), 1);
@@ -989,7 +1029,7 @@ mod tests {
             r#"{ "instances": { "work": { "driver": "opencode-cli", "model": "x/y" } } }"#,
         )
         .unwrap();
-        let mut host = FakeHost::new(&["opencode"], &[]);
+        let mut host = FakeHost::new(&["opencode"], &["/home/u/.local/share"]);
         host.version = "opencode v2.2.6";
         let launch = with_model.get("work").unwrap().launch(&host).unwrap();
         assert_eq!(launch.model.as_deref(), Some("x/y"));
