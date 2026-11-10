@@ -99,6 +99,8 @@ export interface FlowStepEdge {
   /** `1. execute → run` */
   label: string;
   verdict: StepVerdict;
+  /** 0-based step index in the flow. */
+  step: number;
 }
 
 export type StepVerdict = 'proven' | 'violated' | 'open' | 'excepted' | 'unchecked';
@@ -130,7 +132,7 @@ export function flowOverlay(
     const toSym = step.to.symbol ?? '';
     const text = fromSym || toSym ? `${fromSym}${fromSym && toSym ? ' → ' : ''}${toSym}` : 'uses';
     const verdict = verdicts.get(`${spec.component}|flow|${flow.name}|${index}`) ?? 'unchecked';
-    edges.push({ from, to, label: `${index + 1}. ${text}`, verdict });
+    edges.push({ from, to, label: `${index + 1}. ${text}`, verdict, step: index });
   });
   return { edges, nodes };
 }

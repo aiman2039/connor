@@ -4511,3 +4511,106 @@ th.dsm-hot {
   border-top: 1px solid var(--line);
   font-size: var(--fs-sm);
 }
+
+/* Flow playback (#382): a bar over the chart while a flow is drawn. */
+.flow-playback {
+  position: absolute;
+  /* Above the canvas footer, clear of the toolbar. */
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  max-width: min(560px, calc(100% - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+}
+
+.flow-playback-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.flow-playback-count {
+  flex: none;
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.flow-playback-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-playback-step {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+
+.flow-playback-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.flow-playback-text code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-verdict {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--radius);
+  border: 1px solid currentColor;
+}
+
+.flow-verdict.verdict-proven {
+  color: var(--accent);
+}
+
+.flow-verdict.verdict-open,
+.flow-verdict.verdict-violated {
+  color: var(--danger);
+}
+
+.flow-verdict.verdict-excepted {
+  color: var(--edge-proposal);
+}
+
+.flow-verdict.verdict-unchecked {
+  color: var(--edge-idle);
+}
+
+.flow-witness {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.flow-witness li span {
+  margin-right: 8px;
+  font-family: var(--mono, monospace);
+}
+
+.flow-witness-none {
+  color: var(--faint);
+}
