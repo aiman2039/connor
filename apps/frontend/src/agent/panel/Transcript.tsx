@@ -1,7 +1,7 @@
 import type { RefObject } from 'react';
 
-import type { AgentThreadHeader, AgentThreadView, ChangeRequest, WorktreeDiff } from '../../api/types.js';
-import { STARTER_PROMPTS, clip, delegationLine, delegationOf, describeToolCall, diffLineClass, eventNote, liveReasoningTail, requestOrigin, type LiveReply } from '../agentView.js';
+import type { AgentThreadHeader, AgentThreadView, ChangeRequest } from '../../api/types.js';
+import { STARTER_PROMPTS, clip, delegationLine, delegationOf, describeToolCall, eventNote, liveReasoningTail, requestOrigin, type LiveReply } from '../agentView.js';
 import { attachmentUrl, imageCaption } from '../imageAttach.js';
 import { keyOf, type ForkDraft } from './panelLogic.js';
 
@@ -16,7 +16,6 @@ interface Props {
   live: LiveReply;
   /** What the child of a running `delegate` call does now. */
   childLine: string | null;
-  diff: WorktreeDiff | null;
   /** `/clear`: the first entry shown. */
   shownFrom: number;
   setClearedAt: (cleared: null) => void;
@@ -30,9 +29,9 @@ interface Props {
   dismissRequest: (r: ChangeRequest) => Promise<void>;
 }
 
-/** The open thread's change requests, worktree diff, notices, transcript and notes. */
+/** The open thread's change requests, notices, transcript and notes. */
 export function Transcript(p: Props) {
-  const { thread, threads, requests, requestsOpen, busy, running, live, childLine, diff, shownFrom, setClearedAt, notes, threadModel, composerRef, setInput, setForkDraft, open, acceptRequest, dismissRequest } = p;
+  const { thread, threads, requests, requestsOpen, busy, running, live, childLine, shownFrom, setClearedAt, notes, threadModel, composerRef, setInput, setForkDraft, open, acceptRequest, dismissRequest } = p;
   return (
     <>
       {requestsOpen && requests.length > 0 && (
@@ -55,34 +54,6 @@ export function Transcript(p: Props) {
               </div>
             </div>
           ))}
-        </div>
-      )}
-
-      {diff && (
-        <div className="agent-diff">
-          <div className="agent-preview-label">
-            {diff.files.length} file(s) changed since {diff.base.slice(0, 10)}
-            {diff.truncated ? ' · diff truncated' : ''}
-          </div>
-          <ul>
-            {diff.files.map((f) => (
-              <li key={f} className="mono">
-                {f}
-              </li>
-            ))}
-          </ul>
-          {diff.diff ? (
-            <pre>
-              {diff.diff.split('\n').map((line, i) => (
-                <span key={i} className={`diff-${diffLineClass(line) || 'ctx'}`}>
-                  {line}
-                  {'\n'}
-                </span>
-              ))}
-            </pre>
-          ) : (
-            <div className="muted">No changes yet.</div>
-          )}
         </div>
       )}
 

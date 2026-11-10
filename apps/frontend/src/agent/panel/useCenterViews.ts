@@ -5,12 +5,14 @@ import type { ConnorView } from '../../commands/connorCommands.js';
 import type { InspectView } from '../../commands/inspectCommands.js';
 import type { SpecProposal } from '../../commands/setupCommands.js';
 import type { AgentCenterTab } from '../AgentCenterView.js';
+import { agentCenterKind, type AgentCenterKind } from '../agentView.js';
 
 /**
  * The agent views shown in the center pane instead of the chart: a context tab, `/diff`,
  * a Connor view, an inspect view or the `/init` proposal. Opening one closes the others.
  */
-export function useCenterViews(hasThread: boolean, onCenterChange: (open: boolean) => void) {
+export function useCenterViews(threadId: string | null, onCenterChange: (kind: AgentCenterKind | null) => void) {
+  const hasThread = threadId !== null;
   /** The view shown in the center pane, or null for the chart. */
   const [center, setCenter] = useState<AgentCenterTab | null>(null);
   const previewOpen = center !== null && center !== 'settings';
@@ -31,9 +33,10 @@ export function useCenterViews(hasThread: boolean, onCenterChange: (open: boolea
     if (center !== 'history') setSummaryEdit(0);
   }, [center]);
 
+  const kind = agentCenterKind({ hasThread, center, diff: diffView !== null && diffView.id === threadId, connor: connorView, inspect: inspectView !== null, init: initView !== null });
   useEffect(() => {
-    onCenterChange((center !== null || diffView !== null || connorView !== null || inspectView !== null || initView !== null) && hasThread);
-  }, [center, diffView === null, connorView === null, inspectView === null, initView === null, !hasThread, onCenterChange]);
+    onCenterChange(kind);
+  }, [kind, onCenterChange]);
   // Another center view replaces the `/init` proposal (it is discarded).
   useEffect(() => {
     if (center || diffView || connorView || inspectView) setInitView(null);
@@ -64,10 +67,18 @@ export function useCenterViews(hasThread: boolean, onCenterChange: (open: boolea
       setConnorView(null);
     }
   }, [inspectView]);
-  useEffect(() => () => onCenterChange(false), [onCenterChange]);
+  useEffect(() => () => onCenterChange(null), [onCenterChange]);
 
   const closeCenter = useCallback(() => setCenter(null), []);
   const closeDiffView = useCallback(() => setDiffView(null), []);
+  /** Back to the chart: every agent view closes (a pending `/init` proposal is discarded). */
+  const closeAll = useCallback(() => {
+    setCenter(null);
+    setDiffView(null);
+    setConnorView(null);
+    setInspectView(null);
+    setInitView(null);
+  }, []);
 
   return {
     center,
@@ -87,6 +98,7 @@ export function useCenterViews(hasThread: boolean, onCenterChange: (open: boolea
     setSummaryEdit,
     closeCenter,
     closeDiffView,
+    closeAll,
   };
 }
 

@@ -78,3 +78,44 @@ export function worktreeAction(args: string[]): { action: 'show' | 'merge-comman
   }
   return { error: `Unknown \`/worktree ${words.join(' ')}\`; use \`/worktree\`, \`/worktree merge-command\` or \`/worktree remove [--force]\`.` };
 }
+
+/** How the `/diff` view lays out each file. */
+export type DiffMode = 'unified' | 'split';
+
+/** One side of a split-diff row: the line's index in `part.lines` and its text. */
+export interface SplitCell {
+  index: number;
+  text: string;
+}
+
+/** A split-diff row: a full-width line (file header, `@@` hunk, `\ No newline`) or the old and the new side. */
+export type SplitRow = { kind: 'full'; cell: SplitCell } | { kind: 'pair'; left: SplitCell | null; right: SplitCell | null };
+
+/** The rows of one file side by side: context on both sides, each run of removed lines next to the added lines after it. */
+export function splitRows(part: DiffFilePart): SplitRow[] {
+  const rows: SplitRow[] = [];
+  let removed: SplitCell[] = [];
+  let added: SplitCell[] = [];
+  let inHunk = false;
+  const flush = () => {
+    for (let i = 0; i < Math.max(removed.length, added.length); i += 1) rows.push({ kind: 'pair', left: removed[i] ?? null, right: added[i] ?? null });
+    removed = [];
+    added = [];
+  };
+  part.lines.forEach((text, index) => {
+    const cell = { index, text };
+    if (text.startsWith('@@')) inHunk = true;
+    if (inHunk && text.startsWith('-')) {
+      // A removed line after added ones starts a new run.
+      if (added.length) flush();
+      removed.push(cell);
+    } else if (inHunk && text.startsWith('+')) {
+      added.push(cell);
+    } else {
+      flush();
+      rows.push(inHunk && text.startsWith(' ') ? { kind: 'pair', left: cell, right: cell } : { kind: 'full', cell });
+    }
+  });
+  flush();
+  return rows;
+}

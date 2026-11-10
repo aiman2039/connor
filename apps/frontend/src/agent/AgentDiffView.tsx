@@ -2,8 +2,9 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
 import { diffLineClass } from './agentView.js';
 import { commentPlace, commentsMessage, findingComments, lineComment, linePlaces, type DiffComment } from './diffComments.js';
-import { filterDiffFiles, splitDiff, type DiffFilePart } from './diffView.js';
+import { filterDiffFiles, splitDiff, splitRows, type DiffFilePart, type DiffMode, type SplitCell, type SplitRow } from './diffView.js';
 import { reviewApi } from '../commands/reviewCommands.js';
+import { readStored, writeStored } from '../ui/safeStorage.js';
 import { describeError } from '../ui/toasts.js';
 import type { WorktreeDiff } from '../api/types.js';
 
@@ -23,6 +24,8 @@ interface Props {
 
 /** Pending comments per thread, kept while the page is open (closing `/diff` does not drop them). */
 const pending = new Map<string, DiffComment[]>();
+/** The last diff layout this browser picked. */
+const MODE_KEY = 'connor.diffMode';
 
 /** `/diff`: the thread's worktree diff in the center pane. Files on the left, the colored diff on the right, line comments in between. */
 export function AgentDiffView({ threadId, diff, path, label, running, onSend, onClose }: Props) {
@@ -33,6 +36,11 @@ export function AgentDiffView({ threadId, diff, path, label, running, onSend, on
   /** The line being commented on: file path and line index. */
   const [editing, setEditing] = useState<{ file: string; index: number; text: string } | null>(null);
   const [review, setReview] = useState<{ status: 'idle' | 'running' } | { status: 'note'; text: string }>({ status: 'idle' });
+  const [mode, setModeState] = useState<DiffMode>(() => (readStored(MODE_KEY) === 'split' ? 'split' : 'unified'));
+  const setMode = (m: DiffMode) => {
+    setModeState(m);
+    writeStored(MODE_KEY, m);
+  };
 
   function setComments(update: (list: DiffComment[]) => DiffComment[]) {
     setCommentsState((list) => {
@@ -98,6 +106,13 @@ export function AgentDiffView({ threadId, diff, path, label, running, onSend, on
           {diff.truncated ? ' · diff truncated' : ''}
         </span>
         <span className="muted agent-center-thread">{label}</span>
+        <span className="seg diff-mode" role="radiogroup" aria-label="Diff layout">
+          {(['unified', 'split'] as const).map((m) => (
+            <button key={m} role="radio" aria-checked={mode === m} className={`sm${mode === m ? ' on' : ''}`} onClick={() => setMode(m)} title={m === 'split' ? 'Old and new side by side' : 'One column, removed lines above added ones'}>
+              {m === 'split' ? 'Split' : 'Unified'}
+            </button>
+          ))}
+        </span>
         <span className="row diff-comment-actions">
           <button className="sm" disabled={running || reviewing || parts.length === 0} onClick={runReview} title="The thread's model reviews this diff; its findings become comments">
             {reviewing ? 'Reviewing…' : 'Review'}
@@ -145,6 +160,7 @@ export function AgentDiffView({ threadId, diff, path, label, running, onSend, on
                   ))}
                 <FileLines
                   part={p}
+                  mode={mode}
                   comments={comments}
                   editing={editing?.file === p.path ? editing : null}
                   onStart={(index) => setEditing({ file: p.path, index, text: '' })}
@@ -164,6 +180,7 @@ export function AgentDiffView({ threadId, diff, path, label, running, onSend, on
 
 interface FileLinesProps {
   part: DiffFilePart;
+  mode: DiffMode;
   comments: DiffComment[];
   editing: { index: number; text: string } | null;
   onStart: (index: number) => void;
@@ -173,63 +190,94 @@ interface FileLinesProps {
   onDiscard: (id: string) => void;
 }
 
-/** One file's diff lines; a line in a hunk has a gutter button that opens a comment box under it. */
-function FileLines({ part, comments, editing, onStart, onEdit, onSave, onCancel, onDiscard }: FileLinesProps) {
+/** One file's diff lines, unified or side by side; a line in a hunk has a gutter button that opens a comment box under it. */
+export function FileLines({ part, mode, comments, editing, onStart, onEdit, onSave, onCancel, onDiscard }: FileLinesProps) {
   const places = useMemo(() => linePlaces(part), [part]);
+  const rows = useMemo(() => (mode === 'split' ? splitRows(part) : part.lines.map((text, index): SplitRow => ({ kind: 'full', cell: { index, text } }))), [part, mode]);
+  /** The comments and the open comment box under the lines `indices`. */
+  const under = (indices: number[]) => (
+    <>
+      {comments
+        .filter((c) => c.file === part.path && indices.includes(c.index))
+        .map((c) => (
+          <CommentBox key={c.id} comment={c} onDiscard={() => onDiscard(c.id)} />
+        ))}
+      {editing && indices.includes(editing.index) && <CommentEditor text={editing.text} onEdit={onEdit} onSave={onSave} onCancel={onCancel} />}
+    </>
+  );
+  /** A gutter and the code of one line; the left side of a split row numbers old-file lines, the right side new-file lines. */
+  const cell = (c: SplitCell | null, side: 'old' | 'new' | 'both') => {
+    if (!c) return <span className="diff-split-empty" />;
+    const place = places[c.index];
+    const num = side === 'old' ? place.oldLine : side === 'new' ? place.newLine : (place.newLine ?? place.oldLine);
+    return (
+      <div className={`diff-row diff-${diffLineClass(c.text) || 'ctx'}`}>
+        {num !== null ? (
+          <button className="diff-gutter" title={`Comment on line ${num}`} aria-label={`Comment on ${part.path} line ${num}${place.newLine === null ? ' (removed)' : ''}`} onClick={() => onStart(c.index)}>
+            {num}
+          </button>
+        ) : (
+          <span className="diff-gutter" />
+        )}
+        <span className="diff-code">{c.text}</span>
+      </div>
+    );
+  };
   return (
     <>
-      {part.lines.map((line, j) => {
-        const place = places[j];
-        const num = place.newLine ?? place.oldLine;
-        const here = comments.filter((c) => c.file === part.path && c.index === j);
+      {rows.map((row) => {
+        if (row.kind === 'full') {
+          return (
+            <Fragment key={row.cell.index}>
+              {cell(row.cell, 'both')}
+              {under([row.cell.index])}
+            </Fragment>
+          );
+        }
+        const indices = [...new Set([row.left?.index, row.right?.index].filter((i): i is number => i !== undefined))];
         return (
-          <Fragment key={j}>
-            <div className={`diff-row diff-${diffLineClass(line) || 'ctx'}`}>
-              {num !== null ? (
-                <button className="diff-gutter" title={`Comment on line ${num}`} aria-label={`Comment on ${part.path} line ${num}${place.newLine === null ? ' (removed)' : ''}`} onClick={() => onStart(j)}>
-                  {num}
-                </button>
-              ) : (
-                <span className="diff-gutter" />
-              )}
-              <span className="diff-code">{line}</span>
+          <Fragment key={indices.join('-')}>
+            <div className="diff-split-row">
+              {cell(row.left, 'old')}
+              {cell(row.right, 'new')}
             </div>
-            {here.map((c) => (
-              <CommentBox key={c.id} comment={c} onDiscard={() => onDiscard(c.id)} />
-            ))}
-            {editing?.index === j && (
-              <div className="diff-comment editing">
-                <textarea
-                  autoFocus
-                  rows={3}
-                  value={editing.text}
-                  placeholder="Comment for the agent (Ctrl+Enter adds it; Esc cancels)"
-                  aria-label="Line comment"
-                  onChange={(e) => onEdit(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
-                      e.preventDefault();
-                      onCancel();
-                    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                      e.preventDefault();
-                      onSave();
-                    }
-                  }}
-                />
-                <div className="row">
-                  <button className="sm primary" disabled={!editing.text.trim()} onClick={onSave}>
-                    Add comment
-                  </button>
-                  <button className="sm ghost" onClick={onCancel}>
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
+            {under(indices)}
           </Fragment>
         );
       })}
     </>
+  );
+}
+
+function CommentEditor({ text, onEdit, onSave, onCancel }: { text: string; onEdit: (text: string) => void; onSave: () => void; onCancel: () => void }) {
+  return (
+    <div className="diff-comment editing">
+      <textarea
+        autoFocus
+        rows={3}
+        value={text}
+        placeholder="Comment for the agent (Ctrl+Enter adds it; Esc cancels)"
+        aria-label="Line comment"
+        onChange={(e) => onEdit(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            onCancel();
+          } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            onSave();
+          }
+        }}
+      />
+      <div className="row">
+        <button className="sm primary" disabled={!text.trim()} onClick={onSave}>
+          Add comment
+        </button>
+        <button className="sm ghost" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }
 

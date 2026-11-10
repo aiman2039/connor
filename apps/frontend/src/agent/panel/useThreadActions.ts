@@ -37,11 +37,12 @@ const LIVE_FLUSH_MS = 60;
 /** What the panel does with the open thread: runs, sends, forks, requests and the thread rows. */
 export function useThreadActions(c: ActionInputs) {
   const { thread, threadRef, setThread, applyThread, setThreads, setNotes, dispatchRun, setBusy, setError, guarded, mainId, setMainId, refreshList, refreshModels, refreshRequests } = c;
-  const { setCenter, setDiffView, setConnorView, setInspectView, setInitView, setHelpFocus } = c;
+  const { setCenter, diffView, setDiffView, setConnorView, setInspectView, setInitView, setHelpFocus } = c;
   const { images, setImages, setInput, remember } = c;
   const { commands, threadModel, onModelCall } = c;
 
-  const [diff, setDiff] = useState<WorktreeDiff | null>(null);
+  /** The open thread's diff while the center pane shows it (the worktree row's Diff is on). */
+  const diff: WorktreeDiff | null = thread && diffView?.id === thread.id ? diffView.diff : null;
   /** `confirm`: asked once; `dirty`: the server refused because of uncommitted changes. */
   const [removing, setRemoving] = useState<'idle' | 'confirm' | 'dirty'>('idle');
   const [requestsOpen, setRequestsOpen] = useState(false);
@@ -110,15 +111,19 @@ export function useThreadActions(c: ActionInputs) {
     });
   }
 
+  /** The worktree row's Diff: the thread's diff in the center pane (the same view as `/diff`), or back to the chart. */
   async function toggleDiff() {
     if (!thread) return;
     if (diff) {
-      setDiff(null);
+      setDiffView(null);
       return;
     }
     setError('');
+    const id = thread.id;
     await guarded(async () => {
-      setDiff(await api.agentDiff(thread.id));
+      const d = await api.agentDiff(id);
+      setCenter(null);
+      setDiffView({ id, diff: d, path: null });
     });
   }
 
@@ -128,7 +133,7 @@ export function useThreadActions(c: ActionInputs) {
     try {
       applyThread(await api.removeAgentWorktree(thread.id, force));
       setRemoving('idle');
-      setDiff(null);
+      setDiffView(null);
     } catch (e) {
       const text = String(e);
       if (!force && text.includes('409')) setRemoving('dirty');
@@ -140,7 +145,7 @@ export function useThreadActions(c: ActionInputs) {
   function appliedToMain(view: AgentThreadView) {
     applyThread(view);
     setRemoving('idle');
-    setDiff(null);
+    setDiffView(null);
   }
 
   async function startThread(scope: string, goal: string, context?: string, model?: string) {
@@ -529,7 +534,6 @@ export function useThreadActions(c: ActionInputs) {
 
   return {
     diff,
-    setDiff,
     removing,
     setRemoving,
     requestsOpen,

@@ -6,7 +6,7 @@ import { levelMatches, searchTarget, type SearchResult } from './chart/searchRan
 
 /** CodeMirror is large; load the editor only when a file opens. */
 const FileEditor = lazy(() => import('./files/FileEditor.js'));
-import { byAttention, scopeForNode, statusPrefix } from './agent/agentView.js';
+import { byAttention, scopeForNode, statusPrefix, type AgentCenterKind, type AgentCenterRequest } from './agent/agentView.js';
 import { ContextMenu, type MenuItem } from './ui/ContextMenu.js';
 import { commonFolder, selectionContext, flowKey, rolesOf, staleFolders } from './chart/chartView.js';
 import { hasLayers, layerModel } from './layers/layers.js';
@@ -59,6 +59,8 @@ import { useGraphActions, useGraphData } from './workspace/useGraphActions.js';
 import { copyText, paletteCommands, useAgentRequest, useCommandPalette, useFilePreview, useNewThreadKey, usePromptPreview } from './workspace/usePreviews.js';
 import { useAttention } from './attention/useAttention.js';
 import { FleetBoard } from './attention/FleetBoard.js';
+import { CenterTabBar } from './workspace/CenterTabBar.js';
+import { activeCenter, centerTabs, type CenterView } from './workspace/centerTabs.js';
 import { inspectorTab } from './workspace/Dock.js';
 import { freshUi } from './chart/nodeUi.js';
 import { canDrill, childComponents, hasSymbols, ownerComponent } from './chart/componentLevel.js';
@@ -149,7 +151,11 @@ export default function App() {
   const { modelLabel, healthState, refreshHealth } = healthInfo;
   /** The agent's context and settings views render here, in place of the chart. */
   const [agentCenterSlot, setAgentCenterSlot] = useState<HTMLDivElement | null>(null);
-  const [agentCenterOpen, setAgentCenterOpen] = useState(false);
+  /** The agent view in the center pane (diff, review or another), or null. */
+  const [agentCenter, setAgentCenter] = useState<AgentCenterKind | null>(null);
+  const agentCenterOpen = agentCenter !== null;
+  /** The center tab bar asks the Agent panel to show its diff or review, or to close its views. */
+  const [centerRequest, setCenterRequest] = useState<AgentCenterRequest | null>(null);
   /** Open right-click menu. */
   const [menu, setMenu] = useState<{ x: number; y: number; title: string; items: MenuItem[] } | null>(null);
   /** Nodes hidden from the canvas with "Hide". */
@@ -367,6 +373,31 @@ export default function App() {
       onClose={() => setOpenMachine(null)}
     />
   );
+
+  // The center tab bar (#658): which view covers the chart, and one click (or Esc) back.
+  const atFile = level.kind === 'file';
+  const [lastFile, setLastFile] = useState<string | null>(null);
+  useEffect(() => {
+    if (level.kind === 'file') setLastFile(level.path);
+  }, [level]);
+  const activeWorktree = agentThreads.find((t) => t.id === activeThreadId)?.worktree;
+  const center = activeCenter({ fleet: fleetOpen, agent: agentCenter, machine: Boolean(machineCenter), matrix: matrixOn && graphMode === 'components', file: atFile });
+  const centerTabList = centerTabs(center, { thread: activeThreadId !== null, worktree: Boolean(activeWorktree), lastFile });
+  const pickCenter = (view: CenterView) => {
+    const askAgent = (v: AgentCenterRequest['view']) => setCenterRequest({ view: v, nonce: Date.now() });
+    setFleetOpen(false);
+    setOpenMachine(null);
+    setMatrixOn(false);
+    if (view === 'diff' || view === 'review') {
+      setRightTab('agent');
+      setDockOpen(true);
+      return askAgent(view);
+    }
+    if (agentCenterOpen) askAgent('close');
+    if (view === 'fleet') return openFleet();
+    if (view === 'chart' && atFile) void goToTrailIndex(trail, Math.max(0, trail.length - 2));
+    if (view === 'editor' && !atFile && lastFile) openFileAt(lastFile, 1);
+  };
 
   /** A card's open action: files with no definitions go straight to the editor. */
   const openCard = (node: FlowNode) => {
@@ -839,6 +870,8 @@ export default function App() {
               </div>
             </div>
 
+            {center !== 'chart' && <CenterTabBar tabs={centerTabList} active={center} onPick={pickCenter} />}
+
             <CanvasChips
               picking={Boolean(routeFrom)}
               onCancelPick={() => setRouteFrom(null)}
@@ -1046,7 +1079,9 @@ export default function App() {
                   onActiveThread={setActiveThreadId}
                   modelLabel={modelLabel}
                   centerSlot={agentCenterSlot}
-                  onCenterChange={setAgentCenterOpen}
+                  onCenterChange={setAgentCenter}
+                  centerRequest={centerRequest}
+                  onCenterRequestDone={(nonce) => setCenterRequest((r) => (r?.nonce === nonce ? null : r))}
                   commands={commandCatalog}
                   command={agentCommand}
                   onOpenFile={openFileAt}

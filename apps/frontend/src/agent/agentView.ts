@@ -448,3 +448,22 @@ export function runStateReducer(state: RunState, action: RunAction): RunState {
       return state.kind === 'running' ? state : IDLE_RUN;
   }
 }
+
+/** What the agent shows in the center pane: its `/diff` view, the `/review` view, or another agent view (context, settings, `/check`, `/mcp`, `/init` …). */
+export type AgentCenterKind = 'diff' | 'review' | 'agent';
+
+/** The app asks the agent panel to show its diff or review in the center pane, or to close its center views. `nonce` makes each ask run once. */
+export interface AgentCenterRequest {
+  view: 'diff' | 'review' | 'close';
+  nonce: number;
+}
+
+/** The kind of agent view in the center pane, or null when it shows none (also without a thread). */
+export function agentCenterKind(v: { hasThread: boolean; center: unknown; diff: boolean; connor: { kind: string } | null; inspect: boolean; init: boolean }): AgentCenterKind | null {
+  if (!v.hasThread) return null;
+  // A context tab covers the other views (they render only without it).
+  if (v.center) return 'agent';
+  if (v.diff) return 'diff';
+  if (v.connor?.kind === 'review') return 'review';
+  return v.connor || v.inspect || v.init ? 'agent' : null;
+}

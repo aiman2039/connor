@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { contextTabs, clip, requestsLabel } from './agentView.js';
+import { contextTabs, clip, requestsLabel, type AgentCenterKind, type AgentCenterRequest } from './agentView.js';
 import { AgentCenterView } from './AgentCenterView.js';
 import { ConnorCenterView } from './ConnorCenterView.js';
 import { InspectCenterView } from './InspectCenterView.js';
@@ -67,7 +67,11 @@ interface Props {
   /** Where the agent's context and settings views render (the center pane). */
   centerSlot: HTMLElement | null;
   /** Tells the app whether the center pane shows the agent view instead of the chart. */
-  onCenterChange: (open: boolean) => void;
+  onCenterChange: (kind: AgentCenterKind | null) => void;
+  /** The center tab bar: show the diff or the review, or close the agent's center views. */
+  centerRequest?: AgentCenterRequest | null;
+  /** The panel handled `centerRequest` (by its nonce): a remount must not run it again. */
+  onCenterRequestDone?: (nonce: number) => void;
   /** The slash-command catalog (GET /api/commands); null while it loads or if it failed. */
   commands: CommandCatalog | null;
   /** Set by the ⌘K palette. */
@@ -87,11 +91,11 @@ interface Props {
 }
 
 /** Native agent threads: scoped tool use with permission prompts. */
-export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue }: Props) {
+export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId = null, onActiveThread, modelLabel: serverLabel, centerSlot, onCenterChange, centerRequest = null, onCenterRequestDone, commands: rootCommands, command, onOpenFile, onOpenOnChart, onShowClaims, onShowFleet, onOpenQueue }: Props) {
   const core = useAgentThread();
   const { threads, thread, notes, busy, running, error, setError, showError, setNotes, setThread, models, refreshModels, mainId, setMainId, listed, requests, refreshRequests, refreshList } = core;
-  const views = useCenterViews(thread !== null, onCenterChange);
-  const { center, setCenter, previewOpen, diffView, connorView, setConnorView, inspectView, setInspectView, initView, setInitView, helpFocus, summaryEdit, closeCenter, closeDiffView } = views;
+  const views = useCenterViews(thread?.id ?? null, onCenterChange);
+  const { center, setCenter, previewOpen, diffView, connorView, setConnorView, inspectView, setInspectView, initView, setInitView, helpFocus, summaryEdit, closeCenter, closeDiffView, closeAll } = views;
   const [preview, setPreview] = useState<PromptPreview | null>(null);
   const [newDraft, setNewDraft] = useState<NewDraft | null>(null);
   const [selectionDraft, setSelectionDraft] = useState<SelectionDraft | null>(null);
@@ -125,12 +129,11 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
   const threadModel = thread ? { provider: thread.provider, model: thread.model } : null;
   const inputs = { ...core, ...views, ...composer, commands, threadModel, onModelCall };
   const actions = useThreadActions(inputs);
-  const { diff, setDiff, removing, setRemoving, requestsOpen, setRequestsOpen, contextBox, setContextBox, forkDraft, setForkDraft, setClearedAt, clearedAt, review, providersFocus, deleting, setDeleting, runningRef, live, childLine, queued, setQueue } = actions;
+  const { diff, removing, setRemoving, requestsOpen, setRequestsOpen, contextBox, setContextBox, forkDraft, setForkDraft, setClearedAt, clearedAt, review, providersFocus, deleting, setDeleting, runningRef, live, childLine, queued, setQueue } = actions;
   const { pickModel, saveContext, acceptRequest, dismissRequest, toggleDiff, removeWorktree, appliedToMain, startThread, continueWith, fork, open, run, stopRun, send, applyInit, sendReview, sendDiffComments, archiveThread, deleteThread, setPlan, decide } = actions;
 
-  // A different thread: close its diff and any pending remove confirmation.
+  // A different thread: drop any pending remove or delete confirmation.
   useEffect(() => {
-    setDiff(null);
     setRemoving('idle');
     setDeleting(null);
     setContextBox(null);
@@ -278,6 +281,23 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
     }
   }
 
+  // The center tab bar, once a thread is open: Diff runs `/diff`, Review shows this thread's
+  // last review or runs `/review`, Chart closes every agent view.
+  useEffect(() => {
+    if (!centerRequest || !thread) return;
+    onCenterRequestDone?.(centerRequest.nonce);
+    if (centerRequest.view === 'close') return closeAll();
+    if (centerRequest.view === 'diff') return commandHandlers.diff?.([]);
+    if (review?.id === thread.id) {
+      setCenter(null);
+      setConnorView({ kind: 'review', nonce: Date.now() });
+      return;
+    }
+    commandHandlers.review?.([]);
+    // The nonce makes each request a one-shot; the handlers read this render's state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [centerRequest, thread?.id]);
+
   // A command from the ⌘K palette, once a thread is open.
   const handledCommand = useRef(0);
   useEffect(() => {
@@ -379,7 +399,6 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
               running={running}
               live={live}
               childLine={childLine}
-              diff={diff}
               shownFrom={shownFrom}
               setClearedAt={setClearedAt}
               notes={notes}
