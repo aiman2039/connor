@@ -38,6 +38,8 @@ import {
 } from './chart/chartView.js';
 import { claimsOverlay, placeClaims, placementSummary, uncoveredEdges, verdictSummary, type OverlayStatus } from './chart/claims.js';
 import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, runtimeOverlay, runtimeSummary } from './chart/runtimeView.js';
+import { HistoryControls } from './chart/HistoryControls.js';
+import { trendByFolder, type TrendSeries } from './chart/trend.js';
 import {
   ReactFlow,
   Background,
@@ -56,6 +58,7 @@ import {
   type CommandCatalog,
   type CommandSpec,
   type FilePreview,
+  type FindingsTrend,
   type GraphDiff,
   type HeatReport,
   type RuntimeReport,
@@ -277,6 +280,10 @@ export default function App() {
   const [runtimeCompare, setRuntimeCompare] = useState(false);
   const traceInputRef = useRef<HTMLInputElement>(null);
   const [compareBase, setCompareBase] = useState('HEAD~10');
+  /** Findings per commit from saved check runs (History: Trend); `null` when off. */
+  const [trendData, setTrendData] = useState<FindingsTrend | null>(null);
+  /** The commit picked on the History slider; Compare follows it. */
+  const [trendPick, setTrendPick] = useState<number | null>(null);
   const graphModeRef = useRef<GraphMode>('components');
 
   // Agent threads and the selected thread's One-by-One queue
@@ -431,6 +438,7 @@ export default function App() {
     selectedFlow && 'flow',
     diffData && 'compare',
     heatData && 'heat',
+    trendData && 'trend',
     runtimeData && 'runtime',
     showViolations && 'violations',
     showStale && graphMode === 'components' && 'stale',
@@ -638,14 +646,55 @@ export default function App() {
     if (runtimeData) notify(runtimeSummary(runtimeData, runtimeOverlay(runtimeData.edges, visibleFolders, data.intents)));
   }
 
+  function toggleTrend() {
+    if (trendData) {
+      setTrendData(null);
+      setTrendPick(null);
+      return;
+    }
+    setBusy('Loading the findings trend…');
+    api
+      .checkHistory(20)
+      .then((t) => {
+        setTrendData(t);
+        const checked = t.commits.filter((c) => c.entry).length;
+        notify(
+          `Trend: ${t.commits.length} commit(s), ${checked} with a saved check run` +
+            (checked === 0 ? '; run `connor check` or Violations on a commit to save one' : ''),
+          checked ? 'info' : 'warn',
+        );
+      })
+      .catch((e) => notifyError(e))
+      .finally(() => setBusy(''));
+  }
+
+  // The History slider compares the chart with the picked commit, once it rests.
+  useEffect(() => {
+    const sha = trendPick === null ? undefined : trendData?.commits[trendPick]?.sha;
+    if (!sha) return;
+    const timer = window.setTimeout(() => loadCompare(sha), 350);
+    return () => window.clearTimeout(timer);
+  }, [trendPick, trendData]);
+
+  function pickCommit(index: number) {
+    const sha = trendData?.commits[index]?.sha;
+    if (!sha) return;
+    setTrendPick(index);
+    setCompareBase(sha.slice(0, 12));
+  }
+
   function toggleCompare() {
     if (diffData) {
       setDiffData(null);
       return;
     }
-    setBusy(`Comparing with ${compareBase}…`);
+    loadCompare(compareBase.trim());
+  }
+
+  function loadCompare(base: string) {
+    setBusy(`Comparing with ${base}…`);
     api
-      .compare(compareBase.trim())
+      .compare(base)
       .then((d) => {
         setDiffData(d);
         notify(
@@ -951,6 +1000,10 @@ export default function App() {
   const heat = useMemo(
     () => (heatData && graphMode === 'components' ? heatByFolder(heatData.components, visibleFolders) : new Map<string, number>()),
     [heatData, graphMode, visibleFolders],
+  );
+  const trendSeries = useMemo(
+    () => (trendData && graphMode === 'components' ? trendByFolder(trendData, visibleFolders) : new Map<string, TrendSeries>()),
+    [trendData, graphMode, visibleFolders],
   );
   const diffView = useMemo(
     () => (diffData && graphMode === 'components' ? compareOverlay(diffData, visibleFolders) : null),
@@ -1607,6 +1660,7 @@ export default function App() {
         fanOut: nodeDegrees.get(n.id)?.out ?? 0,
         findings: findingCounts.get(n.folder) ?? 0,
         heat: heat.get(n.folder) ?? 0,
+        trend: trendSeries.get(n.folder),
         added: diffView?.addedNodes.has(n.folder) ?? false,
         inFlow: flowView?.nodes.has(n.folder) ?? false,
         direction: layoutDir,
@@ -2138,6 +2192,14 @@ export default function App() {
                         Compare
                       </button>
                     </div>
+
+                    <HistoryControls
+                      trend={trendData}
+                      disabled={graphMode !== 'components'}
+                      onToggle={toggleTrend}
+                      pick={trendPick}
+                      onPick={pickCommit}
+                    />
 
                     <span className="overlay-label">Shade</span>
                     <div className="overlay-row">

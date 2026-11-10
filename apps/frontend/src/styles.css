@@ -3069,6 +3069,40 @@ textarea.agent-selection {
   width: 110px;
 }
 
+/* History: Trend toggle, total findings sparkline, commit slider. */
+.history-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.history-slider {
+  flex: 1 1 auto;
+  min-width: 60px;
+  accent-color: var(--accent);
+}
+
+.history-pick {
+  font-size: var(--fs-sm);
+  font-family: var(--mono, monospace);
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.sparkline {
+  flex: none;
+  overflow: visible;
+}
+
+.sparkline path {
+  fill: none;
+  stroke: var(--danger);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
 /* ---------- Select (themed listbox; no native select) ---------- */
 
 .select {

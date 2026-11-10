@@ -252,6 +252,7 @@ impl RouteHelpers {
                 post(Self::mark_agent_thread_seen),
             )
             .route("/check", get(Self::run_check))
+            .route("/check/history", get(Self::findings_trend))
             .route("/commands", get(Self::list_commands))
             .route("/commands/expand", post(Self::expand_command))
             .route("/init", post(Self::init_spec))
@@ -396,11 +397,16 @@ impl RouteHelpers {
         let target = query.target();
         let worker = Arc::clone(&state);
         let report = tokio::task::spawn_blocking(move || {
-            crate::check::CheckHelpers::run(
+            let report = crate::check::CheckHelpers::run(
                 &worker.workspace_root,
                 &worker.scip,
                 crate::check::CheckMode::AllStages,
-            )
+            )?;
+            // The findings trend of the chart; a failed save never fails the check.
+            if let Err(err) = crate::check::CheckHistory::record(&worker.workspace_root, &report) {
+                tracing::warn!("cannot save the check history: {err}");
+            }
+            Ok::<_, BackendError>(report)
         })
         .await
         .map_err(|err| BackendError::Provider {

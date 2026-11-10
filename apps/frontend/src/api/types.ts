@@ -488,6 +488,31 @@ export interface HeatReport {
   components: Record<string, number>;
 }
 
+/** One full `connor check` run saved for a commit (`GET /api/check/history`). */
+export interface HistoryEntry {
+  atMs: number;
+  /** The run saw uncommitted changes. */
+  dirty: boolean;
+  index: string;
+  total: number;
+  /** Component folder -> findings (components with none are left out). */
+  components: Record<string, number>;
+}
+
+export interface TrendCommit {
+  sha: string;
+  subject: string;
+  /** Commit time, Unix seconds. */
+  time: number;
+  /** `null` when no full check ran on this commit. */
+  entry: HistoryEntry | null;
+}
+
+/** The last commits on HEAD's first-parent line, oldest first. */
+export interface FindingsTrend {
+  commits: TrendCommit[];
+}
+
 /** Calls observed at runtime from one component into another (`POST /api/graph/runtime`). */
 export interface RuntimeEdge {
   from: string;
