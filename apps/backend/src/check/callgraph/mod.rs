@@ -211,15 +211,12 @@ mod tests {
         let g = FnGraph::new(&scip);
         let d = g.node("d").unwrap();
         let reaches = g.reaches(|n| n == d);
-        let ids = |want: bool| {
-            let mut out: Vec<&str> = g
-                .sorted_nodes()
+        let ids = |want: bool| -> Vec<&str> {
+            g.sorted_nodes()
                 .into_iter()
                 .filter(|n| reaches[n.index()] == want)
                 .map(|n| g.id(n))
-                .collect();
-            out.sort();
-            out
+                .collect()
         };
         assert_eq!(ids(true), ["a", "b", "c", "d", "x", "y"]);
         let only_b = g.reaches(|n| g.id(n) == "b");
