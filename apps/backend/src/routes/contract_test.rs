@@ -1,12 +1,13 @@
 //! Checked-in contracts of the HTTP API, compared on each `cargo test`:
-//! - `apps/frontend/src/api/generated.ts`: the TypeScript types of the replies, from the
-//!   Rust types (`ts-rs`).
+//! - `apps/frontend/src/api/generated-<module>.ts`: the TypeScript types of the replies,
+//!   from the Rust types (`ts-rs`), one file per backend module; `generated.ts` exports
+//!   them all.
 //! - `apps/backend/http-routes.txt`: each route and method under `/api`.
 //!
 //! After a change, `CONNOR_UPDATE_CONTRACTS=1 cargo test -p connor-backend contract`
 //! rewrites both files; review the diff and commit it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use ts_rs::{Config, TS};
@@ -31,22 +32,115 @@ fn check_or_write(relative: &str, expected: &str) {
     );
 }
 
+/// Where the generated TypeScript goes, relative to the repo root.
+const TS_DIR: &str = "apps/frontend/src/api";
+/// Each module file is `generated-<module>.ts`.
+const TS_PREFIX: &str = "generated-";
+const TS_INDEX: &str = "apps/frontend/src/api/generated.ts";
+const TS_HEADER: &str = "// Generated from the Rust API types by `CONNOR_UPDATE_CONTRACTS=1 cargo test -p connor-backend contract`.\n// Do not edit: `cargo test` fails when this file is stale.\n";
+
+/// One generated type: the backend module that owns it, its name, and its declaration.
+struct Declaration {
+    module: String,
+    name: String,
+    text: String,
+}
+
 /// `export` + the declaration (with its doc comment) of each type, in this order.
 macro_rules! declarations {
     ($cfg:expr; $($ty:ty),+ $(,)?) => {
         vec![$(
             {
                 let docs = <$ty as TS>::docs().unwrap_or_default();
-                format!("{docs}export {}", <$ty as TS>::decl($cfg))
+                // `connor_backend::<module>::…::Type`.
+                let module = std::any::type_name::<$ty>()
+                    .split("::")
+                    .nth(1)
+                    .unwrap_or("api")
+                    .to_string();
+                Declaration {
+                    module,
+                    name: <$ty as TS>::ident($cfg),
+                    text: format!("{docs}export {}", <$ty as TS>::decl($cfg)),
+                }
             }
         ),+]
     };
 }
 
-fn typescript() -> String {
+/// The words of a declaration outside its comments and string literals.
+fn words(text: &str) -> BTreeSet<String> {
+    let mut code = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("/*") {
+        code.push_str(&rest[..start]);
+        rest = rest[start..]
+            .find("*/")
+            .map_or("", |end| &rest[start + end + 2..]);
+    }
+    code.push_str(rest);
+    code.split('"')
+        .step_by(2)
+        .flat_map(|part| part.split(|c: char| !c.is_alphanumeric() && c != '_'))
+        .filter(|word| !word.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// One file per backend module (with `import type` lines for the types of the other
+/// modules), and the index that exports them all: path relative to the repo root -> text.
+fn typescript() -> BTreeMap<String, String> {
+    let decls = declaration_list();
+    let owner: BTreeMap<&str, &str> = decls
+        .iter()
+        .map(|d| (d.name.as_str(), d.module.as_str()))
+        .collect();
+    let mut modules: BTreeMap<&str, Vec<&Declaration>> = BTreeMap::new();
+    for decl in &decls {
+        modules.entry(decl.module.as_str()).or_default().push(decl);
+    }
+    let mut files = BTreeMap::new();
+    let mut index = String::from(TS_HEADER);
+    index.push('\n');
+    for (module, list) in &modules {
+        let own: BTreeSet<&str> = list.iter().map(|d| d.name.as_str()).collect();
+        let mut imports: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+        for decl in list {
+            for word in words(&decl.text) {
+                if let Some(from) = owner.get(word.as_str()).filter(|m| *m != module)
+                    && !own.contains(word.as_str())
+                {
+                    imports.entry(from).or_default().insert(word);
+                }
+            }
+        }
+        let mut out = String::from(TS_HEADER);
+        if !imports.is_empty() {
+            out.push('\n');
+        }
+        for (from, names) in &imports {
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            out.push_str(&format!(
+                "import type {{ {} }} from './{TS_PREFIX}{from}';\n",
+                names.join(", ")
+            ));
+        }
+        for decl in list {
+            out.push('\n');
+            out.push_str(&decl.text);
+            out.push('\n');
+        }
+        files.insert(format!("{TS_DIR}/{TS_PREFIX}{module}.ts"), out);
+        index.push_str(&format!("export type * from './{TS_PREFIX}{module}';\n"));
+    }
+    files.insert(TS_INDEX.to_string(), index);
+    files
+}
+
+fn declaration_list() -> Vec<Declaration> {
     // Counters and times fit in a JS number; `bigint` would not parse from JSON.
     let cfg = Config::new().with_large_int("number");
-    let decls = declarations!(&cfg;
+    declarations!(&cfg;
         crate::scope::ComponentStatus,
         crate::scope::Freshness,
         crate::scope::FlowNode,
@@ -156,20 +250,40 @@ fn typescript() -> String {
         crate::agent::RunActionView,
         crate::commands::CustomCommand,
         crate::explore::FilePreview,
+        crate::explore::ExplorerLevel,
+        super::search::SymbolHit,
+        super::search::SearchResponse,
+        crate::scope::InferredEdgeMeta,
+        crate::config::ToggleDef,
+        crate::config::ModelOverride,
+        crate::config::HarnessConfig,
+        super::replies::OkReply,
+        super::replies::LastCall,
+        super::replies::ModelHealth,
+        super::replies::HealthReply,
+        super::replies::ConfigDefaults,
+        super::replies::UsageReply,
+        super::replies::IndexReply,
+        super::replies::LayoutPoint,
+        super::replies::LayoutReply,
+        super::replies::LayoutSaved,
+        super::replies::RejectedEdge,
+        super::replies::InferReply,
+        super::replies::FileSaved,
+        super::replies::CompiledPrompt,
+        super::replies::FallbackWarning,
+        super::replies::ExpandReply,
+        super::replies::RevisedNode,
+        super::replies::ReviseReply,
+        super::replies::FactsApproved,
+        super::replies::RefreshFailure,
+        super::replies::RefreshReply,
+        super::replies::StatementsWritten,
         super::spec_api::PreviewFinding,
         super::spec_api::SpecPreview,
         super::spec_api::SpecProposal,
         super::spec_api::SpecApplied,
-    );
-    let mut out = String::from(
-        "// Generated from the Rust API types by `CONNOR_UPDATE_CONTRACTS=1 cargo test -p connor-backend contract`.\n// Do not edit: `cargo test` fails when this file is stale.\n",
-    );
-    for decl in decls {
-        out.push('\n');
-        out.push_str(&decl);
-        out.push('\n');
-    }
-    out
+    )
 }
 
 /// `METHOD /api/path` per route, sorted by path then method.
@@ -199,7 +313,26 @@ fn routes() -> String {
 
 #[test]
 fn contract_typescript_types_are_fresh() {
-    check_or_write("apps/frontend/src/api/generated.ts", &typescript());
+    let files = typescript();
+    // A module that has no generated types any more leaves no stale file behind.
+    for entry in std::fs::read_dir(repo_root().join(TS_DIR))
+        .unwrap()
+        .flatten()
+    {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let relative = format!("{TS_DIR}/{name}");
+        if !name.starts_with(TS_PREFIX) || files.contains_key(&relative) {
+            continue;
+        }
+        assert!(
+            std::env::var_os(UPDATE_VAR).is_some(),
+            "{relative} is not generated any more. Run `{UPDATE_VAR}=1 cargo test -p connor-backend contract` and commit the change."
+        );
+        std::fs::remove_file(entry.path()).unwrap();
+    }
+    for (relative, text) in &files {
+        check_or_write(relative, text);
+    }
 }
 
 #[test]

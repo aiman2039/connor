@@ -25,6 +25,7 @@ mod open_thread;
 mod os_notify;
 mod persist;
 mod queue_api;
+mod replies;
 mod requests;
 mod review;
 mod run_actions;
@@ -45,6 +46,7 @@ pub use graph::{
     FileSaveBody, GenerateBody, GraphApiResponse, GraphQuery, ProposeEdgesBody, ReviseBody,
     TraceQuery,
 };
+use replies::{ConfigDefaults, HealthReply, LastCall, ModelHealth, UsageReply};
 use usage::{ReportedUsage, UsageHelpers};
 
 pub use persist::PersistHelpers;
@@ -61,7 +63,9 @@ use std::sync::Arc;
 use axum::extract::{Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(test)]
+use serde_json::json;
 use tokio::sync::RwLock;
 
 use crate::agent::{ThreadStore, UsageReport};
@@ -403,37 +407,38 @@ impl RouteHelpers {
 
     /// The turn-end gate state of the workspace; the component scan runs off the async
     /// threads. A failed scan task reads as off, with the error as the reason.
-    async fn turn_gate(state: &Arc<SharedState>) -> Value {
+    async fn turn_gate(state: &Arc<SharedState>) -> crate::agent::TurnGateView {
         let root = state.workspace_root.clone();
         let view =
             tokio::task::spawn_blocking(move || crate::agent::TurnGateHelpers::state(&root).view())
                 .await;
-        match view {
-            Ok(view) => json!(view),
-            Err(err) => json!({ "on": false, "reason": format!("state unknown: {err}") }),
-        }
+        view.unwrap_or_else(|err| crate::agent::TurnGateView {
+            on: false,
+            reason: Some(format!("state unknown: {err}")),
+        })
     }
 
-    async fn health(State(state): State<Arc<SharedState>>) -> Json<Value> {
+    async fn health(State(state): State<Arc<SharedState>>) -> Json<HealthReply> {
         let (ok, detail) = match Self::default_model(&state) {
             Ok(_) => (true, Self::default_label(&state)),
             Err(reason) => (false, reason),
         };
-        let mut model = json!({ "ok": ok, "detail": detail });
-        match state.last_model_call() {
-            Some(Ok(())) => model["lastCall"] = json!("ok"),
-            Some(Err(reason)) => {
-                model["lastCall"] = json!("failed");
-                model["lastError"] = json!(reason);
-            }
-            None => {}
-        }
-        Json(json!({
-            "ok": true,
-            "workspaceRoot": state.workspace_root.display().to_string(),
-            "model": model,
-            "turnGate": Self::turn_gate(&state).await,
-        }))
+        let (last_call, last_error) = match state.last_model_call() {
+            Some(Ok(())) => (Some(LastCall::Ok), None),
+            Some(Err(reason)) => (Some(LastCall::Failed), Some(reason)),
+            None => (None, None),
+        };
+        Json(HealthReply {
+            ok: true,
+            workspace_root: state.workspace_root.display().to_string(),
+            model: ModelHealth {
+                ok,
+                detail,
+                last_call,
+                last_error,
+            },
+            turn_gate: Self::turn_gate(&state).await,
+        })
     }
 
     /// `connor check` for the chart overlays: findings, each component's declared intent,
@@ -591,26 +596,25 @@ impl RouteHelpers {
         })
     }
 
-    async fn config_defaults() -> Json<Value> {
-        Json(json!({
-            "rules": ConfigHelpers::rules(),
-            "skills": ConfigHelpers::skills(),
-            "hooks": ConfigHelpers::hooks(),
-            "defaultConfig": HarnessConfig::default(),
-        }))
+    async fn config_defaults() -> Json<ConfigDefaults> {
+        Json(ConfigDefaults {
+            rules: ConfigHelpers::rules(),
+            skills: ConfigHelpers::skills(),
+            hooks: ConfigHelpers::hooks(),
+            default_config: HarnessConfig::default(),
+        })
     }
 
-    async fn get_usage(State(state): State<Arc<SharedState>>) -> Json<Value> {
+    async fn get_usage(State(state): State<Arc<SharedState>>) -> Json<UsageReply> {
         let logs = state.usage_logs.read().await;
-        let totals = UsageHelpers::totals(&logs);
         let threads = ThreadStore::new(&state.workspace_root)
             .summaries()
             .unwrap_or_default();
-        Json(json!({
-            "totals": totals,
-            "logs": logs.clone(),
-            "threads": UsageReport::of(&threads, PriceTable::current()),
-        }))
+        Json(UsageReply {
+            totals: UsageHelpers::totals(&logs),
+            logs: logs.clone(),
+            threads: UsageReport::of(&threads, PriceTable::current()),
+        })
     }
 }
 
@@ -682,11 +686,11 @@ mod tests {
         )))
         .await;
         assert_eq!(
-            ok.0["model"],
+            body(&ok)["model"],
             json!({ "ok": true, "detail": "anthropic test-model" })
         );
         assert_eq!(
-            ok.0["turnGate"]["on"],
+            body(&ok)["turnGate"]["on"],
             json!(crate::agent::TurnGateHelpers::state(&repo_dir).is_on()),
             "the health reply carries the turn-gate state"
         );
@@ -697,7 +701,7 @@ mod tests {
         )))
         .await;
         assert_eq!(
-            missing.0["model"],
+            body(&missing)["model"],
             json!({ "ok": false, "detail": "no key" })
         );
     }
@@ -708,12 +712,12 @@ mod tests {
         let state = SharedState::new(repo_dir.to_path_buf(), scripted(&[]));
         state.note_model_call(Some("HTTP 401".to_string()));
         let failed = RouteHelpers::health(State(Arc::clone(&state))).await;
-        assert_eq!(failed.0["model"]["lastCall"], "failed");
-        assert_eq!(failed.0["model"]["lastError"], "HTTP 401");
+        assert_eq!(body(&failed)["model"]["lastCall"], "failed");
+        assert_eq!(body(&failed)["model"]["lastError"], "HTTP 401");
         state.note_model_call(None);
         let fine = RouteHelpers::health(State(state)).await;
-        assert_eq!(fine.0["model"]["lastCall"], "ok");
-        assert!(fine.0["model"].get("lastError").is_none());
+        assert_eq!(body(&fine)["model"]["lastCall"], "ok");
+        assert!(body(&fine)["model"].get("lastError").is_none());
     }
 
     #[tokio::test]
@@ -787,6 +791,11 @@ mod tests {
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
+    }
+
+    /// The JSON of a handler's reply.
+    pub(super) fn body<T: serde::Serialize>(reply: &Json<T>) -> Value {
+        serde_json::to_value(&reply.0).unwrap()
     }
 
     pub(super) fn write(root: &std::path::Path, rel: &str, text: &str) {

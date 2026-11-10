@@ -8,6 +8,8 @@ import type {
   AgentThreadStatus,
   AgentModels,
   ChangeRequest,
+  ExploredLevel,
+  HarnessConfig,
   CheckClaim,
   CheckCycle,
   CheckDiagnostic,
@@ -15,6 +17,8 @@ import type {
   FlowEdge,
   FlowNode,
   GraphResponse,
+  RefreshResult,
+  RepoSearch,
   ReviewItem,
   SpecEndpoint,
   SpecFlow,
@@ -55,4 +59,10 @@ export type GeneratedFitsHandWritten = [
   Fits<Gen.SpecMachine, SpecMachine>,
   Fits<Gen.SpecView, SpecView>,
   Fits<Gen.CheckResponse, CheckResponse>,
+  // The UI's `FlowNode` has optional fields; the UI narrows `kind` and `source`.
+  Fits<Omit<Gen.ExploredLevel, 'kind'>, Omit<ExploredLevel, 'kind'>>,
+  Fits<Gen.RefreshResult, RefreshResult>,
+  Fits<Gen.RepoSearch, RepoSearch>,
+  Fits<Omit<Gen.HarnessConfig, 'source' | 'model'>, Omit<HarnessConfig, 'source' | 'model'>>,
+  Fits<Gen.ModelOverride, AgentModelChoice>,
 ];

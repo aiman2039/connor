@@ -6,8 +6,8 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use serde::Deserialize;
-use serde_json::{Value, json};
 
+use super::replies::{FactsApproved, RefreshFailure, RefreshReply, StatementsWritten};
 use super::{ExpandNodePayload, ReviseBody, RouteHelpers, SharedState};
 use crate::check::CheckHelpers;
 use crate::config::HarnessConfig;
@@ -60,7 +60,7 @@ impl RouteHelpers {
     pub(super) async fn approve_facts(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<ApproveFactsBody>,
-    ) -> Result<Json<Value>, BackendError> {
+    ) -> Result<Json<FactsApproved>, BackendError> {
         let worker = Arc::clone(&state);
         let component = body.component.clone();
         let approvals = tokio::task::spawn_blocking(move || {
@@ -76,12 +76,12 @@ impl RouteHelpers {
             .ok_or_else(|| BackendError::NotFound {
                 item: format!("component '{}'", body.component),
             })?;
-        Ok(Json(json!({
-            "ok": true,
-            "component": approval.folder,
-            "factsHash": approval.fingerprint,
-            "changes": approval.changes,
-        })))
+        Ok(Json(FactsApproved {
+            ok: true,
+            component: approval.folder,
+            facts_hash: approval.fingerprint,
+            changes: approval.changes,
+        }))
     }
 
     /// Re-asks the model for the description of each stale (or listed) component, saves
@@ -89,7 +89,7 @@ impl RouteHelpers {
     pub(super) async fn refresh_stale(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<RefreshBody>,
-    ) -> Result<Json<Value>, BackendError> {
+    ) -> Result<Json<RefreshReply>, BackendError> {
         if let Err(reason) = Self::default_model(&state) {
             return Err(BackendError::BadRequest {
                 reason: format!(
@@ -108,14 +108,17 @@ impl RouteHelpers {
                     refreshed.push(node.folder.clone());
                     statements.extend(proposal);
                 }
-                Err(reason) => failed.push(json!({ "component": node.folder, "error": reason })),
+                Err(reason) => failed.push(RefreshFailure {
+                    component: node.folder.clone(),
+                    error: reason,
+                }),
             }
         }
-        Ok(Json(json!({
-            "refreshed": refreshed,
-            "failed": failed,
-            "statements": statements,
-        })))
+        Ok(Json(RefreshReply {
+            refreshed,
+            failed,
+            statements,
+        }))
     }
 
     /// Writes what the user accepted from a revise or a refresh: the new `purpose` and the
@@ -123,7 +126,7 @@ impl RouteHelpers {
     pub(super) async fn accept_statements(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<AcceptStatementsBody>,
-    ) -> Result<Json<Value>, BackendError> {
+    ) -> Result<Json<StatementsWritten>, BackendError> {
         ScopeHelpers::check_folder_in_repo(&state.workspace_root, &body.folder)?;
         let purpose = match &body.purpose {
             Some(purpose) => {
@@ -137,7 +140,9 @@ impl RouteHelpers {
             &body.statements,
             MODEL_REASON,
         )?;
-        Ok(Json(json!({ "written": written || purpose })))
+        Ok(Json(StatementsWritten {
+            written: written || purpose,
+        }))
     }
 
     /// The node for `component` (a folder) and its current facts fingerprint.
@@ -271,6 +276,7 @@ mod tests {
     use super::super::tests::{call, scripted, write};
     use super::*;
     use axum::http::StatusCode;
+    use serde_json::{Value, json};
 
     fn repo() -> crate::scope::TestRepo {
         let root = super::super::tests::repo();

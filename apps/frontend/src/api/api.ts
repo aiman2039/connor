@@ -43,44 +43,46 @@ import type {
   TraceResult,
   TurnGateView,
   UsageLogEntry,
-  UsageReport,
 } from './types.js';
+import type {
+  CompiledPrompt,
+  ExpandReply,
+  FactsApproved,
+  FileSaved,
+  HealthReply,
+  InferReply,
+  LayoutReply,
+  LayoutSaved,
+  OkReply,
+  ReviseReply,
+  StatementsWritten,
+  UsageReply,
+} from './generated.js';
 
 export const api = {
   health: () =>
-    get<{ ok: boolean; workspaceRoot: string; model: { ok: boolean; detail: string; lastCall?: 'ok' | 'failed'; lastError?: string }; turnGate?: TurnGateView }>('/api/health'),
+    get<HealthReply>('/api/health'),
   graph: (mode: GraphMode = 'components') =>
     get<GraphResponse>(`/api/graph?mode=${mode}`),
   trace: (from: string, mode: GraphMode = 'functions') =>
     get<TraceResult>(`/api/graph/trace?mode=${mode}&from=${encodeURIComponent(from)}`),
   exportArchify: (mode: GraphMode) => get<unknown>(`/api/graph/export?mode=${mode}`),
   layout: (mode: GraphMode) =>
-    get<{ mode: GraphMode; positions: Record<string, { x: number; y: number }> }>(
-      `/api/graph/layout?mode=${mode}`,
-    ),
+    get<LayoutReply>(`/api/graph/layout?mode=${mode}`),
   saveLayout: (mode: GraphMode, positions: Record<string, [number, number]>, replace = false) =>
-    post<{ ok: boolean }>(`/api/graph/layout?mode=${mode}`, { positions, replace }),
+    post<LayoutSaved>(`/api/graph/layout?mode=${mode}`, { positions, replace }),
   /** Chart search: folders, files and symbols matching `query`. */
   search: (query: string) => get<RepoSearch>(`/api/search?query=${encodeURIComponent(query)}`),
   explore: (path: string) =>
     get<ExploredLevel>(`/api/explore?path=${encodeURIComponent(path)}`),
   compile: (goal: string, scopeFolder: string, config: HarnessConfig) =>
-    post<{ prompt: string; injectedAgentsFiles: string[] }>('/api/compile', { goal, scopeFolder, config }),
+    post<CompiledPrompt>('/api/compile', { goal, scopeFolder, config }),
   generate: (goal: string, scopeFolder: string, config: HarnessConfig) =>
     post<GraphResponse>('/api/generate', { goal, scopeFolder, config }),
   expand: (goal: string, config: HarnessConfig, node: FlowNode) =>
-    post<{ nodes: FlowNode[]; source: string; warning?: string }>('/api/expand', { goal, config, node }),
+    post<ExpandReply>('/api/expand', { goal, config, node }),
   revise: (goal: string, config: HarnessConfig, node: FlowNode, comments: string[]) =>
-    post<{
-      node: Pick<FlowNode, 'title' | 'oneLiner' | 'paragraph' | 'spec'>;
-      /** The model's statements, written only when the user accepts them. */
-      statements?: StatementProposal | null;
-      source: string;
-      warning?: string;
-    }>(
-      '/api/revise',
-      { goal, config, node, comments },
-    ),
+    post<ReviseReply>('/api/revise', { goal, config, node, comments }),
   /** Item counts of the threads that have a queue. */
   agentQueues: () => get<QueueCount[]>('/api/agent/queues'),
   /** The newest thread of `scope`, or a new one, as a queue. */
@@ -105,13 +107,13 @@ export const api = {
     }),
   /** Writes statements a model proposed, after the user accepted them. */
   acceptStatements: (folder: string, statements: string[], purpose?: string) =>
-    post<{ written: boolean }>('/api/graph/statements', { folder, statements, ...(purpose ? { purpose } : {}) }),
+    post<StatementsWritten>('/api/graph/statements', { folder, statements, ...(purpose ? { purpose } : {}) }),
   queueWiden: (threadId: string, target: string) =>
     post<ThreadQueue>(`/api/agent/threads/${threadId}/queue/widen`, { target }),
   usage: () =>
-    get<{ totals: Record<string, number>; logs: UsageLogEntry[]; threads?: UsageReport }>('/api/usage'),
+    get<UsageReply>('/api/usage'),
   agentThreads: () => get<AgentThreadHeader[]>('/api/agent/threads'),
-  markAgentThreadSeen: (id: string) => post<{ ok: boolean }>(`/api/agent/threads/${id}/seen`, {}),
+  markAgentThreadSeen: (id: string) => post<OkReply>(`/api/agent/threads/${id}/seen`, {}),
   notifySettings: () => get<NotifySettings>('/api/agent/notify'),
   createAgentThread: (scope: string, goal: string, model?: AgentModelChoice) =>
     post<AgentThreadView>('/api/agent/threads', { scope, goal, ...(model ?? {}) }),
@@ -200,13 +202,13 @@ export const api = {
   refreshStale: (components?: string[]) =>
     post<RefreshResult>('/api/graph/refresh', components ? { components } : {}),
   approveFacts: (component: string) =>
-    post<{ ok: boolean; component: string; factsHash: string; changes: string | null }>('/api/graph/approve-facts', { component }),
+    post<FactsApproved>('/api/graph/approve-facts', { component }),
   proposeEdges: (folder: string) =>
-    post<{ added: number; rejected: { errors: string[] }[] }>('/api/graph/infer', { folder }),
+    post<InferReply>('/api/graph/infer', { folder }),
   decideInferred: (folder: string, to: string, evidence: string, approve: boolean) =>
-    post<{ ok: boolean }>('/api/graph/inferred', { folder, to, evidence, approve }),
+    post<OkReply>('/api/graph/inferred', { folder, to, evidence, approve }),
   compare: (base: string) => get<GraphDiff>(`/api/graph/compare?base=${encodeURIComponent(base)}`),
   saveFile: (path: string, text: string, sha: string) =>
-    put<{ sha: string }>('/api/file', { path, text, sha }),
+    put<FileSaved>('/api/file', { path, text, sha }),
   file: (path: string) => get<FilePreview>(`/api/file?path=${encodeURIComponent(path)}`),
 };
