@@ -11,7 +11,7 @@ use super::sandbox::Sandbox;
 use super::store::ThreadHeader;
 use super::thread::AgentThread;
 use super::turn_gate::{TurnGateHelpers, TurnGateView};
-use crate::llm::{Provider, Usage};
+use crate::llm::{CostEstimate, PriceTable, Provider, Usage};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -33,6 +33,8 @@ pub struct ThreadStatus {
     pub context_tokens: u64,
     /// Every model call of the thread, summed.
     pub usage: Usage,
+    /// The estimated cost of `usage` (price table and its date in `cost.price_source`).
+    pub cost: CostEstimate,
     /// Compaction starts above this many context tokens; `0` = never automatically.
     pub compact_at_tokens: u64,
     /// `seatbelt`, `bubblewrap` or `none`.
@@ -108,6 +110,7 @@ impl StatusHelpers {
             }),
             context_tokens: thread.context_tokens,
             usage: thread.usage,
+            cost: PriceTable::current().estimate(&header.provider, &header.model, thread.usage),
             compact_at_tokens,
             sandbox: Sandbox::detect().label(),
             mcp,

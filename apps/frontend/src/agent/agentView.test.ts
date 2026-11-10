@@ -170,6 +170,14 @@ describe('threadLabel', () => {
     expect(threadLabel(t({ created_ms: now - 5 * 60_000, scope: 'x' }), { ...ctx, scope: null }).detail).toBe('5m ago');
   });
 
+  it('adds the tokens and estimated cost, or n/a for a CLI instance', () => {
+    const usage = { input_tokens: 10_000, output_tokens: 2_000, cache_read_tokens: 0, cache_write_tokens: 0 };
+    const priced = { tokensReported: true, microUsd: 80_000, priceSource: 'built-in 2026-11-10' };
+    expect(threadLabel(t({ last_ms: now - hour, scope: 'apps/cli', usage, cost: priced }), ctx).detail).toBe('1h ago · 12.0k tok · ~$0.08');
+    const cli = { tokensReported: false, microUsd: null, priceSource: null };
+    expect(threadLabel(t({ provider: 'cli:claude', last_ms: now - hour, scope: 'apps/cli', usage: { ...usage, input_tokens: 0, output_tokens: 0 }, cost: cli }), ctx).detail).toBe('1h ago · tokens n/a');
+  });
+
   it('reads ages as relative time', () => {
     expect(timeAgo(now, now + 10)).toBe('just now');
     expect(timeAgo(now, now - 59 * 60_000)).toBe('59m ago');

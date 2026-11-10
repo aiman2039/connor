@@ -908,6 +908,10 @@ contextTokens: number,
  */
 usage: Usage, 
 /**
+ * The estimated cost of `usage` (price table and its date in `cost.price_source`).
+ */
+cost: CostEstimate, 
+/**
  * Compaction starts above this many context tokens; `0` = never automatically.
  */
 compactAtTokens: number, 
@@ -927,6 +931,77 @@ notes: Array<string>,
  * The run phase as last saved, and the transition that led to it.
  */
 run: RunPhaseView, };
+
+/**
+ * The estimated cost of some token use.
+ */
+export type CostEstimate = { 
+/**
+ * `false` = the provider reports no token counts (a CLI instance): tokens are n/a.
+ */
+tokensReported: boolean, 
+/**
+ * Estimated cost in millionths of a US dollar; `None` = n/a (no token counts, or no
+ * price for the model).
+ */
+microUsd: number | null, 
+/**
+ * Where the price comes from (`built-in 2026-11-10` or a settings file); `None` = no
+ * price.
+ */
+priceSource: string | null, };
+
+/**
+ * US dollars per million tokens.
+ */
+export type ModelPrice = { input: number, output: number, 
+/**
+ * Cached input read; absent = the input price.
+ */
+cacheRead?: number | null, 
+/**
+ * Input written to the cache; absent = the input price.
+ */
+cacheWrite?: number | null, };
+
+/**
+ * One row of the price table.
+ */
+export type PriceRow = { model: string, price: ModelPrice, 
+/**
+ * `built-in 2026-11-10`, or the settings file that set it.
+ */
+source: string, };
+
+/**
+ * One provider instance and model.
+ */
+export type InstanceUsage = { 
+/**
+ * `anthropic`, `openai`, `openrouter`, or `cli:<id>`.
+ */
+instance: string, model: string, threads: number, 
+/**
+ * Summed tokens; `None` = the instance reports no token counts (n/a).
+ */
+usage: Usage | null, cost: CostEstimate, };
+
+/**
+ * Usage per instance, most expensive first, with the price table it used.
+ */
+export type UsageReport = { 
+/**
+ * The day of the built-in prices.
+ */
+pricesAsOf: string, instances: Array<InstanceUsage>, 
+/**
+ * The sum of the estimates that have a price, in millionths of a US dollar.
+ */
+totalMicroUsd: number, 
+/**
+ * Threads with tokens but no estimate (a CLI instance, or a model without a price).
+ */
+unpricedThreads: number, prices: Array<PriceRow>, };
 
 /**
  * Where a thread stands (its attention state), for thread lists.

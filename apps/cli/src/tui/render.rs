@@ -1,6 +1,7 @@
 //! Draws [`App`] into a frame. Reads state only.
 
 use connor_backend::agent::{Approval, TodoStatus};
+use connor_backend::llm::PriceTable;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -11,6 +12,7 @@ use super::diff::DiffHelpers;
 use super::keys::Focus;
 use super::lines::LineHelpers;
 use super::state::{App, SecretPrompt};
+use super::transcript::TokenUse;
 
 const THREADS_WIDTH: u16 = 24;
 const INPUT_HEIGHT: u16 = 5;
@@ -284,12 +286,7 @@ impl Render {
                 .branch
                 .as_ref()
                 .map_or_else(|| "main tree".to_string(), |b| format!("branch {b}")),
-            format!(
-                "tok {} in / {} out · ctx {}",
-                Self::short_number(usage.usage.input_tokens + usage.usage.cache_read_tokens),
-                Self::short_number(usage.usage.output_tokens),
-                Self::short_number(usage.context)
-            ),
+            Self::tokens(status.priced.as_ref(), usage),
         ];
         if let Some(reason) = &status.gate_off {
             parts.insert(0, format!("gate off: {reason}"));
@@ -521,6 +518,26 @@ impl Render {
         center
     }
 
+    /// `tok 1.2k in / 300 out · ctx 900 · ~$0.04 est.`; a CLI instance reports no tokens:
+    /// `tok n/a`.
+    fn tokens(priced: Option<&(String, String)>, usage: &TokenUse) -> String {
+        let cost = priced
+            .map(|(provider, model)| PriceTable::current().estimate(provider, model, usage.usage));
+        if cost.as_ref().is_some_and(|c| !c.tokens_reported) {
+            return "tok n/a".to_string();
+        }
+        let tokens = format!(
+            "tok {} in / {} out · ctx {}",
+            Self::short_number(usage.usage.input_tokens + usage.usage.cache_read_tokens),
+            Self::short_number(usage.usage.output_tokens),
+            Self::short_number(usage.context)
+        );
+        match cost {
+            Some(cost) => format!("{tokens} · {}", cost.label()),
+            None => tokens,
+        }
+    }
+
     fn short_number(n: u64) -> String {
         match n {
             0..1_000 => n.to_string(),
@@ -581,6 +598,7 @@ mod tests {
             cancelling: false,
             plan: false,
             gate_off: None,
+            priced: None,
         };
         app.transcript.push(Entry::User("add a flag".into()));
         app.transcript.push(Entry::Tool(ToolEntry {
@@ -615,6 +633,18 @@ mod tests {
             assert!(text.contains(want), "missing `{want}` in:\n{text}");
         }
         assert!(!text.contains("gate off"), "{text}");
+    }
+
+    #[test]
+    fn footer_shows_the_estimated_cost_or_n_a_for_a_cli_instance() {
+        let mut tokens = TokenUse::default();
+        tokens.usage.output_tokens = 1_000_000;
+        let opus = ("anthropic".to_string(), "claude-opus-5-5".to_string());
+        let text = Render::tokens(Some(&opus), &tokens);
+        assert_eq!(text, "tok 0 in / 1.0M out · ctx 0 · ~$20.00 est.");
+        let cli = ("cli:claude".to_string(), "default".to_string());
+        assert_eq!(Render::tokens(Some(&cli), &tokens), "tok n/a");
+        assert!(!Render::tokens(None, &tokens).contains("est."));
     }
 
     #[test]

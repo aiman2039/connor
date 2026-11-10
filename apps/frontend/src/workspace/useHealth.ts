@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/api.js';
-import type { AgentModels, UsageLogEntry } from '../api/types.js';
+import type { AgentModels, UsageLogEntry, UsageReport } from '../api/types.js';
 
 /** The dot next to the graph pill: '' while the first answer is pending. */
 export type HealthState = 'ok' | 'no-model' | 'model-error' | 'auth' | 'down' | '';
@@ -44,21 +44,23 @@ export function useHealth() {
   return { health, modelLabel, healthState, modelAnswered, gateOff, refreshHealth };
 }
 
-/** Token usage per provider and model, and the models the queue can pick from. */
+/** Token usage per scoped turn and per provider instance, and the models the queue can pick from. */
 export function useUsage(refreshHealth: () => Promise<void>) {
   const [usageTotals, setUsageTotals] = useState<Record<string, number>>({});
   const [usageLogs, setUsageLogs] = useState<UsageLogEntry[]>([]);
+  const [usageThreads, setUsageThreads] = useState<UsageReport | null>(null);
   const [queueModels, setQueueModels] = useState<AgentModels | null>(null);
   const refreshUsage = useCallback(async () => {
     try {
       const u = await api.usage();
       setUsageTotals(u.totals);
       setUsageLogs(u.logs);
+      setUsageThreads(u.threads ?? null);
     } catch {
       // Non-fatal on startup
     }
     void refreshHealth();
     api.agentModels().then(setQueueModels).catch(() => {});
   }, [refreshHealth]);
-  return { usageTotals, usageLogs, queueModels, refreshUsage };
+  return { usageTotals, usageLogs, usageThreads, queueModels, refreshUsage };
 }

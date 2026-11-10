@@ -43,6 +43,7 @@ import type {
   TraceResult,
   TurnGateView,
   UsageLogEntry,
+  UsageReport,
 } from './types.js';
 
 export const api = {
@@ -108,7 +109,7 @@ export const api = {
   queueWiden: (threadId: string, target: string) =>
     post<ThreadQueue>(`/api/agent/threads/${threadId}/queue/widen`, { target }),
   usage: () =>
-    get<{ totals: Record<string, number>; logs: UsageLogEntry[] }>('/api/usage'),
+    get<{ totals: Record<string, number>; logs: UsageLogEntry[]; threads?: UsageReport }>('/api/usage'),
   agentThreads: () => get<AgentThreadHeader[]>('/api/agent/threads'),
   markAgentThreadSeen: (id: string) => post<{ ok: boolean }>(`/api/agent/threads/${id}/seen`, {}),
   notifySettings: () => get<NotifySettings>('/api/agent/notify'),

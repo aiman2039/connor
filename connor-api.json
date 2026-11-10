@@ -2265,6 +2265,12 @@
       {
         "path": "connor_backend::agent::status::ThreadStatus",
         "kind": "Field",
+        "name": "cost",
+        "signature": "pub cost: CostEstimate"
+      },
+      {
+        "path": "connor_backend::agent::status::ThreadStatus",
+        "kind": "Field",
         "name": "effort",
         "signature": "pub effort: Option<String>"
       },
@@ -5023,6 +5029,12 @@
       {
         "path": "connor_backend::agent::threads::store::ThreadSummary",
         "kind": "Field",
+        "name": "cost",
+        "signature": "pub cost: CostEstimate"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadSummary",
+        "kind": "Field",
         "name": "header",
         "signature": "pub header: ThreadHeader"
       },
@@ -5052,9 +5064,93 @@
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadSummary",
+        "kind": "Field",
+        "name": "usage",
+        "signature": "pub usage: Usage"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadSummary",
         "kind": "Method",
         "name": "label",
         "signature": "pub fn label(&self) -> Option<&str>"
+      },
+      {
+        "path": "connor_backend::agent::threads::usage_report",
+        "kind": "Struct",
+        "name": "InstanceUsage",
+        "signature": "pub struct InstanceUsage"
+      },
+      {
+        "path": "connor_backend::agent::threads::usage_report",
+        "kind": "Struct",
+        "name": "UsageReport",
+        "signature": "pub struct UsageReport"
+      },
+      {
+        "path": "connor_backend::agent::threads::usage_report::InstanceUsage",
+        "kind": "Field",
+        "name": "cost",
+        "signature": "pub cost: CostEstimate"
+      },
+      {
+        "path": "connor_backend::agent::threads::usage_report::InstanceUsage",
+        "kind": "Field",
+        "name": "instance",
+        "signature": "pub instance: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::usage_report::InstanceUsage",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::usage_report::InstanceUsage",
+        "kind": "Field",
+        "name": "threads",
+        "signature": "pub threads: u64"
+      },
+      {
+        "path": "connor_backend::agent::threads::usage_report::InstanceUsage",
+        "kind": "Field",
+        "name": "usage",
+        "signature": "pub usage: Option<Usage>"
+      },
+      {
+        "path": "connor_backend::agent::threads::usage_report::UsageReport",
+        "kind": "Field",
+        "name": "instances",
+        "signature": "pub instances: Vec<InstanceUsage, Global>"
+      },
+      {
+        "path": "connor_backend::agent::threads::usage_report::UsageReport",
+        "kind": "Field",
+        "name": "prices",
+        "signature": "pub prices: Vec<PriceRow, Global>"
+      },
+      {
+        "path": "connor_backend::agent::threads::usage_report::UsageReport",
+        "kind": "Field",
+        "name": "prices_as_of",
+        "signature": "pub prices_as_of: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::usage_report::UsageReport",
+        "kind": "Field",
+        "name": "total_micro_usd",
+        "signature": "pub total_micro_usd: u64"
+      },
+      {
+        "path": "connor_backend::agent::threads::usage_report::UsageReport",
+        "kind": "Field",
+        "name": "unpriced_threads",
+        "signature": "pub unpriced_threads: u64"
+      },
+      {
+        "path": "connor_backend::agent::threads::usage_report::UsageReport",
+        "kind": "StaticMethod",
+        "name": "of",
+        "signature": "pub fn of(threads: &[ThreadSummary], table: &PriceTable) -> Self"
       }
     ],
     "apps/backend/src/agent/toolbox": [
@@ -8711,6 +8807,12 @@
       {
         "path": "connor_backend::config::layers::LayeredSettings",
         "kind": "Method",
+        "name": "objects",
+        "signature": "pub fn objects(&self, key: &str) -> Vec<(String, serde_json::Map<String, Value>)>"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "Method",
         "name": "report",
         "signature": "pub fn report(&self, env: &dyn Fn(&str) -> Option<String>, origins: bool) -> String"
       },
@@ -11697,6 +11799,156 @@
         "kind": "Field",
         "name": "session_key",
         "signature": "pub session_key: bool"
+      },
+      {
+        "path": "connor_backend::llm::prices",
+        "kind": "Constant",
+        "name": "PRICES_AS_OF",
+        "signature": "pub const PRICES_AS_OF: &str"
+      },
+      {
+        "path": "connor_backend::llm::prices",
+        "kind": "Constant",
+        "name": "PRICES_KEY",
+        "signature": "pub const PRICES_KEY: &str"
+      },
+      {
+        "path": "connor_backend::llm::prices",
+        "kind": "Struct",
+        "name": "CostEstimate",
+        "signature": "pub struct CostEstimate"
+      },
+      {
+        "path": "connor_backend::llm::prices",
+        "kind": "Struct",
+        "name": "ModelPrice",
+        "signature": "pub struct ModelPrice"
+      },
+      {
+        "path": "connor_backend::llm::prices",
+        "kind": "Struct",
+        "name": "PriceRow",
+        "signature": "pub struct PriceRow"
+      },
+      {
+        "path": "connor_backend::llm::prices",
+        "kind": "Struct",
+        "name": "PriceTable",
+        "signature": "pub struct PriceTable"
+      },
+      {
+        "path": "connor_backend::llm::prices::CostEstimate",
+        "kind": "Field",
+        "name": "micro_usd",
+        "signature": "pub micro_usd: Option<u64>"
+      },
+      {
+        "path": "connor_backend::llm::prices::CostEstimate",
+        "kind": "Field",
+        "name": "price_source",
+        "signature": "pub price_source: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::prices::CostEstimate",
+        "kind": "Field",
+        "name": "tokens_reported",
+        "signature": "pub tokens_reported: bool"
+      },
+      {
+        "path": "connor_backend::llm::prices::CostEstimate",
+        "kind": "Method",
+        "name": "add",
+        "signature": "pub fn add(&mut self, other: &Self)"
+      },
+      {
+        "path": "connor_backend::llm::prices::CostEstimate",
+        "kind": "Method",
+        "name": "detail",
+        "signature": "pub fn detail(&self, model: &str) -> String"
+      },
+      {
+        "path": "connor_backend::llm::prices::CostEstimate",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(&self) -> String"
+      },
+      {
+        "path": "connor_backend::llm::prices::CostEstimate",
+        "kind": "StaticMethod",
+        "name": "dollars",
+        "signature": "pub fn dollars(micro: u64) -> String"
+      },
+      {
+        "path": "connor_backend::llm::prices::ModelPrice",
+        "kind": "Field",
+        "name": "cache_read",
+        "signature": "pub cache_read: Option<f64>"
+      },
+      {
+        "path": "connor_backend::llm::prices::ModelPrice",
+        "kind": "Field",
+        "name": "cache_write",
+        "signature": "pub cache_write: Option<f64>"
+      },
+      {
+        "path": "connor_backend::llm::prices::ModelPrice",
+        "kind": "Field",
+        "name": "input",
+        "signature": "pub input: f64"
+      },
+      {
+        "path": "connor_backend::llm::prices::ModelPrice",
+        "kind": "Field",
+        "name": "output",
+        "signature": "pub output: f64"
+      },
+      {
+        "path": "connor_backend::llm::prices::PriceRow",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
+      },
+      {
+        "path": "connor_backend::llm::prices::PriceRow",
+        "kind": "Field",
+        "name": "price",
+        "signature": "pub price: ModelPrice"
+      },
+      {
+        "path": "connor_backend::llm::prices::PriceRow",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: String"
+      },
+      {
+        "path": "connor_backend::llm::prices::PriceTable",
+        "kind": "Method",
+        "name": "estimate",
+        "signature": "pub fn estimate(&self, provider: &str, model: &str, usage: Usage) -> CostEstimate"
+      },
+      {
+        "path": "connor_backend::llm::prices::PriceTable",
+        "kind": "Method",
+        "name": "rows",
+        "signature": "pub fn rows(&self) -> Vec<PriceRow>"
+      },
+      {
+        "path": "connor_backend::llm::prices::PriceTable",
+        "kind": "Method",
+        "name": "with_overrides",
+        "signature": "pub fn with_overrides(self, layers: Vec<(String, serde_json::Map<String, serde_json::Value>)>) -> Self"
+      },
+      {
+        "path": "connor_backend::llm::prices::PriceTable",
+        "kind": "StaticMethod",
+        "name": "builtin",
+        "signature": "pub fn builtin() -> Self"
+      },
+      {
+        "path": "connor_backend::llm::prices::PriceTable",
+        "kind": "StaticMethod",
+        "name": "current",
+        "signature": "pub fn current() -> &'static Self"
       },
       {
         "path": "connor_backend::llm::replay",
@@ -14981,162 +15233,6 @@
         "kind": "Field",
         "name": "file",
         "signature": "pub file: String"
-      },
-      {
-        "path": "connor_backend::routes::usage",
-        "kind": "Struct",
-        "name": "RecordUsageInput",
-        "signature": "pub struct RecordUsageInput<'a>"
-      },
-      {
-        "path": "connor_backend::routes::usage",
-        "kind": "Struct",
-        "name": "ReportedUsage",
-        "signature": "pub struct ReportedUsage"
-      },
-      {
-        "path": "connor_backend::routes::usage",
-        "kind": "Struct",
-        "name": "UsageHelpers",
-        "signature": "pub struct UsageHelpers"
-      },
-      {
-        "path": "connor_backend::routes::usage",
-        "kind": "Struct",
-        "name": "UsageLogEntry",
-        "signature": "pub struct UsageLogEntry"
-      },
-      {
-        "path": "connor_backend::routes::usage::RecordUsageInput",
-        "kind": "Field",
-        "name": "actual",
-        "signature": "pub actual: Option<ReportedUsage>"
-      },
-      {
-        "path": "connor_backend::routes::usage::RecordUsageInput",
-        "kind": "Field",
-        "name": "agents_chain",
-        "signature": "pub agents_chain: &'a [(String, String, String)]"
-      },
-      {
-        "path": "connor_backend::routes::usage::RecordUsageInput",
-        "kind": "Field",
-        "name": "compiled_system_prompt",
-        "signature": "pub compiled_system_prompt: &'a str"
-      },
-      {
-        "path": "connor_backend::routes::usage::RecordUsageInput",
-        "kind": "Field",
-        "name": "model",
-        "signature": "pub model: &'a str"
-      },
-      {
-        "path": "connor_backend::routes::usage::RecordUsageInput",
-        "kind": "Field",
-        "name": "scope_folder",
-        "signature": "pub scope_folder: &'a str"
-      },
-      {
-        "path": "connor_backend::routes::usage::RecordUsageInput",
-        "kind": "Field",
-        "name": "source",
-        "signature": "pub source: &'a str"
-      },
-      {
-        "path": "connor_backend::routes::usage::ReportedUsage",
-        "kind": "Field",
-        "name": "cached",
-        "signature": "pub cached: u64"
-      },
-      {
-        "path": "connor_backend::routes::usage::ReportedUsage",
-        "kind": "Field",
-        "name": "input",
-        "signature": "pub input: u64"
-      },
-      {
-        "path": "connor_backend::routes::usage::ReportedUsage",
-        "kind": "Field",
-        "name": "output",
-        "signature": "pub output: u64"
-      },
-      {
-        "path": "connor_backend::routes::usage::UsageHelpers",
-        "kind": "StaticMethod",
-        "name": "record",
-        "signature": "pub fn record(input: &RecordUsageInput<'_>) -> UsageLogEntry"
-      },
-      {
-        "path": "connor_backend::routes::usage::UsageHelpers",
-        "kind": "StaticMethod",
-        "name": "totals",
-        "signature": "pub fn totals(logs: &[UsageLogEntry]) -> BTreeMap<String, u64>"
-      },
-      {
-        "path": "connor_backend::routes::usage::UsageLogEntry",
-        "kind": "Field",
-        "name": "cached_tokens",
-        "signature": "pub cached_tokens: u64"
-      },
-      {
-        "path": "connor_backend::routes::usage::UsageLogEntry",
-        "kind": "Field",
-        "name": "compiled_system_prompt",
-        "signature": "pub compiled_system_prompt: String"
-      },
-      {
-        "path": "connor_backend::routes::usage::UsageLogEntry",
-        "kind": "Field",
-        "name": "estimated",
-        "signature": "pub estimated: bool"
-      },
-      {
-        "path": "connor_backend::routes::usage::UsageLogEntry",
-        "kind": "Field",
-        "name": "id",
-        "signature": "pub id: String"
-      },
-      {
-        "path": "connor_backend::routes::usage::UsageLogEntry",
-        "kind": "Field",
-        "name": "injected_agents_files",
-        "signature": "pub injected_agents_files: Vec<String, Global>"
-      },
-      {
-        "path": "connor_backend::routes::usage::UsageLogEntry",
-        "kind": "Field",
-        "name": "input_tokens",
-        "signature": "pub input_tokens: u64"
-      },
-      {
-        "path": "connor_backend::routes::usage::UsageLogEntry",
-        "kind": "Field",
-        "name": "model",
-        "signature": "pub model: String"
-      },
-      {
-        "path": "connor_backend::routes::usage::UsageLogEntry",
-        "kind": "Field",
-        "name": "output_tokens",
-        "signature": "pub output_tokens: u64"
-      },
-      {
-        "path": "connor_backend::routes::usage::UsageLogEntry",
-        "kind": "Field",
-        "name": "scope_folder",
-        "signature": "pub scope_folder: String"
-      },
-      {
-        "path": "connor_backend::routes::usage::UsageLogEntry",
-        "kind": "Field",
-        "name": "source",
-        "signature": "pub source: String"
-      },
-      {
-        "path": "connor_backend::routes::usage::UsageLogEntry",
-        "kind": "Field",
-        "name": "timestamp_ms",
-        "signature": "pub timestamp_ms: u64"
       }
     ],
     "apps/backend/src/routes/agent_runs": [
@@ -15799,6 +15895,164 @@
         "kind": "Field",
         "name": "weakens",
         "signature": "pub weakens: Vec<String, Global>"
+      }
+    ],
+    "apps/backend/src/routes/usage": [
+      {
+        "path": "connor_backend::routes::usage",
+        "kind": "Struct",
+        "name": "RecordUsageInput",
+        "signature": "pub struct RecordUsageInput<'a>"
+      },
+      {
+        "path": "connor_backend::routes::usage",
+        "kind": "Struct",
+        "name": "ReportedUsage",
+        "signature": "pub struct ReportedUsage"
+      },
+      {
+        "path": "connor_backend::routes::usage",
+        "kind": "Struct",
+        "name": "UsageHelpers",
+        "signature": "pub struct UsageHelpers"
+      },
+      {
+        "path": "connor_backend::routes::usage",
+        "kind": "Struct",
+        "name": "UsageLogEntry",
+        "signature": "pub struct UsageLogEntry"
+      },
+      {
+        "path": "connor_backend::routes::usage::RecordUsageInput",
+        "kind": "Field",
+        "name": "actual",
+        "signature": "pub actual: Option<ReportedUsage>"
+      },
+      {
+        "path": "connor_backend::routes::usage::RecordUsageInput",
+        "kind": "Field",
+        "name": "agents_chain",
+        "signature": "pub agents_chain: &'a [(String, String, String)]"
+      },
+      {
+        "path": "connor_backend::routes::usage::RecordUsageInput",
+        "kind": "Field",
+        "name": "compiled_system_prompt",
+        "signature": "pub compiled_system_prompt: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::usage::RecordUsageInput",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::usage::RecordUsageInput",
+        "kind": "Field",
+        "name": "scope_folder",
+        "signature": "pub scope_folder: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::usage::RecordUsageInput",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: &'a str"
+      },
+      {
+        "path": "connor_backend::routes::usage::ReportedUsage",
+        "kind": "Field",
+        "name": "cached",
+        "signature": "pub cached: u64"
+      },
+      {
+        "path": "connor_backend::routes::usage::ReportedUsage",
+        "kind": "Field",
+        "name": "input",
+        "signature": "pub input: u64"
+      },
+      {
+        "path": "connor_backend::routes::usage::ReportedUsage",
+        "kind": "Field",
+        "name": "output",
+        "signature": "pub output: u64"
+      },
+      {
+        "path": "connor_backend::routes::usage::UsageHelpers",
+        "kind": "StaticMethod",
+        "name": "record",
+        "signature": "pub fn record(input: &RecordUsageInput<'_>) -> UsageLogEntry"
+      },
+      {
+        "path": "connor_backend::routes::usage::UsageHelpers",
+        "kind": "StaticMethod",
+        "name": "totals",
+        "signature": "pub fn totals(logs: &[UsageLogEntry]) -> BTreeMap<String, u64>"
+      },
+      {
+        "path": "connor_backend::routes::usage::UsageLogEntry",
+        "kind": "Field",
+        "name": "cached_tokens",
+        "signature": "pub cached_tokens: u64"
+      },
+      {
+        "path": "connor_backend::routes::usage::UsageLogEntry",
+        "kind": "Field",
+        "name": "compiled_system_prompt",
+        "signature": "pub compiled_system_prompt: String"
+      },
+      {
+        "path": "connor_backend::routes::usage::UsageLogEntry",
+        "kind": "Field",
+        "name": "estimated",
+        "signature": "pub estimated: bool"
+      },
+      {
+        "path": "connor_backend::routes::usage::UsageLogEntry",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::routes::usage::UsageLogEntry",
+        "kind": "Field",
+        "name": "injected_agents_files",
+        "signature": "pub injected_agents_files: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::routes::usage::UsageLogEntry",
+        "kind": "Field",
+        "name": "input_tokens",
+        "signature": "pub input_tokens: u64"
+      },
+      {
+        "path": "connor_backend::routes::usage::UsageLogEntry",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
+      },
+      {
+        "path": "connor_backend::routes::usage::UsageLogEntry",
+        "kind": "Field",
+        "name": "output_tokens",
+        "signature": "pub output_tokens: u64"
+      },
+      {
+        "path": "connor_backend::routes::usage::UsageLogEntry",
+        "kind": "Field",
+        "name": "scope_folder",
+        "signature": "pub scope_folder: String"
+      },
+      {
+        "path": "connor_backend::routes::usage::UsageLogEntry",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: String"
+      },
+      {
+        "path": "connor_backend::routes::usage::UsageLogEntry",
+        "kind": "Field",
+        "name": "timestamp_ms",
+        "signature": "pub timestamp_ms: u64"
       }
     ],
     "apps/backend/src/runtime": [
@@ -22149,6 +22403,12 @@
         "kind": "Field",
         "name": "plan",
         "signature": "pub plan: bool"
+      },
+      {
+        "path": "connor_cli::tui::state::Status",
+        "kind": "Field",
+        "name": "priced",
+        "signature": "pub priced: Option<(String, String)>"
       },
       {
         "path": "connor_cli::tui::state::Status",

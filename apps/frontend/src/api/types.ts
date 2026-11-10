@@ -12,6 +12,7 @@ export type {
   CodeExplanation,
   ComponentIntent,
   ComponentStatus,
+  CostEstimate,
   CoverageGap,
   CoverageRule,
   CustomCommand,
@@ -23,12 +24,15 @@ export type {
   GraphDiff,
   HeatReport,
   HistoryEntry,
+  InstanceUsage,
   ItemState,
+  ModelPrice,
   NotifySettings,
   PrCheck,
   PrComment,
   PrDraft,
   PreviewFinding,
+  PriceRow,
   PrPanel,
   RunActionState,
   RunActionView,
@@ -46,6 +50,7 @@ export type {
   TodoItem,
   TrendCommit,
   TurnGateView,
+  UsageReport,
   WorktreeDiff,
 } from './generated';
 import type {
@@ -59,6 +64,7 @@ import type {
   ClaimVerdict,
   ComponentIntent,
   ComponentStatus,
+  CostEstimate,
   CustomCommand,
   EvidenceSummary,
   Freshness,
@@ -281,6 +287,17 @@ export interface AgentThreadHeader {
   last_ms?: number;
   /** The thread's scope at its newest save. */
   scope?: string;
+  /** Tokens of every model call, summed (zero for a CLI instance: see `cost.tokensReported`). */
+  usage?: TokenUsage;
+  /** The estimated cost of `usage` at the thread's current model. */
+  cost?: CostEstimate;
+}
+
+export interface TokenUsage {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
 }
 
 export interface AgentThreadView {
@@ -342,7 +359,9 @@ export interface ThreadStatus {
   /** Tokens the last model call used. */
   contextTokens: number;
   /** Every model call of the thread, summed. */
-  usage: { input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number };
+  usage: TokenUsage;
+  /** The estimated cost of `usage`, with its price source (table date). */
+  cost: CostEstimate;
   /** 0 = never compacts automatically. */
   compactAtTokens: number;
   sandbox: string;

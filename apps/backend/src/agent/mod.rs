@@ -23,7 +23,7 @@ mod turn_gate;
 mod worktree;
 mod worktrees;
 
-use threads::{attention, cli_state, export, fork, lifecycle, prune, store};
+use threads::{attention, cli_state, export, fork, lifecycle, prune, store, usage_report};
 use toolbox::{evidence, mcp, sandbox, todo, tools};
 
 pub use attachments::{
@@ -74,6 +74,7 @@ pub use tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 pub use turn_gate::{
     GateInput, GateState, GateVerdict, TurnGateHelpers, TurnGateState, TurnGateView,
 };
+pub use usage_report::{InstanceUsage, UsageReport};
 pub use worktree::{NewWorktree, ThreadWorktree, WorktreeDiff, WorktreeError, WorktreeHelpers};
 pub use worktrees::actions::{RunActionState, RunActionView, RunActions, STOP_GRACE};
 pub use worktrees::scripts::WorktreeScriptHelpers;

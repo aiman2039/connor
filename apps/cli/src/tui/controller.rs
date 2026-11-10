@@ -1015,6 +1015,7 @@ impl Controller {
         Status {
             gate_off,
             model: format!("{} {}", open.header.provider, open.header.model),
+            priced: Some((open.header.provider.clone(), open.header.model.clone())),
             scope: self.scope(),
             branch: open.header.worktree.as_ref().map(|w| w.branch.clone()),
             thread_id: Some(open.header.id.clone()),
@@ -1066,6 +1067,8 @@ mod notify_tests {
             last_ms: 1,
             scope: None,
             status,
+            usage: Default::default(),
+            cost: Default::default(),
         }
     }
 

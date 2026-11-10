@@ -22,7 +22,7 @@ use crate::agent::run_phase::{RunEvent, RunPhase, RunTransition};
 use crate::agent::thread::{AgentThread, Pending, PendingRecord, ThreadNotice};
 use crate::agent::todo::TodoItem;
 use crate::agent::worktree::{ThreadWorktree, WorktreeHelpers};
-use crate::llm::{ContentBlock, Message, Role, Usage};
+use crate::llm::{ContentBlock, CostEstimate, Message, PriceTable, Role, Usage};
 use crate::scope::AtomicFile;
 
 /// When the user last saw each thread (`{id: ms}`), beside the thread logs.
@@ -211,6 +211,11 @@ pub struct ThreadSummary {
     /// Where the thread stands. `summaries()` gives `blocked`, `error`, `done` or `idle`; a
     /// frontend that knows of a run in progress sets `working`.
     pub status: ThreadRunStatus,
+    /// Tokens of every model call of the thread, summed (zero for a CLI instance, which
+    /// reports none: see `cost.tokens_reported`).
+    pub usage: Usage,
+    /// The estimated cost of `usage` at the thread's current model.
+    pub cost: CostEstimate,
 }
 
 /// Where a thread stands (its attention state), for thread lists.
@@ -271,6 +276,8 @@ struct StateBrief {
     pending: Option<serde_json::Value>,
     #[serde(default)]
     transitions: Vec<RunTransition>,
+    #[serde(default)]
+    usage: Usage,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -748,12 +755,16 @@ impl ThreadStore {
         } else {
             modified_ms.unwrap_or(0)
         };
+        let usage = state.as_ref().map_or_else(Usage::default, |s| s.usage);
+        let cost = PriceTable::current().estimate(&header.provider, &header.model, usage);
         ThreadSummary {
             last_ms: last_ms.max(header.created_ms),
             header,
             preview,
             scope: state.map(|s| s.scope),
             status,
+            usage,
+            cost,
         }
     }
 

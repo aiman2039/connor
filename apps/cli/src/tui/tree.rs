@@ -144,6 +144,8 @@ mod tests {
             preview: None,
             last_ms,
             scope: Some(".".into()),
+            usage: Default::default(),
+            cost: Default::default(),
         }
     }
 

@@ -167,6 +167,8 @@ mod tests {
             last_ms: 1,
             scope: None,
             status,
+            usage: Default::default(),
+            cost: Default::default(),
         }
     }
 
