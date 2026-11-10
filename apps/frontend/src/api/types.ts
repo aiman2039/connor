@@ -565,6 +565,8 @@ export interface SpecView {
   flows: SpecFlow[];
   /** `machine` blocks (C0016, C0017). */
   machines?: SpecMachine[];
+  /** `machine` blocks with `compose`: model-checked together (C0017). */
+  compositions?: { name: string; line: number; machines: { folder?: string; name: string }[] }[];
   /** `layer <name>` (children inherit it). */
   layer?: SpecNamed;
   /** `tag <name>, …` (children inherit them). */

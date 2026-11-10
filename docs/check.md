@@ -399,6 +399,35 @@ adds `allow`, never turns a rule off, never writes `connor-coverage.json` or
 those with their `--explain` hint and exits 1. See
 [components.md](components.md#connor-init---auto).
 
+## Trace verify
+
+`connor trace verify <log.jsonl> [--machine <folder>.<name>]` replays a `tracing`
+JSON-lines log (`tracing_subscriber::fmt().json()`) against a `machine` block or a
+`compose` block. The rules are those of `connor spec replay`: each step goes on from the
+state before it, the transition table must allow it, and after a state where every machine
+is terminal the next step starts a new run from `initial`. A composition takes an event in
+each composed machine that knows it, checks its `always` properties after each step, and
+its `eventually` properties when a run ends (a log that stops in the middle of a run is
+not a break). It prints the first break of each stream with its line number
+(`run.jsonl:12: apps/x.run (t1): \`send\` cannot happen in (run.busy)`) and exits 1 when
+there is one; `--format json` prints the report.
+
+A record is one JSON object per line. Its fields are looked up in `fields`, then at the top
+level, then in `span`:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `event` | yes | The event; a record without it is skipped. |
+| `machine` | without `--machine` | The machine: its name, `<folder>.<name>`, or its `enum` endpoint (`<folder>.<Enum>` or `<Enum>`). With `--machine`, a record about another machine is skipped; in a composition it names the composed machine `from` / `to` are about. |
+| `from` | no | The state before the event: checked (the first record of a stream sets it, since a log may start in the middle of a run). |
+| `to` | no | The state after the event: checked. |
+| `instance` | no | Runs logged in between each other, such as one per thread: each value is its own stream. |
+
+States and events may be written as the code writes them (`ToolUse`, `RunEvent::ToolUse`);
+they are matched in snake_case. When the log names its fields differently, map them with
+`--field <key>=<field>` (repeatable; a dotted field is a path), for example
+`--field event=kind --field instance=span.thread_id`.
+
 ## Public API baseline
 
 `connor-api.json` at the repo root holds the approved public items of each component: its

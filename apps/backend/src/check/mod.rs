@@ -39,6 +39,9 @@ pub use claims::{Claim, ClaimKind, Exception, Snapshot, Verdict, WitnessHop};
 use claims::{ClaimHelpers, ClaimsInput};
 pub use components::Component;
 use components::ComponentHelpers;
+pub use compose::{
+    TraceBreak, TraceFields, TraceStream, TraceVerifier, TraceVerifyInput, TraceVerifyReport,
+};
 pub use coverage::{COVERAGE_FILE, Coverage, CoverageGap, RuleCoverage};
 use coverage::{CoverageHelpers, EntryInput};
 use cycles::CycleHelpers;

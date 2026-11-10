@@ -323,7 +323,7 @@ impl MachineHelpers {
     }
 
     /// `Foo`, `RunPhase::Foo` -> `foo`; `CallingModel` -> `calling_model`.
-    fn snake(name: &str) -> String {
+    pub(super) fn snake(name: &str) -> String {
         let name = name.rsplit("::").next().unwrap_or(name);
         let mut out = String::new();
         for (index, c) in name.chars().enumerate() {

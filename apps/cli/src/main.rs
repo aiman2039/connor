@@ -19,6 +19,8 @@
 //! findings are left (listed with their `--explain` hint), 2 = could not run.
 //! `api diff`: 0 = no drift, 1 = drift, 2 = no baseline or could not run.
 //! `trace import`: 0 = ok, 2 = could not run.
+//! `trace verify`: 0 = every stream follows its machine, 1 = a step breaks it, 2 = could
+//! not run.
 //! `approve`: 0 = approved, 2 = no component named or could not run.
 //! `hooks install` / `hooks uninstall`: 0 = ok, 2 = refused (a hook Connor did not write,
 //! an untrusted repo) or could not run.

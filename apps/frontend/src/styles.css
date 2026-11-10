@@ -5092,6 +5092,55 @@ button.show-more {
   gap: 8px;
   align-items: baseline;
 }
+/* The shown counterexample trace of a `compose` finding (C0017). */
+.machine-state.trace {
+  border-color: var(--info);
+  border-width: 2px;
+}
+.machine-state.trace-end {
+  box-shadow: 0 0 0 3px var(--info-line);
+}
+.machine-label.trace {
+  border-color: var(--info);
+}
+.machine-steps {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--info);
+}
+.machine-traces {
+  display: grid;
+  gap: 4px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+.machine-traces ul,
+.machine-trace-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.machine-traces ul {
+  flex-direction: column;
+}
+.machine-traces ul li,
+.machine-trace-steps li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: baseline;
+}
+.machine-traces button.active {
+  color: var(--info);
+}
+.machine-trace-event {
+  font-family: var(--mono);
+  color: var(--muted);
+}
 
 /* Dependency matrix (DSM): row uses column. */
 .dsm {
