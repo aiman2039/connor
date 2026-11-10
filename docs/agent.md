@@ -240,8 +240,8 @@ to allowed folders.
   would run later outside the sandbox.
 - Files that decide what Connor runs or allows stay read-only in a writable scope: every
   `.connor.jsonc` and `.connor.md`, `.git`, `.connor-state`, `.connor-cache` (the SCIP
-  index and the evidence passes the check and the turn gate trust) and `connor-api.json`
-  at the repo root. The `write_file` and `edit_file` gates apply the same rules. A sandboxed
+  index and the evidence passes the check and the turn gate trust), `connor-api.json`
+  and `connor-wire.json` at the repo root. The `write_file` and `edit_file` gates apply the same rules. A sandboxed
   command that makes a new spec file or baseline has it removed, and the user is asked to run the
   command without the sandbox. `target` is exempt: it holds build output only. A
   sandboxed `connor check` still runs: an index it has to build goes to a temp file and
@@ -1043,7 +1043,7 @@ Each one is one account with its own config folder:
   CLI agent shows the usual permission prompt during the run; o / a / d answer it.
 - What applies to a CLI turn: scope check and approvals (above), the write rules of
   Connor's own write tool (an edit of a `.connor.md`, `.connor.jsonc` or
-  `connor-api.json` asks even inside the scope; a diff that changes a component's review
+  `connor-api.json` or `connor-wire.json` asks even inside the scope; a diff that changes a component's review
   fields is refused; a diff that changes a `holds` test asks), thread status and
   attention, notifications, cancel, worktrees, and the turn-end gate (with the evidence
   tests of the touched components) in part: new findings send the agent back once with

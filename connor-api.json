@@ -6803,6 +6803,114 @@
         "signature": "pub fn diff(baseline: &ApiBaseline, current: &ApiBaseline) -> Vec<ComponentDrift>"
       },
       {
+        "path": "connor_backend::api::semver",
+        "kind": "Constant",
+        "name": "SEMVER_INSTALL",
+        "signature": "pub const SEMVER_INSTALL: &str"
+      },
+      {
+        "path": "connor_backend::api::semver",
+        "kind": "Constant",
+        "name": "SEMVER_TOOL",
+        "signature": "pub const SEMVER_TOOL: &str"
+      },
+      {
+        "path": "connor_backend::api::semver",
+        "kind": "Enum",
+        "name": "SemverOutcome",
+        "signature": "pub enum SemverOutcome"
+      },
+      {
+        "path": "connor_backend::api::semver",
+        "kind": "Struct",
+        "name": "SemverBreak",
+        "signature": "pub struct SemverBreak"
+      },
+      {
+        "path": "connor_backend::api::semver",
+        "kind": "Struct",
+        "name": "SemverHelpers",
+        "signature": "pub struct SemverHelpers"
+      },
+      {
+        "path": "connor_backend::api::semver::SemverBreak",
+        "kind": "Field",
+        "name": "items",
+        "signature": "pub items: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::api::semver::SemverBreak",
+        "kind": "Field",
+        "name": "krate",
+        "signature": "pub krate: Option<String>"
+      },
+      {
+        "path": "connor_backend::api::semver::SemverBreak",
+        "kind": "Field",
+        "name": "lint",
+        "signature": "pub lint: String"
+      },
+      {
+        "path": "connor_backend::api::semver::SemverBreak",
+        "kind": "Field",
+        "name": "summary",
+        "signature": "pub summary: String"
+      },
+      {
+        "path": "connor_backend::api::semver::SemverHelpers",
+        "kind": "StaticMethod",
+        "name": "argv",
+        "signature": "pub fn argv(tool: &Path, rev: &str) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::api::semver::SemverHelpers",
+        "kind": "StaticMethod",
+        "name": "find_tool",
+        "signature": "pub fn find_tool(path_var: Option<&OsStr>, cargo_home: Option<&Path>) -> Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::api::semver::SemverHelpers",
+        "kind": "StaticMethod",
+        "name": "find_tool_from_env",
+        "signature": "pub fn find_tool_from_env() -> Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::api::semver::SemverHelpers",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(success: bool, text: &str) -> SemverOutcome"
+      },
+      {
+        "path": "connor_backend::api::semver::SemverOutcome",
+        "kind": "EnumMember",
+        "name": "Breaking",
+        "signature": "Breaking"
+      },
+      {
+        "path": "connor_backend::api::semver::SemverOutcome",
+        "kind": "EnumMember",
+        "name": "Failed",
+        "signature": "Failed"
+      },
+      {
+        "path": "connor_backend::api::semver::SemverOutcome",
+        "kind": "EnumMember",
+        "name": "Pass",
+        "signature": "Pass"
+      },
+      {
+        "path": "connor_backend::api::semver::SemverOutcome::Breaking",
+        "kind": "Field",
+        "name": "breaks",
+        "signature": "pub breaks: Vec<SemverBreak, Global>"
+      },
+      {
+        "path": "connor_backend::api::semver::SemverOutcome::Failed",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
         "path": "connor_backend::api::surface::ApiHelpers",
         "kind": "StaticMethod",
         "name": "add_users",
@@ -21983,6 +22091,12 @@
       {
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
+        "name": "GrantKind",
+        "signature": "type GrantKind = \"path\" | \"command\" | \"unsandboxed\" | \"mcp\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-agent",
+        "kind": "TypeAlias",
         "name": "InstanceUsage",
         "signature": "type InstanceUsage = { /** * `anthropic`, `openai`, `openrouter`, or `cli:<id>`. */ instance: string, model: string, threads: number, /** * Summed tokens; `None` = the instance reports no token counts (n/a). */ usage: Usage | null, cost: CostEstimate, /** * A CLI instance's last reported quota windows (#669); `None` for an API instance. */ quota?: CliQuota, }"
       },
@@ -22463,6 +22577,12 @@
       {
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
+        "name": "AcceptStatementsBody",
+        "signature": "type AcceptStatementsBody = { folder: string, statements: Array<string>, /** * The accepted new `purpose`, if the proposal had one. */ purpose?: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
         "name": "AgentCommandBody",
         "signature": "type AgentCommandBody = { argv: Array<string>, }"
       },
@@ -22475,14 +22595,44 @@
       {
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
+        "name": "AgentContextBody",
+        "signature": "type AgentContextBody = { text?: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
         "name": "AgentDecisionBody",
         "signature": "type AgentDecisionBody = { decision: AgentDecision, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
+        "name": "AgentEffortBody",
+        "signature": "type AgentEffortBody = { /** * `low`, `medium`, `high`, `xhigh` or `max`. */ effort: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
         "name": "AgentForkBody",
         "signature": "type AgentForkBody = { /** * Messages to keep (a `forkAt` value from the transcript); omitted = all finished turns. */ keep?: number, scope?: string, goal?: string, /** * `full` (default) copies the messages; `summary` then compacts them (needs a model). */ mode?: string, /** * Provider for the fork; default: the source thread's. */ provider?: string, /** * Model for the fork; default: the source thread's. */ model?: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "AgentGoalBody",
+        "signature": "type AgentGoalBody = { goal: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "AgentMessageBody",
+        "signature": "type AgentMessageBody = { text: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "AgentModelBody",
+        "signature": "type AgentModelBody = { provider: string, model: string, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -22495,6 +22645,18 @@
         "kind": "TypeAlias",
         "name": "AgentModels",
         "signature": "type AgentModels = { /** * The server's model (`CONNOR_PROVIDER` / `CONNOR_MODEL`); `None` when it has no key. */ default: ModelChoice | null, /** * Curated models of each provider and named API instance with a key, plus the * default. Any other model id of those providers is accepted too. */ available: Array<AgentModelOption>, /** * Providers with a key, in display order. */ providers: Array<Provider>, /** * CLI provider instances (`~/.connor/providers.jsonc`) with their status. A thread * moves to one with provider `cli:<id>`; its new session gets the history handoff. */ instances: Array<InstanceStatus>, /** * `model.*` keys that the managed settings lock: a choice with another value is * refused. */ locks: Array<SettingLock>, /** * What `model.provider` names (`anthropic`, `openrouter:work`, `cli:claude-work`): * a new thread starts on it. Absent when the setting is not valid. */ defaultProvider?: string, /** * Why `model.provider` cannot be used (an unknown instance). */ defaultError?: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "AgentPlanBody",
+        "signature": "type AgentPlanBody = { on: boolean, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "AgentReviewBody",
+        "signature": "type AgentReviewBody = { /** * A git rev to diff against; default: the worktree's base commit. */ base?: string, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -22535,8 +22697,20 @@
       {
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
+        "name": "AgentSummaryBody",
+        "signature": "type AgentSummaryBody = { summary: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
         "name": "AgentThreadView",
         "signature": "type AgentThreadView = { id: string, scope: string, goal: string, /** * The thread's own name (`/rename`); `None` = lists show the goal. */ title: string | null, provider: string, model: string, /** * The thread's own effort (`/effort`); `None` = the server default. */ effort: string | null, /** * The thread this one was forked or handed off from. */ parent: string | null, pending: Approval | null, /** * The delegated child thread that asks for `pending`; the decision resumes it. */ pendingChild: string | null, transcript: Array<TranscriptEntry>, /** * Summary of compacted turns (editable). */ summary: string | null, /** * Tokens the last model call used. */ contextTokens: number, /** * `[context]` notes waiting for the next message (editable until it is sent). */ pendingContext: string | null, /** * Plan mode: writes and commands that are not read-only are refused. */ plan: boolean, /** * The model's todo list (`todo` tool). */ todos: Array<TodoItem>, /** * The thread's git worktree; `None` = it runs in the main tree. */ worktree: AgentWorktree | null, /** * Things the user should know about this response (e.g. what a fork did not carry over). */ notices?: Array<string>, /** * A run is in progress on this server: follow it on `GET …/events`. */ running: boolean, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "AgentTitleBody",
+        "signature": "type AgentTitleBody = { title: string, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -22547,8 +22721,32 @@
       {
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
+        "name": "AgentWorktreeBody",
+        "signature": "type AgentWorktreeBody = { action: WorktreeAction, /** * Discard uncommitted changes. */ force?: boolean, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "ApplyBody",
+        "signature": "type ApplyBody = { method: ApplyMethod, /** * `tip` of the preview. */ tip: string, /** * `target` of the preview. */ target: string, /** * Remove the worktree folder after the apply (the branch stays). */ removeWorktree?: boolean, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
         "name": "ApplyReply",
         "signature": "type ApplyReply = { outcome: ApplyOutcome, thread: AgentThreadView, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "ApproveFactsBody",
+        "signature": "type ApproveFactsBody = { component: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "ArchiveBody",
+        "signature": "type ArchiveBody = { archived: boolean, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -22571,6 +22769,18 @@
       {
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
+        "name": "CommandExpandBody",
+        "signature": "type CommandExpandBody = { thread?: string, name: string, /** * The text after `/name`. */ args?: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "CompileBody",
+        "signature": "type CompileBody = { goal?: string, scopeFolder?: string, config?: HarnessConfig, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
         "name": "CompiledPrompt",
         "signature": "type CompiledPrompt = { prompt: string, injectedAgentsFiles: Array<string>, }"
       },
@@ -22585,6 +22795,36 @@
         "kind": "TypeAlias",
         "name": "ConfigDefaults",
         "signature": "type ConfigDefaults = { rules: Array<ToggleDef>, skills: Array<ToggleDef>, hooks: Array<ToggleDef>, defaultConfig: HarnessConfig, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "CreateAgentThreadBody",
+        "signature": "type CreateAgentThreadBody = { scope: string, goal?: string, /** * `false` = run in the main tree. Default: the thread gets its own git worktree and * branch (when the repo is a git repo and `CONNOR_WORKTREES` is not `off`). */ worktree?: boolean, /** * `anthropic`, `openai` or `openrouter`; default: the server's provider. */ provider?: string, /** * A model id of the provider; default: the server's model (or the provider's first). */ model?: string, /** * Start from a GitHub issue or pull request (`123`, `#123`, `owner/repo#123` or a * URL): its title is the goal (when `goal` is empty), its text a `[context]` note, a * pull request's head commit the start of the worktree. Needs the `gh` CLI. */ issue?: string, /** * Make a lead thread (#657): the model may start and follow threads on components * (`spawn_thread`, `list_threads`, `read_thread`, `wait_threads`). Only the user sets * it, here; nothing changes it later. */ orchestrate?: boolean, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "DecideInferredBody",
+        "signature": "type DecideInferredBody = { /** * Source component folder. */ folder: string, /** * Target component folder. */ to: string, evidence: string, approve: boolean, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "DeleteBody",
+        "signature": "type DeleteBody = { force?: boolean, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "ExpandBody",
+        "signature": "type ExpandBody = { goal?: string, config?: HarnessConfig, node: ExpandNodePayload, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "ExpandNodePayload",
+        "signature": "type ExpandNodePayload = { title: string, oneLiner: string, paragraph: string, spec?: Array<string>, folder?: string, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -22607,8 +22847,20 @@
       {
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
+        "name": "FileSaveBody",
+        "signature": "type FileSaveBody = { path: string, text: string, /** * SHA from the preview the edit started from. */ sha: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
         "name": "FileSaved",
         "signature": "type FileSaved = { sha: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "GenerateBody",
+        "signature": "type GenerateBody = { goal: string, scopeFolder?: string, config?: HarnessConfig, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -22639,6 +22891,12 @@
         "kind": "TypeAlias",
         "name": "InferReply",
         "signature": "type InferReply = { /** * New edges stored for review. */ added: number, proposals: Array<InferredEdgeMeta>, rejected: Array<RejectedEdge>, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "InitBody",
+        "signature": "type InitBody = { /** * The thread whose scope and model to use; without one, the repo root and the * server model. */ thread?: string, /** * A component folder; absent = the component that holds the scope. */ component?: string, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -22685,14 +22943,74 @@
       {
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
+        "name": "OpenQueueBody",
+        "signature": "type OpenQueueBody = { scope: string, title?: string, goal?: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
         "name": "PreviewFinding",
         "signature": "type PreviewFinding = { code: string, component: string | null, target: string | null, message: string, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
+        "name": "ProposeEdgesBody",
+        "signature": "type ProposeEdgesBody = { folder: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "ProviderKeyBody",
+        "signature": "type ProviderKeyBody = { key: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "QueueItemBody",
+        "signature": "type QueueItemBody = { itemId: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "QueueItemsBody",
+        "signature": "type QueueItemsBody = { request: string, config?: HarnessConfig, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "QueueSplitBody",
+        "signature": "type QueueSplitBody = { itemId: string, question?: string, config?: HarnessConfig, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "QueueStageBody",
+        "signature": "type QueueStageBody = { itemId: string, answer?: string, comment?: string, activeItemIndex?: number, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "QueueSubmitBody",
+        "signature": "type QueueSubmitBody = { /** * Targets outside the scope the user allowed once. */ allowTargets?: Array<string>, /** * The statements the user accepted from `confirm`; absent asks first, empty submits * without writing any. */ statements?: Array<string>, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
         "name": "QueueSubmitResult",
         "signature": "type QueueSubmitResult = { queue: ThreadQueue, /** * Answers submitted. */ saved: number, /** * Set when a staged answer targets a file outside the scope; nothing was saved. */ blocked: BlockedTarget | null, /** * The `unverified` lines the answers would add to the scope's `.connor.md`; nothing * was saved. Submit again with `statements` to accept (all or some) or reject (`[]`). */ confirm: StatementProposal | null, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "QueueWidenBody",
+        "signature": "type QueueWidenBody = { /** * A target from a blocked submit: the thread's scope is widened to cover its folder. */ target: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "RefreshBody",
+        "signature": "type RefreshBody = { /** * Component folders to refresh. Absent = every stale component. */ components?: Array<string>, /** * The model to ask (an API provider or a CLI instance `cli:<id>`). Absent = the * server's default model. */ model?: ModelOverride, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -22721,6 +23039,12 @@
       {
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
+        "name": "ReviseBody",
+        "signature": "type ReviseBody = { goal?: string, config?: HarnessConfig, node: ExpandNodePayload, comments: Array<string>, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
         "name": "ReviseReply",
         "signature": "type ReviseReply = { node: RevisedNode, /** * The model's statements and summary, written only when the user accepts them. */ statements: StatementProposal | null, source: string, warning: string | null, }"
       },
@@ -22733,8 +23057,32 @@
       {
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
+        "name": "RevokeGrantBody",
+        "signature": "type RevokeGrantBody = { kind: GrantKind, /** * The grant's `value` from the list. */ value: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "RunActionBody",
+        "signature": "type RunActionBody = { action: RunActionCommand, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "RunActionCommand",
+        "signature": "type RunActionCommand = \"start\" | \"stop\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
         "name": "SpecApplied",
         "signature": "type SpecApplied = { file: string, /** * SHA-256 of the written file. */ sha: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "SpecEditBody",
+        "signature": "type SpecEditBody = { /** * The component folder whose `.connor.md` changes. */ component: string, edits: Array<SpecEdit>, /** * Apply only: the `base` of the reviewed proposal (the file's SHA-256 then). */ base?: string, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -22783,6 +23131,12 @@
         "kind": "TypeAlias",
         "name": "UsageReply",
         "signature": "type UsageReply = { totals: { [key in string]: number }, logs: Array<UsageLogEntry>, /** * Usage per thread and provider instance, with the estimated cost. */ threads: UsageReport, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "WorktreeAction",
+        "signature": "type WorktreeAction = \"remove\""
       },
       {
         "path": "apps/frontend/src/api/generated-runtime",
