@@ -4760,6 +4760,35 @@ th.dsm-hot {
   color: var(--muted);
 }
 
+/* Claims tab (#494): every claim with filters, and links from the footer counts. */
+.claims-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.claims-counts {
+  line-height: 1.6;
+}
+
+.claims-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.claim-actions {
+  display: flex;
+  margin-top: 2px;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.count-link {
+  font: inherit;
+}
+
 .claim-witness {
   display: flex;
   flex-wrap: wrap;

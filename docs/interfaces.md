@@ -84,7 +84,8 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     by `never`, red dashed = part of a dependency cycle (C0015), with a dashed box around the
     cycle's cards. Other code edges stay drawn; flow steps show their verdict. The footer
     gives the verdict counts and where each claim is (drawn, rolled into a node, or hidden by
-    a named filter), and marks uncommitted changes and a check that is out of date.
+    a named filter), and marks uncommitted changes and a check that is out of date. Each
+    count is a link: it opens the **Claims** tab with that filter set.
     "Boundaries" (on with Violations) draws the proven `never` rules of the selected card
     on the cards, not as edges (a proven `never` means no dependency exists): a red
     hatched card with a `never` badge is one the selected card never reaches, a dashed
@@ -181,7 +182,7 @@ when there are unsaved changes).
 ### Right panel
 
 Tabs: **Queue** (One-by-One review items), **Agent**, **Inspector** (details of the
-selected node or edge).
+selected node or edge), **Claims** (every claim of the last check).
 
 The **Inspector** has a **Rules** section with the spec claims from `connor check`. For a
 component card: the claims of the component and of the components inside it, grouped as
@@ -191,6 +192,17 @@ with no claim of their own (an allowed C0004). A row shows the verdict, the clai
 opens the `.connor.md` at its line), the detail, the `allow` reason or the reason it is
 unchecked, and for a proven `uses` or flow step the witness call sites (click: opens the
 code). Before the first check run the section shows **Run the check**.
+
+The **Claims** tab lists every claim of the last check exactly once, by component, with the
+same rows plus where the claim is on the chart (components view): `drawn`, `rolled into
+<card>` or `hidden by <filter>`. Its counts are the footer's. Filters: verdict, kind,
+component and placement (`drawn`, `rolled`, `hidden`, or one hiding filter); they are kept
+in this browser (`connor.claimsFilter`). **Select** on a drawn claim selects its edge and
+centers it (a `never` mark: its card); on a rolled claim it selects the card.
+**Show** on a hidden claim undoes what hides it: `flow not selected` selects the flow,
+`never not reached` turns on Boundaries and selects the card, `role filter` clears the
+role filter, `hidden cards` shows the hidden cards, `drill level` goes to the top level and
+selects the card. The footer counts, the ⌘K palette and `/claims` open the tab.
 
 The **Agent** tab:
 
@@ -338,6 +350,7 @@ in progress". In the web UI, type `/` at the start of the agent composer, or pre
 | `/hooks` | the thread's hooks, root first: event, command, tools filter, timeout, the folder that lists it, and the last result in this process (blocked / context / failed / ok, how long ago, the first line of the text). API: `GET /api/agent/threads/{id}/hooks` |
 | `/spec [component]`, `/spec edit [component]` | the `.connor.md` of the component that holds the scope, or the named one. TUI: overlay with the notes, the ```` ```connor ```` block and its C0008 problems; `/spec edit` opens it in `$VISUAL` / `$EDITOR`, saves it and reports C0008 problems. Web: opens it in the center file editor (Markdown preview) |
 | `/components` | every component: folder, title, one-liner, findings in its `.connor.jsonc` / `.connor.md` (not the slow stages). TUI: Enter starts a new thread scoped to it; web: "New thread here", "Open on chart", "Spec". API: `GET /api/components` |
+| `/claims` | web only: opens the Claims tab beside the inspector (every claim of the last check, its verdict and place on the chart, with filters) |
 | `/feedback` | the local feedback log: counts by source and decision, and the last 20 records (when, source, decision, subject, scope, thread). API: `GET /api/feedback?limit=N` |
 | `/goal [text]` | show the thread's goal, or change it; the model sees the new goal from its next call. API: `POST /api/agent/threads/{id}/goal {goal}` |
 | `/rename <title>` | a title for thread lists and trees (title, else goal, else first message); the model does not see it. `/rename -` removes it. API: `POST /api/agent/threads/{id}/title {title}` |

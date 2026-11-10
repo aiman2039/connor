@@ -20,7 +20,7 @@ interface Props {
   /** The folder the list is about: a claim of another component names its component. */
   home?: string;
   onOpen: (file: string, line: number) => void;
-  /** More controls at the end of a row (the claims panel puts its chart actions here). */
+  /** A line of more controls under the claim (the claims panel puts its chart actions here). */
   actions?: (claim: CheckClaim) => ReactNode;
 }
 
@@ -47,8 +47,8 @@ export function ClaimList({ groups, exceptions = [], home, onOpen, actions }: Pr
                       {home !== undefined && claim.component !== home && <span className="claim-owner">{claim.component}: </span>}
                       {claim.label}
                     </button>
-                    {actions?.(claim)}
                   </div>
+                  {actions?.(claim)}
                   {note && <div className="claim-note">{note}</div>}
                   {(claim.witness ?? []).length > 0 && (
                     <div className="claim-witness" aria-label="Witness call sites">
