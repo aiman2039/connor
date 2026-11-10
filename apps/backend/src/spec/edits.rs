@@ -135,7 +135,17 @@ impl SpecEdit {
                 } else {
                     effects.join(", ")
                 };
-                Self::set_line(text, folder, "effects", Some(format!("effects {list}")))
+                // Keeps `transitive` (#687): only the list changes.
+                let mode = match &spec.packages.effects {
+                    Some(e) if e.transitive => "transitive ",
+                    _ => "",
+                };
+                Self::set_line(
+                    text,
+                    folder,
+                    "effects",
+                    Some(format!("effects {mode}{list}")),
+                )
             }
             Self::AddAllow {
                 code,
@@ -322,7 +332,11 @@ impl SpecEdit {
                     let mut words = content.split_whitespace();
                     !content.starts_with(char::is_whitespace)
                         && words.next() == Some(keyword)
-                        && !(keyword == "never" && words.next() == Some("effect"))
+                        && !(keyword == "never"
+                            && matches!(
+                                (words.next(), words.next()),
+                                (Some("effect"), _) | (Some("transitive"), Some("effect"))
+                            ))
                 })
             })
             .collect()

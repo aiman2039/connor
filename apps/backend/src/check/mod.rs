@@ -5,6 +5,7 @@
 
 mod allow;
 mod baseline;
+mod callgraph;
 mod claims;
 mod components;
 mod coverage;
@@ -603,6 +604,7 @@ impl CheckHelpers {
                     components: input.components,
                     folders: &input.folders,
                     graph: &facts.graph,
+                    calls: &facts.calls,
                 }));
                 let current = ReviewHelpers::facts(&FactsInput {
                     workspace_root: input.workspace_root,
@@ -665,6 +667,7 @@ impl CheckHelpers {
             edges,
             cycles,
             not_indexed,
+            calls: std::cell::OnceCell::new(),
         }))
     }
 
@@ -726,6 +729,8 @@ struct CodeFacts {
     cycles: Vec<Cycle>,
     /// Indexes whose indexer is not installed, and the components they cover.
     not_indexed: Vec<NotIndexed>,
+    /// The non-test call graph, built on first use (transitive effects, guards).
+    calls: std::cell::OnceCell<callgraph::FnGraph>,
 }
 
 #[cfg(test)]

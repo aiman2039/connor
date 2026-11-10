@@ -123,7 +123,17 @@ A component forbids one with `never effect net`, or permits only some with
 `effects fs` (`effects none` permits none). Connor reports an effect when the
 component's non-test code references a member of the set, or its own manifest lists a
 member that is a whole package. Only the component's own code counts: a call into
-another component that has the effect does not.
+another component that has the effect does not, unless the rule is transitive.
+
+`never transitive effect net` and `effects transitive none` (or `effects transitive
+fs`) also forbid an effect that the component's code reaches through a chain of non-test
+calls into other components. The message then names the shortest chain, one `file:line`
+per call and the effect's own reference last:
+
+    error[C0023]: `a` has effect `net` through `crate:std::net` by a chain of calls, but its spec forbids it: a/src/lib.rs:2 calls `outer` -> b/src/lib.rs:2 calls `connect` -> b/src/lib.rs:5 uses `std::net`
+
+A call through a trait or a function pointer reaches the trait method, not an
+implementation, so a chain through one is not seen.
 
 Why it matters: "pure, no I/O, no network" was prose. Now it is checked.
 

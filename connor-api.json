@@ -15933,6 +15933,12 @@
       {
         "path": "connor_backend::scip",
         "kind": "Struct",
+        "name": "ExternalCall",
+        "signature": "pub struct ExternalCall"
+      },
+      {
+        "path": "connor_backend::scip",
+        "kind": "Struct",
         "name": "ExternalRef",
         "signature": "pub struct ExternalRef"
       },
@@ -15977,6 +15983,42 @@
         "kind": "Struct",
         "name": "ScipSymbol",
         "signature": "pub struct ScipSymbol"
+      },
+      {
+        "path": "connor_backend::scip::ExternalCall",
+        "kind": "Field",
+        "name": "from_file",
+        "signature": "pub from_file: String"
+      },
+      {
+        "path": "connor_backend::scip::ExternalCall",
+        "kind": "Field",
+        "name": "from_id",
+        "signature": "pub from_id: String"
+      },
+      {
+        "path": "connor_backend::scip::ExternalCall",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: u32"
+      },
+      {
+        "path": "connor_backend::scip::ExternalCall",
+        "kind": "Field",
+        "name": "manager",
+        "signature": "pub manager: String"
+      },
+      {
+        "path": "connor_backend::scip::ExternalCall",
+        "kind": "Field",
+        "name": "package",
+        "signature": "pub package: String"
+      },
+      {
+        "path": "connor_backend::scip::ExternalCall",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: Vec<String, Global>"
       },
       {
         "path": "connor_backend::scip::ExternalRef",
@@ -16067,6 +16109,12 @@
         "kind": "Field",
         "name": "reason",
         "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::scip::ScipGraph",
+        "kind": "Field",
+        "name": "external_calls",
+        "signature": "pub external_calls: Vec<ExternalCall, Global>"
       },
       {
         "path": "connor_backend::scip::ScipGraph",
@@ -19295,6 +19343,12 @@
         "signature": "pub name: String"
       },
       {
+        "path": "connor_backend::spec::packages::EffectRef",
+        "kind": "Field",
+        "name": "transitive",
+        "signature": "pub transitive: bool"
+      },
+      {
         "path": "connor_backend::spec::packages::EffectSet",
         "kind": "Field",
         "name": "line",
@@ -19323,6 +19377,12 @@
         "kind": "Field",
         "name": "line",
         "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::packages::EffectsDecl",
+        "kind": "Field",
+        "name": "transitive",
+        "signature": "pub transitive: bool"
       },
       {
         "path": "connor_backend::spec::packages::PackageManager",
@@ -19359,6 +19419,12 @@
         "kind": "Method",
         "name": "prefix",
         "signature": "pub fn prefix(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageManager",
+        "kind": "StaticMethod",
+        "name": "of_scip",
+        "signature": "pub fn of_scip(manager: &str) -> Option<Self>"
       },
       {
         "path": "connor_backend::spec::packages::PackageRef",
@@ -22188,7 +22254,7 @@
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
         "name": "EffectRef",
-        "signature": "type EffectRef = { name: string, line: number, }"
+        "signature": "type EffectRef = { name: string, line: number, /** * `never transitive effect`: a chain of non-test calls into another component that has * the effect counts too (#687). */ transitive?: boolean, }"
       },
       {
         "path": "apps/frontend/src/api/generated-spec",
@@ -22200,7 +22266,7 @@
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
         "name": "EffectsDecl",
-        "signature": "type EffectsDecl = { allowed: Array<string>, line: number, }"
+        "signature": "type EffectsDecl = { allowed: Array<string>, line: number, /** * `effects transitive …`: the functions the component's code calls, in any component, * count too (#687). */ transitive?: boolean, }"
       },
       {
         "path": "apps/frontend/src/api/generated-spec",

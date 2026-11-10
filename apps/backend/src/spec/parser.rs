@@ -171,12 +171,29 @@ impl SpecParser {
                     self.uses.extend(refs);
                 }
             }
-            "never" if rest.starts_with("effect ") => {
-                match PackageRules::effect_names(&rest["effect ".len()..]) {
+            "never"
+                if rest.starts_with("effect ")
+                    || rest == "transitive effect"
+                    || rest.starts_with("transitive effect ") =>
+            {
+                let transitive = rest.starts_with("transitive ");
+                let names = rest
+                    .trim_start_matches("transitive ")
+                    .trim_start()
+                    .trim_start_matches("effect");
+                match PackageRules::effect_names(names) {
                     Some(names) if !names.is_empty() => self.packages.never_effects.extend(
-                        names.into_iter().map(|name| EffectRef { name, line }),
+                        names.into_iter().map(|name| EffectRef {
+                            name,
+                            line,
+                            transitive,
+                        }),
                     ),
-                    _ => self.error(line, rest_col, "expected `never effect <name>, <name>`"),
+                    _ => self.error(
+                        line,
+                        rest_col,
+                        "expected `never effect <name>, <name>` or `never transitive effect <name>, <name>`",
+                    ),
                 }
             }
             "never" => {
@@ -201,10 +218,26 @@ impl SpecParser {
             "effects" if self.packages.effects.is_some() => {
                 self.error(line, 1, "`effects` appears twice");
             }
-            "effects" => match PackageRules::effect_names(rest) {
-                Some(allowed) => self.packages.effects = Some(EffectsDecl { allowed, line }),
-                None => self.error(line, rest_col, "expected `effects none` or `effects <name>, <name>`"),
-            },
+            "effects" => {
+                let (transitive, list) = match rest.strip_prefix("transitive ") {
+                    Some(list) => (true, list.trim()),
+                    None => (false, rest),
+                };
+                match PackageRules::effect_names(list) {
+                    Some(allowed) if list != super::packages::TRANSITIVE => {
+                        self.packages.effects = Some(EffectsDecl {
+                            allowed,
+                            line,
+                            transitive,
+                        });
+                    }
+                    _ => self.error(
+                        line,
+                        rest_col,
+                        "expected `effects [transitive] none` or `effects [transitive] <name>, <name>`",
+                    ),
+                }
+            }
             "allow" => self.allow(line, rest_col, rest),
             keyword if HoldsDraft::owns(keyword) => {
                 if keyword == "holds" {
@@ -993,6 +1026,28 @@ flow chat
         assert!(errors("component a\nuses pip:x\n", "a")[0].contains("folders"));
         assert!(errors("component a\nuses crate:x,\n", "a")[0].contains("folders"));
         assert!(errors("component a\neffects none\neffects fs\n", "a")[0].contains("twice"));
+        // #687: `transitive` makes an effect rule follow calls into other components.
+        let spec = SpecParser::parse_dsl(
+            "component a\nnever transitive effect net, fs\nnever effect db\neffects transitive process\n",
+            "a",
+        )
+        .unwrap();
+        let never: Vec<(&str, bool)> = spec
+            .packages
+            .never_effects
+            .iter()
+            .map(|e| (e.name.as_str(), e.transitive))
+            .collect();
+        assert_eq!(never, [("net", true), ("fs", true), ("db", false)]);
+        let effects = spec.packages.effects.as_ref().unwrap();
+        assert_eq!(
+            (effects.allowed.as_slice(), effects.transitive),
+            (&["process".to_string()][..], true)
+        );
+        assert!(!rules.effects.as_ref().unwrap().transitive);
+        assert!(errors("component a\neffects transitive\n", "a")[0].contains("transitive"));
+        assert!(errors("component a\nnever transitive effect\n", "a")[0].contains("transitive"));
+        assert!(errors("component .\neffect transitive = crate:x\n", ".")[0].contains("keyword"));
     }
 
     #[test]

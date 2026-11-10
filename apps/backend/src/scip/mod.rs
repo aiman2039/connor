@@ -128,6 +128,9 @@ pub struct ScipGraph {
     /// npm packages other than the indexed project's own), one per file, package, path and
     /// test flag.
     pub externals: Vec<ExternalRef>,
+    /// Non-test references to third-party symbols from inside a function: one per function,
+    /// package and path, at its first line. Transitive effects read them (#687).
+    pub external_calls: Vec<ExternalCall>,
 }
 
 /// How to get a missing indexer, one command per line (#633).
@@ -174,6 +177,19 @@ pub struct ExternalRef {
     pub line: u32,
 }
 
+/// A non-test reference to a third-party symbol from inside one function.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ExternalCall {
+    /// Node id of the enclosing function.
+    pub from_id: String,
+    pub manager: String,
+    pub package: String,
+    pub path: Vec<String>,
+    pub from_file: String,
+    /// 1-based line of the first such reference in the function.
+    pub line: u32,
+}
+
 impl ExternalRef {
     /// `(manager, package)` of a global SCIP symbol: `rust-analyzer cargo serde 1.0.0 …`.
     pub fn package_of(symbol: &str) -> Option<(&str, &str)> {
@@ -191,6 +207,36 @@ impl ScipGraph {
         self.refs
             .iter()
             .filter(|r| r.callee_callable && r.from_id.as_ref().is_some_and(|f| f != &r.to_id))
+    }
+}
+
+/// Finds the function that holds a reference: the smallest function span that contains
+/// it, matched by name to the callable symbol defined on the span's first line.
+struct Callers<'a> {
+    def_at: &'a BTreeMap<(String, u32), Vec<String>>,
+    info: &'a BTreeMap<String, SymbolInfo>,
+    callable_of: &'a BTreeMap<String, bool>,
+    symbol_ids: &'a BTreeMap<String, String>,
+}
+
+impl Callers<'_> {
+    fn of(&self, spans: &FileSpans, file: &str, line: u32) -> Option<String> {
+        let span = spans
+            .fns
+            .iter()
+            .filter(|s| s.start <= line && line <= s.end)
+            .min_by_key(|s| s.end - s.start)?;
+        self.def_at
+            .get(&(file.to_string(), span.start))?
+            .iter()
+            .find_map(|sym| {
+                let display = self.info.get(sym).map(|i| i.display.as_str());
+                let named = display == Some(span.name.as_str())
+                    || ScipHelpers::name_from_symbol(sym) == span.name;
+                (named && self.callable_of.get(sym) == Some(&true))
+                    .then(|| self.symbol_ids.get(sym).cloned())
+                    .flatten()
+            })
     }
 }
 
@@ -346,6 +392,7 @@ impl ScipHelpers {
                     merged.symbols.extend(part.symbols);
                     merged.refs.extend(part.refs);
                     merged.externals.extend(part.externals);
+                    merged.external_calls.extend(part.external_calls);
                     merged.index.push(status);
                 }
                 Err(IndexError {
@@ -390,6 +437,8 @@ impl ScipHelpers {
         merged.refs.sort_by_key(key);
         merged.refs.dedup_by(|a, b| key(a) == key(b));
         merged.externals.sort();
+        merged.external_calls.sort();
+        merged.external_calls.dedup();
         Ok(merged)
     }
 
@@ -557,6 +606,14 @@ impl ScipHelpers {
         let mut external_of: BTreeMap<&str, Package> = BTreeMap::new();
         let mut externals: BTreeMap<(String, String, String, Vec<String>, bool), u32> =
             BTreeMap::new();
+        type CallKey = (String, String, String, Vec<String>);
+        let mut calls: BTreeMap<CallKey, (String, u32)> = BTreeMap::new();
+        let callers = Callers {
+            def_at: &def_at,
+            info: &info,
+            callable_of: &callable_of,
+            symbol_ids: &symbol_ids,
+        };
         for doc in &index.documents {
             let file = Self::join_prefix(prefix, &doc.relative_path);
             for occ in &doc.occurrences {
@@ -586,10 +643,18 @@ impl ScipHelpers {
                         (package, occ.range.first())
                     {
                         let line = (*line0 as u32) + 1;
-                        let from_test = spans_cache
+                        let spans = spans_cache
                             .entry(file.clone())
-                            .or_insert_with(|| Self::file_spans(workspace_root, &file))
-                            .is_test(line);
+                            .or_insert_with(|| Self::file_spans(workspace_root, &file));
+                        let from_test = spans.is_test(line);
+                        if !from_test && let Some(from_id) = callers.of(spans, &file, line) {
+                            calls
+                                .entry((from_id, manager.clone(), package.clone(), path.clone()))
+                                .and_modify(|(_, first): &mut (String, u32)| {
+                                    *first = (*first).min(line);
+                                })
+                                .or_insert((file.clone(), line));
+                        }
                         externals
                             .entry((file.clone(), manager, package, path, from_test))
                             .and_modify(|first: &mut u32| *first = (*first).min(line))
@@ -610,26 +675,7 @@ impl ScipHelpers {
                     .entry(file.clone())
                     .or_insert_with(|| Self::file_spans(workspace_root, &file));
                 let from_test = spans.is_test(line);
-                // Caller = smallest function span that contains the reference,
-                // matched to the callable symbol defined on the span's first line by name.
-                let from_id = spans
-                    .fns
-                    .iter()
-                    .filter(|s| s.start <= line && line <= s.end)
-                    .min_by_key(|s| s.end - s.start)
-                    .and_then(|span| {
-                        def_at
-                            .get(&(file.clone(), span.start))?
-                            .iter()
-                            .find_map(|sym| {
-                                let display = info.get(sym).map(|i| i.display.as_str());
-                                let named = display == Some(span.name.as_str())
-                                    || Self::name_from_symbol(sym) == span.name;
-                                (named && callable_of.get(sym) == Some(&true))
-                                    .then(|| symbol_ids.get(sym).cloned())
-                                    .flatten()
-                            })
-                    });
+                let from_id = callers.of(spans, &file, line);
                 if from_id.is_none() && file == *to_file {
                     continue;
                 }
@@ -660,6 +706,19 @@ impl ScipHelpers {
                     package,
                     path,
                     from_test,
+                    line,
+                },
+            )
+            .collect();
+        graph.external_calls = calls
+            .into_iter()
+            .map(
+                |((from_id, manager, package, path), (from_file, line))| ExternalCall {
+                    from_id,
+                    manager,
+                    package,
+                    path,
+                    from_file,
                     line,
                 },
             )

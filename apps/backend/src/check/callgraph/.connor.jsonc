@@ -1,0 +1,8 @@
+// The call graph rules (JSONC)
+{
+  "title": "callgraph",
+  "oneLiner": "The non-test SCIP call graph in petgraph: transitive effects (C0023) and guard proofs.",
+  "paragraph": "Part of `connor check`. Builds the non-test call graph once per check, computes its strongly connected components (Tarjan), propagates a fact bottom-up over them, and finds the shortest call chain that may avoid a set of functions. Transitive effect rules (`never transitive effect`, `effects transitive …`, #687) read it.",
+  "status": "draft",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "check::callgraph"]}]
+}
