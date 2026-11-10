@@ -14820,7 +14820,7 @@
         "path": "connor_backend::spec::mermaid::MermaidHelpers",
         "kind": "StaticMethod",
         "name": "render",
-        "signature": "pub fn render(specs: &[Spec], verdicts: Option<&MermaidVerdicts>) -> String"
+        "signature": "pub fn render(specs: &[Spec], verdicts: Option<&MermaidVerdicts>, max_arrows: Option<usize>) -> String"
       },
       {
         "path": "connor_backend::spec::migrate",

@@ -240,9 +240,22 @@ base, content, diff, addedUses}`; `POST /api/init/apply {component, base, conten
 
 prints Markdown with one Mermaid component diagram and one sequence diagram per flow. Each
 claim that is not proven shows its verdict: `(open)`, `(violated)`, `(excepted)` or
-`(unchecked)` (see [check.md](check.md#claims-and-verdicts)). The command runs the same
-check as `connor check` for this; without repo trust or a usable index it draws the
-specs without verdicts and warns on stderr:
+`(unchecked)` (see [check.md](check.md#claims-and-verdicts)). Findings are also marked:
+
+- A `violated` arrow in the components diagram (C0003, C0010) is red; an `open` `uses`
+  arrow (C0005) is dashed.
+- A component with a `violated` claim (for example C0010, C0012, C0016) has a red border.
+- In a flow, an `open` step (C0011) ends in a cross (`-x`); a `violated` step (C0012,
+  C0018) sits in a red box.
+
+Arrow budget: above 20 arrows (`--max-arrows N`; `0` draws every arrow), the components
+diagram collapses child folders into their parent component, deepest first, until the
+arrows fit. A collapsed parent reads `apps/backend (+26 inside)`, merged arrows read `×N`,
+and a `%%` comment counts the folders and arrows not drawn. An arrow with a finding, and a
+component with a `violated` claim, never collapse. The root (`.`) is never a parent.
+
+The command runs the same check as `connor check` for the verdicts; without repo trust or
+a usable index it draws the specs without verdicts and warns on stderr:
 
 ````text
 ## Flow `greet` (crates/app)

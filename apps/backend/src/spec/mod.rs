@@ -31,6 +31,7 @@
 //! ```
 //! ````
 
+mod arrows;
 mod diff;
 mod editor;
 mod machine;
