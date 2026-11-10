@@ -180,6 +180,13 @@ When the repo root is a git top-level, each new thread gets its own worktree and
   including `.connor.jsonc` and `.connor.md` edits. Commit first.
 - Tools, sandbox, checks and hooks run in the worktree. The chart, graph and code index
   use your main checkout.
+- The turn-end gate and `connor_check` index the worktree itself. While its sources equal
+  the main checkout's (the cache key is a hash of them), they read the main checkout's
+  cached index instead of building one, and never write to it. After an edit, an index whose
+  key changed is built in the worktree; a TypeScript project then needs its `node_modules`
+  in the worktree, so
+  set `scripts.setup` (for example `cd apps/frontend && npm ci`) or `copy`. Without it the
+  gate pauses as unverified and says so.
 - Connor never merges. You merge the branch or open a pull request.
 
 See what a thread changed:

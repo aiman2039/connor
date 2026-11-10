@@ -5,6 +5,7 @@ mod routes;
 mod sources;
 mod test_modules;
 mod watch;
+mod worktree;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
