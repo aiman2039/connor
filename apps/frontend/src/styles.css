@@ -2317,6 +2317,68 @@ button.sm.agent-queued-drop {
 .agent-worktree .chip.danger-text {
   color: var(--danger);
 }
+.pr-panel,
+.pr-draft,
+.pr-checks {
+  display: grid;
+  gap: 6px;
+}
+.pr-panel a.chip {
+  text-decoration: none;
+}
+.pr-draft,
+.pr-checks {
+  padding: 8px 10px;
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+}
+.pr-draft label {
+  display: grid;
+  gap: 2px;
+}
+.pr-draft-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.pr-draft label.pr-draft-check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.pr-draft p {
+  margin: 0;
+}
+.pr-list,
+.pr-blockers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.pr-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pr-list li.failed .pr-mark {
+  color: var(--danger);
+}
+.pr-mark {
+  width: 1em;
+  text-align: center;
+}
+.pr-comment {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .agent-run {
   display: grid;
   gap: 6px;

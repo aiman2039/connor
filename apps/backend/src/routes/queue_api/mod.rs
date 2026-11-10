@@ -220,6 +220,7 @@ impl RouteHelpers {
         let created = Self::new_agent_thread(
             state,
             NewAgentThread {
+                forge: None,
                 scope: &scope,
                 goal: goal.clone(),
                 worktree: None,

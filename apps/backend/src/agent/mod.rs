@@ -7,6 +7,7 @@ mod decisions;
 mod delegate;
 mod display;
 mod files;
+mod forge;
 mod grants;
 mod hooks;
 mod limits;
@@ -38,6 +39,10 @@ pub use display::{CommandRun, DisplayHelpers, DisplayItem};
 pub use evidence::SandboxedEvidence;
 pub use export::ThreadExport;
 pub use files::{FILE_SEARCH_LIMIT, FileQuery, FileSearch};
+pub use forge::{
+    CreatePr, ForgeError, ForgeItem, ForgeKind, ForgeLink, ForgeRef, ForgeStart, Gh, PrCheck,
+    PrComment, PrDraft, PrHelpers, PrPanel, ThreadForge,
+};
 pub use fork::{ForkHelpers, ForkInput};
 pub use grants::{Grant, GrantError, GrantHelpers, GrantKind, ScopeLink, ScopeView};
 pub use hooks::{HookHelpers, HookResult, HookRun, HookView};

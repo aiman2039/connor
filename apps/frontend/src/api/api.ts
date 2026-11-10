@@ -22,6 +22,9 @@ import type {
   MentionsResponse,
   WorktreeDiff,
   RunActionView,
+  PrDraft,
+  PrPanel,
+  ThreadForge,
   PromptPreview,
   RepoSearch,
   ExploredLevel,
@@ -94,6 +97,18 @@ export const api = {
   notifySettings: () => get<NotifySettings>('/api/agent/notify'),
   createAgentThread: (scope: string, goal: string, model?: AgentModelChoice) =>
     post<AgentThreadView>('/api/agent/threads', { scope, goal, ...(model ?? {}) }),
+  /** `/issue`: a new thread from a GitHub issue or pull request (`123`, `#123`, `owner/repo#123`, URL). */
+  createAgentThreadFromIssue: (scope: string, issue: string, model?: AgentModelChoice) =>
+    post<AgentThreadView>('/api/agent/threads', { scope, issue, ...(model ?? {}) }),
+  /** The thread's issue and pull request (no call to GitHub). */
+  threadForge: (id: string) => get<ThreadForge>(`/api/agent/threads/${id}/forge`),
+  /** A drafted pull request; nothing is pushed. */
+  draftPr: (id: string) => get<PrDraft>(`/api/agent/threads/${id}/pr/draft`),
+  /** The confirmed draft: push the branch and open the pull request (or push to it). */
+  createPr: (id: string, body: { title: string; body: string; branch: string; base: string; commit: boolean }) =>
+    post<ThreadForge>(`/api/agent/threads/${id}/pr`, body),
+  prChecks: (id: string) => get<PrPanel>(`/api/agent/threads/${id}/pr/checks`),
+  prCheckPrompt: (id: string, check: number) => get<{ text: string }>(`/api/agent/threads/${id}/pr/checks/${check}/prompt`),
   agentModels: () => get<AgentModels>('/api/agent/models'),
   /** The catalog with the repo root's custom commands merged (`setupApi.catalog` for a thread). */
   setAgentModel: (id: string, model: AgentModelChoice) =>

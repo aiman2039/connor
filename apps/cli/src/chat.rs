@@ -8,8 +8,8 @@ use std::process::ExitCode;
 
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest, CliStates, DecideInput,
-    Decision, NewWorktree, RequestStore, RunEnd, RunLimits, ThreadHeader, ThreadLock, ThreadStore,
-    ThreadWorktree, WorktreeHelpers,
+    Decision, ForgeItem, ForgeStart, Gh, NewWorktree, RequestStore, RunEnd, RunLimits,
+    ThreadHeader, ThreadLock, ThreadStore, ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{
@@ -36,6 +36,12 @@ pub struct ChatArgs {
     /// One-line goal for a new thread; re-sent every turn.
     #[arg(long, default_value = "")]
     goal: String,
+    /// Start a new thread from a GitHub issue or pull request (`123`, `#123`,
+    /// `owner/repo#123` or a URL; needs the `gh` CLI). Its title is the goal and its text
+    /// the first message (with a message given, a `[context]` note). A pull request's
+    /// worktree starts from its head commit.
+    #[arg(long, value_name = "ISSUE", conflicts_with = "resume")]
+    issue: Option<String>,
     #[command(flatten)]
     llm: ModelArgs,
     /// Model calls per message before Connor stops and asks you to continue.
@@ -115,13 +121,24 @@ impl ChatCommand {
                 message,
             });
         }
-        if args.message.is_none() && args.resume.is_none() {
+        if args.message.is_none() && args.resume.is_none() && args.issue.is_none() {
             return Err(
                 "a message is required; `connor tui` is the interactive session".to_string(),
             );
         }
         crate::trust::TrustGate::ensure(&root)?;
-        let (lock, header, thread, saved) = Self::open_thread(args, &store, &root)?;
+        let item = match &args.issue {
+            Some(reference) => {
+                let gh = Gh::detect().map_err(|err| err.to_string())?;
+                Some(ForgeStart::resolve(&gh, &root, reference).map_err(|err| err.to_string())?)
+            }
+            None => None,
+        };
+        let (lock, header, thread, saved) = Self::open_thread(args, &store, &root, item.as_ref())?;
+        let message = args
+            .message
+            .clone()
+            .or_else(|| item.as_ref().map(ForgeStart::first_message));
         let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())
             .map_err(|err| err.to_string())?;
         let client = Self::client(args, &header)?;
@@ -157,7 +174,7 @@ impl ChatCommand {
             header.id, session.thread.scope, header.provider, header.model
         ));
         Out::worktree(header.worktree.as_ref());
-        runtime.block_on(session.run(args.message.as_deref()))?;
+        runtime.block_on(session.run(message.as_deref()))?;
         Ok(ExitCode::SUCCESS)
     }
 
@@ -215,6 +232,7 @@ impl ChatCommand {
         args: &ChatArgs,
         store: &ThreadStore,
         root: &Path,
+        item: Option<&ForgeItem>,
     ) -> Result<(ThreadLock, ThreadHeader, AgentThread, usize), String> {
         if let Some(id) = &args.resume {
             let lock = store.lock(id).map_err(|err| err.to_string())?;
@@ -229,20 +247,24 @@ impl ChatCommand {
         let settings = Self::settings(args)?;
         Self::require_key(args, settings.provider)?;
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
-        let worktree = if args.no_worktree {
-            None
-        } else {
-            WorktreeHelpers::create(NewWorktree {
+        let goal = match item {
+            Some(item) if args.goal.trim().is_empty() => ForgeStart::goal(item),
+            _ => args.goal.clone(),
+        };
+        let worktree = match item {
+            _ if args.no_worktree => None,
+            Some(item) => ForgeStart::worktree(root, &id, item).map_err(|err| err.to_string())?,
+            None => WorktreeHelpers::create(NewWorktree {
                 root,
                 thread_id: &id,
                 from: None,
             })
-            .map_err(|err| err.to_string())?
+            .map_err(|err| err.to_string())?,
         };
         let header = ThreadHeader {
             title: None,
             id: id.clone(),
-            goal: args.goal.clone(),
+            goal: goal.clone(),
             provider: settings.provider.as_str().to_string(),
             model: settings.model,
             effort: None,
@@ -253,10 +275,19 @@ impl ChatCommand {
             worktree,
             archived: false,
         };
-        let thread = AgentThread::new(id, scope, args.goal.clone());
+        let mut thread = AgentThread::new(id, scope, goal);
+        if let Some(item) = item {
+            // The issue text is the first message; with a message given, its context.
+            if args.message.is_some() {
+                thread.add_context(&ForgeStart::first_message(item));
+            }
+        }
         store
             .create(&header, &thread)
             .map_err(|err| err.to_string())?;
+        if let Some(item) = item {
+            ForgeStart::save(root, &header.id, item).map_err(|err| err.to_string())?;
+        }
         let lock = store.lock(&header.id).map_err(|err| err.to_string())?;
         Ok((lock, header, thread, 0))
     }

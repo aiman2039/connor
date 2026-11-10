@@ -1,0 +1,6 @@
+// forge_api component metadata (JSONC)
+{
+  "title": "forge_api",
+  "oneLiner": "HTTP routes for a thread's GitHub links, pull request draft and creation, and checks panel.",
+  "status": "draft"
+}

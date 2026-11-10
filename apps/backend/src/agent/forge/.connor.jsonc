@@ -1,0 +1,6 @@
+// forge component metadata (JSONC)
+{
+  "title": "forge",
+  "oneLiner": "GitHub for a thread through the gh CLI: start from an issue or pull request, draft and open a pull request, checks panel.",
+  "status": "draft"
+}

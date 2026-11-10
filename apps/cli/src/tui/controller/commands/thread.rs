@@ -26,6 +26,10 @@ impl Controller {
                 self.new_thread(cmd.arg(0))?;
                 self.app.focus = Focus::Input;
             }
+            "issue" => {
+                self.new_thread_from_issue(cmd.arg(0).unwrap_or_default())?;
+                self.app.focus = Focus::Input;
+            }
             "fork" => {
                 self.fork()?;
                 self.app.focus = Focus::Input;

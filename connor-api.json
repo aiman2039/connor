@@ -3519,6 +3519,12 @@
       {
         "path": "connor_backend::agent::worktree::WorktreeHelpers",
         "kind": "StaticMethod",
+        "name": "create_named",
+        "signature": "pub fn create_named(input: NewWorktree<'_>, branch: &str) -> Result<Option<ThreadWorktree>, WorktreeError>"
+      },
+      {
+        "path": "connor_backend::agent::worktree::WorktreeHelpers",
+        "kind": "StaticMethod",
         "name": "diff",
         "signature": "pub fn diff(root: &Path, worktree: &ThreadWorktree) -> Result<WorktreeDiff, WorktreeError>"
       },
@@ -3581,6 +3587,530 @@
         "kind": "StaticMethod",
         "name": "uncommitted",
         "signature": "pub fn uncommitted(root: &Path, worktree: &ThreadWorktree) -> Result<usize, WorktreeError>"
+      }
+    ],
+    "apps/backend/src/agent/forge": [
+      {
+        "path": "connor_backend::agent::forge",
+        "kind": "Enum",
+        "name": "ForgeError",
+        "signature": "pub enum ForgeError"
+      },
+      {
+        "path": "connor_backend::agent::forge",
+        "kind": "Struct",
+        "name": "ForgeLink",
+        "signature": "pub struct ForgeLink"
+      },
+      {
+        "path": "connor_backend::agent::forge",
+        "kind": "Struct",
+        "name": "ThreadForge",
+        "signature": "pub struct ThreadForge"
+      },
+      {
+        "path": "connor_backend::agent::forge::ForgeError",
+        "kind": "EnumMember",
+        "name": "Gh",
+        "signature": "Gh"
+      },
+      {
+        "path": "connor_backend::agent::forge::ForgeError",
+        "kind": "EnumMember",
+        "name": "Git",
+        "signature": "Git"
+      },
+      {
+        "path": "connor_backend::agent::forge::ForgeError",
+        "kind": "EnumMember",
+        "name": "Invalid",
+        "signature": "Invalid"
+      },
+      {
+        "path": "connor_backend::agent::forge::ForgeError",
+        "kind": "EnumMember",
+        "name": "NoGh",
+        "signature": "NoGh"
+      },
+      {
+        "path": "connor_backend::agent::forge::ForgeError",
+        "kind": "EnumMember",
+        "name": "Save",
+        "signature": "Save"
+      },
+      {
+        "path": "connor_backend::agent::forge::ForgeError::Gh",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::ForgeError::Git",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::ForgeError::Invalid",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::ForgeError::Save",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::ForgeError::Save",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: Error"
+      },
+      {
+        "path": "connor_backend::agent::forge::ForgeLink",
+        "kind": "Field",
+        "name": "head_ref",
+        "signature": "pub head_ref: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::forge::ForgeLink",
+        "kind": "Field",
+        "name": "number",
+        "signature": "pub number: u64"
+      },
+      {
+        "path": "connor_backend::agent::forge::ForgeLink",
+        "kind": "Field",
+        "name": "repo",
+        "signature": "pub repo: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::ForgeLink",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::ForgeLink",
+        "kind": "Field",
+        "name": "url",
+        "signature": "pub url: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::ThreadForge",
+        "kind": "Field",
+        "name": "issue",
+        "signature": "pub issue: Option<ForgeLink>"
+      },
+      {
+        "path": "connor_backend::agent::forge::ThreadForge",
+        "kind": "Field",
+        "name": "pr",
+        "signature": "pub pr: Option<ForgeLink>"
+      },
+      {
+        "path": "connor_backend::agent::forge::ThreadForge",
+        "kind": "Method",
+        "name": "save",
+        "signature": "pub fn save(&self, root: &Path, id: &str) -> Result<(), ForgeError>"
+      },
+      {
+        "path": "connor_backend::agent::forge::ThreadForge",
+        "kind": "StaticMethod",
+        "name": "load",
+        "signature": "pub fn load(root: &Path, id: &str) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::forge::gh",
+        "kind": "Struct",
+        "name": "Gh",
+        "signature": "pub struct Gh"
+      },
+      {
+        "path": "connor_backend::agent::forge::gh::Gh",
+        "kind": "Method",
+        "name": "api",
+        "signature": "pub fn api(&self, dir: &Path, endpoint: &str, args: &[&str]) -> Result<Value, ForgeError>"
+      },
+      {
+        "path": "connor_backend::agent::forge::gh::Gh",
+        "kind": "Method",
+        "name": "api_text",
+        "signature": "pub fn api_text(&self, dir: &Path, endpoint: &str, args: &[&str]) -> Result<String, ForgeError>"
+      },
+      {
+        "path": "connor_backend::agent::forge::gh::Gh",
+        "kind": "StaticMethod",
+        "name": "at",
+        "signature": "pub fn at(program: PathBuf) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::forge::gh::Gh",
+        "kind": "StaticMethod",
+        "name": "detect",
+        "signature": "pub fn detect() -> Result<Self, ForgeError>"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr",
+        "kind": "Struct",
+        "name": "CreatePr",
+        "signature": "pub struct CreatePr"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr",
+        "kind": "Struct",
+        "name": "PrCheck",
+        "signature": "pub struct PrCheck"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr",
+        "kind": "Struct",
+        "name": "PrComment",
+        "signature": "pub struct PrComment"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr",
+        "kind": "Struct",
+        "name": "PrDraft",
+        "signature": "pub struct PrDraft"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr",
+        "kind": "Struct",
+        "name": "PrHelpers",
+        "signature": "pub struct PrHelpers"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr",
+        "kind": "Struct",
+        "name": "PrPanel",
+        "signature": "pub struct PrPanel"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::CreatePr",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::CreatePr",
+        "kind": "Field",
+        "name": "body",
+        "signature": "pub body: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::CreatePr",
+        "kind": "Field",
+        "name": "branch",
+        "signature": "pub branch: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::CreatePr",
+        "kind": "Field",
+        "name": "commit",
+        "signature": "pub commit: bool"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::CreatePr",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrCheck",
+        "kind": "Field",
+        "name": "conclusion",
+        "signature": "pub conclusion: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrCheck",
+        "kind": "Field",
+        "name": "failed",
+        "signature": "pub failed: bool"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrCheck",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: u64"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrCheck",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrCheck",
+        "kind": "Field",
+        "name": "status",
+        "signature": "pub status: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrCheck",
+        "kind": "Field",
+        "name": "url",
+        "signature": "pub url: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrComment",
+        "kind": "Field",
+        "name": "author",
+        "signature": "pub author: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrComment",
+        "kind": "Field",
+        "name": "body",
+        "signature": "pub body: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrComment",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: u64"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrComment",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: Option<u64>"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrComment",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrComment",
+        "kind": "Field",
+        "name": "replies",
+        "signature": "pub replies: usize"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrComment",
+        "kind": "Field",
+        "name": "url",
+        "signature": "pub url: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrDraft",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrDraft",
+        "kind": "Field",
+        "name": "body",
+        "signature": "pub body: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrDraft",
+        "kind": "Field",
+        "name": "branch",
+        "signature": "pub branch: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrDraft",
+        "kind": "Field",
+        "name": "commits",
+        "signature": "pub commits: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrDraft",
+        "kind": "Field",
+        "name": "existing",
+        "signature": "pub existing: Option<ForgeLink>"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrDraft",
+        "kind": "Field",
+        "name": "files",
+        "signature": "pub files: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrDraft",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrDraft",
+        "kind": "Field",
+        "name": "uncommitted",
+        "signature": "pub uncommitted: usize"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrHelpers",
+        "kind": "StaticMethod",
+        "name": "create",
+        "signature": "pub fn create( gh: &Gh, root: &Path, thread_id: &str, worktree: &ThreadWorktree, input: &CreatePr ) -> Result<ThreadForge, ForgeError>"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrHelpers",
+        "kind": "StaticMethod",
+        "name": "draft",
+        "signature": "pub fn draft( gh: &Gh, root: &Path, thread_id: &str, goal: &str, worktree: &ThreadWorktree ) -> Result<PrDraft, ForgeError>"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrHelpers",
+        "kind": "StaticMethod",
+        "name": "fix_prompt",
+        "signature": "pub fn fix_prompt(gh: &Gh, root: &Path, thread_id: &str, check_id: u64) -> Result<String, ForgeError>"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrHelpers",
+        "kind": "StaticMethod",
+        "name": "panel",
+        "signature": "pub fn panel(gh: &Gh, root: &Path, thread_id: &str, open_todos: usize) -> Result<PrPanel, ForgeError>"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrPanel",
+        "kind": "Field",
+        "name": "blockers",
+        "signature": "pub blockers: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrPanel",
+        "kind": "Field",
+        "name": "checks",
+        "signature": "pub checks: Vec<PrCheck, Global>"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrPanel",
+        "kind": "Field",
+        "name": "comments",
+        "signature": "pub comments: Vec<PrComment, Global>"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrPanel",
+        "kind": "Field",
+        "name": "draft",
+        "signature": "pub draft: bool"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrPanel",
+        "kind": "Field",
+        "name": "pr",
+        "signature": "pub pr: ForgeLink"
+      },
+      {
+        "path": "connor_backend::agent::forge::pr::PrPanel",
+        "kind": "Field",
+        "name": "state",
+        "signature": "pub state: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::start",
+        "kind": "Enum",
+        "name": "ForgeKind",
+        "signature": "pub enum ForgeKind"
+      },
+      {
+        "path": "connor_backend::agent::forge::start",
+        "kind": "Struct",
+        "name": "ForgeItem",
+        "signature": "pub struct ForgeItem"
+      },
+      {
+        "path": "connor_backend::agent::forge::start",
+        "kind": "Struct",
+        "name": "ForgeRef",
+        "signature": "pub struct ForgeRef"
+      },
+      {
+        "path": "connor_backend::agent::forge::start",
+        "kind": "Struct",
+        "name": "ForgeStart",
+        "signature": "pub struct ForgeStart"
+      },
+      {
+        "path": "connor_backend::agent::forge::start::ForgeItem",
+        "kind": "Field",
+        "name": "body",
+        "signature": "pub body: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::start::ForgeItem",
+        "kind": "Field",
+        "name": "head_sha",
+        "signature": "pub head_sha: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::forge::start::ForgeItem",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: ForgeKind"
+      },
+      {
+        "path": "connor_backend::agent::forge::start::ForgeItem",
+        "kind": "Field",
+        "name": "link",
+        "signature": "pub link: ForgeLink"
+      },
+      {
+        "path": "connor_backend::agent::forge::start::ForgeKind",
+        "kind": "EnumMember",
+        "name": "Issue",
+        "signature": "Issue"
+      },
+      {
+        "path": "connor_backend::agent::forge::start::ForgeKind",
+        "kind": "EnumMember",
+        "name": "PullRequest",
+        "signature": "PullRequest"
+      },
+      {
+        "path": "connor_backend::agent::forge::start::ForgeRef",
+        "kind": "Field",
+        "name": "number",
+        "signature": "pub number: u64"
+      },
+      {
+        "path": "connor_backend::agent::forge::start::ForgeRef",
+        "kind": "Field",
+        "name": "repo",
+        "signature": "pub repo: String"
+      },
+      {
+        "path": "connor_backend::agent::forge::start::ForgeRef",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(text: &str) -> Result<Self, ForgeError>"
+      },
+      {
+        "path": "connor_backend::agent::forge::start::ForgeStart",
+        "kind": "StaticMethod",
+        "name": "first_message",
+        "signature": "pub fn first_message(item: &ForgeItem) -> String"
+      },
+      {
+        "path": "connor_backend::agent::forge::start::ForgeStart",
+        "kind": "StaticMethod",
+        "name": "goal",
+        "signature": "pub fn goal(item: &ForgeItem) -> String"
+      },
+      {
+        "path": "connor_backend::agent::forge::start::ForgeStart",
+        "kind": "StaticMethod",
+        "name": "resolve",
+        "signature": "pub fn resolve(gh: &Gh, root: &Path, reference: &str) -> Result<ForgeItem, ForgeError>"
+      },
+      {
+        "path": "connor_backend::agent::forge::start::ForgeStart",
+        "kind": "StaticMethod",
+        "name": "save",
+        "signature": "pub fn save(root: &Path, thread_id: &str, item: &ForgeItem) -> Result<(), ForgeError>"
+      },
+      {
+        "path": "connor_backend::agent::forge::start::ForgeStart",
+        "kind": "StaticMethod",
+        "name": "worktree",
+        "signature": "pub fn worktree(root: &Path, thread_id: &str, item: &ForgeItem) -> Result<Option<ThreadWorktree>, ForgeError>"
       }
     ],
     "apps/backend/src/agent/threads": [
@@ -12857,6 +13387,12 @@
       {
         "path": "connor_backend::routes::agent::CreateAgentThreadBody",
         "kind": "Field",
+        "name": "issue",
+        "signature": "pub issue: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::agent::CreateAgentThreadBody",
+        "kind": "Field",
         "name": "model",
         "signature": "pub model: Option<String>"
       },
@@ -14223,6 +14759,20 @@
         "kind": "Field",
         "name": "thread",
         "signature": "pub thread: AgentThreadView"
+      }
+    ],
+    "apps/backend/src/routes/forge_api": [
+      {
+        "path": "connor_backend::routes::forge_api",
+        "kind": "Struct",
+        "name": "PromptText",
+        "signature": "pub struct PromptText"
+      },
+      {
+        "path": "connor_backend::routes::forge_api::PromptText",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
       }
     ],
     "apps/backend/src/routes/queue_api": [

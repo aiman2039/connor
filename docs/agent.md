@@ -271,6 +271,46 @@ Archive and delete threads (TUI and web):
   worktree). Deleting a parent deletes its delegated threads too. Forks keep their own
   logs and worktrees.
 
+## Issues and pull requests (GitHub)
+
+Connor uses the GitHub CLI `gh` (on `PATH`, or the path in `CONNOR_GH`; sign in with
+`gh auth login`). Every call is one REST request (`gh api`); Connor never uses GraphQL
+and never merges.
+
+Start a thread from an issue or a pull request:
+
+- `connor chat --issue 123` (also `#123`, `owner/repo#123` or a GitHub URL). The goal is
+  `#123 <title>` and the issue text is the first message. With a message, the issue
+  text is a `[context]` note of that message.
+- `/issue 123` in `connor tui` or the web UI, or `POST /api/agent/threads` with
+  `{"scope": ".", "issue": "123"}`: the issue text is a `[context]` note of your next
+  message.
+- The worktree branch is `connor/123-<title-slug>` (`-<id>` is added when the name is
+  taken). A pull request's worktree starts from its head commit, fetched from GitHub.
+
+Open a pull request (web UI: **Draft PR…** in the GitHub row below the worktree):
+
+1. Connor drafts the title (the issue title, else the goal), the body (goal,
+   `Closes #123`, commits, changed files), the branch to push to and the base (the
+   repo's default branch). Nothing is pushed yet. You can edit every field.
+2. **Push and open PR** commits the uncommitted changes when you ask (the title is the
+   message), pushes the branch to `origin` and opens the pull request. For a thread with
+   a pull request, **Push** only pushes to its branch. Refused in an untrusted repo (a
+   push runs the repo's git hooks) and during a run.
+
+**Checks** shows the pull request's state, the check runs of its head commit, review
+comment threads whose last comment is not by the pull request author, and blockers
+(failed checks, those comments, open todos, merge conflicts). A failed check has
+**Fix**: it puts a prompt with the end of the job log (GitHub Actions) or the check
+summary in the composer. A comment has **Answer**: a prompt with the comment. The REST
+API has no "resolved" flag for review threads, so an answered thread counts as done.
+
+HTTP API: `GET /api/agent/threads/{id}/forge` (links),
+`GET /api/agent/threads/{id}/pr/draft`, `POST /api/agent/threads/{id}/pr` with
+`{"title","body","branch","base","commit"}`, `GET /api/agent/threads/{id}/pr/checks`,
+`GET /api/agent/threads/{id}/pr/checks/{check}/prompt`. Links are saved in
+`.connor-state/forge/<thread>.json`.
+
 ## Forks
 
 A fork copies a thread up to a finished reply and continues from there on a new branch.

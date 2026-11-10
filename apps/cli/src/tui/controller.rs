@@ -13,9 +13,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use connor_backend::agent::{
-    AgentEvent, AgentRunner, AgentThread, Decision, ForkHelpers, ForkInput, NewWorktree, RunCancel,
-    RunEnd, ThreadHeader, ThreadLock, ThreadRunStatus, ThreadStore, ThreadSummary, ThreadWorktree,
-    TurnGateHelpers, WorktreeHelpers,
+    AgentEvent, AgentRunner, AgentThread, Decision, ForgeItem, ForgeStart, ForkHelpers, ForkInput,
+    Gh, NewWorktree, RunCancel, RunEnd, ThreadHeader, ThreadLock, ThreadRunStatus, ThreadStore,
+    ThreadSummary, ThreadWorktree, TurnGateHelpers, WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
@@ -614,21 +614,45 @@ impl Controller {
 
     /// A new thread in the default scope; `goal` replaces the default goal.
     fn new_thread(&mut self, goal: Option<&str>) -> Result<(), String> {
+        self.new_thread_with(goal, None)
+    }
+
+    /// `/issue <ref>`: a new thread from a GitHub issue or pull request (read with `gh`).
+    fn new_thread_from_issue(&mut self, reference: &str) -> Result<(), String> {
+        self.not_running("start a new thread")?;
+        let gh = Gh::detect().map_err(|err| err.to_string())?;
+        let item =
+            ForgeStart::resolve(&gh, &self.root, reference).map_err(|err| err.to_string())?;
+        self.new_thread_with(Some(&ForgeStart::goal(&item)), Some(&item))?;
+        self.app.transcript.notice(format!(
+            "Started from {}. Its text is attached to your next message.",
+            item.link.url
+        ));
+        Ok(())
+    }
+
+    fn new_thread_with(
+        &mut self,
+        goal: Option<&str>,
+        item: Option<&ForgeItem>,
+    ) -> Result<(), String> {
         self.not_running("start a new thread")?;
         self.models
             .require_key(self.defaults.settings.provider)
             .map_err(|err| format!("{err}; set it or start with another --provider"))?;
         let goal = goal.unwrap_or(&self.defaults.goal).to_string();
         let id = Self::new_id();
-        let worktree = if self.defaults.worktree {
-            WorktreeHelpers::create(NewWorktree {
+        let worktree = match item {
+            _ if !self.defaults.worktree => None,
+            Some(item) => {
+                ForgeStart::worktree(&self.root, &id, item).map_err(|err| err.to_string())?
+            }
+            None => WorktreeHelpers::create(NewWorktree {
                 root: &self.root,
                 thread_id: &id,
                 from: None,
             })
-            .map_err(|err| err.to_string())?
-        } else {
-            None
+            .map_err(|err| err.to_string())?,
         };
         let effort = &self.defaults.settings.effort;
         let header = ThreadHeader {
@@ -646,9 +670,15 @@ impl Controller {
         let mut thread = AgentThread::new(id, self.defaults.scope.clone(), goal);
         // A new thread keeps the plan mode that is on screen.
         thread.plan = self.app.status.plan;
+        if let Some(item) = item {
+            thread.add_context(&ForgeStart::first_message(item));
+        }
         self.store
             .create(&header, &thread)
             .map_err(|err| err.to_string())?;
+        if let Some(item) = item {
+            ForgeStart::save(&self.root, &header.id, item).map_err(|err| err.to_string())?;
+        }
         let lock = self.lock_thread(&header.id)?;
         self.show(ShowThread {
             lock,

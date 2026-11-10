@@ -568,3 +568,59 @@ fn no_message_is_refused_and_starts_no_thread() {
     assert!(err.contains("a message is required"), "{err}");
     assert_eq!(entries(&dir.join(".connor-state/threads")), 0);
 }
+
+/// A fake `gh` that answers one issue (never the network).
+#[cfg(unix)]
+fn fake_gh(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("fake-gh");
+    std::fs::write(
+        &path,
+        r#"#!/bin/sh
+case "$2" in
+'repos/{owner}/{repo}/issues/12') echo '{"title": "Login fails", "html_url": "https://github.com/o/r/issues/12", "body": "Steps: open the login page.", "pull_request": null}';;
+*) echo "no fake for $2" >&2; exit 1;;
+esac
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+#[cfg(unix)]
+#[test]
+fn issue_starts_a_thread_with_the_issue_as_goal_and_first_message() {
+    let dir = git_repo();
+    let gh = fake_gh(&dir);
+    let gh_env = [("CONNOR_GH", gh.to_str().unwrap())];
+    let done = serde_json::json!([
+        { "content": [{ "type": "text", "text": "on it" }], "stop": "end_turn" }
+    ]);
+    let file = script(&dir, "s.json", &done);
+    let out = chat_env(
+        &dir,
+        &["--issue", "#12", "--scripted", file.to_str().unwrap()],
+        "",
+        &gh_env,
+    );
+    let text = stdout(&out);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{text}{err}");
+    let id = thread_id(&out);
+    assert!(text.contains("branch connor/12-login-fails"), "{text}");
+    let list = stdout(&chat(&dir, &["--list"], ""));
+    assert!(
+        list.contains(&format!("{id}  ")) && list.contains("#12 Login fails"),
+        "{list}"
+    );
+    let log =
+        std::fs::read_to_string(dir.join(format!(".connor-state/threads/{id}.jsonl"))).unwrap();
+    assert!(
+        log.contains("Steps: open the login page."),
+        "first message: {log}"
+    );
+
+    let bad = chat_env(&dir, &["--issue", "nope"], "", &gh_env);
+    assert_ne!(bad.status.code(), Some(0));
+}
