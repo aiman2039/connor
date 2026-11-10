@@ -957,6 +957,9 @@
         "preview": {
           "type": "string"
         },
+        "prompted_by_call": {
+          "type": "string"
+        },
         "provider": {
           "type": "string"
         },
@@ -5436,7 +5439,8 @@
         "decision",
         "command_done",
         "gate_override",
-        "interrupted"
+        "interrupted",
+        "resume_wait"
       ],
       "x-direction": "reply"
     },
@@ -6969,6 +6973,9 @@
           "type": "boolean"
         },
         "parent": {
+          "type": "string"
+        },
+        "prompted_by_call": {
           "type": "string"
         },
         "provider": {

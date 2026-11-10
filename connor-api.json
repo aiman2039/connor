@@ -1875,6 +1875,12 @@
       {
         "path": "connor_backend::agent::run_phase::RunEvent",
         "kind": "EnumMember",
+        "name": "ResumeWait",
+        "signature": "ResumeWait"
+      },
+      {
+        "path": "connor_backend::agent::run_phase::RunEvent",
+        "kind": "EnumMember",
         "name": "Send",
         "signature": "Send"
       },
@@ -2061,6 +2067,12 @@
       {
         "path": "connor_backend::agent::runner::AgentError",
         "kind": "EnumMember",
+        "name": "NothingParked",
+        "signature": "NothingParked"
+      },
+      {
+        "path": "connor_backend::agent::runner::AgentError",
+        "kind": "EnumMember",
         "name": "NothingPending",
         "signature": "NothingPending"
       },
@@ -2183,6 +2195,18 @@
         "kind": "Field",
         "name": "prompt",
         "signature": "pub prompt: PromptWrap"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::AgentRunner<'_>",
+        "kind": "Method",
+        "name": "resume_wait",
+        "signature": "pub async fn resume_wait(&self, thread: &mut AgentThread, on_event: &mut dyn FnMut(AgentEvent) + Send) -> Result<RunEnd, AgentError>"
+      },
+      {
+        "path": "connor_backend::agent::runner::thread_tools::AgentRunner<'_>",
+        "kind": "StaticMethod",
+        "name": "parked_wait_of",
+        "signature": "pub fn parked_wait_of(thread: &AgentThread) -> Option<&ParkedWait>"
       },
       {
         "path": "connor_backend::agent::status",
@@ -2429,6 +2453,12 @@
         "kind": "Struct",
         "name": "ContextItem",
         "signature": "pub struct ContextItem"
+      },
+      {
+        "path": "connor_backend::agent::thread",
+        "kind": "Struct",
+        "name": "ParkedWait",
+        "signature": "pub struct ParkedWait"
       },
       {
         "path": "connor_backend::agent::thread",
@@ -2919,6 +2949,12 @@
       {
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
+        "name": "parked_wait",
+        "signature": "pub parked_wait: Option<ParkedWait>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
         "name": "pending",
         "signature": "pub pending: Option<Pending>"
       },
@@ -3205,6 +3241,42 @@
         "signature": "pub fn label(self) -> &'static str"
       },
       {
+        "path": "connor_backend::agent::thread::ParkedWait",
+        "kind": "Field",
+        "name": "all",
+        "signature": "pub all: bool"
+      },
+      {
+        "path": "connor_backend::agent::thread::ParkedWait",
+        "kind": "Field",
+        "name": "call_id",
+        "signature": "pub call_id: String"
+      },
+      {
+        "path": "connor_backend::agent::thread::ParkedWait",
+        "kind": "Field",
+        "name": "deadline_ms",
+        "signature": "pub deadline_ms: u64"
+      },
+      {
+        "path": "connor_backend::agent::thread::ParkedWait",
+        "kind": "Field",
+        "name": "ids",
+        "signature": "pub ids: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::agent::thread::ParkedWait",
+        "kind": "Field",
+        "name": "started_ms",
+        "signature": "pub started_ms: u64"
+      },
+      {
+        "path": "connor_backend::agent::thread::ParkedWait",
+        "kind": "Field",
+        "name": "timeout_secs",
+        "signature": "pub timeout_secs: u64"
+      },
+      {
         "path": "connor_backend::agent::thread::Pending",
         "kind": "EnumMember",
         "name": "Agent",
@@ -3393,6 +3465,12 @@
       {
         "path": "connor_backend::agent::thread_host",
         "kind": "Struct",
+        "name": "ChildModel",
+        "signature": "pub struct ChildModel"
+      },
+      {
+        "path": "connor_backend::agent::thread_host",
+        "kind": "Struct",
         "name": "SpawnedThread",
         "signature": "pub struct SpawnedThread"
       },
@@ -3415,6 +3493,18 @@
         "signature": "pub type HostFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>"
       },
       {
+        "path": "connor_backend::agent::thread_host::ChildModel",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::thread_host::ChildModel",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: Option<String>"
+      },
+      {
         "path": "connor_backend::agent::thread_host::SpawnedThread",
         "kind": "Field",
         "name": "branch",
@@ -3427,6 +3517,12 @@
         "signature": "pub id: String"
       },
       {
+        "path": "connor_backend::agent::thread_host::SpawnedThread",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
+      },
+      {
         "path": "connor_backend::agent::thread_host::ThreadHost",
         "kind": "TraitMethod",
         "name": "changes",
@@ -3436,7 +3532,7 @@
         "path": "connor_backend::agent::thread_host::ThreadHost",
         "kind": "TraitMethod",
         "name": "prompt",
-        "signature": "pub fn prompt(&self, id: &str, prompt: String) -> HostFuture<'_, Result<(), String>>"
+        "signature": "pub fn prompt(&self, id: &str, call: &str, prompt: String) -> HostFuture<'_, Result<(), String>>"
       },
       {
         "path": "connor_backend::agent::thread_host::ThreadHost",
@@ -3461,6 +3557,12 @@
         "kind": "Field",
         "name": "header",
         "signature": "pub header: ThreadHeader"
+      },
+      {
+        "path": "connor_backend::agent::thread_host::ThreadSpawn",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: Option<ChildModel>"
       },
       {
         "path": "connor_backend::agent::thread_host::ThreadSpawn",
@@ -5595,6 +5697,12 @@
         "kind": "Field",
         "name": "origin",
         "signature": "pub origin: ThreadOrigin"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadHeader",
+        "kind": "Field",
+        "name": "prompted_by_call",
+        "signature": "pub prompted_by_call: Option<String>"
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadHeader",
@@ -10421,6 +10529,12 @@
         "kind": "Method",
         "name": "managed_locks",
         "signature": "pub fn managed_locks(&self) -> Vec<SettingLock>"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "Method",
+        "name": "model_conflict_in",
+        "signature": "pub fn model_conflict_in(&self, provider: Option<&str>, model: Option<&str>, effort: Option<&str>) -> Option<String>"
       },
       {
         "path": "connor_backend::config::layers::LayeredSettings",
@@ -22616,7 +22730,7 @@
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
         "name": "AgentThreadHeader",
-        "signature": "type AgentThreadHeader = { /** * The first user message, on one line, cut to 80 characters. `None` = no message. */ preview?: string, /** * Last activity (the newest save), in ms. Old logs use the file time. */ last_ms: number, /** * The scope at the newest save; `None` = the log has no state record. */ scope?: string, /** * Where the thread stands. `summaries()` gives `blocked`, `error`, `done` or `idle`; a * frontend that knows of a run in progress sets `working`. */ status: ThreadRunStatus, /** * Tokens of every model call of the thread, summed (zero for a CLI instance, which * reports none: see `cost.tokens_reported`). */ usage: Usage, /** * The estimated cost of `usage` at the thread's current model. */ cost: CostEstimate, /** * The rate limit the last run stopped on, while it still holds. */ rate_limit?: RateLimit, /** * Seconds a `working` run has gone without an event, once past the stall limit * (`RunHeartbeat`). Set by the frontend that runs it, like `working`. */ stalled_secs?: number, id: string, /** * Re-sent to the model every turn (`/goal` changes it from the next model call). */ goal: string, /** * A name for thread lists, separate from the goal (`/rename`). `None` = lists show * the goal, else the first message. */ title?: string, provider: string, model: string, /** * Reasoning effort for this thread (`low` … `max`); `None` = the default * (`CONNOR_EFFORT` / `--effort`). Only Anthropic uses it. */ effort?: string, created_ms: number, /** * The thread's own git worktree and branch. `None` (old threads, non-git repos, * worktrees off) = the thread runs in the main tree. */ worktree?: ThreadWorktree, /** * Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and * the worktree stay. */ archived?: boolean, /** * A lead thread (#657): the model gets `spawn_thread`, `list_threads`, `read_thread` * and `wait_threads` (in `connor serve` only). Only the user sets it, when the thread * is made (`POST /api/agent/threads {\"orchestrate\": true}`, * `connor thread new --orchestrate`); no tool, repo file or setting changes it. */ orchestrate?: boolean, parent?: string, /** * The parent's `delegate` tool call that started this thread. */ delegated_by_call?: string, /** * The lead's `spawn_thread` tool call that started this thread (#657). */ spawned_by_call?: string, }"
+        "signature": "type AgentThreadHeader = { /** * The first user message, on one line, cut to 80 characters. `None` = no message. */ preview?: string, /** * Last activity (the newest save), in ms. Old logs use the file time. */ last_ms: number, /** * The scope at the newest save; `None` = the log has no state record. */ scope?: string, /** * Where the thread stands. `summaries()` gives `blocked`, `error`, `done` or `idle`; a * frontend that knows of a run in progress sets `working`. */ status: ThreadRunStatus, /** * Tokens of every model call of the thread, summed (zero for a CLI instance, which * reports none: see `cost.tokens_reported`). */ usage: Usage, /** * The estimated cost of `usage` at the thread's current model. */ cost: CostEstimate, /** * The rate limit the last run stopped on, while it still holds. */ rate_limit?: RateLimit, /** * Seconds a `working` run has gone without an event, once past the stall limit * (`RunHeartbeat`). Set by the frontend that runs it, like `working`. */ stalled_secs?: number, id: string, /** * Re-sent to the model every turn (`/goal` changes it from the next model call). */ goal: string, /** * A name for thread lists, separate from the goal (`/rename`). `None` = lists show * the goal, else the first message. */ title?: string, provider: string, model: string, /** * Reasoning effort for this thread (`low` … `max`); `None` = the default * (`CONNOR_EFFORT` / `--effort`). Only Anthropic uses it. */ effort?: string, created_ms: number, /** * The thread's own git worktree and branch. `None` (old threads, non-git repos, * worktrees off) = the thread runs in the main tree. */ worktree?: ThreadWorktree, /** * Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and * the worktree stay. */ archived?: boolean, /** * A lead thread (#657): the model gets `spawn_thread`, `list_threads`, `read_thread` * and `wait_threads` (in `connor serve` only). Only the user sets it, when the thread * is made (`POST /api/agent/threads {\"orchestrate\": true}`, * `connor thread new --orchestrate`); no tool, repo file or setting changes it. */ orchestrate?: boolean, /** * The lead's last `prompt_thread` call that ran this spawned child (#657): a * replayed call (after a restart) does not send the prompt twice. */ prompted_by_call?: string, parent?: string, /** * The parent's `delegate` tool call that started this thread. */ delegated_by_call?: string, /** * The lead's `spawn_thread` tool call that started this thread (#657). */ spawned_by_call?: string, }"
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -22772,7 +22886,7 @@
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
         "name": "RunEvent",
-        "signature": "type RunEvent = \"send\" | \"command\" | \"hook_block\" | \"tool_use\" | \"end_turn\" | \"turn_end_block\" | \"model_error\" | \"cancel\" | \"step_limit\" | \"results\" | \"needs_approval\" | \"decision\" | \"command_done\" | \"gate_override\" | \"interrupted\""
+        "signature": "type RunEvent = \"send\" | \"command\" | \"hook_block\" | \"tool_use\" | \"end_turn\" | \"turn_end_block\" | \"model_error\" | \"cancel\" | \"step_limit\" | \"results\" | \"needs_approval\" | \"decision\" | \"command_done\" | \"gate_override\" | \"interrupted\" | \"resume_wait\""
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -22814,7 +22928,7 @@
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
         "name": "ThreadHeader",
-        "signature": "type ThreadHeader = { id: string, /** * Re-sent to the model every turn (`/goal` changes it from the next model call). */ goal: string, /** * A name for thread lists, separate from the goal (`/rename`). `None` = lists show * the goal, else the first message. */ title?: string, provider: string, model: string, /** * Reasoning effort for this thread (`low` … `max`); `None` = the default * (`CONNOR_EFFORT` / `--effort`). Only Anthropic uses it. */ effort?: string, created_ms: number, /** * The thread's own git worktree and branch. `None` (old threads, non-git repos, * worktrees off) = the thread runs in the main tree. */ worktree?: ThreadWorktree, /** * Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and * the worktree stay. */ archived?: boolean, /** * A lead thread (#657): the model gets `spawn_thread`, `list_threads`, `read_thread` * and `wait_threads` (in `connor serve` only). Only the user sets it, when the thread * is made (`POST /api/agent/threads {\"orchestrate\": true}`, * `connor thread new --orchestrate`); no tool, repo file or setting changes it. */ orchestrate?: boolean, parent?: string, /** * The parent's `delegate` tool call that started this thread. */ delegated_by_call?: string, /** * The lead's `spawn_thread` tool call that started this thread (#657). */ spawned_by_call?: string, }"
+        "signature": "type ThreadHeader = { id: string, /** * Re-sent to the model every turn (`/goal` changes it from the next model call). */ goal: string, /** * A name for thread lists, separate from the goal (`/rename`). `None` = lists show * the goal, else the first message. */ title?: string, provider: string, model: string, /** * Reasoning effort for this thread (`low` … `max`); `None` = the default * (`CONNOR_EFFORT` / `--effort`). Only Anthropic uses it. */ effort?: string, created_ms: number, /** * The thread's own git worktree and branch. `None` (old threads, non-git repos, * worktrees off) = the thread runs in the main tree. */ worktree?: ThreadWorktree, /** * Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and * the worktree stay. */ archived?: boolean, /** * A lead thread (#657): the model gets `spawn_thread`, `list_threads`, `read_thread` * and `wait_threads` (in `connor serve` only). Only the user sets it, when the thread * is made (`POST /api/agent/threads {\"orchestrate\": true}`, * `connor thread new --orchestrate`); no tool, repo file or setting changes it. */ orchestrate?: boolean, /** * The lead's last `prompt_thread` call that ran this spawned child (#657): a * replayed call (after a restart) does not send the prompt twice. */ prompted_by_call?: string, parent?: string, /** * The parent's `delegate` tool call that started this thread. */ delegated_by_call?: string, /** * The lead's `spawn_thread` tool call that started this thread (#657). */ spawned_by_call?: string, }"
       },
       {
         "path": "apps/frontend/src/api/generated-agent",
@@ -26291,6 +26405,12 @@
       {
         "path": "apps/frontend/src/attention/fleet",
         "kind": "Function",
+        "name": "offBoardLeads",
+        "signature": "function offBoardLeads(threads: readonly AgentThreadHeader[], cards: readonly FleetCard[]): OffBoardLead[]"
+      },
+      {
+        "path": "apps/frontend/src/attention/fleet",
+        "kind": "Function",
         "name": "workingChildren",
         "signature": "function workingChildren(threads: readonly AgentThreadHeader[], lead: string): AgentThreadHeader[]"
       },
@@ -26299,6 +26419,12 @@
         "kind": "Interface",
         "name": "FleetCard",
         "signature": "interface FleetCard"
+      },
+      {
+        "path": "apps/frontend/src/attention/fleet",
+        "kind": "Interface",
+        "name": "OffBoardLead",
+        "signature": "interface OffBoardLead"
       },
       {
         "path": "apps/frontend/src/attention/fleet::FleetCard",
@@ -26311,6 +26437,24 @@
         "kind": "Field",
         "name": "thread",
         "signature": "thread: AgentThreadHeader"
+      },
+      {
+        "path": "apps/frontend/src/attention/fleet::OffBoardLead",
+        "kind": "Field",
+        "name": "id",
+        "signature": "id: string"
+      },
+      {
+        "path": "apps/frontend/src/attention/fleet::OffBoardLead",
+        "kind": "Field",
+        "name": "lead",
+        "signature": "lead?: AgentThreadHeader"
+      },
+      {
+        "path": "apps/frontend/src/attention/fleet::OffBoardLead",
+        "kind": "Field",
+        "name": "working",
+        "signature": "working: number"
       },
       {
         "path": "apps/frontend/src/attention/groups",
