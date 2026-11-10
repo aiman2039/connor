@@ -242,6 +242,7 @@ mod tests {
             snapshot: Default::default(),
             cycles: Vec::new(),
             coverage: Default::default(),
+            not_indexed: Vec::new(),
         }
     }
 

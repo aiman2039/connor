@@ -13,8 +13,9 @@ use serde::Serialize;
 
 use super::no_build::{ConfigFile, NoBuild};
 use super::sources::{SourceHelpers, SourceMap};
+use super::tools::{IndexLanguage, IndexSkip};
 use super::worktree::WorktreeIndexHelpers;
-use super::{SCIP_TYPESCRIPT_VERSION, ScipHelpers};
+use super::{MissingFix, SCIP_TYPESCRIPT_VERSION, ScipHelpers};
 use crate::process::{MAX_STREAM_BYTES, ProcessError, ProcessHelpers, ProcessRequest};
 use crate::scope::{AtomicFile, RepoTrust, ScopeHelpers};
 
@@ -61,6 +62,77 @@ pub struct IndexStatus {
     /// True when the index came from the cache without running the indexer.
     pub from_cache: bool,
 }
+
+/// Why an index could not be loaded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IndexError {
+    pub reason: String,
+    /// Set when the indexer is not installed or skipped: the run did not start, so the
+    /// index is missing, not wrong. `connor check` reports the code it covers as not
+    /// indexed (#633).
+    pub missing: Option<MissingFix>,
+}
+
+impl IndexError {
+    fn failed(reason: String) -> Self {
+        Self {
+            reason,
+            missing: None,
+        }
+    }
+
+    pub(super) fn missing(reason: String, fix: MissingFix) -> Self {
+        Self {
+            reason,
+            missing: Some(fix),
+        }
+    }
+
+    /// `--skip-index`: the indexer of `kind` does not run.
+    fn skipped(kind: &IndexerKind) -> Self {
+        let language = IndexLanguage::of(kind);
+        Self::missing(
+            format!(
+                "{} indexing skipped (`--skip-index {}`)",
+                language.title(),
+                language.name()
+            ),
+            MissingFix {
+                skipped: true,
+                ..MissingFix::default()
+            },
+        )
+    }
+
+    /// `rust-analyzer` is not installed (`detail`: what rustup said, if anything).
+    fn no_rust_analyzer(detail: Option<&str>) -> Self {
+        let reason = match detail {
+            Some(detail) => {
+                format!("rust-analyzer is not installed for the repo's toolchain ({detail})")
+            }
+            None => "rust-analyzer not found".to_string(),
+        };
+        Self::missing(
+            reason,
+            MissingFix {
+                install: vec!["rustup component add rust-analyzer".to_string()],
+                ..MissingFix::default()
+            },
+        )
+    }
+}
+
+impl std::fmt::Display for IndexError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.reason)
+    }
+}
+
+/// How rustup says that the active toolchain has no rust-analyzer component.
+const RUSTUP_MISSING: &[&str] = &[
+    "is not installed for the toolchain",
+    "Unknown binary 'rust-analyzer'",
+];
 
 /// One indexer run into the cache file `target`.
 struct IndexerRun<'a> {
@@ -172,7 +244,10 @@ impl IndexCacheHelpers {
     pub fn load(
         workspace_root: &Path,
         plan: &IndexPlan,
-    ) -> Result<(scip::types::Index, IndexStatus), String> {
+    ) -> Result<(scip::types::Index, IndexStatus), IndexError> {
+        if IndexSkip::skips(&plan.kind) {
+            return Err(IndexError::skipped(&plan.kind));
+        }
         let started = Instant::now();
         let target = Self::file(workspace_root, plan);
         let (index, from_cache) = if target.is_file() {
@@ -223,10 +298,11 @@ impl IndexCacheHelpers {
         workspace_root: &Path,
         plan: &IndexPlan,
         target: &Path,
-    ) -> Result<scip::types::Index, String> {
+    ) -> Result<scip::types::Index, IndexError> {
         let out = Self::build_target(plan, target);
         Self::build(workspace_root, plan, &out)?;
-        let index = Self::read(&out).map_err(|reason| format!("{}: {reason}", plan.label));
+        let index = Self::read(&out)
+            .map_err(|reason| IndexError::failed(format!("{}: {reason}", plan.label)));
         if out != target {
             let _ = std::fs::remove_file(&out);
         }
@@ -283,18 +359,22 @@ impl IndexCacheHelpers {
         }
     }
 
-    fn build(workspace_root: &Path, plan: &IndexPlan, target: &Path) -> Result<(), String> {
+    fn build(workspace_root: &Path, plan: &IndexPlan, target: &Path) -> Result<(), IndexError> {
         if !RepoTrust::is_trusted(workspace_root) {
-            return Err(RepoTrust::refusal(workspace_root));
+            return Err(IndexError::failed(RepoTrust::refusal(workspace_root)));
         }
         if let Some(dir) = target.parent() {
-            std::fs::create_dir_all(dir)
-                .map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
+            std::fs::create_dir_all(dir).map_err(|err| {
+                IndexError::failed(format!("cannot create {}: {err}", dir.display()))
+            })?;
         }
         match &plan.kind {
             IndexerKind::Rust => {
+                if which::which("rust-analyzer").is_err() {
+                    return Err(IndexError::no_rust_analyzer(None));
+                }
                 // Kept until the run ends; removed on drop.
-                let config = ConfigFile::create()?;
+                let config = ConfigFile::create().map_err(IndexError::failed)?;
                 NoBuild::rust_analyzer_argv(config.path())
                     .and_then(|argv| {
                         Self::run_indexer(IndexerRun {
@@ -305,7 +385,14 @@ impl IndexCacheHelpers {
                             timeout: INDEXER_TIMEOUT,
                         })
                     })
-                    .map_err(|err| format!("rust-analyzer scip: {err}"))
+                    .map_err(|err| {
+                        // A rustup proxy without the component.
+                        if RUSTUP_MISSING.iter().any(|text| err.contains(text)) {
+                            IndexError::no_rust_analyzer(Some(&err))
+                        } else {
+                            IndexError::failed(format!("rust-analyzer scip: {err}"))
+                        }
+                    })
             }
             IndexerKind::Ts { project } => {
                 let project_dir = workspace_root.join(project);
@@ -324,7 +411,9 @@ impl IndexCacheHelpers {
                         timeout: INDEXER_TIMEOUT,
                     })
                 });
-                run.map_err(|err| format!("scip-typescript in `{project}`: {err}"))
+                run.map_err(|err| {
+                    IndexError::failed(format!("scip-typescript in `{project}`: {err}"))
+                })
             }
         }
     }
@@ -711,8 +800,8 @@ mod tests {
         // No Cargo workspace here, so the rebuild fails: the corrupt file must be gone and
         // the error must come from the rebuild, not from the stale file.
         std::fs::write(&target, b"\xff\xff\xff not protobuf").unwrap();
-        let err = IndexCacheHelpers::load(&dir, &plan).unwrap_err();
-        assert!(err.starts_with("rust-analyzer scip"), "{err}");
+        let err = IndexCacheHelpers::load(&dir, &plan).unwrap_err().reason;
+        assert!(err.starts_with("rust-analyzer"), "{err}");
         assert!(!target.exists(), "the corrupt file is removed");
     }
 

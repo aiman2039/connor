@@ -166,6 +166,9 @@ impl TurnGateHelpers {
             Ok(report) => report,
             Err(err) => return GateVerdict::Unverified(format!("the check could not run: {err}")),
         };
+        if let Some(reason) = Self::not_indexed(&report) {
+            return GateVerdict::Unverified(reason);
+        }
         if !ScipIndex::is_current(&workspace_root, &report.index) {
             return GateVerdict::Unverified(
                 "the sources changed while the check ran, so its index is stale".to_string(),
@@ -177,6 +180,24 @@ impl TurnGateHelpers {
         } else {
             GateVerdict::Findings(new)
         }
+    }
+
+    /// Why a report with code that was not indexed (an indexer is not installed) cannot
+    /// pass: its rules are unchecked (#633).
+    fn not_indexed(report: &CheckReport) -> Option<String> {
+        let parts: Vec<String> = report
+            .not_indexed
+            .iter()
+            .map(|n| {
+                format!(
+                    "code not indexed ({}; components: {}): {}",
+                    n.indexer,
+                    n.components.join(", "),
+                    n.describe()
+                )
+            })
+            .collect();
+        (!parts.is_empty()).then(|| parts.join("; "))
     }
 
     /// Files the turn changed: its write tools, plus what `git status` shows (a command
@@ -329,6 +350,7 @@ mod tests {
             exceptions: Vec::new(),
             snapshot: Default::default(),
             coverage: Default::default(),
+            not_indexed: Vec::new(),
         }
     }
 
@@ -383,5 +405,36 @@ mod tests {
             "{verdict:?}"
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn code_that_was_not_indexed_is_unverified_not_a_pass() {
+        if which::which("scip-typescript").is_ok() {
+            crate::scope::test_skip::skipped("scip-typescript is on PATH");
+            return;
+        }
+        // A TypeScript project with `node_modules` but no `scip-typescript`.
+        let root = crate::scope::TestRepo::new("gate-unindexed");
+        for (path, body) in [
+            (".connor.jsonc", VALID),
+            ("web/.connor.jsonc", VALID),
+            ("web/package.json", "{}"),
+            ("web/tsconfig.json", "{}"),
+            ("web/node_modules/.keep", ""),
+            ("web/src/a.ts", "export const a = 1;\n"),
+        ] {
+            std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+            std::fs::write(root.join(path), body).unwrap();
+        }
+        let verdict = TurnGateHelpers::evaluate(GateInput {
+            workspace_root: root.to_path_buf(),
+            scip: ScipIndex::new(),
+            touched: vec!["web/src/a.ts".to_string()],
+            baseline: None,
+        });
+        assert!(
+            matches!(&verdict, GateVerdict::Unverified(reason) if reason.contains("not indexed")),
+            "{verdict:?}"
+        );
     }
 }

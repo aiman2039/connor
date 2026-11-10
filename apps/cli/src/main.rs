@@ -1,7 +1,10 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, reason = "test assertions may panic"))]
 //! `connor` command-line interface.
 //!
-//! Exit codes: `check`: 0 = no findings, 1 = findings, 2 = could not run.
+//! Exit codes:
+//! `check`: 0 = no findings, 1 = findings, 2 = could not run, or ran without error findings
+//! but some code was not indexed because its indexer is not installed (those rules are
+//! unverified, never passing; the warnings name the fix).
 //! `check --fix`: 0 = no findings left, 1 = findings left, 2 = could not run.
 //! `check --fix --dry-run`: 0 = nothing to fix and no findings, 1 = otherwise.
 //! `check --explain <CODE>`: 0 = page printed, 2 = unknown code.
@@ -10,7 +13,8 @@
 //! `tui`: 0 = ok, 2 = could not run.
 //! `acp`: 0 = the editor closed the connection, 2 = could not run.
 //! `providers`: 0 = listed, 2 = the instances file is not valid.
-//! `init`: 0 = ok (remaining findings are printed as next steps), 2 = could not run.
+//! `init`: 0 = ok (remaining findings and code that was not indexed are printed as next
+//! steps), 2 = could not run.
 //! `init --auto`: 0 = `connor check` passes at the end (warnings may be left), 1 = error
 //! findings are left (listed with their `--explain` hint), 2 = could not run.
 //! `api diff`: 0 = no drift, 1 = drift, 2 = no baseline or could not run.
@@ -39,6 +43,7 @@ mod render;
 mod sarif;
 mod server;
 mod thread;
+mod tools;
 mod trace;
 mod trust;
 mod tui;
@@ -87,6 +92,17 @@ struct Cli {
     /// the same. Without trust, Connor runs no code from the repo.
     #[arg(long, global = true)]
     trust: bool,
+    /// Fetch the pinned scip-typescript into `~/.connor/tools` when a TypeScript project
+    /// has none, without asking. `tools.fetch: on` in `~/.connor/settings.jsonc` does the
+    /// same; without either, only a terminal prompt fetches.
+    #[arg(long, global = true)]
+    fetch_tools: bool,
+    /// Do not run the indexer of this language (`typescript`, `rust`; repeatable). Its
+    /// components are reported as not indexed and their rules as unverified, never as
+    /// passing; nothing is asked or fetched. `index.skip` in `~/.connor/settings.jsonc`
+    /// does the same.
+    #[arg(long = "skip-index", global = true, value_name = "LANGUAGE", value_parser = ["typescript", "rust"])]
+    skip_index: Vec<String>,
     /// Print a SKILL.md that teaches an outside agent (such as Claude Code) to drive
     /// Connor threads with `connor thread`.
     #[arg(long)]
@@ -331,7 +347,10 @@ fn main() -> ExitCode {
         Commands::Usage(args) => args.root.clone(),
         _ => None,
     };
-    let result = ConfigCommand::init(settings_root.as_deref()).and_then(|()| command.run());
+    let result = ConfigCommand::init(settings_root.as_deref()).and_then(|()| {
+        tools::ToolsGate::configure(cli.fetch_tools, &cli.skip_index);
+        command.run()
+    });
     result.unwrap_or_else(|reason| {
         let _ = writeln!(std::io::stderr(), "error: {reason}");
         ExitCode::from(EXIT_FAILURE)
@@ -423,6 +442,7 @@ impl CheckCommand {
         };
         let root = RootHelpers::resolve(root.as_deref())?;
         TrustGate::ensure(&root)?;
+        tools::ToolsGate::offer(&root)?;
         if *fix {
             return Self::fix(&FixRun {
                 root: &root,
@@ -560,13 +580,17 @@ impl CheckCommand {
         })
     }
 
-    /// Prints `output`; the exit code follows the findings in `report`.
+    /// Prints `output`, and the code that was not indexed on stderr; the exit code follows
+    /// the findings in `report`, then whether everything was indexed.
     fn finish(output: &str, report: &CheckReport) -> Result<ExitCode, String> {
         std::io::stdout()
             .write_all(output.as_bytes())
             .map_err(|err| format!("cannot write output: {err}"))?;
+        let _ = std::io::stderr().write_all(RenderHelpers::not_indexed(report, "check").as_bytes());
         Ok(if report.failed() {
             ExitCode::from(EXIT_FINDINGS)
+        } else if report.unverified() {
+            ExitCode::from(EXIT_FAILURE)
         } else {
             ExitCode::SUCCESS
         })
@@ -602,6 +626,7 @@ impl InitCommand {
         } = args;
         let root = RootHelpers::resolve(root.as_deref())?;
         TrustGate::ensure(&root)?;
+        tools::ToolsGate::offer(&root)?;
         if *auto {
             return init_auto::InitAutoCommand::execute(&init_auto::InitAutoArgs {
                 root: &root,
@@ -691,6 +716,8 @@ impl InitCommand {
                     .map_or_else(|| d.file.clone(), |line| format!("{}:{line}", d.file));
                 format!("{at}: [{}] {}", d.code, d.message)
             }));
+            let _ =
+                std::io::stderr().write_all(RenderHelpers::not_indexed(&report, "init").as_bytes());
         }
         let mut out = std::io::stdout();
         if !steps.is_empty() {

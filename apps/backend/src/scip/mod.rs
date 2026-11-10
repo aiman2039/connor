@@ -5,6 +5,7 @@ mod no_build;
 mod routes;
 mod sources;
 mod test_modules;
+mod tools;
 mod watch;
 mod worktree;
 
@@ -15,11 +16,17 @@ use std::sync::Arc;
 use background::IndexShared;
 pub use background::LiveIndexStatus;
 pub use cache::IndexStatus;
-use cache::{IndexCacheHelpers, IndexPlan};
+use cache::{IndexCacheHelpers, IndexError, IndexPlan};
 pub use descriptor::SymbolPath;
 pub(crate) use no_build::NoBuild;
 pub use routes::{RouteDef, RouteHelpers};
+use serde::Serialize;
+use sources::SourceHelpers;
 use test_modules::TestModules;
+pub use tools::{
+    FetchOutcome, FetchPolicy, IndexLanguage, IndexSkip, NpmInstaller, SCIP_TYPESCRIPT_PACKAGE,
+    ScipTools, ToolInstaller,
+};
 
 use crate::error::BackendError;
 use crate::scope::{GraphScanHelpers, ScopeHelpers};
@@ -107,10 +114,40 @@ pub struct ScipGraph {
     pub refs: Vec<ScipRef>,
     /// Indexer problems that did not stop the build (for example a missing TS indexer).
     pub warnings: Vec<String>,
+    /// Indexes that were not built because their indexer is not installed (also in
+    /// `warnings`): the code they cover is not in the graph.
+    pub not_indexed: Vec<MissingIndex>,
     /// References to symbols defined outside the workspace (crates, the standard library,
     /// npm packages other than the indexed project's own), one per file, package, path and
     /// test flag.
     pub externals: Vec<ExternalRef>,
+}
+
+/// How to get a missing indexer, one command per line (#633).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissingFix {
+    /// Commands that install it, one of them is enough. Empty when skipped.
+    pub install: Vec<String>,
+    /// Connor can fetch a pinned copy (`--fetch-tools`).
+    pub fetchable: bool,
+    /// Skipped on purpose (`--skip-index`), not missing.
+    pub skipped: bool,
+    /// One more line of advice, when there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+}
+
+/// An index that was not built because its indexer is not installed or skipped (#633).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MissingIndex {
+    /// `rust` or `ts <project>`.
+    pub indexer: String,
+    /// What is missing, on one line.
+    pub reason: String,
+    pub fix: MissingFix,
+    /// Workspace-relative folders that hold code only this index would cover, sorted.
+    pub folders: Vec<String>,
 }
 
 /// A reference to a symbol the index does not define: third-party code.
@@ -292,6 +329,8 @@ impl ScipHelpers {
             ..ScipGraph::default()
         };
         let mut errors = Vec::new();
+        let mut failed = false;
+        let mut sources = None;
         for plan in plans {
             match IndexCacheHelpers::load(workspace_root, plan) {
                 Ok((index, status)) => {
@@ -301,11 +340,29 @@ impl ScipHelpers {
                     merged.externals.extend(part.externals);
                     merged.index.push(status);
                 }
-                Err(err) => errors.push(err),
+                Err(IndexError {
+                    reason,
+                    missing: Some(fix),
+                }) => {
+                    let sources =
+                        sources.get_or_insert_with(|| SourceHelpers::list(workspace_root));
+                    merged.not_indexed.push(MissingIndex {
+                        indexer: plan.label.clone(),
+                        reason: reason.clone(),
+                        fix,
+                        folders: SourceHelpers::code_folders(sources, &plan.kind),
+                    });
+                    errors.push(reason);
+                }
+                Err(err) => {
+                    failed = true;
+                    errors.push(err.reason);
+                }
             }
         }
-        // Nothing to index (no Cargo workspace, no frontend) is an empty graph, not an error.
-        if merged.symbols.is_empty() && !errors.is_empty() {
+        // Nothing to index (no Cargo workspace, no frontend) is an empty graph, not an
+        // error; nor is an indexer that is not installed (the graph says what it misses).
+        if merged.symbols.is_empty() && failed {
             return Err(BackendError::Provider {
                 reason: format!("no SCIP symbols produced: {}", errors.join("; ")),
             });
@@ -346,8 +403,33 @@ impl ScipHelpers {
     }
 
     /// `scip-typescript` for a project: its own `node_modules/.bin`, a parent's up to the
-    /// repo root (hoisted workspaces), then `PATH`.
+    /// repo root (hoisted workspaces), `PATH`, then the copy Connor fetched into
+    /// `~/.connor/tools` (fetched now only under [`FetchPolicy::Always`]). The fetched
+    /// copy needs the project's `node_modules`: without it imports do not resolve, and
+    /// the reason says to install them (#627).
     fn ts_indexer(workspace_root: &Path, project: &Path) -> Option<PathBuf> {
+        Self::ts_indexer_with(workspace_root, project, ScipTools::global(), &NpmInstaller)
+    }
+
+    fn ts_indexer_with(
+        workspace_root: &Path,
+        project: &Path,
+        tools: Option<&ScipTools>,
+        installer: &dyn ToolInstaller,
+    ) -> Option<PathBuf> {
+        Self::repo_or_path_indexer(workspace_root, project).or_else(|| {
+            let rel = project.strip_prefix(workspace_root).ok()?;
+            let rel = ScopeHelpers::normalize_rel_folder(&rel.to_string_lossy());
+            if !worktree::WorktreeIndexHelpers::has_modules(workspace_root, &rel) {
+                return None;
+            }
+            tools?.indexer(installer)
+        })
+    }
+
+    /// `scip-typescript` in the repo's `node_modules/.bin` (the project's, then a
+    /// parent's) or on `PATH`.
+    fn repo_or_path_indexer(workspace_root: &Path, project: &Path) -> Option<PathBuf> {
         const BIN: &str = "node_modules/.bin/scip-typescript";
         let local = project
             .ancestors()
@@ -779,6 +861,42 @@ mod tests {
             ScipHelpers::ts_indexer(&dir, &dir.join("web")),
             Some(dir.join("web/node_modules/.bin/scip-typescript")),
             "the project's own first"
+        );
+    }
+
+    #[test]
+    fn the_fetched_indexer_comes_after_the_repo_and_path() {
+        let dir = crate::scope::TestRepo::new("scip-tools-order");
+        let home = crate::scope::TestRepo::new("scip-tools-home");
+        for path in ["web/package.json", "web/tsconfig.json"] {
+            std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(path), "{}").unwrap();
+        }
+        // `Ask` never fetches, so the real installer is never called.
+        let tools = ScipTools::new(&home, FetchPolicy::Ask);
+        let fetched = tools.dir().join("node_modules/.bin/scip-typescript");
+        std::fs::create_dir_all(fetched.parent().unwrap()).unwrap();
+        std::fs::write(&fetched, "").unwrap();
+        let find =
+            || ScipHelpers::ts_indexer_with(&dir, &dir.join("web"), Some(&tools), &NpmInstaller);
+        let on_path = which::which("scip-typescript").ok();
+        assert_eq!(
+            find(),
+            on_path,
+            "no node_modules: the fetched copy is not used"
+        );
+        std::fs::create_dir_all(dir.join("web/node_modules")).unwrap();
+        assert_eq!(find(), on_path.clone().or(Some(fetched)), "after PATH");
+        std::fs::create_dir_all(dir.join("node_modules/.bin")).unwrap();
+        std::fs::write(dir.join("node_modules/.bin/scip-typescript"), "").unwrap();
+        assert_eq!(
+            find(),
+            Some(dir.join("node_modules/.bin/scip-typescript")),
+            "the repo's own first"
+        );
+        assert_eq!(
+            ScipHelpers::ts_indexer_with(&dir, &dir.join("web"), None, &NpmInstaller),
+            Some(dir.join("node_modules/.bin/scip-typescript"))
         );
     }
 

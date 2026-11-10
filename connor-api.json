@@ -6471,6 +6471,12 @@
       {
         "path": "connor_backend::check::CheckReport",
         "kind": "Field",
+        "name": "not_indexed",
+        "signature": "pub not_indexed: Vec<NotIndexed, Global>"
+      },
+      {
+        "path": "connor_backend::check::CheckReport",
+        "kind": "Field",
         "name": "snapshot",
         "signature": "pub snapshot: Snapshot"
       },
@@ -6485,6 +6491,12 @@
         "kind": "Method",
         "name": "failed",
         "signature": "pub fn failed(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::check::CheckReport",
+        "kind": "Method",
+        "name": "unverified",
+        "signature": "pub fn unverified(&self) -> bool"
       },
       {
         "path": "connor_backend::check::FolderLayout",
@@ -7753,6 +7765,12 @@
         "signature": "pub index: Vec<IndexStatus, Global>"
       },
       {
+        "path": "connor_backend::check::scoped::ComponentFindings",
+        "kind": "Field",
+        "name": "not_indexed",
+        "signature": "pub not_indexed: Vec<NotIndexed, Global>"
+      },
+      {
         "path": "connor_backend::check::scoped::TouchedFindings",
         "kind": "Field",
         "name": "components",
@@ -7971,6 +7989,44 @@
         "kind": "Field",
         "name": "text",
         "signature": "pub text: String"
+      }
+    ],
+    "apps/backend/src/check/unindexed": [
+      {
+        "path": "connor_backend::check::unindexed",
+        "kind": "Struct",
+        "name": "NotIndexed",
+        "signature": "pub struct NotIndexed"
+      },
+      {
+        "path": "connor_backend::check::unindexed::NotIndexed",
+        "kind": "Field",
+        "name": "components",
+        "signature": "pub components: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::check::unindexed::NotIndexed",
+        "kind": "Field",
+        "name": "fix",
+        "signature": "pub fix: MissingFix"
+      },
+      {
+        "path": "connor_backend::check::unindexed::NotIndexed",
+        "kind": "Field",
+        "name": "indexer",
+        "signature": "pub indexer: String"
+      },
+      {
+        "path": "connor_backend::check::unindexed::NotIndexed",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::check::unindexed::NotIndexed",
+        "kind": "Method",
+        "name": "describe",
+        "signature": "pub fn describe(&self) -> String"
       }
     ],
     "apps/backend/src/commands": [
@@ -9121,6 +9177,12 @@
         "kind": "Field",
         "name": "personal",
         "signature": "pub personal: bool"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingKey",
+        "kind": "Field",
+        "name": "user_only",
+        "signature": "pub user_only: bool"
       },
       {
         "path": "connor_backend::config::layers::SettingLock",
@@ -16921,6 +16983,18 @@
       {
         "path": "connor_backend::scip",
         "kind": "Struct",
+        "name": "MissingFix",
+        "signature": "pub struct MissingFix"
+      },
+      {
+        "path": "connor_backend::scip",
+        "kind": "Struct",
+        "name": "MissingIndex",
+        "signature": "pub struct MissingIndex"
+      },
+      {
+        "path": "connor_backend::scip",
+        "kind": "Struct",
         "name": "ScipGraph",
         "signature": "pub struct ScipGraph"
       },
@@ -16991,6 +17065,54 @@
         "signature": "pub fn package_of(symbol: &str) -> Option<(&str, &str)>"
       },
       {
+        "path": "connor_backend::scip::MissingFix",
+        "kind": "Field",
+        "name": "fetchable",
+        "signature": "pub fetchable: bool"
+      },
+      {
+        "path": "connor_backend::scip::MissingFix",
+        "kind": "Field",
+        "name": "hint",
+        "signature": "pub hint: Option<String>"
+      },
+      {
+        "path": "connor_backend::scip::MissingFix",
+        "kind": "Field",
+        "name": "install",
+        "signature": "pub install: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::scip::MissingFix",
+        "kind": "Field",
+        "name": "skipped",
+        "signature": "pub skipped: bool"
+      },
+      {
+        "path": "connor_backend::scip::MissingIndex",
+        "kind": "Field",
+        "name": "fix",
+        "signature": "pub fix: MissingFix"
+      },
+      {
+        "path": "connor_backend::scip::MissingIndex",
+        "kind": "Field",
+        "name": "folders",
+        "signature": "pub folders: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::scip::MissingIndex",
+        "kind": "Field",
+        "name": "indexer",
+        "signature": "pub indexer: String"
+      },
+      {
+        "path": "connor_backend::scip::MissingIndex",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
         "path": "connor_backend::scip::ScipGraph",
         "kind": "Field",
         "name": "externals",
@@ -17007,6 +17129,12 @@
         "kind": "Field",
         "name": "index",
         "signature": "pub index: Vec<IndexStatus, Global>"
+      },
+      {
+        "path": "connor_backend::scip::ScipGraph",
+        "kind": "Field",
+        "name": "not_indexed",
+        "signature": "pub not_indexed: Vec<MissingIndex, Global>"
       },
       {
         "path": "connor_backend::scip::ScipGraph",
@@ -17245,6 +17373,12 @@
       {
         "path": "connor_backend::scip::cache",
         "kind": "Struct",
+        "name": "IndexError",
+        "signature": "pub struct IndexError"
+      },
+      {
+        "path": "connor_backend::scip::cache",
+        "kind": "Struct",
         "name": "IndexPlan",
         "signature": "pub struct IndexPlan"
       },
@@ -17276,7 +17410,7 @@
         "path": "connor_backend::scip::cache::IndexCacheHelpers",
         "kind": "StaticMethod",
         "name": "load",
-        "signature": "pub fn load(workspace_root: &Path, plan: &IndexPlan) -> Result<(scip::types::Index, IndexStatus), String>"
+        "signature": "pub fn load(workspace_root: &Path, plan: &IndexPlan) -> Result<(scip::types::Index, IndexStatus), IndexError>"
       },
       {
         "path": "connor_backend::scip::cache::IndexCacheHelpers",
@@ -17289,6 +17423,18 @@
         "kind": "StaticMethod",
         "name": "prune",
         "signature": "pub fn prune(workspace_root: &Path, plans: &[IndexPlan])"
+      },
+      {
+        "path": "connor_backend::scip::cache::IndexError",
+        "kind": "Field",
+        "name": "missing",
+        "signature": "pub missing: Option<MissingFix>"
+      },
+      {
+        "path": "connor_backend::scip::cache::IndexError",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
       },
       {
         "path": "connor_backend::scip::cache::IndexPlan",
@@ -17493,6 +17639,228 @@
         "kind": "StaticMethod",
         "name": "ts_key",
         "signature": "pub fn ts_key(sources: &SourceMap, project: &str, indexer_version: &str) -> String"
+      },
+      {
+        "path": "connor_backend::scip::tools",
+        "kind": "Constant",
+        "name": "SCIP_TYPESCRIPT_PACKAGE",
+        "signature": "pub const SCIP_TYPESCRIPT_PACKAGE: &str"
+      },
+      {
+        "path": "connor_backend::scip::tools",
+        "kind": "Enum",
+        "name": "FetchOutcome",
+        "signature": "pub enum FetchOutcome"
+      },
+      {
+        "path": "connor_backend::scip::tools",
+        "kind": "Enum",
+        "name": "FetchPolicy",
+        "signature": "pub enum FetchPolicy"
+      },
+      {
+        "path": "connor_backend::scip::tools",
+        "kind": "Enum",
+        "name": "IndexLanguage",
+        "signature": "pub enum IndexLanguage"
+      },
+      {
+        "path": "connor_backend::scip::tools",
+        "kind": "Struct",
+        "name": "IndexSkip",
+        "signature": "pub struct IndexSkip"
+      },
+      {
+        "path": "connor_backend::scip::tools",
+        "kind": "Struct",
+        "name": "NpmInstaller",
+        "signature": "pub struct NpmInstaller"
+      },
+      {
+        "path": "connor_backend::scip::tools",
+        "kind": "Struct",
+        "name": "ScipTools",
+        "signature": "pub struct ScipTools"
+      },
+      {
+        "path": "connor_backend::scip::tools",
+        "kind": "Trait",
+        "name": "ToolInstaller",
+        "signature": "pub trait ToolInstaller"
+      },
+      {
+        "path": "connor_backend::scip::tools::FetchOutcome",
+        "kind": "EnumMember",
+        "name": "Declined",
+        "signature": "Declined"
+      },
+      {
+        "path": "connor_backend::scip::tools::FetchOutcome",
+        "kind": "EnumMember",
+        "name": "Failed",
+        "signature": "Failed(String)"
+      },
+      {
+        "path": "connor_backend::scip::tools::FetchOutcome",
+        "kind": "EnumMember",
+        "name": "Fetched",
+        "signature": "Fetched(PathBuf)"
+      },
+      {
+        "path": "connor_backend::scip::tools::FetchPolicy",
+        "kind": "EnumMember",
+        "name": "Always",
+        "signature": "Always"
+      },
+      {
+        "path": "connor_backend::scip::tools::FetchPolicy",
+        "kind": "EnumMember",
+        "name": "Ask",
+        "signature": "Ask"
+      },
+      {
+        "path": "connor_backend::scip::tools::FetchPolicy",
+        "kind": "EnumMember",
+        "name": "Never",
+        "signature": "Never"
+      },
+      {
+        "path": "connor_backend::scip::tools::FetchPolicy",
+        "kind": "StaticMethod",
+        "name": "from_setting",
+        "signature": "pub fn from_setting(value: Option<&str>) -> Self"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexLanguage",
+        "kind": "EnumMember",
+        "name": "Rust",
+        "signature": "Rust"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexLanguage",
+        "kind": "EnumMember",
+        "name": "Typescript",
+        "signature": "Typescript"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexLanguage",
+        "kind": "Method",
+        "name": "name",
+        "signature": "pub fn name(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexLanguage",
+        "kind": "Method",
+        "name": "title",
+        "signature": "pub fn title(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexLanguage",
+        "kind": "StaticMethod",
+        "name": "of_label",
+        "signature": "pub fn of_label(label: &str) -> Self"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexLanguage",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(name: &str) -> Option<Self>"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexSkip",
+        "kind": "StaticMethod",
+        "name": "configure",
+        "signature": "pub fn configure(languages: Vec<IndexLanguage>)"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexSkip",
+        "kind": "StaticMethod",
+        "name": "parse_list",
+        "signature": "pub fn parse_list(text: &str) -> (Vec<IndexLanguage>, Vec<String>)"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexSkip",
+        "kind": "StaticMethod",
+        "name": "skips_language",
+        "signature": "pub fn skips_language(language: IndexLanguage) -> bool"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "Method",
+        "name": "decline",
+        "signature": "pub fn decline(&self) -> Result<(), String>"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "Method",
+        "name": "declined",
+        "signature": "pub fn declined(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "Method",
+        "name": "dir",
+        "signature": "pub fn dir(&self) -> PathBuf"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "Method",
+        "name": "fetch",
+        "signature": "pub fn fetch(&self, installer: &dyn ToolInstaller) -> Result<PathBuf, String>"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "Method",
+        "name": "installed",
+        "signature": "pub fn installed(&self) -> Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "Method",
+        "name": "offer",
+        "signature": "pub fn offer(&self, projects: &[String], ask: &mut dyn FnMut(&str) -> bool, installer: &dyn ToolInstaller) -> Option<FetchOutcome>"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "Method",
+        "name": "policy",
+        "signature": "pub fn policy(&self) -> FetchPolicy"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "StaticMethod",
+        "name": "configure",
+        "signature": "pub fn configure(tools: Self)"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "StaticMethod",
+        "name": "global",
+        "signature": "pub fn global() -> Option<&'static Self>"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "StaticMethod",
+        "name": "install_command",
+        "signature": "pub fn install_command() -> String"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(home: &Path, policy: FetchPolicy) -> Self"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "StaticMethod",
+        "name": "projects_needing_fetch",
+        "signature": "pub fn projects_needing_fetch(workspace_root: &Path) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::scip::tools::ToolInstaller",
+        "kind": "TraitMethod",
+        "name": "install",
+        "signature": "pub fn install(&self, prefix: &Path, package: &str) -> Result<(), String>"
       },
       {
         "path": "connor_backend::scip::watch::ScipIndex",
@@ -20727,6 +21095,12 @@
       {
         "path": "connor_cli::render::RenderHelpers",
         "kind": "StaticMethod",
+        "name": "not_indexed",
+        "signature": "pub fn not_indexed(report: &CheckReport, command: &str) -> String"
+      },
+      {
+        "path": "connor_cli::render::RenderHelpers",
+        "kind": "StaticMethod",
         "name": "text",
         "signature": "pub fn text(report: &CheckReport) -> String"
       },
@@ -21023,6 +21397,24 @@
         "kind": "EnumMember",
         "name": "Idle",
         "signature": "Idle"
+      },
+      {
+        "path": "connor_cli::tools",
+        "kind": "Struct",
+        "name": "ToolsGate",
+        "signature": "pub struct ToolsGate"
+      },
+      {
+        "path": "connor_cli::tools::ToolsGate",
+        "kind": "StaticMethod",
+        "name": "configure",
+        "signature": "pub fn configure(fetch_flag: bool, skip_flags: &[String])"
+      },
+      {
+        "path": "connor_cli::tools::ToolsGate",
+        "kind": "StaticMethod",
+        "name": "offer",
+        "signature": "pub fn offer(root: &Path) -> Result<(), String>"
       },
       {
         "path": "connor_cli::trace",

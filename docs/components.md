@@ -223,7 +223,7 @@ flow check
   apps/cli.CheckCommand::execute -> apps/backend/src/check.CheckHelpers::run
   apps/backend/src/check.CheckHelpers::run -> apps/backend/src/check.CheckHelpers::stage_findings
   apps/backend/src/check.CheckHelpers::stage_findings -> apps/backend/src/check.CheckHelpers::code_facts
-  apps/backend/src/check.CheckHelpers::code_facts -> apps/backend/src/check.DependencyHelpers::load_scip
+  apps/backend/src/check.CheckHelpers::code_facts -> apps/backend/src/check.DependencyHelpers::load_scip_partial
   emits apps/backend/src/check.CheckReport
 ```
 

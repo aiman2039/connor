@@ -9,7 +9,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::cache::{IndexCacheHelpers, IndexPlan};
+use super::cache::{IndexCacheHelpers, IndexError, IndexPlan};
+use super::{MissingFix, SCIP_TYPESCRIPT_PACKAGE};
 use crate::process::{MAX_STREAM_BYTES, ProcessHelpers, ProcessRequest};
 use crate::scope::{GitHelpers, RepoTrust};
 
@@ -56,19 +57,26 @@ impl WorktreeIndexHelpers {
         (main != root && RepoTrust::main_root(&root) == main).then_some(main)
     }
 
-    /// Why `scip-typescript` was not found for `project`, and how to fix it. A missing
-    /// `node_modules` is the usual cause in a new thread worktree: git-ignored folders are
-    /// not in it.
-    pub(super) fn missing_ts_indexer(workspace_root: &Path, project: &str) -> String {
-        let has_modules = workspace_root
-            .join(project)
-            .ancestors()
-            .take_while(|dir| dir.starts_with(workspace_root))
-            .any(|dir| dir.join("node_modules").is_dir());
-        if has_modules {
-            return format!(
-                "scip-typescript not found for `{project}`; run `npm install` there (with \
-                 `@sourcegraph/scip-typescript` as a dev dependency) or install it globally"
+    /// Why `scip-typescript` was not found for `project`, and how to fix it: one command
+    /// per line. A missing `node_modules` is the usual cause in a new thread worktree:
+    /// git-ignored folders are not in it.
+    pub(super) fn missing_ts_indexer(workspace_root: &Path, project: &str) -> IndexError {
+        let cd = if project == "." {
+            String::new()
+        } else {
+            format!("cd {project} && ")
+        };
+        if Self::has_modules(workspace_root, project) {
+            return IndexError::missing(
+                format!("scip-typescript not found for {project}"),
+                MissingFix {
+                    install: vec![
+                        format!("npm install -g {SCIP_TYPESCRIPT_PACKAGE}"),
+                        format!("{cd}npm install --save-dev {SCIP_TYPESCRIPT_PACKAGE}"),
+                    ],
+                    fetchable: true,
+                    ..MissingFix::default()
+                },
             );
         }
         let modules = if project == "." {
@@ -76,13 +84,27 @@ impl WorktreeIndexHelpers {
         } else {
             format!("{project}/node_modules")
         };
-        format!(
-            "scip-typescript not found for `{project}`: `{modules}` is missing (a new thread \
-             worktree has no git-ignored folders). Run `npm ci` in `{project}`; for every new \
-             thread worktree, set `scripts.setup` (for example `\"cd {project} && npm ci\"`) or \
-             `\"copy\": [\"{modules}\"]` in the main checkout's `.connor.jsonc` or \
-             `.connor/settings.local.jsonc`"
+        IndexError::missing(
+            format!("scip-typescript not found for {project}: {modules} is missing"),
+            MissingFix {
+                install: vec![format!("{cd}npm ci")],
+                hint: Some(format!(
+                    "a new thread worktree has no git-ignored folders: for every new one, set \
+                     `scripts.setup` (for example `\"{cd}npm ci\"`) or `\"copy\": [\"{modules}\"]` \
+                     in the main checkout's `.connor.jsonc` or `.connor/settings.local.jsonc`"
+                )),
+                ..MissingFix::default()
+            },
         )
+    }
+
+    /// True when `project` or a parent folder up to the repo root has a `node_modules`.
+    pub(super) fn has_modules(workspace_root: &Path, project: &str) -> bool {
+        workspace_root
+            .join(project)
+            .ancestors()
+            .take_while(|dir| dir.starts_with(workspace_root))
+            .any(|dir| dir.join("node_modules").is_dir())
     }
 }
 
@@ -224,21 +246,32 @@ mod tests {
     fn a_missing_node_modules_says_how_to_install_it() {
         let dir = crate::scope::TestRepo::new("scip-wt-modules");
         std::fs::create_dir_all(dir.join("apps/web")).unwrap();
-        let reason = WorktreeIndexHelpers::missing_ts_indexer(&dir, "apps/web");
-        assert!(
-            reason.contains("`apps/web/node_modules` is missing"),
-            "{reason}"
+        let err = WorktreeIndexHelpers::missing_ts_indexer(&dir, "apps/web");
+        assert_eq!(
+            err.reason,
+            "scip-typescript not found for apps/web: apps/web/node_modules is missing"
         );
-        assert!(reason.contains("scripts.setup"), "{reason}");
-        assert!(reason.contains("npm ci"), "{reason}");
+        let fix = err.missing.unwrap();
+        assert_eq!(fix.install, ["cd apps/web && npm ci"]);
+        assert!(!fix.fetchable, "the fetched copy needs node_modules too");
+        let hint = fix.hint.unwrap();
+        assert!(hint.contains("scripts.setup"), "{hint}");
         assert!(
-            reason.contains("\"copy\": [\"apps/web/node_modules\"]"),
-            "{reason}"
+            hint.contains("\"copy\": [\"apps/web/node_modules\"]"),
+            "{hint}"
         );
 
         std::fs::create_dir_all(dir.join("apps/web/node_modules")).unwrap();
-        let reason = WorktreeIndexHelpers::missing_ts_indexer(&dir, "apps/web");
-        assert!(!reason.contains("is missing"), "{reason}");
-        assert!(reason.contains("npm install"), "{reason}");
+        let err = WorktreeIndexHelpers::missing_ts_indexer(&dir, "apps/web");
+        assert_eq!(err.reason, "scip-typescript not found for apps/web");
+        let fix = err.missing.unwrap();
+        assert_eq!(
+            fix.install,
+            [
+                "npm install -g @sourcegraph/scip-typescript",
+                "cd apps/web && npm install --save-dev @sourcegraph/scip-typescript",
+            ]
+        );
+        assert!(fix.fetchable);
     }
 }

@@ -43,62 +43,88 @@ pub struct SettingKey {
     pub default: &'static str,
     /// A per-machine key: the committed `.connor.jsonc` cannot set it.
     pub personal: bool,
+    /// A user-level key: neither repo file (`.connor.jsonc`, `.connor/settings.local.jsonc`)
+    /// can set it, so a repo cannot turn it on.
+    pub user_only: bool,
 }
 
-pub const SETTING_KEYS: [SettingKey; 9] = [
+pub const SETTING_KEYS: [SettingKey; 11] = [
     SettingKey {
         key: "model.provider",
         env: "CONNOR_PROVIDER",
         default: "anthropic",
         personal: true,
+        user_only: false,
     },
     SettingKey {
         key: "model.name",
         env: "CONNOR_MODEL",
         default: "(the provider's default)",
         personal: true,
+        user_only: false,
     },
     SettingKey {
         key: "model.effort",
         env: "CONNOR_EFFORT",
         default: "high",
         personal: true,
+        user_only: false,
     },
     SettingKey {
         key: "model.fallback",
         env: "CONNOR_FALLBACK",
         default: "off",
         personal: true,
+        user_only: false,
     },
     SettingKey {
         key: "notify",
         env: "CONNOR_NOTIFY",
         default: "on",
         personal: true,
+        user_only: false,
     },
     SettingKey {
         key: "notify.os",
         env: "CONNOR_NOTIFY_OS",
         default: "off",
         personal: true,
+        user_only: false,
     },
     SettingKey {
         key: "worktrees",
         env: "CONNOR_WORKTREES",
         default: "on",
         personal: true,
+        user_only: false,
     },
     SettingKey {
         key: "feedback",
         env: "CONNOR_FEEDBACK",
         default: "on",
         personal: false,
+        user_only: false,
     },
     SettingKey {
         key: "watch",
         env: "CONNOR_WATCH",
         default: "on",
         personal: false,
+        user_only: false,
+    },
+    SettingKey {
+        key: "tools.fetch",
+        env: "CONNOR_FETCH_TOOLS",
+        default: "ask",
+        personal: true,
+        user_only: true,
+    },
+    SettingKey {
+        key: "index.skip",
+        env: "CONNOR_SKIP_INDEX",
+        default: "(none)",
+        personal: true,
+        user_only: true,
     },
 ];
 
@@ -361,7 +387,12 @@ impl LayeredSettings {
         let mut winner: Option<(SettingOrigin, String)> = None;
         let mut ignored = Vec::new();
         for (origin, value) in found {
-            let reason = if key.personal && origin.layer == SettingsLayer::Shared {
+            let in_repo = matches!(origin.layer, SettingsLayer::Shared | SettingsLayer::Local);
+            let reason = if key.user_only && in_repo {
+                Some(format!(
+                    "a user-level key: set it in {USER_FILE}; a repo file cannot set it"
+                ))
+            } else if key.personal && origin.layer == SettingsLayer::Shared {
                 Some(format!(
                     "a per-machine key: set it in {USER_FILE} or {LOCAL_FILE}, not the committed {SHARED_FILE}"
                 ))

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
+use super::cache::IndexerKind;
 use crate::process::{ProcessHelpers, ProcessRequest};
 use crate::scope::{GitHelpers, ScopeHelpers};
 
@@ -89,6 +90,23 @@ impl SourceHelpers {
     pub fn ts_key(sources: &SourceMap, project: &str, indexer_version: &str) -> String {
         let header = format!("ts {project}\n{indexer_version}\n");
         Self::key(&header, sources, |path| Self::is_ts_input(path, project))
+    }
+
+    /// The folders that hold code files one index covers (`.rs` for Rust; the project's
+    /// TypeScript and JavaScript files), sorted. `.` for the root.
+    pub(super) fn code_folders(sources: &SourceMap, kind: &IndexerKind) -> Vec<String> {
+        let folders: BTreeSet<String> = sources
+            .keys()
+            .filter(|path| match kind {
+                IndexerKind::Rust => path.ends_with(".rs"),
+                IndexerKind::Ts { project } => {
+                    (project == "." || path.starts_with(&format!("{project}/")))
+                        && TS_EXTENSIONS.iter().any(|ext| path.ends_with(ext))
+                }
+            })
+            .map(|path| Self::parent_folder(path).to_string())
+            .collect();
+        folders.into_iter().collect()
     }
 
     fn key(header: &str, sources: &SourceMap, include: impl Fn(&str) -> bool) -> String {

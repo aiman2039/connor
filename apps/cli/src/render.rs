@@ -4,6 +4,7 @@ use connor_backend::check::{
     COVERAGE_FILE, CheckHelpers, CheckReport, Code, Diagnostic, Stage, Verdict,
 };
 use connor_backend::fix::{FixHelpers, FixPlan};
+use connor_backend::scip::IndexLanguage;
 
 pub struct RenderHelpers;
 
@@ -42,11 +43,20 @@ impl RenderHelpers {
             .iter()
             .filter(|d| d.code.is_warning())
             .count();
-        out.push_str(&match report.diagnostics.len() {
+        let summary = match report.diagnostics.len() {
             0 => format!("ok: {components} components, no findings\n"),
             n if n == warnings => format!("ok: {components} components, {n} warning(s)\n"),
             1 => format!("error: 1 finding in {components} components\n"),
             n => format!("error: {n} findings in {components} components\n"),
+        };
+        out.push_str(&if report.unverified() && !report.failed() {
+            summary.replacen("ok:", "unverified:", 1).replacen(
+                '\n',
+                "; some code was not indexed, so its rules were not checked\n",
+                1,
+            )
+        } else {
+            summary
         });
         if let Some(stage) = report.stopped_at {
             let total = Stage::ALL.len();
@@ -65,6 +75,61 @@ impl RenderHelpers {
             out.push_str(&format!(
                 "For more information about a code, run `connor check --explain {code}`\n"
             ));
+        }
+        out
+    }
+
+    /// One block per index that was not built: what is missing, the components it
+    /// covers, then one fix per line (install commands, `--fetch-tools`, `--skip-index`
+    /// with `command`, the subcommand the user ran). A skipped index is one line. Empty
+    /// when every index was built.
+    pub fn not_indexed(report: &CheckReport, command: &str) -> String {
+        let mut out = String::new();
+        for missing in &report.not_indexed {
+            let components = if missing.components.is_empty() {
+                "none".to_string()
+            } else {
+                missing.components.join(", ")
+            };
+            if missing.fix.skipped {
+                out.push_str(&format!(
+                    "note: {}; not indexed: {components} (their rules are unverified)\n",
+                    missing.reason
+                ));
+                continue;
+            }
+            let language = IndexLanguage::of_label(&missing.indexer);
+            out.push_str(&format!(
+                "warning: {}; its components are not indexed: {components}\n",
+                missing.reason
+            ));
+            match missing.fix.install.as_slice() {
+                [] => {}
+                [one] => out.push_str(&format!("  install:\n    {one}\n")),
+                many => {
+                    out.push_str("  install one of:\n");
+                    for line in many {
+                        out.push_str(&format!("    {line}\n"));
+                    }
+                }
+            }
+            if missing.fix.fetchable {
+                out.push_str(&format!(
+                    "  {:<37}connor {command} --fetch-tools\n",
+                    "or let Connor fetch a pinned copy:"
+                ));
+            }
+            out.push_str(&format!(
+                "  {:<37}connor {command} --skip-index {}\n",
+                format!("or skip {} indexing:", language.title()),
+                language.name()
+            ));
+            if let Some(hint) = &missing.fix.hint {
+                out.push_str(&format!("  {hint}\n"));
+            }
+            out.push_str(
+                "  until then the dependency, flow and expose rules of these components are unverified, not passing\n",
+            );
         }
         out
     }
@@ -258,6 +323,14 @@ impl RenderHelpers {
             .iter()
             .map(|c| c.folder.as_str())
             .collect();
+        let mut value = Self::json_fields(report, &components);
+        if report.unverified() {
+            value["notIndexed"] = serde_json::json!(report.not_indexed);
+        }
+        value
+    }
+
+    fn json_fields(report: &CheckReport, components: &[&str]) -> serde_json::Value {
         serde_json::json!({
             "components": components,
             "diagnostics": report.diagnostics,
@@ -323,6 +396,7 @@ impl RenderHelpers {
 #[cfg(test)]
 mod tests {
     use connor_backend::check::{Code, Component, Diagnostic, Stage};
+    use connor_backend::scip::MissingFix;
 
     use super::*;
 
@@ -341,6 +415,7 @@ mod tests {
             coverage: Default::default(),
             snapshot: Default::default(),
             cycles: Vec::new(),
+            not_indexed: Vec::new(),
         }
     }
 
@@ -467,6 +542,106 @@ For more information about a code, run `connor check --explain C0002`
             stopped_at: Some(Stage::Metadata),
             ..report(sample())
         }
+    }
+
+    #[test]
+    fn code_that_was_not_indexed_is_unverified_not_ok() {
+        let mut report = report(Vec::new());
+        report.not_indexed = vec![connor_backend::check::NotIndexed {
+            indexer: "ts web".to_string(),
+            reason: "scip-typescript not found for `web`".to_string(),
+            fix: Default::default(),
+            components: vec!["web".to_string()],
+        }];
+        let text = RenderHelpers::text(&report);
+        assert!(
+            text.starts_with("unverified: 1 components, no findings; some code was not indexed"),
+            "{text}"
+        );
+        let warning = RenderHelpers::not_indexed(&report, "init");
+        assert!(warning.contains("unverified, not passing"), "{warning}");
+        let json = RenderHelpers::json(&report).unwrap();
+        assert!(json.contains("\"notIndexed\""), "{json}");
+        assert!(
+            !RenderHelpers::json(&self::report(Vec::new()))
+                .unwrap()
+                .contains("notIndexed")
+        );
+    }
+
+    fn missing(indexer: &str, reason: &str, fix: MissingFix, components: &[&str]) -> CheckReport {
+        let mut report = report(Vec::new());
+        report.not_indexed = vec![connor_backend::check::NotIndexed {
+            indexer: indexer.to_string(),
+            reason: reason.to_string(),
+            fix,
+            components: components.iter().map(ToString::to_string).collect(),
+        }];
+        report
+    }
+
+    #[test]
+    fn a_missing_scip_typescript_names_only_its_own_fixes() {
+        let fix = MissingFix {
+            install: vec![
+                "npm install -g @sourcegraph/scip-typescript".to_string(),
+                "cd apps/frontend && npm install --save-dev @sourcegraph/scip-typescript"
+                    .to_string(),
+            ],
+            fetchable: true,
+            ..MissingFix::default()
+        };
+        let report = missing(
+            "ts apps/frontend",
+            "scip-typescript not found for apps/frontend",
+            fix,
+            &["apps/frontend", "apps/frontend/src/chart"],
+        );
+        assert_eq!(
+            RenderHelpers::not_indexed(&report, "init"),
+            "warning: scip-typescript not found for apps/frontend; its components are not indexed: apps/frontend, apps/frontend/src/chart\n\
+             \x20 install one of:\n\
+             \x20   npm install -g @sourcegraph/scip-typescript\n\
+             \x20   cd apps/frontend && npm install --save-dev @sourcegraph/scip-typescript\n\
+             \x20 or let Connor fetch a pinned copy:   connor init --fetch-tools\n\
+             \x20 or skip TypeScript indexing:         connor init --skip-index typescript\n\
+             \x20 until then the dependency, flow and expose rules of these components are unverified, not passing\n"
+        );
+    }
+
+    #[test]
+    fn a_missing_rust_analyzer_names_only_its_own_fix() {
+        let fix = MissingFix {
+            install: vec!["rustup component add rust-analyzer".to_string()],
+            ..MissingFix::default()
+        };
+        let report = missing("rust", "rust-analyzer not found", fix, &["."]);
+        assert_eq!(
+            RenderHelpers::not_indexed(&report, "check"),
+            "warning: rust-analyzer not found; its components are not indexed: .\n\
+             \x20 install:\n\
+             \x20   rustup component add rust-analyzer\n\
+             \x20 or skip Rust indexing:               connor check --skip-index rust\n\
+             \x20 until then the dependency, flow and expose rules of these components are unverified, not passing\n"
+        );
+    }
+
+    #[test]
+    fn a_skipped_index_is_one_note() {
+        let fix = MissingFix {
+            skipped: true,
+            ..MissingFix::default()
+        };
+        let report = missing(
+            "ts web",
+            "TypeScript indexing skipped (`--skip-index typescript`)",
+            fix,
+            &["web"],
+        );
+        assert_eq!(
+            RenderHelpers::not_indexed(&report, "check"),
+            "note: TypeScript indexing skipped (`--skip-index typescript`); not indexed: web (their rules are unverified)\n"
+        );
     }
 
     #[test]

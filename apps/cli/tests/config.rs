@@ -26,6 +26,7 @@ fn connor(home: &Path, args: &[&str]) -> Output {
         "CONNOR_WORKTREES",
         "CONNOR_FEEDBACK",
         "CONNOR_WATCH",
+        "CONNOR_FETCH_TOOLS",
     ] {
         command.env_remove(name);
     }

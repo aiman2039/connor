@@ -1,28 +1,54 @@
 # Troubleshooting
 
-## `code index unavailable: … rust-analyzer …`
+## `warning: … not found; its components are not indexed`
 
-    error: code index unavailable: provider error: no SCIP symbols produced: rust-analyzer scip: ...; install rust-analyzer (`rustup component add rust-analyzer`) and run `npm install` in the frontend
+    warning: scip-typescript not found for apps/frontend; its components are not indexed: apps/frontend
+      install one of:
+        npm install -g @sourcegraph/scip-typescript
+        cd apps/frontend && npm install --save-dev @sourcegraph/scip-typescript
+      or let Connor fetch a pinned copy:   connor check --fetch-tools
+      or skip TypeScript indexing:         connor check --skip-index typescript
+      until then the dependency, flow and expose rules of these components are unverified, not passing
 
-`connor check`, `connor init` and the chart need `rust-analyzer` for Rust code. Install it
-for the repo's toolchain, from the repo root:
+An indexer is not installed, so Connor did not index the code it covers. The lines name
+only what is missing, one fix per line, with the command you ran. To skip an indexer on
+purpose, pass `--skip-index typescript` or `--skip-index rust` (repeatable; `connor init`,
+`connor check`, `connor serve`), or set `{ "index": { "skip": "typescript" } }` in
+`~/.connor/settings.jsonc`: nothing is asked or fetched, one `note:` line names the
+components that are not indexed, and they stay unverified (never a pass). `connor init` and
+`connor check` still run: the named components get no "declared but unused" finding, and
+their `uses`, `never`, flow and `expose` claims are `unchecked`, never `proven`. `connor
+check` then exits 2 when it has no error findings (1 when it has), and prints
+`unverified: …` instead of `ok: …`. The turn gate pauses as unverified. `connor approve`
+and `connor api` still fail: they would save facts from a partial index.
+
+TypeScript: Connor looks for `scip-typescript` in `node_modules/.bin` of the project folder
+or a parent folder in the repo, then on `PATH`, then in `~/.connor/tools`. In a terminal,
+`connor check` and `connor init` ask once whether to download the pinned version
+(0.4.0) with your npm into `~/.connor/tools/scip-typescript/0.4.0`; a no is remembered
+(`~/.connor/tools/scip-typescript/declined-0.4.0`; delete it to be asked again). Without a
+terminal (CI, `connor acp`, `connor serve`, the turn gate) Connor never downloads unless
+you said so: `--fetch-tools`, or `{ "tools": { "fetch": "on" } }` in
+`~/.connor/settings.jsonc` (`"off"`: never ask). Only the user file counts: no repo file
+can make Connor download. The repo's `package.json` and `node_modules` are never changed.
+The fetched copy is used only when the project has a `node_modules` (without it imports
+do not resolve; the warning then says to run `npm ci`). Or add
+`@sourcegraph/scip-typescript` as a dev dependency. In this repo:
+
+    cd apps/frontend && npm ci
+
+Rust: install `rust-analyzer` for the repo's toolchain, from the repo root:
 
     rustup component add rust-analyzer
     rust-analyzer --version
 
-Exit code 2 means the check could not run; it is not a finding.
+## `code index unavailable: …`
 
-## `scip-typescript not found`
+    error: code index unavailable: provider error: no SCIP symbols produced: rust-analyzer scip: ...
 
-    error: code index unavailable: scip-typescript not found for `apps/frontend`; run `npm install` there (with `@sourcegraph/scip-typescript` as a dev dependency) or install it globally; ...
-
-Each TypeScript project needs `scip-typescript`. Connor looks for
-`node_modules/.bin/scip-typescript` in the project folder or a parent folder in the repo,
-then on `PATH`. In this repo:
-
-    cd apps/frontend && npm ci
-
-In your repo, add `@sourcegraph/scip-typescript` as a dev dependency and run `npm install`.
+An installed indexer failed (or `connor approve` / `connor api` met a missing one). Exit
+code 2 means the check could not run; it is not a finding. The message ends with the
+indexer's own error.
 
 ## 401: missing or wrong session token
 

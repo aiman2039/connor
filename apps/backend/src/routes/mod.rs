@@ -474,25 +474,14 @@ impl RouteHelpers {
         let Some(target) = target else {
             return Ok(Json(Self::check_reply(live, report)));
         };
-        let components = report.components.clone();
-        let index = report.index.clone();
-        let cycles = report.cycles.clone();
-        let exceptions = report.exceptions.clone();
-        let snapshot = report.snapshot.clone();
-        let coverage = report.coverage.clone();
-        let found = crate::check::CheckHelpers::component_findings(report, &target)?;
+        let found = crate::check::CheckHelpers::component_findings(report.clone(), &target)?;
         let mut reply = Self::check_reply(
             live,
             crate::check::CheckReport {
-                components,
                 diagnostics: found.diagnostics,
                 stopped_at: None,
-                index,
-                cycles,
                 claims: found.claims,
-                exceptions,
-                snapshot,
-                coverage,
+                ..report
             },
         );
         reply.component = Some(found.component);

@@ -26,6 +26,8 @@ pub struct ComponentFindings {
     pub index: Vec<crate::scip::IndexStatus>,
     /// The verdicts of this component's claims (and the components inside it).
     pub claims: Vec<super::Claim>,
+    /// Indexes of the whole run whose indexer is not installed.
+    pub not_indexed: Vec<super::NotIndexed>,
 }
 
 /// The components a set of changed files touches, and their findings.
@@ -73,6 +75,7 @@ impl CheckHelpers {
             diagnostics,
             index: report.index,
             claims,
+            not_indexed: report.not_indexed,
         })
     }
 
