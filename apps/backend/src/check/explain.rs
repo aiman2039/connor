@@ -34,6 +34,7 @@ impl Code {
             Self::C0023 => C0023,
             Self::C0024 => C0024,
             Self::C0025 => C0025,
+            Self::C0026 => C0026,
         }
     }
 }
@@ -295,12 +296,13 @@ Example:
     error[C0001]: folder `web` has `package.json` but no `.connor.jsonc` file
       --> web/package.json
 
-Fix: add `web/.connor.jsonc` with the two required fields:
+Fix: add `web/.connor.jsonc` with a `title`, and a `web/.connor.md` whose ```connor
+block has `component web` and `purpose "The browser app."`:
 
-    { "title": "Web", "oneLiner": "The browser app." }
+    { "title": "Web" }
 
 `connor check --fix` can fix this: it creates a draft `.connor.jsonc` and `.connor.md`
-for the folder, as `connor init` does. Replace the placeholder `oneLiner` when it
+for the folder, as `connor init` does. Replace the placeholder `purpose` when it
 reports one, and review the draft `uses`.
 
 Suppress: you can suppress this finding. Add the `allow` to the `.connor.md` of the
@@ -316,7 +318,8 @@ with findings; `connor check --all` runs every stage.
 const C0002: &str = r#"C0002: a `.connor.jsonc` file is invalid or misses a required field.
 
 A `.connor.jsonc` file must be a JSONC object (JSON with comments). It must have a
-non-empty `title` and a non-empty `oneLiner`. Each entry in `hooks` and `checks`,
+non-empty `title`, and a summary line: `purpose` in the ```connor block of `.connor.md`
+(the source), else a non-empty `oneLiner`. Each entry in `hooks` and `checks`,
 and each MCP server in `mcp`, must have a non-empty `command`.
 
 Why it matters: Connor reads the title, the one-liner, and the hooks from this file.
@@ -334,9 +337,10 @@ Examples:
     error[C0002]: invalid JSONC: ...
       --> a/.connor.jsonc:1
 
-Fix: make the file a valid JSONC object, and set `title` and `oneLiner`:
+Fix: make the file a valid JSONC object, set `title`, and write the summary as
+`purpose "Does one thing."` in `.connor.md` (or as `"oneLiner"` when there is no spec):
 
-    { "title": "A", "oneLiner": "Does one thing." }
+    { "title": "A" }
 
 For an empty hook or check, set `command` to a program and its arguments, for example
 ["scripts/hooks/check.sh"]. For an MCP server, set `command` to the argv that starts
@@ -629,7 +633,7 @@ Fix: correct the line that the finding names. A valid `.connor.md` looks like th
       apps/cli.execute -> apps/backend/src/check.run
     ```
 
-For an orphan spec, add a `.connor.jsonc` file with `title` and `oneLiner`.
+For an orphan spec, add a `.connor.jsonc` file with a `title`.
 
 Suppress: you cannot suppress C0008. A broken spec must always be fixed. An `allow`
 for C0008 gives C0006.
@@ -1028,6 +1032,38 @@ Stage: 2 of 4 (intent). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.
 "#;
 
+const C0026: &str = r#"C0026: `oneLiner` and the spec `purpose` say different things (a warning).
+
+A component's summary line has one source: `purpose "<text>"` in the ```connor block
+of its `.connor.md`. The `oneLiner` in `.connor.jsonc` is optional; Connor reads it
+only when the spec has no `purpose`. When both exist and differ, the chart, the thread
+scope and `connor check` show the `purpose`, and C0026 says that the two drifted apart.
+The Markdown heading and the prose of `.connor.md` are free text and are not compared.
+
+Why it matters: two copies of one sentence drift. A reader of `.connor.jsonc` sees a
+summary that nothing else uses.
+
+Example:
+
+    routes/.connor.jsonc:  { "title": "routes", "oneLiner": "HTTP routes and OAuth." }
+    routes/.connor.md:
+      ```connor
+      component routes
+      purpose "HTTP routes and usage logs."
+      ```
+
+    warning[C0026]: `oneLiner` differs from the `purpose` in `.connor.md`: "HTTP routes and OAuth." against "HTTP routes and usage logs."
+      --> routes/.connor.jsonc
+
+Fix: keep the right text in `purpose` and remove `oneLiner` from `.connor.jsonc`.
+`connor check --fix` can fix this: it removes `oneLiner` (the `purpose` stays).
+
+Suppress: you cannot suppress C0026.
+
+Stage: 1 of 4 (metadata). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
+"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1059,7 +1095,7 @@ mod tests {
         for code in Code::ALL {
             let page = code.explain();
             match code {
-                Code::C0001 | Code::C0005 | Code::C0007 => {
+                Code::C0001 | Code::C0005 | Code::C0007 | Code::C0026 => {
                     assert!(page.contains("`connor check --fix` can fix this"), "{code}");
                 }
                 Code::C0004 => {

@@ -19,9 +19,10 @@ use crate::graph::{
     GraphHelpers, GraphMode, LayoutSaveInput, LayoutSaveRequest, TraceResult, VersionedGraph,
 };
 use crate::scope::{
-    ComponentStatus, ConnorFolderMeta, ConnorMetaLock, FlowEdge, FlowNode, GraphScanHelpers,
-    ScopeHelpers,
+    AtomicFile, ComponentStatus, ConnorFolderMeta, ConnorMetaLock, FlowEdge, FlowNode,
+    GraphScanHelpers, ScopeHelpers,
 };
+use crate::spec::{SPEC_FILE, SpecEditor, SpecParser};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -859,9 +860,11 @@ impl RouteHelpers {
             let lock = ConnorMetaLock::acquire(&state.workspace_root, folder)?;
             // Keep fields this flow does not edit (declaredDeps, inferredEdges, allow).
             let existing = lock.read()?.unwrap_or_default();
+            let in_spec = Self::write_purpose(&state.workspace_root, folder, &revised.one_liner)?;
             lock.save(&ConnorFolderMeta {
                 title: Some(revised.title.clone()),
-                one_liner: Some(revised.one_liner.clone()),
+                // The spec `purpose` is the one source when the component has a spec.
+                one_liner: (!in_spec).then(|| revised.one_liner.clone()),
                 paragraph: Some(revised.paragraph.clone()),
                 spec: revised.spec.clone(),
                 status: Some(ComponentStatus::Draft),
@@ -878,6 +881,30 @@ impl RouteHelpers {
             "source": source,
             "warning": warning,
         })))
+    }
+
+    /// Writes `summary` as the `purpose` of `<folder>/.connor.md`. False when the folder has
+    /// no `.connor.md` that parses; the caller then keeps the summary as `oneLiner`.
+    pub(super) fn write_purpose(
+        workspace_root: &std::path::Path,
+        folder: &str,
+        summary: &str,
+    ) -> Result<bool, BackendError> {
+        let folder = ScopeHelpers::normalize_rel_folder(folder);
+        let path = workspace_root.join(&folder).join(SPEC_FILE);
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return Ok(false);
+        };
+        if SpecParser::parse(&text, &folder).is_err() || summary.trim().is_empty() {
+            return Ok(false);
+        }
+        if let Some(edited) = SpecEditor::set_purpose(&text, &folder, summary) {
+            AtomicFile::write(&path, edited.as_bytes()).map_err(|source| BackendError::Io {
+                path: path.display().to_string(),
+                source,
+            })?;
+        }
+        Ok(true)
     }
 
     /// The model's revision, or the deterministic one (`mock`, or the model failed).

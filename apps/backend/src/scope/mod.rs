@@ -757,6 +757,21 @@ impl ScopeHelpers {
         })
     }
 
+    /// `.connor.jsonc` text `raw` without `keys`; comments and layout of the rest are kept.
+    pub fn remove_meta_keys(raw: &str, keys: &[&str]) -> Result<String, String> {
+        let root = jsonc_parser::cst::CstRootNode::parse(raw, &Default::default())
+            .map_err(|err| err.to_string())?;
+        let object = root
+            .object_value()
+            .ok_or_else(|| format!("`{META_FILE}` is not a JSON object"))?;
+        for key in keys {
+            if let Some(prop) = object.get(key) {
+                prop.remove();
+            }
+        }
+        Ok(root.to_string())
+    }
+
     /// `raw` with the fields of `meta` written into it. Unchanged fields keep their text;
     /// changed fields are replaced; empty ones (null, `[]`, `{}`) are removed; keys that
     /// `ConnorFolderMeta` does not know are left alone.

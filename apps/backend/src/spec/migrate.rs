@@ -1,9 +1,7 @@
-//! `connor spec migrate`: move intent from `.connor.jsonc` (`declaredDeps`, `allow`) into a new
-//! `.connor.md`. `.connor.jsonc` is edited in place (comments and layout kept).
+//! `connor spec migrate`: move intent from `.connor.jsonc` (`declaredDeps`, `allow`, and `oneLiner` as
+//! `purpose`) into a new `.connor.md`. `.connor.jsonc` is edited in place (comments and layout kept).
 
 use std::path::Path;
-
-use jsonc_parser::cst::CstRootNode;
 
 use super::SPEC_FILE;
 use super::markdown::{SpecDocument, SpecMarkdown};
@@ -111,17 +109,9 @@ impl MigrateHelpers {
         out
     }
 
+    /// The moved keys; `oneLiner` too, because the spec `purpose` is now its one source.
     fn strip_keys(raw: &str) -> Result<String, String> {
-        let root = CstRootNode::parse(raw, &Default::default()).map_err(|err| err.to_string())?;
-        let object = root
-            .object_value()
-            .ok_or_else(|| format!("`{META_FILE}` is not a JSON object"))?;
-        for key in ["declaredDeps", "allow"] {
-            if let Some(prop) = object.get(key) {
-                prop.remove();
-            }
-        }
-        Ok(root.to_string())
+        ScopeHelpers::remove_meta_keys(raw, &["declaredDeps", "allow", "oneLiner"])
     }
 }
 
@@ -162,7 +152,9 @@ mod tests {
         let connor = std::fs::read_to_string(dir.join("a/.connor.jsonc")).unwrap();
         assert!(connor.starts_with("// keep me\n"), "{connor}");
         assert!(
-            !connor.contains("declaredDeps") && !connor.contains("\"allow\""),
+            !connor.contains("declaredDeps")
+                && !connor.contains("\"allow\"")
+                && !connor.contains("oneLiner"),
             "{connor}"
         );
         assert!(connor.contains("\"status\": \"approved\""), "{connor}");

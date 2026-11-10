@@ -16,12 +16,12 @@ Every folder with a `Cargo.toml` or a `package.json` must be a component (C0001)
 
 ## `.connor.jsonc`
 
-JSON with comments. Only `title` and `oneLiner` are required.
+JSON with comments. Only `title` is required.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `title` | string | Short name. Required. |
-| `oneLiner` | string | One sentence. Required. |
+| `oneLiner` | string | One sentence. Optional: the `purpose` in `.connor.md` is the source of the summary line, and `oneLiner` is read only when the spec has no `purpose`. When both exist and differ, `connor check` gives the warning C0026 and `--fix` removes `oneLiner`. `connor init` does not write it. |
 | `paragraph` | string | Longer description, shown in the UI. |
 | `spec` | string[] | Short statements about the component, shown in the UI. Not checked. |
 | `status` | string | `draft` (written by `connor init` or by the model) or `approved`. Any other value is an error. The web UI shows it. |
@@ -43,7 +43,6 @@ An example (the `crates/core` component of a small workspace):
 // core: shared library (JSONC: comments allowed)
 {
   "title": "core",
-  "oneLiner": "Shared library used by the app binary.",
   "paragraph": "Pure functions. No I/O, no network.",
   "spec": ["No I/O", "Every public function has a test"],
   "status": "approved",
@@ -110,7 +109,7 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | Statement | Meaning |
 | --- | --- |
 | `component <folder>` | First line. Must be the folder that holds the file. |
-| `purpose "<text>"` | One-line purpose. |
+| `purpose "<text>"` | One-line purpose: the component's summary line (chart card, thread scope, `connor check` lists). Chart revisions write it here. |
 | `uses <folder>, <folder>` | Components this one may depend on. Each real dependency must be listed (C0004); each entry must be used (C0005). |
 | `never <folder>, <folder>` | Components this one must not depend on, directly or through other components, including folders inside them (C0010). |
 | `never direct <folder>, <folder>` | Same, but only for direct dependencies. Chains through other components are not reported. |

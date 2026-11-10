@@ -58,6 +58,14 @@ pub struct Intent {
 }
 
 impl Component {
+    /// The summary line: the spec `purpose` (its one source), else the `oneLiner`.
+    pub fn summary(&self) -> Option<String> {
+        let purpose = self.spec.as_ref().and_then(|s| s.purpose.clone());
+        purpose
+            .or_else(|| self.meta.as_ref().and_then(|m| m.one_liner.clone()))
+            .filter(|s| !s.trim().is_empty())
+    }
+
     /// `None` when neither file could be read.
     pub fn intent(&self) -> Option<Intent> {
         if let Some(spec) = &self.spec {
@@ -104,6 +112,15 @@ impl Component {
             allows: meta.allow.iter().map(|a| (a.clone(), None)).collect(),
         })
     }
+}
+
+/// The spec `purpose` as loading sees it.
+#[derive(Clone, Copy)]
+enum Purpose<'a> {
+    /// No spec, or a valid spec: its `purpose`, if any.
+    Known(Option<&'a str>),
+    /// The spec does not parse.
+    Unknown,
 }
 
 /// What the walk records for one folder.
@@ -162,7 +179,7 @@ impl ComponentHelpers {
                     code: Code::C0001,
                     message: format!("folder `{}` has {what} but no `{META_FILE}` file", f.folder),
                     help: Some(format!(
-                        "add `{}` with `title` and `oneLiner`",
+                        "add `{}` with `title` (and `purpose` in `.connor.md`)",
                         Self::rel_file(&f.folder, META_FILE)
                     )),
                     component: enclosing,
@@ -285,20 +302,28 @@ impl ComponentHelpers {
                 path: path.display().to_string(),
                 source,
             })?;
+            let spec_errors = diagnostics.len();
+            let spec = if facts.has_spec {
+                Self::load_spec(workspace_root, &facts.folder, &mut diagnostics)?
+            } else {
+                None
+            };
+            let purpose = match &spec {
+                Some(spec) => Purpose::Known(spec.purpose.as_deref()),
+                // A spec that does not parse already has C0008; its purpose is unknown.
+                None if diagnostics.len() > spec_errors => Purpose::Unknown,
+                None => Purpose::Known(None),
+            };
             let meta = match Self::parse_meta(&file, &raw) {
                 Ok(meta) => {
-                    diagnostics.extend(Self::missing_fields(&file, &meta));
+                    diagnostics.extend(Self::missing_fields(&file, &meta, purpose));
+                    diagnostics.extend(Self::summary_twice(&facts.folder, &meta, purpose));
                     Some(meta)
                 }
                 Err(diagnostic) => {
                     diagnostics.push(diagnostic);
                     None
                 }
-            };
-            let spec = if facts.has_spec {
-                Self::load_spec(workspace_root, &facts.folder, &mut diagnostics)?
-            } else {
-                None
             };
             if spec.is_some()
                 && let Some(meta) = &meta
@@ -331,7 +356,7 @@ impl ComponentHelpers {
                     facts.folder
                 ),
                 help: Some(format!(
-                    "add `{}` with `title` and `oneLiner`",
+                    "add `{}` with `title` (and `purpose` in `.connor.md`)",
                     Self::rel_file(&facts.folder, META_FILE)
                 )),
                 component: None,
@@ -403,7 +428,43 @@ impl ComponentHelpers {
             .map_err(|err| invalid(None, format!("invalid `{META_FILE}` content: {err}")))
     }
 
-    fn missing_fields(file: &str, meta: &ConnorFolderMeta) -> Vec<Diagnostic> {
+    /// C0026: `oneLiner` and the spec `purpose` both exist and differ. `purpose` is the
+    /// one source; `connor check --fix` removes `oneLiner`.
+    fn summary_twice(
+        folder: &str,
+        meta: &ConnorFolderMeta,
+        purpose: Purpose<'_>,
+    ) -> Option<Diagnostic> {
+        let Purpose::Known(Some(purpose)) = purpose else {
+            return None;
+        };
+        let one_liner = meta.one_liner.as_deref()?;
+        if one_liner.trim().is_empty() || one_liner.trim() == purpose.trim() {
+            return None;
+        }
+        Some(Diagnostic {
+            file: Self::rel_file(folder, META_FILE),
+            line: None,
+            code: Code::C0026,
+            message: format!(
+                "`oneLiner` differs from the `purpose` in `{SPEC_FILE}`: \"{}\" against \"{}\"",
+                one_liner.trim(),
+                purpose.trim()
+            ),
+            help: Some(format!(
+                "`purpose` is the source: remove `oneLiner` from `{META_FILE}` (`connor check --fix` does it)"
+            )),
+            component: Some(folder.to_string()),
+            target: Some(folder.to_string()),
+            stage: Stage::Metadata,
+        })
+    }
+
+    fn missing_fields(
+        file: &str,
+        meta: &ConnorFolderMeta,
+        purpose: Purpose<'_>,
+    ) -> Vec<Diagnostic> {
         let empty = |command: &[String]| command.first().is_none_or(|p| p.trim().is_empty());
         let hooks = meta.hooks.iter().map(|h| ("hook", h.command.as_slice()));
         let checks = meta.checks.iter().map(|c| ("check", c.command.as_slice()));
@@ -428,15 +489,22 @@ impl ComponentHelpers {
                 target: None,
                 stage: Stage::Metadata,
             });
-        [("title", &meta.title), ("oneLiner", &meta.one_liner)]
+        let blank = |value: Option<&str>| value.is_none_or(|v| v.trim().is_empty());
+        // `oneLiner` is optional when the spec has a `purpose` (or the spec is broken).
+        let summary_missing =
+            blank(meta.one_liner.as_deref()) && matches!(purpose, Purpose::Known(p) if blank(p));
+        [
+            ("title", blank(meta.title.as_deref()), "add a non-empty `\"title\"` string".to_string()),
+            ("oneLiner", summary_missing, format!("add `purpose \"<one line>\"` to the ```connor block of `{SPEC_FILE}`, or a non-empty `\"oneLiner\"` string")),
+        ]
             .into_iter()
-            .filter(|(_, value)| value.as_deref().is_none_or(|v| v.trim().is_empty()))
-            .map(|(field, _)| Diagnostic {
+            .filter(|(_, missing, _)| *missing)
+            .map(|(field, _, help)| Diagnostic {
                 file: file.to_string(),
                 line: None,
                 code: Code::C0002,
                 message: format!("missing required field `{field}`"),
-                help: Some(format!("add a non-empty `\"{field}\"` string")),
+                help: Some(help),
                 component: None,
                 target: None,
                 stage: Stage::Metadata,
@@ -472,7 +540,7 @@ mod tests {
             r#"{ "title": "T", "oneLiner": "O", "mcp": { "docs": { "command": [] }, "ok": { "command": ["docs-mcp"] } } }"#,
         )
         .unwrap();
-        let found = ComponentHelpers::missing_fields(file, &meta);
+        let found = ComponentHelpers::missing_fields(file, &meta, Purpose::Known(None));
         let messages: Vec<(Code, &str)> =
             found.iter().map(|d| (d.code, d.message.as_str())).collect();
         assert_eq!(

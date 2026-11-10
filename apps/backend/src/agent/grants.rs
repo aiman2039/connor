@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::thread::AgentThread;
 use crate::scope::{META_FILE, ScopeHelpers};
-use crate::spec::SPEC_FILE;
+use crate::spec::{SPEC_FILE, SpecParser};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -169,9 +169,13 @@ impl GrantHelpers {
                     .ok()
                     .flatten()?;
                 Some(ScopeLink {
+                    one_liner: SpecParser::summary(
+                        workspace_root,
+                        &folder,
+                        meta.one_liner.as_deref(),
+                    ),
                     folder,
                     title: meta.title,
-                    one_liner: meta.one_liner,
                 })
             })
             .collect();

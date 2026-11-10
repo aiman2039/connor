@@ -42,7 +42,7 @@ fn md(dsl: &str) -> String {
 fn stale() -> crate::scope::TestRepo {
     fixture(&[
         (".connor.jsonc", META),
-        ("a/.connor.jsonc", META),
+        ("a/.connor.jsonc", "{ \"title\": \"A\" }"),
         ("a/.connor.md", SPEC),
         ("b/.connor.jsonc", META),
     ])
@@ -129,7 +129,7 @@ fn c0001_creates_draft_metadata_with_init() {
     );
     assert_eq!(
         plan.todo,
-        ["replace the placeholder `oneLiner` in `tool/.connor.jsonc`"]
+        ["replace the placeholder `purpose` in `tool/.connor.md`"]
     );
     assert_eq!(
         plan.fixed[1].change,
@@ -249,5 +249,27 @@ fn real_index_fix_uses_declares_the_dependency() {
     let plan = plan(&dir, &report, true);
     FixHelpers::write(&dir, &plan).unwrap();
     assert_eq!(read(&dir, "a/.connor.md"), md("component a\nuses b\n"));
+    assert!(check(&dir).diagnostics.is_empty());
+}
+
+#[test]
+fn a_one_liner_that_differs_from_purpose_is_removed() {
+    let dir = fixture(&[
+        (".connor.jsonc", META),
+        (
+            "a/.connor.jsonc",
+            "// keep\n{\n  \"title\": \"A\",\n  \"oneLiner\": \"old\",\n  \"status\": \"draft\"\n}\n",
+        ),
+        ("a/.connor.md", &md("component a\npurpose \"new\"\n")),
+    ]);
+    let report = check(&dir);
+    assert_eq!(codes(&report.diagnostics), [Code::C0026]);
+    let plan = plan(&dir, &report, false);
+    assert_eq!(plan.fixed[0].code, Code::C0026);
+    FixHelpers::write(&dir, &plan).unwrap();
+    assert_eq!(
+        read(&dir, "a/.connor.jsonc"),
+        "// keep\n{\n  \"title\": \"A\",\n  \"status\": \"draft\"\n}\n"
+    );
     assert!(check(&dir).diagnostics.is_empty());
 }

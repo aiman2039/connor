@@ -5945,6 +5945,12 @@
         "signature": "pub fn intent(&self) -> Option<Intent>"
       },
       {
+        "path": "connor_backend::check::components::Component",
+        "kind": "Method",
+        "name": "summary",
+        "signature": "pub fn summary(&self) -> Option<String>"
+      },
+      {
         "path": "connor_backend::check::components::Declared",
         "kind": "Field",
         "name": "direct",
@@ -6225,6 +6231,12 @@
         "kind": "EnumMember",
         "name": "C0025",
         "signature": "C0025"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0026",
+        "signature": "C0026"
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
@@ -8838,7 +8850,7 @@
         "path": "connor_backend::init::InitHelpers",
         "kind": "StaticMethod",
         "name": "connor_text",
-        "signature": "pub fn connor_text(title: &str, one_liner: &str) -> String"
+        "signature": "pub fn connor_text(title: &str, one_liner: Option<&str>) -> String"
       },
       {
         "path": "connor_backend::init::InitHelpers",
@@ -15463,6 +15475,12 @@
       {
         "path": "connor_backend::scope::ScopeHelpers",
         "kind": "StaticMethod",
+        "name": "remove_meta_keys",
+        "signature": "pub fn remove_meta_keys(raw: &str, keys: &[&str]) -> Result<String, String>"
+      },
+      {
+        "path": "connor_backend::scope::ScopeHelpers",
+        "kind": "StaticMethod",
         "name": "secret_name",
         "signature": "pub fn secret_name(name: &str) -> bool"
       },
@@ -16411,6 +16429,12 @@
         "signature": "pub fn remove_uses(text: &str, folder: &str, target: &str) -> Option<String>"
       },
       {
+        "path": "connor_backend::spec::editor::SpecEditor",
+        "kind": "StaticMethod",
+        "name": "set_purpose",
+        "signature": "pub fn set_purpose(text: &str, folder: &str, purpose: &str) -> Option<String>"
+      },
+      {
         "path": "connor_backend::spec::expiry",
         "kind": "Struct",
         "name": "SpecDate",
@@ -16781,6 +16805,18 @@
         "kind": "StaticMethod",
         "name": "parse_dsl",
         "signature": "pub fn parse_dsl(text: &str, folder: &str) -> Result<Spec, Vec<SpecError>>"
+      },
+      {
+        "path": "connor_backend::spec::parser::SpecParser",
+        "kind": "StaticMethod",
+        "name": "read_purpose",
+        "signature": "pub fn read_purpose(workspace_root: &std::path::Path, folder: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::parser::SpecParser",
+        "kind": "StaticMethod",
+        "name": "summary",
+        "signature": "pub fn summary(workspace_root: &std::path::Path, folder: &str, one_liner: Option<&str>) -> Option<String>"
       }
     ],
     "apps/backend/src/text": [
