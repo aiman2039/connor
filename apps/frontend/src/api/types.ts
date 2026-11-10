@@ -507,7 +507,12 @@ export interface CheckClaim {
   witness?: WitnessHop[];
   /** A `never direct` claim (chains through other components do not count). */
   direct?: boolean;
+  /** A `holds` claim whose `by` lines all name usable tests: its strongest test's tier. */
+  tier?: EvidenceTier;
 }
+
+/** How strong the evidence of a `holds` claim is (see `docs/check.md`). */
+export type EvidenceTier = 'example' | 'property' | 'proof';
 
 /** One reference of a witness path: `from` calls or uses `to` at `file:line`. */
 export interface WitnessHop {

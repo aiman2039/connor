@@ -172,3 +172,36 @@ fn verdicts_come_from_results_and_passes_are_cached_by_key() {
     std::fs::write(dir.join("a/src/lib.rs"), "pub fn f() { }\n").unwrap();
     assert!(run(&EvidenceMode::Cached).proven.is_empty());
 }
+
+#[test]
+fn kani_harnesses_run_with_cargo_kani_or_stay_unchecked_without_it() {
+    let dir = crate::scope::TestRepo::new("evidence-kani");
+    let kani = TestTarget::Kani {
+        dir: "a".to_string(),
+        harness: "proofs::no_overflow".to_string(),
+    };
+    let runner = Scripted {
+        calls: Mutex::new(Vec::new()),
+        answer: |argv| RunOutput {
+            success: argv.iter().any(|a| a == "proofs::no_overflow"),
+            text: "VERIFICATION:- SUCCESSFUL".to_string(),
+        },
+    };
+    let ran = Runs::execute(&dir, &runner, &[&kani], None);
+    assert_eq!(ran, [(&kani, TestResult::Passed)]);
+    assert_eq!(
+        runner.calls.lock().unwrap()[0].join(" "),
+        "cargo kani --harness proofs::no_overflow"
+    );
+    // #633: a missing `cargo-kani` is not a failure; nothing runs.
+    let why = "evidence not run: cargo-kani is not installed".to_string();
+    let ran = Runs::execute(&dir, &runner, &[&kani], Some(why.clone()));
+    assert_eq!(ran, [(&kani, TestResult::NotRun(why))]);
+    assert_eq!(runner.calls.lock().unwrap().len(), 1);
+    assert_eq!(
+        Runs::kani_missing(&[&rust("a::t")]),
+        None,
+        "no harness, no lookup"
+    );
+    assert_eq!(kani.text(), "kani proofs::no_overflow");
+}

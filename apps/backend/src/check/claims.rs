@@ -119,6 +119,11 @@ pub struct Claim {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub direct: bool,
+    /// A `holds` claim whose every `by` line names a usable test: how strong its strongest
+    /// test is (`example`, `property`, `proof`). Absent on other claims.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub tier: Option<super::evidence::EvidenceTier>,
 }
 
 /// One reference of a witness path: `from` calls or uses `to` at `file:line`.
@@ -473,6 +478,7 @@ impl Judge<'_> {
             detail,
             witness,
             direct: false,
+            tier: None,
         }
     }
 
@@ -520,6 +526,7 @@ impl Judge<'_> {
             detail,
             witness: Vec::new(),
             direct: dep.direct,
+            tier: None,
         }
     }
 
@@ -581,6 +588,7 @@ impl Judge<'_> {
             detail,
             witness,
             direct: false,
+            tier: None,
         }
     }
 
@@ -632,6 +640,7 @@ impl Judge<'_> {
             detail,
             witness,
             direct: false,
+            tier: None,
         }
     }
 
@@ -709,6 +718,7 @@ impl Judge<'_> {
                     detail,
                     witness: Vec::new(),
                     direct: false,
+                    tier: None,
                 }
             })
             .collect()

@@ -85,7 +85,7 @@ export type SpecEvidence = { test: SpecEvidenceTest, line: number, };
 /**
  * The test a `by` line names.
  */
-export type SpecEvidenceTest = { "kind": "symbol", endpoint: SpecEndpoint, } | { "kind": "titled", file: string, title: string, };
+export type SpecEvidenceTest = { "kind": "symbol", endpoint: SpecEndpoint, } | { "kind": "titled", file: string, title: string, } | { "kind": "kani", endpoint: SpecEndpoint, };
 
 /**
  * `unverified "<text>" reason "<why>"`.

@@ -3,6 +3,7 @@
 
 use super::super::claims::{Claim, ClaimKind, ClaimsInput, Verdict, Witnesses};
 use super::super::diagnostic::{Code, Diagnostic, Stage};
+use super::EvidenceTier;
 use crate::scope::META_FILE;
 use crate::spec::{ClaimIds, Evidence, Holds, Quote, SPEC_FILE, Spec, Unverified};
 
@@ -86,8 +87,10 @@ impl StatementClaims {
 
     /// Applies the evidence results: a statement whose every test passed at the current
     /// key is `proven`; one that did not run says why. A violated claim stays violated.
+    /// Every statement with usable tests gets its tier.
     pub(in crate::check) fn apply(claims: &mut [Claim], evidence: &super::run::EvidenceOutcome) {
         for claim in claims.iter_mut().filter(|c| c.kind == ClaimKind::Holds) {
+            claim.tier = evidence.tiers.get(&claim.id).copied();
             if !matches!(claim.verdict, Verdict::Unchecked { .. }) {
                 continue;
             }
@@ -99,7 +102,9 @@ impl StatementClaims {
         }
     }
 
-    /// `; holds: 12 proven, 0 violated, 3 not run; 40 unverified`, empty without statements.
+    /// `; holds: 12 proven, 0 violated, 3 not run (tiers: 13 example, 1 property, 1 proof);
+    /// 40 unverified`, empty without statements. The tiers part is absent when no claim
+    /// has one.
     pub(in crate::check) fn summary(claims: &[Claim]) -> String {
         let holds: Vec<&Claim> = claims
             .iter()
@@ -113,8 +118,19 @@ impl StatementClaims {
             return String::new();
         }
         let state = |name: &str| holds.iter().filter(|c| c.verdict.name() == name).count();
+        let tier = |tier: EvidenceTier| holds.iter().filter(|c| c.tier == Some(tier)).count();
+        let tiers = if holds.iter().any(|c| c.tier.is_some()) {
+            format!(
+                " (tiers: {} example, {} property, {} proof)",
+                tier(EvidenceTier::Example),
+                tier(EvidenceTier::Property),
+                tier(EvidenceTier::Proof)
+            )
+        } else {
+            String::new()
+        };
         format!(
-            "; holds: {} proven, {} violated, {} not run; {unverified} unverified",
+            "; holds: {} proven, {} violated, {} not run{tiers}; {unverified} unverified",
             state("proven"),
             state("violated"),
             state("unchecked")
@@ -204,6 +220,7 @@ impl StatementClaims {
             detail: None,
             witness: Vec::new(),
             direct: false,
+            tier: None,
         }
     }
 }
@@ -280,6 +297,18 @@ mod tests {
             "; holds: 0 proven, 2 violated, 1 not run; 1 unverified"
         );
         assert_eq!(StatementClaims::summary(&[]), "");
+        let mut tiered = claims.clone();
+        let evidence = super::super::run::EvidenceOutcome {
+            tiers: [(ClaimIds::statement("a", "ok"), EvidenceTier::Property)].into(),
+            ..Default::default()
+        };
+        StatementClaims::apply(&mut tiered, &evidence);
+        let ok = tiered.iter().find(|c| c.label == "holds \"ok\"").unwrap();
+        assert_eq!(ok.tier, Some(EvidenceTier::Property));
+        assert_eq!(
+            StatementClaims::summary(&tiered),
+            "; holds: 0 proven, 2 violated, 1 not run (tiers: 0 example, 1 property, 0 proof); 1 unverified"
+        );
         let early = StatementClaims::build(&spec, &input(Some("stage 4 did not run".to_string())));
         let ok = early.iter().find(|c| c.label == "holds \"ok\"").unwrap();
         assert!(

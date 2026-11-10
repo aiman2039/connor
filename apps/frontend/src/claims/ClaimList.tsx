@@ -15,6 +15,20 @@ export function claimNote(claim: Pick<CheckClaim, 'verdict' | 'detail' | 'witnes
   return claim.detail ?? '';
 }
 
+/** What the tier chip of a `holds` claim says on hover; `''` for a claim with no tier. */
+export function tierTitle(claim: Pick<CheckClaim, 'tier'>): string {
+  switch (claim.tier) {
+    case 'example':
+      return 'Evidence tier: example (plain tests)';
+    case 'property':
+      return 'Evidence tier: property (a property-based test: proptest, quickcheck, bolero or fast-check)';
+    case 'proof':
+      return 'Evidence tier: proof (a Kani bounded model-checking harness)';
+    default:
+      return '';
+  }
+}
+
 /** `allowed: <reason> (until 2027-01-31, issue #12)`: an `allow` with its end and issue. */
 export function allowedText(allow: Pick<CheckException, 'reason' | 'until' | 'issue'>): string {
   const extra = [allow.until && `until ${allow.until}`, allow.issue && `issue ${allow.issue}`].filter(Boolean);
@@ -47,6 +61,11 @@ export function ClaimList({ groups, exceptions = [], home, onOpen, actions }: Pr
                 <li key={claim.id} className="claim-row">
                   <div className="claim-row-head">
                     <span className={`flow-verdict verdict-${claim.verdict.state}`}>{claim.verdict.state}</span>
+                    {claim.tier && (
+                      <span className={`claim-tier tier-${claim.tier}`} title={tierTitle(claim)}>
+                        {claim.tier}
+                      </span>
+                    )}
                     <button
                       className="linkish mono claim-label"
                       title={`Open ${claim.file}${claim.line !== null ? `:${claim.line}` : ''}`}

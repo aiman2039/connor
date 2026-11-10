@@ -230,6 +230,7 @@ impl Judge<'_> {
             detail,
             witness,
             direct: false,
+            tier: None,
         }
     }
 }

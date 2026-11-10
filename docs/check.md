@@ -38,6 +38,16 @@ C0032. CI runs it with `--evidence`. Without the flag the check runs no tests: a
 {"component"?}` runs the evidence of one component (all when absent) and gives the same
 reply; the chart's `Run evidence` button on a card uses it.
 
+Each `holds` claim whose `by` lines all name usable tests has a `tier`, the strength of its
+strongest test: `example` (a plain `#[test]` or vitest test), `property` (the test's code
+references `proptest`, `quickcheck`, `bolero` or `fast-check`, read from the SCIP external
+references of the index, not from the text) or `proof` (a Kani harness, `by kani
+<folder>.<harness>`). `--evidence` runs a harness with `cargo kani --harness <harness>` in
+the crate folder, in the sandbox and only in a trusted repo. When `cargo-kani` is not
+installed, the harness does not run and the claim is `unchecked` (`why` says how to install
+it), never `violated`. The Web UI shows the tier as a chip next to the verdict in the
+claims panel and the inspector's Rules section.
+
 C0007 (unused `allow`) is reported with the stage of the code it names. For example, an
 unused `allow C0004` shows up only once stage 3 runs.
 
@@ -187,7 +197,9 @@ index was obtained and the verdict counts of the claims (see below) to the text 
     claims: 40 proven, 0 violated, 0 open, 0 excepted, 0 unchecked
 
 With `holds` or `unverified` statements the line goes on:
-`; holds: 12 proven, 0 violated, 3 not run; 40 unverified`.
+`; holds: 12 proven, 0 violated, 3 not run (tiers: 13 example, 1 property, 1 proof); 40 unverified`
+(the tiers part only when a claim has a tier). A `holds` claim in the `-v` list shows its
+tier in brackets: ``unchecked a: `holds "x"` [property]: evidence not run``.
 
 With coverage (see "Spec coverage" below), `-v` also prints
 `coverage: entries 1/104 in flows (required) · boundary 38/53 (required) · …`.

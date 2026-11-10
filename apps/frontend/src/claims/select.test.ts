@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CheckClaim, CheckException } from '../api/types.js';
-import { claimNote } from './ClaimList.js';
+import { claimNote, tierTitle } from './ClaimList.js';
 import { claimsForCard, claimsForEdge } from './select.js';
 
 function claim(partial: Partial<CheckClaim> & Pick<CheckClaim, 'id' | 'kind' | 'from' | 'to'>): CheckClaim {
@@ -86,6 +86,15 @@ describe('claimsForEdge', () => {
     const rules = claimsForEdge(claims, exceptions, { from: 'b', to: 'a' }, ['a', 'b']);
     expect(rules.groups.flatMap((g) => g.claims.map((c) => c.id))).toEqual(['o1']);
     expect(rules.exceptions.map((e) => e.reason)).toEqual(['other way']);
+  });
+});
+
+describe('tierTitle', () => {
+  it('names the evidence tier of a holds claim', () => {
+    expect(tierTitle({ tier: 'example' })).toContain('example');
+    expect(tierTitle({ tier: 'property' })).toContain('fast-check');
+    expect(tierTitle({ tier: 'proof' })).toContain('Kani');
+    expect(tierTitle({})).toBe('');
   });
 });
 
