@@ -5,6 +5,7 @@ import type { CheckDiagnostic } from '../api/types.js';
 import { OVERLAY_STYLE, type OverlayEdge } from '../chart/claims.js';
 import { Popover } from '../ui/Popover.js';
 import { edgeFindings } from './findingCodes.js';
+import { FixFinding } from '../fixthread/FixButtons.js';
 
 interface Props {
   edge: OverlayEdge;
@@ -34,6 +35,7 @@ export function EdgeFindings({ edge, diagnostics, openFileAt }: Props) {
                   {d.message}
                 </button>
                 {d.help && <p className="muted">{d.help}</p>}
+                <FixFinding finding={d} />
               </div>
             ))}
           </li>

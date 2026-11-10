@@ -45,6 +45,7 @@ import { COMPARE_STYLE, FLOW_STEP_STYLE } from './lens/legend.js';
 import { ChartToolbar } from './lens/ChartToolbar.js';
 import { LENSES, lensLegend, lensView, needsCheck } from './lens/lens.js';
 import { useLens } from './lens/useLens.js';
+import { FixThreadContext, useFixThreads } from './fixthread/FixButtons.js';
 import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, runtimeOverlay, runtimeSummary } from './chart/runtimeView.js';
 import { FlowPlayback } from './flowplay/FlowPlayback.js';
 import { useThreadMapData } from './threadmap/ThreadControls.js';
@@ -890,6 +891,16 @@ export default function App() {
       notifyError(e);
     }
   }
+
+  // `Open a thread to fix` on a finding or claim: a thread scoped to the owning component.
+  const fixThreads = useFixThreads(agentThreads, {
+    open: (threadId) => {
+      setAgentRequest({ scope: '.', goal: '', threadId, nonce: Date.now() });
+      setRightTab('agent');
+    },
+    refresh: () => refreshAgentThreads(),
+    onError: notifyError,
+  });
 
   async function openScopedThreadForNode(node: FlowNode) {
     await openQueueAtScope(scopeForNode(node), `Scope: ${node.title}`);
@@ -2014,6 +2025,7 @@ export default function App() {
 
 
   return (
+    <FixThreadContext.Provider value={fixThreads}>
     <div className="app">
       <header className="topbar">
         <div className="brand">
@@ -2880,5 +2892,6 @@ export default function App() {
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} title={menu.title} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
+    </FixThreadContext.Provider>
   );
 }

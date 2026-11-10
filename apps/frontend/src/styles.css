@@ -946,6 +946,15 @@ button.scope-switch {
   gap: 8px;
 }
 
+.fix-ends {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: var(--fs-sm);
+}
+.fix-thread.open {
+  color: var(--ok);
+}
 .edge-finding {
   margin-top: 4px;
 }

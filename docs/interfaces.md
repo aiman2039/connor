@@ -132,6 +132,16 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     reviewed. "Refresh stale" asks the model to rewrite stale descriptions (saved as
     `draft`).
   - Trace: walk calls and data flow from the selected node.
+- **Open a thread to fix**: every finding (the edge inspector, the card inspector's
+  Findings) and every claim that is not proven (a `holds` or `unverified` statement with
+  no proof, a violated or open claim; the inspector Rules section and the Claims tab) has
+  `Open a thread to fix`. It starts a thread scoped to the owning component: goal = the
+  finding in one line (`Remove the call from check to llm (C0010)`, `Write a test that
+  proves "<statement>"`), and a `[context]` note with the finding, the witness path and
+  the `connor check --explain` page. When either side can change (C0019 a hidden symbol,
+  C0024 a layer break), both ends are offered, each with the rule it changes. A goal that
+  already has an open thread shows `thread open` (it opens that thread). Approval
+  findings (C0027, C0028) are never offered: only the owner approves.
 - **Chart follows check**: only edges `connor check` counts (resolved SCIP references and
   manifest lines) can show a violation. Edges it does not count (an import name, an HTTP
   path, a model edge such as backend `serves` frontend, approved or not) are drawn faint and
