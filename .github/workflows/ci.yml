@@ -36,7 +36,12 @@ jobs:
           sudo apt-get install -y bubblewrap
           # Ubuntu 24.04 blocks unprivileged user namespaces, and bwrap needs them.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: cargo test --workspace
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # nextest reads .config/nextest.toml: indexer tests run at most 3 at once.
+      - run: cargo nextest run --workspace
+      - run: cargo test --workspace --doc
 
   rust-macos:
     name: Rust tests (macOS, Seatbelt)
@@ -50,7 +55,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      - run: cargo test --workspace
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - run: cargo nextest run --workspace
+      - run: cargo test --workspace --doc
 
   frontend:
     name: Frontend (build, test)
