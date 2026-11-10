@@ -1,0 +1,326 @@
+import type { AgentThreadView, CommandSpec, PromptPreview } from '../../api/types.js';
+import { contextChip } from '../../api/agentModels.js';
+import { CommandList } from '../../commands/CommandMenu.js';
+import { completion, moveSelection } from '../../commands/commands.js';
+import { todoMark, todoSummary } from '../../commands/modeCommands.js';
+import type { AgentCenterTab } from '../AgentCenterView.js';
+import { wrapChip } from '../agentView.js';
+import type { QueuedMessage } from '../composerInput.js';
+import { HistorySearch } from '../HistorySearch.js';
+import { imageCaption, imageFiles, removeImage } from '../imageAttach.js';
+import { composerPlaceholder, isCommandLine } from './panelLogic.js';
+import type { ComposerState } from './useComposer.js';
+
+interface Props {
+  thread: AgentThreadView;
+  busy: string;
+  running: boolean;
+  error: string;
+  /** The context tabs (they open in the center pane). */
+  tabs: { id: AgentCenterTab; label: string; title: string }[];
+  center: AgentCenterTab | null;
+  setCenter: (update: (cur: AgentCenterTab | null) => AgentCenterTab | null) => void;
+  preview: PromptPreview | null;
+  contextBox: { draft: string | null } | null;
+  setContextBox: (update: { draft: string | null } | null | ((b: { draft: string | null } | null) => { draft: string | null } | null)) => void;
+  saveContext: (text: string) => Promise<void>;
+  composer: ComposerState;
+  queued: QueuedMessage | null;
+  setQueue: (next: QueuedMessage | null) => void;
+  setPlan: (on: boolean) => Promise<void>;
+  stopRun: () => Promise<void>;
+  submit: (text: string) => void;
+  pickCommand: (spec: CommandSpec) => void;
+}
+
+/** The todo list, the context tabs, the attached context, and the message composer. */
+export function Composer(p: Props) {
+  const { thread, busy, running, error, tabs, center, setCenter, preview, contextBox, setContextBox, saveContext, queued, setQueue, setPlan, stopRun, submit, pickCommand } = p;
+  const { input, setInput, hintsOpen, setHintsOpen, setPopup, composerRef, history, setRecall, historySearch, setHistorySearch, setCaret, setMentionPick } = p.composer;
+  const { images, setImages, dragging, setDragging, attachFiles, recallKey, mention, mentionItems, mentionActive, pickMention, popupCommands, popupActive } = p.composer;
+  return (
+    <>
+    {thread.todos && thread.todos.length > 0 && (
+      <details className="agent-todos" open>
+        <summary>{todoSummary(thread.todos)}</summary>
+        <ul>
+          {thread.todos.map((item, i) => (
+            <li key={i} className={`todo-${item.status}`}>
+              <span className="todo-mark" aria-hidden>
+                {todoMark(item.status)}
+              </span>
+              <span>{item.text}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
+    )}
+
+    <div className="agent-composer">
+    <div className="agent-ctx-tabs" role="tablist" aria-label="Context">
+      {tabs.map((t) => (
+        <button
+          key={t.id}
+          role="tab"
+          aria-selected={center === t.id}
+          className={`pill${center === t.id ? ' on' : ''}${t.id === 'wraps' && preview && wrapChip(preview) ? ' warn' : ''}`}
+          title={`${t.title} (opens in the center)`}
+          onClick={() => setCenter((cur) => (cur === t.id ? null : t.id))}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+    {contextChip(thread.pendingContext) && (
+      <div className="agent-context-attached">
+        <button
+          className={`pill context${contextBox ? ' on' : ''}`}
+          aria-expanded={!!contextBox}
+          title="Context that goes with your next message"
+          onClick={() => setContextBox((b) => (b ? null : { draft: null }))}
+        >
+          {contextChip(thread.pendingContext)}
+        </button>
+        {contextBox && (
+          <div className="agent-context-box">
+            {contextBox.draft === null ? (
+              <>
+                <pre>{thread.pendingContext}</pre>
+                <div className="row">
+                  <button className="sm" disabled={!!busy || !!thread.pending} onClick={() => setContextBox({ draft: thread.pendingContext ?? '' })}>
+                    Edit
+                  </button>
+                  <button className="sm danger" disabled={!!busy || !!thread.pending} onClick={() => void saveContext('')}>
+                    Remove
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <textarea
+                  value={contextBox.draft}
+                  aria-label="Attached context"
+                  rows={6}
+                  onChange={(e) => setContextBox({ draft: e.target.value })}
+                />
+                <div className="row">
+                  <button className="sm primary" disabled={!!busy} onClick={() => void saveContext(contextBox.draft ?? '')}>
+                    Save
+                  </button>
+                  <button className="sm" onClick={() => setContextBox({ draft: null })}>
+                    Cancel
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    )}
+    <div
+      className={`agent-input${dragging ? ' dropping' : ''}`}
+      onDragOver={(e) => {
+        if (!Array.from(e.dataTransfer.types).includes('Files')) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        setDragging(false);
+        attachFiles(Array.from(e.dataTransfer.files));
+      }}
+    >
+      {images.length > 0 && (
+        <ul className="agent-thumbs" aria-label="Attached images">
+          {images.map((image) => (
+            <li key={image.id} className="agent-thumb" title={`${image.name} (${imageCaption({ name: image.name, bytes: image.size })})`}>
+              <img src={image.dataUrl} alt={image.name} />
+              <button className="agent-thumb-remove" aria-label={`Remove ${image.name}`} onClick={() => setImages((list) => removeImage(list, image.id))}>
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {historySearch && (
+        <HistorySearch
+          history={history}
+          onPick={(text) => {
+            setInput(text);
+            setRecall(null);
+            setHistorySearch(false);
+            setPopup({ active: 0, closed: true });
+            composerRef.current?.focus();
+          }}
+          onClose={() => {
+            setHistorySearch(false);
+            composerRef.current?.focus();
+          }}
+        />
+      )}
+      {mentionItems.length > 0 && (
+        <div className="command-popup">
+          <ul id="composer-files" className="command-list" role="listbox" aria-label="Files" onMouseDown={(e) => e.preventDefault()}>
+            {mentionItems.map((path, i) => (
+              <li
+                key={path}
+                id={`composer-files-${i}`}
+                role="option"
+                aria-selected={i === mentionActive}
+                className={`command-item${i === mentionActive ? ' active' : ''}`}
+                onMouseEnter={() => setMentionPick({ active: i, closedAt: null })}
+                onClick={() => pickMention(path)}
+              >
+                <span className="command-usage mono">@{path}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {popupCommands.length > 0 && (
+        <div className="command-popup">
+          <CommandList
+            id="composer-commands"
+            label="Commands"
+            commands={popupCommands}
+            active={popupActive}
+            onPick={pickCommand}
+            onHover={(active) => setPopup({ active, closed: false })}
+          />
+        </div>
+      )}
+      <textarea
+        ref={composerRef}
+        value={input}
+        rows={2}
+        placeholder={
+          composerPlaceholder(!!thread.pending, running)
+        }
+        disabled={(!!busy && !running) || !!thread.pending}
+        aria-label="Message"
+        aria-autocomplete="list"
+        aria-controls={popupCommands.length ? 'composer-commands' : undefined}
+        onChange={(e) => {
+          setInput(e.target.value);
+          setCaret(e.target.selectionStart);
+          setPopup({ active: 0, closed: false });
+          setMentionPick((m) => ({ ...m, active: 0 }));
+        }}
+        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+        onPaste={(e) => {
+          const files = imageFiles(Array.from(e.clipboardData.files));
+          if (!files.length) return;
+          e.preventDefault();
+          attachFiles(files);
+        }}
+        onKeyDown={(e) => {
+          if (mentionItems.length > 0 && mention) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              setMentionPick({ active: moveSelection(mentionActive, e.key === 'ArrowDown' ? 1 : -1, mentionItems.length), closedAt: null });
+              return;
+            }
+            if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+              e.preventDefault();
+              pickMention(mentionItems[mentionActive]!);
+              return;
+            }
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              setMentionPick({ active: 0, closedAt: mention.start });
+              return;
+            }
+          }
+          if (popupCommands.length > 0) {
+            const spec = popupCommands[popupActive];
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              setPopup({ active: moveSelection(popupActive, e.key === 'ArrowDown' ? 1 : -1, popupCommands.length), closed: false });
+              return;
+            }
+            if (e.key === 'Tab' && spec) {
+              e.preventDefault();
+              setInput(completion(spec));
+              return;
+            }
+            if (e.key === 'Escape') {
+              // Handled here, so the center view does not close too.
+              e.preventDefault();
+              e.stopPropagation();
+              setPopup({ active: 0, closed: true });
+              return;
+            }
+            if (e.key === 'Enter' && !e.shiftKey && spec) {
+              e.preventDefault();
+              pickCommand(spec);
+              return;
+            }
+          }
+          if (e.key === 'r' && e.ctrlKey && !e.metaKey && !e.altKey) {
+            e.preventDefault();
+            setHistorySearch(true);
+            return;
+          }
+          const plainArrow = (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey;
+          if (plainArrow && recallKey(e.key === 'ArrowUp')) {
+            e.preventDefault();
+            return;
+          }
+          const commandLine = isCommandLine(input);
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || (commandLine && !e.shiftKey))) {
+            e.preventDefault();
+            submit(input);
+          }
+        }}
+      />
+      {queued && queued.thread === thread.id && (
+        <div className="agent-queued" aria-label="Queued message">
+          <span className="agent-queued-label">{queued.count > 1 ? `queued (${queued.count})` : 'queued'}</span>
+          <span className="agent-queued-text" title={queued.text}>
+            {queued.text}
+          </span>
+          <button className="sm agent-queued-drop" aria-label="Drop the queued message" title="Drop the queued message" onClick={() => setQueue(null)}>
+            ×
+          </button>
+        </div>
+      )}
+      {hintsOpen && !running && <div className="agent-hints">Paste or drop images · ↑ history · Ctrl+R search · ⌘K palette · ! run a command</div>}
+      <div className="agent-input-bar">
+        {thread.plan && (
+          <span className="plan-badge" title="Plan mode: the agent reads and proposes; writes and other commands are refused">
+            PLAN
+          </span>
+        )}
+        <span className="muted">{running ? `${busy} · ⌘↵ queues` : '⌘↵ send · / commands · @ files'}</span>
+        {!running && (
+          <button className={`sm ghost agent-hints-toggle${hintsOpen ? ' on' : ''}`} aria-expanded={hintsOpen} aria-label="More shortcuts" title="More shortcuts" onClick={() => setHintsOpen((o) => !o)}>
+            ?
+          </button>
+        )}
+        <button
+          className={`sm plan-toggle${thread.plan ? ' on' : ''}`}
+          aria-pressed={!!thread.plan}
+          disabled={!!busy}
+          title={thread.plan ? 'Plan mode is on: click to let the agent change files (/plan off)' : 'Plan mode: the agent reads and proposes only (/plan)'}
+          onClick={() => void setPlan(!thread.plan)}
+        >
+          Plan
+        </button>
+        {running && (
+          <button className="sm danger" title="Stop the run: a running command or model call ends now" onClick={() => void stopRun()}>
+            Stop
+          </button>
+        )}
+        <button className="sm primary" disabled={(!!busy && !running) || !!thread.pending || (!input.trim() && !images.length)} onClick={() => submit(input)}>
+          {running ? 'Queue' : busy || 'Send'}
+        </button>
+      </div>
+    </div>
+    {error && <div className="agent-error">{error}</div>}
+    </div>
+    </>
+  );
+}

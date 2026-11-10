@@ -1,0 +1,5 @@
+// The agent panel's parts: thread state and actions, slash-command handlers, header, transcript, approvals, composer and dialogs.
+{
+  "title": "connor-frontend-agent-panel",
+  "oneLiner": "The agent panel's parts: thread state and actions, slash-command handlers, header, transcript, approvals, composer and dialogs."
+}
