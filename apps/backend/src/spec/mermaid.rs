@@ -1,9 +1,18 @@
 //! Mermaid export of the specs: one flowchart of components, one sequence diagram per flow.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+use super::arrows::{Arrow, ArrowBudget, ArrowKind};
 use super::{ClaimIds, Endpoint, Spec, StepKind};
+
+const VIOLATED: &str = "violated";
+/// A `violated` arrow (C0003, C0010).
+const RED_LINK: &str = "stroke:#d32f2f,stroke-width:2px";
+/// An `open` arrow: declared, no code behind it (C0005).
+const OPEN_LINK: &str = "stroke-dasharray:4 4";
+/// A component with a `violated` claim (for example C0010, C0012, C0016).
+const RED_NODE: &str = "stroke:#d32f2f,stroke-width:3px";
 
 /// Claim id -> verdict label for a claim that is not proven (`open`, `violated`, …).
 /// A proven claim has no entry and is drawn plain.
@@ -13,12 +22,18 @@ pub struct MermaidHelpers;
 
 impl MermaidHelpers {
     /// Markdown with fenced Mermaid blocks, deterministic for the same specs. With
-    /// `verdicts`, each claim that is not proven carries its verdict.
-    pub fn render(specs: &[Spec], verdicts: Option<&MermaidVerdicts>) -> String {
+    /// `verdicts`, each claim that is not proven carries its verdict and findings are
+    /// marked. Above `max_arrows` arrows (`None`: no limit), child folders collapse into
+    /// their parent component; an arrow with a finding is never hidden.
+    pub fn render(
+        specs: &[Spec],
+        verdicts: Option<&MermaidVerdicts>,
+        max_arrows: Option<usize>,
+    ) -> String {
         let mut specs: Vec<&Spec> = specs.iter().collect();
         specs.sort_by(|a, b| a.component.cmp(&b.component));
         let mut out = String::from("## Components\n\n```mermaid\n");
-        out.push_str(&Self::flowchart(&specs, verdicts));
+        out.push_str(&Self::flowchart(&specs, verdicts, max_arrows));
         out.push_str("```\n");
         for spec in &specs {
             for flow in &spec.flows {
@@ -50,8 +65,7 @@ impl MermaidHelpers {
             .map_or(String::new(), |verdict| format!(" ({verdict})"))
     }
 
-    fn edge_label(verdicts: Option<&MermaidVerdicts>, id: &str, name: Option<&str>) -> String {
-        let verdict = verdicts.and_then(|v| v.get(id));
+    fn label(name: Option<&str>, verdict: Option<&str>) -> String {
         match (name, verdict) {
             (Some(name), Some(verdict)) => format!("|{name}, {verdict}|"),
             (Some(name), None) => format!("|{name}|"),
@@ -84,43 +98,132 @@ impl MermaidHelpers {
         out
     }
 
-    fn flowchart(specs: &[&Spec], verdicts: Option<&MermaidVerdicts>) -> String {
-        let mut ids: BTreeMap<String, String> = BTreeMap::new();
-        let node = |folder: &str, ids: &mut BTreeMap<String, String>| -> String {
-            let next = format!("n{}", ids.len());
-            ids.entry(folder.to_string()).or_insert(next).clone()
+    fn flowchart(
+        specs: &[&Spec],
+        verdicts: Option<&MermaidVerdicts>,
+        max_arrows: Option<usize>,
+    ) -> String {
+        let mut folders: Vec<String> = Vec::new();
+        let mut add = |folder: &str| {
+            if !folders.iter().any(|f| f == folder) {
+                folders.push(folder.to_string());
+            }
         };
-        let mut edges = Vec::new();
+        let verdict = |id: &str| verdicts.and_then(|v| v.get(id)).cloned();
+        let mut arrows = Vec::new();
+        let mut marked = BTreeSet::new();
         for spec in specs {
-            let from = node(&spec.component, &mut ids);
+            add(&spec.component);
             for used in &spec.uses {
-                let id = ClaimIds::uses(&spec.component, &used.folder);
-                edges.push(format!(
-                    "  {from} -->{} {}",
-                    Self::edge_label(verdicts, &id, None),
-                    node(&used.folder, &mut ids)
-                ));
+                add(&used.folder);
+                arrows.push(Arrow {
+                    from: spec.component.clone(),
+                    to: used.folder.clone(),
+                    kind: ArrowKind::Uses,
+                    verdict: verdict(&ClaimIds::uses(&spec.component, &used.folder)),
+                });
             }
             for never in &spec.never {
-                let id = ClaimIds::never(&spec.component, &never.folder);
-                edges.push(format!(
-                    "  {from} -.->{} {}",
-                    Self::edge_label(verdicts, &id, Some("never")),
-                    node(&never.folder, &mut ids)
-                ));
+                add(&never.folder);
+                arrows.push(Arrow {
+                    from: spec.component.clone(),
+                    to: never.folder.clone(),
+                    kind: ArrowKind::Never,
+                    verdict: verdict(&ClaimIds::never(&spec.component, &never.folder)),
+                });
+            }
+            if Self::claim_ids(spec)
+                .iter()
+                .any(|id| verdict(id).as_deref() == Some(VIOLATED))
+            {
+                marked.insert(spec.component.clone());
             }
         }
+        let collapsed =
+            ArrowBudget::apply(&folders, &arrows, &marked, max_arrows.unwrap_or(usize::MAX));
+        let mut ids: BTreeMap<&str, String> = BTreeMap::new();
         let mut out = String::from("flowchart LR\n");
-        let mut nodes: Vec<(&String, &String)> = ids.iter().collect();
-        nodes.sort_by_key(|(_, id)| id[1..].parse::<usize>().unwrap_or(usize::MAX));
-        for (folder, id) in nodes {
-            let _ = writeln!(out, "  {id}[\"{}\"]", Self::escape(folder));
+        for folder in &folders {
+            let shown = collapsed.shown.get(folder).unwrap_or(folder);
+            if ids.contains_key(shown.as_str()) {
+                continue;
+            }
+            let id = format!("n{}", ids.len());
+            let label = match collapsed.inside.get(shown) {
+                Some(n) => format!("{shown} (+{n} inside)"),
+                None => shown.clone(),
+            };
+            let _ = writeln!(out, "  {id}[\"{}\"]", Self::escape(&label));
+            ids.insert(shown, id);
         }
-        for edge in edges {
-            out.push_str(&edge);
-            out.push('\n');
+        let (mut red, mut dashed) = (Vec::new(), Vec::new());
+        for (index, arrow) in collapsed.arrows.iter().enumerate() {
+            let (line, name) = match arrow.kind {
+                ArrowKind::Uses => ("-->", None),
+                ArrowKind::Never => ("-.->", Some("never")),
+            };
+            let count = (arrow.count > 1).then(|| format!("×{}", arrow.count));
+            let name = match (name, count) {
+                (Some(name), Some(count)) => Some(format!("{name} {count}")),
+                (name, count) => name.map(str::to_string).or(count),
+            };
+            let _ = writeln!(
+                out,
+                "  {} {line}{} {}",
+                ids[arrow.from.as_str()],
+                Self::label(name.as_deref(), arrow.verdict.as_deref()),
+                ids[arrow.to.as_str()]
+            );
+            match arrow.verdict.as_deref() {
+                Some(VIOLATED) => red.push(index.to_string()),
+                Some("open") => dashed.push(index.to_string()),
+                _ => {}
+            }
+        }
+        if !red.is_empty() {
+            let _ = writeln!(out, "  linkStyle {} {RED_LINK}", red.join(","));
+        }
+        if !dashed.is_empty() {
+            let _ = writeln!(out, "  linkStyle {} {OPEN_LINK}", dashed.join(","));
+        }
+        if !marked.is_empty() {
+            let marked: Vec<&str> = marked.iter().map(|f| ids[f.as_str()].as_str()).collect();
+            let _ = writeln!(out, "  classDef finding {RED_NODE}");
+            let _ = writeln!(out, "  class {} finding", marked.join(","));
+        }
+        if !collapsed.inside.is_empty() {
+            let folded: usize = collapsed.inside.values().sum();
+            let _ = writeln!(
+                out,
+                "  %% arrow budget {}: {folded} folder(s) drawn inside a parent; {} arrow(s) inside one parent not drawn",
+                max_arrows.unwrap_or_default(),
+                collapsed.hidden
+            );
         }
         out
+    }
+
+    /// Every claim id of a spec, for the node mark.
+    fn claim_ids(spec: &Spec) -> Vec<String> {
+        let c = &spec.component;
+        let mut ids: Vec<String> = spec
+            .uses
+            .iter()
+            .map(|u| ClaimIds::uses(c, &u.folder))
+            .collect();
+        ids.extend(spec.never.iter().map(|n| ClaimIds::never(c, &n.folder)));
+        for flow in &spec.flows {
+            ids.extend((0..flow.steps.len()).map(|i| ClaimIds::flow_step(c, &flow.name, i)));
+        }
+        for machine in &spec.machines {
+            ids.extend(
+                machine
+                    .transitions
+                    .iter()
+                    .map(|t| ClaimIds::transition(c, &machine.name, t)),
+            );
+        }
+        ids
     }
 
     fn sequence(component: &str, flow: &super::Flow, verdicts: Option<&MermaidVerdicts>) -> String {
@@ -143,19 +246,32 @@ impl MermaidHelpers {
             let _ = writeln!(out, "  participant p{index} as {}", Self::escape(folder));
         }
         for (index, step) in flow.steps.iter().enumerate() {
-            let arrow = match step.kind {
-                StepKind::Call => "->>",
-                StepKind::TypeUse => "-->>",
-            };
             let claim = ClaimIds::flow_step(component, &flow.name, index);
+            let verdict = verdicts.and_then(|v| v.get(&claim)).map(String::as_str);
+            // An open step (C0011) ends in a cross: the wire is not connected.
+            let arrow = match (step.kind, verdict == Some("open")) {
+                (StepKind::Call, false) => "->>",
+                (StepKind::TypeUse, false) => "-->>",
+                (StepKind::Call, true) => "-x",
+                (StepKind::TypeUse, true) => "--x",
+            };
+            // A violated step (C0012, C0018) sits in a red box.
+            let violated = verdict == Some(VIOLATED);
+            if violated {
+                out.push_str("  rect rgb(255, 205, 210)\n");
+            }
             let _ = writeln!(
                 out,
-                "  {}{arrow}{}: {}{}",
+                "  {}{}{arrow}{}: {}{}",
+                if violated { "  " } else { "" },
                 id(&step.from.folder),
                 id(&step.to.folder),
                 Self::message(&step.from, &step.to),
                 Self::mark(verdicts, &claim)
             );
+            if violated {
+                out.push_str("  end\n");
+            }
         }
         if let Some(last) = flow.steps.last() {
             for emit in &flow.emits {
@@ -187,6 +303,8 @@ impl MermaidHelpers {
 mod tests {
     use super::*;
     use crate::spec::{ClaimIds, SpecParser};
+
+    const ARROW_BUDGET: usize = 20;
 
     #[test]
     fn renders_flowchart_and_sequences() {
@@ -227,7 +345,10 @@ sequenceDiagram
   Note over p2: emits CheckReport
 ```
 ";
-        assert_eq!(MermaidHelpers::render(&[cli, backend], None), expected);
+        assert_eq!(
+            MermaidHelpers::render(&[cli, backend], None, Some(20)),
+            expected
+        );
     }
 
     #[test]
@@ -245,10 +366,64 @@ sequenceDiagram
             ClaimIds::transition("a", "m", &spec.machines[0].transitions[0]),
             "unchecked".to_string(),
         );
-        let text = MermaidHelpers::render(&[spec], Some(&verdicts));
+        let text = MermaidHelpers::render(&[spec], Some(&verdicts), Some(20));
         assert!(text.contains("n0 -->|open| n1"), "{text}");
         assert!(text.contains("n0 -.->|never, violated| n2"), "{text}");
         assert!(text.contains("x → y (excepted)"), "{text}");
         assert!(text.contains("i --> d: go (unchecked)"), "{text}");
+        // The `never` arrow (C0010) is red, the open `uses` arrow is dashed, and the
+        // component with a violated claim is marked.
+        assert!(text.contains(&format!("linkStyle 1 {RED_LINK}")), "{text}");
+        assert!(text.contains(&format!("linkStyle 0 {OPEN_LINK}")), "{text}");
+        assert!(text.contains("class n0 finding"), "{text}");
+    }
+
+    #[test]
+    fn open_steps_end_in_a_cross_and_violated_steps_sit_in_a_red_box() {
+        let spec = SpecParser::parse_dsl(
+            "component a\nuses b\nflow f\n  a.x -> b.y\n  b.y => b.Z\n  branch a.x -> b.w\n",
+            "a",
+        )
+        .unwrap();
+        let mut verdicts = MermaidVerdicts::new();
+        verdicts.insert(ClaimIds::flow_step("a", "f", 0), "open".to_string());
+        verdicts.insert(ClaimIds::flow_step("a", "f", 1), "open".to_string());
+        verdicts.insert(ClaimIds::flow_step("a", "f", 2), "violated".to_string());
+        let text = MermaidHelpers::render(&[spec], Some(&verdicts), Some(20));
+        assert!(text.contains("  p0-xp1: x → y (open)\n"), "{text}");
+        assert!(text.contains("  p1--xp1: y → Z (open)\n"), "{text}");
+        assert!(
+            text.contains("  rect rgb(255, 205, 210)\n    p0->>p1: x → w (violated)\n  end\n"),
+            "{text}"
+        );
+        // A violated flow step (C0012, C0018) marks its component in the flowchart.
+        assert!(text.contains("class n0 finding"), "{text}");
+    }
+
+    #[test]
+    fn above_the_arrow_budget_children_collapse_but_findings_stay() {
+        let mut dsl = String::from("component app\n");
+        for i in 0..ARROW_BUDGET {
+            dsl.push_str(&format!("uses app/c{i}\n"));
+        }
+        let mut specs = vec![SpecParser::parse_dsl(&dsl, "app").unwrap()];
+        for i in 0..ARROW_BUDGET {
+            let child = format!("component app/c{i}\nuses lib\nnever web\n");
+            specs.push(SpecParser::parse_dsl(&child, &format!("app/c{i}")).unwrap());
+        }
+        let mut verdicts = MermaidVerdicts::new();
+        verdicts.insert(ClaimIds::never("app/c3", "web"), "violated".to_string());
+        let text = MermaidHelpers::render(&specs, Some(&verdicts), Some(ARROW_BUDGET));
+        let all = MermaidHelpers::render(&specs, Some(&verdicts), None);
+        assert!(!all.contains("inside"), "{all}");
+        let flowchart = text.split("```").nth(1).unwrap();
+        let arrows = flowchart.lines().filter(|l| l.contains("--")).count();
+        assert!(arrows <= ARROW_BUDGET, "{flowchart}");
+        // The violated arrow keeps its real ends and its red style.
+        assert!(flowchart.contains("[\"app/c3\"]"), "{flowchart}");
+        assert!(flowchart.contains("-.->|never, violated|"), "{flowchart}");
+        assert!(flowchart.contains("[\"app (+19 inside)\"]"), "{flowchart}");
+        assert!(flowchart.contains("-->|×19|"), "{flowchart}");
+        assert!(flowchart.contains("%% arrow budget 20"), "{flowchart}");
     }
 }

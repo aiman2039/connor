@@ -94,6 +94,10 @@ enum SpecCommands {
         /// Repo root. Default: git top-level of the current directory.
         #[arg(long)]
         root: Option<PathBuf>,
+        /// Above this many arrows, the components diagram collapses child folders into
+        /// their parent component (arrows with findings stay). 0 draws every arrow.
+        #[arg(long, default_value_t = 20)]
+        max_arrows: usize,
     },
     /// Write `.connor.md` for components without one, moving `declaredDeps` and
     /// `allow` out of `.connor.jsonc` (comments and layout of `.connor.jsonc` are kept).
@@ -215,7 +219,9 @@ fn main() -> ExitCode {
         Commands::Acp(args) => AcpCommand::execute(&args),
         Commands::Init(args) => InitCommand::execute(&args),
         Commands::Serve(args) => ServeCommand::execute(&args),
-        Commands::Spec(SpecCommands::Mermaid { root }) => SpecCommand::mermaid(root.as_deref()),
+        Commands::Spec(SpecCommands::Mermaid { root, max_arrows }) => {
+            SpecCommand::mermaid(root.as_deref(), max_arrows)
+        }
         Commands::Spec(SpecCommands::Migrate { root }) => SpecCommand::migrate(root.as_deref()),
         Commands::Spec(SpecCommands::Replay { root, thread }) => {
             SpecCommand::replay(root.as_deref(), thread.as_deref())
@@ -550,7 +556,7 @@ impl SpecCommand {
         })
     }
 
-    fn mermaid(root: Option<&Path>) -> Result<ExitCode, String> {
+    fn mermaid(root: Option<&Path>, max_arrows: usize) -> Result<ExitCode, String> {
         let root = RootHelpers::resolve(root)?;
         let set = CheckHelpers::specs(&root).map_err(|err| err.to_string())?;
         if set.invalid > 0 {
@@ -562,7 +568,14 @@ impl SpecCommand {
         }
         let verdicts = Self::verdicts(&root);
         std::io::stdout()
-            .write_all(MermaidHelpers::render(&set.specs, verdicts.as_ref()).as_bytes())
+            .write_all(
+                MermaidHelpers::render(
+                    &set.specs,
+                    verdicts.as_ref(),
+                    (max_arrows > 0).then_some(max_arrows),
+                )
+                .as_bytes(),
+            )
             .map_err(|err| format!("cannot write output: {err}"))?;
         Ok(ExitCode::SUCCESS)
     }
