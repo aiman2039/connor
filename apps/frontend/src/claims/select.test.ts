@@ -46,6 +46,16 @@ describe('claimsForCard', () => {
     expect(claimNote(statements[0]!)).toBe('needs a recording');
   });
 
+  it('lists forbid rules after the machines and before the statements', () => {
+    const rules = [
+      claim({ id: 'h1', kind: 'holds', from: 'a', to: 'a', label: 'holds "x"' }),
+      claim({ id: 'z1', kind: 'forbid', from: 'a', to: 'a', label: 'forbid panic', verdict: { state: 'violated' }, detail: 'a/lib.rs:2 `forbid panic`: `.unwrap()` in non-test code' }),
+    ];
+    const groups = claimsForCard([...claims, ...rules], 'a');
+    expect(groups.slice(-3).map((g) => g.title)).toEqual(['machine m', 'forbid', 'holds']);
+    expect(claimNote(rules[1]!)).toContain('a/lib.rs:2');
+  });
+
   it('the root card lists every claim once', () => {
     expect(claimsForCard(claims, '.').flatMap((g) => g.claims)).toHaveLength(claims.length);
   });

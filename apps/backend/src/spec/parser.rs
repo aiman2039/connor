@@ -7,8 +7,8 @@ use super::machine::MachineDraft;
 use super::markdown::SpecMarkdown;
 use super::{
     EffectRef, EffectsDecl, Endpoint, EntryPoint, Exposed, Flow, FlowEmit, FlowStep, FolderRef,
-    Generated, Machine, PackageRef, PackageRules, Required, Requirement, Spec, SpecAllow,
-    SpecError, StepKind,
+    Forbid, ForbidRule, Generated, Machine, PackageRef, PackageRules, Required, Requirement, Spec,
+    SpecAllow, SpecError, StepKind,
 };
 use crate::scope::ScopeHelpers;
 
@@ -25,6 +25,7 @@ pub struct SpecParser {
     never: Vec<FolderRef>,
     expose: Vec<Exposed>,
     generated: Vec<Generated>,
+    forbids: Vec<Forbid>,
     allows: Vec<SpecAllow>,
     flows: Vec<Flow>,
     machines: Vec<MachineDraft>,
@@ -108,6 +109,7 @@ impl SpecParser {
             never: Vec::new(),
             expose: Vec::new(),
             generated: Vec::new(),
+            forbids: Vec::new(),
             allows: Vec::new(),
             flows: Vec::new(),
             machines: Vec::new(),
@@ -254,6 +256,19 @@ impl SpecParser {
             }
             "expose" => self.expose(line, rest_col, rest),
             "generated" => self.generated(line, rest_col, rest),
+            "forbid" => match Forbid::parse_line(rest, line) {
+                Ok(rules) => {
+                    for forbid in rules {
+                        if self.forbids.iter().any(|f| f.rule == forbid.rule) {
+                            let rule = forbid.rule.text();
+                            self.error(line, rest_col, &format!("`forbid {rule}` appears twice"));
+                        } else {
+                            self.forbids.push(forbid);
+                        }
+                    }
+                }
+                Err(message) => self.error(line, rest_col, &message),
+            },
             "stability" => self.stability(line, rest_col, rest),
             "require" => self.require(line, rest_col, rest),
             "entry" => match Self::endpoint(rest) {
@@ -289,7 +304,7 @@ impl SpecParser {
             other => self.error(
                 line,
                 1,
-                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, generated, stability, layer, layers, tag, allow, require, entry, acyclic, flow, machine, holds, or unverified"),
+                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, generated, forbid, stability, layer, layers, tag, allow, require, entry, acyclic, flow, machine, holds, or unverified"),
             ),
         }
     }
@@ -388,6 +403,11 @@ impl SpecParser {
 
     /// A folder, a package (`crate:serde`) or an effect (`effect:net`).
     fn allow_target(text: &str) -> Option<String> {
+        // `<rule>:<file or folder>` for a `forbid` finding (C0035).
+        if let Some(rule) = ForbidRule::of_target(text) {
+            let path = text.split_once(':').map_or("", |(_, path)| path);
+            return Self::folder(path).map(|path| format!("{}:{path}", rule.text()));
+        }
         if let Some(name) = text.strip_prefix("effect:") {
             let names = PackageRules::effect_names(name)?;
             return (names.len() == 1).then(|| text.to_string());
@@ -642,6 +662,7 @@ impl SpecParser {
                 never: self.never,
                 expose: self.expose,
                 generated: self.generated,
+                forbids: self.forbids,
                 allows: self.allows,
                 flows: self.flows,
                 machines,

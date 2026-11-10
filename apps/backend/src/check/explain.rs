@@ -39,6 +39,7 @@ impl Code {
             Self::C0028 => C0028,
             Self::C0033 => super::coverage::explain::C0033,
             Self::C0034 => super::coverage::explain::C0034,
+            Self::C0035 => super::forbid::C0035,
             code => super::evidence::explain::page(code),
         }
     }

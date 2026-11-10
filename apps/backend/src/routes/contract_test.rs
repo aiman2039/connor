@@ -185,6 +185,8 @@ fn declaration_list() -> Vec<Declaration> {
         crate::spec::FolderRef,
         crate::spec::Exposed,
         crate::spec::Generated,
+        crate::spec::Forbid,
+        crate::spec::ForbidRule,
         crate::spec::SpecAllow,
         crate::spec::Flow,
         crate::spec::FlowStep,

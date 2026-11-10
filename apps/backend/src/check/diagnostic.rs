@@ -128,11 +128,14 @@ pub enum Code {
     /// Under a root `require boundary|layer|expose|effects|holds`: a component without the
     /// line the rule asks for.
     C0034,
+    /// A construct that a `forbid` rule names (`unsafe`, a panic, indexing, blocking in
+    /// async code) in the component's non-test Rust code.
+    C0035,
 }
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 35] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -167,6 +170,7 @@ impl Code {
         Self::C0032,
         Self::C0033,
         Self::C0034,
+        Self::C0035,
     ];
 
     /// The stage that reports this code. C0007 is reported in the later of
@@ -192,7 +196,8 @@ impl Code {
             | Self::C0023
             | Self::C0024
             | Self::C0027
-            | Self::C0028 => Stage::Dependencies,
+            | Self::C0028
+            | Self::C0035 => Stage::Dependencies,
             Self::C0011 | Self::C0012 | Self::C0016 | Self::C0017 | Self::C0018 => Stage::Flows,
         }
     }
@@ -230,6 +235,7 @@ impl Code {
                 | Self::C0028
                 | Self::C0033
                 | Self::C0034
+                | Self::C0035
         )
     }
 

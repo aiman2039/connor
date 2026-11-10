@@ -21,6 +21,7 @@
 //! tag cli
 //! expose CheckCommand, Phase
 //! generated Phase::Gen by "a build script (build.rs)"
+//! forbid unsafe, panic, blocking_in_async
 //! stability unstable
 //! uses crate:serde, crate:tokio
 //! never npm:axios
@@ -49,6 +50,7 @@ mod diff;
 mod editor;
 mod edits;
 mod expiry;
+mod forbid;
 mod holds;
 mod layers;
 mod machine;
@@ -65,6 +67,7 @@ pub use diff::SpecDiff;
 pub use editor::SpecEditor;
 pub use edits::SpecEdit;
 pub use expiry::SpecDate;
+pub use forbid::{Forbid, ForbidRule};
 pub use holds::{MODEL_REASON, StatementPrompt, StatementProposal, StatementWriter};
 pub use markdown::{SpecBlock, SpecMarkdown};
 pub use mermaid::{MermaidHelpers, MermaidVerdicts};
@@ -109,6 +112,11 @@ impl ClaimIds {
         format!("{component}|expose|{first}")
     }
 
+    /// One `forbid` rule.
+    pub fn forbid(component: &str, rule: ForbidRule) -> String {
+        format!("{component}|forbid|{}", rule.text())
+    }
+
     /// `expose` names (in spec order), one slice per line.
     pub fn expose_lines(expose: &[Exposed]) -> Vec<&[Exposed]> {
         expose.chunk_by(|a, b| a.line == b.line).collect()
@@ -135,6 +143,11 @@ pub struct Spec {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(as = "Option<Vec<Generated>>", optional))]
     pub generated: Vec<Generated>,
+    /// `forbid unsafe, panic, index, blocking_in_async`: constructs the component's
+    /// non-test Rust code must not have (C0035).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<Forbid>>", optional))]
+    pub forbids: Vec<Forbid>,
     pub allows: Vec<SpecAllow>,
     pub flows: Vec<Flow>,
     pub machines: Vec<Machine>,
