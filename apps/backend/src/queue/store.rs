@@ -32,6 +32,7 @@ impl From<QueueStoreError> for String {
 
 /// How many items a thread's queue has; shown in thread lists.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct QueueCount {
     pub thread_id: String,

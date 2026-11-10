@@ -578,6 +578,7 @@ impl Serialize for RunEnd {
 
 /// One part of the system prompt and its estimated size (context receipt).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ContextItem {
     /// `instructions`, a rule file label (e.g. `apps/cli/AGENTS.md`), `goal`, or `summary`.
     pub source: String,

@@ -10,3 +10,8 @@ export type ItemState = { "kind": "open" } | { "kind": "drafted", answer: string
  * One decision for the user.
  */
 export type ReviewItem = { id: string, title: string, prompt: string, options: Array<string>, state: ItemState, comments: Array<string>, expandedDetail: string | null, targetFiles: Array<string>, };
+
+/**
+ * How many items a thread's queue has; shown in thread lists.
+ */
+export type QueueCount = { threadId: string, items: number, };

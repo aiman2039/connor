@@ -5,6 +5,7 @@ import type { TurnGateView, UsageReport } from './generated-agent';
 import type { CheckClaim, CheckCoverage, CheckCycle, CheckDiagnostic, CheckException, CheckSnapshot, EvidenceSummary } from './generated-check';
 import type { HarnessConfig, SettingLock, ToggleDef } from './generated-config';
 import type { InstanceStatus, ModelChoice, Provider } from './generated-llm';
+import type { ReviewItem } from './generated-queue';
 import type { LiveIndexStatus } from './generated-scip';
 import type { FlowEdge, FlowNode, InferredEdgeMeta } from './generated-scope';
 import type { SpecView, StatementProposal } from './generated-spec';
@@ -369,3 +370,26 @@ export type SpecApplied = { file: string,
  * SHA-256 of the written file.
  */
 sha: string, };
+
+/**
+ * A thread's queue as the UI shows it.
+ */
+export type ThreadQueue = { threadId: string, title: string | null, scope: string, goal: string, items: Array<ReviewItem>, active: number, lastReply: string | null, };
+
+/**
+ * The result of a submit.
+ */
+export type QueueSubmitResult = { queue: ThreadQueue, 
+/**
+ * Answers submitted.
+ */
+saved: number, 
+/**
+ * Set when a staged answer targets a file outside the scope; nothing was saved.
+ */
+blocked: BlockedTarget | null, 
+/**
+ * The `unverified` lines the answers would add to the scope's `.connor.md`; nothing
+ * was saved. Submit again with `statements` to accept (all or some) or reject (`[]`).
+ */
+confirm: StatementProposal | null, };

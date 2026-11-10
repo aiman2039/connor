@@ -126,6 +126,7 @@ enum GateStep {
 /// What the hooks for one event decided: the first block wins; contexts accumulate.
 /// See [`AgentRunner::preview`].
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PromptPreview {
     /// The user message as it would be sent (prefix + text + suffix).
@@ -141,6 +142,7 @@ pub struct PromptPreview {
 
 /// A folder's prompt wrap, for the preview.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct WrapSource {
     pub folder: String,
     pub prompt: PromptWrap,

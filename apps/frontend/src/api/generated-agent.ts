@@ -2,6 +2,7 @@
 // Do not edit: `cargo test` fails when this file is stale.
 
 import type { CostEstimate, PriceRow, RateLimit, Usage } from './generated-llm';
+import type { PromptWrapFields } from './generated-scope';
 
 /**
  * Something only the user can allow.
@@ -367,3 +368,43 @@ exitCode: number | null,
  * The last 64 KB of stdout and stderr, in the order they came.
  */
 output: string, };
+
+/**
+ * One part of the system prompt and its estimated size (context receipt).
+ */
+export type ContextItem = { 
+/**
+ * `instructions`, a rule file label (e.g. `apps/cli/AGENTS.md`), `goal`, or `summary`.
+ */
+source: string, 
+/**
+ * Estimated tokens (characters / 4, rounded up).
+ */
+tokens: number, 
+/**
+ * True for rule files, which count against the rules budget.
+ */
+rule: boolean, };
+
+/**
+ * A folder's prompt wrap, for the preview.
+ */
+export type WrapSource = { folder: string, prompt: PromptWrapFields, };
+
+/**
+ * What the hooks for one event decided: the first block wins; contexts accumulate.
+ * See [`AgentRunner::preview`].
+ */
+export type PromptPreview = { 
+/**
+ * The user message as it would be sent (prefix + text + suffix).
+ */
+userMessage: string, system: string, items: Array<ContextItem>, totalTokens: number, 
+/**
+ * Each `.connor.jsonc` on the scope chain that sets a prompt wrap, root first.
+ */
+wraps: Array<WrapSource>, 
+/**
+ * `user_prompt_submit` hooks that run on send and may block or add context.
+ */
+promptHooks: Array<string>, };

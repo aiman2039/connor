@@ -284,6 +284,21 @@ fn declaration_list() -> Vec<Declaration> {
         super::spec_api::SpecPreview,
         super::spec_api::SpecProposal,
         super::spec_api::SpecApplied,
+        crate::queue::QueueCount,
+        super::queue_api::ThreadQueueView,
+        super::queue_api::QueueSubmitView,
+        crate::commands::ArgKind,
+        crate::commands::ArgSpec,
+        crate::commands::CommandGroup,
+        crate::commands::Surfaces,
+        crate::commands::CommandSpec,
+        crate::commands::GroupView,
+        crate::commands::CustomCommandSet,
+        crate::commands::CommandCatalog,
+        crate::scope::PromptWrap,
+        crate::agent::ContextItem,
+        crate::agent::WrapSource,
+        crate::agent::PromptPreview,
     )
 }
 

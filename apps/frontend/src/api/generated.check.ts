@@ -14,6 +14,8 @@ import type {
   CheckCycle,
   CheckDiagnostic,
   CheckResponse,
+  CommandCatalog,
+  CommandSpec,
   FlowEdge,
   FlowNode,
   GraphResponse,
@@ -65,4 +67,7 @@ export type GeneratedFitsHandWritten = [
   Fits<Gen.RepoSearch, RepoSearch>,
   Fits<Omit<Gen.HarnessConfig, 'source' | 'model'>, Omit<HarnessConfig, 'source' | 'model'>>,
   Fits<Gen.ModelOverride, AgentModelChoice>,
+  // The UI adds `custom` to a catalog entry for a custom command.
+  Fits<Gen.CommandSpec, CommandSpec>,
+  Fits<Gen.CommandCatalog, CommandCatalog>,
 ];

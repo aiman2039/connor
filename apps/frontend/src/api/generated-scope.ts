@@ -65,3 +65,8 @@ export type InferredEdgeMeta = { to: string, label: string, dataType: string | n
  * Required `file:line` citation for Archify-style evidence validation.
  */
 evidence: string, approved: boolean, };
+
+/**
+ * `.connor.jsonc` `prompt`: fixed text around prompts. Every field is optional.
+ */
+export type PromptWrapFields = { systemPrefix?: string, systemSuffix?: string, userPrefix?: string, userSuffix?: string, };
