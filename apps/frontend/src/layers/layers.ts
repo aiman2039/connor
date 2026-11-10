@@ -1,6 +1,5 @@
 import { visibleOwner } from '../chart/chartView.js';
-import type { FlowEdge, SpecView } from '../api/types.js';
-import { isCountedEdge } from '../counted/counted.js';
+import type { CheckDiagnostic, SpecView } from '../api/types.js';
 
 /** The root `layers` order and each component's own `layer`, from the check's specs. */
 export interface LayerModel {
@@ -40,20 +39,21 @@ export function layerPartitions(
   return new Map(nodes.map((n) => [n.id, layerIndex(model, n.folder) ?? model.order.length]));
 }
 
-/** Edges that go up: from a lower layer to a higher one (both known). Only edges that
- *  `connor check` counts: not import-name, HTTP path or model edges. */
-export function upwardEdges(
-  edges: readonly Pick<FlowEdge, 'from' | 'to' | 'kind' | 'inferred'>[],
-  partitions: ReadonlyMap<string, number>,
-  layers: number,
+/** Edges that break a layer or tag rule, as `connor check` reports them (C0024), between
+ *  visible node ids. A C0024 that an `allow` covers is not a finding, so it is not here:
+ *  the chart follows the check and never derives upward edges itself. */
+export function layerBreaks(
+  diagnostics: readonly Pick<CheckDiagnostic, 'code' | 'component' | 'target'>[],
+  nodes: readonly { id: string; folder: string }[],
 ): Set<string> {
+  const folders = nodes.map((n) => n.folder);
+  const idOf = new Map(nodes.map((n) => [n.folder, n.id]));
   const out = new Set<string>();
-  for (const e of edges) {
-    if (!isCountedEdge(e)) continue;
-    const from = partitions.get(e.from);
-    const to = partitions.get(e.to);
-    if (from === undefined || to === undefined || from >= layers || to >= layers) continue;
-    if (to < from) out.add(`${e.from}→${e.to}`);
+  for (const d of diagnostics) {
+    if (d.code !== 'C0024' || !d.component || !d.target) continue;
+    const from = visibleOwner(d.component, folders);
+    const to = visibleOwner(d.target, folders);
+    if (from && to && from !== to) out.add(`${idOf.get(from)}→${idOf.get(to)}`);
   }
   return out;
 }

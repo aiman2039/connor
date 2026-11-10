@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DENSE_CARD } from '../chart/density.js';
-import { hasLayers, layerIndex, layerModel, layerPartitions, upwardEdges } from './layers.js';
+import { hasLayers, layerIndex, layerModel, layerPartitions, layerBreaks } from './layers.js';
 import { layoutChart } from '../chart/layout.js';
 import type { FlowEdge, FlowNode, SpecView } from '../api/types.js';
 
@@ -27,19 +27,18 @@ describe('layer model', () => {
     expect(hasLayers(layerModel([{ component: 'a', layer: named('x') }]))).toBe(false);
   });
 
-  it('gives each node a partition (no layer: below the last) and finds upward edges', () => {
+  it('gives each node a partition (no layer: below the last) and takes layer breaks from the check', () => {
     const nodes = ['web', 'core', 'db', 'other'].map((id) => ({ id: `n-${id}`, folder: id }));
     const parts = layerPartitions(nodes, model);
     expect([...parts.values()]).toEqual([0, 1, 2, 3]);
-    const edges = [
-      { from: 'n-web', to: 'n-core', kind: 'data-flow' },
-      { from: 'n-db', to: 'n-core', kind: 'data-flow' },
-      { from: 'n-other', to: 'n-web', kind: 'data-flow' },
-      { from: 'n-db', to: 'n-web', kind: 'contains' },
-      { from: 'n-db', to: 'n-web', kind: 'call-import' },
-      { from: 'n-core', to: 'n-web', kind: 'data-flow', inferred: true },
+    const diagnostics = [
+      { code: 'C0024', component: 'db/sql', target: 'core' },
+      { code: 'C0004', component: 'db', target: 'web' },
+      { code: 'C0024', component: 'db', target: 'db/sql' },
+      { code: 'C0024', component: 'gone', target: 'web' },
     ];
-    expect([...upwardEdges(edges, parts, model.order.length)]).toEqual(['n-db→n-core']);
+    // An allowed C0024 is not a diagnostic, so it is never red.
+    expect([...layerBreaks(diagnostics, nodes)]).toEqual(['n-db→n-core']);
   });
 });
 

@@ -2,8 +2,8 @@ import type { CheckClaim, CheckCycle, CheckDiagnostic, CheckException, FlowEdge 
 import { visibleOwner } from './chartView.js';
 
 /** How a dependency between two nodes relates to the spec. Worse statuses win. */
-export type OverlayStatus = 'ok' | 'unchecked' | 'excepted' | 'unused' | 'undeclared' | 'invalid' | 'cycle' | 'forbidden';
-const RANK: Record<OverlayStatus, number> = { ok: 0, unchecked: 1, excepted: 2, unused: 3, undeclared: 4, invalid: 5, cycle: 6, forbidden: 7 };
+export type OverlayStatus = 'ok' | 'unchecked' | 'excepted' | 'unused' | 'undeclared' | 'unexposed' | 'invalid' | 'cycle' | 'forbidden';
+const RANK: Record<OverlayStatus, number> = { ok: 0, unchecked: 1, excepted: 2, unused: 3, undeclared: 4, unexposed: 5, invalid: 6, cycle: 7, forbidden: 8 };
 
 export interface OverlayEdge {
   /** Visible folders (nested components roll up to their nearest visible ancestor). */
@@ -23,6 +23,7 @@ export const OVERLAY_STYLE: Record<OverlayStatus, { color: string; dash?: string
   excepted: { color: 'var(--edge-proposal)', dash: '2 2', width: 1.6, label: 'excepted by allow' },
   unused: { color: 'var(--edge-proposal)', dash: '6 4', width: 1.6, label: 'declared, unused' },
   undeclared: { color: 'var(--danger)', width: 2.2, label: 'used, not declared' },
+  unexposed: { color: 'var(--danger)', width: 2.2, dash: '4 2', label: 'uses a symbol not exposed' },
   invalid: { color: 'var(--danger)', width: 2.2, dash: '1 3', label: 'invalid uses' },
   cycle: { color: 'var(--danger)', dash: '9 3', width: 2.4, label: 'dependency cycle' },
   forbidden: { color: 'var(--danger)', dash: '2 3', width: 2.6, label: 'forbidden (never, layer)' },
@@ -42,6 +43,10 @@ function usesStatus(state: CheckClaim['verdict']['state']): OverlayStatus {
   };
   return map[state];
 }
+
+/** Finding codes drawn as an edge between two components; an `allow` turns them into
+ *  `excepted`. */
+const EDGE_CODES = new Set(['C0004', 'C0010', 'C0019', 'C0024']);
 
 /** The claims of a check run as edges between visible nodes: every `uses`, the real
  *  dependencies with no `uses` (undeclared, or allowed), and what `never` forbids. */
@@ -70,8 +75,10 @@ export function claimsOverlay(
     if (d.code === 'C0010') set(d.component, d.target, 'forbidden', d.code);
     // A dependency that goes up the layers or breaks a tag rule.
     if (d.code === 'C0024') set(d.component, d.target, 'forbidden', d.code);
+    // A reach into a symbol the target does not `expose`.
+    if (d.code === 'C0019') set(d.component, d.target, 'unexposed', d.code);
   }
-  for (const e of exceptions) if (e.code === 'C0004' || e.code === 'C0010' || e.code === 'C0024') set(e.component, e.target, 'excepted', e.code);
+  for (const e of exceptions) if (EDGE_CODES.has(e.code)) set(e.component, e.target, 'excepted', e.code);
   for (const cycle of cycles) for (const e of cycle.edges) set(e.from, e.to, 'cycle', 'C0015');
   const rolled = new Map<string, OverlayEdge>();
   for (const [key, { status, codes }] of pairs) {
@@ -113,6 +120,8 @@ export interface PlacementView {
   selectedFlow: string;
   /** Name of the filter that hides nodes (for example the drill level). */
   hiddenFilter: string;
+  /** Schematic: `from→to` visible pairs whose proven `uses` one band down are hidden. */
+  quiet?: ReadonlySet<string>;
   /** Boundaries on: the visible folder of the selected card, whose proven `never`
    *  claims are drawn as marks. Absent or `null`: no marks. */
   boundaryOf?: string | null;
@@ -166,6 +175,8 @@ export function boundaryCount(claims: readonly CheckClaim[], visible: readonly s
 
 /** Filter name for a clear `never`: nothing reaches the folder, so there is no edge. */
 export const CLEAR_NEVER = 'never not reached';
+/** Filter name for proven `uses` one band down that the schematic hides. */
+export const ADJACENT_BAND = 'adjacent band';
 /** Filter name for flow steps of a flow that is not selected. */
 export const FLOW_NOT_SELECTED = 'flow not selected';
 
@@ -190,6 +201,7 @@ function placement(claim: CheckClaim, view: PlacementView): Placement {
     return { kind: 'hidden', filter: FLOW_NOT_SELECTED };
   }
   if (!from || !to) return hidden;
+  if (claim.kind === 'uses' && view.quiet?.has(`${from}→${to}`)) return { kind: 'hidden', filter: ADJACENT_BAND };
   return from === to ? { kind: 'rolled', into: from } : { kind: 'drawn' };
 }
 

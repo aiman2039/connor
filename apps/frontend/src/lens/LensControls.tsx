@@ -8,6 +8,8 @@ import type { Lens } from './lens.js';
 
 /** The controls of each lens; only the active lens's controls are shown. */
 export interface LensControlsProps {
+  /** Schematic: the proven `uses` one band down, hidden by default (the arrow budget). */
+  schematic: { adjacent: number; shown: boolean; onToggle: () => void };
   rules: {
     checking: boolean;
     onRecheck: () => void;
@@ -64,6 +66,26 @@ export function LensControls({ lens, ...props }: LensControlsProps & { lens: Len
         <>
           <span className="overlay-label">Structure</span>
           <span className="muted">Plain dependency edges; no overlay.</span>
+        </>
+      );
+    case 'schematic':
+      return (
+        <>
+          <span className="overlay-label">Schematic</span>
+          <span className="muted">Bands from spec layers (else from `uses`); edges are the check's claims. Only findings are red.</span>
+          <span className="overlay-label">Adjacent</span>
+          <div className="overlay-row">
+            <button
+              className={props.schematic.shown ? 'on' : ''}
+              aria-pressed={props.schematic.shown}
+              disabled={props.schematic.adjacent === 0}
+              title="Proven `uses` that go one band down. Skips over a band and every finding are always drawn."
+              onClick={props.schematic.onToggle}
+            >
+              {props.schematic.shown ? `Adjacent: ${props.schematic.adjacent} shown` : `Adjacent: ${props.schematic.adjacent} hidden`}
+            </button>
+          </div>
+          <RulesControls {...props.rules} />
         </>
       );
     case 'rules':

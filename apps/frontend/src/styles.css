@@ -1481,6 +1481,7 @@ button.scope-switch {
 }
 
 .status.overlay-undeclared,
+.status.overlay-unexposed,
 .status.overlay-cycle,
 .status.overlay-forbidden {
   color: var(--danger);
@@ -3136,6 +3137,17 @@ textarea.agent-selection {
   opacity: 1;
 }
 
+/* Schematic: a proven claim is quiet; its label (the code evidence) shows on hover. */
+.labels-hover .react-flow__edge.overlay-edge.overlay-quiet:not(:hover):not(.edge-selected) .react-flow__edge-textwrapper {
+  opacity: 0;
+}
+
+.brief-node .pill.rules {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .react-flow__edge:hover .react-flow__edge-path {
   filter: brightness(1.5);
 }
@@ -4181,6 +4193,12 @@ button.sm.plan-toggle.on {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+.dense-degree > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .brief-node.dense.impacted {
   border-color: var(--accent);
 }
@@ -4880,6 +4898,7 @@ th.dsm-hot {
   background: var(--warn-bg);
 }
 .dsm-undeclared,
+.dsm-unexposed,
 .dsm-forbidden,
 .dsm-cycle,
 .dsm-invalid {

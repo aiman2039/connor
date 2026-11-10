@@ -56,6 +56,9 @@ export interface BriefNodeData {
   dense?: boolean;
   /** The size the layout reserved for this card. */
   cardSize?: { width: number; height: number };
+  /** Schematic: the card's rules (`service · uses 6 · never 3`), shown instead of the
+   *  file pills. */
+  rules?: string;
   /** Nodes with an edge to this one, and nodes this one has an edge to. */
   fanIn?: number;
   fanOut?: number;
@@ -171,8 +174,8 @@ export function BriefNode({ id, data, selected }: NodeProps) {
       </div>
 
       {d.dense && (
-        <div className="dense-degree" title={`${d.fanIn ?? 0} in, ${d.fanOut ?? 0} out`}>
-          <span>{d.fanOut ?? 0} out · {d.fanIn ?? 0} in</span>
+        <div className="dense-degree" title={d.rules ?? `${d.fanIn ?? 0} in, ${d.fanOut ?? 0} out`}>
+          <span>{d.rules ?? `${d.fanOut ?? 0} out · ${d.fanIn ?? 0} in`}</span>
           {d.kind === EXTERNAL_KIND && <span>outside</span>}
           {d.kind === OWN_FILES_KIND && <span>{d.childCount} files</span>}
         </div>
@@ -195,8 +198,16 @@ export function BriefNode({ id, data, selected }: NodeProps) {
             {isFile ? (symbolFile ? 'symbols' : 'open') : d.kind === EXTERNAL_KIND ? 'open' : `${d.childCount > 0 ? `${d.childCount} ` : ''}items`}
           </button>
         )}
-        {d.hasAgentsMd && <span className="pill on">AGENTS.md</span>}
-        {d.hasConnorFile && <span className="pill on">{META_FILE}</span>}
+        {d.rules ? (
+          <span className="pill rules" title="From the spec: layer, tag, `uses` and `never` lines">
+            {d.rules}
+          </span>
+        ) : (
+          <>
+            {d.hasAgentsMd && <span className="pill on">AGENTS.md</span>}
+            {d.hasConnorFile && <span className="pill on">{META_FILE}</span>}
+          </>
+        )}
         {isSymbol && d.language !== null && <span className="pill">{d.language}</span>}
       </div>}
       <Handle type="source" position={sourcePos} />
