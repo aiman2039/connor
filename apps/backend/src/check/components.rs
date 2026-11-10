@@ -6,7 +6,7 @@ use crate::scope::{AllowEntry, ConnorFolderMeta, META_FILE, ScopeHelpers};
 use crate::spec::{SPEC_FILE, Spec, SpecParser};
 
 /// A file in one of these marks a folder as a candidate component.
-const MANIFESTS: [&str; 2] = ["Cargo.toml", "package.json"];
+const MANIFESTS: [&str; 4] = ["Cargo.toml", "package.json", "pyproject.toml", "go.mod"];
 /// A file with one of these extensions is source code.
 const SOURCE_EXTS: [&str; 11] = [
     "rs", "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "py", "go",

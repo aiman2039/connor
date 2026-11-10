@@ -22,10 +22,18 @@ Connor is alpha. Commands and file formats can change.
 
   The project needs its `node_modules` (`npm ci`) for imports to resolve.
 
+- `scip-python`, for `connor check` on Python code (a folder with `pyproject.toml`,
+  `setup.py`, `setup.cfg` or `requirements.txt`), and `scip-go` plus Go, for Go code (a
+  folder with `go.mod`). Connor looks for them on `PATH` only (`scip-go` also in
+  `~/go/bin`) and never downloads them:
+
+      npm install -g @sourcegraph/scip-python
+      go install github.com/sourcegraph/scip-go/cmd/scip-go@latest
+
 A missing indexer never stops `connor init` or `connor check`: the code it covers is
 reported as not indexed and the rules of those components as unverified (`connor check`
 exits 2). The warning lists, one per line, the commands that install what is missing,
-`--fetch-tools`, and `--skip-index typescript|rust` to skip that indexer on purpose. See
+`--fetch-tools`, and `--skip-index typescript|rust|python|go` to skip that indexer on purpose. See
 [troubleshooting.md](troubleshooting.md#warning--not-found-its-components-are-not-indexed).
 
 - An API key for the agent (`connor chat`, `connor tui`, `connor acp`, the agent panel).

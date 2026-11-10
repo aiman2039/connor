@@ -34,7 +34,7 @@ impl ToolsGate {
         for name in unknown {
             let _ = writeln!(
                 std::io::stderr(),
-                "warning: `index.skip` names `{name}`; use `typescript` or `rust`"
+                "warning: `index.skip` names `{name}`; use `typescript`, `rust`, `python` or `go`"
             );
         }
         skip.sort();

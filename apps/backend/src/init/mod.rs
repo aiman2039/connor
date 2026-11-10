@@ -280,7 +280,8 @@ impl InitHelpers {
         format!("// {title} component metadata (JSONC), written by `connor init`\n{body}\n")
     }
 
-    /// The `description` of a `Cargo.toml` `[package]` or a `package.json`, when present.
+    /// The `description` of a `Cargo.toml` `[package]`, a `package.json` or a
+    /// `pyproject.toml` `[project]`, when present (`go.mod` has none).
     pub fn description(manifest: &Path) -> Option<String> {
         let text = std::fs::read_to_string(manifest).ok()?;
         let description = if manifest.file_name().is_some_and(|n| n == "package.json") {
@@ -288,8 +289,13 @@ impl InitHelpers {
             value.get("description")?.as_str()?.to_string()
         } else {
             let table: toml::Table = toml::from_str(&text).ok()?;
+            let section = if manifest.file_name().is_some_and(|n| n == "pyproject.toml") {
+                "project"
+            } else {
+                "package"
+            };
             table
-                .get("package")?
+                .get(section)?
                 .get("description")?
                 .as_str()?
                 .to_string()
@@ -299,7 +305,7 @@ impl InitHelpers {
     }
 
     fn root_manifest(workspace_root: &Path) -> Option<String> {
-        ["Cargo.toml", "package.json"]
+        ["Cargo.toml", "package.json", "pyproject.toml", "go.mod"]
             .into_iter()
             .find(|m| workspace_root.join(m).is_file())
             .map(str::to_string)
@@ -363,12 +369,19 @@ mod tests {
             ("b/Cargo.toml", "[package]\ndescription.workspace = true\n"),
             ("c/package.json", "{ \"description\": \"Does c\" }"),
             ("d/package.json", "not json"),
+            (
+                "e/pyproject.toml",
+                "[project]\nname = \"e\"\ndescription = \"Does e.\"\n",
+            ),
+            ("f/go.mod", "module example.com/f\n"),
         ]);
         let get = |p: &str| InitHelpers::description(&dir.join(p));
         assert_eq!(get("a/Cargo.toml").as_deref(), Some("Does a."));
         assert_eq!(get("b/Cargo.toml"), None);
         assert_eq!(get("c/package.json").as_deref(), Some("Does c"));
         assert_eq!(get("d/package.json"), None);
+        assert_eq!(get("e/pyproject.toml").as_deref(), Some("Does e."));
+        assert_eq!(get("f/go.mod"), None);
         assert_eq!(get("missing/Cargo.toml"), None);
     }
 

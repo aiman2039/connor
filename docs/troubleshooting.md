@@ -23,7 +23,7 @@ One line per check, then its fixes: run the `fix:` line, or one of the `or:` lin
 
 | Check | `FAIL` when | `warn` when |
 | --- | --- | --- |
-| `indexer …` | `rust-analyzer` (a root `Cargo.toml`) or `scip-typescript` (each TypeScript project) is not found, by the lookup `connor check` uses | the indexer is skipped (`--skip-index`, `index.skip`) |
+| `indexer …` | `rust-analyzer` (a root `Cargo.toml`), `scip-typescript` (each TypeScript project), `scip-python` (each Python project) or `scip-go` (each Go module) is not found, by the lookup `connor check` uses | the indexer is skipped (`--skip-index`, `index.skip`) |
 | `sandbox` | macOS has no `/usr/bin/sandbox-exec`; Linux has no `bwrap`, or `bwrap` cannot run (AppArmor or `kernel.unprivileged_userns_clone=0` blocks user namespaces) | `CONNOR_SANDBOX=off` |
 | `git` | `git` is not on `PATH` | |
 | `gh` | | `gh` is not found (`PATH`, `CONNOR_GH`), or has no token |
@@ -57,7 +57,7 @@ settings file is not valid, and reports the file.
 
 An indexer is not installed, so Connor did not index the code it covers. The lines name
 only what is missing, one fix per line, with the command you ran. To skip an indexer on
-purpose, pass `--skip-index typescript` or `--skip-index rust` (repeatable; `connor init`,
+purpose, pass `--skip-index typescript`, `rust`, `python` or `go` (repeatable; `connor init`,
 `connor check`, `connor serve`), or set `{ "index": { "skip": "typescript" } }` in
 `~/.connor/settings.jsonc`: nothing is asked or fetched, one `note:` line names the
 components that are not indexed, and they stay unverified (never a pass). `connor init` and
@@ -86,6 +86,17 @@ Rust: install `rust-analyzer` for the repo's toolchain, from the repo root:
 
     rustup component add rust-analyzer
     rust-analyzer --version
+
+Python: a Python project is an outermost folder with `pyproject.toml`, `setup.py`,
+`setup.cfg` or `requirements.txt`; loose `.py` files outside one are not indexed. Connor
+looks for `scip-python` on `PATH` and never fetches it:
+
+    npm install -g @sourcegraph/scip-python
+
+Go: each folder with a `go.mod` is one module. Connor looks for `scip-go` on `PATH`, then
+in `~/go/bin`, and needs `go` on `PATH`:
+
+    go install github.com/sourcegraph/scip-go/cmd/scip-go@latest
 
 ## `code index unavailable: …`
 
