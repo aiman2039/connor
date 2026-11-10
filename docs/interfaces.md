@@ -85,6 +85,12 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
     cycle's cards. Other code edges stay drawn; flow steps show their verdict. The footer
     gives the verdict counts and where each claim is (drawn, rolled into a node, or hidden by
     a named filter), and marks uncommitted changes and a check that is out of date.
+    "Boundaries" (on with Violations) draws the proven `never` rules of the selected card
+    on the cards, not as edges (a proven `never` means no dependency exists): a red
+    hatched card with a `never` badge is one the selected card never reaches, a dashed
+    border and `never direct` is a `never direct` rule, and a grey `never →` badge (`⊘` on small cards) is a card
+    whose own `never` covers the selected card. With no selection the footer counts the
+    rules; a marked rule counts as drawn, not as `never not reached`.
   - Layer: "By layer" lays the components out in bands by their spec `layer`, top layer
     first, from the root `layers` order (children inherit the layer of the component
     above them; components with no layer go in a band below the last). Dependencies that

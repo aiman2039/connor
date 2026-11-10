@@ -37,7 +37,7 @@ import {
   type StepVerdict,
 } from './chart/chartView.js';
 import { hasLayers, layerModel, layerPartitions, upwardEdges } from './layers/layers.js';
-import { claimsOverlay, placeClaims, placementSummary, uncoveredEdges, verdictSummary, type OverlayStatus } from './chart/claims.js';
+import { boundaryCount, boundaryMarks, claimsOverlay, placeClaims, placementSummary, uncoveredEdges, verdictSummary, type OverlayStatus } from './chart/claims.js';
 import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, runtimeOverlay, runtimeSummary } from './chart/runtimeView.js';
 import { HistoryControls } from './chart/HistoryControls.js';
 import { FlowPlayback } from './flowplay/FlowPlayback.js';
@@ -84,7 +84,7 @@ import { Resizer, clampWidth } from './ui/Resizer.js';
 import { readStored, writeStored } from './ui/safeStorage.js';
 import type { Spacing } from './chart/layout.js';
 import { queueAsk, type QueueRequest } from './commands/reviewCommands.js';
-import type { NodeDetail } from './chart/BriefNode.js';
+import type { BoundaryMark, NodeDetail } from './chart/BriefNode.js';
 import { Select } from './ui/Select.js';
 import { ToastStack } from './ui/ToastStack.js';
 import { describeError, nextExpiry, pushToast, isExpired, type Toast, type ToastLevel } from './ui/toasts.js';
@@ -271,6 +271,8 @@ export default function App() {
   const layers = useMemo(() => layerModel(checkData?.specs ?? []), [checkData]);
   const layersKnown = hasLayers(layers);
   const [showViolations, setShowViolations] = useState(true);
+  /** Boundaries: mark the cards a proven `never` of the selected card covers. */
+  const [showBoundaries, setShowBoundaries] = useState(true);
   /** The snapshot of the graph on screen, to compare with the check's. */
   const [graphSnapshot, setGraphSnapshot] = useState<CheckSnapshot | null>(null);
   /** Stale overlay: fade the components whose code facts did not change. */
@@ -1064,13 +1066,24 @@ export default function App() {
     () => (overlayActive ? findingsByFolder(checkData.diagnostics, visibleFolders) : new Map<string, number>()),
     [overlayActive, checkData, visibleFolders],
   );
+  // Boundaries: the proven `never` rules of the selected card, as marks on cards.
+  const boundariesOn = overlayActive && showBoundaries;
+  const boundaryOf = boundariesOn ? (visibleNodes.find((n) => n.id === selectedId)?.folder ?? null) : null;
+  const boundaries = useMemo(() => {
+    const marks = new Map<string, BoundaryMark>();
+    if (!boundaryOf || !checkData) return marks;
+    const { forbidden, forbiddenFor } = boundaryMarks(checkData.claims, boundaryOf, visibleFolders);
+    for (const folder of forbiddenFor) marks.set(folder, 'for');
+    for (const m of forbidden) marks.set(m.folder, m.direct ? 'direct' : 'never');
+    return marks;
+  }, [boundaryOf, checkData, visibleFolders]);
   // Where each claim of the check is on this view: drawn, rolled in, or hidden by a filter.
   const claimCount = checkData?.claims.length ?? 0;
   const claimPlaces = useMemo(() => {
     if (!checkData || graphMode !== 'components') return '';
     const hiddenFilter = roleFilter.size > 0 ? 'role filter' : hiddenIds.size > 0 ? 'hidden cards' : 'drill level';
-    return placementSummary(placeClaims(checkData.claims, { visible: visibleFolders, selectedFlow, hiddenFilter }));
-  }, [checkData, graphMode, visibleFolders, selectedFlow, roleFilter, hiddenIds]);
+    return placementSummary(placeClaims(checkData.claims, { visible: visibleFolders, selectedFlow, hiddenFilter, boundaryOf }));
+  }, [checkData, graphMode, visibleFolders, selectedFlow, roleFilter, hiddenIds, boundaryOf]);
   const checkStale = overlayActive && graphSnapshot !== null && graphSnapshot.id !== checkData.snapshot.id;
 
   /** Loads one drill-down level, or the component root when `index` is 0. */
@@ -1691,7 +1704,7 @@ export default function App() {
         upstream: focus?.incoming.has(n.id) ?? false,
         onRoute: routeNodes.has(n.id),
         ...staleBadge(n, graphMode === 'components'),
-        dimmed: (graphMode === 'components' && dimmedForStale(n, showStale)) || (dense && focus !== null && !focus.nodes.has(n.id)) || (searchDim !== null && !searchDim.has(n.id)),
+        dimmed: (graphMode === 'components' && dimmedForStale(n, showStale)) || (dense && focus !== null && !focus.nodes.has(n.id) && !boundaries.has(n.folder)) || (searchDim !== null && !searchDim.has(n.id)),
         dense: nodeDetail !== 'full',
         cardSize: { width: card.width, height: card.height },
         fanIn: nodeDegrees.get(n.id)?.in ?? 0,
@@ -1701,6 +1714,7 @@ export default function App() {
         trend: trendSeries.get(n.folder),
         added: diffView?.addedNodes.has(n.folder) ?? false,
         inFlow: flowView?.nodes.has(n.folder) ?? false,
+        boundary: boundaries.get(n.folder),
         thread: threadView ? threadMark(threadView, n.folder) : undefined,
         direction: layoutDir,
         detail: nodeDetail,
@@ -2303,6 +2317,15 @@ export default function App() {
                       >
                         {checking ? 'Checking…' : 'Violations'}
                       </button>
+                      <button
+                        className={boundariesOn ? 'on' : ''}
+                        aria-pressed={boundariesOn}
+                        disabled={!overlayActive}
+                        onClick={() => setShowBoundaries((v) => !v)}
+                        title="Select a card to mark its proven `never` rules: red hatched = it never reaches that card (dashed: `never direct`), grey `never →` (⊘ on small cards) = that card never reaches it"
+                      >
+                        Boundaries
+                      </button>
                     </div>
 
                     <span className="overlay-label">Layer</span>
@@ -2724,6 +2747,7 @@ export default function App() {
                 )}
                 {threadView && ` · ${threadSummary(threadView)}`}
                 {overlayActive && claimCount > 0 && ` · claims: ${verdictSummary(checkData.claims)} · ${claimPlaces}`}
+                {boundariesOn && !boundaryOf && ` · ${boundaryCount(checkData.claims, visibleFolders)} boundaries (select a card)`}
               </span>
               {overview && depEdges.length > 0 && !overlayActive && !flowView && !diffView && !runtimeView && (
                 <span className="chart-legend" aria-label="Edge colors for the selected card">

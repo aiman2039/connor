@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CheckClaim, CheckDiagnostic, CheckException } from '../api/types.js';
-import { CLEAR_NEVER, FLOW_NOT_SELECTED, claimsOverlay, placeClaims, placementSummary, uncoveredEdges, verdictSummary } from './claims.js';
+import { CLEAR_NEVER, FLOW_NOT_SELECTED, boundaryCount, boundaryMarks, claimsOverlay, placeClaims, placementSummary, uncoveredEdges, verdictSummary } from './claims.js';
 
 function claim(partial: Partial<CheckClaim> & Pick<CheckClaim, 'id' | 'kind' | 'from' | 'to'>): CheckClaim {
   return { component: partial.from, file: 'x', line: 1, label: partial.id, verdict: { state: 'proven' }, ...partial };
@@ -64,6 +64,38 @@ describe('claimsOverlay', () => {
   });
 });
 
+describe('boundaryMarks', () => {
+  const nevers: CheckClaim[] = [
+    claim({ id: 's|never|x', kind: 'never', from: 's', to: 'x' }),
+    claim({ id: 's|never|y', kind: 'never', from: 's', to: 'y', direct: true }),
+    // Two claims roll into `z`: one is not direct, so the mark is not direct.
+    claim({ id: 's|never|z/1', kind: 'never', from: 's', to: 'z/1', direct: true }),
+    claim({ id: 's|never|z/2', kind: 'never', from: 's', to: 'z/2' }),
+    claim({ id: 's|never|w', kind: 'never', from: 's', to: 'w', verdict: { state: 'violated' } }),
+    claim({ id: 's|never|hidden', kind: 'never', from: 's', to: 'hidden' }),
+    claim({ id: 'u|never|s', kind: 'never', from: 'u', to: 's' }),
+    claim({ id: 's|uses|v', kind: 'uses', from: 's', to: 'v' }),
+  ];
+  const shown = ['s', 'x', 'y', 'z', 'w', 'u', 'v'];
+
+  it('marks the cards the selected card never reaches, and the cards that never reach it', () => {
+    expect(boundaryMarks(nevers, 's', shown)).toEqual({
+      forbidden: [
+        { folder: 'x', direct: false },
+        { folder: 'y', direct: true },
+        { folder: 'z', direct: false },
+      ],
+      forbiddenFor: ['u'],
+    });
+    expect(boundaryMarks(nevers, 'x', shown)).toEqual({ forbidden: [], forbiddenFor: ['s'] });
+  });
+
+  it('marks nothing without a selection, and counts the proven rules instead', () => {
+    expect(boundaryMarks(nevers, null, shown)).toEqual({ forbidden: [], forbiddenFor: [] });
+    expect(boundaryCount(nevers, shown)).toBe(5);
+  });
+});
+
 describe('placeClaims', () => {
   it('gives every claim one place, and a drawn claim has an overlay edge', () => {
     const view = { visible, selectedFlow: 'a:f', hiddenFilter: 'drill level' };
@@ -91,6 +123,17 @@ describe('placeClaims', () => {
     expect(placements.get('a|flow|f|0')).toEqual({ kind: 'hidden', filter: FLOW_NOT_SELECTED });
     expect(placements.get('a|uses|b')).toEqual({ kind: 'hidden', filter: 'drill level' });
     expect(placements.size).toBe(claims.length);
+  });
+
+  it('draws the proven never claims of the selected card when boundaries are on', () => {
+    const view = { visible, selectedFlow: 'a:f', hiddenFilter: 'drill level' };
+    const nevers = [...claims, claim({ id: 'b|never|a', kind: 'never', from: 'b', to: 'a' })];
+    const placements = placeClaims(nevers, { ...view, visible: [...visible, 'g'], boundaryOf: 'a' });
+    expect(placements.get('a|never|g')).toEqual({ kind: 'drawn' });
+    expect(placements.get('b|never|a')).toEqual({ kind: 'drawn' });
+    // Another card selected: the claim is not marked, so it stays hidden.
+    const other = placeClaims(nevers, { ...view, visible: [...visible, 'g'], boundaryOf: 'c' });
+    expect(other.get('a|never|g')).toEqual({ kind: 'hidden', filter: CLEAR_NEVER });
   });
 
   it('counts verdict states', () => {

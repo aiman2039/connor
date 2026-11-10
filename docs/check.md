@@ -168,6 +168,8 @@ means the stage that decides the claim did not run (the check stopped at an earl
 or the code could not be read, with the reason in `why`. A claim is one of `proven`,
 `violated`, `open`, `excepted` or `unchecked`, never two.
 
+A `never direct` claim has `"direct": true` (the field is absent on other claims).
+
 A proven flow step has a `witness`: the references that back it, in call order. A `->` or
 `=>` step has one, a `~>` step the shortest chain of calls. Each hop has `from` and `to`
 (node ids, the same as the graph's; `from` is absent for code outside a function),

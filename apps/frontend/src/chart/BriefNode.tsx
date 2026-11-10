@@ -28,6 +28,9 @@ export interface BriefNodeData {
   added: boolean;
   /** Part of the declared flow drawn on the chart. */
   inFlow: boolean;
+  /** Boundaries: the selected card's spec says `never` (`direct`: `never direct`) this
+   *  card, or this card's spec says `never` the selected card (`for`). */
+  boundary?: BoundaryMark;
   /** Thread overlay: holds the thread's scope, has files its worktree changed, or both. */
   thread?: 'scope' | 'touched' | 'both';
   /** The selected node depends on this one (focus). */
@@ -79,6 +82,14 @@ function glyphFor(kind: string) {
 
 export type NodeDetail = 'auto' | 'full' | 'names';
 
+export type BoundaryMark = 'never' | 'direct' | 'for';
+
+const BOUNDARY_BADGE: Record<BoundaryMark, { text: string; title: string }> = {
+  never: { text: 'never', title: 'The selected component never reaches this one, also through others (proven `never`)' },
+  direct: { text: 'never direct', title: 'The selected component never depends on this one directly (proven `never direct`)' },
+  for: { text: 'never →', title: "This component's spec says it never reaches the selected one (proven `never`)" },
+};
+
 /** In `auto`, below this zoom a node shows only its title, scaled up so it stays readable. */
 const COMPACT_ZOOM = 0.6;
 
@@ -111,7 +122,7 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         ...(d.heat > 0 ? { boxShadow: `inset 0 0 0 999px rgba(240, 120, 60, ${(0.08 + d.heat * 0.32).toFixed(2)})` } : {}),
         ...(d.cardSize ? { width: d.cardSize.width, height: d.cardSize.height, overflow: 'hidden' } : {}),
       }}
-      className={`brief-node${d.dense ? ' dense' : compact ? ' compact' : ''}${d.cardSize && d.cardSize.height < 50 ? ' tight' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.thread ? ` thread-${d.thread}` : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}${d.dimmed ? ' dimmed' : ''}`}
+      className={`brief-node${d.dense ? ' dense' : compact ? ' compact' : ''}${d.cardSize && d.cardSize.height < 50 ? ' tight' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.thread ? ` thread-${d.thread}` : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}${d.dimmed ? ' dimmed' : ''}${d.boundary ? ` boundary-${d.boundary}` : ''}`}
     >
       <Handle type="target" position={targetPos} />
       <div className="brief-head">
@@ -124,6 +135,12 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         {d.findings > 0 && (
           <span className="brief-findings" title="connor check findings in this component">
             ⚠ {d.findings}
+          </span>
+        )}
+        {d.boundary && (
+          <span className={`brief-boundary ${d.boundary}`} title={BOUNDARY_BADGE[d.boundary].title}>
+            {/* Small cards keep room for the title: the muted mark is one glyph. */}
+            {d.dense && d.boundary === 'for' ? '⊘' : BOUNDARY_BADGE[d.boundary].text}
           </span>
         )}
         {d.trend && !compact && <Sparkline values={d.trend} />}
