@@ -2,6 +2,7 @@ mod background;
 mod cache;
 mod descriptor;
 mod sources;
+mod test_modules;
 mod watch;
 
 use std::collections::BTreeMap;
@@ -13,6 +14,7 @@ pub use background::LiveIndexStatus;
 pub use cache::IndexStatus;
 use cache::{IndexCacheHelpers, IndexPlan};
 pub use descriptor::SymbolPath;
+use test_modules::TestModules;
 
 use crate::error::BackendError;
 use crate::scope::{GraphScanHelpers, ScopeHelpers};
@@ -153,7 +155,7 @@ struct FileSpans {
     fns: Vec<FnSpan>,
     /// Line ranges of `#[cfg(test)]` and `#[test]` items.
     tests: Vec<(u32, u32)>,
-    /// The whole file is test code (by its path).
+    /// The whole file is test code (by its path, or declared as `#[cfg(test)] mod x;`).
     all_test: bool,
 }
 
@@ -585,7 +587,7 @@ impl ScipHelpers {
 
     fn file_spans(workspace_root: &Path, file: &str) -> FileSpans {
         let mut out = FileSpans {
-            all_test: Self::is_test_path(file),
+            all_test: Self::is_test_path(file) || TestModules::is_test_module(workspace_root, file),
             ..FileSpans::default()
         };
         let path = workspace_root.join(file);
