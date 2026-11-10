@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
-import type { CheckClaim } from '../api/types.js';
+import type { CheckClaim, EvidenceSummary } from '../api/types.js';
 import type { Placement } from '../chart/claims.js';
-import { placementLinks, verdictLinks, type ClaimsFilter, type CountLink } from './panel.js';
+import { evidenceLinks, placementLinks, verdictLinks, type ClaimsFilter, type CountLink } from './panel.js';
 
 /** Counts as links joined by ` · `; a click opens the claims with that filter. */
 export function CountLinks({ links, onPick, sep = ' · ' }: { links: readonly CountLink[]; onPick: (filter: Partial<ClaimsFilter>) => void; sep?: string }) {
@@ -20,17 +20,21 @@ export function CountLinks({ links, onPick, sep = ' · ' }: { links: readonly Co
 }
 
 /** The chart footer's ` · claims: 40 proven · … · drawn 40 · rolled 3 · hidden 12 (…)`,
- *  each count a link into the claims panel. */
+ *  then ` · evidence: 2 passed · 1 failed · 3 not run`, each count a link into the claims
+ *  panel. */
 export function ClaimsFooter({
   claims,
   placements,
+  evidence,
   onPick,
 }: {
   claims: readonly CheckClaim[];
   placements: ReadonlyMap<string, Placement>;
+  evidence?: EvidenceSummary;
   onPick: (filter: Partial<ClaimsFilter>) => void;
 }) {
   const { main, hidden } = placementLinks(placements);
+  const tests = evidenceLinks(evidence);
   return (
     <>
       {' · '}
@@ -46,6 +50,12 @@ export function ClaimsFooter({
           {' ('}
           <CountLinks links={hidden} onPick={onPick} sep=", " />
           {')'}
+        </>
+      )}
+      {tests.length > 0 && (
+        <>
+          {' · evidence: '}
+          <CountLinks links={tests} onPick={onPick} />
         </>
       )}
     </>

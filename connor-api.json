@@ -4463,6 +4463,24 @@
     ],
     "apps/backend/src/agent/toolbox": [
       {
+        "path": "connor_backend::agent::toolbox::evidence",
+        "kind": "Struct",
+        "name": "SandboxedEvidence",
+        "signature": "pub struct SandboxedEvidence"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::evidence::SandboxedEvidence",
+        "kind": "StaticMethod",
+        "name": "for_touched",
+        "signature": "pub fn for_touched(workspace_root: &Path, touched: &[String]) -> EvidenceMode"
+      },
+      {
+        "path": "connor_backend::agent::toolbox::evidence::SandboxedEvidence",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(root: &Path) -> Self"
+      },
+      {
         "path": "connor_backend::agent::toolbox::mcp",
         "kind": "Enum",
         "name": "McpState",
@@ -5515,6 +5533,12 @@
       {
         "path": "connor_backend::check::CheckOptions",
         "kind": "Field",
+        "name": "evidence",
+        "signature": "pub evidence: EvidenceMode"
+      },
+      {
+        "path": "connor_backend::check::CheckOptions",
+        "kind": "Field",
         "name": "mode",
         "signature": "pub mode: CheckMode"
       },
@@ -6456,6 +6480,12 @@
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0032",
+        "signature": "C0032"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
         "kind": "Method",
         "name": "allowable",
         "signature": "pub fn allowable(self) -> bool"
@@ -6831,6 +6861,110 @@
         "kind": "Field",
         "name": "diagnostics",
         "signature": "pub diagnostics: Vec<Diagnostic, Global>"
+      }
+    ],
+    "apps/backend/src/check/evidence": [
+      {
+        "path": "connor_backend::check::evidence::claims",
+        "kind": "Struct",
+        "name": "EvidenceSummary",
+        "signature": "pub struct EvidenceSummary"
+      },
+      {
+        "path": "connor_backend::check::evidence::claims::EvidenceSummary",
+        "kind": "Field",
+        "name": "failed",
+        "signature": "pub failed: usize"
+      },
+      {
+        "path": "connor_backend::check::evidence::claims::EvidenceSummary",
+        "kind": "Field",
+        "name": "not_run",
+        "signature": "pub not_run: usize"
+      },
+      {
+        "path": "connor_backend::check::evidence::claims::EvidenceSummary",
+        "kind": "Field",
+        "name": "passed",
+        "signature": "pub passed: usize"
+      },
+      {
+        "path": "connor_backend::check::evidence::claims::EvidenceSummary",
+        "kind": "StaticMethod",
+        "name": "of",
+        "signature": "pub fn of(claims: &[Claim]) -> Self"
+      },
+      {
+        "path": "connor_backend::check::evidence::guard",
+        "kind": "Struct",
+        "name": "EvidenceGuard",
+        "signature": "pub struct EvidenceGuard"
+      },
+      {
+        "path": "connor_backend::check::evidence::guard::EvidenceGuard",
+        "kind": "StaticMethod",
+        "name": "changed_statements",
+        "signature": "pub fn changed_statements(workspace_root: &Path, rel: &str, old: &str, new: &str) -> Vec<String>"
+      },
+      {
+        "path": "connor_backend::check::evidence::run",
+        "kind": "Enum",
+        "name": "EvidenceMode",
+        "signature": "pub enum EvidenceMode"
+      },
+      {
+        "path": "connor_backend::check::evidence::run",
+        "kind": "Struct",
+        "name": "RunOutput",
+        "signature": "pub struct RunOutput"
+      },
+      {
+        "path": "connor_backend::check::evidence::run",
+        "kind": "Trait",
+        "name": "EvidenceRunner",
+        "signature": "pub trait EvidenceRunner where Self: Send + Sync,"
+      },
+      {
+        "path": "connor_backend::check::evidence::run::EvidenceMode",
+        "kind": "EnumMember",
+        "name": "Cached",
+        "signature": "Cached"
+      },
+      {
+        "path": "connor_backend::check::evidence::run::EvidenceMode",
+        "kind": "EnumMember",
+        "name": "Run",
+        "signature": "Run"
+      },
+      {
+        "path": "connor_backend::check::evidence::run::EvidenceMode::Run",
+        "kind": "Field",
+        "name": "only",
+        "signature": "pub only: Option<Vec<String, Global>>"
+      },
+      {
+        "path": "connor_backend::check::evidence::run::EvidenceMode::Run",
+        "kind": "Field",
+        "name": "runner",
+        "signature": "pub runner: Arc<dyn EvidenceRunner + 'static, Global>"
+      },
+      {
+        "path": "connor_backend::check::evidence::run::EvidenceRunner",
+        "kind": "TraitMethod",
+        "name": "run",
+        "signature": "pub fn run(&self, argv: &[String], cwd: &Path, timeout: Duration) -> Result<RunOutput, String>"
+      },
+      {
+        "path": "connor_backend::check::evidence::run::RunOutput",
+        "kind": "Field",
+        "name": "success",
+        "signature": "pub success: bool"
+      },
+      {
+        "path": "connor_backend::check::evidence::run::RunOutput",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
       }
     ],
     "apps/backend/src/commands": [

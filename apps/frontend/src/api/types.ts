@@ -9,6 +9,7 @@ export type {
   CodeExplanation,
   ComponentStatus,
   CustomCommand,
+  EvidenceSummary,
   FilePreview,
   FindingsTrend,
   Freshness,
@@ -38,6 +39,7 @@ import type {
   ClaimKind,
   ComponentStatus,
   CustomCommand,
+  EvidenceSummary,
   Freshness,
   ItemState,
   RunPhaseView,
@@ -513,6 +515,8 @@ export interface CheckCycle {
 
 export interface CheckResponse {
   diagnostics: CheckDiagnostic[];
+  /** How the `holds` evidence stands; absent from older servers. */
+  evidence?: EvidenceSummary;
   claims: CheckClaim[];
   exceptions: CheckException[];
   snapshot: CheckSnapshot;

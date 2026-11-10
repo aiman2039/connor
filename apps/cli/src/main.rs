@@ -51,7 +51,7 @@ use config::{ConfigCommand, ConfigCommands};
 use connor_backend::acp::{AcpServer, AcpServerInput};
 use connor_backend::agent::{RunMachine, ThreadStore};
 use connor_backend::check::{
-    CheckHelpers, CheckHistory, CheckMode, CheckOptions, CheckReport, Code, Verdict,
+    CheckHelpers, CheckHistory, CheckMode, CheckOptions, CheckReport, Code, EvidenceMode, Verdict,
 };
 use connor_backend::fix::{FixHelpers, FixOptions};
 use connor_backend::init::InitHelpers;
@@ -213,6 +213,11 @@ struct CheckArgs {
     /// `until` is earlier has expired. For tests and reproducible output.
     #[arg(long, hide = true, value_name = "YYYY-MM-DD")]
     today: Option<String>,
+    /// Also run the tests that prove the `holds` statements (in the agent's sandbox; a
+    /// pass is cached until the code it depends on changes). Without it, a statement is
+    /// `proven` only from a cached pass.
+    #[arg(long)]
+    evidence: bool,
 }
 
 /// One `connor check --fix` run.
@@ -364,6 +369,7 @@ impl CheckCommand {
             update_baseline,
             new_since,
             today,
+            evidence,
         } = args;
         if let Some(code) = explain {
             return Self::explain(code);
@@ -399,9 +405,18 @@ impl CheckCommand {
         } else {
             CheckMode::FirstFailingStage
         };
+        let evidence = if *evidence {
+            EvidenceMode::Run {
+                runner: std::sync::Arc::new(connor_backend::agent::SandboxedEvidence::new(&root)),
+                only: None,
+            }
+        } else {
+            EvidenceMode::Cached
+        };
         let options = CheckOptions {
             mode,
             today: today.clone(),
+            evidence,
         };
         let report = CheckHelpers::run_with(&root, &ScipIndex::new(), &options)
             .map_err(|err| err.to_string())?;
@@ -461,6 +476,7 @@ impl CheckCommand {
         let check = CheckOptions {
             mode: CheckMode::AllStages,
             today: (*today).to_string(),
+            evidence: EvidenceMode::Cached,
         };
         let before = CheckHelpers::run_with(root, &scip, &check).map_err(|err| err.to_string())?;
         let options = FixOptions {

@@ -218,6 +218,23 @@ file: string,
 line: number, };
 
 /**
+ * How the `holds` evidence of one check run stands (`GET /api/check` `evidence`).
+ */
+export type EvidenceSummary = { 
+/**
+ * Statements whose every test passed at the current code (run now or cached).
+ */
+passed: number, 
+/**
+ * Statements with a test that failed in this run (C0032).
+ */
+failed: number, 
+/**
+ * Statements with no result at the current code: evidence not run, or stale.
+ */
+notRun: number, };
+
+/**
  * The findings of one check run on one commit.
  */
 export type HistoryEntry = { 

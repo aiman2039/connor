@@ -258,6 +258,7 @@ impl RouteHelpers {
                 post(Self::mark_agent_thread_seen),
             )
             .route("/check", get(Self::run_check))
+            .route("/check/evidence", post(Self::run_evidence))
             .route("/check/history", get(Self::findings_trend))
             .route("/check/explain/{code}", get(Self::explain_code))
             .route("/commands", get(Self::list_commands))
@@ -469,6 +470,40 @@ impl RouteHelpers {
         Ok(Json(reply))
     }
 
+    /// `POST /api/check/evidence {"component"?}`: the check with the `holds` evidence of
+    /// `component` (every component when absent) run in the agent's sandbox; the same
+    /// reply as `GET /api/check`. Needs repo trust: the tests run repo code.
+    async fn run_evidence(
+        State(state): State<Arc<SharedState>>,
+        Json(query): Json<CheckQuery>,
+    ) -> Result<Json<Value>, BackendError> {
+        if !crate::scope::RepoTrust::is_trusted(&state.workspace_root) {
+            return Err(BackendError::BadRequest {
+                reason: crate::scope::RepoTrust::refusal(&state.workspace_root),
+            });
+        }
+        let worker = Arc::clone(&state);
+        let report = tokio::task::spawn_blocking(move || {
+            let root = &worker.workspace_root;
+            let options = crate::check::CheckOptions {
+                mode: crate::check::CheckMode::AllStages,
+                today: crate::spec::SpecDate::today(),
+                evidence: crate::check::EvidenceMode::Run {
+                    runner: Arc::new(crate::agent::SandboxedEvidence::new(root)),
+                    only: query
+                        .component
+                        .map(|c| vec![ScopeHelpers::normalize_rel_folder(&c)]),
+                },
+            };
+            crate::check::CheckHelpers::run_with(root, &worker.scip, &options)
+        })
+        .await
+        .map_err(|err| BackendError::Provider {
+            reason: format!("evidence task failed: {err}"),
+        })??;
+        Ok(Json(Self::check_reply(&state, report)))
+    }
+
     fn check_reply(state: &SharedState, report: crate::check::CheckReport) -> Value {
         let intents: Vec<Value> = report
             .components
@@ -493,6 +528,7 @@ impl RouteHelpers {
             "intents": intents,
             "specs": specs,
             "cycles": report.cycles,
+            "evidence": crate::check::EvidenceSummary::of(&report.claims),
             "claims": report.claims,
             "exceptions": report.exceptions,
             "snapshot": report.snapshot,
@@ -821,6 +857,7 @@ mod tests {
                 "claims",
                 "cycles",
                 "diagnostics",
+                "evidence",
                 "exceptions",
                 "index",
                 "intents",

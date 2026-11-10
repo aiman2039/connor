@@ -23,7 +23,7 @@ mod worktree;
 mod worktrees;
 
 use threads::{attention, cli_state, export, fork, lifecycle, prune, store};
-use toolbox::{mcp, sandbox, todo, tools};
+use toolbox::{evidence, mcp, sandbox, todo, tools};
 
 pub use attachments::{
     ATTACHMENTS_DIR, AttachmentError, AttachmentHelpers, AttachmentStore, MAX_IMAGE_BYTES,
@@ -35,6 +35,7 @@ pub use checks::{CheckRun, ChecksHelpers};
 pub use cli_state::{CLI_PROVIDER_PREFIX, CliRunState, CliStateReport, CliStates, CliThreadRecord};
 pub use decisions::DecideInput;
 pub use display::{CommandRun, DisplayHelpers, DisplayItem};
+pub use evidence::SandboxedEvidence;
 pub use export::ThreadExport;
 pub use files::{FILE_SEARCH_LIMIT, FileQuery, FileSearch};
 pub use fork::{ForkHelpers, ForkInput};

@@ -626,8 +626,11 @@ impl ToolHelpers {
     /// What a sandboxed command may write: the scope, build output and caches in the repo,
     /// temp dirs, and the toolchain caches in the home folder.
     fn write_policy(ctx: &ToolContext<'_>) -> WritePolicy {
-        let root = ctx.workspace_root;
-        let scope = root.join(ctx.scope);
+        Self::policy(ctx.workspace_root, ctx.workspace_root.join(ctx.scope))
+    }
+
+    /// [`Self::write_policy`] for a writable `scope` folder (absolute).
+    pub(in crate::agent) fn policy(root: &Path, scope: PathBuf) -> WritePolicy {
         let mut writable = vec![
             scope.clone(),
             root.join("target"),
@@ -721,6 +724,8 @@ impl ToolHelpers {
             format!("`{name}` defines the component; changes need approval")
         } else if rel == BASELINE_FILE {
             format!("`{rel}` is the approved public API; changes need approval")
+        } else if let Some(note) = Self::evidence_edit(ctx.workspace_root, rel, path, proposed) {
+            note
         } else if !Self::in_scope(ctx.scope, rel) {
             format!("`{rel}` is outside the active scope `{}`", ctx.scope)
         } else {
@@ -730,6 +735,20 @@ impl ToolHelpers {
             path: rel.to_string(),
             reason,
         }))
+    }
+
+    /// The approval text for a write that changes a test behind a `holds` statement (a
+    /// spec change); `None` when it changes none. Adding tests needs no approval.
+    fn evidence_edit(root: &Path, rel: &str, path: &Path, proposed: &str) -> Option<String> {
+        let old = std::fs::read_to_string(path).ok()?;
+        let changed = crate::check::EvidenceGuard::changed_statements(root, rel, &old, proposed);
+        let quoted: Vec<String> = changed.iter().map(|s| format!("\"{s}\"")).collect();
+        (!quoted.is_empty()).then(|| {
+            format!(
+                "`{rel}` holds the test that proves a statement; changes need approval\nWeakens: changes the test that proves {}\n(Deleting or renaming the test without changing the spec fails `connor check`: C0029.)",
+                quoted.join(", ")
+            )
+        })
     }
 
     /// What a `.connor.md` write does to the rules, for the approval text; empty when the
@@ -1019,6 +1038,35 @@ pub(crate) mod tests {
         .await;
         assert!(!content(&approved).1);
         assert_eq!(std::fs::read_to_string(root.join("b/x.txt")).unwrap(), "y");
+    }
+
+    #[tokio::test]
+    async fn changing_an_evidence_test_needs_approval_and_names_the_statement() {
+        let root = repo();
+        std::fs::write(
+            root.join("a/.connor.md"),
+            "```connor\ncomponent a\nholds \"Two stays\"\n  by a.two\n```\n",
+        )
+        .unwrap();
+        let write = |content: &str| json!({ "path": "a/src/lib.rs", "content": content });
+        let out = run(
+            &root,
+            "a",
+            "write_file",
+            write("fn one() {}\nfn two() { x() }\n"),
+        )
+        .await;
+        assert!(
+            matches!(
+                &out,
+                ToolOutcome::NeedsApproval(Approval::Write { reason, .. })
+                    if reason.contains("Weakens: changes the test that proves \"Two stays\"")
+            ),
+            "{out:?}"
+        );
+        let added = "fn one() {}\nfn two() {}\nfn one() {}\nfn three() {}\n";
+        let out = run(&root, "a", "write_file", write(added)).await;
+        assert!(!matches!(out, ToolOutcome::NeedsApproval(_)), "{out:?}");
     }
 
     #[tokio::test]

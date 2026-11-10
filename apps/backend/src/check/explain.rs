@@ -37,9 +37,7 @@ impl Code {
             Self::C0026 => C0026,
             Self::C0027 => C0027,
             Self::C0028 => C0028,
-            Self::C0029 => super::evidence::explain::C0029,
-            Self::C0030 => super::evidence::explain::C0030,
-            Self::C0031 => super::evidence::explain::C0031,
+            code => super::evidence::explain::page(code),
         }
     }
 }
