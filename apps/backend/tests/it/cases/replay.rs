@@ -8,7 +8,7 @@
 //! temporary repo, model turns from `tests/fixtures/replay/edit_in_scope/`.
 //!
 //! Regenerate the fixture (scripted, no provider call):
-//! `cargo test -p connor-backend --test replay -- --ignored record_edit_in_scope`
+//! `cargo test -p connor-backend --test it -- --ignored record_edit_in_scope`
 
 use std::path::{Path, PathBuf};
 

@@ -370,7 +370,7 @@ fn launch(scenario: &str) -> CliLaunch {
         driver: InstanceDriver::ClaudeCli,
         argv: vec![
             exe.display().to_string(),
-            "fake_acp_agent".to_string(),
+            "cases::acp_client::fake_acp_agent".to_string(),
             "--exact".to_string(),
             "--nocapture".to_string(),
             "--quiet".to_string(),
@@ -801,7 +801,13 @@ fn run_child(dir: &Path, inner: &str, providers: &serde_json::Value, env: &[(&st
     let file = dir.join("providers.jsonc");
     std::fs::write(&file, providers.to_string()).unwrap();
     let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([inner, "--exact", "--nocapture", "--test-threads=1"])
+        .args([
+            // The test's full name: this file is the module `cases::acp_client` of the binary.
+            format!("cases::acp_client::{inner}").as_str(),
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
         .env(SERVE_ENV, "1")
         .env("CONNOR_PROVIDERS", &file)
         .envs(env.iter().copied())
@@ -823,7 +829,7 @@ fn fake_adapter(dir: &Path) -> PathBuf {
     let exe = std::env::current_exe().unwrap();
     let path = dir.join("fake-claude-agent-acp");
     let script = format!(
-        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 0.104.1; exit 0; fi\nexec '{}' fake_acp_agent --exact --nocapture --quiet \"$@\"\n",
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 0.104.1; exit 0; fi\nexec '{}' cases::acp_client::fake_acp_agent --exact --nocapture --quiet \"$@\"\n",
         exe.display()
     );
     std::fs::write(&path, script).unwrap();
