@@ -265,6 +265,9 @@ mod tests {
         fn var(&self, _: &str) -> Option<String> {
             None
         }
+        fn opencode_saved_approvals(&self, _: &Path) -> Result<u64, String> {
+            Ok(0)
+        }
         fn adapter_version(&self, _: &Path) -> Result<String, String> {
             Ok("9.0.0".into())
         }

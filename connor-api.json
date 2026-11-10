@@ -11997,6 +11997,12 @@
       {
         "path": "connor_backend::llm::instances::InstanceHost",
         "kind": "TraitMethod",
+        "name": "opencode_saved_approvals",
+        "signature": "pub fn opencode_saved_approvals(&self, data_home: &Path) -> Result<u64, String>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceHost",
+        "kind": "TraitMethod",
         "name": "read",
         "signature": "pub fn read(&self, path: &Path) -> Option<String>"
       },
@@ -12263,6 +12269,30 @@
         "kind": "StaticMethod",
         "name": "resolve",
         "signature": "pub fn resolve(provider: Provider, var: &dyn Fn(&str) -> Option<String>) -> Result<Self, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::opencode",
+        "kind": "Struct",
+        "name": "OpenCodeApprovals",
+        "signature": "pub struct OpenCodeApprovals"
+      },
+      {
+        "path": "connor_backend::llm::opencode::OpenCodeApprovals",
+        "kind": "StaticMethod",
+        "name": "clear",
+        "signature": "pub fn clear(data_home: &Path) -> Result<u64, String>"
+      },
+      {
+        "path": "connor_backend::llm::opencode::OpenCodeApprovals",
+        "kind": "StaticMethod",
+        "name": "count",
+        "signature": "pub fn count(data_home: &Path) -> Result<u64, String>"
+      },
+      {
+        "path": "connor_backend::llm::opencode::OpenCodeApprovals",
+        "kind": "StaticMethod",
+        "name": "databases",
+        "signature": "pub fn databases(data_home: &Path) -> Vec<PathBuf>"
       },
       {
         "path": "connor_backend::llm::pool",

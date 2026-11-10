@@ -9,8 +9,11 @@
 //!   agent. This source merges last, after the user's global config, so a global `allow`
 //!   (even one on the agent) comes before it and loses. Subagents are denied: they would
 //!   run under their own agents' rules;
-//! - its own data folder (`XDG_DATA_HOME`, see `instances.rs`): approvals saved as "always
-//!   allow" in the user's own OpenCode skip every ask, and Connor never sends "always".
+//! - no saved approvals: an approval saved as "Always allow" in the data folder
+//!   (`XDG_DATA_HOME`, default the user's own, where the logins are) skips every ask, so
+//!   the instance is refused while the folder holds any ([`OpenCodeApprovals`]); Connor
+//!   never sends "always". An "Always allow" clicked in OpenCode during a Connor turn
+//!   applies until the next turn's check.
 //!
 //! Every request then reaches Connor's scope check (`acp/client/gate.rs`), which allows
 //! reads in the repo and edits in the scope and asks the user for the rest.
@@ -29,6 +32,67 @@ pub(super) const FORCED_VARS: [&str; 4] = [
 ];
 
 pub(super) struct OpenCodePolicy;
+
+/// Approvals saved as "Always allow" in an OpenCode data folder (`permission` table of each
+/// `opencode*.db` in `<XDG_DATA_HOME>/opencode`). A saved approval skips the ask, so
+/// Connor runs OpenCode on a folder only while there are none (#632).
+pub struct OpenCodeApprovals;
+
+impl OpenCodeApprovals {
+    /// OpenCode's databases in the data folder `data_home` (`XDG_DATA_HOME`).
+    pub fn databases(data_home: &Path) -> Vec<PathBuf> {
+        let dir = data_home.join("opencode");
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return Vec::new();
+        };
+        let mut found: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("opencode") && n.ends_with(".db"))
+            })
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// Saved approvals in all of the folder's databases. Fails closed: a database that
+    /// cannot be read, or has no `permission` table, is an error.
+    pub fn count(data_home: &Path) -> Result<u64, String> {
+        let mut total = 0;
+        for db in Self::databases(data_home) {
+            let open = rusqlite::Connection::open_with_flags(
+                &db,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            );
+            let rows: Result<i64, _> = open.and_then(|conn| {
+                conn.query_row("SELECT COUNT(*) FROM permission", [], |row| row.get(0))
+            });
+            let rows = rows.map_err(|err| {
+                format!(
+                    "cannot read OpenCode's saved approvals in {}: {err}",
+                    db.display()
+                )
+            })?;
+            total += u64::try_from(rows).unwrap_or(0);
+        }
+        Ok(total)
+    }
+
+    /// Deletes the saved approvals of every database in the folder; returns how many.
+    pub fn clear(data_home: &Path) -> Result<u64, String> {
+        let mut total = 0;
+        for db in Self::databases(data_home) {
+            let deleted = rusqlite::Connection::open(&db)
+                .and_then(|conn| conn.execute("DELETE FROM permission", []))
+                .map_err(|err| format!("cannot clear {}: {err}", db.display()))?;
+            total += deleted as u64;
+        }
+        Ok(total)
+    }
+}
 
 /// OpenCode's recently used models, newest first (`$XDG_STATE_HOME/opencode/model.json`,
 /// default `~/.local/state`). Model choice only: no credentials are in that file.
@@ -84,6 +148,29 @@ impl OpenCodePolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_approvals_are_counted_cleared_and_unreadable_ones_refused() {
+        let dir = crate::scope::TestRepo::new("opencode-approvals");
+        let data = dir.join("data");
+        assert_eq!(OpenCodeApprovals::count(&data), Ok(0), "no folder: none");
+        std::fs::create_dir_all(data.join("opencode")).unwrap();
+        let db = data.join("opencode/opencode.db");
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE permission (id text, project_id text, action text, resource text);
+             INSERT INTO permission VALUES ('a','p','shell','*'), ('b','p','edit','*');",
+        )
+        .unwrap();
+        drop(conn);
+        assert_eq!(OpenCodeApprovals::count(&data), Ok(2));
+        std::fs::write(data.join("opencode/opencode-next.db"), b"not a database").unwrap();
+        let err = OpenCodeApprovals::count(&data).unwrap_err();
+        assert!(err.contains("opencode-next.db"), "{err}");
+        std::fs::remove_file(data.join("opencode/opencode-next.db")).unwrap();
+        assert_eq!(OpenCodeApprovals::clear(&data), Ok(2));
+        assert_eq!(OpenCodeApprovals::count(&data), Ok(0));
+    }
 
     #[test]
     fn recent_models_come_from_opencode_state_newest_first() {
