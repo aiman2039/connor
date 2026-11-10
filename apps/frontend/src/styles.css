@@ -2458,13 +2458,75 @@ button.sm.agent-queued-drop {
   min-width: 0;
   padding: 8px 12px 40px;
 }
-.agent-diff-text pre {
-  max-height: none;
-  overflow: visible;
+.diff-file-body {
   margin: 0 0 12px;
   font-family: var(--mono);
   font-size: var(--fs-mono);
+}
+/* One diff line: a line-number gutter (click to comment) and the code. */
+.diff-row {
+  display: flex;
+  align-items: baseline;
   white-space: pre;
+}
+.diff-gutter {
+  flex: none;
+  min-width: 4ch;
+  min-height: 0;
+  margin-right: 8px;
+  padding: 0 4px;
+  justify-content: flex-end;
+  font: inherit;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+button.diff-gutter:hover {
+  color: var(--accent);
+  background: var(--accent-bg);
+  cursor: pointer;
+}
+.diff-comment {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 6px calc(4ch + 16px);
+  padding: 8px 10px;
+  max-width: 720px;
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: var(--fs-sm);
+  white-space: normal;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+}
+.diff-comment.review {
+  border-left-color: var(--warn);
+}
+.diff-comment textarea {
+  width: 100%;
+  font: inherit;
+}
+.diff-comment-head {
+  gap: 8px;
+  align-items: center;
+}
+.diff-comment-body {
+  white-space: pre-wrap;
+}
+.diff-comment-head button {
+  margin-left: auto;
+}
+.diff-comment-actions {
+  flex: none;
+  gap: 6px;
+}
+.diff-comment-count {
+  margin-left: 6px;
+}
+.diff-review-note {
+  margin: 4px 12px;
 }
 .agent-model-chip {
   min-height: 0;

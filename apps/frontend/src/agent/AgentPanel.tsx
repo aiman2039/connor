@@ -1225,6 +1225,19 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     });
   }
 
+  /** The `/diff` view's Send: its line comments go to the thread as one user message. */
+  function sendDiffComments(message: string): boolean {
+    if (!thread) return false;
+    if (runningRef.current) {
+      setError('A run is in progress; send the comments when it ends.');
+      return false;
+    }
+    const id = thread.id;
+    setDiffView(null);
+    void run('Agent working…', () => api.startAgent(id, { message: { text: message } }));
+    return true;
+  }
+
   /** `/providers`, `/login`: the Settings view, scrolled to the providers. */
   function showProviders(provider: string | null) {
     void refreshModels();
@@ -2436,7 +2449,15 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
 
       {diffView && !center && thread?.id === diffView.id && centerSlot &&
         createPortal(
-          <AgentDiffView diff={diffView.diff} path={diffView.path} label={thread.goal || thread.id} onClose={closeDiffView} />,
+          <AgentDiffView
+            threadId={thread.id}
+            diff={diffView.diff}
+            path={diffView.path}
+            label={thread.goal || thread.id}
+            running={!!busy}
+            onSend={sendDiffComments}
+            onClose={closeDiffView}
+          />,
           centerSlot,
         )}
 
