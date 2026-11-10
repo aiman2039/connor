@@ -21033,6 +21033,12 @@
         "signature": "pub populate: PopulateOutcome"
       },
       {
+        "path": "connor_cli::auto::AutoOutcome",
+        "kind": "Field",
+        "name": "rules",
+        "signature": "pub rules: RulesOutcome"
+      },
+      {
         "path": "connor_cli::auto::JsonAsker",
         "kind": "TraitMethod",
         "name": "ask",
@@ -21105,6 +21111,78 @@
         "signature": "pub fn spec_path(folder: &str) -> String"
       },
       {
+        "path": "connor_cli::auto::gate",
+        "kind": "Struct",
+        "name": "Gate",
+        "signature": "pub struct Gate<'a>"
+      },
+      {
+        "path": "connor_cli::auto::gate",
+        "kind": "Struct",
+        "name": "GateOutcome",
+        "signature": "pub struct GateOutcome"
+      },
+      {
+        "path": "connor_cli::auto::gate",
+        "kind": "Struct",
+        "name": "LineSet",
+        "signature": "pub struct LineSet"
+      },
+      {
+        "path": "connor_cli::auto::gate::Gate",
+        "kind": "Field",
+        "name": "root",
+        "signature": "pub root: &'a Path"
+      },
+      {
+        "path": "connor_cli::auto::gate::Gate",
+        "kind": "Field",
+        "name": "scip",
+        "signature": "pub scip: &'a ScipIndex"
+      },
+      {
+        "path": "connor_cli::auto::gate::Gate<'_>",
+        "kind": "Method",
+        "name": "add",
+        "signature": "pub fn add(&self, draft: &mut Draft, findings: &mut Vec<Diagnostic>, sets: &[LineSet]) -> Result<GateOutcome, String>"
+      },
+      {
+        "path": "connor_cli::auto::gate::Gate<'_>",
+        "kind": "Method",
+        "name": "findings",
+        "signature": "pub fn findings(&self, draft: &Draft, candidates: &[Spec]) -> Result<Vec<Diagnostic>, String>"
+      },
+      {
+        "path": "connor_cli::auto::gate::Gate<'_>",
+        "kind": "StaticMethod",
+        "name": "new_findings",
+        "signature": "pub fn new_findings<'d>(before: &[Diagnostic], after: &'d [Diagnostic]) -> Vec<&'d Diagnostic>"
+      },
+      {
+        "path": "connor_cli::auto::gate::GateOutcome",
+        "kind": "Field",
+        "name": "dropped",
+        "signature": "pub dropped: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::auto::gate::GateOutcome",
+        "kind": "Field",
+        "name": "kept",
+        "signature": "pub kept: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::auto::gate::LineSet",
+        "kind": "Field",
+        "name": "folder",
+        "signature": "pub folder: String"
+      },
+      {
+        "path": "connor_cli::auto::gate::LineSet",
+        "kind": "Field",
+        "name": "lines",
+        "signature": "pub lines: Vec<String, Global>"
+      },
+      {
         "path": "connor_cli::auto::populate",
         "kind": "Struct",
         "name": "Populate",
@@ -21167,6 +21245,12 @@
       {
         "path": "connor_cli::auto::populate::PopulateOutcome",
         "kind": "Field",
+        "name": "proposals",
+        "signature": "pub proposals: Vec<Proposal, Global>"
+      },
+      {
+        "path": "connor_cli::auto::populate::PopulateOutcome",
+        "kind": "Field",
         "name": "refreshed",
         "signature": "pub refreshed: Vec<String, Global>"
       },
@@ -21181,6 +21265,66 @@
         "kind": "Field",
         "name": "statements",
         "signature": "pub statements: usize"
+      },
+      {
+        "path": "connor_cli::auto::rules",
+        "kind": "Struct",
+        "name": "Proposal",
+        "signature": "pub struct Proposal"
+      },
+      {
+        "path": "connor_cli::auto::rules",
+        "kind": "Struct",
+        "name": "Rules",
+        "signature": "pub struct Rules<'a>"
+      },
+      {
+        "path": "connor_cli::auto::rules",
+        "kind": "Struct",
+        "name": "RulesOutcome",
+        "signature": "pub struct RulesOutcome"
+      },
+      {
+        "path": "connor_cli::auto::rules::Proposal",
+        "kind": "Field",
+        "name": "folder",
+        "signature": "pub folder: String"
+      },
+      {
+        "path": "connor_cli::auto::rules::Proposal",
+        "kind": "Field",
+        "name": "lines",
+        "signature": "pub lines: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::auto::rules::Rules",
+        "kind": "Field",
+        "name": "folders",
+        "signature": "pub folders: &'a [String]"
+      },
+      {
+        "path": "connor_cli::auto::rules::Rules",
+        "kind": "Field",
+        "name": "gate",
+        "signature": "pub gate: &'a Gate<'a>"
+      },
+      {
+        "path": "connor_cli::auto::rules::Rules<'_>",
+        "kind": "Method",
+        "name": "run",
+        "signature": "pub fn run(&self, draft: &mut Draft, findings: &mut Vec<Diagnostic>, proposals: &[Proposal]) -> Result<RulesOutcome, String>"
+      },
+      {
+        "path": "connor_cli::auto::rules::RulesOutcome",
+        "kind": "Field",
+        "name": "dropped",
+        "signature": "pub dropped: Vec<String, Global>"
+      },
+      {
+        "path": "connor_cli::auto::rules::RulesOutcome",
+        "kind": "Field",
+        "name": "kept",
+        "signature": "pub kept: Vec<String, Global>"
       }
     ],
     "apps/cli/src/tui": [

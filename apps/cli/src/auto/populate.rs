@@ -14,6 +14,7 @@ use connor_backend::scope::{ConnorFolderMeta, ScopeHelpers};
 use connor_backend::spec::{MigrateHelpers, SpecEditor, SpecParser};
 use serde_json::{Value, json};
 
+use super::rules::Proposal;
 use super::{Ask, Draft, JsonAsker};
 
 /// A component whose part of the prompt is at most this long may share an ask.
@@ -41,6 +42,8 @@ const SYSTEM: &str = "You write the prose of Connor component spec files (`.conn
 
 const PURPOSE_NOTE: &str = "- `purpose`: one line that says what the component is for (the summary line of the spec). Connor uses it only when the spec has no purpose yet.";
 
+const RULES_NOTE: &str = "- `rules`: spec lines that the code keeps today and that make the spec stricter, one string each: `never <folder>` (another component folder it must not depend on), `never effect <set>`, `effects <set>, …` or `effects none`, `layer <name>`. Only these kinds. Connor runs `connor check` with each line and drops a line that fails; it never writes `allow`.";
+
 /// What the pass did.
 #[derive(Debug, Default)]
 pub struct PopulateOutcome {
@@ -53,6 +56,8 @@ pub struct PopulateOutcome {
     pub asks: usize,
     /// Statements added as `unverified` lines.
     pub statements: usize,
+    /// The rule lines the model proposed for the components it filled.
+    pub proposals: Vec<Proposal>,
 }
 
 /// A component the pass asks about.
@@ -81,6 +86,7 @@ pub struct Populate<'a> {
 impl Populate<'_> {
     pub fn run(&self, draft: &mut Draft) -> Result<PopulateOutcome, String> {
         let mut outcome = PopulateOutcome::default();
+        let rules_note = Self::rules_note(draft);
         let mut pending = Vec::new();
         for component in self.order() {
             if let Some(item) = self.prepare(component, draft, &mut outcome)? {
@@ -88,7 +94,7 @@ impl Populate<'_> {
             }
         }
         for batch in Self::batches(pending) {
-            self.ask(&batch, draft, &mut outcome)?;
+            self.ask(&batch, &rules_note, draft, &mut outcome)?;
         }
         Ok(outcome)
     }
@@ -256,15 +262,43 @@ impl Populate<'_> {
         out
     }
 
+    /// [`RULES_NOTE`] with the layers and effect sets the root spec defines.
+    fn rules_note(draft: &Draft) -> String {
+        let root = draft
+            .read(&Draft::spec_path("."))
+            .and_then(|text| SpecParser::parse(&text, ".").ok());
+        let list = |names: Vec<String>| {
+            if names.is_empty() {
+                "(none)".to_string()
+            } else {
+                names.join(", ")
+            }
+        };
+        let layers = list(
+            root.iter()
+                .flat_map(|s| &s.layers)
+                .map(|l| l.name.clone())
+                .collect(),
+        );
+        let sets = list(
+            root.iter()
+                .flat_map(|s| &s.packages.effect_sets)
+                .map(|e| e.name.clone())
+                .collect(),
+        );
+        format!("{RULES_NOTE} Layers of this repo (top to bottom): {layers}. Effect sets: {sets}.")
+    }
+
     fn ask(
         &self,
         batch: &[Pending],
+        rules_note: &str,
         draft: &mut Draft,
         outcome: &mut PopulateOutcome,
     ) -> Result<(), String> {
         let parts: Vec<&str> = batch.iter().map(|p| p.part.as_str()).collect();
         let user = format!(
-            "{}\n{FILL_INSTRUCTIONS}\n{PURPOSE_NOTE}\nAnswer with `components`: one object per component above, with `component` set to its folder.",
+            "{}\n{FILL_INSTRUCTIONS}\n{PURPOSE_NOTE}\n{rules_note}\nAnswer with `components`: one object per component above, with `component` set to its folder.",
             parts.join("\n")
         );
         let answer = self.asker.ask(&Ask {
@@ -296,6 +330,10 @@ impl Populate<'_> {
                 Some(Ok(statements)) => {
                     outcome.statements += statements;
                     outcome.filled.push(pending.folder.clone());
+                    outcome.proposals.push(Proposal {
+                        folder: pending.folder.clone(),
+                        lines: item.map(Self::rules).unwrap_or_default(),
+                    });
                 }
             }
         }
@@ -329,10 +367,22 @@ impl Populate<'_> {
         Ok(filled.added_statements.len())
     }
 
+    /// The `rules` strings of one answer (the gate screens them).
+    fn rules(item: &Value) -> Vec<String> {
+        item.get("rules")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect()
+    }
+
     fn schema() -> Value {
         let mut item = SpecInitHelpers::answer_schema();
         item["properties"]["component"] = json!({ "type": "string" });
         item["properties"]["purpose"] = json!({ "type": "string" });
+        item["properties"]["rules"] = json!({ "type": "array", "items": { "type": "string" } });
         if let Some(required) = item["required"].as_array_mut() {
             required.insert(0, json!("component"));
         }

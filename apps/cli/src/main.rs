@@ -263,8 +263,10 @@ struct InitArgs {
     /// Print the files to create (with `--auto`: the diff); write nothing.
     #[arg(long)]
     dry_run: bool,
-    /// Then a model fills each component's `.connor.md`: the prose sections and its
-    /// invariants as `unverified` lines. Writes only spec files; commits nothing.
+    /// Then a model fills each component's `.connor.md`: the prose sections, its
+    /// invariants as `unverified` lines, and rule lines (`never`, `effects`, `layer`,
+    /// `expose`) kept only when `connor check` passes with them. Writes only spec files;
+    /// commits nothing.
     #[arg(long)]
     auto: bool,
     /// With `--auto`: only this component folder and the components inside it.

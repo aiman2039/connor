@@ -99,6 +99,12 @@ impl InitAutoCommand {
         for skipped in &populate.skipped {
             let _ = writeln!(out, "skipped {skipped}");
         }
+        for line in &outcome.rules.kept {
+            let _ = writeln!(out, "rule kept {line}");
+        }
+        for line in &outcome.rules.dropped {
+            let _ = writeln!(out, "rule dropped {line}");
+        }
         for note in &outcome.notes {
             let _ = writeln!(out, "note: {note}");
         }
@@ -108,10 +114,12 @@ impl InitAutoCommand {
         let changed = outcome.draft.changed();
         let _ = writeln!(
             out,
-            "{} component(s) filled in {} ask(s), {} statement(s) proposed; {} file(s) {}",
+            "{} component(s) filled in {} ask(s), {} statement(s) proposed, {} rule(s) kept, {} dropped; {} file(s) {}",
             populate.filled.len(),
             populate.asks,
             populate.statements,
+            outcome.rules.kept.len(),
+            outcome.rules.dropped.len(),
             changed.len(),
             if dry {
                 "to change (dry run, nothing written)"
