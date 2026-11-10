@@ -658,3 +658,57 @@ fn relative_root_indexes_from_another_directory() {
     assert_eq!(out.status.code(), Some(0), "{}{err}", stdout(&out));
     assert_eq!(stdout(&out), "ok: 3 components, no findings\n");
 }
+
+/// The root allows the C0001 of `vendor` until 2027-01-31.
+fn allow_until() -> connor_backend::scope::TestRepo {
+    fixture(&[
+        (".connor.jsonc", VALID),
+        (
+            ".connor.md",
+            "```connor\ncomponent .\nallow C0001 vendor reason \"vendored\" until 2027-01-31 issue #9\n```\n",
+        ),
+        ("vendor/Cargo.toml", ""),
+    ])
+}
+
+#[test]
+fn an_allow_expires_after_its_until_day() {
+    let dir = allow_until();
+    let root = dir.to_str().unwrap();
+    let last_day = connor(&["check", "--root", root, "--today", "2027-01-31"]);
+    assert_eq!(last_day.status.code(), Some(0), "{}", stdout(&last_day));
+    let run = || connor(&["check", "--all", "--root", root, "--today", "2027-02-01"]);
+    let after = run();
+    assert_eq!(after.status.code(), Some(1));
+    let text = stdout(&after);
+    assert!(
+        text.contains("error[C0001]: folder `vendor`")
+            && text.contains(
+                "warning[C0025]: `allow` for `C0001` `vendor` expired on 2027-01-31 (issue #9)"
+            ),
+        "{text}"
+    );
+    assert_eq!(stdout(&run()), text, "same date, same output");
+    let bad = connor(&["check", "--root", root, "--today", "2027-02-30"]);
+    assert_eq!(bad.status.code(), Some(2));
+}
+
+#[test]
+fn verbose_lists_allows_that_end_soon() {
+    let dir = allow_until();
+    let root = dir.to_str().unwrap();
+    let soon = connor(&["check", "-v", "--root", root, "--today", "2027-01-15"]);
+    assert!(
+        stdout(&soon).contains(
+            "allows that end within 30 days:\n  C0001 . `vendor` until 2027-01-31 (.connor.md:3)\n"
+        ),
+        "{}",
+        stdout(&soon)
+    );
+    let later = connor(&["check", "-v", "--root", root, "--today", "2026-11-01"]);
+    assert!(
+        !stdout(&later).contains("allows that end"),
+        "{}",
+        stdout(&later)
+    );
+}

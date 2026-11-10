@@ -202,7 +202,7 @@ mod tests {
     /// File line of DSL line 0 in [`md`] (DSL line `n` is file line `n + OFFSET`).
     const OFFSET: usize = 6;
 
-    const TEXT: &str = "# A header comment\ncomponent a\npurpose \"A\"   # why\n\nuses b, c,d   # deps\n# keep me\nuses e\nnever x\nallow C0004 f reason \"later\"  # temp\nallow C0001 g reason \"vendored\"\nflow f\n  a -> b\n";
+    const TEXT: &str = "# A header comment\ncomponent a\npurpose \"A\"   # why\n\nuses b, c,d   # deps\n# keep me\nuses e\nnever x\nallow C0004 f reason \"later\"  # temp\nallow C0001 g reason \"vendored\" until 2027-01-31 issue #5\nflow f\n  a -> b\n";
 
     fn md(dsl: &str) -> String {
         format!("{PROSE}```connor\n{dsl}```\n\nMore prose.\n")

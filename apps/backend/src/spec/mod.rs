@@ -24,7 +24,7 @@
 //! uses crate:serde, crate:tokio
 //! never npm:axios
 //! effects none
-//! allow C0004 apps/backend/src/llm reason "migration until v2"
+//! allow C0004 apps/backend/src/llm reason "migration to v2" until 2027-01-31 issue #123
 //! flow check
 //!   apps/cli.CheckCommand::execute -> apps/backend/src/check.CheckHelpers::run
 //!   apps/backend/src/check.CheckHelpers::run => apps/backend/src/check.CheckReport
@@ -42,6 +42,7 @@
 mod arrows;
 mod diff;
 mod editor;
+mod expiry;
 mod layers;
 mod machine;
 mod markdown;
@@ -54,6 +55,7 @@ use serde::Serialize;
 
 pub use diff::SpecDiff;
 pub use editor::SpecEditor;
+pub use expiry::SpecDate;
 pub use markdown::{SpecBlock, SpecMarkdown};
 pub use mermaid::{MermaidHelpers, MermaidVerdicts};
 pub use migrate::{MigrateHelpers, MigrateOutcome};
@@ -119,6 +121,36 @@ pub struct Spec {
     /// Root only, `tag ui never tag infra`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tag_rules: Vec<TagRule>,
+    /// Root only, `require <rule>`: opt-in rules for every component.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<Required>,
+}
+
+/// One opt-in rule of the root spec.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Requirement {
+    /// `require allow until`: every `allow` needs an `until` date (else C0006).
+    AllowUntil,
+}
+
+impl Requirement {
+    /// Every rule.
+    pub const ALL: [Self; 1] = [Self::AllowUntil];
+
+    /// The rule as written after `require`.
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::AllowUntil => "allow until",
+        }
+    }
+}
+
+/// `require <rule>` and its line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Required {
+    pub rule: Requirement,
+    pub line: usize,
 }
 
 /// How a public API change of the component is reported (C0013 or C0020).
@@ -164,12 +196,18 @@ pub struct Exposed {
     pub line: usize,
 }
 
-/// `allow <code> <target> reason "<text>"`.
+/// `allow <code> <target> reason "<text>" [until YYYY-MM-DD] [issue #<n>]`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SpecAllow {
     pub code: String,
     pub target: String,
     pub reason: String,
+    /// Last day the allow covers its finding (UTC); after it, the allow is expired.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
+    /// The issue that tracks the end of the exception: `#123` or a link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issue: Option<String>,
     pub line: usize,
 }
 

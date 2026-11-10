@@ -26,6 +26,7 @@ mod transitive;
 use std::path::Path;
 
 use allow::AllowHelpers;
+pub use allow::ExpiringAllow;
 pub use baseline::{Baseline, BaselineDiff, BaselineHelpers};
 pub use claims::{Claim, ClaimKind, Exception, Snapshot, Verdict, WitnessHop};
 use claims::{ClaimHelpers, ClaimsInput};
@@ -49,6 +50,7 @@ use transitive::TransitiveHelpers;
 use crate::api::{ApiBaseline, ApiHelpers};
 use crate::error::BackendError;
 use crate::scip::ScipIndex;
+use crate::spec::SpecDate;
 
 /// Result of one check run. Both lists are sorted, so output is deterministic.
 #[derive(Clone, Debug)]
@@ -77,6 +79,15 @@ pub enum CheckMode {
     FirstFailingStage,
     /// Run every stage and report every finding (`connor check --all`, the web UI).
     AllStages,
+}
+
+/// What one check run reads besides the repo.
+#[derive(Clone, Debug)]
+pub struct CheckOptions {
+    pub mode: CheckMode,
+    /// Today's date, `YYYY-MM-DD` (UTC): an `allow` with an earlier `until` has expired.
+    /// An input, so the same repo and date always give the same report.
+    pub today: String,
 }
 
 pub struct CheckHelpers;
@@ -138,7 +149,7 @@ impl CheckHelpers {
         let loaded = ComponentHelpers::load(workspace_root, &folders)?;
         let mut raw = ComponentHelpers::missing_connor(&folders);
         raw.extend(ComponentHelpers::oversized(workspace_root, &folders));
-        let found = AllowHelpers::apply(&loaded.components, raw);
+        let found = AllowHelpers::apply(&loaded.components, raw, &SpecDate::today());
         let oversized = found
             .iter()
             .filter(|d| d.code == Code::C0014)
@@ -265,11 +276,26 @@ impl CheckHelpers {
     /// Blocking: walks the repo, reads every `.connor.jsonc` file, then runs the stages in
     /// order. The dependency stage runs `cargo metadata` and the SCIP indexers, so in
     /// [`CheckMode::FirstFailingStage`] a failing earlier stage skips them.
+    /// Today's date comes from the system clock; [`CheckHelpers::run_with`] takes it as input.
     pub fn run(
         workspace_root: &Path,
         scip: &ScipIndex,
         mode: CheckMode,
     ) -> Result<CheckReport, BackendError> {
+        let options = CheckOptions {
+            mode,
+            today: SpecDate::today(),
+        };
+        Self::run_with(workspace_root, scip, &options)
+    }
+
+    /// [`CheckHelpers::run`] with every input given.
+    pub fn run_with(
+        workspace_root: &Path,
+        scip: &ScipIndex,
+        options: &CheckOptions,
+    ) -> Result<CheckReport, BackendError> {
+        let CheckOptions { mode, today } = options;
         let folders = ComponentHelpers::scan(workspace_root)?;
         let loaded = ComponentHelpers::load(workspace_root, &folders)?;
         let mut raw = ComponentHelpers::missing_connor(&folders);
@@ -293,8 +319,8 @@ impl CheckHelpers {
                 &mut cache,
                 &mut witnesses,
             )?);
-            reported = Self::reported(&components, &raw, stage);
-            if Self::stops(mode, stage, &reported) {
+            reported = Self::reported(&components, &raw, stage, today);
+            if Self::stops(*mode, stage, &reported) {
                 stopped_at = Some(stage);
                 break;
             }
@@ -307,8 +333,9 @@ impl CheckHelpers {
             edges: cache.as_ref().map(|facts| facts.edges.as_slice()),
             stopped_at,
             witnesses: &witnesses,
+            today,
         });
-        let exceptions = ClaimHelpers::exceptions(&components, &raw);
+        let exceptions = ClaimHelpers::exceptions(&components, &raw, today);
         let fingerprint = cache
             .as_ref()
             .map_or(String::new(), |facts| facts.graph.fingerprint.clone());
@@ -325,6 +352,11 @@ impl CheckHelpers {
                 .map(|facts| facts.graph.index.clone())
                 .unwrap_or_default(),
         })
+    }
+
+    /// Valid allows that end at most `days` days after `today` (`connor check -v`).
+    pub fn expiring_allows(components: &[Component], today: &str, days: i64) -> Vec<ExpiringAllow> {
+        AllowHelpers::expiring(components, today, days)
     }
 
     /// One line with the verdict counts of a claims list.
@@ -445,8 +477,13 @@ impl CheckHelpers {
 
     /// Findings after `allow`, from the stages up to `stage`. An `allow` for a later
     /// stage's code is not yet known to be unused, so its C0007 waits for that stage.
-    fn reported(components: &[Component], raw: &[Diagnostic], stage: Stage) -> Vec<Diagnostic> {
-        AllowHelpers::apply(components, raw.to_vec())
+    fn reported(
+        components: &[Component],
+        raw: &[Diagnostic],
+        stage: Stage,
+        today: &str,
+    ) -> Vec<Diagnostic> {
+        AllowHelpers::apply(components, raw.to_vec(), today)
             .into_iter()
             .filter(|d| d.stage <= stage)
             .collect()

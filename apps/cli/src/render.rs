@@ -81,7 +81,19 @@ impl RenderHelpers {
                 |line| format!("{}:{line}", claim.file),
             );
             let note = match &claim.verdict {
-                Verdict::Excepted { reason } => format!(": {reason}"),
+                Verdict::Excepted {
+                    reason,
+                    until,
+                    issue,
+                } => {
+                    let until = until
+                        .as_deref()
+                        .map_or(String::new(), |d| format!(", until {d}"));
+                    let issue = issue
+                        .as_deref()
+                        .map_or(String::new(), |i| format!(", issue {i}"));
+                    format!(": {reason}{until}{issue}")
+                }
                 Verdict::Unchecked { why } => format!(": {why}"),
                 _ => String::new(),
             };
@@ -94,6 +106,30 @@ impl RenderHelpers {
         }
         out
     }
+
+    /// Allows that end within [`Self::EXPIRING_DAYS`] days of `today`, for `--verbose`. A
+    /// note, not a finding; empty when there are none.
+    pub fn expiring(report: &CheckReport, today: &str) -> String {
+        let soon = CheckHelpers::expiring_allows(&report.components, today, Self::EXPIRING_DAYS);
+        if soon.is_empty() {
+            return String::new();
+        }
+        let mut out = format!("allows that end within {} days:\n", Self::EXPIRING_DAYS);
+        for allow in soon {
+            let at = allow.line.map_or_else(
+                || allow.file.clone(),
+                |line| format!("{}:{line}", allow.file),
+            );
+            out.push_str(&format!(
+                "  {} {} `{}` until {} ({at})\n",
+                allow.code, allow.component, allow.target, allow.until
+            ));
+        }
+        out
+    }
+
+    /// How far ahead `--verbose` lists allows that end soon.
+    const EXPIRING_DAYS: i64 = 30;
 
     /// One line on how each SCIP index was obtained, for `--verbose`:
     /// `index: rust (cached), ts apps/frontend (rebuilt 3.2s)`.

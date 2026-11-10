@@ -24,6 +24,12 @@ impl SpecDiff {
         diff.claims(&Self::uses(old), &Self::uses(new), Direction::Loosen);
         diff.claims(&Self::nevers(old), &Self::nevers(new), Direction::Tighten);
         diff.claims(&Self::allows(old), &Self::allows(new), Direction::Loosen);
+        diff.allow_dates(old, new);
+        diff.claims(
+            &Self::requires(old),
+            &Self::requires(new),
+            Direction::Tighten,
+        );
         diff.claims(&Self::steps(old), &Self::steps(new), Direction::Tighten);
         diff.claims(
             &Self::transitions(old),
@@ -142,6 +148,41 @@ impl SpecDiff {
             .collect()
     }
 
+    /// An `allow` kept in both versions: a later or removed `until` weakens (the exception
+    /// lasts longer), an earlier or added one tightens.
+    fn allow_dates(&mut self, old: &Spec, new: &Spec) {
+        for allow in &new.allows {
+            let Some(before) = old
+                .allows
+                .iter()
+                .find(|a| a.code == allow.code && a.target == allow.target)
+            else {
+                continue;
+            };
+            let name = format!("allow {} {}", allow.code, allow.target);
+            let text = match (&before.until, &allow.until) {
+                (Some(a), Some(b)) => format!("`{name}` until {a} -> {b}"),
+                (None, Some(b)) => format!("adds `until {b}` to `{name}`"),
+                (Some(a), None) => format!("removes `until {a}` from `{name}`"),
+                (None, None) => continue,
+            };
+            // No `until` (no end) sorts after every date.
+            let end = |until: &Option<String>| (until.is_none(), until.clone());
+            match end(&before.until).cmp(&end(&allow.until)) {
+                std::cmp::Ordering::Less => self.weakens.push(text),
+                std::cmp::Ordering::Greater => self.tightens.push(text),
+                std::cmp::Ordering::Equal => {}
+            }
+        }
+    }
+
+    fn requires(spec: &Spec) -> BTreeSet<String> {
+        spec.requires
+            .iter()
+            .map(|r| format!("require {}", r.rule.text()))
+            .collect()
+    }
+
     fn allows(spec: &Spec) -> BTreeSet<String> {
         spec.allows
             .iter()
@@ -220,6 +261,7 @@ impl SpecDiff {
             tags: Vec::new(),
             layers: Vec::new(),
             tag_rules: Vec::new(),
+            requires: Vec::new(),
         }
     }
 }
@@ -308,6 +350,36 @@ mod tests {
         assert_eq!(
             SpecDiff::between(Some(&unstable), &stable).tightens,
             ["stability stable"]
+        );
+    }
+
+    #[test]
+    fn a_later_or_removed_until_weakens_and_require_tightens() {
+        let allow = |tail: &str| spec(&format!("allow C0004 d reason \"x\"{tail}"));
+        let jan = allow(" until 2027-01-31 issue #1");
+        let jun = allow(" until 2027-06-30");
+        let never = allow("");
+        assert_eq!(
+            SpecDiff::between(Some(&jan), &jun).weakens,
+            ["`allow C0004 d` until 2027-01-31 -> 2027-06-30"]
+        );
+        assert_eq!(
+            SpecDiff::between(Some(&jan), &never).weakens,
+            ["removes `until 2027-01-31` from `allow C0004 d`"]
+        );
+        assert_eq!(
+            SpecDiff::between(Some(&never), &jan).tightens,
+            ["adds `until 2027-01-31` to `allow C0004 d`"]
+        );
+        assert_eq!(
+            SpecDiff::between(Some(&jun), &jan).tightens,
+            ["`allow C0004 d` until 2027-06-30 -> 2027-01-31"]
+        );
+        let root =
+            |body: &str| SpecParser::parse_dsl(&format!("component .\n{body}\n"), ".").unwrap();
+        assert_eq!(
+            SpecDiff::between(Some(&root("")), &root("require allow until")).tightens,
+            ["adds `require allow until`"]
         );
     }
 

@@ -313,6 +313,12 @@ pub struct AllowEntry {
     pub target: String,
     #[serde(default)]
     pub reason: Option<String>,
+    /// Last day (`YYYY-MM-DD`, UTC) the entry covers its finding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
+    /// The issue that tracks the end of the exception: `#123` or a link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

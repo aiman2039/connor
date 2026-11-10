@@ -34,14 +34,16 @@ use chat::{ChatArgs, ChatCommand};
 use clap::{Parser, Subcommand, ValueEnum};
 use connor_backend::acp::{AcpServer, AcpServerInput};
 use connor_backend::agent::{RunMachine, ThreadStore};
-use connor_backend::check::{CheckHelpers, CheckHistory, CheckMode, CheckReport, Code, Verdict};
+use connor_backend::check::{
+    CheckHelpers, CheckHistory, CheckMode, CheckOptions, CheckReport, Code, Verdict,
+};
 use connor_backend::fix::{FixHelpers, FixOptions};
 use connor_backend::init::InitHelpers;
 use connor_backend::llm::ModelSettings;
 use connor_backend::routes::{AccessGate, RouteHelpers};
 use connor_backend::scip::ScipIndex;
 use connor_backend::scope::RepoTrust;
-use connor_backend::spec::{MermaidHelpers, MermaidVerdicts};
+use connor_backend::spec::{MermaidHelpers, MermaidVerdicts, SpecDate};
 use render::{FixView, RenderHelpers};
 use sarif::SarifHelpers;
 use trace::{TraceCommand, TraceCommands};
@@ -132,7 +134,8 @@ struct CheckArgs {
     /// first stage with findings (1 metadata, 2 intent, 3 dependencies, 4 flows).
     #[arg(long)]
     all: bool,
-    /// Also print how each SCIP index was obtained (cached or rebuilt, with time).
+    /// Also print how each SCIP index was obtained (cached or rebuilt, with time), each
+    /// claim that is not proven, and the `allow` lines that end within 30 days.
     #[arg(long, short)]
     verbose: bool,
     /// Apply mechanical fixes, then check again (runs every stage): remove unused `uses`
@@ -159,11 +162,16 @@ struct CheckArgs {
     /// check in a temporary worktree of that commit. Runs every stage.
     #[arg(long, value_name = "REV", conflicts_with = "fix")]
     new_since: Option<String>,
+    /// Check as of this UTC date (`YYYY-MM-DD`) instead of today: an `allow` whose
+    /// `until` is earlier has expired. For tests and reproducible output.
+    #[arg(long, hide = true, value_name = "YYYY-MM-DD")]
+    today: Option<String>,
 }
 
 /// One `connor check --fix` run.
 struct FixRun<'a> {
     root: &'a Path,
+    today: &'a str,
     format: Format,
     add_uses: bool,
     dry_run: bool,
@@ -278,15 +286,22 @@ impl CheckCommand {
             baseline,
             update_baseline,
             new_since,
+            today,
         } = args;
         if let Some(code) = explain {
             return Self::explain(code);
         }
+        let today = match today {
+            Some(date) => SpecDate::parse(date)
+                .ok_or_else(|| format!("`--today {date}` is not a date `YYYY-MM-DD`"))?,
+            None => SpecDate::today(),
+        };
         let root = RootHelpers::resolve(root.as_deref())?;
         TrustGate::ensure(&root)?;
         if *fix {
             return Self::fix(&FixRun {
                 root: &root,
+                today: &today,
                 format: Self::fix_format(*format)?,
                 add_uses: *fix_uses,
                 dry_run: *dry_run,
@@ -307,8 +322,12 @@ impl CheckCommand {
         } else {
             CheckMode::FirstFailingStage
         };
-        let report =
-            CheckHelpers::run(&root, &ScipIndex::new(), mode).map_err(|err| err.to_string())?;
+        let options = CheckOptions {
+            mode,
+            today: today.clone(),
+        };
+        let report = CheckHelpers::run_with(&root, &ScipIndex::new(), &options)
+            .map_err(|err| err.to_string())?;
         // The findings trend of the chart; a failed save never fails the check.
         if let Err(err) = CheckHistory::record(&root, &report) {
             let _ = writeln!(
@@ -321,6 +340,7 @@ impl CheckCommand {
                 RenderHelpers::text(&report)
                     + &RenderHelpers::index_line(&report)
                     + &RenderHelpers::claims(&report)
+                    + &RenderHelpers::expiring(&report, &today)
             }
             CheckFormat::Text => RenderHelpers::text(&report),
             CheckFormat::Json => RenderHelpers::json(&report).map_err(|err| err.to_string())?,
@@ -355,13 +375,17 @@ impl CheckCommand {
     fn fix(run: &FixRun<'_>) -> Result<ExitCode, String> {
         let FixRun {
             root,
+            today,
             format,
             add_uses,
             dry_run,
         } = run;
         let scip = ScipIndex::new();
-        let before =
-            CheckHelpers::run(root, &scip, CheckMode::AllStages).map_err(|err| err.to_string())?;
+        let check = CheckOptions {
+            mode: CheckMode::AllStages,
+            today: (*today).to_string(),
+        };
+        let before = CheckHelpers::run_with(root, &scip, &check).map_err(|err| err.to_string())?;
         let options = FixOptions {
             add_uses: *add_uses,
         };
@@ -374,7 +398,7 @@ impl CheckCommand {
             }
         } else {
             FixHelpers::write(root, &plan).map_err(|err| err.to_string())?;
-            CheckHelpers::run(root, &scip, CheckMode::AllStages).map_err(|err| err.to_string())?
+            CheckHelpers::run_with(root, &scip, &check).map_err(|err| err.to_string())?
         };
         let view = FixView {
             plan: &plan,

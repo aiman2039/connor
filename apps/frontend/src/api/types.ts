@@ -389,7 +389,7 @@ export type ClaimVerdict =
   | { state: 'proven' }
   | { state: 'violated' }
   | { state: 'open' }
-  | { state: 'excepted'; reason: string }
+  | { state: 'excepted'; reason: string; until?: string; issue?: string }
   | { state: 'unchecked'; why: string };
 
 /** One claim of a spec, with its verdict (see `docs/check.md`). */
@@ -433,6 +433,10 @@ export interface CheckException {
   component: string;
   target: string;
   reason: string;
+  /** The last day (`YYYY-MM-DD`) the `allow` covers the finding. */
+  until?: string;
+  /** The issue that tracks the end of the exception (`#123` or a link). */
+  issue?: string;
   file: string;
   line: number | null;
 }
