@@ -235,6 +235,29 @@ fn findings_exit_1_with_json() {
     assert_eq!(value["diagnostics"][0]["file"], "b/Cargo.toml");
 }
 
+#[test]
+fn json_output_is_byte_stable_and_sorted() {
+    let dir = fixture(&[
+        (".connor.jsonc", VALID),
+        ("z/Cargo.toml", ""),
+        ("b/Cargo.toml", ""),
+    ]);
+    let run = || {
+        let out = connor(&["check", "--root", dir.to_str().unwrap(), "--format", "json"]);
+        stdout(&out)
+    };
+    let first = run();
+    assert_eq!(first, run(), "same repo, same bytes");
+    let value: serde_json::Value = serde_json::from_str(&first).unwrap();
+    let files: Vec<&str> = value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["file"].as_str().unwrap())
+        .collect();
+    assert_eq!(files, ["b/Cargo.toml", "z/Cargo.toml"]);
+}
+
 /// A stage 1 finding (C0001 for `b`) and a stage 2 finding (C0003 in `a`).
 fn two_stages() -> connor_backend::scope::TestRepo {
     fixture(&[
