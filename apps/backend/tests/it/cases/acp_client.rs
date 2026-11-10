@@ -265,6 +265,21 @@ impl FakeAgent {
             say("done")?;
             return Ok(StopReason::EndTurn);
         }
+        if self.scenario == "keys" {
+            // Names the provider keys it can see (#732).
+            let seen: Vec<String> = [
+                "ANTHROPIC_API_KEY",
+                "OPENAI_API_KEY",
+                "OPENROUTER_API_KEY",
+                "OPENROUTER_WORK_KEY",
+                "CONNOR_TOKEN",
+            ]
+            .iter()
+            .map(|name| format!("{name}={}", std::env::var(name).unwrap_or("-".into())))
+            .collect();
+            say(&seen.join(" "))?;
+            return Ok(StopReason::EndTurn);
+        }
         if self.scenario == "whoami" {
             // Waits on an ask outside the scope, then names the account folder it runs on.
             let answer = self
@@ -1548,5 +1563,58 @@ async fn unknown_default_inner() {
     assert!(
         code.is_success(),
         "an explicit choice still works: {code} {created}"
+    );
+}
+
+/// #732: an ACP adapter gets its own provider's key and no other key: not another
+/// provider's, not a `keyEnv` key of the providers file, not Connor's token. Runs in a
+/// child process, which has the keys in its real environment.
+#[test]
+fn an_adapter_gets_only_its_own_providers_key() {
+    if std::env::var(SERVE_ENV).is_ok() {
+        return;
+    }
+    let dir = connor_backend::scope::TestRepo::new("acp-keys-cfg").canonical();
+    let providers = serde_json::json!({
+        "instances": {
+            "work": { "driver": "openrouter-api", "keyEnv": "OPENROUTER_WORK_KEY" }
+        }
+    });
+    run_child(
+        &dir,
+        "adapter_keys_inner",
+        &providers,
+        &[
+            ("ANTHROPIC_API_KEY", "anthropic-k"),
+            ("OPENAI_API_KEY", "openai-k"),
+            ("OPENROUTER_API_KEY", "openrouter-k"),
+            ("OPENROUTER_WORK_KEY", "work-k"),
+            ("CONNOR_TOKEN", "token-k"),
+        ],
+    );
+}
+
+#[tokio::test]
+async fn adapter_keys_inner() {
+    if std::env::var(SERVE_ENV).is_err() {
+        return;
+    }
+    // As `connor serve` and the CLI do before any child starts.
+    connor_backend::llm::ProviderKeys::protect();
+    assert_eq!(std::env::var("OPENROUTER_WORK_KEY").unwrap(), "work-k");
+    let repo = repo("keys");
+    let said = |out: &Outcome| messages(&out.events).last().cloned().unwrap_or_default();
+    let claude = turn(&repo.root, "keys", None, Answer::Drop).await;
+    assert!(claude.end.is_ok(), "{:?}", claude.end.err());
+    assert_eq!(
+        said(&claude),
+        "ANTHROPIC_API_KEY=anthropic-k OPENAI_API_KEY=- OPENROUTER_API_KEY=- OPENROUTER_WORK_KEY=- CONNOR_TOKEN=-"
+    );
+    let mut codex = launch("keys");
+    codex.driver = InstanceDriver::CodexCli;
+    let codex = turn_on(&repo.root, &codex, None, Answer::Drop, None).await;
+    assert_eq!(
+        said(&codex),
+        "ANTHROPIC_API_KEY=- OPENAI_API_KEY=openai-k OPENROUTER_API_KEY=- OPENROUTER_WORK_KEY=- CONNOR_TOKEN=-"
     );
 }

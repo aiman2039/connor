@@ -31,6 +31,12 @@ Security (`routes/gate.rs`):
   evidence tests, MCP servers, ACP adapters, git): `scope::ChildEnv::scrub` in the shared
   builders (`ProcessHelpers`, `GitHelpers`). So an agent command cannot call the API
   with the token.
+- No provider API key reaches them either (#732): the key variables of the providers
+  (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`) and every `keyEnv` of
+  the providers file are removed the same way (`llm::ProviderKeys::protect`, called at
+  start-up and each time the providers file is read). An ACP adapter gets back only its
+  own provider's key (Claude: Anthropic; Codex: OpenAI; OpenCode: the provider its model
+  names), never a `keyEnv` key. A repo file cannot change this.
 
 The page has three areas. Both side panels can be resized and hidden.
 

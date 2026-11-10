@@ -11,7 +11,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 use super::CliError;
-use crate::llm::CliLaunch;
+use crate::llm::{CliLaunch, ProviderKeys};
 
 /// JSON-RPC lines to and from the adapter.
 pub(super) type AdapterLines = Lines<
@@ -36,7 +36,7 @@ impl AdapterProcess {
             reason: "the adapter argv is empty".to_string(),
         })?;
         let mut command = Command::new(program);
-        crate::scope::ChildEnv::scrub(command.as_std_mut());
+        Self::keys_env(command.as_std_mut(), launch, &|name| std::env::var_os(name));
         let mut child = command
             .args(args)
             .envs(&launch.env)
@@ -66,6 +66,26 @@ impl AdapterProcess {
             },
             lines,
         ))
+    }
+
+    /// Scrubs `command` like every child (Connor's token, every provider key), then gives
+    /// back only the adapter's own provider key ([`ProviderKeys::adapter_keys`]), read
+    /// with `var` from Connor's environment.
+    fn keys_env(
+        command: &mut std::process::Command,
+        launch: &CliLaunch,
+        var: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    ) {
+        crate::scope::ChildEnv::scrub(command);
+        // Also when no entry point called `ProviderKeys::protect` (an embedding, a test).
+        for name in ProviderKeys::names(None) {
+            command.env_remove(name);
+        }
+        for name in ProviderKeys::adapter_keys(launch) {
+            if let Some(value) = var(name) {
+                command.env(name, value);
+            }
+        }
     }
 
     /// The last bytes the adapter wrote to stderr.

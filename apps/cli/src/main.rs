@@ -334,6 +334,8 @@ const EXIT_FAILURE: u8 = 2;
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    // Before any child starts: provider keys stay out of commands, hooks and scripts.
+    connor_backend::llm::ProviderKeys::protect();
     if cli.trust {
         RepoTrust::assume_for_this_process();
     }

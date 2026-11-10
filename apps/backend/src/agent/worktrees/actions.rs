@@ -273,7 +273,7 @@ impl RunActions {
     fn watch_connor(group: u32) {
         const WATCH: &str = "trap '' TERM; while kill -0 \"$1\" 2>/dev/null; do sleep 1; done; kill -TERM -- \"-$2\"; sleep 5; kill -KILL -- \"-$2\"";
         let mut command = Command::new("sh");
-        command
+        crate::scope::ChildEnv::scrub(&mut command)
             .args(["-c", WATCH, "connor-run-watch"])
             .arg(std::process::id().to_string())
             .arg(group.to_string())

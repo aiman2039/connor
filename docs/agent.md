@@ -227,7 +227,13 @@ to allowed folders.
   Connor says so.
 - `CONNOR_SANDBOX=off` turns the sandbox off.
 - Commands (sandboxed or not) and every other child process never get `CONNOR_TOKEN`
-  or `CONNOR_URL`, the session token of `connor serve` (`scope::ChildEnv`).
+  or `CONNOR_URL`, the session token of `connor serve` (`scope::ChildEnv`), nor a
+  provider API key: each provider's key variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
+  `OPENROUTER_API_KEY`) and the `keyEnv` variable of each instance in the providers file
+  (`llm::ProviderKeys`). Only Connor's own model calls read them. An ACP adapter gets
+  back only its own provider's key: Claude the Anthropic key, Codex the OpenAI key,
+  OpenCode the key of the provider its model (or, without one, its recent models) names;
+  no adapter gets a `keyEnv` key. There is no setting to pass a key to a command.
 - In the home folder, commands can write Cargo's download caches (`~/.cargo/registry`,
   `~/.cargo/git` and its lock files), `~/.npm`, `~/.cache` and `Library/Caches`. They
   cannot write `~/.cargo/bin`, `~/.cargo/config.toml` or `~/.rustup`: code placed there

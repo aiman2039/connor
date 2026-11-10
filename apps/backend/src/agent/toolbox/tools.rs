@@ -1878,4 +1878,90 @@ pub(crate) mod tests {
         let out = run(&root, "a", "load_rules", json!({ "path": "a/src/lib.rs" })).await;
         assert!(content(&out).1);
     }
+
+    /// Set when this test binary runs [`provider_keys_inner`] as a child.
+    const KEYS_ENV: &str = "CONNOR_PROVIDER_KEYS_TEST";
+
+    /// #732: a provider key in Connor's real environment reaches neither `run_command`
+    /// (sandboxed or not) nor a hook. The keys are set on a child run of this test
+    /// binary, since a test may not change its own process's environment.
+    #[test]
+    fn provider_keys_never_reach_commands_or_hooks() {
+        if std::env::var(KEYS_ENV).is_ok() {
+            return;
+        }
+        let dir = repo();
+        let providers = dir.join("providers.jsonc");
+        std::fs::write(
+            &providers,
+            r#"{ "instances": { "work": { "driver": "openrouter-api", "keyEnv": "OPENROUTER_WORK_KEY" } } }"#,
+        )
+        .unwrap();
+        let name = "agent::toolbox::tools::tests::provider_keys_inner";
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name, "--exact", "--nocapture", "--test-threads=1"])
+            .env(KEYS_ENV, dir.display().to_string())
+            .env(crate::llm::PROVIDERS_FILE_ENV, &providers)
+            .env("ANTHROPIC_API_KEY", "anthropic-k")
+            .env("OPENAI_API_KEY", "openai-k")
+            .env("OPENROUTER_API_KEY", "openrouter-k")
+            .env("OPENROUTER_WORK_KEY", "work-k")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("provider_keys_inner ... ok"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[tokio::test]
+    async fn provider_keys_inner() {
+        let Ok(root) = std::env::var(KEYS_ENV) else {
+            return;
+        };
+        let root = PathBuf::from(root);
+        // As `connor serve` and the CLI do before any child starts.
+        crate::llm::ProviderKeys::protect();
+        assert_eq!(std::env::var("ANTHROPIC_API_KEY").unwrap(), "anthropic-k");
+        let script = "echo ${ANTHROPIC_API_KEY-none} ${OPENAI_API_KEY-none} ${OPENROUTER_API_KEY-none} ${OPENROUTER_WORK_KEY-none} ${PATH:+path}";
+        let seen = "none none none none path";
+        let input = json!({ "argv": ["sh", "-c", script] });
+        let ctx = ToolContext {
+            workspace_root: &root,
+            scope: ".",
+            thread_id: "t1",
+        };
+        for gate in [Gate::Approved, Gate::Unsandboxed] {
+            let out = ToolHelpers::execute(&ctx, "run_command", &input, gate).await;
+            if let ToolOutcome::NeedsApproval(Approval::Unsandboxed { output, .. }) = &out {
+                // `connor check --evidence` runs this test inside the OS sandbox already, and
+                // a sandbox cannot start inside it. The env is the same either way: the
+                // sandbox only wraps the argv, and `ProcessHelpers` scrubs every child.
+                assert!(
+                    gate == Gate::Approved
+                        && (output.contains("sandbox_apply") || output.contains("bwrap")),
+                    "{output}"
+                );
+                continue;
+            }
+            let (text, is_error) = content(&out);
+            assert!(
+                !is_error && text.ends_with(&format!("exit 0\n{seen}\n")),
+                "{text}"
+            );
+        }
+        let hook = crate::scope::HookEntry {
+            event: crate::scope::HookEvent::PreTool,
+            command: vec!["sh".to_string(), "-c".to_string(), script.to_string()],
+            tools: vec![],
+            timeout_secs: None,
+        };
+        let outcome = crate::agent::HookHelpers::run(&root, &hook, &json!({})).await;
+        assert_eq!(
+            format!("{outcome:?}"),
+            format!("Continue {{ context: Some({seen:?}) }}")
+        );
+    }
 }

@@ -204,6 +204,8 @@ impl RouteHelpers {
         gate: AccessGate,
         on_ready: impl FnOnce(&str),
     ) -> Result<(), BackendError> {
+        // Before any child starts: provider keys stay out of commands, hooks and scripts.
+        crate::llm::ProviderKeys::protect();
         let settings = ModelSettings::from_env();
         let effort = settings.as_ref().map_or_else(
             |_| ModelSettings::DEFAULT_EFFORT.to_string(),
