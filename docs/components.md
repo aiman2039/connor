@@ -116,6 +116,11 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `never direct <folder>, <folder>` | Same, but only for direct dependencies. Chains through other components are not reported. |
 | `expose <name>, <name>` | The only symbols of this component that other components may use (C0019). A name is a symbol (`run`), a type (`Store`, which also exposes its methods, fields and variants), a member (`Store::open`) or a module. Without `expose` there is no limit. Uses from the component's own sub-components do not count. `connor api expose <folder>` proposes a first list. |
 | `stability stable` / `stability unstable` | How public API changes of this component are reported (default `stable`). Stable: a breaking change (an item removed or its signature changed) is C0013, an error. Unstable: every change is C0020, a warning. Added items are always C0020. |
+| `uses crate:<name>, npm:<name>` | Third-party packages this one may use. Each entry must be used (C0022). Once one is listed, the list of that kind is closed: every other crate (or npm package) is C0021. Can share a line with folders. |
+| `never crate:<name>, crate:<name>::<module>, npm:<name>` | Third-party packages (or modules of one, such as `crate:std::process`) this one must not use (C0021). |
+| `effect <name> = <package>, <package>` | Root component only: a named effect set, for example `effect net = crate:reqwest, crate:std::net, npm:axios`. |
+| `effects none` / `effects <name>, <name>` | The only effects this component's own code may have (C0023). |
+| `never effect <name>, <name>` | Effects this component's own code must not have (C0023). |
 | `acyclic off` | Root component only: turn off the cycle rule (C0015), which is on by default. |
 | `allow <code> <target> reason "<why>"` | Suppress one finding. Use it only for an intentional, temporary exception. |
 | `flow <name>` | Start a flow. The indented lines below it are its steps. |
@@ -150,6 +155,38 @@ purpose "The `connor` binary."
 uses apps/backend, apps/backend/src/routes
 never apps/frontend
 ```
+
+### Third-party packages and effects
+
+`crate:` and `npm:` entries in `uses` and `never` are about packages from outside the
+workspace. Connor reads the component's own `Cargo.toml` and `package.json` (not
+`dev-dependencies` or `devDependencies`, not path or `workspace:` packages) and the
+non-test references from the component's code to symbols the index does not define. A
+component without its own manifest is checked against those references only. `std`,
+`core`, `alloc`, `proc_macro`, `test`, `typescript` and `@types/*` never need a `uses`
+entry.
+
+```connor
+component crates/core
+purpose "Domain types. Pure: no I/O."
+uses crate:serde, crate:thiserror
+never crate:tokio
+effects none
+```
+
+Effect sets live in the root spec, so every component uses the same names:
+
+```connor
+component .
+effect net = crate:reqwest, crate:hyper, crate:std::net, npm:axios
+effect fs = crate:std::fs, crate:tokio::fs
+effect process = crate:std::process
+```
+
+`effects none` says the component's own code has no effect from any set; `effects fs`
+permits only `fs`; `never effect net` forbids one. Only the component's own code counts:
+a call into another component that has the effect is not a finding there. Use `never`
+on that component to forbid the chain.
 
 ### `allow`
 

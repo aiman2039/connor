@@ -25,7 +25,7 @@ The check runs four stages in order and stops after the first stage with finding
 | --- | --- | --- |
 | 1 | metadata | C0001, C0002, C0008, C0009 |
 | 2 | intent | C0003, C0006, C0007 |
-| 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019, C0020 |
+| 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019, C0020, C0021, C0022, C0023 |
 | 4 | flows | C0011, C0012, C0016, C0017, C0018 |
 
 `connor check --all` runs every stage and reports every finding.
@@ -41,7 +41,7 @@ unused `allow C0004` shows up only once stage 3 runs.
 | --- | --- | --- | --- | --- |
 | C0001 | A folder with `Cargo.toml`, `package.json` or source files has no `.connor.jsonc` (a package's `src` and test or fixture folders are exempt). | Add `.connor.jsonc` with `title` and `oneLiner`, or run `connor init`. | Yes (in the parent component) | Yes: creates draft `.connor.jsonc` and `.connor.md` |
 | C0002 | `.connor.jsonc` does not parse, misses `title` or `oneLiner`, or a hook, check or MCP server has an empty `command`. | Fix the file. | No | No |
-| C0003 | A `uses` entry is not a component, or is inside the declaring component. | Fix the folder name or remove the entry. | Yes | No |
+| C0003 | A `uses` entry is not a component, or is inside the declaring component; or `effects` / `never effect` names an effect the root spec does not define. | Fix the folder name or remove the entry. | Yes | No |
 | C0004 | A real dependency is not in `uses`. | Add the folder to `uses`, or remove the call. | Yes | Only with `--fix-uses` |
 | C0005 | A `uses` entry has no real dependency behind it. | Remove the entry. | Yes | Yes: removes it |
 | C0006 | An `allow` names an unknown code, a code that cannot be suppressed, or has no target or reason. | Fix or delete the `allow`. | No | No |
@@ -59,10 +59,14 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0018 | A flow is not a connected path, has no steps, or an arrow does not fit its symbols (`->` and `~>` need functions, `=>` a type or value). | Chain the steps, use `branch`, or pick the right arrow. | No | No |
 | C0019 | Another component uses a symbol that the owner's `expose` list leaves out (one finding per user, owner and symbol), or an `expose` name names no symbol outside tests. The edge inspector of the chart shows these uses in red. | Use an exposed symbol, or add the symbol or its type to `expose`. `connor api expose` proposes a list. | Yes (target = the owner folder, in the user's `.connor.md`) | No |
 | C0020 | Warning: the public Rust API changed since `connor-api.json`, but not as C0013: only added items (minor), or a component with `stability unstable`. It does not fail the check. | Run `connor api snapshot`. | Yes (target = the component itself) | No |
+| C0021 | A third-party package the spec forbids (`never crate:…`, `never npm:…`), or one outside a closed `uses crate:` / `uses npm:` list. Read from the component's own manifest (not dev sections, not workspace packages) and the non-test external references of its code. | Remove the dependency, or change `uses` / `never`. | Yes (target = `crate:<name>`) | No |
+| C0022 | A `uses crate:…` / `uses npm:…` entry that neither the manifest nor the code uses. | Remove the entry. | Yes (target = `crate:<name>`) | No |
+| C0023 | The component's own non-test code (or manifest) uses a member of an effect set that `never effect` forbids or `effects` does not list. | Move the effect, or change `effects`. | Yes (target = `effect:<name>`) | No |
 
 The `allow` target is the dependency folder for C0003, C0004, C0005, C0010 and C0019, the folder
 without `.connor.jsonc` for C0001, the flow name for C0011, the machine name for C0016 and
-C0017, the component folder for C0013 and C0020, and the cycle id from the finding for C0015:
+C0017, the component folder for C0013 and C0020, the cycle id from the finding for C0015, the
+package as written (`crate:reqwest`) for C0021 and C0022, and `effect:<name>` for C0023:
 
     allow C0004 crates/legacy reason "migration until v2"
 

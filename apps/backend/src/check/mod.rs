@@ -17,6 +17,7 @@ mod flows;
 mod history;
 mod list;
 mod machines;
+mod packages;
 mod reach;
 mod scoped;
 mod transitive;
@@ -39,6 +40,7 @@ use flows::FlowHelpers;
 pub use history::{CheckHistory, FindingsTrend, HistoryEntry, TrendCommit};
 pub use list::ComponentSummary;
 use machines::{MachineCheck, MachineHelpers};
+use packages::{PackageCheck, PackageHelpers};
 pub use scoped::{CheckTarget, ComponentFindings, TouchedFindings};
 use transitive::TransitiveHelpers;
 
@@ -354,7 +356,11 @@ impl CheckHelpers {
     ) -> Result<Vec<Diagnostic>, BackendError> {
         Ok(match stage {
             Stage::Metadata => Vec::new(),
-            Stage::Intent => DependencyHelpers::targets(input.components),
+            Stage::Intent => {
+                let mut out = DependencyHelpers::targets(input.components);
+                out.extend(PackageHelpers::targets(input.components));
+                out
+            }
             Stage::Dependencies => {
                 let facts = Self::code_facts(input, cache)?;
                 let mut out = DependencyHelpers::check(input.components, &facts.edges);
@@ -371,6 +377,12 @@ impl CheckHelpers {
                     &input.folders,
                     &facts.graph,
                 ));
+                out.extend(PackageHelpers::check(&PackageCheck {
+                    workspace_root: input.workspace_root,
+                    components: input.components,
+                    folders: &input.folders,
+                    graph: &facts.graph,
+                }));
                 out
             }
             Stage::Flows => {
@@ -978,6 +990,39 @@ mod tests {
         assert_eq!(verdict("f: b.hello -> a.run"), Some(Verdict::Open));
         assert!(!report.snapshot.index.is_empty());
         assert!(!report.snapshot.id.is_empty());
+    }
+
+    #[test]
+    fn real_index_effects_and_packages_read_external_references() {
+        if !rust_analyzer_available() {
+            crate::scope::test_skip::skipped("rust-analyzer not installed");
+            return;
+        }
+        let dir = flow_workspace(
+            "pub fn run() -> u8 {\n    b::hello()\n}\npub fn exists() -> bool {\n    std::fs::metadata(\"x\").is_ok()\n}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        let _ = std::process::id();\n    }\n}\n",
+            "effects none\nnever crate:std::fs, crate:std::process\n",
+        );
+        std::fs::write(
+            dir.join(".connor.md"),
+            md("component .\neffect fs = crate:std::fs\n"),
+        )
+        .unwrap();
+        let report = run(&dir);
+        let found: Vec<(Code, Option<&str>, Option<usize>)> = report
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.target.as_deref(), d.line))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (Code::C0023, Some("effect:fs"), Some(6)),
+                (Code::C0021, Some("crate:std::fs"), Some(7)),
+            ],
+            "test code does not count: {:?}",
+            report.diagnostics
+        );
+        assert!(report.diagnostics[0].message.contains("a/src/lib.rs:5"));
     }
 
     #[test]

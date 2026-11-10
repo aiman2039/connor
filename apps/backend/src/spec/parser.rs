@@ -3,8 +3,8 @@ use std::collections::BTreeSet;
 use super::machine::MachineDraft;
 use super::markdown::SpecMarkdown;
 use super::{
-    Endpoint, Exposed, Flow, FlowEmit, FlowStep, FolderRef, Machine, Spec, SpecAllow, SpecError,
-    StepKind,
+    EffectRef, EffectsDecl, Endpoint, Exposed, Flow, FlowEmit, FlowStep, FolderRef, Machine,
+    PackageRef, PackageRules, Spec, SpecAllow, SpecError, StepKind,
 };
 use crate::scope::ScopeHelpers;
 
@@ -28,6 +28,7 @@ pub struct SpecParser {
     /// `acyclic on|off`: the value and its line.
     acyclic: Option<(bool, usize)>,
     stability: Option<super::Stability>,
+    packages: PackageRules,
 }
 
 impl SpecParser {
@@ -68,6 +69,7 @@ impl SpecParser {
             in_machine: false,
             acyclic: None,
             stability: None,
+            packages: PackageRules::default(),
         };
         for (index, raw) in lines.enumerate() {
             parser.line(first_line + index, raw);
@@ -111,18 +113,45 @@ impl SpecParser {
                 _ => self.error(line, rest_col, "expected `purpose \"<text>\"`"),
             },
             "uses" => {
-                let refs = self.folder_list(line, rest_col, rest);
-                self.uses.extend(refs);
+                if let Some(folders) = self.package_list(line, rest_col, rest, false) {
+                    let refs = self.folder_list(line, rest_col, &folders);
+                    self.uses.extend(refs);
+                }
+            }
+            "never" if rest.starts_with("effect ") => {
+                match PackageRules::effect_names(&rest["effect ".len()..]) {
+                    Some(names) if !names.is_empty() => self.packages.never_effects.extend(
+                        names.into_iter().map(|name| EffectRef { name, line }),
+                    ),
+                    _ => self.error(line, rest_col, "expected `never effect <name>, <name>`"),
+                }
             }
             "never" => {
                 let (direct, list) = match rest.strip_prefix("direct ") {
                     Some(list) => (true, list.trim()),
                     None => (false, rest),
                 };
-                let refs = self.folder_list(line, rest_col, list);
-                self.never
-                    .extend(refs.into_iter().map(|r| FolderRef { direct, ..r }));
+                if direct && !PackageRules::split_list(list).0.is_empty() {
+                    self.error(line, rest_col, "`never direct` takes folders, not packages");
+                    return;
+                }
+                if let Some(folders) = self.package_list(line, rest_col, list, true) {
+                    let refs = self.folder_list(line, rest_col, &folders);
+                    self.never
+                        .extend(refs.into_iter().map(|r| FolderRef { direct, ..r }));
+                }
             }
+            "effect" => match PackageRules::effect_set(rest, line) {
+                Ok(set) => self.packages.effect_sets.push(set),
+                Err(message) => self.error(line, rest_col, &message),
+            },
+            "effects" if self.packages.effects.is_some() => {
+                self.error(line, 1, "`effects` appears twice");
+            }
+            "effects" => match PackageRules::effect_names(rest) {
+                Some(allowed) => self.packages.effects = Some(EffectsDecl { allowed, line }),
+                None => self.error(line, rest_col, "expected `effects none` or `effects <name>, <name>`"),
+            },
             "allow" => self.allow(line, rest_col, rest),
             "expose" => self.expose(line, rest_col, rest),
             "stability" => self.stability(line, rest_col, rest),
@@ -250,6 +279,18 @@ impl SpecParser {
         }
     }
 
+    /// A folder, a package (`crate:serde`) or an effect (`effect:net`).
+    fn allow_target(text: &str) -> Option<String> {
+        if let Some(name) = text.strip_prefix("effect:") {
+            let names = PackageRules::effect_names(name)?;
+            return (names.len() == 1).then(|| text.to_string());
+        }
+        if PackageRef::looks_like(text) {
+            return PackageRef::parse(text, 0).map(|p| p.text());
+        }
+        Self::folder(text)
+    }
+
     fn allow(&mut self, line: usize, column: usize, rest: &str) {
         let mut parts = rest.splitn(3, char::is_whitespace);
         let (code, target, tail) = (
@@ -263,7 +304,7 @@ impl SpecParser {
         let reason = tail
             .strip_prefix("reason")
             .and_then(|r| Self::quoted(r.trim()));
-        match (valid_code, target.and_then(Self::folder), reason) {
+        match (valid_code, target.and_then(Self::allow_target), reason) {
             (true, Some(target), Some((reason, tail))) if tail.trim().is_empty() && !reason.trim().is_empty() => {
                 self.allows.push(SpecAllow {
                     code: code.unwrap_or_default().to_string(),
@@ -320,6 +361,32 @@ impl SpecParser {
                 line,
             });
         }
+    }
+
+    /// Takes the `crate:` / `npm:` entries of a `uses` (`never`: `forbid`) list into the
+    /// package rules and returns the folder entries left. A `uses` entry names a whole
+    /// package; a `never` entry may name a module (`crate:std::process`).
+    fn package_list(
+        &mut self,
+        line: usize,
+        column: usize,
+        rest: &str,
+        forbid: bool,
+    ) -> Option<String> {
+        let (packages, folders) = PackageRules::split_list(rest);
+        for text in packages {
+            match PackageRef::parse(text, line) {
+                Some(package) if forbid => self.packages.never.push(package),
+                Some(package) if package.path.is_empty() => self.packages.uses.push(package),
+                Some(_) => self.error(line, column, "`uses` names a whole package, without `::`"),
+                None => self.error(
+                    line,
+                    column,
+                    &format!("`{text}` is not a package; write `crate:<name>` or `npm:<name>`"),
+                ),
+            }
+        }
+        folders
     }
 
     fn folder_list(&mut self, line: usize, column: usize, rest: &str) -> Vec<FolderRef> {
@@ -388,6 +455,9 @@ impl SpecParser {
             })
             .collect();
         self.errors.extend(duplicates);
+        for (line, message) in self.packages.problems(&component) {
+            self.error(line, 1, &message);
+        }
         let machines = self.finish_machines();
         if self.errors.is_empty() {
             Ok(Spec {
@@ -401,6 +471,7 @@ impl SpecParser {
                 machines,
                 acyclic: self.acyclic.is_none_or(|(on, _)| on),
                 stability: self.stability.unwrap_or_default(),
+                packages: self.packages,
             })
         } else {
             self.errors.sort_by_key(|e| (e.line, e.column));
@@ -677,6 +748,42 @@ flow chat
         let errors =
             SpecParser::parse_dsl("component a\nexpose run\nexpose run\n", "a").unwrap_err();
         assert_eq!(errors[0].message, "`expose run` appears twice");
+    }
+
+    #[test]
+    fn package_and_effect_rules() {
+        let spec = SpecParser::parse_dsl(
+            "component .\nuses a, crate:serde, npm:@xyflow/react\nnever crate:std::process, b\nnever effect net\neffects fs\neffect net = crate:reqwest, crate:std::net\nallow C0021 crate:std::process reason \"r\"\nallow C0023 effect:net reason \"r\"\n",
+            ".",
+        )
+        .unwrap();
+        let rules = &spec.packages;
+        let texts = |refs: &[crate::spec::PackageRef]| -> Vec<String> {
+            refs.iter().map(|p| p.text()).collect()
+        };
+        assert_eq!(texts(&rules.uses), ["crate:serde", "npm:@xyflow/react"]);
+        assert_eq!(texts(&rules.never), ["crate:std::process"]);
+        assert_eq!(spec.uses[0].folder, "a");
+        assert_eq!(spec.never[0].folder, "b");
+        assert_eq!(rules.never_effects[0].name, "net");
+        assert_eq!(rules.effects.as_ref().unwrap().allowed, ["fs"]);
+        assert_eq!(rules.effect_sets[0].members.len(), 2);
+        assert_eq!(spec.allows[0].target, "crate:std::process");
+        assert_eq!(spec.allows[1].target, "effect:net");
+        let errors = |dsl: &str, folder: &str| {
+            SpecParser::parse_dsl(dsl, folder)
+                .unwrap_err()
+                .into_iter()
+                .map(|e| e.message)
+                .collect::<Vec<_>>()
+        };
+        assert!(errors("component a\neffect net = crate:x\n", "a")[0].contains("root"));
+        assert!(errors("component a\nuses crate:std::fs\n", "a")[0].contains("whole package"));
+        assert!(errors("component a\nuses crate:x\nnever crate:x\n", "a")[0].contains("both"));
+        assert!(errors("component a\nnever direct crate:x\n", "a")[0].contains("direct"));
+        assert!(errors("component a\nuses pip:x\n", "a")[0].contains("folders"));
+        assert!(errors("component a\nuses crate:x,\n", "a")[0].contains("folders"));
+        assert!(errors("component a\neffects none\neffects fs\n", "a")[0].contains("twice"));
     }
 
     #[test]

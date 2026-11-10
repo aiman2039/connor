@@ -5522,6 +5522,24 @@
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0021",
+        "signature": "C0021"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0022",
+        "signature": "C0022"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0023",
+        "signature": "C0023"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
         "kind": "Method",
         "name": "allowable",
         "signature": "pub fn allowable(self) -> bool"
@@ -13147,6 +13165,12 @@
       {
         "path": "connor_backend::scip",
         "kind": "Struct",
+        "name": "ExternalRef",
+        "signature": "pub struct ExternalRef"
+      },
+      {
+        "path": "connor_backend::scip",
+        "kind": "Struct",
         "name": "ScipGraph",
         "signature": "pub struct ScipGraph"
       },
@@ -13173,6 +13197,54 @@
         "kind": "Struct",
         "name": "ScipSymbol",
         "signature": "pub struct ScipSymbol"
+      },
+      {
+        "path": "connor_backend::scip::ExternalRef",
+        "kind": "Field",
+        "name": "from_file",
+        "signature": "pub from_file: String"
+      },
+      {
+        "path": "connor_backend::scip::ExternalRef",
+        "kind": "Field",
+        "name": "from_test",
+        "signature": "pub from_test: bool"
+      },
+      {
+        "path": "connor_backend::scip::ExternalRef",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: u32"
+      },
+      {
+        "path": "connor_backend::scip::ExternalRef",
+        "kind": "Field",
+        "name": "manager",
+        "signature": "pub manager: String"
+      },
+      {
+        "path": "connor_backend::scip::ExternalRef",
+        "kind": "Field",
+        "name": "package",
+        "signature": "pub package: String"
+      },
+      {
+        "path": "connor_backend::scip::ExternalRef",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::scip::ExternalRef",
+        "kind": "StaticMethod",
+        "name": "package_of",
+        "signature": "pub fn package_of(symbol: &str) -> Option<(&str, &str)>"
+      },
+      {
+        "path": "connor_backend::scip::ScipGraph",
+        "kind": "Field",
+        "name": "externals",
+        "signature": "pub externals: Vec<ExternalRef, Global>"
       },
       {
         "path": "connor_backend::scip::ScipGraph",
@@ -14927,6 +14999,12 @@
       {
         "path": "connor_backend::spec::Spec",
         "kind": "Field",
+        "name": "packages",
+        "signature": "pub packages: PackageRules"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
         "name": "purpose",
         "signature": "pub purpose: Option<String>"
       },
@@ -15235,6 +15313,192 @@
         "kind": "EnumMember",
         "name": "Migrated",
         "signature": "Migrated"
+      },
+      {
+        "path": "connor_backend::spec::packages",
+        "kind": "Enum",
+        "name": "PackageManager",
+        "signature": "pub enum PackageManager"
+      },
+      {
+        "path": "connor_backend::spec::packages",
+        "kind": "Struct",
+        "name": "EffectRef",
+        "signature": "pub struct EffectRef"
+      },
+      {
+        "path": "connor_backend::spec::packages",
+        "kind": "Struct",
+        "name": "EffectSet",
+        "signature": "pub struct EffectSet"
+      },
+      {
+        "path": "connor_backend::spec::packages",
+        "kind": "Struct",
+        "name": "EffectsDecl",
+        "signature": "pub struct EffectsDecl"
+      },
+      {
+        "path": "connor_backend::spec::packages",
+        "kind": "Struct",
+        "name": "PackageRef",
+        "signature": "pub struct PackageRef"
+      },
+      {
+        "path": "connor_backend::spec::packages",
+        "kind": "Struct",
+        "name": "PackageRules",
+        "signature": "pub struct PackageRules"
+      },
+      {
+        "path": "connor_backend::spec::packages::EffectRef",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::packages::EffectRef",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::spec::packages::EffectSet",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::packages::EffectSet",
+        "kind": "Field",
+        "name": "members",
+        "signature": "pub members: Vec<PackageRef, Global>"
+      },
+      {
+        "path": "connor_backend::spec::packages::EffectSet",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::spec::packages::EffectsDecl",
+        "kind": "Field",
+        "name": "allowed",
+        "signature": "pub allowed: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::spec::packages::EffectsDecl",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageManager",
+        "kind": "EnumMember",
+        "name": "Crate",
+        "signature": "Crate"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageManager",
+        "kind": "EnumMember",
+        "name": "Npm",
+        "signature": "Npm"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageManager",
+        "kind": "Method",
+        "name": "prefix",
+        "signature": "pub fn prefix(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageRef",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageRef",
+        "kind": "Field",
+        "name": "manager",
+        "signature": "pub manager: PackageManager"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageRef",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageRef",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageRef",
+        "kind": "Method",
+        "name": "same_package",
+        "signature": "pub fn same_package(&self, manager: PackageManager, name: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageRef",
+        "kind": "Method",
+        "name": "text",
+        "signature": "pub fn text(&self) -> String"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageRef",
+        "kind": "StaticMethod",
+        "name": "looks_like",
+        "signature": "pub fn looks_like(text: &str) -> bool"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageRef",
+        "kind": "StaticMethod",
+        "name": "normal",
+        "signature": "pub fn normal(name: &str) -> String"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageRef",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(text: &str, line: usize) -> Option<Self>"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageRules",
+        "kind": "Field",
+        "name": "effect_sets",
+        "signature": "pub effect_sets: Vec<EffectSet, Global>"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageRules",
+        "kind": "Field",
+        "name": "effects",
+        "signature": "pub effects: Option<EffectsDecl>"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageRules",
+        "kind": "Field",
+        "name": "never",
+        "signature": "pub never: Vec<PackageRef, Global>"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageRules",
+        "kind": "Field",
+        "name": "never_effects",
+        "signature": "pub never_effects: Vec<EffectRef, Global>"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageRules",
+        "kind": "Field",
+        "name": "uses",
+        "signature": "pub uses: Vec<PackageRef, Global>"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageRules",
+        "kind": "Method",
+        "name": "is_empty",
+        "signature": "pub fn is_empty(&self) -> bool"
       },
       {
         "path": "connor_backend::spec::parser",

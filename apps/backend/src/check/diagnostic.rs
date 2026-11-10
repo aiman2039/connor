@@ -92,11 +92,18 @@ pub enum Code {
     /// A public API change that is not C0013: only added items, or an `unstable`
     /// component (a warning).
     C0020,
+    /// A third-party package the spec forbids, or one outside a closed `uses crate:` /
+    /// `uses npm:` list.
+    C0021,
+    /// A declared third-party package (`uses crate:…`) that the component does not use.
+    C0022,
+    /// An effect the spec forbids (`never effect`, or not in `effects`).
+    C0023,
 }
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 23] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -117,6 +124,9 @@ impl Code {
         Self::C0018,
         Self::C0019,
         Self::C0020,
+        Self::C0021,
+        Self::C0022,
+        Self::C0023,
     ];
 
     /// The stage that reports this code. C0007 is reported in the later of
@@ -131,7 +141,10 @@ impl Code {
             | Self::C0013
             | Self::C0015
             | Self::C0019
-            | Self::C0020 => Stage::Dependencies,
+            | Self::C0020
+            | Self::C0021
+            | Self::C0022
+            | Self::C0023 => Stage::Dependencies,
             Self::C0011 | Self::C0012 | Self::C0016 | Self::C0017 | Self::C0018 => Stage::Flows,
         }
     }
@@ -161,6 +174,9 @@ impl Code {
                 | Self::C0017
                 | Self::C0019
                 | Self::C0020
+                | Self::C0021
+                | Self::C0022
+                | Self::C0023
         )
     }
 
