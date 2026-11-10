@@ -16,6 +16,7 @@ mod exposed;
 mod flows;
 mod list;
 mod machines;
+mod reach;
 mod scoped;
 mod transitive;
 
@@ -23,7 +24,7 @@ use std::path::Path;
 
 use allow::AllowHelpers;
 pub use baseline::{Baseline, BaselineDiff, BaselineHelpers};
-pub use claims::{Claim, ClaimKind, Exception, Snapshot, Verdict};
+pub use claims::{Claim, ClaimKind, Exception, Snapshot, Verdict, WitnessHop};
 use claims::{ClaimHelpers, ClaimsInput};
 pub use components::Component;
 use components::ComponentHelpers;
@@ -260,8 +261,14 @@ impl CheckHelpers {
         let mut cache: Option<CodeFacts> = None;
         let mut reported = Vec::new();
         let mut stopped_at = None;
+        let mut witnesses = claims::Witnesses::new();
         for stage in Stage::ALL {
-            raw.extend(Self::stage_findings(&input, stage, &mut cache)?);
+            raw.extend(Self::stage_findings(
+                &input,
+                stage,
+                &mut cache,
+                &mut witnesses,
+            )?);
             reported = Self::reported(&components, &raw, stage);
             if Self::stops(mode, stage, &reported) {
                 stopped_at = Some(stage);
@@ -275,6 +282,7 @@ impl CheckHelpers {
             raw: &raw,
             edges: cache.as_ref().map(|facts| facts.edges.as_slice()),
             stopped_at,
+            witnesses: &witnesses,
         });
         let exceptions = ClaimHelpers::exceptions(&components, &raw);
         let fingerprint = cache
@@ -317,11 +325,12 @@ impl CheckHelpers {
     }
 
     /// Raw findings (before `allow`) that `stage` adds. Stage 1 findings come from loading
-    /// the components, so it adds none here.
+    /// the components, so it adds none here. The flow stage also fills `witnesses`.
     fn stage_findings(
         input: &StageInput<'_>,
         stage: Stage,
         cache: &mut Option<CodeFacts>,
+        witnesses: &mut claims::Witnesses,
     ) -> Result<Vec<Diagnostic>, BackendError> {
         Ok(match stage {
             Stage::Metadata => Vec::new(),
@@ -345,7 +354,9 @@ impl CheckHelpers {
             }
             Stage::Flows => {
                 let facts = Self::code_facts(input, cache)?;
-                let mut out = FlowHelpers::check(input.components, &input.folders, &facts.graph);
+                let flows = FlowHelpers::check(input.components, &input.folders, &facts.graph);
+                *witnesses = flows.witnesses;
+                let mut out = flows.findings;
                 out.extend(MachineHelpers::check(&MachineCheck {
                     workspace_root: input.workspace_root,
                     components: input.components,
@@ -946,6 +957,63 @@ mod tests {
         assert_eq!(verdict("f: b.hello -> a.run"), Some(Verdict::Open));
         assert!(!report.snapshot.index.is_empty());
         assert!(!report.snapshot.id.is_empty());
+    }
+
+    #[test]
+    fn real_index_reach_steps_follow_call_chains_and_keep_the_witness() {
+        if !rust_analyzer_available() {
+            crate::scope::test_skip::skipped("rust-analyzer not installed");
+            return;
+        }
+        let lib = format!(
+            "{FLOW_BASE}pub fn top() -> u8 {{\n    mid()\n}}\nfn mid() -> u8 {{\n    run()\n}}\n"
+        );
+        let report = run(&flow_workspace(
+            &lib,
+            "flow f\n  a.top ~> b.hello\n  branch a.top -> a.mid\n",
+        ));
+        let claim = |label: &str| report.claims.iter().find(|c| c.label == label).unwrap();
+        let reach = claim("f: a.top ~> b.hello");
+        assert_eq!(reach.verdict, Verdict::Proven, "{:?}", report.diagnostics);
+        let hops: Vec<(Option<&str>, &str)> = reach
+            .witness
+            .iter()
+            .map(|h| (h.from_name.as_deref(), h.to_name.as_str()))
+            .collect();
+        assert_eq!(
+            hops,
+            [
+                (Some("top"), "mid"),
+                (Some("mid"), "run"),
+                (Some("run"), "hello")
+            ]
+        );
+        assert_eq!(reach.witness[0].file, "a/src/lib.rs");
+        assert_eq!(reach.witness[0].line, 5);
+        assert_eq!(reach.witness[2].to_folder.as_deref(), Some("b"));
+        let direct = claim("f: a.top -> a.mid");
+        assert_eq!(
+            direct.witness.len(),
+            1,
+            "a direct step has a one-hop witness"
+        );
+
+        let found = flow_codes(
+            &lib,
+            "flow f\n  a.top ~> b.hello within 2\n  b.hello -> b.other\n",
+        );
+        let codes: Vec<(Code, Option<usize>)> = found.iter().map(|f| (f.0, f.1)).collect();
+        assert_eq!(
+            codes,
+            [(Code::C0011, Some(7)), (Code::C0011, Some(8))],
+            "{found:?}"
+        );
+        assert!(found[0].2.contains("no chain of at most 2 calls"));
+        let found = flow_codes(&lib, "flow f\n  a.top -> b.hello\n");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, Code::C0011);
+        let found = flow_codes(&lib, "flow f\n  a.top ~> b.Config\n");
+        assert_eq!(found[0].0, Code::C0018, "{found:?}");
     }
 
     #[test]

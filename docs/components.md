@@ -120,6 +120,7 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `flow <name>` | Start a flow. The indented lines below it are its steps. |
 | `  <from> -> <to>` | A call step. Each end is `<folder>` or `<folder>.<symbol>`; a method is `Type::method`. Non-test code in `from` must call `to` (C0011). |
 | `  <from> => <to>` | A use step: `from` uses the type or value `to` (C0011). |
+| `  <from> ~> <to> [within <n>]` | A reach step: a chain of at most `n` non-test calls (default 4, at most 8) leads from `from` to the function `to` (C0011). |
 | `  branch <from> -> <to>` | A step that leaves a point the flow already reached. Without `branch`, a step must start where the previous step ended (C0018). `=>` is allowed too. |
 | `  emits <folder>.<symbol>` | The flow produces this symbol. It must exist (C0012) and a function of the flow must refer to it (C0011). |
 | `machine <name>` | Start a state machine. The indented lines below it declare it. |
@@ -179,7 +180,11 @@ flow check
   emits apps/backend/src/check.CheckReport
 ```
 
-`->` is a call, `=>` is the use of a type or value (for example a `struct`). A method is
+`->` is a call, `=>` is the use of a type or value (for example a `struct`). `~>` is a
+chain of calls: write it when the middle layers do not matter to the flow, instead of a
+step that is not true or a list of every helper. `a.f ~> b.g within 2` passes when `f`
+calls `g`, or calls a function that calls `g`. The check finds the shortest chain and keeps
+it as the step's witness path (see [check.md](check.md#claims-and-verdicts)). A method is
 written `Type::method` (for a Rust trait method, the type is the trait); a free function
 may be written bare or with its module (`deps::owner`). A name that matches two
 functions is a finding, and so is a name that only exists in test code.
@@ -189,7 +194,7 @@ to an implementation, so a step for it names the trait method. A `Cargo.toml` li
 not a call.
 
 A step to a symbol that does not exist or is ambiguous is C0012. A step with no call
-behind it is C0011. A step that does not continue the path, or whose arrow does not fit
+behind it (for `~>`, no chain short enough) is C0011. A step that does not continue the path, or whose arrow does not fit
 its symbols, is C0018.
 
 ### Machines

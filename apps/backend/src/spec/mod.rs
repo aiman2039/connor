@@ -22,6 +22,7 @@
 //! flow check
 //!   apps/cli.CheckCommand::execute -> apps/backend/src/check.CheckHelpers::run
 //!   apps/backend/src/check.CheckHelpers::run => apps/backend/src/check.CheckReport
+//!   branch apps/backend/src/check.CheckHelpers::run ~> apps/backend/src/scip.ScipIndex::load within 3
 //!   emits apps/backend/src/check.CheckReport
 //! machine run
 //!   enum apps/cli.Phase
@@ -127,7 +128,8 @@ pub struct Flow {
     pub emits: Vec<FlowEmit>,
 }
 
-/// One step of a flow: `[branch] <from> -> <to>` (a call) or `=>` (a type or value use).
+/// One step of a flow: `[branch] <from> -> <to>` (a call), `=>` (a type or value use) or
+/// `~> <to> [within <n>]` (a chain of calls).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FlowStep {
     pub from: Endpoint,
@@ -136,17 +138,61 @@ pub struct FlowStep {
     /// `branch`: the step leaves an earlier point of the flow, not the previous step.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub branch: bool,
+    /// `within <n>` of a `~>` step; `None` means [`FlowStep::DEFAULT_HOPS`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub within: Option<usize>,
     pub line: usize,
 }
 
-/// What a step claims. `~>` (reachable, not direct) is reserved for a later change.
+impl FlowStep {
+    /// Most calls a `~>` step may take without `within`.
+    pub const DEFAULT_HOPS: usize = 4;
+    /// Largest `within` a `~>` step accepts.
+    pub const MAX_HOPS: usize = 8;
+
+    /// Most calls (or uses) between the two ends: 1 for `->` and `=>`.
+    pub fn max_hops(&self) -> usize {
+        match self.kind {
+            StepKind::Reach => self.within.unwrap_or(Self::DEFAULT_HOPS),
+            StepKind::Call | StepKind::TypeUse => 1,
+        }
+    }
+
+    /// The step as written: `a.f ~> b.g within 3`.
+    pub fn text(&self) -> String {
+        let within = self
+            .within
+            .map_or(String::new(), |n| format!(" within {n}"));
+        format!(
+            "{} {} {}{within}",
+            self.from.text(),
+            self.kind.arrow(),
+            self.to.text()
+        )
+    }
+}
+
+/// What a step claims.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StepKind {
-    /// `->`: `from` calls `to`.
+    /// `->`: `from` calls `to` directly.
     Call,
     /// `=>`: `from` uses the type or value `to`.
     TypeUse,
+    /// `~>`: `from` reaches `to` through a chain of calls (at most `within`).
+    Reach,
+}
+
+impl StepKind {
+    /// The arrow as written in a spec.
+    pub fn arrow(self) -> &'static str {
+        match self {
+            Self::Call => "->",
+            Self::TypeUse => "=>",
+            Self::Reach => "~>",
+        }
+    }
 }
 
 /// `emits <folder>.<symbol>`: the flow produces this symbol.
@@ -196,6 +242,17 @@ pub struct Invariant {
 pub struct Endpoint {
     pub folder: String,
     pub symbol: Option<String>,
+}
+
+impl Endpoint {
+    /// As written in a spec: `folder`, `folder.symbol`, or `.symbol` at the root.
+    pub fn text(&self) -> String {
+        match &self.symbol {
+            Some(symbol) if self.folder == "." => format!(".{symbol}"),
+            Some(symbol) => format!("{}.{symbol}", self.folder),
+            None => self.folder.clone(),
+        }
+    }
 }
 
 /// A parse or validation error at a 1-based line and column.

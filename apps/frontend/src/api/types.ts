@@ -412,6 +412,21 @@ export interface CheckClaim {
   group?: string;
   verdict: ClaimVerdict;
   detail?: string;
+  /** A proven flow step: the references that back it, in call order. */
+  witness?: WitnessHop[];
+}
+
+/** One reference of a witness path: `from` calls or uses `to` at `file:line`. */
+export interface WitnessHop {
+  /** Graph node id of the enclosing function; absent for code outside a function. */
+  from?: string | null;
+  fromName?: string | null;
+  fromFolder?: string | null;
+  to: string;
+  toName: string;
+  toFolder?: string | null;
+  file: string;
+  line: number;
 }
 
 /** A finding covered by an `allow`. */
@@ -442,7 +457,7 @@ export interface SpecEndpoint {
 export interface SpecFlow {
   name: string;
   line: number;
-  steps: { from: SpecEndpoint; to: SpecEndpoint; kind: 'call' | 'type_use'; branch?: boolean; line: number }[];
+  steps: { from: SpecEndpoint; to: SpecEndpoint; kind: 'call' | 'type_use' | 'reach'; branch?: boolean; within?: number; line: number }[];
   emits: { event: SpecEndpoint; line: number }[];
 }
 
