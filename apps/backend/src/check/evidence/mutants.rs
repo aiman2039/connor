@@ -241,7 +241,7 @@ impl MutantsHelpers {
                 total: counts.total,
                 survived: counts.missed,
             };
-            if last.as_ref() != Some(&now) {
+            if now.total > 0 && last.as_ref() != Some(&now) {
                 progress(&now);
                 last = Some(now);
                 reported_at = Instant::now();
