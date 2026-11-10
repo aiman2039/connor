@@ -462,6 +462,17 @@ last_ms: number, };
  */
 export type AttentionReport = { threads: Array<ThreadAttention>, blocked: number, error: number, done: number, working: number, };
 
+/**
+ * `CONNOR_NOTIFY`: unset, `on` or `all` = every kind; `off` = none (quiet mode); else a
+ * comma list of kinds, `blocked` (waits for an approval) and `done` (a run finished or
+ * failed). `CONNOR_NOTIFY_OS=on` adds macOS notifications from `connor serve`.
+ */
+export type NotifySettings = { blocked: boolean, done: boolean, 
+/**
+ * `connor serve` also shows a macOS notification (through `osascript`).
+ */
+os: boolean, };
+
 export type StatusWorktree = { 
 /**
  * Repo-relative folder.

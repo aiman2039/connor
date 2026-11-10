@@ -134,11 +134,15 @@ impl TuiCommand {
             if !event::poll(TICK).map_err(io)? {
                 continue;
             }
-            if let Event::Key(key) = event::read().map_err(io)?
-                && key.kind != KeyEventKind::Release
-                && let Some(action) = KeyMap::action(controller.app.key_context(), key)
-            {
-                controller.dispatch(action);
+            match event::read().map_err(io)? {
+                Event::Key(key) if key.kind != KeyEventKind::Release => {
+                    if let Some(action) = KeyMap::action(controller.app.key_context(), key) {
+                        controller.dispatch(action);
+                    }
+                }
+                Event::FocusGained => controller.set_focused(true),
+                Event::FocusLost => controller.set_focused(false),
+                _ => {}
             }
             if controller.take_redraw() {
                 guard.terminal.clear().map_err(io)?;

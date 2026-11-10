@@ -1,5 +1,6 @@
 import { get, getText, post, put, request } from './http.js';
 import type {
+  NotifySettings,
   RefreshResult,
   AgentDecision,
   CheckResponse,
@@ -90,6 +91,7 @@ export const api = {
     get<{ totals: Record<string, number>; logs: UsageLogEntry[] }>('/api/usage'),
   agentThreads: () => get<AgentThreadHeader[]>('/api/agent/threads'),
   markAgentThreadSeen: (id: string) => post<{ ok: boolean }>(`/api/agent/threads/${id}/seen`, {}),
+  notifySettings: () => get<NotifySettings>('/api/agent/notify'),
   createAgentThread: (scope: string, goal: string, model?: AgentModelChoice) =>
     post<AgentThreadView>('/api/agent/threads', { scope, goal, ...(model ?? {}) }),
   agentModels: () => get<AgentModels>('/api/agent/models'),

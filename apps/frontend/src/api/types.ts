@@ -16,6 +16,7 @@ export type {
   HeatReport,
   HistoryEntry,
   ItemState,
+  NotifySettings,
   RunEvent,
   RunPhase,
   RunPhaseView,

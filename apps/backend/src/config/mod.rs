@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 mod env;
+mod notify;
 pub use env::EnvFlag;
+pub use notify::NotifySettings;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

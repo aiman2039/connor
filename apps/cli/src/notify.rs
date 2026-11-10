@@ -1,11 +1,13 @@
-//! Terminal notifications when a run needs the user or finishes: OSC 9 (iTerm2, WezTerm,
-//! Ghostty, foot) or OSC 99 (kitty), with tmux passthrough. Text is sanitized: a thread
-//! goal can come from the model and must not carry control sequences to the terminal.
-//! `CONNOR_NOTIFY=off` turns them off; a terminal that is not known gets none.
+//! Terminal notifications when a thread needs the user or finishes: OSC 9 (iTerm2,
+//! WezTerm, Ghostty, foot) or OSC 99 (kitty), with tmux passthrough; any other terminal
+//! gets the bell. Text is sanitized: a thread goal can come from the model and must not
+//! carry control sequences to the terminal. `CONNOR_NOTIFY` turns kinds on and off
+//! (`off`, `blocked`, `done`; see `NotifySettings`).
 
 use std::io::{IsTerminal, Write, stdout};
 
-use connor_backend::config::EnvFlag;
+use connor_backend::agent::ThreadRunStatus;
+use connor_backend::config::NotifySettings;
 
 /// Characters of a notification text.
 const MAX_TEXT: usize = 160;
@@ -15,6 +17,8 @@ const MAX_TEXT: usize = 160;
 enum NotifyKind {
     Osc9,
     Osc99,
+    /// A terminal with no notification sequence: the bell (BEL).
+    Bell,
 }
 
 /// What identifies the terminal.
@@ -28,16 +32,27 @@ struct TerminalEnv {
 pub struct TerminalNotify;
 
 impl TerminalNotify {
-    /// Tells the user that a run needs them (`paused`) or finished. No output when stdout
-    /// is not a terminal, the terminal is not known, or `CONNOR_NOTIFY=off`.
+    /// Tells the user that a run needs them (`paused`) or finished.
     pub fn run_ended(goal: &str, paused: bool) {
-        if EnvFlag::off("CONNOR_NOTIFY") || !stdout().is_terminal() {
-            return;
-        }
-        let Some(kind) = Self::detect(&Self::env()) else {
+        let status = if paused {
+            ThreadRunStatus::Blocked
+        } else {
+            ThreadRunStatus::Done
+        };
+        Self::thread_changed(goal, status);
+    }
+
+    /// Tells the user that a thread is now blocked, done or failed. No output for other
+    /// states, a kind that is off, or a stdout that is not a terminal.
+    pub fn thread_changed(label: &str, status: ThreadRunStatus) {
+        let Some(what) = Self::what(status, NotifySettings::from_env()) else {
             return;
         };
-        let text = Self::message(goal, paused);
+        if !stdout().is_terminal() {
+            return;
+        }
+        let kind = Self::detect(&Self::env()).unwrap_or(NotifyKind::Bell);
+        let text = Self::message(label, what);
         let tmux = std::env::var_os("TMUX").is_some();
         let sequence = Self::sequence(kind, &text, tmux);
         let mut out = stdout();
@@ -53,12 +68,17 @@ impl TerminalNotify {
         }
     }
 
-    fn message(goal: &str, paused: bool) -> String {
-        let what = if paused {
-            "needs your approval"
-        } else {
-            "finished"
-        };
+    /// What the text says for `status`; `None` when no notification goes out.
+    fn what(status: ThreadRunStatus, settings: NotifySettings) -> Option<&'static str> {
+        match status {
+            ThreadRunStatus::Blocked if settings.blocked => Some("needs your approval"),
+            ThreadRunStatus::Done if settings.done => Some("finished"),
+            ThreadRunStatus::Error if settings.done => Some("failed"),
+            _ => None,
+        }
+    }
+
+    fn message(goal: &str, what: &str) -> String {
         let goal = Self::sanitize(goal);
         if goal.is_empty() {
             format!("Connor: a thread {what}")
@@ -80,6 +100,8 @@ impl TerminalNotify {
         let plain = match kind {
             NotifyKind::Osc9 => format!("\x1b]9;{text}\x07"),
             NotifyKind::Osc99 => format!("\x1b]99;;{text}\x1b\\"),
+            // tmux handles the bell itself; it needs no passthrough.
+            NotifyKind::Bell => return "\x07".to_string(),
         };
         if tmux {
             format!("\x1bPtmux;{}\x1b\\", plain.replace('\x1b', "\x1b\x1b"))
@@ -158,13 +180,36 @@ mod tests {
     }
 
     #[test]
+    fn each_kind_can_be_turned_off() {
+        let all = NotifySettings::parse(None, None);
+        assert_eq!(
+            TerminalNotify::what(ThreadRunStatus::Error, all),
+            Some("failed")
+        );
+        assert_eq!(TerminalNotify::what(ThreadRunStatus::Working, all), None);
+        let blocked = NotifySettings::parse(Some("blocked"), None);
+        assert_eq!(TerminalNotify::what(ThreadRunStatus::Done, blocked), None);
+        assert!(TerminalNotify::what(ThreadRunStatus::Blocked, blocked).is_some());
+        let off = NotifySettings::parse(Some("off"), None);
+        assert_eq!(TerminalNotify::what(ThreadRunStatus::Blocked, off), None);
+    }
+
+    #[test]
+    fn other_terminals_get_the_bell() {
+        assert_eq!(
+            TerminalNotify::sequence(NotifyKind::Bell, "hi", true),
+            "\x07"
+        );
+    }
+
+    #[test]
     fn message_says_what_happened() {
         assert_eq!(
-            TerminalNotify::message("Fix\nthe parser", true),
+            TerminalNotify::message("Fix\nthe parser", "needs your approval"),
             "Connor: Fix the parser needs your approval"
         );
         assert_eq!(
-            TerminalNotify::message("", false),
+            TerminalNotify::message("", "finished"),
             "Connor: a thread finished"
         );
     }

@@ -1,4 +1,4 @@
-import type { AgentThreadHeader } from '../api/types.js';
+import type { AgentThreadHeader, NotifySettings } from '../api/types.js';
 import { threadTitle } from './agentView.js';
 
 /** A status that means the thread needs the user. */
@@ -25,4 +25,16 @@ export function attentionTitle(base: string, count: number, hidden: boolean): st
 export function attentionBody(thread: AgentThreadHeader): string {
   const what = thread.status === 'blocked' ? 'needs your approval' : thread.status === 'error' ? 'failed' : 'finished';
   return `${threadTitle(thread)} ${what}`;
+}
+
+/** The threads to notify about: a kind that is on, and not the open thread while the tab
+ * shows it (`hidden` = the tab is in the background). */
+export function toNotify(
+  fresh: AgentThreadHeader[],
+  context: { openId: string | null; hidden: boolean; settings: NotifySettings | null },
+): AgentThreadHeader[] {
+  const { settings } = context;
+  if (!settings) return [];
+  const on = (t: AgentThreadHeader) => (t.status === 'blocked' ? settings.blocked : settings.done);
+  return fresh.filter((t) => on(t) && (context.hidden || t.id !== context.openId));
 }

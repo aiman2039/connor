@@ -8,12 +8,13 @@ mod mention;
 mod reopen_tests;
 mod run_state;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, Decision, ForkHelpers, ForkInput, NewWorktree, RunCancel,
-    RunEnd, ThreadHeader, ThreadLock, ThreadRunStatus, ThreadStore, ThreadWorktree,
+    RunEnd, ThreadHeader, ThreadLock, ThreadRunStatus, ThreadStore, ThreadSummary, ThreadWorktree,
     TurnGateHelpers, WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
@@ -148,6 +149,10 @@ pub struct Controller {
     /// When the thread list was last read; it is read again every [`LIST_REFRESH`] so
     /// threads run by other processes show their state.
     listed_at: std::time::Instant,
+    /// The terminal has focus (no focus reports = focused).
+    focused: bool,
+    /// Each listed thread's state at the last read; `None` before the first read.
+    statuses: Option<HashMap<String, ThreadRunStatus>>,
 }
 
 /// How often the thread list is read again without a change here.
@@ -211,6 +216,8 @@ impl Controller {
             secret: None,
             show_archived: false,
             listed_at: std::time::Instant::now(),
+            focused: true,
+            statuses: None,
         };
         controller.app.status = controller.status();
         controller.app.transcript.notice(format!(
@@ -578,8 +585,17 @@ impl Controller {
         self.after_run(outcome);
     }
 
-    /// A terminal notification when the run needs the user or finished.
+    /// The terminal gained or lost focus.
+    pub fn set_focused(&mut self, focused: bool) {
+        self.focused = focused;
+    }
+
+    /// A terminal notification when the open thread's run needs the user or finished,
+    /// unless the user looks at it (the terminal has focus).
     fn notify_user(&self, result: &Result<RunEnd, String>) {
+        if self.focused {
+            return;
+        }
         let paused = matches!(result, Ok(RunEnd::Paused(_)));
         if paused || matches!(result, Ok(RunEnd::Done(_))) {
             let goal = self.open.as_ref().map_or("", |o| o.header.goal.as_str());
@@ -824,10 +840,45 @@ impl Controller {
         Ok(())
     }
 
+    /// A terminal notification for each thread other than the open one that became
+    /// blocked, done or failed since the last read. The first read only records.
+    fn notify_background(&mut self, threads: &[ThreadSummary], open: Option<&str>) {
+        let now: HashMap<String, ThreadRunStatus> = threads
+            .iter()
+            .map(|t| (t.header.id.clone(), t.status))
+            .collect();
+        if let Some(before) = self.statuses.replace(now) {
+            for (label, status) in Self::changed_elsewhere(&before, threads, open) {
+                TerminalNotify::thread_changed(&label, status);
+            }
+        }
+    }
+
+    /// Threads not `open` whose state differs from `before`, as (label, new state).
+    fn changed_elsewhere(
+        before: &HashMap<String, ThreadRunStatus>,
+        threads: &[ThreadSummary],
+        open: Option<&str>,
+    ) -> Vec<(String, ThreadRunStatus)> {
+        threads
+            .iter()
+            .filter(|t| Some(t.header.id.as_str()) != open && !t.header.archived)
+            .filter(|t| {
+                before
+                    .get(&t.header.id)
+                    .copied()
+                    .unwrap_or(ThreadRunStatus::Idle)
+                    != t.status
+            })
+            .map(|t| (t.label().unwrap_or("").to_string(), t.status))
+            .collect()
+    }
+
     fn refresh_threads(&mut self) {
         self.listed_at = std::time::Instant::now();
         let mut threads = self.store.summaries().unwrap_or_default();
         let current = self.open.as_ref().map(|o| o.header.id.clone());
+        self.notify_background(&threads, current.as_deref());
         if self.app.status.running
             && let Some(row) = threads
                 .iter_mut()
@@ -884,5 +935,50 @@ impl Controller {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64)
+    }
+}
+
+#[cfg(test)]
+mod notify_tests {
+    use connor_backend::agent::{ThreadHeader, ThreadOrigin};
+
+    use super::*;
+
+    fn row(id: &str, status: ThreadRunStatus) -> ThreadSummary {
+        ThreadSummary {
+            header: ThreadHeader {
+                id: id.into(),
+                goal: format!("goal {id}"),
+                title: None,
+                provider: "anthropic".into(),
+                model: "m".into(),
+                effort: None,
+                created_ms: 1,
+                origin: ThreadOrigin::Root,
+                worktree: None,
+                archived: false,
+            },
+            preview: None,
+            last_ms: 1,
+            scope: None,
+            status,
+        }
+    }
+
+    #[test]
+    fn background_changes_skip_the_open_thread() {
+        use ThreadRunStatus as S;
+        let before = HashMap::from([
+            ("open".to_string(), S::Working),
+            ("bg".to_string(), S::Working),
+            ("same".to_string(), S::Done),
+        ]);
+        let now = [
+            row("open", S::Done),
+            row("bg", S::Blocked),
+            row("same", S::Done),
+        ];
+        let changed = Controller::changed_elsewhere(&before, &now, Some("open"));
+        assert_eq!(changed, [("goal bg".to_string(), S::Blocked)]);
     }
 }

@@ -3,6 +3,7 @@
 GET /api/agent/attention
 GET /api/agent/attention/events
 GET /api/agent/models
+GET /api/agent/notify
 GET /api/agent/providers
 DELETE /api/agent/providers/{provider}/key
 POST /api/agent/providers/{provider}/key

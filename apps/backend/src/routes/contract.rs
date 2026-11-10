@@ -83,6 +83,7 @@ fn typescript() -> String {
         crate::agent::ThreadRunStatus,
         crate::agent::ThreadAttention,
         crate::agent::AttentionReport,
+        crate::config::NotifySettings,
         crate::agent::StatusWorktree,
         crate::agent::RunPhaseView,
         crate::agent::RunTransition,
