@@ -48,8 +48,28 @@ pub const PROVIDERS_FILE_ENV: &str = "CONNOR_PROVIDERS";
 const PROVIDERS_FILE: &str = ".connor/providers.jsonc";
 /// Connor's folder under `HOME`.
 const CONNOR_DIR: &str = ".connor";
-/// The id of the OpenCode instance Connor adds when `opencode` is installed.
-pub const DETECTED_OPENCODE: &str = "opencode";
+/// The instances Connor adds when their programs are installed: id, driver, display name
+/// and the programs that must all be on `PATH`.
+const DETECTED: [(&str, InstanceDriver, &str, &[&str]); 3] = [
+    (
+        "claude",
+        InstanceDriver::ClaudeCli,
+        "Claude (CLI)",
+        &["claude-agent-acp", "claude"],
+    ),
+    (
+        "codex",
+        InstanceDriver::CodexCli,
+        "Codex (CLI)",
+        &["codex-acp"],
+    ),
+    (
+        "opencode",
+        InstanceDriver::OpenCodeCli,
+        "OpenCode",
+        &["opencode"],
+    ),
+];
 const MAX_ID_LEN: usize = 40;
 const MAX_KEY_ENV_LEN: usize = 64;
 
@@ -334,20 +354,24 @@ impl ProviderInstances {
         })
     }
 
-    /// Adds instance `opencode` (OpenCode on Connor's folder, its defaults) when `opencode`
-    /// is on `PATH` and no `opencode-cli` instance and no instance `opencode` is configured.
-    /// Finds the program only: runs nothing.
+    /// Adds `claude`, `codex` and `opencode` (each driver's defaults: the CLI's own login
+    /// folder for Claude and Codex, Connor's folder for OpenCode) when their programs are on
+    /// `PATH` and the file configures no instance of that driver and none with that id.
+    /// Finds the programs only: runs nothing.
     pub fn with_detected(mut self, host: &dyn InstanceHost) -> Self {
-        let configured = self
-            .instances
-            .iter()
-            .any(|i| i.config.driver == InstanceDriver::OpenCodeCli || i.id == DETECTED_OPENCODE);
-        if !configured && host.find("opencode").is_some() {
+        for (id, driver, name, programs) in DETECTED {
+            let configured = self
+                .instances
+                .iter()
+                .any(|i| i.config.driver == driver || i.id == id);
+            if configured || !programs.iter().all(|p| host.find(p).is_some()) {
+                continue;
+            }
             self.instances.push(ProviderInstance {
-                id: DETECTED_OPENCODE.to_string(),
+                id: id.to_string(),
                 config: InstanceConfig {
-                    driver: InstanceDriver::OpenCodeCli,
-                    display_name: Some("OpenCode".to_string()),
+                    driver,
+                    display_name: Some(name.to_string()),
                     env: BTreeMap::new(),
                     command: None,
                     mode: None,
@@ -914,10 +938,10 @@ mod tests {
         }
     }
 
-    /// An installed `opencode` shows up as instance `opencode` with nothing configured;
-    /// a configured OpenCode instance (or id `opencode`) replaces it.
+    /// Installed CLIs show up as instances with nothing configured; a configured instance of
+    /// the driver (or with the id) replaces the detected one.
     #[test]
-    fn an_installed_opencode_is_listed_unless_one_is_configured() {
+    fn installed_cli_agents_are_listed_unless_configured() {
         let host = FakeHost::new(&["opencode"], &[]);
         let found = ProviderInstances::default().with_detected(&host);
         let only = &found.list()[0];
@@ -928,6 +952,32 @@ mod tests {
         assert_eq!(only.display_name(), "OpenCode");
         let none = ProviderInstances::default().with_detected(&FakeHost::new(&[], &[]));
         assert!(none.list().is_empty());
+        // Claude needs the adapter and the CLI; Codex its adapter.
+        let all = FakeHost::new(
+            &["claude", "claude-agent-acp", "codex-acp", "opencode"],
+            &[],
+        );
+        let ids: Vec<_> = ProviderInstances::default()
+            .with_detected(&all)
+            .list()
+            .iter()
+            .map(|i| (i.id.clone(), i.config.driver))
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                ("claude".to_string(), InstanceDriver::ClaudeCli),
+                ("codex".to_string(), InstanceDriver::CodexCli),
+                ("opencode".to_string(), InstanceDriver::OpenCodeCli)
+            ]
+        );
+        let no_cli = FakeHost::new(&["claude-agent-acp"], &[]);
+        assert!(
+            ProviderInstances::default()
+                .with_detected(&no_cli)
+                .list()
+                .is_empty()
+        );
         for file in [
             r#"{ "instances": { "work": { "driver": "opencode-cli", "model": "x/y" } } }"#,
             r#"{ "instances": { "opencode": { "driver": "claude-cli" } } }"#,

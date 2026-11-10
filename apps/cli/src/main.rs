@@ -28,6 +28,7 @@
 //! Every command: 2 when `~/.connor/settings.managed.jsonc`, `~/.connor/settings.jsonc` or
 //! `.connor/settings.local.jsonc` is not valid JSONC.
 
+mod agents_setup;
 mod api;
 mod approve;
 mod auto;
@@ -669,7 +670,9 @@ impl InitCommand {
             "{} file(s) created; run `connor check`",
             plan.files.len()
         );
-        Self::print_next_steps(&root, &scip, &plan)
+        let next = Self::print_next_steps(&root, &scip, &plan);
+        agents_setup::AgentSetup::offer();
+        next
     }
 
     fn print_files(verb: &str, files: &[connor_backend::init::InitFile]) {

@@ -11733,12 +11733,6 @@
       {
         "path": "connor_backend::llm::instances",
         "kind": "Constant",
-        "name": "DETECTED_OPENCODE",
-        "signature": "pub const DETECTED_OPENCODE: &str"
-      },
-      {
-        "path": "connor_backend::llm::instances",
-        "kind": "Constant",
         "name": "PROVIDERS_FILE_ENV",
         "signature": "pub const PROVIDERS_FILE_ENV: &str"
       },
