@@ -24,6 +24,8 @@ pub const STOP_GRACE: Duration = Duration::from_secs(5);
 /// Output kept per action: the last bytes of stdout and stderr together.
 const OUTPUT_BYTES: usize = 64 * 1024;
 const POLL: Duration = Duration::from_millis(50);
+/// After the action ends, how long its output may still come in.
+const READ_GRACE: Duration = Duration::from_secs(2);
 
 /// Where a run action is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -219,18 +221,29 @@ impl RunActions {
             exit_code: None,
             output: Vec::new(),
         }));
+        let (done, read) = std::sync::mpsc::channel();
         if let Some(out) = child.stdout.take() {
-            Self::read_into(out, Arc::clone(&started));
+            Self::read_into(out, Arc::clone(&started), done.clone());
         }
         if let Some(err) = child.stderr.take() {
-            Self::read_into(err, Arc::clone(&started));
+            Self::read_into(err, Arc::clone(&started), done);
         }
         let watched = Arc::clone(&started);
         std::thread::spawn(move || {
             let status = child.wait();
-            let mut guard = Self::lock(&watched);
+            let pid = Self::lock(&watched).pid;
             // Children it left behind in its group end with it.
-            Self::signal(guard.pid, "KILL");
+            Self::signal(pid, "KILL");
+            // The last output comes before the end state (a process outside the group
+            // that holds a pipe does not hold the state for more than READ_GRACE).
+            let deadline = Instant::now() + READ_GRACE;
+            for _ in 0..2 {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if read.recv_timeout(left).is_err() {
+                    break;
+                }
+            }
+            let mut guard = Self::lock(&watched);
             guard.exit_code = status.as_ref().ok().and_then(|s| s.code());
             guard.state = match (&status, guard.state) {
                 (_, RunActionState::Stopping) => RunActionState::Stopped,
@@ -264,7 +277,12 @@ impl RunActions {
         }
     }
 
-    fn read_into(mut stream: impl Read + Send + 'static, started: Shared) {
+    /// Appends `stream` to the output until it closes, then sends on `done`.
+    fn read_into(
+        mut stream: impl Read + Send + 'static,
+        started: Shared,
+        done: std::sync::mpsc::Sender<()>,
+    ) {
         std::thread::spawn(move || {
             let mut chunk = [0u8; 8192];
             while let Ok(n) = stream.read(&mut chunk) {
@@ -276,6 +294,7 @@ impl RunActions {
                 let extra = guard.output.len().saturating_sub(OUTPUT_BYTES);
                 guard.output.drain(..extra);
             }
+            let _ = done.send(());
         });
     }
 

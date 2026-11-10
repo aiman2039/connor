@@ -1,4 +1,4 @@
-//! Thread group (#265): help, new, fork, rewind, clear, threads, quit.
+//! Thread group (#265): help, new, issue (#526), fork, rewind, clear, threads, quit.
 
 use super::{ArgKind, ArgSpec, CommandGroup, CommandSpec};
 
@@ -19,6 +19,15 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .args(&[ArgSpec::optional("goal", ArgKind::Text)])
     .details(
         "The optional goal is re-sent every turn. The new thread gets its own worktree when worktrees are on.",
+    ),
+    CommandSpec::new(
+        "issue",
+        CommandGroup::Thread,
+        "Start a new thread from a GitHub issue or pull request",
+    )
+    .args(&[ArgSpec::required("issue", ArgKind::Text)])
+    .details(
+        "`/issue 123`, `/issue #123`, `/issue owner/repo#123` or a GitHub URL. Needs the `gh` CLI (signed in). The goal is `#123 <title>`; the issue text is attached to your next message as a `[context]` note. The worktree branch is `connor/123-<title>`. A pull request's worktree starts from its head commit, and pushes go to its branch.",
     ),
     CommandSpec::new(
         "fork",

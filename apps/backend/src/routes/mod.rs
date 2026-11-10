@@ -11,6 +11,7 @@ mod contract;
 mod errors;
 mod facts;
 mod feedback;
+mod forge_api;
 mod gate;
 mod grants;
 mod graph;
@@ -335,6 +336,14 @@ impl RouteHelpers {
             .route(
                 "/agent/threads/{id}/worktree",
                 post(Self::agent_thread_worktree),
+            )
+            .route("/agent/threads/{id}/forge", get(Self::thread_forge))
+            .route("/agent/threads/{id}/pr", post(Self::create_pr))
+            .route("/agent/threads/{id}/pr/draft", get(Self::draft_pr))
+            .route("/agent/threads/{id}/pr/checks", get(Self::pr_checks))
+            .route(
+                "/agent/threads/{id}/pr/checks/{check}/prompt",
+                get(Self::pr_check_prompt),
             )
             .route("/agent/threads/{id}/run", get(Self::list_run_actions))
             .route(

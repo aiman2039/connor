@@ -617,6 +617,102 @@ truncated: boolean,
 uncommitted: number, };
 
 /**
+ * A GitHub issue or pull request.
+ */
+export type ForgeLink = { 
+/**
+ * `owner/repo`, or `{owner}/{repo}` for the repo of the checkout (gh fills it in).
+ */
+repo: string, number: number, title: string, url: string, 
+/**
+ * Pull request only: the branch on GitHub that the thread pushes to.
+ */
+headRef?: string | null, };
+
+/**
+ * What a thread is linked to on GitHub.
+ */
+export type ThreadForge = { 
+/**
+ * The issue the thread started from.
+ */
+issue?: ForgeLink | null, 
+/**
+ * The thread's pull request: the one it started from or the one it opened.
+ */
+pr?: ForgeLink | null, };
+
+/**
+ * A drafted pull request; the user edits it and confirms before anything is pushed.
+ */
+export type PrDraft = { title: string, body: string, 
+/**
+ * The branch on GitHub to push to.
+ */
+branch: string, 
+/**
+ * The branch the pull request goes into.
+ */
+base: string, 
+/**
+ * Files with uncommitted changes in the worktree; creating needs `commit`.
+ */
+uncommitted: number, 
+/**
+ * Commits on the thread's branch since it started.
+ */
+commits: Array<string>, files: Array<string>, 
+/**
+ * The thread has a pull request already: confirming only pushes to it.
+ */
+existing: ForgeLink | null, };
+
+/**
+ * One check run of the pull request's head commit.
+ */
+export type PrCheck = { id: number, name: string, 
+/**
+ * `queued`, `in_progress` or `completed`.
+ */
+status: string, 
+/**
+ * When completed: `success`, `failure`, `neutral`, `cancelled`, `skipped`,
+ * `timed_out` or `action_required`.
+ */
+conclusion: string | null, url: string | null, 
+/**
+ * Completed with `failure`, `timed_out`, `cancelled` or `action_required`.
+ */
+failed: boolean, };
+
+/**
+ * A review comment thread whose last word is not the author's: it waits for an answer.
+ */
+export type PrComment = { id: number, author: string, path: string | null, line: number | null, 
+/**
+ * The first comment of the thread.
+ */
+body: string, 
+/**
+ * Later comments in the thread.
+ */
+replies: number, url: string, };
+
+/**
+ * The checks panel of a thread with a pull request.
+ */
+export type PrPanel = { pr: ForgeLink, 
+/**
+ * `open`, `closed` or `merged`.
+ */
+state: string, draft: boolean, checks: Array<PrCheck>, comments: Array<PrComment>, 
+/**
+ * What stops a merge: failed checks, comments waiting for an answer, open todos,
+ * merge conflicts.
+ */
+blockers: Array<string>, };
+
+/**
  * Where a run action is.
  */
 export type RunActionState = "idle" | "running" | "stopping" | "exited" | "failed" | "stopped";

@@ -26,6 +26,7 @@ GET /api/agent/threads/{id}/diff
 POST /api/agent/threads/{id}/effort
 GET /api/agent/threads/{id}/events
 GET /api/agent/threads/{id}/export.md
+GET /api/agent/threads/{id}/forge
 POST /api/agent/threads/{id}/fork
 POST /api/agent/threads/{id}/goal
 DELETE /api/agent/threads/{id}/grants
@@ -38,6 +39,10 @@ POST /api/agent/threads/{id}/mentions
 POST /api/agent/threads/{id}/messages
 POST /api/agent/threads/{id}/model
 POST /api/agent/threads/{id}/plan
+POST /api/agent/threads/{id}/pr
+GET /api/agent/threads/{id}/pr/checks
+GET /api/agent/threads/{id}/pr/checks/{check}/prompt
+GET /api/agent/threads/{id}/pr/draft
 POST /api/agent/threads/{id}/preview
 GET /api/agent/threads/{id}/queue
 POST /api/agent/threads/{id}/queue/items

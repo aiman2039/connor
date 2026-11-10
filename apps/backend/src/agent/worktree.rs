@@ -101,6 +101,21 @@ impl WorktreeHelpers {
     /// Creates the worktree and its branch. `Ok(None)` when worktrees are off, the root is
     /// not a git top-level, or HEAD has no commit: the thread then runs in the main tree.
     pub fn create(input: NewWorktree<'_>) -> Result<Option<ThreadWorktree>, WorktreeError> {
+        Self::create_with(input, None)
+    }
+
+    /// [`Self::create`] on branch `branch` instead of `connor/<id>`.
+    pub fn create_named(
+        input: NewWorktree<'_>,
+        branch: &str,
+    ) -> Result<Option<ThreadWorktree>, WorktreeError> {
+        Self::create_with(input, Some(branch))
+    }
+
+    fn create_with(
+        input: NewWorktree<'_>,
+        branch: Option<&str>,
+    ) -> Result<Option<ThreadWorktree>, WorktreeError> {
         let NewWorktree {
             root,
             thread_id,
@@ -120,7 +135,7 @@ impl WorktreeHelpers {
         Self::ignore_worktrees_dir(root)?;
         let worktree = ThreadWorktree {
             path: format!("{WORKTREES_DIR}/{thread_id}"),
-            branch: format!("connor/{thread_id}"),
+            branch: branch.map_or_else(|| format!("connor/{thread_id}"), str::to_string),
             base,
         };
         Self::git(

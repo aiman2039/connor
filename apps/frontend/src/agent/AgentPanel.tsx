@@ -22,6 +22,7 @@ import { parseContextArg, parseSummaryArg } from '../commands/historyCommands.js
 import { activeMention, copyText, exportFileName, finishedReplies, firstLine, insertMention, parseMentions, rankFiles, replyToCopy } from './mentions.js';
 import { worktreeAction, worktreeLines } from './diffView.js';
 import { RunActionsBar } from './RunActionsBar.js';
+import { PrPanel } from '../forge/PrPanel.js';
 import { effortLine, parseModelArg } from '../commands/modelCommands.js';
 import { parseBang, planArg, todoMark, todoSummary } from '../commands/modeCommands.js';
 import { describeError } from '../ui/toasts.js';
@@ -554,6 +555,18 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     }, 'Creating thread…');
   }
 
+  /** `/issue <ref>`: a new thread from a GitHub issue or pull request. */
+  async function startFromIssue(scope: string, issue: string, model?: string) {
+    if (!issue.trim()) return setError('Usage: /issue <number, owner/repo#number or URL>');
+    setError('');
+    await guarded(async () => {
+      const created = await api.createAgentThreadFromIssue(scope, issue.trim(), parseModelKey(model ?? '') ?? undefined);
+      setThread(created);
+      setNotes(['The issue text is attached to your next message. Open “Context attached” to read or edit it.']);
+      await refreshList();
+    }, 'Reading the issue…');
+  }
+
   async function continueWith(id: string, context: string) {
     setError('');
     await guarded(async () => {
@@ -803,6 +816,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
     // Thread group (#265)
     help: (args) => openHelp(args[0]),
     new: (args) => void startThread(thread?.scope ?? '.', args[0] ?? '', undefined, keyOf(initialModel(models, threadModel))),
+    issue: (args) => void startFromIssue(thread?.scope ?? '.', args[0] ?? '', keyOf(initialModel(models, threadModel))),
     fork: () => thread && void fork({ goal: '', scope: thread.scope, mode: 'full', model: keyOf(threadModel) }),
     clear: () => thread && setClearedAt({ id: thread.id, at: thread.transcript.length }),
     threads: () => setThreadPicker((n) => n + 1),
@@ -1653,6 +1667,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
             </div>
           )}
           {thread.worktree?.exists && <RunActionsBar threadId={thread.id} />}
+          {thread.worktree?.exists && <PrPanel threadId={thread.id} busy={!!busy} onPrompt={(text) => setInput(text)} />}
 
           {deleting && (
             <div className="agent-worktree agent-delete" role="alertdialog" aria-label="Delete thread">

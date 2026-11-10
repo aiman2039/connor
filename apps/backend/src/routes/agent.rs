@@ -13,9 +13,10 @@ use serde_json::Value;
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore, Decision,
-    DisplayHelpers, DisplayItem, ForkHelpers, ForkInput, NewWorktree, PromptPreview, RunEnd,
-    RunLimits, StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus, ThreadStore,
-    ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers, WorktreeScriptHelpers,
+    DisplayHelpers, DisplayItem, ForgeItem, ForgeRef, ForgeStart, ForkHelpers, ForkInput, Gh,
+    NewWorktree, PromptPreview, RunEnd, RunLimits, StatusHelpers, StatusInput, ThreadHeader,
+    ThreadOrigin, ThreadStatus, ThreadStore, ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff,
+    WorktreeHelpers, WorktreeScriptHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::{ContentBlock, LlmError, ModelChoice, ModelClient, ModelSettings, Provider, Role};
@@ -43,6 +44,11 @@ pub struct CreateAgentThreadBody {
     /// A model id of the provider; default: the server's model (or the provider's first).
     #[serde(default)]
     pub model: Option<String>,
+    /// Start from a GitHub issue or pull request (`123`, `#123`, `owner/repo#123` or a
+    /// URL): its title is the goal (when `goal` is empty), its text a `[context]` note, a
+    /// pull request's head commit the start of the worktree. Needs the `gh` CLI.
+    #[serde(default)]
+    pub issue: Option<String>,
 }
 
 /// `POST /api/agent/threads/{id}/model`.
@@ -133,6 +139,8 @@ pub(super) struct NewAgentThread<'a> {
     pub worktree: Option<bool>,
     /// Provider and model asked for; fields left out = the server's.
     pub model: RequestedModel,
+    /// The GitHub issue or pull request the thread starts from.
+    pub forge: Option<ForgeItem>,
 }
 
 /// Provider and model as a request names them; either may be left out.
@@ -384,7 +392,16 @@ impl RouteHelpers {
             worktree,
             provider,
             model,
+            issue,
         } = body;
+        let forge = match issue {
+            Some(reference) => Some(Self::read_forge_item(&state, reference).await?),
+            None => None,
+        };
+        let goal = match &forge {
+            Some(item) if goal.trim().is_empty() => ForgeStart::goal(item),
+            _ => goal,
+        };
         let (root, header, thread) = Self::new_agent_thread(
             &state,
             NewAgentThread {
@@ -392,6 +409,7 @@ impl RouteHelpers {
                 goal,
                 worktree,
                 model: RequestedModel { provider, model },
+                forge,
             },
         )
         .await?;
@@ -408,6 +426,7 @@ impl RouteHelpers {
             goal,
             worktree,
             model,
+            forge,
         } = input;
         let choice = Self::choose_model(state, model, None)?;
         let scope = ScopeHelpers::normalize_rel_folder(scope);
@@ -418,10 +437,15 @@ impl RouteHelpers {
         }
         let root = Self::canonical_root(state)?;
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
-        let worktree = if worktree == Some(false) {
-            None
-        } else {
-            Self::new_worktree(&root, &id, None).await?
+        let worktree = match (&forge, worktree) {
+            (_, Some(false)) => None,
+            (Some(item), _) => {
+                let (dir, thread_id, item) = (root.clone(), id.clone(), item.clone());
+                Self::off_loop(move || ForgeStart::worktree(&dir, &thread_id, &item))
+                    .await?
+                    .map_err(Self::forge_error)?
+            }
+            (None, _) => Self::new_worktree(&root, &id, None).await?,
         };
         let header = ThreadHeader {
             title: None,
@@ -437,8 +461,16 @@ impl RouteHelpers {
             worktree,
             archived: false,
         };
-        let thread = AgentThread::new(id, scope, goal);
+        let mut thread = AgentThread::new(id, scope, goal);
+        if let Some(item) = &forge {
+            thread.add_context(&ForgeStart::first_message(item));
+        }
         ThreadStore::new(&root).create(&header, &thread)?;
+        if let Some(item) = &forge
+            && let Err(err) = ForgeStart::save(&root, &header.id, item)
+        {
+            tracing::warn!("{err}");
+        }
         Ok((root, header, thread))
     }
 
@@ -912,6 +944,19 @@ impl RouteHelpers {
             .map_err(|err| BackendError::Provider {
                 reason: format!("background task failed: {err}"),
             })
+    }
+
+    /// Reads the issue or pull request `reference` with `gh`. A bad reference is refused
+    /// before `gh` runs.
+    async fn read_forge_item(
+        state: &SharedState,
+        reference: String,
+    ) -> Result<ForgeItem, BackendError> {
+        ForgeRef::parse(&reference).map_err(Self::forge_error)?;
+        let root = Self::canonical_root(state)?;
+        Self::off_loop(move || ForgeStart::resolve(&Gh::detect()?, &root, &reference))
+            .await?
+            .map_err(Self::forge_error)
     }
 
     /// A worktree for a new thread, or `None` when the repo cannot have one.
