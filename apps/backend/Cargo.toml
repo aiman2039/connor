@@ -37,6 +37,7 @@ tree-sitter = "0.25.8"
 tree-sitter-rust = "0.24.0"
 tree-sitter-typescript = "0.23.2"
 uuid = { workspace = true }
+which = { workspace = true }
 
 [dev-dependencies]
 tracing-subscriber = { version = "0.3.20", features = ["env-filter", "json"] }

@@ -346,13 +346,7 @@ impl ScipHelpers {
             .take_while(|dir| dir.starts_with(workspace_root))
             .map(|dir| dir.join(BIN))
             .find(|bin| bin.is_file());
-        local.or_else(|| {
-            std::env::var_os("PATH").and_then(|paths| {
-                std::env::split_paths(&paths)
-                    .map(|dir| dir.join("scip-typescript"))
-                    .find(|bin| bin.is_file())
-            })
-        })
+        local.or_else(|| which::which("scip-typescript").ok())
     }
 
     /// Symbols and cross-symbol references of one decoded index.
