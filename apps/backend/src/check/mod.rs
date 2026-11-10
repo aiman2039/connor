@@ -251,7 +251,7 @@ impl CheckHelpers {
         let folders = Self::folder_names(workspace_root)?;
         let names: Vec<&str> = folders.iter().map(String::as_str).collect();
         let graph = DependencyHelpers::load_scip(workspace_root, scip)?;
-        Ok(ApiHelpers::surface(&graph, &names))
+        Ok(ApiHelpers::surface(workspace_root, &graph, &names))
     }
 
     /// Blocking: each component that other components use, with the item names they use

@@ -62,7 +62,7 @@ impl ReviewHelpers {
             graph,
             edges,
         } = *input;
-        let api = ApiHelpers::surface(graph, folders);
+        let api = ApiHelpers::surface(workspace_root, graph, folders);
         folders
             .iter()
             .map(|folder| {

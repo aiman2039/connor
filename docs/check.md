@@ -382,6 +382,13 @@ those with their `--explain` hint and exits 1. See
 `connor-api.json` at the repo root holds the approved public Rust items of each component.
 Without the file there are no C0013 or C0020 findings.
 
+An item is public when its declaration starts with `pub ` and code outside its crate can
+reach it: each module on its path is a `pub mod`, or a `pub use` (also `pub use m::*`) in
+a reachable module re-exports the item or its module. A `pub fn` in a private `mod` is not
+in the baseline unless it is re-exported. A re-exported item is listed with the path of its
+definition. A binary crate with only private modules has no public items. Connor reads the
+`pub use` lines from the source text and the SCIP index; it does not build the project.
+
     connor api snapshot      # approve the current API; writes connor-api.json
     connor api diff          # what changed since the snapshot
     connor api diff --format json
