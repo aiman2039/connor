@@ -10,18 +10,18 @@ use axum::extract::{Query, State};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::replies::{
-    CompiledPrompt, ExpandReply, FallbackWarning, FileSaved, InferReply, LayoutPoint, LayoutReply,
-    LayoutSaved, OkReply, RejectedEdge, ReviseReply, RevisedNode,
-};
-use super::usage::{RecordUsageInput, UsageHelpers};
-use super::{RouteHelpers, SharedState};
 use crate::config::{CompilePromptInput, ConfigHelpers, HarnessConfig};
 use crate::error::BackendError;
 use crate::explore::{ExploreInput, ExplorerHelpers, ExplorerLevel};
 use crate::graph::{
     GraphHelpers, GraphMode, LayoutSaveInput, LayoutSaveRequest, TraceResult, VersionedGraph,
 };
+use crate::routes::replies::{
+    CompiledPrompt, ExpandReply, FallbackWarning, FileSaved, InferReply, LayoutPoint, LayoutReply,
+    LayoutSaved, OkReply, RejectedEdge, ReviseReply, RevisedNode,
+};
+use crate::routes::usage::{RecordUsageInput, UsageHelpers};
+use crate::routes::{RouteHelpers, SharedState};
 use crate::scope::{
     ComponentStatus, ConnorFolderMeta, ConnorMetaLock, FlowEdge, FlowNode, GraphScanHelpers,
     ScopeHelpers,
@@ -265,7 +265,7 @@ impl RouteHelpers {
         })?
     }
 
-    pub(super) async fn get_repo_graph(
+    pub(in crate::routes) async fn get_repo_graph(
         State(state): State<Arc<SharedState>>,
         Query(query): Query<GraphQuery>,
     ) -> Result<Json<GraphApiResponse>, BackendError> {
@@ -281,7 +281,7 @@ impl RouteHelpers {
         Ok(Json(response))
     }
 
-    pub(super) async fn get_trace(
+    pub(in crate::routes) async fn get_trace(
         State(state): State<Arc<SharedState>>,
         Query(query): Query<TraceQuery>,
     ) -> Result<Json<TraceResult>, BackendError> {
@@ -290,7 +290,7 @@ impl RouteHelpers {
         Ok(Json(GraphHelpers::trace(&graph, &query.from)?))
     }
 
-    pub(super) async fn export_archify(
+    pub(in crate::routes) async fn export_archify(
         State(state): State<Arc<SharedState>>,
         Query(query): Query<GraphQuery>,
     ) -> Result<Json<Value>, BackendError> {
@@ -299,7 +299,7 @@ impl RouteHelpers {
         Ok(Json(GraphHelpers::archify_json(&graph)))
     }
 
-    pub(super) async fn get_layout(
+    pub(in crate::routes) async fn get_layout(
         State(state): State<Arc<SharedState>>,
         Query(query): Query<GraphQuery>,
     ) -> Json<LayoutReply> {
@@ -314,7 +314,7 @@ impl RouteHelpers {
         })
     }
 
-    pub(super) async fn save_layout(
+    pub(in crate::routes) async fn save_layout(
         State(state): State<Arc<SharedState>>,
         Query(query): Query<GraphQuery>,
         Json(body): Json<LayoutSaveInput>,
@@ -346,7 +346,7 @@ impl RouteHelpers {
         }))
     }
 
-    pub(super) async fn explore_level(
+    pub(in crate::routes) async fn explore_level(
         State(state): State<Arc<SharedState>>,
         Query(query): Query<ExploreQuery>,
     ) -> Result<Json<ExplorerLevel>, BackendError> {
@@ -359,7 +359,7 @@ impl RouteHelpers {
 
     /// Asks the model for links static analysis cannot see from one component, validates
     /// each (one repair round with the exact errors), and stores valid ones for review.
-    pub(super) async fn propose_edges(
+    pub(in crate::routes) async fn propose_edges(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<ProposeEdgesBody>,
     ) -> Result<Json<InferReply>, BackendError> {
@@ -497,7 +497,7 @@ impl RouteHelpers {
         out
     }
 
-    pub(super) async fn decide_inferred(
+    pub(in crate::routes) async fn decide_inferred(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<DecideInferredBody>,
     ) -> Result<Json<OkReply>, BackendError> {
@@ -513,7 +513,7 @@ impl RouteHelpers {
         Ok(Json(OkReply::DONE))
     }
 
-    pub(super) async fn compare_graph(
+    pub(in crate::routes) async fn compare_graph(
         State(state): State<Arc<SharedState>>,
         Query(query): Query<CompareQuery>,
     ) -> Result<Json<crate::graph::GraphDiff>, BackendError> {
@@ -530,7 +530,7 @@ impl RouteHelpers {
 
     /// `GET /api/check/explain/{code}`: the text of `connor check --explain <code>`;
     /// an unknown code is 404.
-    pub(super) async fn explain_code(
+    pub(in crate::routes) async fn explain_code(
         axum::extract::Path(raw): axum::extract::Path<String>,
     ) -> Result<Json<CodeExplanation>, BackendError> {
         let code = crate::check::Code::parse(&raw.to_ascii_uppercase()).ok_or_else(|| {
@@ -544,7 +544,7 @@ impl RouteHelpers {
         }))
     }
 
-    pub(super) async fn findings_trend(
+    pub(in crate::routes) async fn findings_trend(
         State(state): State<Arc<SharedState>>,
         Query(query): Query<TrendQuery>,
     ) -> Result<Json<crate::check::FindingsTrend>, BackendError> {
@@ -559,7 +559,7 @@ impl RouteHelpers {
         Ok(Json(trend))
     }
 
-    pub(super) async fn change_heat(
+    pub(in crate::routes) async fn change_heat(
         State(state): State<Arc<SharedState>>,
     ) -> Result<Json<crate::graph::HeatReport>, BackendError> {
         let root = state.workspace_root.clone();
@@ -572,7 +572,7 @@ impl RouteHelpers {
         Ok(Json(report))
     }
 
-    pub(super) async fn file_save(
+    pub(in crate::routes) async fn file_save(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<FileSaveBody>,
     ) -> Result<Json<FileSaved>, BackendError> {
@@ -580,7 +580,7 @@ impl RouteHelpers {
         Ok(Json(FileSaved { sha }))
     }
 
-    pub(super) async fn file_preview(
+    pub(in crate::routes) async fn file_preview(
         State(state): State<Arc<SharedState>>,
         Query(query): Query<ExploreQuery>,
     ) -> Result<Json<crate::explore::FilePreview>, BackendError> {
@@ -591,7 +591,7 @@ impl RouteHelpers {
         )?))
     }
 
-    pub(super) async fn compile_prompt(
+    pub(in crate::routes) async fn compile_prompt(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<CompileBody>,
     ) -> Json<CompiledPrompt> {
@@ -613,7 +613,7 @@ impl RouteHelpers {
         })
     }
 
-    pub(super) async fn generate_graph(
+    pub(in crate::routes) async fn generate_graph(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<GenerateBody>,
     ) -> Result<Json<GraphApiResponse>, BackendError> {
@@ -702,7 +702,7 @@ impl RouteHelpers {
         Ok(Json(response))
     }
 
-    pub(super) async fn expand_node(
+    pub(in crate::routes) async fn expand_node(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<ExpandBody>,
     ) -> Json<ExpandReply> {
@@ -858,7 +858,7 @@ impl RouteHelpers {
         })
     }
 
-    pub(super) async fn revise_node(
+    pub(in crate::routes) async fn revise_node(
         State(state): State<Arc<SharedState>>,
         Json(body): Json<ReviseBody>,
     ) -> Result<Json<ReviseReply>, BackendError> {
@@ -963,12 +963,12 @@ impl RouteHelpers {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{call, feedback, git, repo, scripted, write};
     use super::*;
     use crate::llm::{
         ContentBlock, Message, ModelClient, ModelPool, ModelResponse, ModelSettings, Provider,
         Role, ScriptedClient, StopReason, Usage,
     };
+    use crate::routes::tests::{call, feedback, git, repo, scripted, write};
 
     fn generate_body() -> Json<GenerateBody> {
         Json(GenerateBody {
@@ -1072,7 +1072,7 @@ mod tests {
             .0;
         assert!(graph.source.starts_with("model"), "{:?}", graph.warning);
         let health = RouteHelpers::health(State(state)).await;
-        let health = super::super::tests::body(&health);
+        let health = crate::routes::tests::body(&health);
         assert_eq!(health["model"]["ok"], true);
         assert!(!health.to_string().contains("sk-test-login"));
     }
@@ -1193,7 +1193,7 @@ mod tests {
             .unwrap();
         assert_eq!(meta.one_liner, None, "no copy in .connor.jsonc");
 
-        let (status, accepted) = super::super::tests::call(
+        let (status, accepted) = crate::routes::tests::call(
             state,
             "POST",
             "/api/graph/statements",

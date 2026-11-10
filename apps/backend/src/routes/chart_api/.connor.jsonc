@@ -1,0 +1,6 @@
+// chart_api component metadata (JSONC)
+{
+  "title": "chart_api",
+  "oneLiner": "HTTP routes behind the chart: graph builds, layout, explore, file preview, node generate, expand and revise, stale-facts refresh and runtime traces.",
+  "status": "draft"
+}

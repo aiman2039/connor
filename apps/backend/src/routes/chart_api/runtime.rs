@@ -7,12 +7,12 @@ use axum::body::Bytes;
 use axum::extract::State;
 use serde::Deserialize;
 
-use super::{RouteHelpers, SharedState};
 use crate::error::BackendError;
+use crate::routes::{RouteHelpers, SharedState};
 use crate::runtime::{ImportInput, MAX_TRACE_BYTES, RuntimeHelpers, RuntimeReport};
 
 /// Request body limit: the trace cap plus room for the JSON wrapper.
-pub(super) const RUNTIME_BODY_LIMIT: usize = MAX_TRACE_BYTES as usize + 1024;
+pub(in crate::routes) const RUNTIME_BODY_LIMIT: usize = MAX_TRACE_BYTES as usize + 1024;
 
 /// `{ "path": "traces/run.jsonl" }`: a repo-relative trace file instead of the trace.
 #[derive(Deserialize)]
@@ -23,7 +23,7 @@ struct TracePath {
 
 impl RouteHelpers {
     /// The body is the JSON-lines trace, or `{ "path" }` (repo-relative) to read one.
-    pub(super) async fn import_runtime(
+    pub(in crate::routes) async fn import_runtime(
         State(state): State<Arc<SharedState>>,
         body: Bytes,
     ) -> Result<Json<RuntimeReport>, BackendError> {
