@@ -23,7 +23,9 @@ mod turn_gate;
 mod worktree;
 mod worktrees;
 
-use threads::{attention, cli_state, export, fork, handoff, lifecycle, prune, store, usage_report};
+use threads::{
+    attention, cli_state, export, fallback, fork, handoff, lifecycle, prune, store, usage_report,
+};
 use toolbox::{evidence, mcp, sandbox, todo, tools};
 
 pub use attachments::{
@@ -38,6 +40,7 @@ pub use decisions::DecideInput;
 pub use display::{CommandRun, DisplayHelpers, DisplayItem};
 pub use evidence::SandboxedEvidence;
 pub use export::ThreadExport;
+pub use fallback::{FALLBACK_ENV, FallbackChoice, FallbackInput, ModelFallback};
 pub use files::{FILE_SEARCH_LIMIT, FileQuery, FileSearch};
 pub use forge::{
     CreatePr, ForgeError, ForgeItem, ForgeKind, ForgeLink, ForgeRef, ForgeStart, Gh, PrCheck,

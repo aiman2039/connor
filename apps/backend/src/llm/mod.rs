@@ -7,6 +7,7 @@
 
 mod anthropic;
 mod instances;
+mod limits;
 mod openai;
 mod pool;
 mod prices;
@@ -26,6 +27,7 @@ pub use instances::{
     CliLaunch, InstanceConfig, InstanceDriver, InstanceHost, InstanceStatus, PROVIDERS_FILE_ENV,
     ProviderInstance, ProviderInstances, SystemHost,
 };
+pub use limits::RateLimit;
 pub use openai::{OpenAiClient, OpenAiConfig};
 pub use pool::{ModelChoice, ModelPool, ProviderKeyState};
 pub use prices::{CostEstimate, ModelPrice, PRICES_AS_OF, PRICES_KEY, PriceRow, PriceTable};
@@ -221,6 +223,9 @@ pub enum LlmError {
         status: u16,
         body: String,
     },
+    /// The provider refused the call because a rate limit or quota was hit.
+    #[error("{url}: {limit}")]
+    RateLimited { url: String, limit: RateLimit },
     #[error("cannot decode provider response: {reason}")]
     Decode { reason: String },
     /// A replayed request does not match its recording, or the recording ran out.
@@ -340,9 +345,16 @@ impl HttpHelpers {
         policy: &RetryPolicy,
     ) -> Result<Value, LlmError> {
         let text = RetryHelpers::send(request.json(body), url, policy).await?;
-        serde_json::from_str(&text).map_err(|err| LlmError::Decode {
+        let value: Value = serde_json::from_str(&text).map_err(|err| LlmError::Decode {
             reason: format!("{err}: {text}"),
-        })
+        })?;
+        match RateLimit::from_json(&value, std::time::SystemTime::now()) {
+            Some(limit) => Err(LlmError::RateLimited {
+                url: url.to_string(),
+                limit,
+            }),
+            None => Ok(value),
+        }
     }
 }
 

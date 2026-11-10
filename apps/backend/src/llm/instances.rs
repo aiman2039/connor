@@ -103,6 +103,11 @@ pub struct InstanceConfig {
     /// and command.
     #[serde(default)]
     pub mode: Option<String>,
+    /// `model.fallback` may start new threads on this instance when the default provider
+    /// is rate-limited. Off unless set here: a subscription account is never a fallback
+    /// on its own (see #513: no pooling of accounts to get round their limits).
+    #[serde(default)]
+    pub fallback: bool,
 }
 
 #[derive(Deserialize)]
@@ -574,11 +579,17 @@ mod tests {
         for bad in [
             r#"{ "instances": { "Bad Id": { "driver": "claude-cli" } } }"#,
             r#"{ "instances": { "a": { "driver": "gemini-cli" } } }"#,
-            r#"{ "instances": { "a": { "driver": "claude-cli", "fallback": true } } }"#,
+            r#"{ "instances": { "a": { "driver": "claude-cli", "fallback": "yes" } } }"#,
+            r#"{ "instances": { "a": { "driver": "claude-cli", "pool": true } } }"#,
             r#"{ "instances": { "a": { "driver": "claude-cli", "command": [] } } }"#,
         ] {
             assert!(ProviderInstances::parse(bad).is_err(), "{bad}");
         }
+        // Fallback to an instance is opt-in per instance (#543), off by default.
+        let opted = r#"{ "instances": { "a": { "driver": "claude-cli", "fallback": true }, "b": { "driver": "codex-cli" } } }"#;
+        let parsed = ProviderInstances::parse(opted).unwrap();
+        assert!(parsed.get("a").unwrap().config.fallback);
+        assert!(!parsed.get("b").unwrap().config.fallback);
         assert!(ProviderInstances::parse("").unwrap().list().is_empty());
     }
 }

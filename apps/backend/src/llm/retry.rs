@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use reqwest::header::HeaderMap;
 
-use super::LlmError;
+use super::{LlmError, RateLimit};
 
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -104,7 +104,9 @@ impl RetryHelpers {
             .await
             .map_err(|err| Self::transport_failure(url, &err))?;
         let status = response.status();
-        let hint = Self::status_hint(status.as_u16(), response.headers(), SystemTime::now());
+        let now = SystemTime::now();
+        let hint = Self::status_hint(status.as_u16(), response.headers(), now);
+        let headers = response.headers().clone();
         let text = response
             .text()
             .await
@@ -112,14 +114,18 @@ impl RetryHelpers {
         if status.is_success() {
             return Ok(text);
         }
-        Err(Failure {
-            error: LlmError::Http {
+        let error = match RateLimit::from_http(status.as_u16(), &headers, &text, now) {
+            Some(limit) => LlmError::RateLimited {
+                url: url.to_string(),
+                limit,
+            },
+            None => LlmError::Http {
                 url: url.to_string(),
                 status: status.as_u16(),
                 body: text,
             },
-            hint,
-        })
+        };
+        Err(Failure { error, hint })
     }
 
     fn transport_failure(url: &str, err: &reqwest::Error) -> Failure {
@@ -149,7 +155,7 @@ impl RetryHelpers {
         Self::retry_after(headers, now).map_or(RetryHint::Backoff, RetryHint::After)
     }
 
-    fn retry_after(headers: &HeaderMap, now: SystemTime) -> Option<Duration> {
+    pub(super) fn retry_after(headers: &HeaderMap, now: SystemTime) -> Option<Duration> {
         let text = |name: &str| {
             headers
                 .get(name)
@@ -194,7 +200,7 @@ impl RetryHelpers {
     }
 
     /// Days since 1970-01-01 in the proleptic Gregorian calendar.
-    fn days_from_epoch(year: i64, month: i64, day: i64) -> i64 {
+    pub(super) fn days_from_epoch(year: i64, month: i64, day: i64) -> i64 {
         let year = if month <= 2 { year - 1 } else { year };
         let era = year.div_euclid(400);
         let year_of_era = year.rem_euclid(400);
@@ -320,7 +326,11 @@ mod tests {
             reply("200 OK", "", "{}"),
         ])
         .await;
-        assert!(matches!(result, Err(LlmError::Http { status: 429, .. })));
+        let Err(LlmError::RateLimited { limit, .. }) = result else {
+            panic!("{result:?}");
+        };
+        assert_eq!(limit.status, Some(429));
+        assert!(limit.reset_ms.is_some());
         assert_eq!(hits, 1);
     }
 

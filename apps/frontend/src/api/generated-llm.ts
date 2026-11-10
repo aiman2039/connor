@@ -6,6 +6,27 @@ export type Provider = "openai" | "anthropic" | "openrouter";
 export type Usage = { input_tokens: number, output_tokens: number, cache_read_tokens: number, cache_write_tokens: number, };
 
 /**
+ * A rate limit a provider reported. Kept in the thread's state record until its next run.
+ */
+export type RateLimit = { 
+/**
+ * The HTTP status, when the limit came from an HTTP reply (429).
+ */
+status?: number, 
+/**
+ * When the limit resets, in ms since the epoch; `None` = the provider did not say.
+ */
+reset_ms?: number, 
+/**
+ * When the limit was hit, in ms since the epoch.
+ */
+at_ms: number, 
+/**
+ * What the provider said, on one line, cut to 300 characters.
+ */
+message: string, };
+
+/**
  * A provider and a model id of that provider.
  */
 export type ModelChoice = { provider: Provider, model: string, };

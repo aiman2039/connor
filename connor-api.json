@@ -2823,6 +2823,12 @@
       {
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
+        "name": "rate_limit",
+        "signature": "pub rate_limit: Option<RateLimit>"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
         "name": "rewritten_messages",
         "signature": "pub rewritten_messages: BTreeMap<usize, Vec<ContentBlock, Global>, Global>"
       },
@@ -4291,6 +4297,12 @@
       {
         "path": "connor_backend::agent::threads::attention::ThreadAttention",
         "kind": "Field",
+        "name": "rate_limit",
+        "signature": "pub rate_limit: Option<RateLimit>"
+      },
+      {
+        "path": "connor_backend::agent::threads::attention::ThreadAttention",
+        "kind": "Field",
         "name": "status",
         "signature": "pub status: ThreadRunStatus"
       },
@@ -4443,6 +4455,120 @@
         "kind": "StaticMethod",
         "name": "markdown",
         "signature": "pub fn markdown(thread: &AgentThread, header: &ThreadHeader) -> String"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback",
+        "kind": "Constant",
+        "name": "FALLBACK_ENV",
+        "signature": "pub const FALLBACK_ENV: &str"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback",
+        "kind": "Struct",
+        "name": "FallbackChoice",
+        "signature": "pub struct FallbackChoice"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback",
+        "kind": "Struct",
+        "name": "FallbackInput",
+        "signature": "pub struct FallbackInput<'a>"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback",
+        "kind": "Struct",
+        "name": "ModelFallback",
+        "signature": "pub struct ModelFallback"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback::FallbackChoice",
+        "kind": "Field",
+        "name": "model",
+        "signature": "pub model: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback::FallbackChoice",
+        "kind": "Field",
+        "name": "notice",
+        "signature": "pub notice: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback::FallbackChoice",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback::FallbackChoice",
+        "kind": "Method",
+        "name": "note",
+        "signature": "pub fn note(&self, thread: &mut AgentThread)"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback::FallbackInput",
+        "kind": "Field",
+        "name": "has_key",
+        "signature": "pub has_key: &'a (dyn Fn(Provider) -> bool + 'static)"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback::FallbackInput",
+        "kind": "Field",
+        "name": "host",
+        "signature": "pub host: &'a (dyn InstanceHost + 'static)"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback::FallbackInput",
+        "kind": "Field",
+        "name": "instances",
+        "signature": "pub instances: &'a ProviderInstances"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback::FallbackInput",
+        "kind": "Field",
+        "name": "now_ms",
+        "signature": "pub now_ms: u64"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback::FallbackInput",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: &'a str"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback::FallbackInput",
+        "kind": "Field",
+        "name": "rows",
+        "signature": "pub rows: &'a [ThreadSummary]"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback::FallbackInput",
+        "kind": "Field",
+        "name": "setting",
+        "signature": "pub setting: Option<&'a str>"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback::ModelFallback",
+        "kind": "StaticMethod",
+        "name": "cli_thread",
+        "signature": "pub fn cli_thread(instances: &ProviderInstances, instance: &str, host: &dyn InstanceHost) -> Result<(String, String), String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback::ModelFallback",
+        "kind": "StaticMethod",
+        "name": "limit_of",
+        "signature": "pub fn limit_of<'r>(rows: &'r [ThreadSummary], provider: &str, now_ms: u64) -> Option<&'r RateLimit>"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback::ModelFallback",
+        "kind": "StaticMethod",
+        "name": "new_thread",
+        "signature": "pub fn new_thread(root: &Path, provider: &str, setting: Option<&str>, has_key: &dyn Fn(Provider) -> bool) -> Option<FallbackChoice>"
+      },
+      {
+        "path": "connor_backend::agent::threads::fallback::ModelFallback",
+        "kind": "StaticMethod",
+        "name": "pick",
+        "signature": "pub fn pick(input: &FallbackInput<'_>) -> Option<FallbackChoice>"
       },
       {
         "path": "connor_backend::agent::threads::fork",
@@ -5067,6 +5193,12 @@
         "kind": "Field",
         "name": "preview",
         "signature": "pub preview: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadSummary",
+        "kind": "Field",
+        "name": "rate_limit",
+        "signature": "pub rate_limit: Option<RateLimit>"
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadSummary",
@@ -11071,6 +11203,12 @@
       {
         "path": "connor_backend::llm::LlmError",
         "kind": "EnumMember",
+        "name": "RateLimited",
+        "signature": "RateLimited"
+      },
+      {
+        "path": "connor_backend::llm::LlmError",
+        "kind": "EnumMember",
         "name": "Replay",
         "signature": "Replay"
       },
@@ -11127,6 +11265,18 @@
         "kind": "Field",
         "name": "var",
         "signature": "pub var: &'static str"
+      },
+      {
+        "path": "connor_backend::llm::LlmError::RateLimited",
+        "kind": "Field",
+        "name": "limit",
+        "signature": "pub limit: RateLimit"
+      },
+      {
+        "path": "connor_backend::llm::LlmError::RateLimited",
+        "kind": "Field",
+        "name": "url",
+        "signature": "pub url: String"
       },
       {
         "path": "connor_backend::llm::LlmError::Replay",
@@ -11515,6 +11665,12 @@
       {
         "path": "connor_backend::llm::instances::InstanceConfig",
         "kind": "Field",
+        "name": "fallback",
+        "signature": "pub fallback: bool"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceConfig",
+        "kind": "Field",
         "name": "mode",
         "signature": "pub mode: Option<String>"
       },
@@ -11661,6 +11817,72 @@
         "kind": "StaticMethod",
         "name": "parse",
         "signature": "pub fn parse(text: &str) -> Result<Self, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::limits",
+        "kind": "Struct",
+        "name": "RateLimit",
+        "signature": "pub struct RateLimit"
+      },
+      {
+        "path": "connor_backend::llm::limits::RateLimit",
+        "kind": "Field",
+        "name": "at_ms",
+        "signature": "pub at_ms: u64"
+      },
+      {
+        "path": "connor_backend::llm::limits::RateLimit",
+        "kind": "Field",
+        "name": "message",
+        "signature": "pub message: String"
+      },
+      {
+        "path": "connor_backend::llm::limits::RateLimit",
+        "kind": "Field",
+        "name": "reset_ms",
+        "signature": "pub reset_ms: Option<u64>"
+      },
+      {
+        "path": "connor_backend::llm::limits::RateLimit",
+        "kind": "Field",
+        "name": "status",
+        "signature": "pub status: Option<u16>"
+      },
+      {
+        "path": "connor_backend::llm::limits::RateLimit",
+        "kind": "Method",
+        "name": "is_active",
+        "signature": "pub fn is_active(&self, now_ms: u64) -> bool"
+      },
+      {
+        "path": "connor_backend::llm::limits::RateLimit",
+        "kind": "Method",
+        "name": "notice",
+        "signature": "pub fn notice(&self, now_ms: u64) -> String"
+      },
+      {
+        "path": "connor_backend::llm::limits::RateLimit",
+        "kind": "StaticMethod",
+        "name": "from_agent_reply",
+        "signature": "pub fn from_agent_reply(text: &str, now_ms: u64) -> Option<Self>"
+      },
+      {
+        "path": "connor_backend::llm::limits::RateLimit",
+        "kind": "StaticMethod",
+        "name": "from_text",
+        "signature": "pub fn from_text(text: &str, now_ms: u64) -> Option<Self>"
+      },
+      {
+        "path": "connor_backend::llm::limits::RateLimit",
+        "kind": "StaticMethod",
+        "name": "span",
+        "signature": "pub fn span(ms: u64) -> String"
+      },
+      {
+        "path": "connor_backend::llm::limits::RateLimit",
+        "kind": "StaticMethod",
+        "name": "utc",
+        "signature": "pub fn utc(ms: u64) -> String"
       },
       {
         "path": "connor_backend::llm::openai",

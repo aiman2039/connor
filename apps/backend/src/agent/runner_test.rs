@@ -324,6 +324,91 @@ async fn a_cancel_stops_a_slow_model_call_and_keeps_the_message() {
 }
 
 #[tokio::test]
+async fn a_rate_limit_ends_the_run_with_its_reset_time_in_the_thread_and_its_list_row() {
+    use std::io::{Read as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}/v1", listener.local_addr().unwrap());
+    // One 429 that asks for an hour: over the retry cap, so it is not retried.
+    std::thread::spawn(move || {
+        let body =
+            r#"{"type":"error","error":{"type":"rate_limit_error","message":"per-minute limit"}}"#;
+        if let Some(mut stream) = listener.incoming().flatten().next() {
+            let mut seen = [0u8; 8192];
+            let _ = stream.read(&mut seen);
+            let reply = format!(
+                "HTTP/1.1 429 Too Many Requests\r\nretry-after: 3600\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(reply.as_bytes());
+        }
+    });
+    let client = ModelClient::Anthropic(
+        crate::llm::AnthropicClient::from_vars("low", &|name| match name {
+            "ANTHROPIC_API_KEY" => Some("k".to_string()),
+            "ANTHROPIC_BASE_URL" => Some(base.clone()),
+            _ => None,
+        })
+        .unwrap(),
+    );
+    let mut f = Fixture::new(Vec::new());
+    let mut events = Vec::new();
+    let err = AgentRunner {
+        client: &client,
+        ..runner(&f.client, &f.root, &f.config)
+    }
+    .send(&mut f.thread, "go", &mut |e| events.push(e))
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(&err, AgentError::Llm(LlmError::RateLimited { .. })),
+        "{err}"
+    );
+    assert!(
+        err.to_string()
+            .contains("rate limit hit (HTTP 429), resets at")
+    );
+    let limit = f.thread.rate_limit.clone().expect("the limit is kept");
+    assert_eq!(limit.reset_ms, Some(limit.at_ms + 3_600_000));
+    assert_eq!(limit.message, "per-minute limit");
+    let notice = |e: &AgentEvent| matches!(e, AgentEvent::Notice { text } if text.starts_with("Rate limit hit (HTTP 429)") && text.contains("(in 1 h 0 min)"));
+    assert!(events.iter().any(notice), "{events:?}");
+    assert!(f.thread.notices.iter().any(|n| notice(&n.event)));
+    // Saved, the thread list shows the error and the limit.
+    let store = crate::agent::ThreadStore::new(&f.root);
+    let header = crate::agent::ThreadHeader {
+        id: f.thread.id.clone(),
+        goal: String::new(),
+        title: None,
+        provider: "anthropic".into(),
+        model: "m".into(),
+        effort: None,
+        created_ms: 1,
+        origin: crate::agent::ThreadOrigin::Root,
+        worktree: None,
+        archived: false,
+    };
+    store
+        .create(
+            &header,
+            &AgentThread::new(f.thread.id.clone(), ".".into(), String::new()),
+        )
+        .unwrap();
+    store.save(&mut f.thread, 0).unwrap();
+    let row = store.summaries().unwrap().remove(0);
+    assert_eq!(row.status, crate::agent::ThreadRunStatus::Error);
+    assert_eq!(row.rate_limit, Some(limit));
+    // The next run clears it.
+    f.thread.run = Default::default();
+    let _ = AgentRunner {
+        client: &client,
+        ..runner(&f.client, &f.root, &f.config)
+    }
+    .send(&mut f.thread, "again", &mut |_| {})
+    .await;
+    assert_eq!(f.thread.rate_limit, None);
+}
+
+#[tokio::test]
 async fn a_cancel_stops_a_running_tool_and_answers_every_call() {
     let script = "sleep 60 & echo $! > pid; wait";
     let mut f = Fixture::new(vec![reply(

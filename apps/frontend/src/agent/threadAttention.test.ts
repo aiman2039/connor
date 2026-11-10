@@ -27,6 +27,7 @@ describe('thread attention', () => {
     expect(attentionBody(t('a', 'blocked'))).toBe('goal a needs your approval');
     expect(attentionBody(t('a', 'done'))).toBe('goal a finished');
     expect(attentionBody(t('a', 'error'))).toBe('goal a failed');
+    expect(attentionBody({ ...t('a', 'error'), rate_limit: { at_ms: 1, message: '' } })).toBe('goal a hit a rate limit');
   });
 
   it('notifies for background threads, the open one only while the tab is hidden', () => {

@@ -162,7 +162,7 @@ impl Controller {
                     self.app.transcript.notice(notice);
                 }
             }
-            None => self.new_thread_on(None, None, (provider, model, None))?,
+            None => self.new_thread_on(None, None, (provider, model, None), None)?,
         }
         self.app.transcript.notice(format!(
             "this thread runs on the CLI instance `{instance}` ({}): its agent asks before writes and commands",

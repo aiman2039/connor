@@ -525,6 +525,7 @@ impl AgentRunner<'_> {
     /// Starts the run machine from the thread's state and checks `event` is legal.
     fn begin(thread: &mut AgentThread, event: RunEvent) -> Result<(), AgentError> {
         Self::recover(thread)?;
+        thread.rate_limit = None;
         thread.run.start(thread.pending.is_some());
         thread
             .run
@@ -561,8 +562,7 @@ impl AgentRunner<'_> {
                 && thread.context_tokens > self.limits.compact_at_tokens
                 && let Err(err) = self.relieve_context(thread, on_event).await
             {
-                Self::step(thread, RunEvent::ModelError, on_event)?;
-                return Err(err);
+                return Self::model_failed(thread, err, on_event);
             }
             let wrap = PromptWrap::collect(self.workspace_root, &thread.scope);
             let (system, items) = self.system_prompt(thread, &wrap);
@@ -584,10 +584,7 @@ impl AgentRunner<'_> {
             };
             let response = match response {
                 Ok(response) => response,
-                Err(err) => {
-                    Self::step(thread, RunEvent::ModelError, on_event)?;
-                    return Err(err.into());
-                }
+                Err(err) => return Self::model_failed(thread, err.into(), on_event),
             };
             for text in &response.notices {
                 Self::emit(thread, on_event, AgentEvent::Notice { text: text.clone() });
@@ -850,6 +847,25 @@ impl AgentRunner<'_> {
     }
 
     /// Sends `event` and keeps it for the thread log when it is a notice line.
+    /// A model call failed: a rate limit becomes a notice and the thread's
+    /// `rate_limit` (thread lists show it), then the run ends.
+    fn model_failed(
+        thread: &mut AgentThread,
+        err: AgentError,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<RunEnd, AgentError> {
+        if let AgentError::Llm(LlmError::RateLimited { limit, .. }) = &err {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+            let text = limit.notice(now_ms);
+            thread.rate_limit = Some(limit.clone());
+            Self::emit(thread, on_event, AgentEvent::Notice { text });
+        }
+        Self::step(thread, RunEvent::ModelError, on_event)?;
+        Err(err)
+    }
+
     fn emit(
         thread: &mut AgentThread,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),

@@ -1,6 +1,6 @@
 import { usageShort } from '../api/cost.js';
 import { compactedNote, prunedNote } from '../commands/historyCommands.js';
-import type { AgentEvent, AgentRunResponse, AgentThreadHeader, AgentThreadStatus, Approval, ChangeRequest, FlowNode, PromptPreview, PromptWrapFields, TranscriptEntry } from '../api/types.js';
+import type { AgentEvent, AgentRunResponse, AgentThreadHeader, AgentThreadStatus, Approval, ChangeRequest, FlowNode, PromptPreview, PromptWrapFields, RateLimit, TranscriptEntry } from '../api/types.js';
 
 /** Scope folder for an agent thread opened on a node: folders scope to themselves, files to their folder. */
 export function scopeForNode(node: Pick<FlowNode, 'kind' | 'folder'>): string {
@@ -180,9 +180,21 @@ function subtreeRanks(threads: readonly AgentThreadHeader[]): Map<string, number
   return ranks;
 }
 
-/** `blocked · ` and the like before a list row's details; empty for an idle thread. */
-export function statusPrefix(thread: Pick<AgentThreadHeader, 'status'>): string {
-  return thread.status && thread.status !== 'idle' ? `${thread.status} · ` : '';
+/** `blocked · ` and the like before a list row's details; empty for an idle thread. A
+ * rate-limited thread also says when the limit resets, in local time. */
+export function statusPrefix(thread: Pick<AgentThreadHeader, 'status' | 'rate_limit'>): string {
+  const status = thread.status && thread.status !== 'idle' ? `${thread.status} · ` : '';
+  return status + rateLimitText(thread.rate_limit);
+}
+
+/** `rate limit, resets 14:05 · `; empty without a limit. */
+export function rateLimitText(limit: RateLimit | undefined): string {
+  if (!limit) return '';
+  if (limit.reset_ms === undefined) return 'rate limit · ';
+  const at = new Date(limit.reset_ms);
+  const sameDay = at.toDateString() === new Date().toDateString();
+  const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return `rate limit, resets ${sameDay ? time : `${at.toLocaleDateString()} ${time}`} · `;
 }
 
 /** A flat thread list (the sidebar) by attention, then last activity, newest first. */
