@@ -3,9 +3,5 @@
   "title": "config",
   "oneLiner": "Rules, Skills, Hooks toggles and per-turn system prompt compiler.",
   "paragraph": "Compiles the active Rules, Skills, Hooks, and Root-to-Scope AGENTS.md chain into the system prompt on every turn without duplicating rules in chat history.",
-  "spec": [
-    "Re-injects full AGENTS.md chain in system slot every turn",
-    "Keeps prompt prefix stable for provider caching"
-  ],
   "status": "approved"
 }

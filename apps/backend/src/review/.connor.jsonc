@@ -3,10 +3,6 @@
   "title": "review",
   "oneLiner": "`/review`: the thread's model reviews its diff with `connor check` findings and the touched components' intent.",
   "paragraph": "Picks the diff (a thread worktree against its base commit, or a checkout against a git rev), caps it per file and in total (skipped files are listed), runs `connor check` with every stage and keeps the findings of the touched components, then asks the model for structured findings. The report carries the `[context]` note that \"Send to agent\" adds to the thread.",
-  "spec": [
-    "Never sends a partial file diff: a file is sent whole or listed as skipped",
-    "Parses model findings tolerantly; a finding needs a file and a title"
-  ],
   "status": "approved",
   "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "review::"]}]
 }

@@ -2,10 +2,6 @@
 {
   "title": "routes",
   "paragraph": "Exposes REST endpoints for the React Flow frontend and serves the built static assets.",
-  "spec": [
-    "Gates out-of-scope writes on batch submissions",
-    "Persists approved batch specs into per-folder .connor.jsonc"
-  ],
   "status": "approved",
   "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "routes::"]}]
 }

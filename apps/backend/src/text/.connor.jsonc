@@ -3,9 +3,5 @@
   "title": "text",
   "oneLiner": "Clips text to a limit in chars or bytes, with a mark after the head.",
   "paragraph": "Used by the agent, hooks, ACP, thread export, the feedback log and connor chat.",
-  "spec": [
-    "Text that fits the limit is returned unchanged",
-    "A byte limit cuts only at a char boundary"
-  ],
   "status": "approved"
 }
