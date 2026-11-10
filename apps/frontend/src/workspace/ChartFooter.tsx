@@ -1,0 +1,85 @@
+import { useState, type ReactNode } from 'react';
+import { Icon } from '../ui/Icon.js';
+
+interface Props {
+  /** The first part, from `chartFootText`. */
+  text: string;
+  noSubComponents: boolean;
+  /** How many more cards "Show more" adds; null when there are no more. */
+  moreCount: number | null;
+  onShowMore: () => void;
+  /** Outside stubs hidden on this level (0 = none). */
+  outsideHidden: number;
+  /** Dense level on the chart: point at a card to see its links. */
+  denseHint: boolean;
+  dirty: boolean;
+  checkStale: boolean;
+  /** Thread overlay summary, or null. */
+  threadText: string | null;
+  /** The claim counts (links to the Claims tab), or null. */
+  claims: ReactNode;
+  coverage: string | null;
+  /** `N boundaries (select a card)`, or null. */
+  boundaries: string | null;
+  legend: ReactNode;
+  selectedCount: number;
+}
+
+/** The line under the chart: counts and state, the legend, and the canvas help. */
+export function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outsideHidden, denseHint, dirty, checkStale, threadText, claims, coverage, boundaries, legend, selectedCount }: Props) {
+  const [helpOpen, setHelpOpen] = useState(false);
+  return (
+    <div className="canvas-foot">
+      <span>
+        {text}
+        {noSubComponents && ' · no sub-components, showing files'}
+        {moreCount !== null && (
+          <>
+            {' · '}
+            <button className="linkish show-more" onClick={onShowMore}>
+              Show {moreCount} more
+            </button>
+          </>
+        )}
+        {outsideHidden > 0 && ` · ${outsideHidden} outside hidden`}
+        {denseHint && ' · point at a card to see its links'}
+        {dirty && ' · uncommitted changes'}
+        {checkStale && (
+          <span className="danger-text" title="The graph and the check were read at different states. Rerun the check.">
+            {' · check out of date'}
+          </span>
+        )}
+        {threadText && ` · ${threadText}`}
+        {claims}
+        {coverage && ` · coverage: ${coverage}`}
+        {boundaries && ` · ${boundaries}`}
+      </span>
+      {legend}
+      <span className="canvas-foot-right">
+        {selectedCount > 1 && `${selectedCount} selected`}
+        <button
+          className={`icon ghost${helpOpen ? ' on' : ''}`}
+          title="Canvas controls"
+          aria-label="Canvas controls"
+          aria-expanded={helpOpen}
+          onClick={() => setHelpOpen((open) => !open)}
+        >
+          <Icon name="help" />
+        </button>
+        {helpOpen && (
+          <div className="canvas-help" role="dialog" aria-label="Canvas controls">
+            <div><kbd>Click</kbd> inspect a node or arrow</div>
+            <div><kbd>Drag</kbd> canvas to pan, a node to move it</div>
+            <div><kbd>Shift+drag</kbd> box-select</div>
+            <div><kbd>⌘/Ctrl click</kbd> add to selection</div>
+            <div><kbd>Scroll</kbd> pan · <kbd>Pinch</kbd> or <kbd>⌘/Ctrl scroll</kbd> zoom</div>
+            <div><kbd>Double-click</kbd> drill in</div>
+            <div><kbd>Right-click</kbd> actions</div>
+            <div>Hover an arrow or zoom in to see its label</div>
+            <div>Dense levels: point at a node to see its edges</div>
+          </div>
+        )}
+      </span>
+    </div>
+  );
+}

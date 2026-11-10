@@ -1,0 +1,91 @@
+import type { Edge } from '@xyflow/react';
+import type { CheckDiagnostic, FlowEdge, FlowNode } from '../api/types.js';
+import type { DiffEdge, FlowStepEdge, Proposal } from '../chart/chartView.js';
+import { uncoveredEdges, type OverlayEdge } from '../chart/claims.js';
+import { bundleEdges, degrees, neighborhood, type BundledEdge } from '../chart/density.js';
+import type { OverviewLayout } from '../chart/overviewLayout.js';
+import type { RuntimeOverlayEdge } from '../chart/runtimeView.js';
+import { countedPairs, isUncounted } from '../counted/counted.js';
+import { layerBreaks } from '../layers/layers.js';
+import type { ThreadEdge } from '../threadmap/threadMap.js';
+import { codeRfEdge, diffRfEdges, flowRfEdges, markEdges, overlayRfEdges, proposalRfEdges, runtimeRfEdges, threadRfEdges } from './chartEdges.js';
+import { routedPoints } from './chartNodes.js';
+
+/** The code edges drawn under the overlays, and the focused card's neighbourhood. */
+export function codeEdgeModel(i: {
+  visibleEdges: FlowEdge[];
+  /** A flow, compare, runtime or schematic overlay replaces the code edges. */
+  replaced: boolean;
+  overlayActive: boolean;
+  overlayEdges: readonly OverlayEdge[];
+  folderById: Map<string, string>;
+  /** The schematic's links: degrees and the focused card's neighbours follow them. */
+  schematicLinks: { from: string; to: string }[] | undefined;
+  hoverId: string | null;
+  selectedId: string | null;
+  visibleIds: Set<string>;
+}) {
+  // The check overlay colors the code edges; it does not replace them.
+  const baseEdges = (
+    i.replaced
+      ? i.visibleEdges.filter((e) => e.kind === 'contains')
+      : i.overlayActive
+        ? uncoveredEdges(i.visibleEdges, i.overlayEdges, (id) => i.folderById.get(id))
+        : i.visibleEdges
+  ).filter((e) => e.kind !== 'proposed');
+  // Dense levels: one edge per connected pair, and only the hovered (else selected) node's
+  // own edges drawn strong, with labels; everything else faint.
+  const drawnEdges: BundledEdge[] = bundleEdges(baseEdges);
+  const depEdges = drawnEdges.filter((e) => e.kind !== 'contains');
+  const focusEdges = i.schematicLinks ?? depEdges;
+  const nodeDegrees = degrees(focusEdges);
+  const focusId = [i.hoverId, i.selectedId].find((id) => id !== null && i.visibleIds.has(id)) ?? null;
+  const focus = focusId ? neighborhood(focusEdges, focusId) : null;
+  return { drawnEdges, depEdges, nodeDegrees, focusId, focus };
+}
+
+/** Every edge on the canvas: code edges, then each overlay; upward and selected marked. */
+export function canvasRfEdges(i: {
+  drawnEdges: BundledEdge[];
+  visibleEdges: FlowEdge[];
+  visibleNodes: FlowNode[];
+  routeEdges: Set<string>;
+  focusId: string | null;
+  dense: boolean;
+  edgeType: string;
+  positions: Map<string, { x: number; y: number }>;
+  layout: OverviewLayout | null;
+  overlayEdges: readonly OverlayEdge[];
+  flowEdges: readonly FlowStepEdge[];
+  flowCurrent: number | null;
+  threadEdges: readonly ThreadEdge[];
+  diffEdges: readonly DiffEdge[];
+  runtimeEdges: readonly RuntimeOverlayEdge[];
+  proposals: Map<string, { from: string; to: string; items: Proposal[] }>;
+  /** The C0024 findings to draw red; null when no layer layout is on. */
+  diagnostics: readonly CheckDiagnostic[] | null;
+  selectedEdge: { from: string; to: string } | null;
+}): { edges: Edge[]; uncounted: number; upward: Set<string> | null } {
+  const { edgeType } = i;
+  const ids = new Map(i.visibleNodes.map((n) => [n.folder, n.id]));
+  // The chart follows the check: an edge it does not count is faint and never red.
+  const counted = countedPairs(i.visibleEdges);
+  const uncounted = i.drawnEdges.filter((e) => isUncounted(e, counted)).length;
+  const look = { routeEdges: i.routeEdges, focusId: i.focusId, counted, dense: i.dense, edgeType, points: (e: BundledEdge) => routedPoints(e, i.positions, i.layout, edgeType) };
+  // The chart follows the check: only its C0024 findings go red (an allowed one is not).
+  const upward = i.diagnostics ? layerBreaks(i.diagnostics, i.visibleNodes) : null;
+  const edges = markEdges(
+    [
+      ...i.drawnEdges.map((e, n) => codeRfEdge(e, n, look)),
+      ...overlayRfEdges(i.overlayEdges, ids, edgeType),
+      ...flowRfEdges(i.flowEdges, ids, edgeType, i.flowCurrent),
+      ...threadRfEdges(i.threadEdges, ids, edgeType),
+      ...diffRfEdges(i.diffEdges, ids, edgeType),
+      ...runtimeRfEdges(i.runtimeEdges, ids, edgeType),
+      ...proposalRfEdges(i.proposals.values(), ids, edgeType),
+    ],
+    upward,
+    i.selectedEdge,
+  );
+  return { edges, uncounted, upward };
+}
