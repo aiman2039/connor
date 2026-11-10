@@ -256,6 +256,15 @@ mod tests {
         fn exists(&self, _: &Path) -> bool {
             true
         }
+        fn create_dir(&self, _: &Path) -> Result<(), String> {
+            Ok(())
+        }
+        fn read(&self, _: &Path) -> Option<String> {
+            None
+        }
+        fn var(&self, _: &str) -> Option<String> {
+            None
+        }
         fn adapter_version(&self, _: &Path) -> Result<String, String> {
             Ok("9.0.0".into())
         }

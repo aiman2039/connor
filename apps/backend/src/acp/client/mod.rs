@@ -255,7 +255,7 @@ impl CliTurn<'_> {
             .await
             .map_err(Self::protocol)?;
         let cwd = self.scope.cwd().to_path_buf();
-        let (session, modes) = if let Some(id) = self.resume {
+        let (session, modes, model) = if let Some(id) = self.resume {
             if !init.agent_capabilities.load_session {
                 return Err(CliError::Start {
                     reason: "the adapter cannot continue a session (no `loadSession`)".to_string(),
@@ -269,18 +269,27 @@ impl CliTurn<'_> {
                 .await;
             shared.mapper().replaying = false;
             let loaded = loaded.map_err(Self::protocol)?;
+            let model = loaded
+                .config_options
+                .as_deref()
+                .and_then(ModeState::model_from_options);
             let modes = ModeState::from_reply(loaded.modes, loaded.config_options.as_deref());
-            (session, modes)
+            (session, modes, model)
         } else {
             let created = cx
                 .send_request(NewSessionRequest::new(cwd))
                 .block_task()
                 .await
                 .map_err(Self::protocol)?;
+            let model = created
+                .config_options
+                .as_deref()
+                .and_then(ModeState::model_from_options);
             let modes = ModeState::from_reply(created.modes, created.config_options.as_deref());
-            (created.session_id, modes)
+            (created.session_id, modes, model)
         };
         self.pin_mode(cx, &session, modes).await?;
+        self.pick_model(cx, &session, model).await?;
         Ok(session)
     }
 
@@ -318,6 +327,57 @@ impl CliTurn<'_> {
             cx.send_request(request).block_task().await.map(|_| ())
         };
         set.map_err(Self::protocol)
+    }
+
+    /// Selects the instance's model through the session's model selector: its `model`
+    /// (refused when the adapter has no selector or does not offer it), else the first
+    /// preferred model the agent offers, else the agent's own.
+    async fn pick_model(
+        &self,
+        cx: &ConnectionTo<Agent>,
+        session: &SessionId,
+        selector: Option<ModeState>,
+    ) -> Result<(), CliError> {
+        let start = |reason: String| CliError::Start { reason };
+        let wanted = match (self.launch.model.as_deref(), &selector) {
+            (Some(wanted), None) => {
+                return Err(start(format!(
+                    "the adapter has no model selector, so model `{wanted}` cannot be set; remove `model` from the instance"
+                )));
+            }
+            (Some(wanted), Some(selector)) => {
+                if !selector.offered.iter().any(|m| m == wanted) {
+                    return Err(start(format!(
+                        "the agent does not offer model `{wanted}` (it offers {}); set `model` for the instance",
+                        selector.offered.join(", ")
+                    )));
+                }
+                wanted
+            }
+            (None, Some(selector)) => {
+                let preferred = self.launch.preferred_models.iter();
+                match preferred.into_iter().find(|m| selector.offered.contains(m)) {
+                    Some(model) => model.as_str(),
+                    None => return Ok(()),
+                }
+            }
+            (None, None) => return Ok(()),
+        };
+        let Some(selector) = selector else {
+            return Ok(());
+        };
+        let Some(id) = selector.config_id.filter(|_| selector.current != wanted) else {
+            return Ok(());
+        };
+        cx.send_request(SetSessionConfigOptionRequest::new(
+            session.clone(),
+            id,
+            wanted,
+        ))
+        .block_task()
+        .await
+        .map(|_| ())
+        .map_err(Self::protocol)
     }
 
     fn on_update(

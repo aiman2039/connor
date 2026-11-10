@@ -39,9 +39,22 @@ impl ModeState {
     /// The single-select option of category `mode` (or id `mode` when no category is
     /// given).
     pub fn from_options(options: &[SessionConfigOption]) -> Option<Self> {
+        Self::selector(options, &SessionConfigOptionCategory::Mode, "mode")
+    }
+
+    /// The model selector (category `model`, or id `model`), in the same shape.
+    pub fn model_from_options(options: &[SessionConfigOption]) -> Option<Self> {
+        Self::selector(options, &SessionConfigOptionCategory::Model, "model")
+    }
+
+    fn selector(
+        options: &[SessionConfigOption],
+        wanted: &SessionConfigOptionCategory,
+        id: &str,
+    ) -> Option<Self> {
         let option = options.iter().find(|o| match &o.category {
-            Some(category) => *category == SessionConfigOptionCategory::Mode,
-            None => &*o.id.0 == "mode",
+            Some(category) => category == wanted,
+            None => &*o.id.0 == id,
         })?;
         let SessionConfigKind::Select(select) = &option.kind else {
             return None;
@@ -88,6 +101,11 @@ mod tests {
 
     #[test]
     fn the_mode_selector_comes_from_config_options_before_legacy_modes() {
+        let model = ModeState::model_from_options(&opencode()).unwrap();
+        assert_eq!(
+            (model.current.as_str(), model.offered),
+            ("opencode/a", vec!["opencode/a".to_string()])
+        );
         let state = ModeState::from_reply(None, Some(&opencode())).unwrap();
         assert_eq!(state.config_id.as_ref().map(|i| &*i.0), Some("mode"));
         assert_eq!(state.current, "build");

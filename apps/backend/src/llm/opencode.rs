@@ -16,6 +16,8 @@
 //! reads in the repo and edits in the scope and asks the user for the rest.
 //! Checked against OpenCode 2.2.6.
 
+use std::path::{Path, PathBuf};
+
 use serde_json::json;
 
 /// Variables Connor sets for OpenCode; an instance's `env` may not set them.
@@ -27,6 +29,37 @@ pub(super) const FORCED_VARS: [&str; 4] = [
 ];
 
 pub(super) struct OpenCodePolicy;
+
+/// OpenCode's recently used models, newest first (`$XDG_STATE_HOME/opencode/model.json`,
+/// default `~/.local/state`). Model choice only: no credentials are in that file.
+pub(super) struct RecentModels;
+
+impl RecentModels {
+    pub(super) fn path(state_home: Option<&str>, home: Option<&Path>) -> Option<PathBuf> {
+        let base = match state_home.filter(|s| !s.is_empty()) {
+            Some(dir) => PathBuf::from(dir),
+            None => home?.join(".local/state"),
+        };
+        Some(base.join("opencode/model.json"))
+    }
+
+    /// `provider/model` ids from the file's `recent` list; anything unreadable is none.
+    pub(super) fn parse(text: &str) -> Vec<String> {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+            return Vec::new();
+        };
+        value["recent"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| {
+                let provider = entry["providerID"].as_str()?;
+                let model = entry["modelID"].as_str()?;
+                Some(format!("{provider}/{model}"))
+            })
+            .collect()
+    }
+}
 
 impl OpenCodePolicy {
     /// The environment that holds the policy for a session pinned to agent `mode`.
@@ -51,6 +84,25 @@ impl OpenCodePolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_models_come_from_opencode_state_newest_first() {
+        let text = r#"{"recent":[{"providerID":"openrouter","modelID":"deepseek/v4"},{"providerID":"opencode","modelID":"free-1"},{"bad":1}]}"#;
+        assert_eq!(
+            RecentModels::parse(text),
+            ["openrouter/deepseek/v4", "opencode/free-1"]
+        );
+        assert!(RecentModels::parse("not json").is_empty());
+        let home = Path::new("/home/u");
+        assert_eq!(
+            RecentModels::path(None, Some(home)).unwrap(),
+            Path::new("/home/u/.local/state/opencode/model.json")
+        );
+        assert_eq!(
+            RecentModels::path(Some("/s"), Some(home)).unwrap(),
+            Path::new("/s/opencode/model.json")
+        );
+    }
 
     #[test]
     fn every_tool_asks_on_the_pinned_agent_and_project_config_is_off() {
