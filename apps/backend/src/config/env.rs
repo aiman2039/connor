@@ -1,4 +1,5 @@
-//! The `off` value of `CONNOR_*` environment flags.
+//! The `off` value of `CONNOR_*` flags. A flag that is also a setting key is read through
+//! [`super::LayeredSettings`].
 
 pub struct EnvFlag;
 
@@ -8,9 +9,9 @@ impl EnvFlag {
         value.trim().eq_ignore_ascii_case("off")
     }
 
-    /// `true` when the variable is set to `off`.
+    /// `true` when the variable (or its setting key) is `off`.
     pub fn off(name: &str) -> bool {
-        std::env::var(name).is_ok_and(|value| Self::is_off(&value))
+        super::LayeredSettings::var(name).is_some_and(|value| Self::is_off(&value))
     }
 }
 

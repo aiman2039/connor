@@ -29,7 +29,7 @@ pub struct ChatArgs {
     message: Option<String>,
     /// Repo root. Default: git top-level of the current directory.
     #[arg(long)]
-    root: Option<PathBuf>,
+    pub(crate) root: Option<PathBuf>,
     /// Scope folder for a new thread, repo-relative.
     #[arg(long, default_value = ".")]
     scope: String,
@@ -283,6 +283,7 @@ impl ChatCommand {
         if args.llm.provider.is_none() && args.llm.model.is_none() {
             return Ok(header);
         }
+        ModelHelpers::check_locks(&args.llm)?;
         let current = Provider::parse(&header.provider)
             .ok_or_else(|| format!("unknown provider `{}` in thread", header.provider))?;
         let provider = args.llm.provider.map_or(current, ProviderArg::provider);

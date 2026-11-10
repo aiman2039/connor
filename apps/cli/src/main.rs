@@ -17,11 +17,15 @@
 //! `hooks install` / `hooks uninstall`: 0 = ok, 2 = refused (a hook Connor did not write,
 //! an untrusted repo) or could not run.
 //! `thread …`: see [`thread`] (0 ok, 1 error, 2 could not run, 3 blocked, 4 timeout, 5 busy).
+//! `config show`: 0 = printed, 2 = a settings file is not valid.
+//! Every command: 2 when `~/.connor/settings.managed.jsonc`, `~/.connor/settings.jsonc` or
+//! `.connor/settings.local.jsonc` is not valid JSONC.
 
 mod api;
 mod approve;
 mod baseline;
 mod chat;
+mod config;
 mod hooks;
 mod instance;
 mod model;
@@ -43,6 +47,7 @@ use approve::{ApproveArgs, ApproveCommand};
 use baseline::{BaselineRun, BaselineSource};
 use chat::{ChatArgs, ChatCommand};
 use clap::{Parser, Subcommand, ValueEnum};
+use config::{ConfigCommand, ConfigCommands};
 use connor_backend::acp::{AcpServer, AcpServerInput};
 use connor_backend::agent::{RunMachine, ThreadStore};
 use connor_backend::check::{
@@ -125,6 +130,9 @@ enum Commands {
     /// Drive the agent threads of a running `connor serve`: list, new, prompt, wait,
     /// read, approve, deny, events. For scripts and outside agents (`connor --skill`).
     Thread(ThreadArgs),
+    /// Layered settings: `config show --origin` prints each value and the file it came from.
+    #[command(subcommand)]
+    Config(ConfigCommands),
 }
 
 #[derive(Subcommand)]
@@ -271,31 +279,44 @@ fn main() -> ExitCode {
             ExitCode::from(EXIT_FAILURE)
         };
     };
-    let result = match command {
-        Commands::Check(args) => CheckCommand::execute(&args),
-        Commands::Chat(args) => ChatCommand::execute(&args),
-        Commands::Tui(args) => TuiCommand::execute(&args),
-        Commands::Acp(args) => AcpCommand::execute(&args),
-        Commands::Providers => instance::InstanceCommand::list(),
-        Commands::Init(args) => InitCommand::execute(&args),
-        Commands::Serve(args) => ServeCommand::execute(&args),
-        Commands::Spec(SpecCommands::Mermaid { root, max_arrows }) => {
-            SpecCommand::mermaid(root.as_deref(), max_arrows)
-        }
-        Commands::Spec(SpecCommands::Migrate { root }) => SpecCommand::migrate(root.as_deref()),
-        Commands::Spec(SpecCommands::Replay { root, thread }) => {
-            SpecCommand::replay(root.as_deref(), thread.as_deref())
-        }
-        Commands::Api(command) => ApiCommand::execute(&command),
-        Commands::Trace(command) => TraceCommand::execute(&command),
-        Commands::Approve(args) => ApproveCommand::execute(&args),
-        Commands::Hooks(command) => HooksCommand::execute(&command),
-        Commands::Thread(args) => ThreadCommand::execute(&args),
+    let settings_root = match &command {
+        Commands::Serve(args) => args.root.clone(),
+        Commands::Chat(args) => args.root.clone(),
+        Commands::Tui(args) => args.root.clone(),
+        _ => None,
     };
+    let result = ConfigCommand::init(settings_root.as_deref()).and_then(|()| command.run());
     result.unwrap_or_else(|reason| {
         let _ = writeln!(std::io::stderr(), "error: {reason}");
         ExitCode::from(EXIT_FAILURE)
     })
+}
+
+impl Commands {
+    fn run(self) -> Result<ExitCode, String> {
+        match self {
+            Commands::Config(command) => ConfigCommand::execute(&command),
+            Commands::Check(args) => CheckCommand::execute(&args),
+            Commands::Chat(args) => ChatCommand::execute(&args),
+            Commands::Tui(args) => TuiCommand::execute(&args),
+            Commands::Acp(args) => AcpCommand::execute(&args),
+            Commands::Providers => instance::InstanceCommand::list(),
+            Commands::Init(args) => InitCommand::execute(&args),
+            Commands::Serve(args) => ServeCommand::execute(&args),
+            Commands::Spec(SpecCommands::Mermaid { root, max_arrows }) => {
+                SpecCommand::mermaid(root.as_deref(), max_arrows)
+            }
+            Commands::Spec(SpecCommands::Migrate { root }) => SpecCommand::migrate(root.as_deref()),
+            Commands::Spec(SpecCommands::Replay { root, thread }) => {
+                SpecCommand::replay(root.as_deref(), thread.as_deref())
+            }
+            Commands::Api(command) => ApiCommand::execute(&command),
+            Commands::Trace(command) => TraceCommand::execute(&command),
+            Commands::Approve(args) => ApproveCommand::execute(&args),
+            Commands::Hooks(command) => HooksCommand::execute(&command),
+            Commands::Thread(args) => ThreadCommand::execute(&args),
+        }
+    }
 }
 
 struct AcpCommand;
