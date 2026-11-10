@@ -103,7 +103,8 @@ pub struct ScipGraph {
     /// Indexer problems that did not stop the build (for example a missing TS indexer).
     pub warnings: Vec<String>,
     /// References to symbols defined outside the workspace (crates, the standard library,
-    /// npm packages), one per file, package, path and test flag.
+    /// npm packages other than the indexed project's own), one per file, package, path and
+    /// test flag.
     pub externals: Vec<ExternalRef>,
 }
 
@@ -440,7 +441,9 @@ impl ScipHelpers {
             });
         }
 
-        // External symbol -> (manager, package, path), parsed once per symbol.
+        // External symbol -> (manager, package, path), parsed once per symbol. The project's
+        // own npm package is not third-party: scip-typescript names some local types with it.
+        let own = Self::own_npm_package(workspace_root, prefix);
         type Package = Option<(String, String, Vec<String>)>;
         let mut external_of: BTreeMap<&str, Package> = BTreeMap::new();
         let mut externals: BTreeMap<(String, String, String, Vec<String>, bool), u32> =
@@ -455,7 +458,8 @@ impl ScipHelpers {
                     let package = external_of
                         .entry(occ.symbol.as_str())
                         .or_insert_with(|| {
-                            let (manager, package) = ExternalRef::package_of(&occ.symbol)?;
+                            let (manager, package) = ExternalRef::package_of(&occ.symbol)
+                                .filter(|&(m, p)| m != "npm" || own.as_deref() != Some(p))?;
                             let path = SymbolPath::parse(&occ.symbol)
                                 .map(|p| p.segments)
                                 .unwrap_or_default();
@@ -554,6 +558,14 @@ impl ScipHelpers {
             return true;
         }
         kind == "UnspecifiedKind" && (symbol.ends_with(").") || signature.contains("=>"))
+    }
+
+    /// The `name` in the `package.json` of an indexed project folder.
+    fn own_npm_package(workspace_root: &Path, prefix: &str) -> Option<String> {
+        let text =
+            std::fs::read_to_string(workspace_root.join(prefix).join("package.json")).ok()?;
+        let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+        value.get("name")?.as_str().map(str::to_string)
     }
 
     fn join_prefix(prefix: &str, rel: &str) -> String {
@@ -762,6 +774,37 @@ mod tests {
             ScipHelpers::ts_indexer(&dir, &dir.join("web")),
             Some(dir.join("web/node_modules/.bin/scip-typescript")),
             "the project's own first"
+        );
+    }
+
+    #[test]
+    fn the_own_npm_package_is_not_external() {
+        let dir = crate::scope::TestRepo::new("scip-own-package");
+        std::fs::create_dir_all(dir.join("web/src")).unwrap();
+        std::fs::write(dir.join("web/package.json"), r#"{"name": "@me/web"}"#).unwrap();
+        std::fs::write(dir.join("web/src/a.ts"), "x\n").unwrap();
+        let occurrence = |symbol: &str| scip::types::Occurrence {
+            range: vec![0, 0, 1],
+            symbol: symbol.to_string(),
+            ..Default::default()
+        };
+        let index = scip::types::Index {
+            documents: vec![scip::types::Document {
+                relative_path: "src/a.ts".to_string(),
+                occurrences: vec![
+                    occurrence("scip-typescript npm @me/web 1.0.0 src/`a.ts`/Props#"),
+                    occurrence("scip-typescript npm react 18.0.0 `index.d.ts`/useState()."),
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let graph = ScipHelpers::graph_from_index(&dir, &index, "web");
+        let packages: Vec<&str> = graph.externals.iter().map(|e| e.package.as_str()).collect();
+        assert_eq!(
+            packages,
+            ["react"],
+            "the project's own package is local code"
         );
     }
 }
