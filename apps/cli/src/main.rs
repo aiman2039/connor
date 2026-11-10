@@ -281,6 +281,10 @@ struct InitArgs {
     /// provider.
     #[arg(long, requires = "auto", conflicts_with_all = ["provider", "model", "effort"])]
     instance: Option<String>,
+    /// With `--auto`: answers from a JSON file instead of a model (tests; the format of
+    /// `connor chat --scripted`).
+    #[arg(long, hide = true, requires = "auto", conflicts_with_all = ["instance", "provider", "model", "effort"])]
+    scripted: Option<PathBuf>,
     #[command(flatten)]
     llm: model::ModelArgs,
 }
@@ -593,6 +597,7 @@ impl InitCommand {
             component,
             max_rounds,
             instance,
+            scripted,
             llm,
         } = args;
         let root = RootHelpers::resolve(root.as_deref())?;
@@ -604,6 +609,7 @@ impl InitCommand {
                 component: component.as_deref(),
                 max_rounds: max_rounds.unwrap_or(auto::DEFAULT_ROUNDS),
                 instance: instance.as_deref(),
+                scripted: scripted.as_deref(),
                 model: llm,
             });
         }

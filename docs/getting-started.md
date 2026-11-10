@@ -89,6 +89,29 @@ file. On a small Rust workspace:
 
 Replace each `TODO: one line` with a real sentence. See [components.md](components.md).
 
+#### Or let a model fill the specs: `connor init --auto`
+
+    connor init --auto --dry-run          # print the diff; write nothing
+    connor init --auto                    # the model from CONNOR_PROVIDER / CONNOR_MODEL
+    connor init --auto --provider openai --model gpt-5 --effort high
+    connor init --auto --instance claude  # a CLI provider instance (`connor providers`)
+
+`--auto` runs `connor init` and `connor check --fix --fix-uses`, then asks the model you
+chose to fill each component's `.connor.md` (leaves first; small sibling components share
+one ask): the prose sections, its invariants as `unverified "…" reason "proposed by
+model"` lines, and rule lines (`never`, `effects`, `layer`). The check decides what
+stays: a rule line is kept only when `connor check` passes with it. Then up to
+`--max-rounds` (default 3) repair rounds send the spec findings the run caused back to the
+model. `--component <folder>` limits the run to one subtree.
+
+The run writes only spec files and commits nothing; review with `git diff`. It never
+writes `allow`, never turns a rule off, never writes `connor-coverage.json` or
+`connor-api.json`, and never removes a rule that was there before. A finding where the
+code breaks a rule (a cycle, a `never` that the code breaks, …) is listed at the end with
+its `connor check --explain <code>` hint. Exit codes: 0 = `connor check` passes,
+1 = findings are left, 2 = could not run. A second run on an unchanged repo changes
+nothing. See [components.md](components.md#connor-init---auto).
+
 ### 2. Ignore Connor's local state
 
 Connor writes an index cache to `.connor-cache/` and threads, worktrees and logs to

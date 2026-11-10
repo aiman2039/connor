@@ -334,6 +334,47 @@ The first run can take a while (it builds the code index). API: `POST /api/init
 {thread?, component?}` → `{kind: "created", file, content}` or `{kind: "proposal", file,
 base, content, diff, addedUses}`; `POST /api/init/apply {component, base, content}`.
 
+## `connor init --auto`
+
+`connor init --auto` fills every component's `.connor.md` with a model and lets
+`connor check` decide what stays. The model is your choice: `--provider`, `--model`,
+`--effort` and the `CONNOR_*` settings as in `connor chat`, or `--instance <id>` for a CLI
+provider instance. The run:
+
+1. Runs `connor init` and `connor check --fix --fix-uses`.
+2. **Populate.** For each component that is not filled yet, leaves first, the model
+   writes Overview, Side effects and Notes for agents, and proposes invariants. Small
+   sibling components share one ask (at most 6 components, 16 KB of prompt). The
+   invariants become `unverified "…" reason "proposed by model"` lines; the generated
+   sections (Interface, Invariants, Verification) come from the block. A placeholder
+   `purpose` is replaced; a written one stays. A component that has every section and a
+   real `purpose` is not asked again.
+3. **Rules.** For each component it filled, the model may propose `never <folder>`,
+   `never effect <set>`, `effects …` / `effects none` and `layer <name>` lines; `expose`
+   comes from today's real uses (as `connor api expose`), never from the model. A line
+   is screened first: only these kinds, it must parse, add a rule and loosen nothing, and
+   a `never` must name another component. Then it is kept only when `connor check` (all
+   stages) gives no finding that it did not give without the line.
+4. **Repair.** `connor check` runs again. An error in a spec line the run wrote, or a
+   coverage gap (C0034) of a component it filled, goes back to the model with the
+   finding. The model may add the same kinds of line (same screening and check) and
+   remove lines the run wrote; a removal is kept only when the check then has fewer
+   findings and no new one. Rounds stop when nothing is left to repair, a round repairs
+   nothing, or after `--max-rounds` (default 3; 0 = no repair).
+
+Strict, no silencing: the run never writes `allow`, `unverified` or `holds` to pass the
+check, never turns a rule off (`acyclic off`, `require`), never writes a baseline
+(`connor-coverage.json`, `connor-api.json`), never changes `status`, `factsHash` or
+`facts`, and never removes or loosens a line that was there before the run. A finding
+where the code breaks a rule (C0015, C0010, C0024, C0014, …) is never repaired: the end
+report lists it with its `connor check --explain <code>` hint. The output names each rule
+`kept` or `dropped` (with the reason) and ends with the findings in three groups: the
+code breaks a rule, spec findings the repair rounds could not fix, and warnings.
+
+`--dry-run` prints the diff and writes nothing (the check reads the changed specs from
+memory). Everything stays `draft` and nothing is committed. CLI only; the web UI has no
+"Auto init" action yet.
+
 ## Render the specs
 
     connor spec mermaid

@@ -31,6 +31,8 @@ pub(crate) struct InitAutoArgs<'a> {
     pub(crate) component: Option<&'a str>,
     pub(crate) max_rounds: usize,
     pub(crate) instance: Option<&'a str>,
+    /// Answers from a script file instead of a model (tests).
+    pub(crate) scripted: Option<&'a Path>,
     pub(crate) model: &'a ModelArgs,
 }
 
@@ -73,6 +75,13 @@ impl InitAutoCommand {
                 .launch(&SystemHost)
                 .map_err(|reason| format!("instance `{id}` is unavailable: {reason}"))?;
             return Ok(Box::new(InstanceAsker { launch, runtime }));
+        }
+        if let Some(path) = args.scripted {
+            return Ok(Box::new(ApiAsker {
+                client: crate::chat::ChatCommand::scripted_client(path)?,
+                model: "scripted".to_string(),
+                runtime,
+            }));
         }
         let settings = ModelHelpers::settings(args.model, &ModelHelpers::env)?;
         ModelHelpers::require_key(settings.provider)?;
