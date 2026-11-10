@@ -68,16 +68,14 @@ impl ApiCommand {
     fn diff(root: Option<&Path>, format: Format) -> Result<ExitCode, String> {
         let root = RootHelpers::resolve(root)?;
         crate::trust::TrustGate::ensure(&root)?;
-        let Some(baseline) = ApiHelpers::read(&root).map_err(|e| e.to_string())? else {
+        let drift = CheckHelpers::api_drift(&root, &ScipIndex::new()).map_err(|e| e.to_string())?;
+        let Some(drift) = drift else {
             let _ = writeln!(
                 std::io::stderr(),
                 "error: no {BASELINE_FILE}; run `connor api snapshot` to approve the current API"
             );
             return Ok(ExitCode::from(EXIT_FAILURE));
         };
-        let current =
-            CheckHelpers::api_surface(&root, &ScipIndex::new()).map_err(|e| e.to_string())?;
-        let drift = ApiHelpers::diff(&baseline, &current);
         let output = match format {
             Format::Text => Self::text(&drift),
             Format::Json => {
@@ -122,8 +120,9 @@ impl ApiCommand {
         let mut out = String::new();
         for component in drift {
             out.push_str(&format!(
-                "{}: {}\n",
+                "{}: {}: {}\n",
                 component.component,
+                component.bump.name(),
                 component.summary()
             ));
             for item in &component.added {
@@ -137,11 +136,20 @@ impl ApiCommand {
                     "  - {} {} {}: {}\n",
                     item.path, item.kind, item.name, item.signature
                 ));
+                out.push_str(&Self::used_by(
+                    component, &item.path, &item.kind, &item.name,
+                ));
             }
             for change in &component.changed {
                 out.push_str(&format!(
                     "  ~ {} {} {}\n      - {}\n      + {}\n",
                     change.path, change.kind, change.name, change.before, change.after
+                ));
+                out.push_str(&Self::used_by(
+                    component,
+                    &change.path,
+                    &change.kind,
+                    &change.name,
                 ));
             }
         }
@@ -150,5 +158,16 @@ impl ApiCommand {
             drift.len()
         ));
         out
+    }
+
+    /// `      used by: a, b` for an item that other components use; empty otherwise.
+    fn used_by(component: &ComponentDrift, path: &str, kind: &str, name: &str) -> String {
+        component
+            .users
+            .iter()
+            .find(|u| u.path == path && u.kind == kind && u.name == name)
+            .map_or(String::new(), |u| {
+                format!("      used by: {}\n", u.components.join(", "))
+            })
     }
 }

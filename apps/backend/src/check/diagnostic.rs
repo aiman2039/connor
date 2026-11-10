@@ -73,7 +73,8 @@ pub enum Code {
     C0011,
     /// A flow step names a symbol or folder that does not exist.
     C0012,
-    /// A component's public API differs from the approved baseline (`connor-api.json`).
+    /// A breaking change (an item removed or changed) to the public API of a `stable`
+    /// component since the approved baseline (`connor-api.json`).
     C0013,
     /// A component owns too much code directly (a warning).
     C0014,
@@ -88,11 +89,14 @@ pub enum Code {
     /// Another component uses a symbol that the component's `expose` list leaves out, or an
     /// `expose` name matches no symbol of the component.
     C0019,
+    /// A public API change that is not C0013: only added items, or an `unstable`
+    /// component (a warning).
+    C0020,
 }
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -112,6 +116,7 @@ impl Code {
         Self::C0017,
         Self::C0018,
         Self::C0019,
+        Self::C0020,
     ];
 
     /// The stage that reports this code. C0007 is reported in the later of
@@ -120,9 +125,13 @@ impl Code {
         match self {
             Self::C0001 | Self::C0002 | Self::C0008 | Self::C0009 | Self::C0014 => Stage::Metadata,
             Self::C0003 | Self::C0006 | Self::C0007 => Stage::Intent,
-            Self::C0004 | Self::C0005 | Self::C0010 | Self::C0013 | Self::C0015 | Self::C0019 => {
-                Stage::Dependencies
-            }
+            Self::C0004
+            | Self::C0005
+            | Self::C0010
+            | Self::C0013
+            | Self::C0015
+            | Self::C0019
+            | Self::C0020 => Stage::Dependencies,
             Self::C0011 | Self::C0012 | Self::C0016 | Self::C0017 | Self::C0018 => Stage::Flows,
         }
     }
@@ -151,12 +160,13 @@ impl Code {
                 | Self::C0016
                 | Self::C0017
                 | Self::C0019
+                | Self::C0020
         )
     }
 
     /// True when findings with this code are reported but do not fail the check.
     pub fn is_warning(self) -> bool {
-        matches!(self, Self::C0014)
+        matches!(self, Self::C0014 | Self::C0020)
     }
 }
 

@@ -25,7 +25,7 @@ The check runs four stages in order and stops after the first stage with finding
 | --- | --- | --- |
 | 1 | metadata | C0001, C0002, C0008, C0009 |
 | 2 | intent | C0003, C0006, C0007 |
-| 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019 |
+| 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019, C0020 |
 | 4 | flows | C0011, C0012, C0016, C0017, C0018 |
 
 `connor check --all` runs every stage and reports every finding.
@@ -51,17 +51,18 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0010 | A real dependency, or a chain of real dependencies through other components, goes to a folder under `never` (`never direct` ignores chains). | Remove the dependency or a link in the chain, or change the `never` line. | Yes (target = the reached folder) | No |
 | C0011 | A flow step or `emits` has no non-test reference behind it (a `~>` step: no chain of at most `within` calls). A `Cargo.toml` line does not count. | Implement the call, or change the step. | Yes (target = flow name) | No |
 | C0012 | A flow step or `emits` names an unknown folder or symbol, an ambiguous name, a test-only symbol, or a method without its type. | Fix the name; write `Type::method`. | No | No |
-| C0013 | A component's public Rust API changed since `connor-api.json`. | Review with `connor api diff`, then `connor api snapshot`. | Yes (target = the component itself) | No |
+| C0013 | A breaking (major) change to the public Rust API of a stable component since `connor-api.json`: an item removed or its signature changed. Names the components that use the changed items. | Review with `connor api diff`, then `connor api snapshot`. | Yes (target = the component itself) | No |
 | C0014 | Warning: a component owns more than 40 source files or 10,000 lines directly, without tests. It does not fail the check. | Move the code into sub-folders with their own `.connor.jsonc`. `connor init` proposes a split from the imports and moves nothing. | Yes | No |
 | C0015 | Components depend on each other in a cycle (one finding per cycle, listing its edges). | Remove one dependency: move the shared code to a third component. | Yes (target = the cycle id, in the first member's `.connor.md`) | No |
 | C0016 | A `machine` block and its enum or transition table differ. | Change the block or the code so they match. | Yes (target = machine name) | No |
 | C0017 | The search of a `machine` found a dead end, an unreachable state, a terminal state with a way out, or a broken invariant. | Fix the transitions or the invariant. | Yes (target = machine name) | No |
 | C0018 | A flow is not a connected path, has no steps, or an arrow does not fit its symbols (`->` and `~>` need functions, `=>` a type or value). | Chain the steps, use `branch`, or pick the right arrow. | No | No |
 | C0019 | Another component uses a symbol that the owner's `expose` list leaves out (one finding per user, owner and symbol), or an `expose` name names no symbol outside tests. The edge inspector of the chart shows these uses in red. | Use an exposed symbol, or add the symbol or its type to `expose`. `connor api expose` proposes a list. | Yes (target = the owner folder, in the user's `.connor.md`) | No |
+| C0020 | Warning: the public Rust API changed since `connor-api.json`, but not as C0013: only added items (minor), or a component with `stability unstable`. It does not fail the check. | Run `connor api snapshot`. | Yes (target = the component itself) | No |
 
 The `allow` target is the dependency folder for C0003, C0004, C0005, C0010 and C0019, the folder
 without `.connor.jsonc` for C0001, the flow name for C0011, the machine name for C0016 and
-C0017, the component folder for C0013, and the cycle id from the finding for C0015:
+C0017, the component folder for C0013 and C0020, and the cycle id from the finding for C0015:
 
     allow C0004 crates/legacy reason "migration until v2"
 
@@ -257,7 +258,7 @@ Findings that need a person are listed at the end, for example `needs a human: 1
 ## Public API baseline
 
 `connor-api.json` at the repo root holds the approved public Rust items of each component.
-Without the file there are no C0013 findings.
+Without the file there are no C0013 or C0020 findings.
 
     connor api snapshot      # approve the current API; writes connor-api.json
     connor api diff          # what changed since the snapshot
@@ -265,13 +266,24 @@ Without the file there are no C0013 findings.
 
 `api diff` exits 0 = no drift, 1 = drift, 2 = no baseline or could not run.
 
+Each component's change has a semver class: an item removed or with a changed signature
+is `major`, only added items is `minor`. For each removed or changed item, the diff lists
+the other components that use it today (from the SCIP index). In JSON, each component
+has `bump` and `users`.
+
     $ connor api diff
-    crates/core: 1 added, 0 removed, 1 changed
+    crates/core: major: 1 added, 0 removed, 1 changed
       + core_lib Struct Extra: pub struct Extra
       ~ core_lib Function hello
           - pub fn hello() -> u8
           + pub fn hello() -> u16
+          used by: crates/app
     1 component(s) changed; approve with `connor api snapshot`
+
+`stability stable` (the default) or `stability unstable` in a component's `.connor.md`
+sets how its changes are reported. A major change in a stable component is C0013, an
+error. A minor change, or any change in an unstable component, is C0020, a warning: the
+check passes, but the baseline still needs `connor api snapshot`.
 
 When the change is intended, run `connor api snapshot` and commit `connor-api.json` with
 the code change.

@@ -28,6 +28,7 @@ impl Code {
             Self::C0017 => C0017,
             Self::C0018 => C0018,
             Self::C0019 => C0019,
+            Self::C0020 => C0020,
         }
     }
 }
@@ -705,7 +706,7 @@ Stage: 4 of 4 (flows). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.
 ";
 
-const C0013: &str = r#"C0013: a component's public API changed since the approved baseline.
+const C0013: &str = r#"C0013: a breaking change to the public API of a stable component.
 
 `connor-api.json` at the repo root is the approved baseline: the public Rust items of
 each component (path, kind, name, signature), written by `connor api snapshot`. Each
@@ -713,24 +714,30 @@ check compares the current public items, from the SCIP index, against it. An ite
 public when its declaration starts with `pub ` (`pub(crate)`, `pub(super)` and private
 items are not); enum variants and trait items follow their enum or trait.
 
-The check reports one finding per component with added, removed, or changed items. A
-repo without `connor-api.json` has no C0013 findings.
+Each component's change has a semver class: an item removed or with a changed signature
+is major (breaking), only added items is minor. C0013 is one finding per component with
+a major change, when the component is stable: its `.connor.md` says `stability stable`
+or says nothing. A minor change, or any change in a component with `stability unstable`,
+is C0020, a warning. The finding names the other components that use a removed or
+changed item today. A repo without `connor-api.json` has no C0013 findings.
 
-Why it matters: the public API is the contract that other components use. A change to it
-must be a decision that someone reviews, like a snapshot test, not a side effect.
+Why it matters: the public API is the contract that other components use. A breaking
+change to it must be a decision that someone reviews, like a snapshot test, not a side
+effect.
 
 Example:
 
     src/a/mod.rs:  pub fn run(n: u8) -> u8   becomes   pub fn run(n: u16) -> u8
 
-    error[C0013]: public API of `src/a` changed since the approved baseline: 0 added, 0 removed, 1 changed
+    error[C0013]: breaking change (major) to the public API of `src/a` since the approved baseline: 0 added, 0 removed, 1 changed; used by `src/b`
       --> connor-api.json
 
     $ connor api diff
-    src/a: 0 added, 0 removed, 1 changed
+    src/a: major: 0 added, 0 removed, 1 changed
       ~ x::a Function run
           - pub fn run(n: u8) -> u8
           + pub fn run(n: u16) -> u8
+          used by: src/b
     1 component(s) changed; approve with `connor api snapshot`
 
 Fix: review the change with `connor api diff`. When the change is intended, approve it
@@ -745,6 +752,32 @@ the component's own `.connor.md`. The target is the component folder:
 
 Stage: 3 of 4 (dependencies). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.
+"#;
+
+const C0020: &str = r#"C0020: the public API changed since the approved baseline, without a C0013 (warning).
+
+The change is minor (items were only added), or the component's `.connor.md` says
+`stability unstable`, so even a removed or changed item is not an error. See C0013 for
+the baseline and the semver classes.
+
+Why it matters: the baseline must still follow the code, or the next breaking change is
+hidden among old changes.
+
+Example:
+
+    src/a/mod.rs:  adds  pub fn extra()
+
+    warning[C0020]: public API of `src/a` changed since the approved baseline (minor): 1 added, 0 removed, 0 changed
+      --> connor-api.json
+
+Fix: run `connor api snapshot` and commit `connor-api.json` with the change.
+
+Suppress: you can suppress this finding. Add the `allow` to the component's own
+`.connor.md`. The target is the component folder:
+
+    allow C0020 src/a reason "generated API, snapshot on release"
+
+Stage: 3 of 4 (dependencies). This warning does not fail the check or stop later stages.
 "#;
 
 const C0019: &str = r#"C0019: a component uses a symbol that its owner does not expose.

@@ -4398,6 +4398,12 @@
       },
       {
         "path": "connor_backend::api",
+        "kind": "Enum",
+        "name": "Bump",
+        "signature": "pub enum Bump"
+      },
+      {
+        "path": "connor_backend::api",
         "kind": "Struct",
         "name": "ApiBaseline",
         "signature": "pub struct ApiBaseline"
@@ -4425,6 +4431,12 @@
         "kind": "Struct",
         "name": "ComponentDrift",
         "signature": "pub struct ComponentDrift"
+      },
+      {
+        "path": "connor_backend::api",
+        "kind": "Struct",
+        "name": "ItemUsers",
+        "signature": "pub struct ItemUsers"
       },
       {
         "path": "connor_backend::api::ApiBaseline",
@@ -4505,10 +4517,34 @@
         "signature": "pub signature: String"
       },
       {
+        "path": "connor_backend::api::Bump",
+        "kind": "EnumMember",
+        "name": "Major",
+        "signature": "Major"
+      },
+      {
+        "path": "connor_backend::api::Bump",
+        "kind": "EnumMember",
+        "name": "Minor",
+        "signature": "Minor"
+      },
+      {
+        "path": "connor_backend::api::Bump",
+        "kind": "Method",
+        "name": "name",
+        "signature": "pub fn name(self) -> &'static str"
+      },
+      {
         "path": "connor_backend::api::ComponentDrift",
         "kind": "Field",
         "name": "added",
         "signature": "pub added: Vec<ApiItem, Global>"
+      },
+      {
+        "path": "connor_backend::api::ComponentDrift",
+        "kind": "Field",
+        "name": "bump",
+        "signature": "pub bump: Bump"
       },
       {
         "path": "connor_backend::api::ComponentDrift",
@@ -4530,15 +4566,57 @@
       },
       {
         "path": "connor_backend::api::ComponentDrift",
+        "kind": "Field",
+        "name": "users",
+        "signature": "pub users: Vec<ItemUsers, Global>"
+      },
+      {
+        "path": "connor_backend::api::ComponentDrift",
+        "kind": "Method",
+        "name": "all_users",
+        "signature": "pub fn all_users(&self) -> Vec<&str>"
+      },
+      {
+        "path": "connor_backend::api::ComponentDrift",
         "kind": "Method",
         "name": "summary",
         "signature": "pub fn summary(&self) -> String"
+      },
+      {
+        "path": "connor_backend::api::ItemUsers",
+        "kind": "Field",
+        "name": "components",
+        "signature": "pub components: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::api::ItemUsers",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: String"
+      },
+      {
+        "path": "connor_backend::api::ItemUsers",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::api::ItemUsers",
+        "kind": "Field",
+        "name": "path",
+        "signature": "pub path: String"
       },
       {
         "path": "connor_backend::api::diff::ApiHelpers",
         "kind": "StaticMethod",
         "name": "diff",
         "signature": "pub fn diff(baseline: &ApiBaseline, current: &ApiBaseline) -> Vec<ComponentDrift>"
+      },
+      {
+        "path": "connor_backend::api::surface::ApiHelpers",
+        "kind": "StaticMethod",
+        "name": "add_users",
+        "signature": "pub fn add_users(drift: &mut [ComponentDrift], graph: &ScipGraph, folders: &[&str])"
       },
       {
         "path": "connor_backend::api::surface::ApiHelpers",
@@ -4589,6 +4667,12 @@
         "kind": "Struct",
         "name": "Uncovered",
         "signature": "pub struct Uncovered"
+      },
+      {
+        "path": "connor_backend::check::CheckHelpers",
+        "kind": "StaticMethod",
+        "name": "api_drift",
+        "signature": "pub fn api_drift(workspace_root: &Path, scip: &ScipIndex) -> Result<Option<Vec<crate::api::ComponentDrift>>, BackendError>"
       },
       {
         "path": "connor_backend::check::CheckHelpers",
@@ -5429,6 +5513,12 @@
         "kind": "EnumMember",
         "name": "C0019",
         "signature": "C0019"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0020",
+        "signature": "C0020"
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
@@ -14465,6 +14555,12 @@
       {
         "path": "connor_backend::spec",
         "kind": "Enum",
+        "name": "Stability",
+        "signature": "pub enum Stability"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Enum",
         "name": "StepKind",
         "signature": "pub enum StepKind"
       },
@@ -14837,6 +14933,12 @@
       {
         "path": "connor_backend::spec::Spec",
         "kind": "Field",
+        "name": "stability",
+        "signature": "pub stability: Stability"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
         "name": "uses",
         "signature": "pub uses: Vec<FolderRef, Global>"
       },
@@ -14881,6 +14983,18 @@
         "kind": "Field",
         "name": "message",
         "signature": "pub message: String"
+      },
+      {
+        "path": "connor_backend::spec::Stability",
+        "kind": "EnumMember",
+        "name": "Stable",
+        "signature": "Stable"
+      },
+      {
+        "path": "connor_backend::spec::Stability",
+        "kind": "EnumMember",
+        "name": "Unstable",
+        "signature": "Unstable"
       },
       {
         "path": "connor_backend::spec::StepKind",

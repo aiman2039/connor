@@ -18,6 +18,7 @@
 //! uses apps/backend, apps/backend/src/check
 //! never apps/frontend
 //! expose CheckCommand, Phase
+//! stability unstable
 //! allow C0004 apps/backend/src/llm reason "migration until v2"
 //! flow check
 //!   apps/cli.CheckCommand::execute -> apps/backend/src/check.CheckHelpers::run
@@ -92,6 +93,19 @@ pub struct Spec {
     pub machines: Vec<Machine>,
     /// False when the root spec says `acyclic off` (no C0015 findings).
     pub acyclic: bool,
+    /// `stability stable|unstable`; stable when not written.
+    pub stability: Stability,
+}
+
+/// How a public API change of the component is reported (C0013 or C0020).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stability {
+    /// A breaking change (an item removed or changed) is C0013, an error.
+    #[default]
+    Stable,
+    /// Every public API change is C0020, a warning.
+    Unstable,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

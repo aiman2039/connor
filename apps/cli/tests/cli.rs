@@ -566,9 +566,14 @@ fn api_snapshot_then_diff_json() {
             "after": "pub fn run(n: u16)"
         })
     );
+    assert_eq!(value["components"][0]["bump"], "major");
+    let out = connor(&["api", "diff", "--root", root]);
+    assert!(stdout(&out).starts_with(".: major: 0 added, 0 removed, 1 changed\n"));
     let out = connor(&["check", "--root", root]);
     assert_eq!(out.status.code(), Some(1));
-    assert!(stdout(&out).starts_with("error[C0013]: public API of `.` changed"));
+    assert!(
+        stdout(&out).starts_with("error[C0013]: breaking change (major) to the public API of `.`")
+    );
 }
 
 #[test]

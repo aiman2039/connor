@@ -115,6 +115,7 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `never <folder>, <folder>` | Components this one must not depend on, directly or through other components, including folders inside them (C0010). |
 | `never direct <folder>, <folder>` | Same, but only for direct dependencies. Chains through other components are not reported. |
 | `expose <name>, <name>` | The only symbols of this component that other components may use (C0019). A name is a symbol (`run`), a type (`Store`, which also exposes its methods, fields and variants), a member (`Store::open`) or a module. Without `expose` there is no limit. Uses from the component's own sub-components do not count. `connor api expose <folder>` proposes a first list. |
+| `stability stable` / `stability unstable` | How public API changes of this component are reported (default `stable`). Stable: a breaking change (an item removed or its signature changed) is C0013, an error. Unstable: every change is C0020, a warning. Added items are always C0020. |
 | `acyclic off` | Root component only: turn off the cycle rule (C0015), which is on by default. |
 | `allow <code> <target> reason "<why>"` | Suppress one finding. Use it only for an intentional, temporary exception. |
 | `flow <name>` | Start a flow. The indented lines below it are its steps. |
