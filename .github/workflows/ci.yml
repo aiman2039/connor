@@ -81,6 +81,13 @@ jobs:
         with:
           fail-on-warn: 'true'
 
+  action:
+    name: GitHub Action (action.yml steps, with a fake release)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/checks/action-steps.sh
+
   connor-check:
     name: connor check (architecture rules)
     runs-on: ubuntu-24.04
