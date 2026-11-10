@@ -1,10 +1,12 @@
 //! `machine` blocks: the spec against the code, both ways (C0016), and an exhaustive search
 //! of the declared machine for dead ends, unreachable states and broken invariants (C0017).
+//! A block with `compose` is model-checked in [`super::compose`] (C0017 too).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 
 use super::components::{Component, ComponentHelpers};
+use super::compose::{ComposeCheck, ComposeHelpers};
 use super::deps::DependencyHelpers;
 use super::diagnostic::{Code, Diagnostic, Stage};
 use crate::scip::ScipGraph;
@@ -74,6 +76,28 @@ impl MachineHelpers {
                     message: format!("machine `{}`: {}", machine.name, p.message),
                     help: Some("change the transitions or invariants of the machine".to_string()),
                     ..base.clone()
+                }));
+            }
+            for composition in &spec.compositions {
+                let check = ComposeCheck {
+                    components: input.components,
+                    folder: &component.folder,
+                    composition,
+                };
+                out.extend(ComposeHelpers::check(&check).into_iter().map(|p| {
+                    Diagnostic {
+                        file: file.clone(),
+                        line: Some(p.line),
+                        code: Code::C0017,
+                        message: format!("machine `{}`: {}", composition.name, p.message),
+                        help: Some(
+                            "change the composed machines or the `always` / `eventually` property"
+                                .to_string(),
+                        ),
+                        component: Some(component.folder.clone()),
+                        target: Some(composition.name.clone()),
+                        stage: Stage::Flows,
+                    }
                 }));
             }
         }

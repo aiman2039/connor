@@ -43,6 +43,7 @@ impl SpecDiff {
             &Self::invariants(new),
             Direction::Tighten,
         );
+        diff.compositions(old, new);
         diff.expose(old, new);
         diff.claims(
             &Self::generated(old),
@@ -272,6 +273,39 @@ impl SpecDiff {
             .collect()
     }
 
+    /// A composed machine, an `always` or `eventually` property and a higher `bound` each
+    /// check more: adding one tightens, removing one (or a lower `bound`) weakens.
+    fn compositions(&mut self, old: &Spec, new: &Spec) {
+        let lines = |spec: &Spec| -> BTreeSet<String> {
+            spec.compositions
+                .iter()
+                .flat_map(|c| {
+                    let machines = c
+                        .machines
+                        .iter()
+                        .map(|m| format!("machine {}: compose {}", c.name, m.text()));
+                    let properties = c
+                        .properties
+                        .iter()
+                        .map(|p| format!("machine {}: {}", c.name, p.statement()));
+                    machines.chain(properties).collect::<Vec<_>>()
+                })
+                .collect()
+        };
+        self.claims(&lines(old), &lines(new), Direction::Tighten);
+        for c in &new.compositions {
+            let Some(before) = old.compositions.iter().find(|o| o.name == c.name) else {
+                continue;
+            };
+            let line = format!("machine {}: bound {}", c.name, c.bound());
+            match c.bound().cmp(&before.bound()) {
+                std::cmp::Ordering::Greater => self.tightens.push(line),
+                std::cmp::Ordering::Less => self.weakens.push(line),
+                std::cmp::Ordering::Equal => {}
+            }
+        }
+    }
+
     /// `layer`, `tag`, `layers` and tag rules: each one gives components more rules.
     fn layering(spec: &Spec) -> BTreeSet<String> {
         let mut out: BTreeSet<String> = spec
@@ -304,6 +338,7 @@ impl SpecDiff {
             allows: Vec::new(),
             flows: Vec::new(),
             machines: Vec::new(),
+            compositions: Vec::new(),
             acyclic: true,
             stability: super::Stability::Stable,
             packages: super::PackageRules::default(),
@@ -428,6 +463,18 @@ mod tests {
         assert_eq!(
             diff.weakens,
             ["removes `effects none`", "removes `never effect net`"]
+        );
+    }
+
+    #[test]
+    fn composed_properties_tighten_when_added_and_a_lower_bound_weakens() {
+        let old = spec("machine s\n  compose m, n\n  always not m.a\n  bound 500");
+        let new = spec("machine s\n  compose m\n  always not m.a\n  eventually m.b\n  bound 400");
+        let diff = SpecDiff::between(Some(&old), &new);
+        assert_eq!(diff.tightens, ["adds `machine s: eventually m.b`"]);
+        assert_eq!(
+            diff.weakens,
+            ["removes `machine s: compose n`", "machine s: bound 400"]
         );
     }
 
