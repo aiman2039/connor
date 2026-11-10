@@ -32,7 +32,7 @@ impl WorktreeIndexHelpers {
     /// `git rev-parse --git-common-dir`. `None` for the main checkout itself, a folder that is
     /// not a worktree's top level, or when git's answer differs from the owner
     /// [`RepoTrust`] verifies (the main repo must point back at the worktree).
-    fn main_root(workspace_root: &Path) -> Option<PathBuf> {
+    pub(super) fn main_root(workspace_root: &Path) -> Option<PathBuf> {
         let mut argv = vec!["git".to_string()];
         argv.extend(GitHelpers::args(workspace_root));
         argv.extend(["rev-parse", "--path-format=absolute", "--git-common-dir"].map(String::from));

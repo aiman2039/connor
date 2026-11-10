@@ -192,7 +192,7 @@ impl SourceHelpers {
             || (in_parent && name.starts_with("go.work"))
     }
 
-    fn is_rust_input(path: &str) -> bool {
+    pub(super) fn is_rust_input(path: &str) -> bool {
         let name = Self::file_name(path);
         path.ends_with(".rs") || RUST_FILES.contains(&name) || CARGO_CONFIG.contains(&path)
     }

@@ -6,7 +6,9 @@
 //! that command with `true`: nothing is built, so no proc macro can expand either.
 //! Cargo itself runs the programs a repo names in `.cargo/config.toml` (`build.rustc`,
 //! `build.rustc-wrapper`, `build.rustc-workspace-wrapper`), even for `cargo metadata`;
-//! [`NoBuild::ENV`] overrides them.
+//! [`NoBuild::ENV`] overrides them. Per-package indexing (#645, `rust_crates.rs`) gives
+//! rust-analyzer a generated `rust-project.json`, so it runs no `cargo` for the project at
+//! all; the same config still applies.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -35,6 +37,28 @@ impl NoBuild {
             .iter()
             .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
             .collect()
+    }
+
+    /// `rust-analyzer scip <project>` for a generated `rust-project.json` folder (#645):
+    /// only its member crates are indexed; crates of other packages under the folder
+    /// (symlinks to the repo) are dependencies, not vendored code to index.
+    pub(crate) fn rust_analyzer_project_argv(
+        project: &Path,
+        config: &Path,
+    ) -> Result<Vec<String>, String> {
+        let utf8 = |path: &Path| {
+            path.to_str()
+                .map(str::to_string)
+                .ok_or_else(|| format!("path is not UTF-8: {}", path.display()))
+        };
+        Ok(vec![
+            "rust-analyzer".to_string(),
+            "scip".to_string(),
+            utf8(project)?,
+            "--config-path".to_string(),
+            utf8(config)?,
+            "--exclude-vendored-libraries".to_string(),
+        ])
     }
 
     /// `rust-analyzer scip .` reading its config from `config`.
