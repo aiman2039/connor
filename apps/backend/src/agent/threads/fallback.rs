@@ -256,6 +256,9 @@ mod tests {
         fn exists(&self, _: &Path) -> bool {
             true
         }
+        fn adapter_version(&self, _: &Path) -> Result<String, String> {
+            Ok("9.0.0".into())
+        }
     }
 
     fn row(provider: &str, limit: Option<RateLimit>) -> ThreadSummary {

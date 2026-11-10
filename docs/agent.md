@@ -754,18 +754,29 @@ Each one is one account with its own config folder:
       }
     }
 
-| Driver | Adapter (first found on `PATH`) | Also needs | Account folder | Pinned mode |
-| --- | --- | --- | --- | --- |
-| `claude-cli` | `claude-agent-acp`, `claude-code-acp` | `claude` on `PATH` (passed as `CLAUDE_CODE_EXECUTABLE`) | `CLAUDE_CONFIG_DIR`, default `~/.claude` | `default` |
-| `codex-cli` | `codex-acp` | `auth.json` in the folder (`codex login`) | `CODEX_HOME`, default `~/.codex` | `read-only` |
+| Driver | Adapter (first found on `PATH`) | Oldest adapter | Also needs | Account folder | Pinned mode |
+| --- | --- | --- | --- | --- | --- |
+| `claude-cli` | `claude-agent-acp`, `claude-code-acp` | 0.103.0 (`@agentclientprotocol/claude-agent-acp`) | `claude` on `PATH` (passed as `CLAUDE_CODE_EXECUTABLE`) | `CLAUDE_CONFIG_DIR`, default `~/.claude` | `default` |
+| `codex-cli` | `codex-acp` | 2.6.0 (`@agentclientprotocol/codex-acp`) | `auth.json` in the folder (`codex login`) | `CODEX_HOME`, default `~/.codex` | `read-only` |
 
 - `command` (argv, no shell) replaces the adapter; `mode` replaces the pinned mode.
 - Two instances of one driver cannot share a folder: one folder per account. `HOME` is
   never changed, and an `env` name that looks like a credential (`*KEY*`, `*TOKEN*`, …) is
   refused: set it in your own environment.
+- Adapter version: Connor cannot pin the flags an adapter passes to the CLI, so it runs
+  only adapters it was built against. The status check runs `<adapter> --version` (5 s
+  limit, the answer kept per adapter file and modification time); an older version shows
+  `<adapter> <found> is older than the supported <min>; update it`, and output without a
+  version (or a timeout) shows `could not read the version`. The old `claude-code-acp`
+  has no version flag and is always refused: install `claude-agent-acp`.
 - `connor providers` lists the API providers, the API instances, and each CLI instance as
-  available, or unavailable with the reason (adapter or CLI not found, folder missing, not signed in).
-  It only looks up programs and folders: it starts no session and no login.
+  available, or unavailable with the reason (adapter or CLI not found, adapter too old or
+  its version unreadable, folder missing, Codex not signed in). It only looks up programs
+  and folders and asks the adapter for its version: it starts no session and no login.
+- A signed-out Claude CLI account shows as available until its first turn, which then
+  fails with "Authentication required" (only that thread). Claude keeps its login in the
+  keychain, so the status check cannot see it; Codex is detected from `auth.json` in
+  `CODEX_HOME`. Sign in with `CLAUDE_CONFIG_DIR=<folder> claude`.
 - `connor chat --instance <id> --scope <folder> "…"` starts a saved thread on the instance
   (`provider` `cli:<id>`, its own worktree like any thread; `--no-worktree` opts out) and
   runs one turn in its scope folder. `connor chat --resume <thread> "…"` runs the next

@@ -6,6 +6,7 @@
 //! the loop and are used only when the history moves to another provider.
 
 mod accounts;
+mod adapter_version;
 mod anthropic;
 mod instances;
 mod limits;

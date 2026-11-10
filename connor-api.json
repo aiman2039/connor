@@ -11881,6 +11881,12 @@
       {
         "path": "connor_backend::llm::instances::InstanceHost",
         "kind": "TraitMethod",
+        "name": "adapter_version",
+        "signature": "pub fn adapter_version(&self, adapter: &Path) -> Result<String, String>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceHost",
+        "kind": "TraitMethod",
         "name": "exists",
         "signature": "pub fn exists(&self, path: &Path) -> bool"
       },
