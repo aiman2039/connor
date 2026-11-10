@@ -113,6 +113,10 @@ struct AnthropicStream {
     message: Value,
     /// The JSON text of each `tool_use` input so far, by block index.
     inputs: std::collections::BTreeMap<usize, String>,
+    /// The block of the last text piece and of the last thinking piece: the first piece
+    /// of the next block starts a new paragraph on screen.
+    last_text: Option<usize>,
+    last_thinking: Option<usize>,
     done: bool,
 }
 
@@ -159,11 +163,25 @@ impl AnthropicStream {
             "text_delta" => {
                 let text = piece("text");
                 append(block, "text", &text);
+                if self
+                    .last_text
+                    .replace(index)
+                    .is_some_and(|last| last != index)
+                {
+                    on_delta(ModelDelta::Text("\n\n".to_string()));
+                }
                 on_delta(ModelDelta::Text(text));
             }
             "thinking_delta" => {
                 let text = piece("thinking");
                 append(block, "thinking", &text);
+                if self
+                    .last_thinking
+                    .replace(index)
+                    .is_some_and(|last| last != index)
+                {
+                    on_delta(ModelDelta::Reasoning("\n\n".to_string()));
+                }
                 on_delta(ModelDelta::Reasoning(text));
             }
             "signature_delta" => append(block, "signature", &piece("signature")),
@@ -800,6 +818,32 @@ mod tests {
                 "turn served by fallback model `claude-opus-4-8`",
             ]
         );
+    }
+
+    #[test]
+    fn the_pieces_of_a_second_block_start_a_new_paragraph() {
+        let mut stream = AnthropicStream::default();
+        let mut deltas = Vec::new();
+        for event in [
+            json!({ "type": "message_start", "message": { "content": [] } }),
+            json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } }),
+            json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "One" } }),
+            json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "." } }),
+            json!({ "type": "content_block_start", "index": 1, "content_block": { "type": "text", "text": "" } }),
+            json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "text_delta", "text": "Two." } }),
+        ] {
+            stream.event(&event, &mut |d| deltas.push(d)).unwrap();
+        }
+        let shown: String = deltas
+            .iter()
+            .map(|d| match d {
+                ModelDelta::Text(text) => text.as_str(),
+                _ => "?",
+            })
+            .collect();
+        assert_eq!(shown, "One.\n\nTwo.");
+        // The rebuilt blocks have no added text.
+        assert_eq!(stream.finish()["content"][1]["text"], "Two.");
     }
 
     #[test]

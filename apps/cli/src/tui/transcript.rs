@@ -65,6 +65,23 @@ pub struct Transcript {
     pub tokens: TokenUse,
     /// Set by a `ScopeChanged` event.
     pub scope: Option<String>,
+    /// The reply of the model call in progress, as it streams. Shown under the entries;
+    /// the full message replaces it.
+    pub live: LiveReply,
+}
+
+/// The text and reasoning of a model call that streams, so far.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LiveReply {
+    pub text: String,
+    pub reasoning: String,
+}
+
+impl LiveReply {
+    fn clear(&mut self) {
+        self.text.clear();
+        self.reasoning.clear();
+    }
 }
 
 impl Transcript {
@@ -150,6 +167,23 @@ impl Transcript {
 
     /// Applies one live event of a run.
     pub fn apply(&mut self, event: &AgentEvent) {
+        match event {
+            AgentEvent::MessageDelta { text } => {
+                self.live.text.push_str(text);
+                return;
+            }
+            AgentEvent::ReasoningDelta { text } => {
+                self.live.reasoning.push_str(text);
+                return;
+            }
+            // The full reply, a tool call, the end of the model call (a phase change) or a
+            // stream that starts again: the pieces shown so far go.
+            AgentEvent::Message { .. }
+            | AgentEvent::ToolCall { .. }
+            | AgentEvent::StreamReset
+            | AgentEvent::Phase(_) => self.live.clear(),
+            _ => {}
+        }
         match event {
             AgentEvent::Message { text } => self.push(Entry::Assistant(text.clone())),
             AgentEvent::ToolCall { id, name, input } => self.push(Entry::Tool(ToolEntry {
@@ -374,6 +408,27 @@ mod tests {
             total_tokens: 99,
         });
         t.apply(&AgentEvent::StepLimit { steps: 3 });
+
+        // A streamed reply is shown as it grows and is replaced by the full message.
+        let entries = t.entries.len();
+        t.apply(&AgentEvent::ReasoningDelta {
+            text: "think".into(),
+        });
+        t.apply(&AgentEvent::MessageDelta { text: "He".into() });
+        t.apply(&AgentEvent::MessageDelta { text: "llo".into() });
+        assert_eq!(t.live.text, "Hello");
+        assert_eq!(t.live.reasoning, "think");
+        assert_eq!(t.entries.len(), entries);
+        t.apply(&AgentEvent::StreamReset);
+        assert_eq!(t.live, LiveReply::default());
+        t.apply(&AgentEvent::MessageDelta {
+            text: "Hello".into(),
+        });
+        t.apply(&AgentEvent::Message {
+            text: "Hello".into(),
+        });
+        assert_eq!(t.live, LiveReply::default());
+        assert_eq!(t.entries.last(), Some(&Entry::Assistant("Hello".into())));
         let tool = tool_at(&t, 1);
         assert_eq!(
             (tool.status, tool.result.as_deref()),

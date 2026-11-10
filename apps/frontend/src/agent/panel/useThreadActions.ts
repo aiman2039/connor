@@ -13,7 +13,7 @@ import { isPhaseEvent, publishPhase } from '../../machines/livePhase.js';
 import { removeStored } from '../../ui/safeStorage.js';
 import { describeError } from '../../ui/toasts.js';
 import { waitForRun } from '../agentRun.js';
-import { clip, runNotes, threadTitle, unloggedSkips } from '../agentView.js';
+import { NO_LIVE_REPLY, clip, isStreamPiece, liveReplySaved, liveReplyStep, runNotes, threadTitle, unloggedSkips, type LiveReply } from '../agentView.js';
 import { queueAfterRun, queuePush, runOutcome, type QueuedMessage, type RunOutcome } from '../composerInput.js';
 import { imageBodies } from '../imageAttach.js';
 import { parseMentions } from '../mentions.js';
@@ -30,6 +30,9 @@ export type ActionInputs = AgentThreadState &
     threadModel: { provider: string; model: string } | null;
     onModelCall?: () => void;
   };
+
+/** The live reply is drawn at most this often while pieces arrive. */
+const LIVE_FLUSH_MS = 60;
 
 /** What the panel does with the open thread: runs, sends, forks, requests and the thread rows. */
 export function useThreadActions(c: ActionInputs) {
@@ -56,6 +59,11 @@ export function useThreadActions(c: ActionInputs) {
   /** A run is in progress: the composer queues instead of sending. The ref is for callbacks. */
   const runningRef = useRef(false);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The reply of the model call in progress, as it streams. The ref holds every piece;
+   * the state follows it at most every `LIVE_FLUSH_MS`. */
+  const [live, setLive] = useState<LiveReply>(NO_LIVE_REPLY);
+  const liveRef = useRef<LiveReply>(NO_LIVE_REPLY);
+  const liveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The message sent during a run; sent when the run ends. */
   const [queued, setQueued] = useState<QueuedMessage | null>(null);
   const queuedRef = useRef<QueuedMessage | null>(null);
@@ -215,6 +223,7 @@ export function useThreadActions(c: ActionInputs) {
         void open(startedOn, true);
       }
     } finally {
+      showLive(NO_LIVE_REPLY);
       dispatchRun({ type: 'run-end' });
       runningRef.current = false;
       // The run may have filed change requests or started delegated threads.
@@ -234,15 +243,35 @@ export function useThreadActions(c: ActionInputs) {
     });
   }
 
-  /** A progress event of a running run: refresh what the server saved so far. */
+  /** Shows `next` as the live reply now. */
+  function showLive(next: LiveReply) {
+    if (liveTimer.current) clearTimeout(liveTimer.current);
+    liveTimer.current = null;
+    liveRef.current = next;
+    setLive(next);
+  }
+
+  /** A progress event of a running run: show the pieces of a reply that streams, and
+   * refresh what the server saved so far (a piece changes nothing that is saved). */
   function progressEvent(id: string, event: AgentEvent) {
     if (isPhaseEvent(event)) publishPhase(id, event);
-    if (refreshTimer.current) return;
+    if (threadRef.current?.id === id) {
+      liveRef.current = liveReplyStep(liveRef.current, event);
+      liveTimer.current ??= setTimeout(() => {
+        liveTimer.current = null;
+        setLive(liveRef.current);
+      }, LIVE_FLUSH_MS);
+    }
+    if (isStreamPiece(event) || refreshTimer.current) return;
     refreshTimer.current = setTimeout(() => {
       refreshTimer.current = null;
       void api
         .agentThread(id)
-        .then(applyThread)
+        .then((updated) => {
+          applyThread(updated);
+          // The transcript now holds the reply of a model call that ended.
+          if (threadRef.current?.id === id) showLive(liveReplySaved(liveRef.current));
+        })
         .catch(() => undefined);
     }, 400);
   }
@@ -502,6 +531,7 @@ export function useThreadActions(c: ActionInputs) {
     deleting,
     setDeleting,
     runningRef,
+    live,
     queued,
     setQueue,
     pickModel,

@@ -12,6 +12,9 @@ pub struct Laid {
     pub starts: Vec<usize>,
 }
 
+/// The live reasoning shows at most this many lines (its end).
+const LIVE_REASONING_LINES: usize = 6;
+
 pub struct LineHelpers;
 
 impl LineHelpers {
@@ -30,7 +33,37 @@ impl LineHelpers {
             }
             lines.extend(entry_lines);
         }
+        lines.extend(Self::live(transcript, width));
         Laid { lines, starts }
+    }
+
+    /// The reply that streams now: the end of its reasoning, then its text so far. Not an
+    /// entry: it cannot be selected, and the full message replaces it.
+    fn live(transcript: &Transcript, width: usize) -> Vec<Line<'static>> {
+        let mut lines = Vec::new();
+        if !transcript.live.reasoning.trim().is_empty() {
+            let thought = Style::new()
+                .fg(Color::DarkGray)
+                .add_modifier(Modifier::ITALIC);
+            let wrapped = Self::wrap(transcript.live.reasoning.trim(), width.saturating_sub(2));
+            let skip = wrapped.len().saturating_sub(LIVE_REASONING_LINES);
+            lines.push(Line::styled("thinking ›", thought));
+            lines.extend(
+                wrapped
+                    .into_iter()
+                    .skip(skip)
+                    .map(|l| Line::styled(format!("  {l}"), thought)),
+            );
+        }
+        if !transcript.live.text.trim().is_empty() {
+            lines.extend(Self::block(
+                "connor",
+                Color::Green,
+                &transcript.live.text,
+                width,
+            ));
+        }
+        lines
     }
 
     fn entry(entry: &Entry, width: usize) -> Vec<Line<'static>> {
@@ -151,6 +184,25 @@ mod tests {
             ["aa bb", "cc", "", "abcde", "fgh"]
         );
         assert_eq!(LineHelpers::cut("abcdef", 4), "abc…");
+    }
+
+    #[test]
+    fn a_streamed_reply_is_laid_out_under_the_entries() {
+        let mut t = Transcript::default();
+        t.push(Entry::User("hello".into()));
+        let before = LineHelpers::layout(&t, 40).lines.len();
+        t.live.reasoning = (1..=9)
+            .map(|i| format!("thought {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        t.live.text = "Hi th".into();
+        let laid = LineHelpers::layout(&t, 40);
+        let text: Vec<String> = laid.lines[before..].iter().map(Line::to_string).collect();
+        // The end of the reasoning, then the text so far; neither is an entry.
+        assert_eq!(text[0], "thinking ›");
+        assert_eq!(text[1], "  thought 4");
+        assert_eq!(text[6..], ["  thought 9", "connor ›", "  Hi th"]);
+        assert_eq!(laid.starts, [0]);
     }
 
     #[test]

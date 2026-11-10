@@ -115,7 +115,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
   const threadModel = thread ? { provider: thread.provider, model: thread.model } : null;
   const inputs = { ...core, ...views, ...composer, commands, threadModel, onModelCall };
   const actions = useThreadActions(inputs);
-  const { diff, setDiff, removing, setRemoving, requestsOpen, setRequestsOpen, contextBox, setContextBox, forkDraft, setForkDraft, setClearedAt, clearedAt, review, providersFocus, deleting, setDeleting, runningRef, queued, setQueue } = actions;
+  const { diff, setDiff, removing, setRemoving, requestsOpen, setRequestsOpen, contextBox, setContextBox, forkDraft, setForkDraft, setClearedAt, clearedAt, review, providersFocus, deleting, setDeleting, runningRef, live, queued, setQueue } = actions;
   const { pickModel, saveContext, acceptRequest, dismissRequest, toggleDiff, removeWorktree, startThread, continueWith, fork, open, run, stopRun, send, applyInit, sendReview, sendDiffComments, archiveThread, deleteThread, setPlan, decide } = actions;
 
   // A different thread: close its diff and any pending remove confirmation.
@@ -372,6 +372,7 @@ export function AgentPanel({ onModelCall, request, modelLabel: serverLabel, cent
               requestsOpen={requestsOpen}
               busy={busy}
               running={running}
+              live={live}
               diff={diff}
               shownFrom={shownFrom}
               setClearedAt={setClearedAt}

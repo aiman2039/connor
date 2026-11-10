@@ -279,13 +279,29 @@ struct UpdateStream {
 
 impl UpdateStream {
     fn event(&mut self, event: AgentEvent) {
-        if let Some(update) = self.mapper.map(event) {
-            self.send(update);
+        let piece = matches!(
+            event,
+            AgentEvent::MessageDelta { .. } | AgentEvent::ReasoningDelta { .. }
+        );
+        if matches!(event, AgentEvent::Phase(_)) {
+            self.joiner.end_stream();
+        }
+        match self.mapper.map(event) {
+            Some(update) if piece => {
+                let update = self.joiner.piece(update);
+                self.notify(update);
+            }
+            Some(update) => self.send(update),
+            None => {}
         }
     }
 
     fn send(&mut self, update: SessionUpdate) {
         let update = self.joiner.join(update);
+        self.notify(update);
+    }
+
+    fn notify(&mut self, update: SessionUpdate) {
         let notification = SessionNotification::new(self.session_id.clone(), update);
         if let Err(err) = self.cx.send_notification(notification) {
             tracing::warn!("cannot send session/update: {err}");

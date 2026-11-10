@@ -2,6 +2,7 @@
 
 import { api } from '../api/api.js';
 import type { AgentEvent, AgentRunEnded, AgentRunResponse } from '../api/types.js';
+import { isStreamPiece } from './agentView.js';
 
 /** Waits for the thread's run to end; `onEvent` gets each progress event. */
 function followRun(id: string, onEvent: (event: AgentEvent) => void): Promise<AgentRunEnded> {
@@ -25,11 +26,12 @@ export function followAttention(onChange: () => void): () => void {
   return () => source.close();
 }
 
-/** The run's result, built from the stream: its events and the final thread. */
+/** The run's result, built from the stream: its events (without the pieces of streamed
+ * model calls, as in the server's own response) and the final thread. */
 export async function waitForRun(id: string, onEvent: (event: AgentEvent) => void): Promise<AgentRunResponse> {
   const events: AgentEvent[] = [];
   const ended = await followRun(id, (event) => {
-    events.push(event);
+    if (!isStreamPiece(event)) events.push(event);
     onEvent(event);
   });
   if ('idle' in ended) return { end: 'done', events, thread: await api.agentThread(id) };
