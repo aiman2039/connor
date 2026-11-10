@@ -100,6 +100,10 @@ fn layer_is_inherited_and_the_root_is_exempt() {
     let mut rules = CoverageHelpers::components(&components);
     let layer = rule(&rules, "layer");
     assert_eq!((layer.covered, layer.total), (2, 3));
+    // Each counted component owns one item of the rule; the root owns none.
+    let owners: Vec<&str> = layer.totals.keys().map(String::as_str).collect();
+    assert_eq!(owners, ["a", "a/x", "b"]);
+    assert_eq!(layer.totals.values().sum::<usize>(), layer.total);
     let found = CoverageHelpers::findings(&mut rules, &empty());
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].component.as_deref(), Some("b"));

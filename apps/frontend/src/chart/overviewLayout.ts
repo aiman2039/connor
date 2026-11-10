@@ -35,6 +35,10 @@ export type Direction = 'DOWN' | 'RIGHT';
 
 const NAME_CARD: GridCard = { width: 176, height: 52, columns: 4, titlePx: 15 };
 const COMPACT_CARD: GridCard = { width: 140, height: 44, columns: 4, titlePx: 15 };
+/** A component card: name, one-line purpose, status and coverage (the chart mockup, #655). */
+const COMPONENT_CARD: GridCard = { width: 216, height: 80, columns: 4, titlePx: 15 };
+/** The same on a crowded level: name and status. */
+const COMPONENT_COMPACT: GridCard = { width: 168, height: 58, columns: 4, titlePx: 15 };
 const FULL_CARD: GridCard = { width: 228, height: 124, columns: 3, titlePx: 13 };
 /** From this many cards a level uses the compact card, so whole levels fit. */
 const COMPACT_FROM = 16;
@@ -42,8 +46,9 @@ export const FRAME = { top: 44, side: 20, bottom: 20 };
 const COLUMN_GAP = 56;
 const OUTSIDE = 'outside';
 
-export function gridCard(detail: 'auto' | 'full' | 'names', count = 0): GridCard {
+export function gridCard(detail: 'auto' | 'full' | 'names', count = 0, components = false): GridCard {
   if (detail === 'full') return FULL_CARD;
+  if (components && detail === 'auto') return count >= COMPACT_FROM ? COMPONENT_COMPACT : COMPONENT_CARD;
   return count >= COMPACT_FROM ? COMPACT_CARD : NAME_CARD;
 }
 

@@ -3,6 +3,8 @@ import type { CheckCoverage, FlowNode, GraphMode } from '../api/types.js';
 import type { BoundaryMark, NodeDetail } from '../chart/BriefNode.js';
 import { dimmedForStale, edgeKey, staleBadge } from '../chart/chartView.js';
 import type { statementCounts } from '../chart/claims.js';
+import { cardFace, cardStatus } from '../archview/cardStatus.js';
+import { componentCoverage } from '../claims/coverage.js';
 import type { BundledEdge, Neighborhood } from '../chart/density.js';
 import { type NodeUi, freshUi } from '../chart/nodeUi.js';
 import { frameBoxes, type GridCard, type OverviewLayout } from '../chart/overviewLayout.js';
@@ -82,6 +84,8 @@ export interface CardContext {
   inFlow: Set<string> | undefined;
   overlayActive: boolean;
   coverage: CheckCoverage | undefined;
+  /** Folders of the components with a `.connor.md` block; null before a check ran. */
+  specFolders: ReadonlySet<string> | null;
   thread: ThreadMap | null;
   direction: 'DOWN' | 'RIGHT';
   onDrillIn: (n: FlowNode) => void;
@@ -127,6 +131,10 @@ export function cardRfNode(n: FlowNode, c: CardContext): Node {
       added: c.added?.has(n.folder) ?? false,
       inFlow: c.inFlow?.has(n.folder) ?? false,
       boundary: c.boundaries.get(n.folder),
+      face:
+        components && (n.kind ?? 'folder') === 'folder'
+          ? cardFace(cardStatus(n, c.specFolders ? c.specFolders.has(n.folder) : null), componentCoverage(c.coverage, n.folder)?.percent ?? null)
+          : undefined,
       noBoundary: c.overlayActive && components && n.folder !== '.' && hasNoBoundary(c.coverage, n.folder),
       thread: c.thread ? threadMark(c.thread, n.folder) : undefined,
       direction: c.direction,

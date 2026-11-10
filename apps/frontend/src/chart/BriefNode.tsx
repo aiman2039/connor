@@ -64,6 +64,9 @@ export interface BriefNodeData {
   /** Nodes with an edge to this one, and nodes this one has an edge to. */
   fanIn?: number;
   fanOut?: number;
+  /** Components view: the status line (`● Approved · 92%`), its color key and tooltip;
+   *  the card then also shows its one-line purpose. */
+  face?: { key: string; text: string; title: string };
   [key: string]: unknown;
 }
 
@@ -126,6 +129,9 @@ export function BriefNode({ id, data, selected }: NodeProps) {
   // Bucketed so nodes re-render only when the scale step changes, not on every zoom frame.
   const scale = useStore((s) => (d.dense ? 1 : titleScale(s.transform[2], d.detail)));
   const compact = scale > 1;
+  const face = isFolder && !compact ? d.face : undefined;
+  // A card too low for three lines keeps its name and status.
+  const roomy = !d.cardSize || d.cardSize.height >= 72;
 
   return (
     <div
@@ -133,9 +139,10 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         ...(d.heat > 0 ? { boxShadow: `inset 0 0 0 999px rgba(240, 120, 60, ${(0.08 + d.heat * 0.32).toFixed(2)})` } : {}),
         ...(d.cardSize ? { width: d.cardSize.width, height: d.cardSize.height, overflow: 'hidden' } : {}),
       }}
-      className={`brief-node${d.dense ? ' dense' : compact ? ' compact' : ''}${d.cardSize && d.cardSize.height < 50 ? ' tight' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.thread ? ` thread-${d.thread}` : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}${d.dimmed ? ' dimmed' : ''}${d.boundary ? ` boundary-${d.boundary}` : ''}`}
+      className={`brief-node${d.dense ? ' dense' : compact ? ' compact' : ''}${d.cardSize && d.cardSize.height < 50 ? ' tight' : ''}${face ? ' face' : ''} kind-${isSymbol ? 'symbol' : d.kind}${selected ? ' selected' : ''}${d.impacted ? ' impacted' : ''}${d.inFlow ? ' in-flow' : ''}${d.thread ? ` thread-${d.thread}` : ''}${d.upstream ? ' upstream' : ''}${d.onRoute ? ' on-route' : ''}${d.added ? ' diff-added' : ''}${d.status === 'locked' ? ' locked' : ''}${d.dimmed ? ' dimmed' : ''}${d.boundary ? ` boundary-${d.boundary}` : ''}`}
     >
       <Handle type="target" position={targetPos} />
+      {face && <span className="face-icon">{glyphFor(d.kind)}</span>}
       <div className="brief-head">
         <span className={`node-glyph${isFolder ? ' folder' : ''}`}>{glyphFor(d.kind)}</span>
         <h4 title={d.title} style={compact ? { fontSize: `${13 * scale}px` } : undefined}>
@@ -159,7 +166,7 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         {d.boundary && (
           <span className={`brief-boundary ${d.boundary}`} title={BOUNDARY_BADGE[d.boundary].title}>
             {/* Small cards keep room for the title: the muted mark is one glyph. */}
-            {d.dense && d.boundary === 'for' ? '⊘' : BOUNDARY_BADGE[d.boundary].text}
+            {d.dense && (d.boundary === 'for' || face) ? '⊘' : BOUNDARY_BADGE[d.boundary].text}
           </span>
         )}
         {d.noBoundary && !d.dense && (
@@ -168,19 +175,20 @@ export function BriefNode({ id, data, selected }: NodeProps) {
           </span>
         )}
         {d.trend && !compact && <Sparkline values={d.trend} />}
-        {d.stale && (
+        {d.stale && !face && (
           <span className="brief-stale" title={`Description may be out of date: ${d.staleReason ?? 'facts changed'}`}>
             stale
           </span>
         )}
-        {d.reviewed && (
+        {d.reviewed && !face && (
           <span className="brief-reviewed" title="Approved; the code facts match the approval">
             ✓
           </span>
         )}
       </div>
 
-      {d.dense && (
+      {face && d.dense && roomy && <p className="brief-purpose" title={d.oneLiner}>{d.oneLiner}</p>}
+      {d.dense && !face && (
         <div className="dense-degree" title={d.rules ?? `${d.fanIn ?? 0} in, ${d.fanOut ?? 0} out`}>
           <span>{d.rules ?? `${d.fanOut ?? 0} out · ${d.fanIn ?? 0} in`}</span>
           {d.kind === EXTERNAL_KIND && <span>outside</span>}
@@ -190,6 +198,11 @@ export function BriefNode({ id, data, selected }: NodeProps) {
       {!compact && !d.dense && (isFolder || d.kind === EXTERNAL_KIND) && <div className="folder-tag">{d.folder}</div>}
       {!compact && !d.dense && !isSymbol && <p>{d.oneLiner}</p>}
       {!compact && !d.dense && isSymbol && <p className="signature">{d.oneLiner}</p>}
+      {face && (
+        <div className={`brief-status is-${face.key}`} title={d.rules ? `${face.title} · ${d.rules}` : face.title}>
+          {face.text}
+        </div>
+      )}
 
       {!compact && !d.dense && <div className="meta">
         {drillable && (

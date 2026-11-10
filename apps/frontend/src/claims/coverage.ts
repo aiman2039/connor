@@ -39,3 +39,28 @@ export function gapText(rule: string, gap: CoverageGap): string {
   if (rule === ENTRIES_RULE) return `${gap.label}: in no flow`;
   return `${gap.component}: ${MISSING[rule] ?? `no \`${rule}\` line`}`;
 }
+
+/** The spec coverage of one chart card: what the rules count for `folder` and the
+ *  components inside it, how much of that is covered, and the gaps. */
+export interface ComponentCoverage {
+  covered: number;
+  total: number;
+  /** Rounded down, so 100 means no gap. */
+  percent: number;
+  gaps: { rule: CoverageRule; gap: CoverageGap }[];
+}
+
+/** The coverage of `folder`, from the per-component totals of each rule; `null` when no
+ *  check ran, the server sends no totals, or no rule counts the folder. A baselined gap
+ *  is still a gap: the item is not covered. */
+export function componentCoverage(coverage: CheckCoverage | undefined, folder: string): ComponentCoverage | null {
+  if (!coverage) return null;
+  let total = 0;
+  for (const rule of coverage.rules) {
+    for (const [component, count] of Object.entries(rule.totals ?? {})) if (inside(component, folder)) total += count ?? 0;
+  }
+  if (total === 0) return null;
+  const gaps = coverageGaps(coverage, folder);
+  const covered = Math.max(0, total - gaps.length);
+  return { covered, total, percent: Math.floor((covered / total) * 100), gaps };
+}

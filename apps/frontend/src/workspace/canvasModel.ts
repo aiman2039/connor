@@ -8,8 +8,8 @@ import type { RuntimeOverlayEdge } from '../chart/runtimeView.js';
 import { countedPairs, isUncounted } from '../counted/counted.js';
 import { layerBreaks } from '../layers/layers.js';
 import type { ThreadEdge } from '../threadmap/threadMap.js';
-import type { MarkKey } from '../lens/marks.js';
-import { codeEdgeMarks, codeRfEdge, diffRfEdges, flowRfEdges, markEdges, overlayRfEdges, proposalRfEdges, runtimeRfEdges, threadRfEdges } from './chartEdges.js';
+import { runtimeOnlyPairs, type MarkKey } from '../lens/marks.js';
+import { codeEdgeMarks, codeRfEdge, diffRfEdges, flowRfEdges, markEdges, overlayRfEdges, proposalRfEdges, runtimeOnlyRfEdges, runtimeRfEdges, threadRfEdges } from './chartEdges.js';
 import { routedPoints } from './chartNodes.js';
 
 /** The code edges drawn under the overlays, and the focused card's neighbourhood. */
@@ -64,11 +64,13 @@ export function canvasRfEdges(i: {
   runtimeEdges: readonly RuntimeOverlayEdge[];
   /** Every pair of the imported runtime trace between visible folders, any lens. */
   runtimeSeen: readonly { from: string; to: string }[];
+  /** Declared `uses` and flow steps between cards (card ids) that have no code edge. */
+  declared: readonly { from: string; to: string }[];
   proposals: Map<string, { from: string; to: string; items: Proposal[] }>;
   /** The C0024 findings to draw red; null when no layer layout is on. */
   diagnostics: readonly CheckDiagnostic[] | null;
   selectedEdge: { from: string; to: string } | null;
-}): { edges: Edge[]; uncounted: number; upward: Set<string> | null; marks: Set<MarkKey> } {
+}): { edges: Edge[]; uncounted: number; upward: Set<string> | null; marks: Set<MarkKey>; runtimeOnly: { from: string; to: string }[] } {
   const { edgeType } = i;
   const ids = new Map(i.visibleNodes.map((n) => [n.folder, n.id]));
   // The chart follows the check: an edge it does not count is faint and never red.
@@ -79,18 +81,25 @@ export function canvasRfEdges(i: {
   const marks = new Set(i.drawnEdges.filter((e) => e.kind !== 'contains').flatMap((e) => codeEdgeMarks(e, look).keys));
   // The chart follows the check: only its C0024 findings go red (an allowed one is not).
   const upward = i.diagnostics ? layerBreaks(i.diagnostics, i.visibleNodes) : null;
+  // Seen at runtime with nothing else behind it (the Runtime lens draws its own edges).
+  const idPair = (e: { from: string; to: string }) => (ids.has(e.from) && ids.has(e.to) ? [{ from: ids.get(e.from)!, to: ids.get(e.to)! }] : []);
+  const runtimeOnly =
+    i.runtimeEdges.length > 0
+      ? []
+      : runtimeOnlyPairs(i.runtimeSeen.flatMap(idPair), [...i.visibleEdges.filter((e) => e.kind !== 'contains' && e.kind !== 'proposed'), ...i.declared, ...i.overlayEdges.flatMap(idPair)]);
   const edges = markEdges(
     [
       ...i.drawnEdges.map((e, n) => codeRfEdge(e, n, look)),
-      ...overlayRfEdges(i.overlayEdges, ids, edgeType),
+      ...overlayRfEdges(i.overlayEdges, ids, edgeType, i.focusId),
       ...flowRfEdges(i.flowEdges, ids, edgeType, i.flowCurrent),
       ...threadRfEdges(i.threadEdges, ids, edgeType),
       ...diffRfEdges(i.diffEdges, ids, edgeType),
       ...runtimeRfEdges(i.runtimeEdges, ids, edgeType),
+      ...runtimeOnlyRfEdges(runtimeOnly, edgeType),
       ...proposalRfEdges(i.proposals.values(), ids, edgeType),
     ],
     upward,
     i.selectedEdge,
   );
-  return { edges, uncounted, upward, marks };
+  return { edges, uncounted, upward, marks, runtimeOnly };
 }
