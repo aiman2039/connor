@@ -67,8 +67,8 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0018 | A flow is not a connected path, has no steps, or an arrow does not fit its symbols (`->` and `~>` need functions, `=>` a type or value). | Chain the steps, use `branch`, or pick the right arrow. | No | No |
 | C0019 | Another component uses a symbol that the owner's `expose` list leaves out (one finding per user, owner and symbol), or an `expose` name names no symbol outside tests. The edge inspector of the chart shows these uses in red. | Use an exposed symbol, or add the symbol or its type to `expose`. `connor api expose` proposes a list. | Yes (target = the owner folder, in the user's `.connor.md`) | No |
 | C0020 | Warning: the public API changed since `connor-api.json`, but not as C0013: only added items (minor), or a component with `stability unstable`. It does not fail the check. | Run `connor api snapshot`. | Yes (target = the component itself) | No |
-| C0021 | A third-party package the spec forbids (`never crate:…`, `never npm:…`), or one outside a closed `uses crate:` / `uses npm:` list. Read from the component's own manifest (not dev sections, not workspace packages, not the TypeScript project's own package) and the non-test external references of its code. | Remove the dependency, or change `uses` / `never`. | Yes (target = `crate:<name>`) | No |
-| C0022 | A `uses crate:…` / `uses npm:…` entry that neither the manifest nor the code uses. | Remove the entry. | Yes (target = `crate:<name>`) | No |
+| C0021 | A third-party package the spec forbids (`never crate:…`, `never npm:…`, `never pypi:…`, `never go:…`), or one outside a closed `uses crate:` / `uses npm:` / `uses pypi:` / `uses go:` list. Read from the component's own manifest (`Cargo.toml`, `package.json`, `pyproject.toml`, `requirements.txt`, `go.mod`; not dev sections, extras, `// indirect` or local packages, not the project's own package) and the non-test external references of its code. | Remove the dependency, or change `uses` / `never`. | Yes (target = `crate:<name>`) | No |
+| C0022 | A `uses crate:…` / `npm:…` / `pypi:…` / `go:…` entry that neither the manifest nor the code uses. | Remove the entry. | Yes (target = `crate:<name>`) | No |
 | C0023 | The component's own non-test code (or manifest) uses a member of an effect set that `never effect` forbids or `effects` does not list. | Move the effect, or change `effects`. | Yes (target = `effect:<name>`) | No |
 | C0024 | A real dependency goes up the root `layers` order, or breaks a root `tag … never tag …` rule; or a `layer` names no layer of the root `layers`. The finding names both ends with their layer or tags and points to the reference. Children inherit the layer and tags of the nearest component above them. | Remove the dependency, or change a `layer` or `tag`. | Yes (target = the dependency folder; the layer name for an unknown layer) | No |
 | C0025 | Warning: an `allow` passed its `until` date. It covers nothing from the next day, so its finding is reported again; C0025 at the `allow` line says why. It does not fail the check by itself. | Fix the finding and delete the `allow`, or set a later `until`. | No | No |
@@ -458,9 +458,11 @@ trust (a pull request runs the code of its author).
 
 The project's own code never runs, trusted or not: `rust-analyzer` indexes with build
 scripts and proc macros turned off, and `rust-analyzer` and `cargo metadata` ignore a
-`rustc` or `rustc` wrapper named in the repo's `.cargo/config.toml`. `scip-python` gets an
-empty package list (`--environment`), so it starts no `python` or `pip`; Python packages
-are then not named in the index. `scip-go` runs with `GOTOOLCHAIN=local` (a `toolchain`
+`rustc` or `rustc` wrapper named in the repo's `.cargo/config.toml`. `scip-python` gets a
+package list (`--environment`) that Connor writes from the `*.dist-info` folders
+(`METADATA`, `RECORD`) of the virtual environments in the project folder (a folder with
+`pyvenv.cfg`, such as `.venv`), read as files, so it starts no `python` or `pip`;
+packages installed elsewhere are not named in the index. `scip-go` runs with `GOTOOLCHAIN=local` (a `toolchain`
 line in `go.mod` cannot download and run another Go) and `CGO_ENABLED=0` (no C compiler,
 no `#cgo` flags of the repo); `go list` may still download missing modules through your
 `GOPROXY`, but runs none of their code. So code that a

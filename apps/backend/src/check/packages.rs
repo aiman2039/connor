@@ -15,6 +15,8 @@ use crate::spec::{EffectSet, PackageManager, PackageRef, PackageRules, SPEC_FILE
 /// Rust crates that ship with the toolchain: never in a manifest, so a closed `uses crate:`
 /// list does not need them.
 const RUST_BUILTIN: &[&str] = &["std", "core", "alloc", "proc_macro", "test"];
+/// The package scip-python gives the Python standard library (typeshed's stubs).
+const PYTHON_STDLIB: &str = "python-stdlib";
 
 /// One third-party package a component depends on, and where.
 #[derive(Clone, Debug)]
@@ -44,6 +46,9 @@ impl Used {
             PackageManager::Npm => {
                 self.package == "typescript" || self.package.starts_with("@types/")
             }
+            PackageManager::Pypi => self.package == PYTHON_STDLIB,
+            // A standard library path has no dot in its first element (`net/http`).
+            PackageManager::Go => !self.package.split('/').next().unwrap_or("").contains('.'),
         }
     }
 }
@@ -172,11 +177,17 @@ impl PackageHelpers {
             .collect()
     }
 
-    /// Once a component lists one `crate:` (or `npm:`) package, its list of that kind is
-    /// closed: its manifest (or, with no manifest, its code) may use no other package.
+    /// Once a component lists one `crate:` (`npm:`, `pypi:`, `go:`) package, its list of
+    /// that kind is closed: its manifest (or, with no manifest, its code) may use no other
+    /// package.
     fn closed_lists(component: &str, rules: &PackageRules, used: &[Used]) -> Vec<Diagnostic> {
         let mut out = Vec::new();
-        for manager in [PackageManager::Crate, PackageManager::Npm] {
+        for manager in [
+            PackageManager::Crate,
+            PackageManager::Npm,
+            PackageManager::Pypi,
+            PackageManager::Go,
+        ] {
             let listed: Vec<&PackageRef> =
                 rules.uses.iter().filter(|r| r.manager == manager).collect();
             let Some(first) = listed.first() else {
@@ -188,9 +199,7 @@ impl PackageHelpers {
                 .iter()
                 .filter(|u| u.manager == manager && u.manifest == has_manifest && !u.builtin())
             {
-                if listed.iter().any(|r| u.matches(r))
-                    || !seen.insert(PackageRef::normal(&u.package))
-                {
+                if listed.iter().any(|r| u.matches(r)) || !seen.insert(manager.normal(&u.package)) {
                     continue;
                 }
                 let target = u.text();
@@ -282,6 +291,8 @@ impl PackageHelpers {
             let manager = match r.manager.as_str() {
                 "cargo" => PackageManager::Crate,
                 "npm" => PackageManager::Npm,
+                "python" => PackageManager::Pypi,
+                "gomod" => PackageManager::Go,
                 _ => continue,
             };
             // The cheap test first: only a file inside the component can belong to it.
@@ -303,8 +314,10 @@ impl PackageHelpers {
     }
 }
 
-/// Third-party entries of a component's own `Cargo.toml` and `package.json`. Test-only
-/// sections (`dev-dependencies`, `devDependencies`) and workspace packages do not count.
+/// Third-party entries of a component's own `Cargo.toml`, `package.json`,
+/// `pyproject.toml`, `requirements.txt` and `go.mod`, read as text (never `setup.py`: it is
+/// code). Test-only sections (`dev-dependencies`, `devDependencies`, extras, groups),
+/// local and workspace packages do not count.
 struct Manifests;
 
 impl Manifests {
@@ -366,7 +379,121 @@ impl Manifests {
                 }
             }
         }
+        let entry = |manager, file: &str| {
+            let at = ComponentHelpers::rel_file(folder, file);
+            move |package: String| Used {
+                manager,
+                package,
+                path: Vec::new(),
+                at: at.clone(),
+                manifest: true,
+            }
+        };
+        if let Ok(text) = std::fs::read_to_string(dir.join("pyproject.toml"))
+            && let Ok(table) = toml::from_str::<toml::Table>(&text)
+        {
+            let to_used = entry(PackageManager::Pypi, "pyproject.toml");
+            out.extend(Self::pyproject_deps(&table).into_iter().map(to_used));
+        }
+        if let Ok(text) = std::fs::read_to_string(dir.join("requirements.txt")) {
+            let to_used = entry(PackageManager::Pypi, "requirements.txt");
+            out.extend(text.lines().filter_map(Self::requirement).map(to_used));
+        }
+        if let Ok(text) = std::fs::read_to_string(dir.join("go.mod")) {
+            let to_used = entry(PackageManager::Go, "go.mod");
+            out.extend(Self::go_requires(&text).into_iter().map(to_used));
+        }
         out
+    }
+
+    /// The distribution name of a PEP 508 requirement (`requests[socks]>=2; python_version
+    /// > "3"` -> `requests`), or of a `requirements.txt` line. `None` for options (`-r`,
+    /// `-e`), comments, paths and URLs: local code, not a package.
+    fn requirement(line: &str) -> Option<String> {
+        let line = line.split(" #").next().unwrap_or("").trim();
+        if line.is_empty()
+            || line.starts_with(['#', '-', '.', '/'])
+            || line.contains("://")
+            || line.starts_with("git+")
+        {
+            return None;
+        }
+        let end = line
+            .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
+            .unwrap_or(line.len());
+        let name = &line[..end];
+        let rest = line[end..].trim_start();
+        // `name @ file:///…` or `name @ ./local` is a local package.
+        let local = rest
+            .strip_prefix('@')
+            .is_some_and(|url| url.trim_start().starts_with(['.', '/']) || url.contains("file:"));
+        (!name.is_empty() && !local).then(|| name.to_string())
+    }
+
+    /// `[project] dependencies` and `[tool.poetry.dependencies]` (not `python`, not path
+    /// dependencies). Optional and dev groups do not count.
+    fn pyproject_deps(table: &toml::Table) -> Vec<String> {
+        let project = table
+            .get("project")
+            .and_then(|p| p.get("dependencies"))
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(toml::Value::as_str)
+            .filter_map(Self::requirement);
+        let poetry = table
+            .get("tool")
+            .and_then(|t| t.get("poetry"))
+            .and_then(|p| p.get("dependencies"))
+            .and_then(toml::Value::as_table)
+            .into_iter()
+            .flatten()
+            .filter(|(name, spec)| *name != "python" && spec.get("path").is_none())
+            .map(|(name, _)| name.clone());
+        project.chain(poetry).collect()
+    }
+
+    /// The direct `require`s of a `go.mod` (not `// indirect`), without modules a
+    /// `replace` points at a local folder.
+    fn go_requires(text: &str) -> Vec<String> {
+        let mut requires = Vec::new();
+        let mut local = BTreeSet::new();
+        let mut block: Option<&str> = None;
+        for line in text.lines() {
+            let (code, comment) = line.split_once("//").unwrap_or((line, ""));
+            let code = code.trim();
+            let (verb, rest) = match block {
+                Some(_) if code == ")" => {
+                    block = None;
+                    continue;
+                }
+                Some(verb) => (verb, code),
+                None => {
+                    let (verb, rest) = code.split_once(char::is_whitespace).unwrap_or((code, ""));
+                    let rest = rest.trim();
+                    if rest == "(" {
+                        block = Some(verb);
+                        continue;
+                    }
+                    (verb, rest)
+                }
+            };
+            let module = rest.split_whitespace().next().unwrap_or("");
+            match verb {
+                "require" if !module.is_empty() && comment.trim() != "indirect" => {
+                    requires.push(module.to_string());
+                }
+                "replace" => {
+                    let target = rest.split_once("=>").map_or("", |(_, t)| t.trim());
+                    if target.starts_with(['.', '/']) {
+                        local.insert(module.to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+        requires.retain(|m| !local.contains(m));
+        requires
     }
 
     /// `[dependencies]`, `[build-dependencies]` and their `[target.*]` forms.
@@ -527,6 +654,61 @@ mod tests {
                 (Code::C0021, "crate:regex-lite".to_string(), 2),
                 (Code::C0021, "crate:std::process".to_string(), 3),
             ]
+        );
+    }
+
+    #[test]
+    fn python_and_go_manifests_and_references() {
+        let dir = crate::scope::TestRepo::new("packages-langs");
+        for (path, body) in [
+            (
+                "py/pyproject.toml",
+                "[project]\nname = \"py\"\ndependencies = [\"Requests[socks]>=2\", \"local @ file:///x\"]\n[project.optional-dependencies]\ntest = [\"pytest\"]\n",
+            ),
+            (
+                "py/requirements.txt",
+                "# pinned\nflask==3.0 ; python_version > \"3\"\n-r base.txt\n-e ./lib\n./wheel.whl\n",
+            ),
+            (
+                "gosvc/go.mod",
+                "module example.com/gosvc\n\ngo 1.22\n\nrequire github.com/pkg/errors v0.9.1\n\nrequire (\n\tgolang.org/x/sync v0.7.0 // indirect\n\texample.com/shared v0.0.0\n\tgithub.com/spf13/cobra v1.8.0\n)\n\nreplace example.com/shared => ../shared\n",
+            ),
+        ] {
+            std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(path), body).unwrap();
+        }
+        let ext = |file: &str, manager: &str, package: &str| ExternalRef {
+            manager: manager.to_string(),
+            ..external(file, package, &[], false)
+        };
+        let components = [
+            component(".", "component .\neffect net = pypi:requests, go:net\n"),
+            component(
+                "py",
+                "component py\nuses pypi:requests, pypi:numpy\nnever effect net\n",
+            ),
+            component(
+                "gosvc",
+                "component gosvc\nuses go:github.com/pkg/errors\nnever go:os/exec\n",
+            ),
+        ];
+        let externals = vec![
+            ext("py/app.py", "python", "requests"),
+            ext("py/app.py", "python", "python-stdlib"),
+            ext("gosvc/main.go", "gomod", "fmt"),
+            ext("gosvc/main.go", "gomod", "os/exec"),
+        ];
+        let found = findings(&dir, &components, externals);
+        assert_eq!(
+            found,
+            [
+                (Code::C0021, "go:github.com/spf13/cobra".to_string(), 2),
+                (Code::C0021, "go:os/exec".to_string(), 3),
+                (Code::C0021, "pypi:flask".to_string(), 2),
+                (Code::C0022, "pypi:numpy".to_string(), 2),
+                (Code::C0023, "effect:net".to_string(), 3),
+            ],
+            "indirect, local, optional, option lines and the standard libraries do not count"
         );
     }
 

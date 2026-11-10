@@ -207,10 +207,10 @@ export type SpecEndpoint = { folder: string, symbol: string | null, };
 /**
  * Where a third-party package comes from.
  */
-export type PackageManager = "crate" | "npm";
+export type PackageManager = "crate" | "npm" | "pypi" | "go";
 
 /**
- * `crate:<name>[::<module>…]` or `npm:<name>`.
+ * `crate:<name>[::<module>…]`, `npm:<name>`, `pypi:<name>` or `go:<path>`.
  */
 export type PackageRef = { manager: PackageManager, name: string, 
 /**

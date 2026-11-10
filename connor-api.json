@@ -18895,8 +18895,26 @@
       {
         "path": "connor_backend::spec::packages::PackageManager",
         "kind": "EnumMember",
+        "name": "Go",
+        "signature": "Go"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageManager",
+        "kind": "EnumMember",
         "name": "Npm",
         "signature": "Npm"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageManager",
+        "kind": "EnumMember",
+        "name": "Pypi",
+        "signature": "Pypi"
+      },
+      {
+        "path": "connor_backend::spec::packages::PackageManager",
+        "kind": "Method",
+        "name": "normal",
+        "signature": "pub fn normal(self, name: &str) -> String"
       },
       {
         "path": "connor_backend::spec::packages::PackageManager",
@@ -21582,7 +21600,7 @@
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
         "name": "PackageManager",
-        "signature": "type PackageManager = \"crate\" | \"npm\""
+        "signature": "type PackageManager = \"crate\" | \"npm\" | \"pypi\" | \"go\""
       },
       {
         "path": "apps/frontend/src/api/generated-spec",

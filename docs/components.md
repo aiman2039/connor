@@ -112,8 +112,8 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `expose <name>, <name>` | The only symbols of this component that other components may use (C0019). A name is a symbol (`run`), a type (`Store`, which also exposes its methods, fields and variants), a member (`Store::open`) or a module. Without `expose` there is no limit. Uses from the component's own sub-components, and uses of its test-only symbols (under a test attribute, in a test file, or in a module file declared as `#[cfg(test)] mod x;`), do not count. `connor api expose <folder>` proposes a first list. |
 | `generated <name>, <name> by "<what makes them>"` | Symbols of this component that a build script or a macro makes (for example `generated Greeter, HelloRequest by "tonic-build (build.rs)"`). Connor never runs them, so the index does not have these symbols. Names are written as for `expose`; a type covers its members. `expose` and flow steps accept them: no C0019 for the name, no C0012 for `<folder>.<name>`, and no C0011 for a step with such an end (the index cannot see that call). The claim that rests on one is `unchecked`, never `proven`. `entry` does not accept them. A name that the index has (outside tests) is C0012: remove it from `generated`. `by "…"` is required. |
 | `stability stable` / `stability unstable` | How public API changes of this component are reported (default `stable`). Stable: a breaking change (an item removed or its signature changed) is C0013, an error. Unstable: every change is C0020, a warning. Added items are always C0020. |
-| `uses crate:<name>, npm:<name>` | Third-party packages this one may use. Each entry must be used (C0022). Once one is listed, the list of that kind is closed: every other crate (or npm package) is C0021. Can share a line with folders. |
-| `never crate:<name>, crate:<name>::<module>, npm:<name>` | Third-party packages (or modules of one, such as `crate:std::process`) this one must not use (C0021). |
+| `uses crate:<name>, npm:<name>, pypi:<name>, go:<module path>` | Third-party packages this one may use. Each entry must be used (C0022). Once one is listed, the list of that kind is closed: every other crate (npm package, Python distribution, Go module) is C0021. Can share a line with folders. |
+| `never crate:<name>, crate:<name>::<module>, npm:<name>, pypi:<name>, go:<path>` | Third-party packages (or modules of one, such as `crate:std::process`, `go:os/exec`) this one must not use (C0021). |
 | `effect <name> = <package>, <package>` | Root component only: a named effect set, for example `effect net = crate:reqwest, crate:std::net, npm:axios`. |
 | `effects none` / `effects <name>, <name>` | The only effects this component's own code may have (C0023). |
 | `never effect <name>, <name>` | Effects this component's own code must not have (C0023). |
@@ -167,14 +167,25 @@ never apps/frontend
 
 ### Third-party packages and effects
 
-`crate:` and `npm:` entries in `uses` and `never` are about packages from outside the
-workspace. Connor reads the component's own `Cargo.toml` and `package.json` (not
-`dev-dependencies` or `devDependencies`, not path or `workspace:` packages) and the
-non-test references from the component's code to symbols the index does not define. A
-component without its own manifest is checked against those references only. `std`,
-`core`, `alloc`, `proc_macro`, `test`, `typescript` and `@types/*` never need a `uses`
-entry, and neither does the TypeScript project's own package (the `name` in its
-`package.json`), which scip-typescript uses for some local types.
+`crate:`, `npm:`, `pypi:` and `go:` entries in `uses` and `never` are about packages from
+outside the workspace. Connor reads the component's own `Cargo.toml`, `package.json`,
+`pyproject.toml` (`[project] dependencies`, `[tool.poetry.dependencies]`),
+`requirements.txt` and `go.mod` (direct `require`s) as text, never `setup.py` (not
+`dev-dependencies`, `devDependencies`, extras, `// indirect` requires, path, `workspace:`
+or locally replaced packages), and the non-test references from the component's code to
+symbols the index does not define. A component without its own manifest is checked
+against those references only. `std`, `core`, `alloc`, `proc_macro`, `test`, `typescript`,
+`@types/*`, the Python standard library (`python-stdlib`) and Go standard library
+packages (a path without a dot in its first element) never need a `uses` entry, and
+neither does the project's own package (the `name` in its `package.json`, the Python
+project's folder name, the `module` of its `go.mod`).
+
+`pypi:` names compare as PyPI does (case, `-`, `_` and `.` alike). A `go:` entry names a
+module path or a standard library package and covers the paths below it: `never go:net`
+forbids `net/http` too. Python references are named by the installed distribution that
+holds the imported file, so they need the project's virtual environment (a folder with
+`pyvenv.cfg`, such as `.venv`) in the project folder; Connor reads its `*.dist-info`
+files and runs no `python` or `pip`.
 
 ```connor
 component crates/core
@@ -188,7 +199,7 @@ Effect sets live in the root spec, so every component uses the same names:
 
 ```connor
 component .
-effect net = crate:reqwest, crate:hyper, crate:std::net, npm:axios
+effect net = crate:reqwest, crate:hyper, crate:std::net, npm:axios, pypi:requests, go:net
 effect fs = crate:std::fs, crate:tokio::fs
 effect process = crate:std::process
 ```

@@ -515,7 +515,7 @@ impl SpecParser {
                 None => self.error(
                     line,
                     column,
-                    &format!("`{text}` is not a package; write `crate:<name>` or `npm:<name>`"),
+                    &format!("`{text}` is not a package; write `crate:<name>`, `npm:<name>`, `pypi:<name>` or `go:<module path>`"),
                 ),
             }
         }
