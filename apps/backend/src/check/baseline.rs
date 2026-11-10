@@ -271,10 +271,8 @@ mod tests {
 
     #[test]
     fn a_missing_file_reads_as_none_and_a_written_one_round_trips() {
-        let dir = std::env::temp_dir().join(format!("connor-baseline-file-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scope::TestRepo::new("baseline-file");
         let path = dir.join("b.json");
-        let _ = std::fs::remove_file(&path);
         assert_eq!(BaselineHelpers::read(&path).unwrap(), None);
         let baseline = base(&[("C0004|a|b", 2)]);
         BaselineHelpers::write(&path, &baseline).unwrap();
@@ -292,9 +290,7 @@ mod tests {
 
     #[test]
     fn at_merge_base_checks_the_old_commit_and_cleans_up() {
-        let dir = std::env::temp_dir().join(format!("connor-baseline-git-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scope::TestRepo::new("baseline-git");
         let git = |args: &[&str]| {
             assert!(
                 Command::new("git")

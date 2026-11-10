@@ -245,8 +245,8 @@ mod tests {
         assert!(status.success(), "git {args:?}");
     }
 
-    fn git_repo() -> std::path::PathBuf {
-        let root = repo();
+    fn git_repo() -> crate::scope::TestRepo {
+        let root = repo().canonical();
         std::fs::write(root.join("f.txt"), "hello\n").unwrap();
         git(&root, &["init", "-q"]);
         git(&root, &["config", "user.email", "t@t"]);
@@ -254,7 +254,7 @@ mod tests {
         git(&root, &["config", "commit.gpgsign", "false"]);
         git(&root, &["add", "-A"]);
         git(&root, &["commit", "-qm", "base"]);
-        root.canonicalize().unwrap()
+        root
     }
 
     fn provider<'a>(view: &'a Value, name: &str) -> &'a Value {
@@ -269,7 +269,7 @@ mod tests {
     #[tokio::test]
     async fn login_keys_are_usable_and_never_come_back() {
         let root = repo();
-        let state = SharedState::new(root.clone(), scripted(&[]));
+        let state = SharedState::new(root.to_path_buf(), scripted(&[]));
         let (status, view) = call(Arc::clone(&state), "GET", "/api/agent/providers", None).await;
         assert_eq!(status, axum::http::StatusCode::OK);
         assert_eq!(provider(&view, "openai")["available"], false);
@@ -354,7 +354,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_login_key_makes_the_configured_default_usable() {
-        let state = SharedState::new(repo(), Err("no key".to_string()));
+        let repo_dir = repo();
+        let state = SharedState::new(repo_dir.to_path_buf(), Err("no key".to_string()));
         let (_, models) = call(Arc::clone(&state), "GET", "/api/agent/models", None).await;
         assert_eq!(models["default"], Value::Null);
         // The configured default comes from the environment of the test run.
@@ -381,7 +382,7 @@ mod tests {
     #[tokio::test]
     async fn archive_and_delete_routes() {
         let root = git_repo();
-        let state = SharedState::new(root.clone(), scripted(&[]));
+        let state = SharedState::new(root.to_path_buf(), scripted(&[]));
         let (_, created) = call(
             Arc::clone(&state),
             "POST",
@@ -436,7 +437,7 @@ mod tests {
     #[tokio::test]
     async fn a_thread_open_in_another_process_is_a_conflict() {
         let root = git_repo();
-        let state = SharedState::new(root.clone(), scripted(&[]));
+        let state = SharedState::new(root.to_path_buf(), scripted(&[]));
         let (_, created) = call(
             Arc::clone(&state),
             "POST",

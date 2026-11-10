@@ -102,7 +102,8 @@ mod tests {
 
     #[tokio::test]
     async fn commands_route_serves_the_catalog() {
-        let state = SharedState::new(repo(), Err("no model".to_string()));
+        let repo_dir = repo();
+        let state = SharedState::new(repo_dir.to_path_buf(), Err("no model".to_string()));
         let (status, body) = call(Arc::clone(&state), "GET", "/api/commands", None).await;
         assert_eq!(status, axum::http::StatusCode::OK);
         assert_eq!(body["groups"][0]["id"], "thread");
@@ -135,7 +136,7 @@ mod tests {
             "a/.connor/commands/fix.md",
             "---\ndescription: Fix in a\nmodel: openai/gpt-5\nscope: a\n---\nFix $1 in a",
         );
-        let state = SharedState::new(root.clone(), super::super::tests::scripted(&[]));
+        let state = SharedState::new(root.to_path_buf(), super::super::tests::scripted(&[]));
         let (status, created) = call(
             Arc::clone(&state),
             "POST",

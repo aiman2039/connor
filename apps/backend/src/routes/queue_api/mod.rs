@@ -626,7 +626,7 @@ mod tests {
     #[tokio::test]
     async fn a_queue_goes_from_items_to_a_submitted_batch() {
         let root = repo();
-        let state = SharedState::new(root.clone(), scripted(&[items_reply()]));
+        let state = SharedState::new(root.to_path_buf(), scripted(&[items_reply()]));
         let id = new_thread(&state, "a").await;
         std::fs::write(root.join("a/.connor.jsonc"), r#"{ "title": "A" }"#).unwrap();
 
@@ -711,7 +711,7 @@ mod tests {
     #[tokio::test]
     async fn a_submit_outside_the_scope_is_blocked_then_allowed_or_widened() {
         let root = repo();
-        let state = SharedState::new(root.clone(), scripted(&[]));
+        let state = SharedState::new(root.to_path_buf(), scripted(&[]));
         let id = new_thread(&state, "a").await;
         std::fs::create_dir_all(root.join("b")).unwrap();
         let store = QueueStore::new(&root.canonicalize().unwrap());
@@ -764,7 +764,7 @@ mod tests {
     async fn a_queue_opens_on_the_newest_thread_of_its_scope_and_works_without_a_model() {
         let root = repo();
         std::fs::create_dir_all(root.join("a")).unwrap();
-        let state = SharedState::new(root.clone(), Err("no key".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no key".to_string()));
         let opened = post(
             &state,
             "/api/agent/queues/open",
@@ -803,7 +803,8 @@ mod tests {
 
     #[tokio::test]
     async fn an_unknown_thread_has_no_queue() {
-        let state = SharedState::new(repo(), Err("no key".to_string()));
+        let repo_dir = repo();
+        let state = SharedState::new(repo_dir.to_path_buf(), Err("no key".to_string()));
         let (status, body) = call(
             Arc::clone(&state),
             "GET",
@@ -816,7 +817,8 @@ mod tests {
 
     #[tokio::test]
     async fn items_are_refused_while_the_request_is_blank() {
-        let state = SharedState::new(repo(), scripted(&[]));
+        let repo_dir = repo();
+        let state = SharedState::new(repo_dir.to_path_buf(), scripted(&[]));
         let id = new_thread(&state, "a").await;
         let (status, body) = call(
             Arc::clone(&state),

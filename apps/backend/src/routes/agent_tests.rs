@@ -31,7 +31,7 @@ fn scripted_turns(turns: Vec<(Vec<ContentBlock>, StopReason)>) -> Result<ModelHa
 async fn the_cancel_route_stops_a_running_command() {
     let root = repo();
     std::fs::create_dir_all(root.join("a")).unwrap();
-    let state = SharedState::new(root.clone(), scripted_turns(Vec::new()));
+    let state = SharedState::new(root.to_path_buf(), scripted_turns(Vec::new()));
     let created = RouteHelpers::create_agent_thread(
         State(Arc::clone(&state)),
         Json(agent::CreateAgentThreadBody {
@@ -132,7 +132,7 @@ async fn wait_for_end(state: &Arc<SharedState>, id: &str) -> agent::AgentThreadV
 async fn a_run_started_with_start_goes_on_after_the_request_and_saves() {
     let root = repo();
     std::fs::create_dir_all(root.join("a")).unwrap();
-    let state = SharedState::new(root.clone(), scripted(&["all done"]));
+    let state = SharedState::new(root.to_path_buf(), scripted(&["all done"]));
     let id = new_thread(&state).await;
     let (status, started) = RouteHelpers::start_agent_run(
         State(Arc::clone(&state)),
@@ -164,7 +164,7 @@ async fn a_run_started_with_start_goes_on_after_the_request_and_saves() {
 async fn a_second_run_and_a_thread_change_are_refused_during_a_run() {
     let root = repo();
     std::fs::create_dir_all(root.join("a")).unwrap();
-    let state = SharedState::new(root.clone(), scripted(&["never"]));
+    let state = SharedState::new(root.to_path_buf(), scripted(&["never"]));
     let id = new_thread(&state).await;
     let start = |body| {
         RouteHelpers::start_agent_run(State(Arc::clone(&state)), AxumPath(id.clone()), Json(body))
@@ -235,7 +235,7 @@ async fn agent_thread_pauses_on_out_of_scope_write_and_resumes() {
         text: "done".to_string(),
     };
     let state = SharedState::new(
-        root.clone(),
+        root.to_path_buf(),
         scripted_turns(vec![
             (vec![write], StopReason::ToolUse),
             (vec![done], StopReason::EndTurn),
@@ -320,7 +320,7 @@ async fn agent_plan_and_bang_command_routes() {
     let root = repo();
     std::fs::create_dir_all(root.join("a")).unwrap();
     std::fs::write(root.join("a/f.txt"), "x").unwrap();
-    let state = SharedState::new(root.clone(), scripted_turns(vec![]));
+    let state = SharedState::new(root.to_path_buf(), scripted_turns(vec![]));
     let created = RouteHelpers::create_agent_thread(
         State(Arc::clone(&state)),
         Json(agent::CreateAgentThreadBody {
@@ -431,7 +431,8 @@ async fn agent_plan_and_bang_command_routes() {
 
 #[tokio::test]
 async fn agent_api_needs_a_model_and_a_real_scope() {
-    let state = SharedState::new(repo(), Err("no key".to_string()));
+    let repo_dir = repo();
+    let state = SharedState::new(repo_dir.to_path_buf(), Err("no key".to_string()));
     let body = || {
         Json(agent::CreateAgentThreadBody {
             scope: ".".to_string(),
@@ -445,7 +446,8 @@ async fn agent_api_needs_a_model_and_a_real_scope() {
         .await
         .unwrap_err();
     assert!(matches!(err, BackendError::ModelUnavailable { .. }));
-    let state = SharedState::new(repo(), scripted(&[]));
+    let repo_dir = repo();
+    let state = SharedState::new(repo_dir.to_path_buf(), scripted(&[]));
     let err = RouteHelpers::create_agent_thread(
         State(state),
         Json(agent::CreateAgentThreadBody {
@@ -523,7 +525,8 @@ async fn send(
 async fn images_are_sent_saved_and_served() {
     use axum::response::IntoResponse;
     use base64::Engine;
-    let state = SharedState::new(repo(), scripted(&["a picture"]));
+    let repo_dir = repo();
+    let state = SharedState::new(repo_dir.to_path_buf(), scripted(&["a picture"]));
     let created =
         RouteHelpers::create_agent_thread(State(Arc::clone(&state)), create_body(None, None))
             .await
@@ -599,7 +602,8 @@ async fn images_are_sent_saved_and_served() {
 
 #[tokio::test]
 async fn thread_runs_on_its_own_provider_and_model() {
-    let state = SharedState::new(repo(), scripted(&[]));
+    let repo_dir = repo();
+    let state = SharedState::new(repo_dir.to_path_buf(), scripted(&[]));
     let err = RouteHelpers::create_agent_thread(
         State(Arc::clone(&state)),
         create_body(Some("openrouter"), Some("openai/gpt-5-nano")),
@@ -659,7 +663,8 @@ async fn thread_runs_on_its_own_provider_and_model() {
 
 #[tokio::test]
 async fn model_route_switches_the_client_and_missing_key_is_400() {
-    let state = SharedState::new(repo(), Err("no default".to_string()));
+    let repo_dir = repo();
+    let state = SharedState::new(repo_dir.to_path_buf(), Err("no default".to_string()));
     let router = add_client(&state, Provider::OpenRouter, &["one"]);
     let openai = add_client(&state, Provider::OpenAi, &["two"]);
     let created = RouteHelpers::create_agent_thread(
@@ -736,7 +741,8 @@ async fn model_route_switches_the_client_and_missing_key_is_400() {
 
 #[tokio::test]
 async fn effort_route_stores_a_per_thread_effort_and_status_shows_it() {
-    let state = SharedState::new(repo(), scripted(&["hi"]));
+    let repo_dir = repo();
+    let state = SharedState::new(repo_dir.to_path_buf(), scripted(&["hi"]));
     add_client(&state, Provider::OpenRouter, &[]);
     let created =
         RouteHelpers::create_agent_thread(State(Arc::clone(&state)), create_body(None, None))
@@ -788,7 +794,8 @@ async fn effort_route_stores_a_per_thread_effort_and_status_shows_it() {
 
 #[tokio::test]
 async fn models_route_lists_keyed_providers_and_the_default() {
-    let state = SharedState::new(repo(), scripted(&[]));
+    let repo_dir = repo();
+    let state = SharedState::new(repo_dir.to_path_buf(), scripted(&[]));
     add_client(&state, Provider::OpenRouter, &[]);
     let models = RouteHelpers::list_agent_models(State(state)).await.0;
     let value = serde_json::to_value(&models).unwrap();
@@ -809,7 +816,8 @@ async fn models_route_lists_keyed_providers_and_the_default() {
 
 #[tokio::test]
 async fn fork_takes_a_model_and_pending_context_is_editable() {
-    let state = SharedState::new(repo(), scripted(&["done"]));
+    let repo_dir = repo();
+    let state = SharedState::new(repo_dir.to_path_buf(), scripted(&["done"]));
     add_client(&state, Provider::OpenRouter, &[]);
     let created =
         RouteHelpers::create_agent_thread(State(Arc::clone(&state)), create_body(None, None))
@@ -893,7 +901,7 @@ async fn fork_takes_a_model_and_pending_context_is_editable() {
 async fn agent_threads_fork_and_take_context() {
     let root = repo();
     std::fs::create_dir_all(root.join("a/b")).unwrap();
-    let state = SharedState::new(root, scripted(&["a1"]));
+    let state = SharedState::new(root.to_path_buf(), scripted(&["a1"]));
     let (_, created) = call(
         Arc::clone(&state),
         "POST",
@@ -961,7 +969,7 @@ async fn compact_takes_a_focus_and_context_is_added_and_cleared() {
     std::fs::create_dir_all(root.join("a")).unwrap();
     let model = scripted(&["a1", "a2", "SUMMARY"]);
     let client = model.as_ref().unwrap().client.clone();
-    let state = SharedState::new(root, model);
+    let state = SharedState::new(root.to_path_buf(), model);
     let (_, created) = call(
         Arc::clone(&state),
         "POST",
@@ -1064,7 +1072,7 @@ async fn change_requests_open_as_scoped_threads_or_are_dismissed() {
         text: "filed".to_string(),
     };
     let state = SharedState::new(
-        root.clone(),
+        root.to_path_buf(),
         scripted_turns(vec![
             (vec![ask], StopReason::ToolUse),
             (vec![done], StopReason::EndTurn),
@@ -1160,15 +1168,15 @@ async fn change_requests_open_as_scoped_threads_or_are_dismissed() {
 }
 
 /// A committed git repo with folder `a`; local identity, no signing.
-fn git_repo() -> PathBuf {
-    let root = repo();
+fn git_repo() -> crate::scope::TestRepo {
+    let root = repo().canonical();
     write(&root, "a/f.txt", "hello\n");
     git(&root, &["init", "-q"]);
     git(&root, &["config", "user.email", "t@t"]);
     git(&root, &["config", "user.name", "t"]);
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-qm", "base"]);
-    root.canonicalize().unwrap()
+    root
 }
 
 #[tokio::test]
@@ -1183,7 +1191,7 @@ async fn agent_threads_work_in_their_own_worktree() {
         text: "done".to_string(),
     };
     let state = SharedState::new(
-        root.clone(),
+        root.to_path_buf(),
         scripted_turns(vec![
             (vec![write_call], StopReason::ToolUse),
             (vec![done], StopReason::EndTurn),
@@ -1281,7 +1289,8 @@ async fn agent_threads_work_in_their_own_worktree() {
 
 #[tokio::test]
 async fn non_git_repos_run_threads_in_the_main_tree() {
-    let state = SharedState::new(repo(), scripted(&[]));
+    let repo_dir = repo();
+    let state = SharedState::new(repo_dir.to_path_buf(), scripted(&[]));
     let (status, created) = call(
         state,
         "POST",
@@ -1306,7 +1315,7 @@ async fn agent_permission_answers_are_logged_without_contents() {
         text: "ok".to_string(),
     };
     let state = SharedState::new(
-        root,
+        root.to_path_buf(),
         scripted_turns(vec![
             (vec![write_call], StopReason::ToolUse),
             (vec![done], StopReason::EndTurn),

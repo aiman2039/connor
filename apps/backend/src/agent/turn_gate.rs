@@ -259,13 +259,11 @@ mod tests {
 
     #[test]
     fn a_check_that_cannot_run_is_unverified_not_a_pass() {
-        let root = std::env::temp_dir().join(format!("connor-gate-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::scope::TestRepo::new("gate");
         std::fs::write(root.join(".connor.jsonc"), VALID).unwrap();
         std::fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
         let verdict = TurnGateHelpers::evaluate(GateInput {
-            workspace_root: root.clone(),
+            workspace_root: root.to_path_buf(),
             scip: ScipIndex::without_indexers(),
             touched: vec!["x.rs".to_string()],
             baseline: None,

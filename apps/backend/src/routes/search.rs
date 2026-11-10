@@ -255,7 +255,7 @@ mod tests {
         let root = repo();
         std::fs::create_dir_all(root.join("docs/llm")).unwrap();
         std::fs::write(root.join("docs/llm/notes.md"), "notes\n").unwrap();
-        let state = SharedState::new(root, scripted(&["ok"]));
+        let state = SharedState::new(root.to_path_buf(), scripted(&["ok"]));
         let (status, body) = call(Arc::clone(&state), "GET", "/api/search?query=llm", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["folders"][0], "docs/llm");

@@ -291,9 +291,7 @@ mod tests {
     fn a_hung_git_call_ends_at_the_time_limit() {
         use std::os::unix::fs::PermissionsExt;
 
-        let root = std::env::temp_dir().join(format!("connor-sources-hang-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::scope::TestRepo::new("sources-hang");
         let script = root.join("hang.sh");
         std::fs::write(&script, "#!/bin/sh\nsleep 60\n").unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();

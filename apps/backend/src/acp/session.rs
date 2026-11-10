@@ -516,7 +516,7 @@ mod tests {
 
     #[test]
     fn load_replays_commands_mentions_and_notices_as_a_live_run_showed_them() {
-        let root = std::env::temp_dir().join(format!("connor-acp-load-{}", std::process::id()));
+        let root = crate::scope::TestRepo::new("acp-load");
         let mut thread = AgentThread::new("t".into(), ".".into(), String::new());
         thread.add_command_note(&["ls".into(), "a".into()], "exit 0\nf.txt\n");
         thread.add_context("[file a/f.txt]\nhello");
@@ -546,7 +546,7 @@ mod tests {
         let store = ThreadStore::new(&root);
         store.create(&header, &thread).unwrap();
         let state = SessionState {
-            thread_root: root.clone(),
+            thread_root: root.to_path_buf(),
             _lock: store.lock("t").unwrap(),
             store,
             header,

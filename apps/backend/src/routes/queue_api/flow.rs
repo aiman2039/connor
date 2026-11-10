@@ -474,14 +474,8 @@ mod tests {
     use super::*;
     use crate::queue::{ProposedItems as Proposed, QueueStore, StageInput};
 
-    fn root() -> std::path::PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "connor-queue-flow-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn root() -> crate::scope::TestRepo {
+        let dir = crate::scope::TestRepo::new("queue-flow");
         std::fs::create_dir_all(dir.join("a")).unwrap();
         dir
     }

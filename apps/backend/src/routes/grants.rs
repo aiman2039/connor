@@ -99,7 +99,7 @@ mod tests {
         let root = repo();
         write(&root, "a/.connor.jsonc", r#"{ "oneLiner": "the a" }"#);
         write(&root, "a/x/f.txt", "x");
-        let state = SharedState::new(root.clone(), scripted(&[]));
+        let state = SharedState::new(root.to_path_buf(), scripted(&[]));
         let (status, created) = call(
             Arc::clone(&state),
             "POST",
@@ -171,7 +171,7 @@ mod tests {
         let root = repo();
         write(&root, "a/.connor.jsonc", "{ broken");
         write(&root, "b/.connor.jsonc", "{ broken");
-        let state = SharedState::new(root, scripted(&[]));
+        let state = SharedState::new(root.to_path_buf(), scripted(&[]));
         let (status, all) = call(Arc::clone(&state), "GET", "/api/check", None).await;
         assert_eq!(status, 200, "{all}");
         let files = |v: &serde_json::Value| -> Vec<String> {

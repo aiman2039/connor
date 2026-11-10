@@ -1729,7 +1729,7 @@ mod tests {
 
     #[test]
     fn routes_get_nest_prefix() {
-        let dir = std::env::temp_dir().join(format!("connor-nest-test-{}", std::process::id()));
+        let dir = crate::scope::TestRepo::new("nest-test");
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(
             dir.join("src/routes.rs"),
@@ -1885,7 +1885,7 @@ mod tests {
     #[test]
     fn layout_save_replaces_the_file_and_keeps_other_modes() {
         use std::io::Read;
-        let dir = std::env::temp_dir().join(format!("connor-layout-atomic-{}", std::process::id()));
+        let dir = crate::scope::TestRepo::new("layout-atomic");
         let path = GraphHelpers::layout_path(&dir);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let old = r#"{"files":{"f":{"x":1.0,"y":2.0}}}"#;

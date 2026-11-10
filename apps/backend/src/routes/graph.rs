@@ -901,8 +901,9 @@ mod tests {
 
     #[tokio::test]
     async fn generate_overlays_the_model_summary() {
+        let repo_dir = repo();
         let state = SharedState::new(
-            repo(),
+            repo_dir.to_path_buf(),
             scripted(&[r#"{"oneLiner":"One","paragraph":"Para","spec":["a","b"]}"#]),
         );
         let graph = RouteHelpers::generate_graph(State(state), generate_body())
@@ -941,8 +942,9 @@ mod tests {
     async fn chart_asks_use_a_login_key_set_after_startup() {
         let startup = scripted(&[]);
         let startup_client = Arc::clone(&startup.as_ref().unwrap().client);
+        let repo_dir = repo();
         let state = SharedState::with_models(
-            repo(),
+            repo_dir.to_path_buf(),
             startup,
             ModelPool::offline_with_fake_build(login_client),
         );
@@ -966,8 +968,9 @@ mod tests {
 
     #[tokio::test]
     async fn chart_asks_work_once_the_default_provider_gets_a_login_key() {
+        let repo_dir = repo();
         let state = SharedState::with_models(
-            repo(),
+            repo_dir.to_path_buf(),
             Err("no key".to_string()),
             ModelPool::offline_with_fake_build(login_client),
         );
@@ -996,7 +999,11 @@ mod tests {
 
     #[tokio::test]
     async fn generate_without_a_model_warns_and_stays_static() {
-        let state = SharedState::new(repo(), Err("ANTHROPIC_API_KEY is not set".to_string()));
+        let repo_dir = repo();
+        let state = SharedState::new(
+            repo_dir.to_path_buf(),
+            Err("ANTHROPIC_API_KEY is not set".to_string()),
+        );
         let graph = RouteHelpers::generate_graph(State(state), generate_body())
             .await
             .unwrap()
@@ -1023,7 +1030,8 @@ mod tests {
         let reply = r#"{"children":[
             {"name":"../Evil Name/","title":"Parser","oneLiner":"parses","paragraph":"p","spec":["x"]},
             {"name":"","title":"Writer","oneLiner":"writes","paragraph":"p","spec":[]}]}"#;
-        let state = SharedState::new(repo(), scripted(&[reply]));
+        let repo_dir = repo();
+        let state = SharedState::new(repo_dir.to_path_buf(), scripted(&[reply]));
         let out = RouteHelpers::expand_node(
             State(state),
             Json(ExpandBody {
@@ -1046,7 +1054,8 @@ mod tests {
 
     #[tokio::test]
     async fn expand_falls_back_with_a_warning() {
-        let state = SharedState::new(repo(), Err("no key".to_string()));
+        let repo_dir = repo();
+        let state = SharedState::new(repo_dir.to_path_buf(), Err("no key".to_string()));
         let out = RouteHelpers::expand_node(
             State(state),
             Json(ExpandBody {
@@ -1072,7 +1081,7 @@ mod tests {
         )
         .unwrap();
         let reply = r#"{"title":"Core","oneLiner":"Parses config files","paragraph":"New para","spec":["one"]}"#;
-        let state = SharedState::new(root.clone(), scripted(&[reply]));
+        let state = SharedState::new(root.to_path_buf(), scripted(&[reply]));
         let out = RouteHelpers::revise_node(
             State(state),
             Json(ReviseBody {
@@ -1106,7 +1115,7 @@ mod tests {
         ));
         let relative = format!("../{}", outside.file_name().unwrap().to_string_lossy());
         for folder in [relative.as_str(), outside.to_str().unwrap(), "a/../../x"] {
-            let state = SharedState::new(root.clone(), scripted(&[]));
+            let state = SharedState::new(root.to_path_buf(), scripted(&[]));
             let result = RouteHelpers::revise_node(
                 State(state),
                 Json(ReviseBody {
@@ -1147,7 +1156,7 @@ mod tests {
         .unwrap();
         let first = r#"{"edges":[{"to":"b","label":"jobs queue","evidence":"a/src/q.rs:99"}]}"#;
         let fixed = r#"{"edges":[{"to":"b","label":"jobs queue","evidence":"a/src/q.rs:2"}]}"#;
-        let state = SharedState::new(root.clone(), scripted(&[first, fixed]));
+        let state = SharedState::new(root.to_path_buf(), scripted(&[first, fixed]));
         let out = RouteHelpers::propose_edges(
             State(Arc::clone(&state)),
             Json(ProposeEdgesBody {
@@ -1191,7 +1200,7 @@ mod tests {
     async fn file_api_round_trips_and_refuses_stale_saves() {
         let root = repo();
         write(&root, "a/x.txt", "one");
-        let state = SharedState::new(root.clone(), Err("no model".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no model".to_string()));
 
         let (status, preview) =
             call(Arc::clone(&state), "GET", "/api/file?path=a/x.txt", None).await;
@@ -1266,7 +1275,7 @@ mod tests {
         write(&root, ".env", "SECRET=1");
         write(&root, ".git/config", "[core]");
         write(&root, "a/x.txt", "x");
-        let state = SharedState::new(root.clone(), Err("no model".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no model".to_string()));
         let escape = format!("../{name}-outside.txt");
         let nested_escape = format!("a/../../{name}-outside.txt");
         let absolute = outside.display().to_string();
@@ -1320,7 +1329,7 @@ mod tests {
         std::fs::write(outside_dir.join("secret.txt"), "keep").unwrap();
         std::os::unix::fs::symlink(outside_dir.join("secret.txt"), root.join("link.txt")).unwrap();
         std::os::unix::fs::symlink(&outside_dir, root.join("linked")).unwrap();
-        let state = SharedState::new(root, Err("no model".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no model".to_string()));
         for path in ["link.txt", "linked/secret.txt"] {
             let (status, _) = call(
                 Arc::clone(&state),
@@ -1350,7 +1359,7 @@ mod tests {
     async fn file_api_previews_binary_files_but_refuses_to_save_them() {
         let root = repo();
         std::fs::write(root.join("blob.bin"), [1_u8, 0, 2]).unwrap();
-        let state = SharedState::new(root.clone(), Err("no model".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no model".to_string()));
         let (status, preview) =
             call(Arc::clone(&state), "GET", "/api/file?path=blob.bin", None).await;
         assert_eq!(status, axum::http::StatusCode::OK);
@@ -1394,7 +1403,7 @@ mod tests {
         );
         write(&root, "b/index.ts", "export const b = 1;\n");
         write(&root, "notes/readme.md", "not a component");
-        let state = SharedState::new(root.clone(), Err("no model".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no model".to_string()));
 
         let (status, graph) = call(Arc::clone(&state), "GET", "/api/graph", None).await;
         assert_eq!(status, axum::http::StatusCode::OK);
@@ -1441,7 +1450,7 @@ mod tests {
     async fn explore_api_lists_folders_and_refuses_escapes() {
         let root = repo();
         write(&root, "a/x.rs", "pub fn x() {}\n");
-        let state = SharedState::new(root, Err("no model".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no model".to_string()));
         let (status, level) = call(Arc::clone(&state), "GET", "/api/explore", None).await;
         assert_eq!(status, axum::http::StatusCode::OK);
         assert_eq!(
@@ -1463,7 +1472,7 @@ mod tests {
         let root = repo();
         write(&root, "a/.connor.jsonc", "{}");
         write(&root, "a/x.rs", "1");
-        let state = SharedState::new(root.clone(), Err("no model".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no model".to_string()));
         let (status, cold) = call(Arc::clone(&state), "GET", "/api/heat", None).await;
         assert_eq!(status, axum::http::StatusCode::OK);
         assert_eq!(cold, json!({ "range": "working tree", "components": {} }));
@@ -1486,7 +1495,8 @@ mod tests {
 
     #[tokio::test]
     async fn generate_records_usage_that_the_usage_api_totals() {
-        let state = SharedState::new(repo(), Err("no model".to_string()));
+        let repo_dir = repo();
+        let state = SharedState::new(repo_dir.to_path_buf(), Err("no model".to_string()));
         let (status, _) = call(
             Arc::clone(&state),
             "POST",
@@ -1527,7 +1537,7 @@ mod tests {
         };
         crate::graph::InferredHelpers::store(&root, "a", &[edge("a/q.rs:2"), edge("a/q.rs:1")])
             .unwrap();
-        let state = SharedState::new(root.clone(), Err("no model".to_string()));
+        let state = SharedState::new(root.to_path_buf(), Err("no model".to_string()));
         assert_eq!(feedback(&state).await["total"], 0, "no log yet");
         for (evidence, approve) in [("a/q.rs:2", true), ("a/q.rs:1", false)] {
             let body =

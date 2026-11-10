@@ -681,8 +681,7 @@ mod tests {
             crate::scope::test_skip::skipped("no seatbelt");
             return;
         }
-        let base = std::env::temp_dir().join(format!("connor-sandbox-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = crate::scope::TestRepo::new("sandbox");
         std::fs::create_dir_all(base.join("in")).unwrap();
         std::fs::create_dir_all(base.join("out")).unwrap();
         let script = format!(

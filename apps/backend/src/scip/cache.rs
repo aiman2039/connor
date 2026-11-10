@@ -367,9 +367,8 @@ mod tests {
 
     use super::*;
 
-    fn fixture(name: &str, files: &[(&str, &str)]) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("connor-scip-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn fixture(name: &str, files: &[(&str, &str)]) -> crate::scope::TestRepo {
+        let dir = crate::scope::TestRepo::new(&format!("scip-{name}"));
         for (path, body) in files {
             let path = dir.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();

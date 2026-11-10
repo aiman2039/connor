@@ -30,19 +30,12 @@ fn fixture_dir() -> PathBuf {
 }
 
 /// A fresh repo: root rules, scope `a` with one file. Its path differs on every run.
-fn repo(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "connor-replay-it-{tag}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+fn repo(tag: &str) -> connor_backend::scope::TestRepo {
+    let dir = connor_backend::scope::TestRepo::new(&format!("replay-it-{tag}")).canonical();
     std::fs::create_dir_all(dir.join("a")).unwrap();
     std::fs::write(dir.join("AGENTS.md"), "Root rule: keep files short.\n").unwrap();
     std::fs::write(dir.join("a/f.txt"), "hello\n").unwrap();
-    dir.canonicalize().unwrap()
+    dir
 }
 
 async fn run(client: &ModelClient, root: &Path) -> (RunEnd, AgentThread) {

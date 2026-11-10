@@ -12,9 +12,8 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
-fn repo(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("connor-acp-stdio-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+fn repo(tag: &str) -> connor_backend::scope::TestRepo {
+    let dir = connor_backend::scope::TestRepo::new(&format!("acp-stdio-{tag}")).canonical();
     std::fs::create_dir_all(dir.join("a")).unwrap();
     std::fs::create_dir_all(dir.join("b")).unwrap();
     std::fs::write(dir.join("AGENTS.md"), "Root rule: keep files short.\n").unwrap();
@@ -41,7 +40,7 @@ fn repo(tag: &str) -> PathBuf {
             .unwrap();
         assert!(status.success());
     }
-    dir.canonicalize().unwrap()
+    dir
 }
 
 fn fixture() -> PathBuf {
@@ -97,11 +96,10 @@ fn sessions_without_ambient_trust(repo: &Path, home: &Path, extra_args: &[&str])
     (created, loaded)
 }
 
-fn home(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("connor-acp-home-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+fn home(tag: &str) -> connor_backend::scope::TestRepo {
+    let dir = connor_backend::scope::TestRepo::new(&format!("acp-home-{tag}")).canonical();
     std::fs::create_dir_all(dir.join(".connor")).unwrap();
-    dir.canonicalize().unwrap()
+    dir
 }
 
 #[test]
@@ -123,7 +121,7 @@ fn a_saved_trust_record_or_the_trust_flag_opens_a_session() {
     let saved_home = home("saved");
     std::fs::write(
         saved_home.join(".connor/trusted-repos.json"),
-        json!({ "repos": [repo_saved] }).to_string(),
+        json!({ "repos": [repo_saved.to_path_buf()] }).to_string(),
     )
     .unwrap();
     let (created, _) = sessions_without_ambient_trust(&repo_saved, &saved_home, &[]);

@@ -86,8 +86,7 @@ mod tests {
 
     #[test]
     fn lists_components_with_titles_spec_files_and_file_findings() {
-        let dir = std::env::temp_dir().join(format!("connor-list-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scope::TestRepo::new("list-test");
         for (path, text) in [
             (
                 ".connor.jsonc",

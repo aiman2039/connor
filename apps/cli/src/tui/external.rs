@@ -125,11 +125,10 @@ pub mod tests {
 
     #[test]
     fn edits_the_text_and_keeps_it_on_a_failed_exit() {
-        let dir = std::env::temp_dir().join(format!("connor-ed-test-{}", std::process::id()));
+        let dir = connor_backend::scope::TestRepo::new("ed-test");
         let ok = ExternalEditor::pick(None, Some(fake_editor(&dir, true)));
         assert_eq!(ok.edit("draft").unwrap().as_deref(), Some("draft and more"));
         let fail = ExternalEditor::pick(None, Some(fake_editor(&dir, false)));
         assert_eq!(fail.edit("draft").unwrap(), None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

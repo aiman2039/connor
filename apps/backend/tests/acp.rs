@@ -43,15 +43,8 @@ fn fixture_dir() -> PathBuf {
 }
 
 /// A fresh git repo with one commit: root rules, folders `a` and `b`.
-fn repo(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "connor-acp-it-{tag}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+fn repo(tag: &str) -> connor_backend::scope::TestRepo {
+    let dir = connor_backend::scope::TestRepo::new(&format!("acp-it-{tag}")).canonical();
     std::fs::create_dir_all(dir.join("a")).unwrap();
     std::fs::create_dir_all(dir.join("b")).unwrap();
     std::fs::write(dir.join("AGENTS.md"), "Root rule: keep files short.\n").unwrap();
@@ -78,7 +71,7 @@ fn repo(tag: &str) -> PathBuf {
             .unwrap();
         assert!(status.success(), "git {args:?}");
     }
-    dir.canonicalize().unwrap()
+    dir
 }
 
 /// Where the session's thread works: its worktree, or the repo when worktrees are off.

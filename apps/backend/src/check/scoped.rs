@@ -215,8 +215,7 @@ mod tests {
 
     #[test]
     fn component_findings_filter_a_real_report() {
-        let root = std::env::temp_dir().join(format!("connor-check-scoped-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::scope::TestRepo::new("check-scoped");
         for dir in ["a", "b"] {
             std::fs::create_dir_all(root.join(dir)).unwrap();
             std::fs::write(root.join(dir).join(crate::scope::META_FILE), "{ broken").unwrap();

@@ -748,8 +748,7 @@ mod tests {
 
     #[test]
     fn preview_reads_repo_files_and_refuses_the_rest() {
-        let dir = std::env::temp_dir().join(format!("connor-preview-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scope::TestRepo::new("preview");
         std::fs::create_dir_all(dir.join("a")).unwrap();
         std::fs::write(dir.join("a/.connor.jsonc"), "{ \"title\": \"A\" }").unwrap();
         std::fs::write(dir.join(".env"), "SECRET=1").unwrap();

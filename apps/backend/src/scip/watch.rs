@@ -290,15 +290,14 @@ mod tests {
     use super::*;
     use crate::scip::background::tests::FakeRunner;
 
-    fn fixture(name: &str, files: &[(&str, &str)]) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("connor-watch-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn fixture(name: &str, files: &[(&str, &str)]) -> crate::scope::TestRepo {
+        let dir = crate::scope::TestRepo::new(&format!("watch-{name}")).canonical();
         for (path, body) in files {
             let path = dir.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, body).unwrap();
         }
-        dir.canonicalize().unwrap()
+        dir
     }
 
     #[test]
@@ -416,7 +415,7 @@ mod tests {
         let fake = FakeRunner::default();
         let runner = PlanFromDisk {
             fake: fake.clone(),
-            root: root.clone(),
+            root: root.to_path_buf(),
         };
         let index = ScipIndex::new();
         index.shared.pass(&runner);
@@ -432,7 +431,7 @@ mod tests {
         }
         let started = WatchHelpers::start(WatchInput {
             shared: Arc::clone(&index.shared),
-            root: root.clone(),
+            root: root.to_path_buf(),
             runner: Box::new(runner),
             quiet: Duration::from_millis(200),
         });

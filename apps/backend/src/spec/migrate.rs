@@ -124,8 +124,7 @@ mod tests {
 
     #[test]
     fn spec_text_and_in_place_strip() {
-        let dir = std::env::temp_dir().join(format!("connor-migrate-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scope::TestRepo::new("migrate-test");
         std::fs::create_dir_all(dir.join("a")).unwrap();
         let raw = "// keep me\n{\n  \"title\": \"A\",\n  \"oneLiner\": \"Does \\\"a\\\"\",\n  \"declaredDeps\": [\"z\", \"b/\"],\n  \"allow\": [{ \"code\": \"C0004\", \"target\": \"c\", \"reason\": \"later\" }],\n  \"status\": \"approved\"\n}\n";
         std::fs::write(dir.join("a/.connor.jsonc"), raw).unwrap();

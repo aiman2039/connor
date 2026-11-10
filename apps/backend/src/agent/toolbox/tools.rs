@@ -954,6 +954,7 @@ pub(crate) mod tests {
             let out = run(&root, ".", "read_file", json!({ "path": "a/link" })).await;
             assert!(content(&out).0.contains("outside the repo"));
         }
+        let _ = std::fs::remove_file(&outside);
     }
 
     #[tokio::test]

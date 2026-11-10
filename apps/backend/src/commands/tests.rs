@@ -187,8 +187,7 @@ fn usage_shows_required_and_optional_args() {
 
 #[test]
 fn catalog_view_carries_the_custom_commands_next_to_the_built_ins() {
-    let dir = std::env::temp_dir().join(format!("connor-catalog-custom-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scope::TestRepo::new("catalog-custom");
     std::fs::create_dir_all(dir.join(".connor/commands")).unwrap();
     std::fs::write(
         dir.join(".connor/commands/ship.md"),

@@ -273,16 +273,12 @@ impl Drop for GroupKiller {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::path::PathBuf;
     use std::time::Instant;
 
     use super::*;
 
-    fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("connor-proc-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn temp(name: &str) -> crate::scope::TestRepo {
+        crate::scope::TestRepo::new(&format!("proc-{name}"))
     }
 
     fn sh(script: &str) -> Vec<String> {

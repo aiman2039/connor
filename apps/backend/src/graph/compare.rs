@@ -141,9 +141,7 @@ mod tests {
 
     #[test]
     fn compares_working_tree_with_a_commit() {
-        let dir = std::env::temp_dir().join(format!("connor-compare-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scope::TestRepo::new("compare-test");
         let run = |args: &[&str]| {
             assert!(
                 Command::new("git")

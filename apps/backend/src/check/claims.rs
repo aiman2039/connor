@@ -638,9 +638,7 @@ mod tests {
 
     #[test]
     fn the_snapshot_changes_with_uncommitted_files_and_specs() {
-        let dir = std::env::temp_dir().join(format!("connor-snapshot-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scope::TestRepo::new("snapshot");
         let init = |args: &[&str]| {
             std::process::Command::new("git")
                 .args(args)

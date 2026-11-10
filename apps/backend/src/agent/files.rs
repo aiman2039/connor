@@ -203,8 +203,7 @@ mod tests {
 
     #[test]
     fn lists_files_git_does_not_ignore() {
-        let dir = std::env::temp_dir().join(format!("connor-files-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scope::TestRepo::new("files");
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::create_dir_all(dir.join("build")).unwrap();
         std::fs::write(dir.join(".gitignore"), "build/\n*.log\n").unwrap();
