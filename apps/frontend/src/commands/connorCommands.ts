@@ -35,7 +35,7 @@ export interface IndexState {
   lastError?: string | null;
 }
 
-/** GET /api/check?scope=…|component=… */
+/** GET /api/check?scope=…|component=…[&thread=…] */
 export interface ComponentCheck {
   component: string;
   diagnostics: CheckDiagnostic[];
@@ -46,17 +46,20 @@ export interface ComponentCheck {
 export type ConnorView = { kind: 'requests' } | { kind: 'check'; component?: string; nonce: number } | { kind: 'scope'; nonce: number } | { kind: 'review'; nonce: number };
 
 export const connorApi = {
-  /** `connor check` (all stages) for the component that holds `scope`, or the named one. */
-  check: (scope: string, component?: string) => get<ComponentCheck>(checkUrl(scope, component)),
+  /** `connor check` (all stages) for the component that holds `scope`, or the named one,
+   *  in the checkout of `thread` (its worktree) when given. */
+  check: (scope: string, component?: string, thread?: string) => get<ComponentCheck>(checkUrl(scope, component, thread)),
   grants: (thread: string) => get<ScopeView>(`/api/agent/threads/${thread}/grants`),
   revokeGrant: (thread: string, grant: Pick<ScopeGrant, 'kind' | 'value'>) =>
     del<ScopeView>(`/api/agent/threads/${thread}/grants`, { kind: grant.kind, value: grant.value }),
 };
 
-/** The `/api/check` URL: a named component wins over the thread's scope. */
-export function checkUrl(scope: string, component?: string): string {
+/** The `/api/check` URL: a named component wins over the thread's scope. With `thread`
+ *  the server checks that thread's worktree, not the main tree. */
+export function checkUrl(scope: string, component?: string, thread?: string): string {
   const named = component?.trim();
-  return named ? `/api/check?component=${encodeURIComponent(named)}` : `/api/check?scope=${encodeURIComponent(scope)}`;
+  const url = named ? `/api/check?component=${encodeURIComponent(named)}` : `/api/check?scope=${encodeURIComponent(scope)}`;
+  return thread ? `${url}&thread=${encodeURIComponent(thread)}` : url;
 }
 
 /** `accept abc` → `{ action: 'accept', rest: 'abc' }`; empty → no action. */

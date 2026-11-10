@@ -443,31 +443,36 @@ impl RouteHelpers {
     /// and the parsed specs (flows). Runs on a blocking thread; reuses the SCIP cache.
     /// `GET /api/check`: every finding. `?component=<folder>` keeps that component's
     /// findings (it must be a component); `?scope=<folder>` keeps those of the component
-    /// that holds the folder. Both add `component` to the reply.
+    /// that holds the folder. Both add `component` to the reply. `?thread=<id>` checks
+    /// that thread's worktree (see [`crate::check::CheckHistory::run_all`]).
     async fn run_check(
         State(state): State<Arc<SharedState>>,
         Query(query): Query<CheckQuery>,
     ) -> Result<Json<CheckReply>, BackendError> {
         let target = query.target();
+        let worktree = match query.thread.as_deref() {
+            Some(id) => ThreadStore::new(&state.workspace_root)
+                .worktree_root(&Self::canonical_root(&state)?, id)?,
+            None => None,
+        };
+        // A worktree's index has no live state: the server watches the main tree only.
+        let fresh = ScipIndex::new();
+        let live = if worktree.is_some() {
+            &fresh
+        } else {
+            &state.scip
+        };
         let worker = Arc::clone(&state);
-        let report = tokio::task::spawn_blocking(move || {
-            let report = crate::check::CheckHelpers::run(
-                &worker.workspace_root,
-                &worker.scip,
-                crate::check::CheckMode::AllStages,
-            )?;
-            // The findings trend of the chart; a failed save never fails the check.
-            if let Err(err) = crate::check::CheckHistory::record(&worker.workspace_root, &report) {
-                tracing::warn!("cannot save the check history: {err}");
-            }
-            Ok::<_, BackendError>(report)
+        let report = tokio::task::spawn_blocking(move || match &worktree {
+            Some(root) => crate::check::CheckHistory::run_all(root, None),
+            None => crate::check::CheckHistory::run_all(&worker.workspace_root, Some(&worker.scip)),
         })
         .await
         .map_err(|err| BackendError::Provider {
             reason: format!("check task failed: {err}"),
         })??;
         let Some(target) = target else {
-            return Ok(Json(Self::check_reply(&state, report)));
+            return Ok(Json(Self::check_reply(live, report)));
         };
         let components = report.components.clone();
         let index = report.index.clone();
@@ -477,7 +482,7 @@ impl RouteHelpers {
         let coverage = report.coverage.clone();
         let found = crate::check::CheckHelpers::component_findings(report, &target)?;
         let mut reply = Self::check_reply(
-            &state,
+            live,
             crate::check::CheckReport {
                 components,
                 diagnostics: found.diagnostics,
@@ -525,11 +530,11 @@ impl RouteHelpers {
         .map_err(|err| BackendError::Provider {
             reason: format!("evidence task failed: {err}"),
         })??;
-        Ok(Json(Self::check_reply(&state, report)))
+        Ok(Json(Self::check_reply(&state.scip, report)))
     }
 
-    fn check_reply(state: &SharedState, report: crate::check::CheckReport) -> CheckReply {
-        let index = state.scip.annotate(report.index.clone());
+    fn check_reply(scip: &ScipIndex, report: crate::check::CheckReport) -> CheckReply {
+        let index = scip.annotate(report.index.clone());
         CheckReply::new(report, index)
     }
 

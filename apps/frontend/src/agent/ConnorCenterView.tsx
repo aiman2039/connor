@@ -156,13 +156,13 @@ function CheckView({ thread, component, onOpenFile }: { thread: AgentThreadView;
   useEffect(() => {
     let live = true;
     connorApi
-      .check(thread.scope, component)
+      .check(thread.scope, component, thread.id)
       .then((r) => live && setResult(r))
       .catch((e) => live && setError(describeError(e)));
     return () => {
       live = false;
     };
-  }, [thread.scope, component]);
+  }, [thread.scope, thread.id, component]);
   const findings = result?.diagnostics ?? [];
   const open = (i: number) => {
     const d = findings[i];

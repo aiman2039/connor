@@ -718,6 +718,17 @@ impl ThreadStore {
         })
     }
 
+    /// The worktree folder thread `id` works in, `None` for a thread in the main tree at
+    /// `root`. A missing worktree folder is restored from the thread's branch.
+    pub fn worktree_root(&self, root: &Path, id: &str) -> Result<Option<PathBuf>, StoreError> {
+        let Some(worktree) = self.header(id)?.worktree else {
+            return Ok(None);
+        };
+        WorktreeHelpers::thread_root(root, Some(&worktree))
+            .map(Some)
+            .map_err(|err| Self::io(&root.join(&worktree.path), std::io::Error::other(err)))
+    }
+
     /// Headers of all saved threads, oldest first.
     pub fn list(&self) -> Result<Vec<ThreadHeader>, StoreError> {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {

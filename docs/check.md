@@ -253,7 +253,8 @@ and `/check` in the TUI read the same list.
 
 ## Findings trend
 
-Each `connor check` run that reaches the last stage, and each `GET /api/check`, saves the
+Each `connor check` run that reaches the last stage, and each `GET /api/check` (not one
+with `thread`, which checks a thread's worktree), saves the
 finding count per component under HEAD in `.connor-cache/check-history.json` (local,
 git-ignored by `connor init`; the newest 200 commits are kept). A run with uncommitted
 changes is marked `dirty` and does not replace a clean run of the same commit. A run that

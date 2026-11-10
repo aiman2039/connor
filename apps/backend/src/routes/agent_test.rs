@@ -1532,3 +1532,61 @@ async fn a_thread_runs_on_a_named_api_instance_with_its_own_key_only() {
     let report = crate::agent::UsageReport::of(&listed, crate::llm::PriceTable::current());
     assert_eq!(report.instances[0].instance, "openrouter:work");
 }
+
+/// `GET /api/check?thread=` checks the thread's worktree, not the main tree.
+#[tokio::test]
+async fn the_check_route_checks_the_thread_worktree() {
+    let root = git_repo();
+    write(
+        &root,
+        "a/.connor.jsonc",
+        "{ \"title\": \"A\", \"oneLiner\": \"the a\" }\n",
+    );
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "component a"]);
+    let state = SharedState::new(root.to_path_buf(), scripted(&[]));
+    let new_thread = |worktree: bool| {
+        let state = Arc::clone(&state);
+        async move {
+            let body = json!({ "scope": "a", "goal": "g", "worktree": worktree });
+            let (status, created) = call(state, "POST", "/api/agent/threads", Some(body)).await;
+            assert_eq!(status, 200, "{created}");
+            created
+        }
+    };
+    let created = new_thread(true).await;
+    let id = created["id"].as_str().unwrap().to_string();
+    let dir = root.join(created["worktree"]["path"].as_str().unwrap());
+    write(&dir, "a/.connor.jsonc", "{ broken");
+    let check = |query: String| {
+        let state = Arc::clone(&state);
+        async move {
+            call(
+                state,
+                "GET",
+                &format!("/api/check?component=a{query}"),
+                None,
+            )
+            .await
+        }
+    };
+    let broken = |reply: &Value| {
+        reply["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["file"] == json!("a/.connor.jsonc"))
+    };
+    let (status, main) = check(String::new()).await;
+    assert_eq!(status, 200, "{main}");
+    assert!(!broken(&main), "{main}");
+    let (status, thread) = check(format!("&thread={id}")).await;
+    assert_eq!(status, 200, "{thread}");
+    assert_eq!(thread["component"], json!("a"));
+    assert!(broken(&thread), "{thread}");
+    let plain = new_thread(false).await;
+    let (status, reply) = check(format!("&thread={}", plain["id"].as_str().unwrap())).await;
+    assert_eq!(status, 200, "{reply}");
+    assert!(!broken(&reply), "{reply}");
+    assert_eq!(check("&thread=nope".to_string()).await.0, 404);
+}

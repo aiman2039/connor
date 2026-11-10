@@ -9,8 +9,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use super::CheckReport;
+use super::{CheckHelpers, CheckMode, CheckReport};
 use crate::error::BackendError;
+use crate::scip::ScipIndex;
 use crate::scope::GitHelpers;
 
 /// The history file format version.
@@ -67,6 +68,26 @@ pub struct FindingsTrend {
 pub struct CheckHistory;
 
 impl CheckHistory {
+    /// Every stage in `workspace_root`, as `GET /api/check` shows it. With `main` (the
+    /// server's index of the main tree) the run is saved in the findings trend; a failed
+    /// save never fails the check. Without it the run is a thread worktree's: a fresh index
+    /// (built or read from that checkout's own cache, like the turn gate), not saved, since
+    /// the trend follows the main tree.
+    pub fn run_all(
+        workspace_root: &Path,
+        main: Option<&ScipIndex>,
+    ) -> Result<CheckReport, BackendError> {
+        let fresh = ScipIndex::new();
+        let report =
+            CheckHelpers::run(workspace_root, main.unwrap_or(&fresh), CheckMode::AllStages)?;
+        if main.is_some()
+            && let Err(err) = Self::record(workspace_root, &report)
+        {
+            tracing::warn!("cannot save the check history: {err}");
+        }
+        Ok(report)
+    }
+
     /// Saves the report's counts under its HEAD. Returns false (nothing saved) for a run
     /// that stopped before the last stage or outside git. A run with uncommitted changes
     /// does not replace a clean run of the same commit.
