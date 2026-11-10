@@ -4,8 +4,14 @@
 
 mod claims;
 pub(super) mod explain;
+mod guard;
+mod run;
 
+pub use claims::EvidenceSummary;
 pub(super) use claims::{StatementClaims, StatementInput};
+pub use guard::EvidenceGuard;
+use run::{EvidenceHelpers, EvidenceOutcome, EvidenceRun, Targets, TestTarget};
+pub use run::{EvidenceMode, EvidenceRunner, RunOutput};
 
 use super::claims::{WitnessHop, Witnesses};
 use super::components::{Component, ComponentHelpers};
@@ -18,9 +24,35 @@ use crate::spec::{ClaimIds, Endpoint, Evidence, EvidenceTest, Holds, SPEC_FILE};
 type HoldsCheck<'a> = super::machines::MachineCheck<'a>;
 
 /// The evidence findings, and where each usable test is (by statement claim id).
-pub(super) struct HoldsOutcome {
-    pub(super) findings: Vec<Diagnostic>,
+struct HoldsOutcome {
+    findings: Vec<Diagnostic>,
+    witnesses: Witnesses,
+    /// How to run each usable test, by statement claim id.
+    targets: Targets,
+}
+
+/// What the flow stage gives the claims: witness paths and the evidence results.
+#[derive(Default)]
+pub(super) struct StageExtras {
     pub(super) witnesses: Witnesses,
+    /// Whether this check runs the evidence tests.
+    pub(super) mode: EvidenceMode,
+    pub(super) evidence: EvidenceOutcome,
+}
+
+impl StageExtras {
+    pub(super) fn new(mode: &EvidenceMode) -> Self {
+        Self {
+            mode: mode.clone(),
+            ..Self::default()
+        }
+    }
+}
+
+/// A usable `by` test: where it is, and how to run it.
+struct Usable {
+    hop: WitnessHop,
+    target: TestTarget,
 }
 
 pub(super) struct HoldsHelpers;
@@ -50,12 +82,35 @@ impl HoldsHelpers {
         out
     }
 
-    /// C0029 for each `by` line that names no test of the component that runs; the
-    /// location of each test that does.
-    pub(super) fn check(input: &HoldsCheck<'_>) -> HoldsOutcome {
+    /// C0029 for each `by` line that names no test of the component that runs, and C0032
+    /// for each evidence test that fails (cached passes; runs with `--evidence`). Fills the
+    /// witnesses (where each test is) and the evidence results of `extras`.
+    pub(super) fn check(
+        input: &HoldsCheck<'_>,
+        edges: &[super::deps::Edge],
+        extras: &mut StageExtras,
+    ) -> Vec<Diagnostic> {
+        let mut outcome = Self::usable_tests(input);
+        let evidence = EvidenceHelpers::run(&EvidenceRun {
+            workspace_root: input.workspace_root,
+            components: input.components,
+            edges,
+            targets: &outcome.targets,
+            mode: &extras.mode,
+        });
+        outcome.findings.extend(evidence.findings.iter().cloned());
+        extras.witnesses.extend(outcome.witnesses);
+        extras.evidence = evidence;
+        outcome.findings
+    }
+
+    /// C0029 for each `by` line that names no usable test; the location and the run
+    /// target of each test that is.
+    fn usable_tests(input: &HoldsCheck<'_>) -> HoldsOutcome {
         let mut out = HoldsOutcome {
             findings: Vec::new(),
             witnesses: Witnesses::new(),
+            targets: Targets::new(),
         };
         for component in input.components {
             let Some(spec) = &component.spec else {
@@ -63,10 +118,13 @@ impl HoldsHelpers {
             };
             let file = ComponentHelpers::rel_file(&component.folder, SPEC_FILE);
             for holds in &spec.holds {
-                let mut tests = Vec::new();
+                let (mut tests, mut targets) = (Vec::new(), Vec::new());
                 for evidence in &holds.by {
                     match Self::usable(input, &component.folder, evidence) {
-                        Ok(hop) => tests.push(hop),
+                        Ok(usable) => {
+                            tests.push(usable.hop);
+                            targets.push((evidence.line, usable.target));
+                        }
                         Err(problem) => out.findings.push(Self::finding(
                             &file,
                             &component.folder,
@@ -76,8 +134,9 @@ impl HoldsHelpers {
                         )),
                     }
                 }
-                out.witnesses
-                    .insert(ClaimIds::statement(&component.folder, &holds.text), tests);
+                let id = ClaimIds::statement(&component.folder, &holds.text);
+                out.targets.insert(id.clone(), targets);
+                out.witnesses.insert(id, tests);
             }
         }
         out
@@ -111,7 +170,7 @@ impl HoldsHelpers {
         input: &HoldsCheck<'_>,
         component: &str,
         evidence: &Evidence,
-    ) -> Result<WitnessHop, String> {
+    ) -> Result<Usable, String> {
         match &evidence.test {
             EvidenceTest::Symbol { endpoint } => Self::rust_test(input, component, endpoint),
             EvidenceTest::Titled { file, title } => {
@@ -135,7 +194,7 @@ impl HoldsHelpers {
         input: &HoldsCheck<'_>,
         component: &str,
         endpoint: &Endpoint,
-    ) -> Result<WitnessHop, String> {
+    ) -> Result<Usable, String> {
         let folder = endpoint.folder.as_str();
         if !input.folders.contains(&folder) {
             return Err(format!("names `{folder}`, which is not a component"));
@@ -158,15 +217,20 @@ impl HoldsHelpers {
         if let Some(problem) = attributes.problem(name) {
             return Err(problem);
         }
-        Ok(WitnessHop {
-            from: None,
-            from_name: None,
-            from_folder: None,
-            to: symbol.id.clone(),
-            to_name: name.to_string(),
-            to_folder: Some(folder.to_string()),
-            file: symbol.file.clone(),
-            line: symbol.line,
+        let target = TestTarget::rust(&symbol.symbol)
+            .ok_or_else(|| format!("names `{name}`, whose package the index does not name"))?;
+        Ok(Usable {
+            hop: WitnessHop {
+                from: None,
+                from_name: None,
+                from_folder: None,
+                to: symbol.id.clone(),
+                to_name: name.to_string(),
+                to_folder: Some(folder.to_string()),
+                file: symbol.file.clone(),
+                line: symbol.line,
+            },
+            target,
         })
     }
 
@@ -207,7 +271,7 @@ impl HoldsHelpers {
         component: &str,
         file: &str,
         title: &str,
-    ) -> Result<WitnessHop, String> {
+    ) -> Result<Usable, String> {
         let owner = DependencyHelpers::owner(input.folders, file).unwrap_or(".");
         Self::within(component, owner)?;
         let name = file.rsplit('/').next().unwrap_or(file);
@@ -219,15 +283,18 @@ impl HoldsHelpers {
         let source = std::fs::read_to_string(input.workspace_root.join(file))
             .map_err(|_| format!("names `{file}`, which does not exist"))?;
         match TitledTests::find(&source, title) {
-            Some((TitledState::Runs, line)) => Ok(WitnessHop {
-                from: None,
-                from_name: None,
-                from_folder: None,
-                to: format!("{file} {title}"),
-                to_name: title.to_string(),
-                to_folder: Some(owner.to_string()),
-                file: file.to_string(),
-                line,
+            Some((TitledState::Runs, line)) => Ok(Usable {
+                hop: WitnessHop {
+                    from: None,
+                    from_name: None,
+                    from_folder: None,
+                    to: format!("{file} {title}"),
+                    to_name: title.to_string(),
+                    to_folder: Some(owner.to_string()),
+                    file: file.to_string(),
+                    line,
+                },
+                target: TestTarget::vitest(input.workspace_root, file, title),
             }),
             Some((TitledState::Skipped(call), _)) => Err(format!("is skipped (`{call}`)")),
             None => Err(format!(
@@ -514,7 +581,7 @@ mod tests {
             "component a\nholds \"x\"\n  by a/web/x.test.ts \"keeps\"\n  by a/web/x.test.ts \"later\"\n  by a/web/x.ts \"keeps\"\n  by b/y.test.ts \"keeps\"\n  by a/web/none.test.ts \"keeps\"\n  by a/web/x.test.ts \"gone\"\n",
         )];
         let graph = crate::scip::ScipGraph::default();
-        let outcome = HoldsHelpers::check(&HoldsCheck {
+        let outcome = HoldsHelpers::usable_tests(&HoldsCheck {
             workspace_root: &dir,
             components: &components,
             folders: &["a", "b"],

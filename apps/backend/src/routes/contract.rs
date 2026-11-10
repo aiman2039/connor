@@ -60,6 +60,7 @@ fn typescript() -> String {
         crate::check::Snapshot,
         crate::check::ClaimKind,
         crate::check::WitnessHop,
+        crate::check::EvidenceSummary,
         crate::check::HistoryEntry,
         crate::check::TrendCommit,
         crate::check::FindingsTrend,

@@ -1,7 +1,19 @@
 //! `--explain` pages for the statement codes: `holds` evidence (C0029, C0030) and the old
 //! prose `spec` field (C0031).
 
-pub(in crate::check) const C0029: &str = r#"C0029: a `holds` evidence line names no usable test.
+use super::super::diagnostic::Code;
+
+/// The `--explain` page of a statement code (C0029 to C0032).
+pub(in crate::check) fn page(code: Code) -> &'static str {
+    match code {
+        Code::C0029 => C0029,
+        Code::C0030 => C0030,
+        Code::C0031 => C0031,
+        _ => C0032,
+    }
+}
+
+const C0029: &str = r#"C0029: a `holds` evidence line names no usable test.
 
 A `holds "<statement>"` says what the component does; each indented `by` line names one
 test that proves it:
@@ -40,8 +52,8 @@ component. If no test proves the statement yet, write it as
 rule can express is that rule, not a `holds`: "No dependency on the check module" is
 `never apps/backend/src/check`; "Pure: no I/O" is `effects none`.
 
-This check does not run the tests: a usable `holds` has the verdict `unchecked`
-(evidence not run) in the claims list.
+A plain `connor check` does not run the tests: a usable `holds` is `unchecked`
+(evidence not run) unless a pass is cached; `--evidence` runs them (C0032 for a failure).
 
 Suppress: you cannot suppress C0029. Write `unverified … reason "…"` instead; the reason
 is in the spec, where a reviewer sees it.
@@ -50,7 +62,7 @@ Stage: 4 of 4 (flows). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.
 "#;
 
-pub(in crate::check) const C0030: &str = r#"C0030: a `holds` statement has no `by` line.
+const C0030: &str = r#"C0030: a `holds` statement has no `by` line.
 
 `holds "<statement>"` claims that the component keeps a behaviour, and its `by` lines
 name the tests that prove it. Without a `by` line the statement is prose again.
@@ -76,7 +88,7 @@ Stage: 2 of 4 (intent). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.
 "#;
 
-pub(in crate::check) const C0031: &str = r#"C0031: a `.connor.jsonc` still has prose `spec` statements (warning).
+const C0031: &str = r#"C0031: a `.connor.jsonc` still has prose `spec` statements (warning).
 
 The `spec` array of `.connor.jsonc` holds statements that nothing checks. They now
 belong in the ```connor block of `.connor.md`: as `holds "<statement>"` with `by` lines
@@ -98,5 +110,44 @@ evidence, a structural rule (`never`, `effects`), or prose in the Markdown part.
 Suppress: you cannot suppress C0031. It is a warning and does not fail the check.
 
 Stage: 1 of 4 (metadata). By default, `connor check` stops after the first stage
+with findings; `connor check --all` runs every stage.
+"#;
+
+const C0032: &str = r#"C0032: a `holds` evidence test fails.
+
+`connor check --evidence` runs the `by` tests of every `holds` statement (Rust tests with
+`cargo test -p <package> -- --exact <path>`, one run per package; vitest tests with
+`npx vitest run <file> -t <title>`) through the agent's sandbox: the repo is read-only
+except `target`, `.connor-cache` and the toolchain caches. A test that fails, is ignored or
+does not build gives C0032 at its `by` line, with the end of its output. Every `by` test
+that passes at the current code makes the statement `proven`; a test with no result is
+`unchecked` (`evidence not run`). A pass is kept in `.connor-cache/evidence/` while the
+test, the toolchain files (`rust-toolchain.toml`, `Cargo.lock`, `package-lock.json`) and
+the sources of the component and of the components it depends on are unchanged, so a
+plain `connor check` shows it as `proven` without running anything. Evidence runs only in
+a trusted repo.
+
+The turn gate runs the evidence of the components a turn touched after the structural
+check passes. A failing test blocks the turn like any new finding: the model is sent back
+once, then the run pauses for the user (allow overrides).
+
+Why it matters: a statement is only true while the test that proves it passes.
+
+Example:
+
+    a/.connor.md:
+      holds "A dry run writes nothing"
+        by a.tests::dry_run_writes_nothing
+
+    error[C0032]: `holds "A dry run writes nothing"`: the test `fix::tests::dry_run_writes_nothing` fails
+      --> a/.connor.md:7
+
+Fix: change the code so the statement holds again. Changing the test that proves a
+statement is a spec change: the agent asks for approval and names the statement.
+
+Suppress: you cannot suppress C0032. If the statement is no longer true, change the spec:
+remove the `holds` or write it as `unverified` (both are `Weakens:` in the approval).
+
+Stage: 4 of 4 (flows). By default, `connor check` stops after the first stage
 with findings; `connor check --all` runs every stage.
 "#;

@@ -131,6 +131,7 @@ import {
 import { META_FILE, SPEC_FILE, componentFile } from './files/componentFiles.js';
 import { ClaimsPanel } from './claims/ClaimsPanel.js';
 import { ClaimsFooter } from './claims/CountLinks.js';
+import { useEvidenceRun } from './claims/useEvidenceRun.js';
 import { NO_FILTER, hiddenFilterName, type ClaimsFilter, type ShowAction } from './claims/panel.js';
 import { useClaimsFilter } from './claims/useClaimsFilter.js';
 import { visibleOwner } from './chart/chartView.js';
@@ -345,6 +346,7 @@ export default function App() {
     setToasts((prev) => pushToast(prev, text, level, id, Date.now()));
   }, []);
   const notifyError = useCallback((e: unknown) => notify(describeError(e), 'error'), [notify]);
+  const evidenceRun = useEvidenceRun(setCheckData, notifyError);
   const dismissToast = useCallback((id: number) => setToasts((prev) => prev.filter((t) => t.id !== id)), []);
   // Drop faded notices when the next one expires.
   useEffect(() => {
@@ -1541,7 +1543,7 @@ export default function App() {
     setRightTab('inspector');
   };
 
-  const claimRules = { check: checkData, checking, visible: visibleFolders, runCheck: () => void refreshCheck(), onOpen: openFileAt };
+  const claimRules = { check: checkData, checking, visible: visibleFolders, runCheck: () => void refreshCheck(), onOpen: openFileAt, runEvidence: evidenceRun.run, runningEvidence: evidenceRun.running };
   /** A claim's `Select` / `Show` in the Claims tab; the tab stays open. */
   const runClaimAction = (action: ShowAction) => {
     const idOf = (folder: string) => visibleNodes.find((n) => n.folder === folder)?.id;
@@ -2668,7 +2670,7 @@ export default function App() {
                   </span>
                 )}
                 {threadView && ` · ${threadSummary(threadView)}`}
-                {overlayActive && claimCount > 0 && claimPlacements && <ClaimsFooter claims={checkData.claims} placements={claimPlacements} onPick={openClaims} />}
+                {overlayActive && claimCount > 0 && claimPlacements && <ClaimsFooter claims={checkData.claims} placements={claimPlacements} evidence={checkData.evidence} onPick={openClaims} />}
                 {boundariesOn && !boundaryOf && ` · ${boundaryCount(checkData.claims, visibleFolders)} boundaries (select a card)`}
               </span>
               <ChartLegend groups={lensLegend(view, { code: overview && depEdges.length > 0, proposals: proposals.size, upward: upward?.size ?? 0, uncounted })} />

@@ -7,6 +7,7 @@ import {
   HIDDEN_CARDS,
   NO_FILTER,
   ROLE_FILTER,
+  evidenceLinks,
   filterClaims,
   hiddenFilterName,
   placementLinks,
@@ -111,5 +112,16 @@ describe('showAction', () => {
     expect(hiddenFilterName(true, true)).toBe(ROLE_FILTER);
     expect(hiddenFilterName(false, true)).toBe(HIDDEN_CARDS);
     expect(hiddenFilterName(false, false)).toBe(DRILL_LEVEL);
+  });
+});
+
+describe('evidenceLinks', () => {
+  it('counts the holds evidence and opens the holds claims of that verdict', () => {
+    expect(evidenceLinks(undefined)).toEqual([]);
+    expect(evidenceLinks({ passed: 0, failed: 0, notRun: 0 })).toEqual([]);
+    expect(evidenceLinks({ passed: 2, failed: 1, notRun: 0 })).toEqual([
+      { text: '2 passed', filter: { kind: 'holds', verdict: 'proven' } },
+      { text: '1 failed', filter: { kind: 'holds', verdict: 'violated' } },
+    ]);
   });
 });

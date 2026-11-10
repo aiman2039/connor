@@ -1,4 +1,4 @@
-import type { CheckClaim } from '../api/types.js';
+import type { CheckClaim, EvidenceSummary } from '../api/types.js';
 import { visibleOwner } from '../chart/chartView.js';
 import { CLEAR_NEVER, FLOW_NOT_SELECTED, type Placement } from '../chart/claims.js';
 
@@ -78,6 +78,18 @@ export function verdictLinks(claims: readonly CheckClaim[]): CountLink[] {
   return VERDICTS.map((state) => ({ state, n: claims.filter((c) => c.verdict.state === state).length }))
     .filter(({ n }) => n > 0)
     .map(({ state, n }) => ({ text: `${n} ${state}`, filter: { verdict: state } }));
+}
+
+/** `2 passed`, `1 failed`, `3 not run` of the `holds` evidence (the footer's evidence
+ *  part); empty without statements. Each opens the `holds` claims of that verdict. */
+export function evidenceLinks(evidence: EvidenceSummary | undefined): CountLink[] {
+  if (!evidence) return [];
+  const parts: [number, string, string][] = [
+    [evidence.passed, 'passed', 'proven'],
+    [evidence.failed, 'failed', 'violated'],
+    [evidence.notRun, 'not run', 'unchecked'],
+  ];
+  return parts.filter(([n]) => n > 0).map(([n, text, verdict]) => ({ text: `${n} ${text}`, filter: { kind: 'holds', verdict } }));
 }
 
 /** `drawn 40`, `rolled 3`, `hidden 12`, then one link per hiding filter (the footer's

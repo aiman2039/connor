@@ -146,6 +146,8 @@ export const api = {
     post<{ request: ChangeRequest; thread: AgentThreadView }>(`/api/requests/${id}/accept`),
   dismissRequest: (id: string) => post<ChangeRequest>(`/api/requests/${id}/dismiss`),
   check: () => get<CheckResponse>('/api/check'),
+  /** The check with the `holds` evidence of `component` (all when absent) run on the server. */
+  runEvidence: (component?: string) => post<CheckResponse>('/api/check/evidence', { component }),
   heat: () => get<HeatReport>('/api/heat'),
   /** Saved check runs of the last `limit` commits, oldest first. */
   checkHistory: (limit = 20) => get<FindingsTrend>(`/api/check/history?limit=${limit}`),

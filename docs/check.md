@@ -26,9 +26,17 @@ The check runs four stages in order and stops after the first stage with finding
 | 1 | metadata | C0001, C0002, C0008, C0009, C0014, C0026, C0031 |
 | 2 | intent | C0003, C0006, C0007, C0025, C0030 |
 | 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019, C0020, C0021, C0022, C0023, C0024, C0027, C0028 |
-| 4 | flows | C0011, C0012, C0016, C0017, C0018, C0029 |
+| 4 | flows | C0011, C0012, C0016, C0017, C0018, C0029, C0032 |
 
 `connor check --all` runs every stage and reports every finding.
+
+`connor check --evidence` also runs the tests behind the `holds` statements (see
+`docs/components.md`), in the agent's sandbox and only in a trusted repo; a failing test is
+C0032. CI runs it with `--evidence`. Without the flag the check runs no tests: a statement is
+`proven` only from a pass cached at the current code. `GET /api/check` adds `evidence:
+{ passed, failed, notRun }` (statements, not tests); `POST /api/check/evidence
+{"component"?}` runs the evidence of one component (all when absent) and gives the same
+reply; the chart's `Run evidence` button on a card uses it.
 
 C0007 (unused `allow`) is reported with the stage of the code it names. For example, an
 unused `allow C0004` shows up only once stage 3 runs.
@@ -70,6 +78,7 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0029 | A `holds` evidence line (`by …`) names no usable test: unknown or ambiguous name, a function without `#[test]`, an `#[ignore]`d test or one behind a `#[cfg(...)]` other than `cfg(test)`, a vitest title that is missing or `it.skip` / `it.todo` / `it.fails`, or a test outside the component and its children. | Name the test as it is in the code, or write `unverified "…" reason "…"`. | No | No |
 | C0030 | A `holds` statement has no `by` line. | Add `by` lines, or write `unverified "…" reason "…"`. | No | No |
 | C0031 | Warning: `.connor.jsonc` still has prose `spec` statements. Nothing checks them; they belong in the `.connor.md` block. | Run `connor spec migrate`. | No | No |
+| C0032 | A `holds` evidence test fails (`connor check --evidence`, `POST /api/check/evidence`, the turn gate), with the end of its output. | Fix the code; changing the test is a spec change. | No | No |
 
 The `allow` target is the dependency folder for C0003, C0004, C0005, C0010, C0019 and C0024, the folder
 without `.connor.jsonc` for C0001, the flow name for C0011, the machine name for C0016 and
@@ -190,7 +199,7 @@ per check:
 | `expose` | one `expose <name>, …` line | no other component uses a symbol the component does not expose | - | a name on the line names no symbol, or (first line only) another component uses a hidden symbol (C0019) |
 | `flow_step` | one flow step | a non-test reference exists (`~>`: a chain of calls) | no reference (C0011) | unknown name, ambiguous name, or wrong shape (C0012, C0018) |
 | `transition` | one `machine` transition | it is in the code table | - | it differs from the code (C0016, C0017) |
-| `holds` | `holds "<statement>"` and its `by` tests | the tests passed at the current code (needs a test run; `connor check` alone gives `unchecked` with `why: "evidence not run"`) | - | a `by` line names no usable test (C0029), or there is no `by` line (C0030) |
+| `holds` | `holds "<statement>"` and its `by` tests | every test passed at the current code (`--evidence`, or a cached pass; else `unchecked` with `why: "evidence not run"`) | - | a `by` line names no usable test (C0029), there is no `by` line (C0030), or a test fails (C0032) |
 | `unverified` | `unverified "<statement>" reason "<why>"` | - | - | - (always `unchecked`, with the reason as `why`) |
 
 An `allow` that covers the finding makes the verdict `excepted` with its reason (and its

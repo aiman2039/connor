@@ -15,7 +15,7 @@ use super::checks::ChecksHelpers;
 use super::thread::{AgentThread, ToolCall};
 use super::tools::ToolHelpers;
 use super::worktree::WorktreeHelpers;
-use crate::check::{CheckHelpers, CheckMode, CheckReport, Diagnostic};
+use crate::check::{CheckHelpers, CheckMode, CheckOptions, CheckReport, Diagnostic};
 use crate::config::EnvFlag;
 use crate::scip::ScipIndex;
 use crate::scope::RepoTrust;
@@ -154,7 +154,12 @@ impl TurnGateHelpers {
             touched,
             baseline,
         } = input;
-        let report = match CheckHelpers::run(&workspace_root, &scip, CheckMode::AllStages) {
+        let options = CheckOptions {
+            mode: CheckMode::AllStages,
+            today: crate::spec::SpecDate::today(),
+            evidence: super::SandboxedEvidence::for_touched(&workspace_root, &touched),
+        };
+        let report = match CheckHelpers::run_with(&workspace_root, &scip, &options) {
             Ok(report) => report,
             Err(err) => return GateVerdict::Unverified(format!("the check could not run: {err}")),
         };
@@ -336,6 +341,16 @@ mod tests {
         ]);
         let new = TurnGateHelpers::new_findings(report, &touched, Some(&baseline));
         assert_eq!(new, ["error[C0003] a/new.rs:3: new"]);
+    }
+
+    #[test]
+    fn a_failing_evidence_test_is_always_new() {
+        // The baseline check runs no tests, so a C0032 is never in it.
+        let touched = ["a/x.rs".to_string()];
+        let failing = finding(Code::C0032, "a/.connor.md", "the test `a::t` fails");
+        let new =
+            TurnGateHelpers::new_findings(report(vec![failing]), &touched, Some(&BTreeSet::new()));
+        assert_eq!(new, ["error[C0032] a/.connor.md:3: the test `a::t` fails"]);
     }
 
     #[test]

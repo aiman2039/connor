@@ -261,8 +261,17 @@ unverified "Keeps prompt prefix stable for provider caching" reason "needs a pro
 A statement that a structural rule can express is that rule, not a `holds`: "No dependency
 on the check module" is `never apps/backend/src/check`; "Pure: no I/O" is `effects none`.
 
-`connor check` checks that each `by` test exists and runs (C0029, C0030); it does not run
-the tests, so a usable `holds` is `unchecked` with `why: "evidence not run"`. The agent's
+`connor check` checks that each `by` test exists and runs (C0029, C0030). `connor check
+--evidence` also runs the tests in the agent's sandbox (`cargo test -p <package> --
+--exact <path>`, one run per package; `npx vitest run <file> -t <title>`): every test
+passes → `proven`, one fails → `violated` with C0032 and the end of its output. A pass is
+cached in `.connor-cache/evidence/` while the test, the toolchain files and the sources of
+the component and of the components it depends on are unchanged, so a plain `connor check`
+shows `proven` without running anything, and a statement goes back to `unchecked` (`why:
+"evidence not run"`) after a change until the tests run again. The turn gate runs the
+evidence of the components a turn touched, and a failing test blocks the turn. A write that
+changes the body or attributes of a `by` test asks for approval and names the statement
+(`Weakens: changes the test that proves "…"`); adding tests needs none. The agent's
 system prompt lists the statements of the components from the repo root to its scope. In
 an approval for a spec write, removing a `holds` or a `by` line, or turning a `holds` into
 `unverified`, is under `Weakens:`. The chart shows `holds 3/5` on a card and lists each

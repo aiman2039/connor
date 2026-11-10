@@ -1,5 +1,6 @@
 //! What the model can call: the built-in tools, their sandbox, the todo list and MCP servers.
 
+pub(in crate::agent) mod evidence;
 pub(in crate::agent) mod mcp;
 pub(in crate::agent) mod sandbox;
 pub(in crate::agent) mod todo;

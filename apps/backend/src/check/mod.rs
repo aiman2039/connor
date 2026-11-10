@@ -39,7 +39,8 @@ pub use cycles::{Cycle, CycleEdge};
 use deps::DependencyHelpers;
 pub use diagnostic::{Code, Diagnostic, Stage};
 use drift::DriftHelpers;
-use evidence::HoldsHelpers;
+pub use evidence::{EvidenceGuard, EvidenceMode, EvidenceRunner, EvidenceSummary, RunOutput};
+use evidence::{HoldsHelpers, StageExtras, StatementClaims};
 use exposed::ExposeHelpers;
 use flows::FlowHelpers;
 pub use history::{CheckHistory, FindingsTrend, HistoryEntry, TrendCommit};
@@ -103,6 +104,8 @@ pub struct CheckOptions {
     /// Today's date, `YYYY-MM-DD` (UTC): an `allow` with an earlier `until` has expired.
     /// An input, so the same repo and date always give the same report.
     pub today: String,
+    /// Whether the `holds` evidence tests run (`--evidence`, the turn gate).
+    pub evidence: EvidenceMode,
 }
 
 pub struct CheckHelpers;
@@ -301,6 +304,7 @@ impl CheckHelpers {
         let options = CheckOptions {
             mode,
             today: SpecDate::today(),
+            evidence: EvidenceMode::Cached,
         };
         Self::run_with(workspace_root, scip, &options)
     }
@@ -311,7 +315,7 @@ impl CheckHelpers {
         scip: &ScipIndex,
         options: &CheckOptions,
     ) -> Result<CheckReport, BackendError> {
-        let CheckOptions { mode, today } = options;
+        let CheckOptions { mode, today, .. } = options;
         let folders = ComponentHelpers::scan(workspace_root)?;
         let loaded = ComponentHelpers::load(workspace_root, &folders)?;
         let mut raw = ComponentHelpers::missing_connor(&folders);
@@ -327,13 +331,13 @@ impl CheckHelpers {
         let mut cache: Option<CodeFacts> = None;
         let mut reported = Vec::new();
         let mut stopped_at = None;
-        let mut witnesses = claims::Witnesses::new();
+        let mut extras = StageExtras::new(&options.evidence);
         for stage in Stage::ALL {
             raw.extend(Self::stage_findings(
                 &input,
                 stage,
                 &mut cache,
-                &mut witnesses,
+                &mut extras,
             )?);
             reported = Self::reported(&components, &raw, stage, today);
             if Self::stops(*mode, stage, &reported) {
@@ -343,14 +347,15 @@ impl CheckHelpers {
         }
         reported.sort();
         let cycles = Self::reported_cycles(cache.as_ref(), &reported);
-        let claims = ClaimHelpers::build(&ClaimsInput {
+        let mut claims = ClaimHelpers::build(&ClaimsInput {
             components: &components,
             raw: &raw,
             edges: cache.as_ref().map(|facts| facts.edges.as_slice()),
             stopped_at,
-            witnesses: &witnesses,
+            witnesses: &extras.witnesses,
             today,
         });
+        StatementClaims::apply(&mut claims, &extras.evidence);
         let exceptions = ClaimHelpers::exceptions(&components, &raw, today);
         let fingerprint = cache
             .as_ref()
@@ -489,7 +494,7 @@ impl CheckHelpers {
         input: &StageInput<'_>,
         stage: Stage,
         cache: &mut Option<CodeFacts>,
-        witnesses: &mut claims::Witnesses,
+        extras: &mut StageExtras,
     ) -> Result<Vec<Diagnostic>, BackendError> {
         Ok(match stage {
             Stage::Metadata => Vec::new(),
@@ -513,7 +518,7 @@ impl CheckHelpers {
                 out.extend(LayerHelpers::check(input.components, &facts.edges));
                 let expose = ExposeHelpers::check(input.components, &input.folders, &facts.graph);
                 out.extend(expose.findings);
-                witnesses.extend(expose.witnesses);
+                extras.witnesses.extend(expose.witnesses);
                 out.extend(PackageHelpers::check(&PackageCheck {
                     workspace_root: input.workspace_root,
                     components: input.components,
@@ -532,7 +537,7 @@ impl CheckHelpers {
             Stage::Flows => {
                 let facts = Self::code_facts(input, cache)?;
                 let flows = FlowHelpers::check(input.components, &input.folders, &facts.graph);
-                witnesses.extend(flows.witnesses);
+                extras.witnesses.extend(flows.witnesses);
                 let mut out = flows.findings;
                 let code = MachineCheck {
                     workspace_root: input.workspace_root,
@@ -541,9 +546,7 @@ impl CheckHelpers {
                     graph: &facts.graph,
                 };
                 out.extend(MachineHelpers::check(&code));
-                let holds = HoldsHelpers::check(&code);
-                witnesses.extend(holds.witnesses);
-                out.extend(holds.findings);
+                out.extend(HoldsHelpers::check(&code, &facts.edges, extras));
                 out
             }
         })

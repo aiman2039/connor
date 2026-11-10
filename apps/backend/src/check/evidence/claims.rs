@@ -46,12 +46,57 @@ impl<'a> StatementInput<'a> {
 
 pub(in crate::check) struct StatementClaims;
 
+/// How the `holds` evidence of one check run stands (`GET /api/check` `evidence`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct EvidenceSummary {
+    /// Statements whose every test passed at the current code (run now or cached).
+    pub passed: usize,
+    /// Statements with a test that failed in this run (C0032).
+    pub failed: usize,
+    /// Statements with no result at the current code: evidence not run, or stale.
+    pub not_run: usize,
+}
+
+impl EvidenceSummary {
+    /// The counts over the `holds` claims of a run.
+    pub fn of(claims: &[Claim]) -> Self {
+        let mut out = Self::default();
+        for claim in claims.iter().filter(|c| c.kind == ClaimKind::Holds) {
+            match &claim.verdict {
+                Verdict::Proven => out.passed += 1,
+                // A violated statement with located tests: one of them failed.
+                Verdict::Violated if !claim.witness.is_empty() => out.failed += 1,
+                Verdict::Unchecked { .. } => out.not_run += 1,
+                _ => {}
+            }
+        }
+        out
+    }
+}
+
 impl StatementClaims {
     /// One claim per `holds` and per `unverified` statement of `spec`.
     pub(in crate::check) fn build(spec: &Spec, input: &StatementInput<'_>) -> Vec<Claim> {
         let mut out: Vec<Claim> = spec.holds.iter().map(|h| Self::holds(h, input)).collect();
         out.extend(spec.unverified.iter().map(|u| Self::unverified(u, input)));
         out
+    }
+
+    /// Applies the evidence results: a statement whose every test passed at the current
+    /// key is `proven`; one that did not run says why. A violated claim stays violated.
+    pub(in crate::check) fn apply(claims: &mut [Claim], evidence: &super::run::EvidenceOutcome) {
+        for claim in claims.iter_mut().filter(|c| c.kind == ClaimKind::Holds) {
+            if !matches!(claim.verdict, Verdict::Unchecked { .. }) {
+                continue;
+            }
+            if evidence.proven.contains(&claim.id) {
+                claim.verdict = Verdict::Proven;
+            } else if let Some(why) = evidence.not_run.get(&claim.id) {
+                claim.verdict = Verdict::Unchecked { why: why.clone() };
+            }
+        }
     }
 
     /// `; holds: 12 proven, 0 violated, 3 not run; 40 unverified`, empty without statements.
@@ -99,18 +144,22 @@ impl StatementClaims {
     /// the tests, so no result is known.
     fn holds(holds: &Holds, input: &StatementInput<'_>) -> Claim {
         let finding = input.raw.iter().find(|d| {
-            matches!(d.code, Code::C0029 | Code::C0030)
+            matches!(d.code, Code::C0029 | Code::C0030 | Code::C0032)
                 && d.component.as_deref() == Some(input.folder)
                 && d.target.as_deref() == Some(holds.text.as_str())
         });
         let tests: Vec<String> = holds.by.iter().map(Evidence::text).collect();
         let mut claim = Self::claim(input, ClaimKind::Holds, holds.line, &holds.text);
+        claim.witness = input.witnesses.get(&claim.id).cloned().unwrap_or_default();
         if let Some(finding) = finding {
             claim.verdict = Verdict::Violated;
             claim.detail = Some(finding.message.clone());
+            // Only a failed run keeps the tests: they exist, and one of them fails.
+            if finding.code != Code::C0032 {
+                claim.witness.clear();
+            }
             return claim;
         }
-        claim.witness = input.witnesses.get(&claim.id).cloned().unwrap_or_default();
         let why = input
             .not_run
             .clone()
