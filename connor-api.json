@@ -149,6 +149,12 @@
         "signature": "Ask"
       },
       {
+        "path": "connor_backend::acp::client::CliEvent",
+        "kind": "EnumMember",
+        "name": "State",
+        "signature": "State(CliStateReport)"
+      },
+      {
         "path": "connor_backend::acp::client::CliEvent::Ask",
         "kind": "Field",
         "name": "ask",
@@ -3685,6 +3691,132 @@
         "kind": "Method",
         "name": "rank",
         "signature": "pub fn rank(self) -> u8"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state",
+        "kind": "Constant",
+        "name": "CLI_PROVIDER_PREFIX",
+        "signature": "pub const CLI_PROVIDER_PREFIX: &str"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state",
+        "kind": "Enum",
+        "name": "CliRunState",
+        "signature": "pub enum CliRunState"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state",
+        "kind": "Struct",
+        "name": "CliStateReport",
+        "signature": "pub struct CliStateReport"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state",
+        "kind": "Struct",
+        "name": "CliStates",
+        "signature": "pub struct CliStates"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state",
+        "kind": "Struct",
+        "name": "CliThreadRecord",
+        "signature": "pub struct CliThreadRecord"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliRunState",
+        "kind": "EnumMember",
+        "name": "Blocked",
+        "signature": "Blocked"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliRunState",
+        "kind": "EnumMember",
+        "name": "Idle",
+        "signature": "Idle"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliRunState",
+        "kind": "EnumMember",
+        "name": "Working",
+        "signature": "Working"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStateReport",
+        "kind": "Field",
+        "name": "seq",
+        "signature": "pub seq: u64"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStateReport",
+        "kind": "Field",
+        "name": "session_id",
+        "signature": "pub session_id: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStateReport",
+        "kind": "Field",
+        "name": "state",
+        "signature": "pub state: CliRunState"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStateReport",
+        "kind": "StaticMethod",
+        "name": "now",
+        "signature": "pub fn now(state: CliRunState, session_id: Option<String>) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStates",
+        "kind": "Method",
+        "name": "apply",
+        "signature": "pub fn apply(&self, id: &str, report: &CliStateReport) -> std::io::Result<bool>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStates",
+        "kind": "Method",
+        "name": "create",
+        "signature": "pub fn create(&self, id: &str, instance: &str) -> std::io::Result<()>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStates",
+        "kind": "Method",
+        "name": "load",
+        "signature": "pub fn load(&self, id: &str) -> Option<CliThreadRecord>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStates",
+        "kind": "StaticMethod",
+        "name": "instance_of",
+        "signature": "pub fn instance_of(provider: &str) -> Option<&str>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliStates",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(workspace_root: &Path) -> Self"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliThreadRecord",
+        "kind": "Field",
+        "name": "instance",
+        "signature": "pub instance: String"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliThreadRecord",
+        "kind": "Field",
+        "name": "seq",
+        "signature": "pub seq: u64"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliThreadRecord",
+        "kind": "Field",
+        "name": "session_id",
+        "signature": "pub session_id: Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::threads::cli_state::CliThreadRecord",
+        "kind": "Field",
+        "name": "state",
+        "signature": "pub state: CliRunState"
       },
       {
         "path": "connor_backend::agent::threads::export",

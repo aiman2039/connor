@@ -591,10 +591,18 @@ Each one is one account with its own config folder:
 - `connor providers` lists the API providers and each instance as available, or
   unavailable with the reason (adapter or CLI not found, folder missing, not signed in).
   It only looks up programs and folders: it starts no session and no login.
-- `connor chat --instance <id> --scope <folder> "…"` runs one turn in the scope folder of
-  the main tree (no worktree yet) and prints the session id; `--session <id>` continues
-  it (`session/load`). Top-level turns only: `delegate` and the chart's structured asks
-  stay on API providers.
+- `connor chat --instance <id> --scope <folder> "…"` starts a saved thread on the instance
+  (`provider` `cli:<id>`, its own worktree like any thread; `--no-worktree` opts out) and
+  runs one turn in its scope folder. `connor chat --resume <thread> "…"` runs the next
+  turn in the agent's own session (`session/load`), also after a restart. Top-level turns
+  only: `delegate` and the chart's structured asks stay on API providers. The thread log
+  keeps the user and agent text; tool calls stay in the agent's session.
+- State reports: each turn reports `working` (with the agent's session id), `blocked`
+  while a permission waits for you, and `idle` at the end, to
+  `.connor-state/threads/<id>.cli.json`. Each report has a rising sequence number; a report
+  not newer than the saved one is dropped. Thread lists (`connor tui`, the web UI, the
+  attention queue) show `working` or `blocked` from it while the turn's process holds the
+  thread's writer lock, so a crashed turn does not stay `working`.
 - The session is put in the pinned mode, where the agent asks before every write and
   command. An adapter that reports no modes, does not offer the pinned one, or leaves it
   during the turn is stopped (fail closed). Each `session/request_permission` goes
