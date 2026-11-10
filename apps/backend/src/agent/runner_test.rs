@@ -947,6 +947,114 @@ async fn post_tool_hook_context_is_appended_to_the_result() {
     );
 }
 
+fn calls(items: &[(&str, &str, serde_json::Value)]) -> ModelResponse {
+    let blocks = items
+        .iter()
+        .map(|(id, name, input)| ContentBlock::ToolUse {
+            id: (*id).to_string(),
+            name: (*name).to_string(),
+            input: input.clone(),
+        })
+        .collect();
+    reply(blocks, StopReason::ToolUse)
+}
+
+#[tokio::test]
+async fn read_only_calls_keep_call_order_and_their_hooks() {
+    let mut f = Fixture::new(vec![
+        calls(&[
+            ("c1", "read_file", json!({ "path": "a/f.txt" })),
+            ("c2", "list_dir", json!({ "path": "a" })),
+            ("c3", "read_file", json!({ "path": "a/missing.txt" })),
+            (
+                "c4",
+                "write_file",
+                json!({ "path": "a/new.txt", "content": "x" }),
+            ),
+            ("c5", "load_rules", json!({ "path": "a" })),
+        ]),
+        text("ok"),
+    ]);
+    add_hook(
+        &f.root,
+        "pre_tool",
+        &["list_dir"],
+        "echo 'no listing' >&2; exit 2",
+    );
+    add_hook(&f.root, "post_tool", &[], "echo seen");
+    assert_eq!(f.send("read").await, RunEnd::Done(StopReason::EndTurn));
+    let results = tool_results(&f.thread.messages[2]);
+    let ids: Vec<String> = f.thread.messages[2]
+        .content
+        .iter()
+        .filter_map(|b| match b {
+            ContentBlock::ToolResult { tool_use_id, .. } => Some(tool_use_id.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ids, ["c1", "c2", "c3", "c4", "c5"]);
+    assert!(results[0].0.contains("hello") && results[0].0.ends_with("[hook] seen"));
+    assert_eq!(
+        results[1],
+        ("blocked by hook: no listing".to_string(), true)
+    );
+    assert!(
+        results[2].1 && results[2].0.ends_with("[hook] seen"),
+        "{results:?}"
+    );
+    assert!(!results[3].1 && results[3].0.ends_with("[hook] seen"));
+    assert!(f.root.join("a/new.txt").exists());
+    // Pre hooks in call order (c2 blocked: no post hook for it), then post hooks.
+    let outcomes = hook_outcomes(&f.events);
+    let pre: Vec<&str> = outcomes
+        .iter()
+        .filter(|(e, _)| e == "pre_tool")
+        .map(|(_, o)| o.as_str())
+        .collect();
+    assert_eq!(pre, ["block"]);
+    let post = outcomes.iter().filter(|(e, _)| e == "post_tool").count();
+    assert_eq!(post, 4);
+}
+
+/// Each read waits on a FIFO that a writer fills in reverse order: run one after the
+/// other, the first read would wait forever.
+#[cfg(unix)]
+#[tokio::test]
+async fn read_only_calls_run_at_the_same_time() {
+    let mut f = Fixture::new(vec![
+        calls(&[
+            ("c1", "read_file", json!({ "path": "a/p1" })),
+            ("c2", "read_file", json!({ "path": "a/p2" })),
+        ]),
+        text("ok"),
+    ]);
+    for pipe in ["a/p1", "a/p2"] {
+        let status = std::process::Command::new("mkfifo")
+            .arg(f.root.join(pipe))
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    let root = f.root.clone();
+    std::thread::spawn(move || {
+        std::fs::write(root.join("a/p2"), "two\n").unwrap();
+        std::fs::write(root.join("a/p1"), "one\n").unwrap();
+    });
+    let end = tokio::time::timeout(std::time::Duration::from_secs(20), f.send("read")).await;
+    let Ok(end) = end else {
+        // Free the waiting read so the runtime can shut down, then fail.
+        let p1 = f.root.join("a/p1");
+        std::thread::spawn(move || std::fs::write(p1, ""));
+        panic!("the reads ran one after the other");
+    };
+    assert_eq!(end, RunEnd::Done(StopReason::EndTurn));
+    let results = tool_results(&f.thread.messages[2]);
+    assert!(
+        results[0].0.contains("one") && results[1].0.contains("two"),
+        "{results:?}"
+    );
+}
+
 #[tokio::test]
 async fn turn_end_hook_sends_the_agent_back_once() {
     let mut f = Fixture::new(vec![text("done"), text("checked")]);

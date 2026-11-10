@@ -70,6 +70,9 @@ const PLAN_COMMANDS: &[&[&str]] = &[
 /// Tools that only read (or keep the todo list), so plan mode runs them. `scip_query`
 /// only in its cached form: with `refresh` it runs indexers, and plan mode refuses it.
 const PLAN_TOOLS: &[&str] = &["read_file", "list_dir", "load_rules", "todo", SCIP_TOOL];
+/// Read-only tools that never ask for approval: consecutive calls of these run at the
+/// same time (`ToolHelpers::runs_in_parallel`). A new read-only tool joins here.
+const PARALLEL_TOOLS: &[&str] = &["read_file", "list_dir", "load_rules", SCIP_TOOL];
 /// Flags that make an allowlisted command write files or run other programs.
 const DENIED_FLAGS: &[&str] = &[
     "--fix",
@@ -208,10 +211,17 @@ impl ToolHelpers {
             ),
             spec(
                 "edit_file",
-                "Replace one exact, unique occurrence of old_string with new_string. Read the file first.",
+                "Replace one exact, unique occurrence of old_string with new_string (every occurrence with replace_all). For several changes in one file, give `edits` instead: they apply in order, all or none. Read the file first.",
                 json!({ "type": "object", "properties": {
-                    "path": { "type": "string" }, "old_string": { "type": "string" }, "new_string": { "type": "string" } },
-                    "required": ["path", "old_string", "new_string"], "additionalProperties": false }),
+                    "path": { "type": "string" },
+                    "old_string": { "type": "string" },
+                    "new_string": { "type": "string" },
+                    "replace_all": { "type": "boolean", "description": "Replace every occurrence, not one unique one" },
+                    "edits": { "type": "array", "minItems": 1, "description": "Hunks applied in order to the text the hunks before them left; use instead of old_string/new_string",
+                        "items": { "type": "object", "properties": {
+                            "old_string": { "type": "string" }, "new_string": { "type": "string" } },
+                            "required": ["old_string", "new_string"], "additionalProperties": false } } },
+                    "required": ["path"], "additionalProperties": false }),
             ),
             spec(
                 "run_command",
@@ -273,6 +283,13 @@ impl ToolHelpers {
             PLAN_TOOLS.join(", "),
             commands.join(", ")
         ))
+    }
+
+    /// Whether this call only reads and never asks for approval, so the runner may run
+    /// it at the same time as its neighbours: a tool on [`PARALLEL_TOOLS`]
+    /// (`scip_query` without `refresh`).
+    pub(in crate::agent) fn runs_in_parallel(name: &str, input: &Value) -> bool {
+        PARALLEL_TOOLS.contains(&name) && !(name == SCIP_TOOL && ScipToolHelpers::refreshes(input))
     }
 
     /// The `argv` array of a `run_command` input; empty when it is missing.
@@ -449,27 +466,18 @@ impl ToolHelpers {
 
     fn edit_file(ctx: &ToolContext<'_>, input: &Value, gate: Gate) -> Result<ToolOutcome, String> {
         let (rel, path) = Self::resolve(ctx, &Self::str_arg(input, "path")?)?;
-        let old = Self::str_arg(input, "old_string")?;
-        let new = Self::str_arg(input, "new_string")?;
-        if old.is_empty() {
-            return Err("`old_string` is empty; use write_file to create a file".to_string());
-        }
+        let hunks = Self::edit_hunks(input)?;
+        let replace_all = input
+            .get("replace_all")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let (text, cut) = Self::read_limited(&path)?;
         if cut {
             return Err(format!(
                 "`{rel}` is larger than {MAX_READ_BYTES} bytes, too large to edit"
             ));
         }
-        match text.matches(old.as_str()).count() {
-            0 => return Err(format!("`old_string` not found in {rel}")),
-            1 => {}
-            n => {
-                return Err(format!(
-                    "`old_string` occurs {n} times in {rel}; add context to make it unique"
-                ));
-            }
-        }
-        let edited = text.replacen(old.as_str(), &new, 1);
+        let edited = Self::apply_hunks(&rel, text, &hunks, replace_all)?;
         let write = WriteRequest {
             rel: &rel,
             path: &path,
@@ -479,7 +487,74 @@ impl ToolHelpers {
             return Ok(ToolOutcome::NeedsApproval(approval));
         }
         std::fs::write(&path, &edited).map_err(|err| format!("cannot write: {err}"))?;
-        Ok(ToolOutcome::ok(format!("edited {rel}")))
+        Ok(ToolOutcome::ok(match hunks.len() {
+            1 => format!("edited {rel}"),
+            n => format!("edited {rel} ({n} hunks)"),
+        }))
+    }
+
+    /// The `(old_string, new_string)` pairs of an `edit_file` call: `edits`, or the
+    /// single top-level pair; not both.
+    fn edit_hunks(input: &Value) -> Result<Vec<(String, String)>, String> {
+        let Some(edits) = input.get("edits") else {
+            return Ok(vec![(
+                Self::str_arg(input, "old_string")?,
+                Self::str_arg(input, "new_string")?,
+            )]);
+        };
+        if input.get("old_string").is_some() || input.get("new_string").is_some() {
+            return Err("give `edits` or `old_string`/`new_string`, not both".to_string());
+        }
+        let items = edits
+            .as_array()
+            .filter(|items| !items.is_empty())
+            .ok_or("`edits` must be a non-empty array")?;
+        items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| {
+                let arg =
+                    |key| Self::str_arg(item, key).map_err(|err| format!("edits[{i}]: {err}"));
+                Ok((arg("old_string")?, arg("new_string")?))
+            })
+            .collect()
+    }
+
+    /// Applies each hunk in order to the text the hunks before it left. A hunk that does
+    /// not match (or, without `replace_all`, matches more than once) fails the whole
+    /// edit, so nothing is written.
+    fn apply_hunks(
+        rel: &str,
+        mut text: String,
+        hunks: &[(String, String)],
+        replace_all: bool,
+    ) -> Result<String, String> {
+        for (i, (old, new)) in hunks.iter().enumerate() {
+            let which = if hunks.len() == 1 {
+                "`old_string`".to_string()
+            } else {
+                format!("edits[{i}]: `old_string`")
+            };
+            if old.is_empty() {
+                return Err(format!("{which} is empty; use write_file to create a file"));
+            }
+            match text.matches(old.as_str()).count() {
+                0 => return Err(format!("{which} not found in {rel}")),
+                1 => {}
+                _ if replace_all => {}
+                n => {
+                    return Err(format!(
+                        "{which} occurs {n} times in {rel}; add context to make it unique, or set replace_all"
+                    ));
+                }
+            }
+            text = if replace_all {
+                text.replace(old.as_str(), new)
+            } else {
+                text.replacen(old.as_str(), new, 1)
+            };
+        }
+        Ok(text)
     }
 
     /// `connor_check`: the findings of the named component, or of the one that holds the
@@ -1191,7 +1266,7 @@ pub(crate) mod tests {
         assert_eq!(
             content(&out),
             (
-                "`old_string` occurs 2 times in a/src/lib.rs; add context to make it unique",
+                "`old_string` occurs 2 times in a/src/lib.rs; add context to make it unique, or set replace_all",
                 true
             )
         );
@@ -1203,6 +1278,103 @@ pub(crate) mod tests {
             std::fs::read_to_string(root.join("a/src/lib.rs")).unwrap(),
             "fn one() {}\nfn 2() {}\nfn one() {}\n"
         );
+    }
+
+    #[tokio::test]
+    async fn replace_all_replaces_every_occurrence() {
+        let root = repo();
+        let input = json!({ "path": "a/src/lib.rs", "old_string": "one", "new_string": "uno", "replace_all": true });
+        let out = run(&root, "a", "edit_file", input).await;
+        assert_eq!(content(&out), ("edited a/src/lib.rs", false));
+        assert_eq!(
+            std::fs::read_to_string(root.join("a/src/lib.rs")).unwrap(),
+            "fn uno() {}\nfn two() {}\nfn uno() {}\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn edits_apply_in_order_and_all_or_none() {
+        let root = repo();
+        let lib = root.join("a/src/lib.rs");
+        let before = std::fs::read_to_string(&lib).unwrap();
+        // The second hunk fails, so the first one is not written either.
+        let failing = json!({ "path": "a/src/lib.rs", "edits": [
+            { "old_string": "fn two() {}", "new_string": "fn 2() {}" },
+            { "old_string": "missing", "new_string": "x" } ] });
+        let out = run(&root, "a", "edit_file", failing).await;
+        assert_eq!(
+            content(&out),
+            ("edits[1]: `old_string` not found in a/src/lib.rs", true)
+        );
+        assert_eq!(std::fs::read_to_string(&lib).unwrap(), before);
+        // A later hunk sees what the earlier ones left; a match that is not unique fails.
+        let ambiguous = json!({ "path": "a/src/lib.rs", "edits": [
+            { "old_string": "fn two() {}", "new_string": "fn 2() {}" },
+            { "old_string": "fn one() {}", "new_string": "fn 1() {}" } ] });
+        let out = run(&root, "a", "edit_file", ambiguous).await;
+        assert!(
+            content(&out)
+                .0
+                .starts_with("edits[1]: `old_string` occurs 2 times")
+        );
+        assert_eq!(std::fs::read_to_string(&lib).unwrap(), before);
+        let ok = json!({ "path": "a/src/lib.rs", "edits": [
+            { "old_string": "fn two() {}", "new_string": "fn 2() {}" },
+            { "old_string": "fn 2() {}", "new_string": "fn 2() { one() }" },
+            { "old_string": "fn one() {}\nfn 2", "new_string": "fn 1() {}\nfn 2" } ] });
+        let out = run(&root, "a", "edit_file", ok).await;
+        assert_eq!(content(&out), ("edited a/src/lib.rs (3 hunks)", false));
+        assert_eq!(
+            std::fs::read_to_string(&lib).unwrap(),
+            "fn 1() {}\nfn 2() { one() }\nfn one() {}\n"
+        );
+        let both = json!({ "path": "a/src/lib.rs", "old_string": "a", "new_string": "b",
+            "edits": [{ "old_string": "a", "new_string": "b" }] });
+        assert!(content(&run(&root, "a", "edit_file", both).await).1);
+        let empty = json!({ "path": "a/src/lib.rs", "edits": [] });
+        assert!(content(&run(&root, "a", "edit_file", empty).await).1);
+    }
+
+    #[tokio::test]
+    async fn multi_hunk_edits_pass_the_write_gate_once() {
+        let root = repo();
+        let lib = root.join("a/src/lib.rs");
+        let before = std::fs::read_to_string(&lib).unwrap();
+        let input = json!({ "path": "a/src/lib.rs", "edits": [
+            { "old_string": "fn two() {}", "new_string": "fn 2() {}" },
+            { "old_string": "fn 2() {}", "new_string": "fn 3() {}" } ] });
+        // Outside the scope: one approval for the whole edit, and nothing written yet.
+        let out = run(&root, "b", "edit_file", input.clone()).await;
+        assert!(
+            matches!(&out, ToolOutcome::NeedsApproval(Approval::Write { path, .. }) if path == "a/src/lib.rs"),
+            "{out:?}"
+        );
+        assert_eq!(std::fs::read_to_string(&lib).unwrap(), before);
+        let ctx = ToolContext {
+            workspace_root: &root,
+            scope: "b",
+            thread_id: "t",
+        };
+        let out = ToolHelpers::execute(&ctx, "edit_file", &input, Gate::Approved).await;
+        assert_eq!(content(&out), ("edited a/src/lib.rs (2 hunks)", false));
+        assert_eq!(
+            std::fs::read_to_string(&lib).unwrap(),
+            "fn one() {}\nfn 3() {}\nfn one() {}\n"
+        );
+    }
+
+    #[test]
+    fn only_reading_tools_run_in_parallel() {
+        for name in ["read_file", "list_dir", "load_rules", SCIP_TOOL] {
+            assert!(ToolHelpers::runs_in_parallel(name, &json!({})), "{name}");
+        }
+        for name in ["write_file", "edit_file", "run_command", "delegate", "todo"] {
+            assert!(!ToolHelpers::runs_in_parallel(name, &json!({})), "{name}");
+        }
+        assert!(!ToolHelpers::runs_in_parallel(
+            SCIP_TOOL,
+            &json!({ "refresh": true })
+        ));
     }
 
     #[tokio::test]

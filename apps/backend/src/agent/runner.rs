@@ -32,6 +32,10 @@ mod compact;
 mod gate;
 #[path = "runner_prompt.rs"]
 mod prompt;
+#[path = "runner_reads.rs"]
+mod reads;
+
+use reads::ReadBatch;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {
@@ -683,19 +687,24 @@ impl AgentRunner<'_> {
         mut results: Vec<ContentBlock>,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<StepEnd, AgentError> {
-        for (index, call) in calls.iter().enumerate() {
+        let mut index = 0;
+        while index < calls.len() {
+            let call = &calls[index];
+            // Consecutive read-only calls run at the same time.
+            let reads = ReadBatch::len(&calls[index..]);
+            if reads > 1 {
+                let batch = &calls[index..index + reads];
+                results.extend(self.run_reads(thread, hooks, batch, on_event).await);
+                index += reads;
+                continue;
+            }
+            index += 1;
             if thread.cancel_requested() {
-                let content = format!("not run: {CANCELLED}");
-                on_event(AgentEvent::ToolResult {
-                    id: call.id.clone(),
-                    content: content.clone(),
-                    is_error: true,
-                });
-                results.push(ContentBlock::ToolResult {
-                    tool_use_id: call.id.clone(),
-                    content,
-                    is_error: true,
-                });
+                results.push(Self::finish_call(
+                    call,
+                    (format!("not run: {CANCELLED}"), true),
+                    on_event,
+                ));
                 continue;
             }
             self.capture_gate_baseline(thread, call).await;
@@ -719,7 +728,7 @@ impl AgentRunner<'_> {
                 CallEnd::NeedsApproval { approval, child } => {
                     let step = ToolStep {
                         head: call.clone(),
-                        rest: calls[index + 1..].to_vec(),
+                        rest: calls[index..].to_vec(),
                         results,
                     };
                     let pending = Pending::step(step, approval, child);
@@ -747,28 +756,14 @@ impl AgentRunner<'_> {
             pre_hooks,
             resume_child,
         } = mode;
-        let tool = json!({ "id": call.id, "name": call.name, "input": call.input });
         let (mut content, is_error, blocked) = 'run: {
             // A paused delegation still gets the user's decision.
-            if resume_child.is_none()
-                && let Some(reason) = Self::plan_refusal(thread, call)
+            let plan = resume_child.is_none();
+            if let Some(reason) = self
+                .before_call(thread, hooks, call, (plan, pre_hooks), on_event)
+                .await
             {
                 break 'run (reason, true, true);
-            }
-            if pre_hooks {
-                let verdict = self
-                    .fire(
-                        thread,
-                        hooks,
-                        HookEvent::PreTool,
-                        Some(&call.name),
-                        json!({ "tool": tool }),
-                        on_event,
-                    )
-                    .await;
-                if let Some(reason) = verdict.block {
-                    break 'run (format!("blocked by hook: {reason}"), true, true);
-                }
             }
             if call.name == "delegate" {
                 let mut delegated = Vec::new();
@@ -833,32 +828,87 @@ impl AgentRunner<'_> {
             }
         };
         if !blocked {
-            let payload =
-                json!({ "tool": tool, "result": { "content": content, "isError": is_error } });
-            let verdict = self
-                .fire(
-                    thread,
-                    hooks,
-                    HookEvent::PostTool,
-                    Some(&call.name),
-                    payload,
-                    on_event,
-                )
+            self.after_call(thread, hooks, call, (&mut content, is_error), on_event)
                 .await;
-            for note in verdict.contexts.into_iter().chain(verdict.block) {
-                content.push_str(&format!("\n[hook] {note}"));
-            }
         }
+        CallEnd::Done(Self::finish_call(call, (content, is_error), on_event))
+    }
+
+    /// What stops a call before it runs: plan mode (when `plan` is set) or a `pre_tool`
+    /// hook (when `pre_hooks` is set). `None` when it may run.
+    async fn before_call(
+        &self,
+        thread: &mut AgentThread,
+        hooks: &[HookEntry],
+        call: &ToolCall,
+        (plan, pre_hooks): (bool, bool),
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Option<String> {
+        if plan && let Some(reason) = Self::plan_refusal(thread, call) {
+            return Some(reason);
+        }
+        if !pre_hooks {
+            return None;
+        }
+        let tool = json!({ "id": call.id, "name": call.name, "input": call.input });
+        let verdict = self
+            .fire(
+                thread,
+                hooks,
+                HookEvent::PreTool,
+                Some(&call.name),
+                json!({ "tool": tool }),
+                on_event,
+            )
+            .await;
+        verdict
+            .block
+            .map(|reason| format!("blocked by hook: {reason}"))
+    }
+
+    /// Runs the `post_tool` hooks of a call that ran; their notes join its result.
+    async fn after_call(
+        &self,
+        thread: &mut AgentThread,
+        hooks: &[HookEntry],
+        call: &ToolCall,
+        (content, is_error): (&mut String, bool),
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) {
+        let tool = json!({ "id": call.id, "name": call.name, "input": call.input });
+        let payload =
+            json!({ "tool": tool, "result": { "content": content, "isError": is_error } });
+        let verdict = self
+            .fire(
+                thread,
+                hooks,
+                HookEvent::PostTool,
+                Some(&call.name),
+                payload,
+                on_event,
+            )
+            .await;
+        for note in verdict.contexts.into_iter().chain(verdict.block) {
+            content.push_str(&format!("\n[hook] {note}"));
+        }
+    }
+
+    /// Sends a call's result to the caller and returns it as a block for the model.
+    fn finish_call(
+        call: &ToolCall,
+        (content, is_error): (String, bool),
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> ContentBlock {
         on_event(AgentEvent::ToolResult {
             id: call.id.clone(),
             content: content.clone(),
             is_error,
         });
-        CallEnd::Done(ContentBlock::ToolResult {
+        ContentBlock::ToolResult {
             tool_use_id: call.id.clone(),
             content,
             is_error,
-        })
+        }
     }
 
     /// Sends `event` and keeps it for the thread log when it is a notice line.
