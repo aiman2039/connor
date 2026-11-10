@@ -61,9 +61,10 @@ impl ModelSettings {
     }
 
     /// Reads `CONNOR_PROVIDER` (anthropic|openai|openrouter, default anthropic),
-    /// `CONNOR_MODEL`, and `CONNOR_EFFORT` (default high).
+    /// `CONNOR_MODEL`, and `CONNOR_EFFORT` (default high), each through the layered
+    /// settings (`model.provider`, `model.name`, `model.effort`).
     pub fn from_env() -> Result<Self, LlmError> {
-        Self::from_vars(&|name| std::env::var(name).ok())
+        Self::from_vars(&crate::config::LayeredSettings::var)
     }
 
     /// [`Self::from_env`] with `var` reading one variable; empty counts as unset.

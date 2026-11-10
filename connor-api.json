@@ -7731,6 +7731,252 @@
         "signature": "pub fn off(name: &str) -> bool"
       },
       {
+        "path": "connor_backend::config::layers",
+        "kind": "Constant",
+        "name": "LOCAL_FILE",
+        "signature": "pub const LOCAL_FILE: &str"
+      },
+      {
+        "path": "connor_backend::config::layers",
+        "kind": "Constant",
+        "name": "MANAGED_FILE",
+        "signature": "pub const MANAGED_FILE: &str"
+      },
+      {
+        "path": "connor_backend::config::layers",
+        "kind": "Constant",
+        "name": "SETTING_KEYS",
+        "signature": "pub const SETTING_KEYS: [SettingKey; {const}]"
+      },
+      {
+        "path": "connor_backend::config::layers",
+        "kind": "Constant",
+        "name": "SHARED_FILE",
+        "signature": "pub const SHARED_FILE: &str"
+      },
+      {
+        "path": "connor_backend::config::layers",
+        "kind": "Constant",
+        "name": "USER_FILE",
+        "signature": "pub const USER_FILE: &str"
+      },
+      {
+        "path": "connor_backend::config::layers",
+        "kind": "Enum",
+        "name": "SettingsLayer",
+        "signature": "pub enum SettingsLayer"
+      },
+      {
+        "path": "connor_backend::config::layers",
+        "kind": "Struct",
+        "name": "IgnoredSetting",
+        "signature": "pub struct IgnoredSetting"
+      },
+      {
+        "path": "connor_backend::config::layers",
+        "kind": "Struct",
+        "name": "LayeredSettings",
+        "signature": "pub struct LayeredSettings"
+      },
+      {
+        "path": "connor_backend::config::layers",
+        "kind": "Struct",
+        "name": "ResolvedSetting",
+        "signature": "pub struct ResolvedSetting"
+      },
+      {
+        "path": "connor_backend::config::layers",
+        "kind": "Struct",
+        "name": "SettingKey",
+        "signature": "pub struct SettingKey"
+      },
+      {
+        "path": "connor_backend::config::layers",
+        "kind": "Struct",
+        "name": "SettingOrigin",
+        "signature": "pub struct SettingOrigin"
+      },
+      {
+        "path": "connor_backend::config::layers::IgnoredSetting",
+        "kind": "Field",
+        "name": "origin",
+        "signature": "pub origin: SettingOrigin"
+      },
+      {
+        "path": "connor_backend::config::layers::IgnoredSetting",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::config::layers::IgnoredSetting",
+        "kind": "Field",
+        "name": "value",
+        "signature": "pub value: String"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "Method",
+        "name": "report",
+        "signature": "pub fn report(&self, env: &dyn Fn(&str) -> Option<String>, origins: bool) -> String"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "Method",
+        "name": "resolve",
+        "signature": "pub fn resolve(&self, key: &'static SettingKey, env: &dyn Fn(&str) -> Option<String>) -> ResolvedSetting"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "Method",
+        "name": "sources",
+        "signature": "pub fn sources(&self) -> Vec<(SettingsLayer, String, bool)>"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "StaticMethod",
+        "name": "global",
+        "signature": "pub fn global() -> Option<&'static Self>"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "StaticMethod",
+        "name": "init_global",
+        "signature": "pub fn init_global(root: &Path) -> Result<(), String>"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "StaticMethod",
+        "name": "key_of_env",
+        "signature": "pub fn key_of_env(name: &str) -> Option<&'static SettingKey>"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "StaticMethod",
+        "name": "load",
+        "signature": "pub fn load(home: Option<&Path>, root: &Path) -> Result<Self, String>"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "StaticMethod",
+        "name": "lock_conflict",
+        "signature": "pub fn lock_conflict(key: &str, wanted: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::config::layers::LayeredSettings",
+        "kind": "StaticMethod",
+        "name": "var",
+        "signature": "pub fn var(name: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::config::layers::ResolvedSetting",
+        "kind": "Field",
+        "name": "ignored",
+        "signature": "pub ignored: Vec<IgnoredSetting, Global>"
+      },
+      {
+        "path": "connor_backend::config::layers::ResolvedSetting",
+        "kind": "Field",
+        "name": "key",
+        "signature": "pub key: &'static SettingKey"
+      },
+      {
+        "path": "connor_backend::config::layers::ResolvedSetting",
+        "kind": "Field",
+        "name": "origin",
+        "signature": "pub origin: SettingOrigin"
+      },
+      {
+        "path": "connor_backend::config::layers::ResolvedSetting",
+        "kind": "Field",
+        "name": "value",
+        "signature": "pub value: Option<String>"
+      },
+      {
+        "path": "connor_backend::config::layers::ResolvedSetting",
+        "kind": "Method",
+        "name": "shown",
+        "signature": "pub fn shown(&self) -> &str"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingKey",
+        "kind": "Field",
+        "name": "default",
+        "signature": "pub default: &'static str"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingKey",
+        "kind": "Field",
+        "name": "env",
+        "signature": "pub env: &'static str"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingKey",
+        "kind": "Field",
+        "name": "key",
+        "signature": "pub key: &'static str"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingKey",
+        "kind": "Field",
+        "name": "personal",
+        "signature": "pub personal: bool"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingOrigin",
+        "kind": "Field",
+        "name": "layer",
+        "signature": "pub layer: SettingsLayer"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingOrigin",
+        "kind": "Field",
+        "name": "source",
+        "signature": "pub source: String"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingsLayer",
+        "kind": "EnumMember",
+        "name": "Default",
+        "signature": "Default"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingsLayer",
+        "kind": "EnumMember",
+        "name": "Env",
+        "signature": "Env"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingsLayer",
+        "kind": "EnumMember",
+        "name": "Local",
+        "signature": "Local"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingsLayer",
+        "kind": "EnumMember",
+        "name": "Managed",
+        "signature": "Managed"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingsLayer",
+        "kind": "EnumMember",
+        "name": "Shared",
+        "signature": "Shared"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingsLayer",
+        "kind": "EnumMember",
+        "name": "User",
+        "signature": "User"
+      },
+      {
+        "path": "connor_backend::config::layers::SettingsLayer",
+        "kind": "Method",
+        "name": "as_str",
+        "signature": "pub fn as_str(self) -> &'static str"
+      },
+      {
         "path": "connor_backend::config::notify",
         "kind": "Struct",
         "name": "NotifySettings",

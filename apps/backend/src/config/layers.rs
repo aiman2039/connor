@@ -1,0 +1,381 @@
+//! Layered settings. Each key in [`SETTING_KEYS`] takes its value from the first source
+//! that sets it, highest first:
+//!
+//! 1. managed `~/.connor/settings.managed.jsonc`: a key set here is locked. Nothing below
+//!    it, and no command-line flag, can change it; `connor config show --origin` gives
+//!    the reason.
+//! 2. the key's `CONNOR_*` environment variable (as before this file existed);
+//! 3. repo-local `<repo>/.connor/settings.local.jsonc` (git-ignored);
+//! 4. repo-shared `<repo>/.connor.jsonc` (committed). It cannot set a per-machine key
+//!    (model, notifications, worktrees): that value is ignored, with the reason;
+//! 5. user `~/.connor/settings.jsonc`;
+//! 6. the built-in default.
+//!
+//! A key is written as nested objects: `{ "model": { "provider": "openrouter" } }` sets
+//! `model.provider`. `true` / `false` mean `on` / `off`.
+//!
+//! Security: no key here makes Connor run repo code or turns a safety check off
+//! (`scripts`, `hooks`, `mcp`, `checks` stay in `.connor.jsonc` behind the repo trust
+//! gate; `CONNOR_SANDBOX`, `CONNOR_TURN_GATE` and `CONNOR_TRUST_REPO` stay environment
+//! only), so a committed file cannot get past the trust gate through a setting.
+
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use serde_json::Value;
+
+pub const MANAGED_FILE: &str = ".connor/settings.managed.jsonc";
+pub const USER_FILE: &str = ".connor/settings.jsonc";
+pub const LOCAL_FILE: &str = ".connor/settings.local.jsonc";
+pub const SHARED_FILE: &str = ".connor.jsonc";
+
+/// One setting: its key in the files and the environment variable that sets it.
+#[derive(Debug)]
+pub struct SettingKey {
+    pub key: &'static str,
+    pub env: &'static str,
+    /// The built-in value, as shown by `connor config show`.
+    pub default: &'static str,
+    /// A per-machine key: the committed `.connor.jsonc` cannot set it.
+    pub personal: bool,
+}
+
+pub const SETTING_KEYS: [SettingKey; 7] = [
+    SettingKey {
+        key: "model.provider",
+        env: "CONNOR_PROVIDER",
+        default: "anthropic",
+        personal: true,
+    },
+    SettingKey {
+        key: "model.name",
+        env: "CONNOR_MODEL",
+        default: "(the provider's default)",
+        personal: true,
+    },
+    SettingKey {
+        key: "model.effort",
+        env: "CONNOR_EFFORT",
+        default: "high",
+        personal: true,
+    },
+    SettingKey {
+        key: "notify",
+        env: "CONNOR_NOTIFY",
+        default: "on",
+        personal: true,
+    },
+    SettingKey {
+        key: "worktrees",
+        env: "CONNOR_WORKTREES",
+        default: "on",
+        personal: true,
+    },
+    SettingKey {
+        key: "feedback",
+        env: "CONNOR_FEEDBACK",
+        default: "on",
+        personal: false,
+    },
+    SettingKey {
+        key: "watch",
+        env: "CONNOR_WATCH",
+        default: "on",
+        personal: false,
+    },
+];
+
+/// Where a value comes from, highest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsLayer {
+    Managed,
+    Env,
+    Local,
+    Shared,
+    User,
+    Default,
+}
+
+impl SettingsLayer {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Managed => "managed",
+            Self::Env => "env",
+            Self::Local => "local",
+            Self::Shared => "shared",
+            Self::User => "user",
+            Self::Default => "default",
+        }
+    }
+}
+
+/// A layer and its file, variable, or `built-in`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettingOrigin {
+    pub layer: SettingsLayer,
+    pub source: String,
+}
+
+/// A value that a layer sets but that does not count, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IgnoredSetting {
+    pub origin: SettingOrigin,
+    pub value: String,
+    pub reason: String,
+}
+
+/// The value of one key. `value` is `None` when only the built-in default applies.
+#[derive(Clone, Debug)]
+pub struct ResolvedSetting {
+    pub key: &'static SettingKey,
+    pub value: Option<String>,
+    pub origin: SettingOrigin,
+    pub ignored: Vec<IgnoredSetting>,
+}
+
+impl ResolvedSetting {
+    /// The value, else the default as text.
+    pub fn shown(&self) -> &str {
+        self.value.as_deref().unwrap_or(self.key.default)
+    }
+}
+
+struct LayerFile {
+    layer: SettingsLayer,
+    path: PathBuf,
+    value: Option<Value>,
+}
+
+/// The settings files of one repo and user. The environment is read at each lookup.
+pub struct LayeredSettings {
+    files: Vec<LayerFile>,
+}
+
+static GLOBAL: OnceLock<LayeredSettings> = OnceLock::new();
+
+impl LayeredSettings {
+    /// Reads the four files; a missing file is an empty layer. A managed, local or user
+    /// file that does not parse is an error. A broken `.connor.jsonc` only gives a
+    /// warning, because `connor check` reports it.
+    pub fn load(home: Option<&Path>, root: &Path) -> Result<Self, String> {
+        let mut paths = Vec::new();
+        if let Some(home) = home {
+            paths.push((SettingsLayer::Managed, home.join(MANAGED_FILE)));
+        }
+        paths.push((SettingsLayer::Local, root.join(LOCAL_FILE)));
+        paths.push((SettingsLayer::Shared, root.join(SHARED_FILE)));
+        if let Some(home) = home {
+            paths.push((SettingsLayer::User, home.join(USER_FILE)));
+        }
+        let mut files = Vec::new();
+        for (layer, path) in paths {
+            let value = match Self::read(&path) {
+                Ok(value) => value,
+                Err(err) if layer == SettingsLayer::Shared => {
+                    tracing::warn!("settings: {err}");
+                    None
+                }
+                Err(err) => return Err(err),
+            };
+            files.push(LayerFile { layer, path, value });
+        }
+        Ok(Self { files })
+    }
+
+    /// [`Self::load`] for `root` and `HOME`, kept for this process. Later calls do nothing.
+    pub fn init_global(root: &Path) -> Result<(), String> {
+        if GLOBAL.get().is_some() {
+            return Ok(());
+        }
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let settings = Self::load(home.as_deref(), root)?;
+        let _ = GLOBAL.set(settings);
+        Ok(())
+    }
+
+    /// The settings of this process; `None` before [`Self::init_global`] (tests).
+    pub fn global() -> Option<&'static Self> {
+        GLOBAL.get()
+    }
+
+    /// The value for the environment variable `name`: through the layers when `name`
+    /// belongs to a key and the settings are loaded, else the environment alone.
+    pub fn var(name: &str) -> Option<String> {
+        let env = |n: &str| std::env::var(n).ok();
+        match (Self::global(), Self::key_of_env(name)) {
+            (Some(settings), Some(key)) => settings.resolve(key, &env).value,
+            _ => env(name),
+        }
+    }
+
+    /// Why `wanted` cannot be used for `key` (a flag or a choice in the UI): the managed
+    /// file locks it to another value. `None` when it is free.
+    pub fn lock_conflict(key: &str, wanted: &str) -> Option<String> {
+        let settings = Self::global()?;
+        let managed = settings.layer(SettingsLayer::Managed)?;
+        let value = Self::lookup(managed.value.as_ref()?, key)?;
+        (value != wanted.trim()).then(|| {
+            format!(
+                "`{key}` is locked to `{value}` by managed settings ({})",
+                managed.path.display()
+            )
+        })
+    }
+
+    pub fn key_of_env(name: &str) -> Option<&'static SettingKey> {
+        SETTING_KEYS.iter().find(|k| k.env == name)
+    }
+
+    /// The layers and their files, highest first, with the environment in its place.
+    pub fn sources(&self) -> Vec<(SettingsLayer, String, bool)> {
+        let mut out: Vec<_> = self
+            .files
+            .iter()
+            .map(|f| (f.layer, f.path.display().to_string(), f.value.is_some()))
+            .collect();
+        let at = usize::from(self.layer(SettingsLayer::Managed).is_some());
+        out.insert(
+            at,
+            (SettingsLayer::Env, "CONNOR_* variables".to_string(), true),
+        );
+        out
+    }
+
+    /// The value of `key`, its origin, and the values it hides.
+    pub fn resolve(
+        &self,
+        key: &'static SettingKey,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> ResolvedSetting {
+        let mut found: Vec<(SettingOrigin, String)> = Vec::new();
+        for file in &self.files {
+            if let Some(value) = file.value.as_ref().and_then(|v| Self::lookup(v, key.key)) {
+                let origin = SettingOrigin {
+                    layer: file.layer,
+                    source: file.path.display().to_string(),
+                };
+                found.push((origin, value));
+            }
+        }
+        if let Some(value) = env(key.env).filter(|v| !v.trim().is_empty()) {
+            let at = usize::from(
+                found
+                    .first()
+                    .is_some_and(|(o, _)| o.layer == SettingsLayer::Managed),
+            );
+            let origin = SettingOrigin {
+                layer: SettingsLayer::Env,
+                source: key.env.to_string(),
+            };
+            found.insert(at, (origin, value));
+        }
+        Self::pick(key, found)
+    }
+
+    /// The first usable value wins; the others are listed with the reason.
+    fn pick(key: &'static SettingKey, found: Vec<(SettingOrigin, String)>) -> ResolvedSetting {
+        let mut winner: Option<(SettingOrigin, String)> = None;
+        let mut ignored = Vec::new();
+        for (origin, value) in found {
+            let reason = if key.personal && origin.layer == SettingsLayer::Shared {
+                Some(format!(
+                    "a per-machine key: set it in {USER_FILE} or {LOCAL_FILE}, not the committed {SHARED_FILE}"
+                ))
+            } else {
+                winner.as_ref().map(|(w, _)| match w.layer {
+                    SettingsLayer::Managed => {
+                        format!("locked by managed settings ({})", w.source)
+                    }
+                    layer => format!("overridden by {} ({})", layer.as_str(), w.source),
+                })
+            };
+            match reason {
+                Some(reason) => ignored.push(IgnoredSetting {
+                    origin,
+                    value,
+                    reason,
+                }),
+                None => winner = Some((origin, value)),
+            }
+        }
+        let (origin, value) = winner.map_or_else(
+            || {
+                let origin = SettingOrigin {
+                    layer: SettingsLayer::Default,
+                    source: "built-in".to_string(),
+                };
+                (origin, None)
+            },
+            |(origin, value)| (origin, Some(value)),
+        );
+        ResolvedSetting {
+            key,
+            value,
+            origin,
+            ignored,
+        }
+    }
+
+    /// `connor config show`: one `key = value` line per key. With `origins`, the layers
+    /// first, then each value's layer and source, and the values it hides with the reason.
+    pub fn report(&self, env: &dyn Fn(&str) -> Option<String>, origins: bool) -> String {
+        let mut out = String::new();
+        if origins {
+            out.push_str("Layers, highest first:\n");
+            for (layer, source, present) in self.sources() {
+                let missing = if present { "" } else { " (none)" };
+                out.push_str(&format!("  {:<8} {source}{missing}\n", layer.as_str()));
+            }
+            out.push('\n');
+        }
+        for key in &SETTING_KEYS {
+            let resolved = self.resolve(key, env);
+            out.push_str(&format!("{} = {}", key.key, resolved.shown()));
+            if origins {
+                let origin = &resolved.origin;
+                out.push_str(&format!("  [{} {}]", origin.layer.as_str(), origin.source));
+                for ignored in &resolved.ignored {
+                    out.push_str(&format!(
+                        "\n  ignored: {} from {} {}: {}",
+                        ignored.value,
+                        ignored.origin.layer.as_str(),
+                        ignored.origin.source,
+                        ignored.reason
+                    ));
+                }
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    fn layer(&self, layer: SettingsLayer) -> Option<&LayerFile> {
+        self.files.iter().find(|f| f.layer == layer)
+    }
+
+    fn read(path: &Path) -> Result<Option<Value>, String> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(format!("cannot read {}: {err}", path.display())),
+        };
+        jsonc_parser::parse_to_serde_value(&text, &Default::default())
+            .map_err(|err| format!("{} is not valid JSONC: {err}", path.display()))
+    }
+
+    /// `a.b` in nested objects, as text; `true` / `false` as `on` / `off`. Empty strings,
+    /// `null`, arrays and objects count as unset.
+    fn lookup(value: &Value, key: &str) -> Option<String> {
+        let leaf = key.split('.').try_fold(value, |v, part| v.get(part))?;
+        match leaf {
+            Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+            Value::Bool(b) => Some(if *b { "on" } else { "off" }.to_string()),
+            Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "layers_tests.rs"]
+mod tests;

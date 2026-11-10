@@ -16,7 +16,7 @@ pub struct NotifySettings {
 
 impl NotifySettings {
     pub fn from_env() -> Self {
-        let notify = std::env::var("CONNOR_NOTIFY").ok();
+        let notify = super::LayeredSettings::var("CONNOR_NOTIFY");
         let os = std::env::var("CONNOR_NOTIFY_OS").ok();
         Self::parse(notify.as_deref(), os.as_deref())
     }

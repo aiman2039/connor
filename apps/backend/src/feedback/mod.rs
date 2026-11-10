@@ -161,7 +161,7 @@ impl FeedbackLog {
 
     /// Appends one record. Never fails: errors are traced and ignored.
     pub fn record(root: &Path, entry: &FeedbackEntry) {
-        let setting = std::env::var("CONNOR_FEEDBACK").ok();
+        let setting = crate::config::LayeredSettings::var("CONNOR_FEEDBACK");
         Self::record_if(Self::enabled(setting.as_deref()), root, entry);
     }
 

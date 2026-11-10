@@ -1,0 +1,176 @@
+use super::*;
+use crate::scope::TestRepo;
+
+fn key(name: &str) -> &'static SettingKey {
+    SETTING_KEYS.iter().find(|k| k.key == name).unwrap()
+}
+
+fn no_env(_: &str) -> Option<String> {
+    None
+}
+
+/// A temp home and repo with the given files (path relative to each).
+fn setup(home_files: &[(&str, &str)], repo_files: &[(&str, &str)]) -> (TestRepo, TestRepo) {
+    let home = TestRepo::new("settings-home");
+    let repo = TestRepo::new("settings-repo");
+    for (dir, files) in [(&home, home_files), (&repo, repo_files)] {
+        for (rel, text) in files {
+            let path = dir.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+    }
+    (home, repo)
+}
+
+#[test]
+fn local_overrides_shared_without_changing_it() {
+    let shared = "// repo\n{ \"title\": \"x\", \"watch\": \"off\" }";
+    let (home, repo) = setup(
+        &[],
+        &[(SHARED_FILE, shared), (LOCAL_FILE, "{ \"watch\": true }")],
+    );
+    let settings = LayeredSettings::load(Some(&home), &repo).unwrap();
+    let watch = settings.resolve(key("watch"), &no_env);
+    assert_eq!(watch.value.as_deref(), Some("on"));
+    assert_eq!(watch.origin.layer, SettingsLayer::Local);
+    assert_eq!(watch.ignored.len(), 1);
+    assert_eq!(watch.ignored[0].origin.layer, SettingsLayer::Shared);
+    assert!(watch.ignored[0].reason.contains("overridden by local"));
+    assert_eq!(
+        std::fs::read_to_string(repo.join(SHARED_FILE)).unwrap(),
+        shared
+    );
+}
+
+#[test]
+fn order_is_managed_env_local_shared_user_default() {
+    let (home, repo) = setup(
+        &[(
+            USER_FILE,
+            "{ \"model\": { \"effort\": \"low\", \"name\": \"u\" } }",
+        )],
+        &[(LOCAL_FILE, "{ \"model\": { \"name\": \"l\" } }")],
+    );
+    let settings = LayeredSettings::load(Some(&home), &repo).unwrap();
+    let name = settings.resolve(key("model.name"), &no_env);
+    assert_eq!(
+        (name.value.as_deref(), name.origin.layer),
+        (Some("l"), SettingsLayer::Local)
+    );
+    let effort = settings.resolve(key("model.effort"), &no_env);
+    assert_eq!(effort.origin.layer, SettingsLayer::User);
+    let env = |n: &str| (n == "CONNOR_MODEL").then(|| "e".to_string());
+    let name = settings.resolve(key("model.name"), &env);
+    assert_eq!(
+        (name.value.as_deref(), name.origin.layer),
+        (Some("e"), SettingsLayer::Env)
+    );
+    assert_eq!(name.ignored.len(), 2);
+    let provider = settings.resolve(key("model.provider"), &no_env);
+    assert_eq!(provider.value, None);
+    assert_eq!(provider.origin.layer, SettingsLayer::Default);
+    assert_eq!(provider.shown(), "anthropic");
+}
+
+#[test]
+fn managed_key_is_locked_over_env_and_files() {
+    let (home, repo) = setup(
+        &[(
+            MANAGED_FILE,
+            "{ \"model\": { \"provider\": \"anthropic\" } }",
+        )],
+        &[(LOCAL_FILE, "{ \"model\": { \"provider\": \"openai\" } }")],
+    );
+    let settings = LayeredSettings::load(Some(&home), &repo).unwrap();
+    let env = |n: &str| (n == "CONNOR_PROVIDER").then(|| "openrouter".to_string());
+    let provider = settings.resolve(key("model.provider"), &env);
+    assert_eq!(provider.value.as_deref(), Some("anthropic"));
+    assert_eq!(provider.origin.layer, SettingsLayer::Managed);
+    assert_eq!(provider.ignored.len(), 2);
+    for ignored in &provider.ignored {
+        assert!(
+            ignored.reason.starts_with("locked by managed settings"),
+            "{ignored:?}"
+        );
+    }
+}
+
+#[test]
+fn committed_file_cannot_set_a_personal_key() {
+    let (home, repo) = setup(
+        &[],
+        &[(SHARED_FILE, "{ \"model\": { \"provider\": \"openai\" } }")],
+    );
+    let settings = LayeredSettings::load(Some(&home), &repo).unwrap();
+    let provider = settings.resolve(key("model.provider"), &no_env);
+    assert_eq!(provider.value, None);
+    assert!(provider.ignored[0].reason.contains("per-machine key"));
+}
+
+#[test]
+fn broken_files() {
+    let (home, repo) = setup(&[], &[(SHARED_FILE, "{ nope")]);
+    assert!(LayeredSettings::load(Some(&home), &repo).is_ok());
+    let (home, repo) = setup(&[(USER_FILE, "{ nope")], &[]);
+    let err = LayeredSettings::load(Some(&home), &repo).err().unwrap();
+    assert!(err.contains("not valid JSONC"), "{err}");
+}
+
+#[test]
+fn no_key_bypasses_the_trust_gate() {
+    for key in &SETTING_KEYS {
+        assert!(
+            ![
+                "CONNOR_SANDBOX",
+                "CONNOR_TURN_GATE",
+                "CONNOR_TRUST_REPO",
+                "CONNOR_SKIP_HOOK"
+            ]
+            .contains(&key.env),
+            "{}",
+            key.key
+        );
+    }
+}
+
+#[test]
+fn report_shows_origin_and_lock_reason() {
+    let (home, repo) = setup(&[(MANAGED_FILE, "{ \"notify\": false }")], &[]);
+    let settings = LayeredSettings::load(Some(&home), &repo).unwrap();
+    let env = |n: &str| (n == "CONNOR_NOTIFY").then(|| "on".to_string());
+    let plain = settings.report(&env, false);
+    assert!(plain.contains("notify = off\n"), "{plain}");
+    assert!(plain.contains("model.effort = high\n"), "{plain}");
+    let full = settings.report(&env, true);
+    assert!(
+        full.starts_with("Layers, highest first:\n  managed "),
+        "{full}"
+    );
+    assert!(full.contains("notify = off  [managed "), "{full}");
+    assert!(
+        full.contains("ignored: on from env CONNOR_NOTIFY: locked by managed settings"),
+        "{full}"
+    );
+    assert!(
+        full.contains("model.effort = high  [default built-in]"),
+        "{full}"
+    );
+}
+
+#[test]
+fn sources_put_env_after_managed() {
+    let (home, repo) = setup(&[], &[]);
+    let settings = LayeredSettings::load(Some(&home), &repo).unwrap();
+    let layers: Vec<_> = settings.sources().into_iter().map(|(l, _, _)| l).collect();
+    assert_eq!(
+        layers,
+        [
+            SettingsLayer::Managed,
+            SettingsLayer::Env,
+            SettingsLayer::Local,
+            SettingsLayer::Shared,
+            SettingsLayer::User
+        ]
+    );
+}

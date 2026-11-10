@@ -16,12 +16,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(3001);
-    RouteHelpers::serve(
-        GraphScanHelpers::resolve_workspace_root(),
-        port,
-        AccessGate::from_env(),
-        |url| tracing::info!("Connor is running: open {url}"),
-    )
+    let root = GraphScanHelpers::resolve_workspace_root();
+    connor_backend::config::LayeredSettings::init_global(&root)?;
+    RouteHelpers::serve(root, port, AccessGate::from_env(), |url| {
+        tracing::info!("Connor is running: open {url}");
+    })
     .await?;
     Ok(())
 }

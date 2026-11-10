@@ -2,6 +2,7 @@
 //! environment defaults, and the same API key check before anything is created.
 
 use clap::ValueEnum;
+use connor_backend::config::LayeredSettings;
 use connor_backend::llm::{ModelPool, ModelSettings, Provider};
 
 #[derive(clap::Args)]
@@ -43,15 +44,17 @@ pub(crate) type EnvVar<'a> = &'a dyn Fn(&str) -> Option<String>;
 pub(crate) struct ModelHelpers;
 
 impl ModelHelpers {
-    /// The process environment as an [`EnvVar`].
+    /// The process environment through the layered settings, as an [`EnvVar`].
     pub(crate) fn env(name: &str) -> Option<String> {
-        std::env::var(name).ok()
+        LayeredSettings::var(name)
     }
 
     /// The model for a new thread: flags, else `CONNOR_PROVIDER` / `CONNOR_MODEL` /
     /// `CONNOR_EFFORT` (the env model only when its provider is the chosen one), else the
     /// built-in defaults.
+    /// A flag that a managed setting locks to another value is refused, with the reason.
     pub(crate) fn settings(args: &ModelArgs, var: EnvVar<'_>) -> Result<ModelSettings, String> {
+        Self::check_locks(args)?;
         let env_provider = ModelSettings::env_provider(var).map_err(|err| err.to_string())?;
         let provider = args.provider.map_or(env_provider, ProviderArg::provider);
         let model = args.model.clone().or_else(|| {
@@ -61,6 +64,24 @@ impl ModelHelpers {
         });
         ModelSettings::new(provider, model, &Self::effort(args, var))
             .map_err(|err| format!("{err} (use --model)"))
+    }
+
+    /// Fails when a flag asks for a value that the managed settings lock.
+    pub(crate) fn check_locks(args: &ModelArgs) -> Result<(), String> {
+        let flags = [
+            (
+                "model.provider",
+                args.provider.map(|p| p.provider().as_str().to_string()),
+            ),
+            ("model.name", args.model.clone()),
+            ("model.effort", args.effort.clone()),
+        ];
+        for (key, value) in flags {
+            if let Some(reason) = value.and_then(|v| LayeredSettings::lock_conflict(key, &v)) {
+                return Err(reason);
+            }
+        }
+        Ok(())
     }
 
     /// `--effort`, else `CONNOR_EFFORT`, else [`ModelSettings::DEFAULT_EFFORT`].

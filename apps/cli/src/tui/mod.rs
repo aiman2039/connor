@@ -56,7 +56,7 @@ const TICK: Duration = Duration::from_millis(50);
 pub struct TuiArgs {
     /// Repo root. Default: git top-level of the current directory.
     #[arg(long)]
-    root: Option<PathBuf>,
+    pub(crate) root: Option<PathBuf>,
     /// Scope folder for new threads, repo-relative.
     #[arg(long, default_value = ".")]
     scope: String,

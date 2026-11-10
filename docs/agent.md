@@ -511,9 +511,48 @@ from its next call. `/rename <title>` gives the thread a title for thread lists 
 removes it. Both append a header record to the thread log; the last one wins. API:
 `POST /api/agent/threads/{id}/goal {goal}`, `POST /api/agent/threads/{id}/title {title}`.
 
+## Settings
+
+Some `CONNOR_*` variables can also be set in files. Each key takes its value from the
+first source that sets it, highest first:
+
+1. managed `~/.connor/settings.managed.jsonc`. A key here is locked: the sources below
+   and the `--provider` / `--model` / `--effort` flags cannot change it;
+2. the `CONNOR_*` variable;
+3. repo-local `.connor/settings.local.jsonc` (git-ignored, this machine only);
+4. repo-shared `.connor.jsonc` at the repo root (committed);
+5. user `~/.connor/settings.jsonc`;
+6. the built-in default.
+
+| Key | Variable | Default | In `.connor.jsonc` |
+| --- | --- | --- | --- |
+| `model.provider` | `CONNOR_PROVIDER` | `anthropic` | no |
+| `model.name` | `CONNOR_MODEL` | the provider's default | no |
+| `model.effort` | `CONNOR_EFFORT` | `high` | no |
+| `notify` | `CONNOR_NOTIFY` | `on` (or `off`, `blocked`, `done`) | no |
+| `worktrees` | `CONNOR_WORKTREES` | `on` | no |
+| `feedback` | `CONNOR_FEEDBACK` | `on` | yes |
+| `watch` | `CONNOR_WATCH` | `on` | yes |
+
+Keys are nested objects; `true` / `false` mean `on` / `off`:
+
+    // ~/.connor/settings.jsonc
+    { "model": { "provider": "openrouter", "name": "openai/gpt-5-nano" }, "notify": false }
+
+A per-machine key ("no") in the committed `.connor.jsonc` is ignored. No setting runs repo
+code or turns a safety check off: `scripts`, `copy`, `hooks`, `mcp` and `checks` stay in
+`.connor.jsonc` behind the repo trust gate, and `CONNOR_SANDBOX`, `CONNOR_TURN_GATE` and
+`CONNOR_TRUST_REPO` are variables only. A managed, local or user file that is not valid
+JSONC stops every `connor` command (exit 2).
+
+`connor config show` prints each value; `--origin` adds the layer and file of each value
+and each value it hides, with the reason (`overridden by local (…)`, `locked by managed
+settings (…)`, `a per-machine key: …`).
+
 ## Providers
 
-The default model comes from the environment.
+The default model comes from the settings above: `CONNOR_PROVIDER`, `CONNOR_MODEL` and
+`CONNOR_EFFORT`, or their keys in the settings files.
 
 | `CONNOR_PROVIDER` | Key | Base URL (optional) | `CONNOR_MODEL` |
 | --- | --- | --- | --- |
