@@ -1908,6 +1908,17 @@ pub(crate) mod tests {
         };
         for gate in [Gate::Approved, Gate::Unsandboxed] {
             let out = ToolHelpers::execute(&ctx, "run_command", &input, gate).await;
+            if let ToolOutcome::NeedsApproval(Approval::Unsandboxed { output, .. }) = &out {
+                // `connor check --evidence` runs this test inside the OS sandbox already, and
+                // a sandbox cannot start inside it. The env is the same either way: the
+                // sandbox only wraps the argv, and `ProcessHelpers` scrubs every child.
+                assert!(
+                    gate == Gate::Approved
+                        && (output.contains("sandbox_apply") || output.contains("bwrap")),
+                    "{output}"
+                );
+                continue;
+            }
             let (text, is_error) = content(&out);
             assert!(
                 !is_error && text.ends_with(&format!("exit 0\n{seen}\n")),
