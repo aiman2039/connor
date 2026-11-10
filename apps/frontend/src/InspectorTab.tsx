@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { edgeDetails, evidenceFor, statusLabel, type Proposal, type proposalsByVisiblePair } from './chart/chartView.js';
 import type { OverlayEdge } from './chart/claims.js';
 import { EdgeFindings } from './lens/EdgeFindings.js';
+import { CardFindings } from './fixthread/FixButtons.js';
 import { canDrill, hasSymbols } from './chart/componentLevel.js';
 import { EvidenceGroups } from './chart/EvidenceGroups.js';
 import { isUnexposed, unexposedUses } from './chart/exposure.js';
@@ -285,6 +286,7 @@ export function InspectorTab({
           )}
 
           {selected.kind === 'folder' && <RulesSection rules={rules} target={{ folder: selected.folder }} />}
+          {selected.kind === 'folder' && <CardFindings diagnostics={diagnostics} folder={selected.folder} onOpen={openFileAt} />}
 
           {selected.spec.length > 0 && (
             <div className="inspector-section">
