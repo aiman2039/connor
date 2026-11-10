@@ -374,3 +374,170 @@ fn real_index_follows_module_privacy_and_pub_use() {
     names.sort_unstable();
     assert_eq!(names, ["Shown", "far", "go", "inner", "open", "seen", "x"]);
 }
+
+fn ts_symbol(file: &str) -> ScipSymbol {
+    ScipSymbol {
+        symbol: format!("scip-typescript npm web 0.0.0 `{file}`/x."),
+        id: format!("{file}#x"),
+        file: file.to_string(),
+        line: 1,
+        name: "x".to_string(),
+        signature: String::new(),
+        kind: "UnspecifiedKind".to_string(),
+        callable: false,
+        test: false,
+    }
+}
+
+const TS_LAYOUT: &str = "\
+import { helper } from './private';
+export function place(nodes: Node[], gap = 4): Layout {
+  return helper(nodes, gap);
+}
+export const fit = (box: Box): number => box.w;
+export const LIMIT: number = 10;
+export const inferred = make();
+function hidden(): void {}
+export interface Layout {
+  width: number;
+  at(id: string): Point;
+}
+export type Point = { x: number; y: number };
+export enum Side {
+  Left,
+  Right = 'r',
+}
+export class Grid<T> extends Base {
+  size = 0;
+  private secret = 1;
+  #hash = 2;
+  constructor(readonly cell: T) {
+    super();
+  }
+  add(item: T): void {
+    this.size += 1;
+  }
+  protected grow(): void {}
+}
+const later = 1;
+export { later as renamed };
+export default function main(): void {}
+";
+
+/// A repo with two TypeScript components: `web/chart` (no index file: every file is an
+/// entry) and `web/kit` (an `index.ts` that re-exports).
+fn ts_repo() -> (crate::scope::TestRepo, ScipGraph) {
+    let dir = crate::scope::TestRepo::new("api-ts");
+    let files = [
+        ("web/chart/layout.ts", TS_LAYOUT),
+        ("web/chart/layout.test.ts", "export const fromTest = 1;\n"),
+        (
+            "web/kit/index.ts",
+            "export { Button } from './button';\nexport * from './theme';\nexport { clsx } from 'clsx';\n",
+        ),
+        (
+            "web/kit/button.tsx",
+            "export function Button(props: { label: string }) {\n  return <b>{props.label}</b>;\n}\nexport function NotInIndex(): null {\n  return null;\n}\n",
+        ),
+        (
+            "web/kit/theme.ts",
+            "export const dark = 'dark';\nexport default dark;\n",
+        ),
+    ];
+    for (path, content) in files {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    let graph = ScipGraph {
+        symbols: files.iter().map(|(file, _)| ts_symbol(file)).collect(),
+        ..ScipGraph::default()
+    };
+    (dir, graph)
+}
+
+#[test]
+fn exported_typescript_items_are_in_the_surface() {
+    let (dir, graph) = ts_repo();
+    let api = ApiHelpers::surface(&dir, &graph, &["web/chart", "web/kit"]);
+    let lines = |folder: &str| -> Vec<String> {
+        api.components[folder]
+            .iter()
+            .map(|i| format!("{} | {} {} | {}", i.path, i.kind, i.name, i.signature))
+            .collect()
+    };
+    assert_eq!(
+        lines("web/chart"),
+        [
+            "web/chart/layout | Class Grid | class Grid<T> extends Base",
+            "web/chart/layout | Constant LIMIT | const LIMIT: number",
+            "web/chart/layout | Constant inferred | const inferred",
+            "web/chart/layout | Constant renamed | const later",
+            "web/chart/layout | Enum Side | enum Side",
+            "web/chart/layout | Function default | function main(): void",
+            "web/chart/layout | Function fit | const fit = (box: Box): number",
+            "web/chart/layout | Function place | function place(nodes: Node[], gap = 4): Layout",
+            "web/chart/layout | Interface Layout | interface Layout",
+            "web/chart/layout | TypeAlias Point | type Point = { x: number; y: number }",
+            "web/chart/layout::Grid | Constructor constructor | constructor(readonly cell: T)",
+            "web/chart/layout::Grid | Field size | size",
+            "web/chart/layout::Grid | Method add | add(item: T): void",
+            "web/chart/layout::Layout | Field width | width: number",
+            "web/chart/layout::Layout | Method at | at(id: string): Point",
+            "web/chart/layout::Side | EnumMember Left | Left",
+            "web/chart/layout::Side | EnumMember Right | Right = 'r'",
+        ],
+        "not exported, private, protected, #private and test-file items are absent"
+    );
+    assert_eq!(
+        lines("web/kit"),
+        [
+            "web/kit/button | Function Button | function Button(props: { label: string })",
+            "web/kit/index | Reexport clsx | export { clsx } from 'clsx'",
+            "web/kit/theme | Constant dark | const dark",
+        ],
+        "only what `index.ts` exports; `export *` leaves out the default export"
+    );
+    // The Rust-only surface (the approved facts) has no TypeScript items.
+    assert!(
+        ApiHelpers::rust_surface(&dir, &graph, &["web/chart", "web/kit"])
+            .components
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_changed_typescript_signature_is_a_major_change_with_its_users() {
+    let (dir, mut graph) = ts_repo();
+    let folders = ["web/chart", "web/kit"];
+    let before = ApiHelpers::surface(&dir, &graph, &folders);
+    let layout = dir.join("web/chart/layout.ts");
+    let text = std::fs::read_to_string(&layout).unwrap();
+    std::fs::write(
+        &layout,
+        text.replace("gap = 4): Layout", "gap: number): Layout")
+            .replace("export type Point = { x: number; y: number };\n", ""),
+    )
+    .unwrap();
+    // `web/kit/theme.ts` uses `place` of `web/chart`.
+    let place = ScipSymbol {
+        symbol: "scip-typescript npm web 0.0.0 web/chart/`layout.ts`/place().".to_string(),
+        id: "place".to_string(),
+        name: "place".to_string(),
+        ..ts_symbol("web/chart/layout.ts")
+    };
+    graph.refs.push(reference("web/kit/theme.ts", 1, &place));
+    graph.symbols.push(place);
+    let mut drift = ApiHelpers::diff(&before, &ApiHelpers::surface(&dir, &graph, &folders));
+    ApiHelpers::add_users(&mut drift, &graph, &folders);
+    assert_eq!(drift.len(), 1);
+    assert_eq!(drift[0].component, "web/chart");
+    assert_eq!(drift[0].bump, Bump::Major);
+    assert_eq!(drift[0].summary(), "0 added, 1 removed, 1 changed");
+    assert_eq!(drift[0].removed[0].name, "Point");
+    assert_eq!(
+        drift[0].changed[0].after,
+        "function place(nodes: Node[], gap: number): Layout"
+    );
+    assert_eq!(drift[0].all_users(), ["web/kit"]);
+}

@@ -1,4 +1,5 @@
-//! Public API baseline: each component's public Rust surface, from the SCIP index.
+//! Public API baseline: each component's public Rust items and exported TypeScript items,
+//! from the SCIP index and the source text.
 //!
 //! `connor api snapshot` writes the surface to [`BASELINE_FILE`] (the approved baseline);
 //! `connor api diff` and checks C0013 / C0020 compare the current surface against it. A
@@ -23,12 +24,16 @@
 //! - A re-exported item keeps the path of its definition (`krate::private::Item`), so
 //!   moving the `pub use` does not change the baseline.
 //! - A module the index has no declaration for counts as `pub`.
-//! - Only Rust symbols count. scip-typescript gives no visibility, so TypeScript is not
-//!   tracked yet.
+//! - scip-typescript gives no visibility, so TypeScript items come from tree-sitter
+//!   `export` analysis of each component's entry files (`typescript.rs`): exported
+//!   functions, classes, interfaces, enums, type aliases and bindings, with the
+//!   declaration text as the signature. The index only says which files are TypeScript
+//!   sources of the project.
 
 mod diff;
 mod modules;
 mod surface;
+mod typescript;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -46,12 +51,16 @@ pub const BASELINE_VERSION: u32 = 1;
 /// One public item of a component.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ApiItem {
-    /// Module path of the item's parent, e.g. `connor_backend::scip::ScipIndex`.
+    /// Module path of the item's parent, e.g. `connor_backend::scip::ScipIndex`. For a
+    /// TypeScript item: its file without the extension (`apps/web/src/chart/layout`),
+    /// plus `::Type` for a member.
     pub path: String,
-    /// SCIP kind, e.g. `Function`, `Struct`, `Field`.
+    /// SCIP kind, e.g. `Function`, `Struct`, `Field`. For a TypeScript item, the kind of
+    /// its declaration: `Function`, `Class`, `Interface`, `TypeAlias`, `Enum`, …
     pub kind: String,
     pub name: String,
-    /// Declaration as rust-analyzer writes it, whitespace collapsed.
+    /// Declaration as rust-analyzer writes it (TypeScript: the source text without the
+    /// body), whitespace collapsed.
     pub signature: String,
 }
 
