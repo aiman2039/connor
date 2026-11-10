@@ -65,6 +65,13 @@ pub struct ChatArgs {
     /// With `--remove-worktree`: discard uncommitted changes.
     #[arg(long)]
     force: bool,
+    /// Run one turn of a CLI provider instance (`connor providers` lists them) in the
+    /// scope folder of the main tree, instead of Connor's own agent loop.
+    #[arg(long, value_name = "ID", conflicts_with_all = ["resume", "list", "diff", "remove_worktree"])]
+    instance: Option<String>,
+    /// With `--instance`: continue this ACP session (printed after each turn).
+    #[arg(long, value_name = "SESSION", requires = "instance")]
+    session: Option<String>,
     /// Replay model responses from a JSON file instead of calling a provider (tests).
     #[arg(long, hide = true)]
     scripted: Option<PathBuf>,
@@ -94,6 +101,20 @@ impl ChatCommand {
         if let Some(id) = &args.remove_worktree {
             Self::remove_worktree(&root, id, args.force)?;
             return Ok(ExitCode::SUCCESS);
+        }
+        if let Some(instance) = &args.instance {
+            let message = args
+                .message
+                .as_deref()
+                .ok_or("a message is required with `--instance`")?;
+            crate::trust::TrustGate::ensure(&root)?;
+            return crate::instance::InstanceCommand::chat(
+                &root,
+                &args.scope,
+                instance,
+                args.session.as_deref(),
+                message,
+            );
         }
         if args.message.is_none() && args.resume.is_none() {
             return Err(
@@ -458,10 +479,10 @@ impl Session<'_> {
     }
 }
 
-struct Render;
+pub(crate) struct Render;
 
 impl Render {
-    fn event(event: &AgentEvent, usage: &mut Usage) {
+    pub(crate) fn event(event: &AgentEvent, usage: &mut Usage) {
         match event {
             AgentEvent::Message { text } => Out::line(text),
             AgentEvent::ToolCall { name, input, .. } => {
@@ -579,11 +600,11 @@ impl Render {
     }
 }
 
-struct Input;
+pub(crate) struct Input;
 
 impl Input {
     /// `None` at end of input.
-    fn read(prompt: &str) -> Result<Option<String>, String> {
+    pub(crate) fn read(prompt: &str) -> Result<Option<String>, String> {
         Out::text(prompt);
         let mut line = String::new();
         let n = std::io::stdin()
@@ -646,7 +667,7 @@ impl Input {
     }
 }
 
-struct Out;
+pub(crate) struct Out;
 
 impl Out {
     /// Where the thread works and how to take its work.
@@ -660,7 +681,7 @@ impl Out {
         });
     }
 
-    fn line(text: &str) {
+    pub(crate) fn line(text: &str) {
         let _ = writeln!(std::io::stdout(), "{text}");
     }
 

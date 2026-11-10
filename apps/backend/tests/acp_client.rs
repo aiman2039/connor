@@ -1,0 +1,413 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test assertions and fixtures may panic"
+)]
+//! Drives [`CliTurn`] against a fake ACP agent *process*: this test binary started again
+//! with `CONNOR_FAKE_ACP=<scenario>`, where `fake_acp_agent` serves ACP on stdio. No real
+//! CLI, adapter, login or network.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use agent_client_protocol::schema::ProtocolVersion;
+use agent_client_protocol::schema::v1::{
+    AgentCapabilities, ContentBlock, ContentChunk, CurrentModeUpdate, InitializeRequest,
+    InitializeResponse, LoadSessionRequest, LoadSessionResponse, NewSessionRequest,
+    NewSessionResponse, PermissionOption, PermissionOptionKind, PromptRequest, PromptResponse,
+    RequestPermissionOutcome, RequestPermissionRequest, SessionId, SessionMode, SessionModeState,
+    SessionNotification, SessionUpdate, SetSessionModeRequest, SetSessionModeResponse, StopReason,
+    TextContent, ToolCall, ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate,
+    ToolCallUpdateFields, ToolKind,
+};
+use agent_client_protocol::{Agent, Client, ConnectionTo, Stdio};
+use connor_backend::acp::client::{CliError, CliEvent, CliScope, CliTurn, CliTurnEnd};
+use connor_backend::agent::{AgentEvent, Decision};
+use connor_backend::llm::{CliLaunch, InstanceDriver, StopReason as LlmStop};
+use tokio::sync::mpsc;
+
+const SCENARIO_ENV: &str = "CONNOR_FAKE_ACP";
+
+// ---------------------------------------------------------------- the fake agent
+
+/// The fake agent's entry point. A no-op unless started by a test below.
+#[test]
+fn fake_acp_agent() {
+    let Ok(scenario) = std::env::var(SCENARIO_ENV) else {
+        return;
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(FakeAgent::serve(scenario)).unwrap();
+}
+
+struct FakeAgent {
+    scenario: String,
+    mode: Mutex<String>,
+    cwd: Mutex<PathBuf>,
+}
+
+impl FakeAgent {
+    async fn serve(scenario: String) -> Result<(), agent_client_protocol::Error> {
+        let agent = Arc::new(Self {
+            scenario,
+            mode: Mutex::new("auto".to_string()),
+            cwd: Mutex::new(PathBuf::new()),
+        });
+        let (on_new, on_load, on_mode, on_prompt) = (
+            Arc::clone(&agent),
+            Arc::clone(&agent),
+            Arc::clone(&agent),
+            Arc::clone(&agent),
+        );
+        Agent
+            .builder()
+            .name("fake")
+            .on_receive_request(
+                async |_: InitializeRequest, responder, _cx| {
+                    responder.respond(
+                        InitializeResponse::new(ProtocolVersion::V1)
+                            .agent_capabilities(AgentCapabilities::new().load_session(true)),
+                    )
+                },
+                agent_client_protocol::on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |request: NewSessionRequest, responder, _cx| {
+                    on_new.cwd.lock().unwrap().clone_from(&request.cwd);
+                    let mut response = NewSessionResponse::new("fake-session");
+                    if on_new.scenario != "nomodes" {
+                        response = response.modes(on_new.modes());
+                    }
+                    responder.respond(response)
+                },
+                agent_client_protocol::on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |request: LoadSessionRequest, responder, cx: ConnectionTo<Client>| {
+                    on_load.cwd.lock().unwrap().clone_from(&request.cwd);
+                    *on_load.mode.lock().unwrap() = "default".to_string();
+                    let replay = SessionUpdate::AgentMessageChunk(ContentChunk::new(
+                        ContentBlock::Text(TextContent::new("old history")),
+                    ));
+                    cx.send_notification(SessionNotification::new(
+                        request.session_id.clone(),
+                        replay,
+                    ))?;
+                    responder.respond(LoadSessionResponse::new().modes(on_load.modes()))
+                },
+                agent_client_protocol::on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |request: SetSessionModeRequest, responder, _cx| {
+                    *on_mode.mode.lock().unwrap() = request.mode_id.0.to_string();
+                    responder.respond(SetSessionModeResponse::new())
+                },
+                agent_client_protocol::on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |request: PromptRequest, responder, cx: ConnectionTo<Client>| {
+                    let agent = Arc::clone(&on_prompt);
+                    let task_cx = cx.clone();
+                    cx.spawn(async move {
+                        let stop = agent.prompt(&request.session_id, &task_cx).await?;
+                        responder.respond(PromptResponse::new(stop))
+                    })
+                },
+                agent_client_protocol::on_receive_request!(),
+            )
+            .connect_to(Stdio::new())
+            .await
+    }
+
+    fn modes(&self) -> SessionModeState {
+        SessionModeState::new(
+            self.mode.lock().unwrap().clone(),
+            vec![
+                SessionMode::new("default", "Manual"),
+                SessionMode::new("auto", "Auto"),
+            ],
+        )
+    }
+
+    async fn prompt(
+        &self,
+        session: &SessionId,
+        cx: &ConnectionTo<Client>,
+    ) -> Result<StopReason, agent_client_protocol::Error> {
+        let say = |text: &str| {
+            cx.send_notification(SessionNotification::new(
+                session.clone(),
+                SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::Text(
+                    TextContent::new(text),
+                ))),
+            ))
+        };
+        if self.scenario == "leave" {
+            cx.send_notification(SessionNotification::new(
+                session.clone(),
+                SessionUpdate::CurrentModeUpdate(CurrentModeUpdate::new("auto")),
+            ))?;
+            let after = self
+                .ask(session, cx, "t9", ToolKind::Edit, "in.txt")
+                .await?;
+            say(&format!("after leaving: {after}"))?;
+            return Ok(StopReason::EndTurn);
+        }
+        say("Hello ")?;
+        say("there.")?;
+        let first = self
+            .ask(session, cx, "t1", ToolKind::Edit, "in.txt")
+            .await?;
+        let second = self
+            .ask(session, cx, "t2", ToolKind::Edit, "../b/out.txt")
+            .await?;
+        cx.send_notification(SessionNotification::new(
+            session.clone(),
+            SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
+                "t1",
+                ToolCallUpdateFields::new()
+                    .status(ToolCallStatus::Completed)
+                    .content(vec![ToolCallContent::from(ContentBlock::Text(
+                        TextContent::new("wrote in.txt"),
+                    ))]),
+            )),
+        ))?;
+        let mode = self.mode.lock().unwrap().clone();
+        say(&format!("t1={first} t2={second} mode={mode}"))?;
+        Ok(StopReason::EndTurn)
+    }
+
+    /// Announces a tool call, then asks permission (kind only in the announcement, as
+    /// adapters do) and returns the chosen option id or `cancelled`.
+    async fn ask(
+        &self,
+        session: &SessionId,
+        cx: &ConnectionTo<Client>,
+        id: &str,
+        kind: ToolKind,
+        path: &str,
+    ) -> Result<String, agent_client_protocol::Error> {
+        let path = self.cwd.lock().unwrap().join(path);
+        cx.send_notification(SessionNotification::new(
+            session.clone(),
+            SessionUpdate::ToolCall(
+                ToolCall::new(id.to_string(), format!("Write {}", path.display()))
+                    .kind(kind)
+                    .locations(vec![ToolCallLocation::new(path)]),
+            ),
+        ))?;
+        let options = vec![
+            PermissionOption::new("allow", "Allow", PermissionOptionKind::AllowOnce),
+            PermissionOption::new("always", "Always", PermissionOptionKind::AllowAlways),
+            PermissionOption::new("reject", "Reject", PermissionOptionKind::RejectOnce),
+        ];
+        let response = cx
+            .send_request(RequestPermissionRequest::new(
+                session.clone(),
+                ToolCallUpdate::new(id.to_string(), ToolCallUpdateFields::new()),
+                options,
+            ))
+            .block_task()
+            .await?;
+        Ok(match response.outcome {
+            RequestPermissionOutcome::Selected(selected) => selected.option_id.0.to_string(),
+            _ => "cancelled".to_string(),
+        })
+    }
+}
+
+// ---------------------------------------------------------------- the tests
+
+struct Repo {
+    _dir: connor_backend::scope::TestRepo,
+    root: PathBuf,
+}
+
+fn repo(tag: &str) -> Repo {
+    let dir = connor_backend::scope::TestRepo::new(&format!("acp-client-{tag}")).canonical();
+    std::fs::create_dir_all(dir.join("a")).unwrap();
+    std::fs::create_dir_all(dir.join("b")).unwrap();
+    Repo {
+        root: dir.to_path_buf(),
+        _dir: dir,
+    }
+}
+
+fn launch(scenario: &str) -> CliLaunch {
+    let exe = std::env::current_exe().unwrap();
+    CliLaunch {
+        instance: "fake".to_string(),
+        driver: InstanceDriver::ClaudeCli,
+        argv: vec![
+            exe.display().to_string(),
+            "fake_acp_agent".to_string(),
+            "--exact".to_string(),
+            "--nocapture".to_string(),
+            "--quiet".to_string(),
+            "--test-threads=1".to_string(),
+        ],
+        env: BTreeMap::from([(SCENARIO_ENV.to_string(), scenario.to_string())]),
+        mode: "default".to_string(),
+    }
+}
+
+/// How the test answers asks: a decision, or no answer (the reply is dropped).
+#[derive(Clone, Copy)]
+enum Answer {
+    Give(Decision),
+    Drop,
+}
+
+struct Outcome {
+    end: Result<CliTurnEnd, CliError>,
+    events: Vec<AgentEvent>,
+    asks: Vec<connor_backend::acp::client::CliAsk>,
+}
+
+async fn turn(root: &Path, scenario: &str, resume: Option<&str>, answer: Answer) -> Outcome {
+    let scope = CliScope::new(root, "a").unwrap();
+    let launch = launch(scenario);
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let run = CliTurn {
+        launch: &launch,
+        scope: &scope,
+        resume,
+        prompt: "go",
+    }
+    .run(tx);
+    let collect = async {
+        let mut events = Vec::new();
+        let mut asks = Vec::new();
+        while let Some(event) = rx.recv().await {
+            match event {
+                CliEvent::Agent(event) => events.push(event),
+                CliEvent::Ask { ask, reply } => {
+                    asks.push(ask);
+                    if let Answer::Give(decision) = answer {
+                        reply.send(decision).unwrap();
+                    }
+                }
+            }
+        }
+        (events, asks)
+    };
+    let (end, (events, asks)) = tokio::time::timeout(std::time::Duration::from_mins(1), async {
+        tokio::join!(run, collect)
+    })
+    .await
+    .expect("the turn finishes");
+    Outcome { end, events, asks }
+}
+
+fn messages(events: &[AgentEvent]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::Message { text } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn in_scope_edits_pass_outside_ones_ask_and_the_mode_is_pinned() {
+    let repo = repo("full");
+    let out = turn(
+        &repo.root,
+        "full",
+        None,
+        Answer::Give(Decision::AllowAlways),
+    )
+    .await;
+    let end = out.end.unwrap();
+    assert_eq!(end.session_id, "fake-session");
+    assert_eq!(end.stop, LlmStop::EndTurn);
+    // Only the write outside scope `a` asked; "always" goes to the agent as "once".
+    assert_eq!(out.asks.len(), 1, "{:?}", out.asks);
+    assert_eq!(out.asks[0].tool_call_id, "t2");
+    assert_eq!(out.asks[0].paths, ["b/out.txt"]);
+    assert_eq!(out.asks[0].kind, "edit");
+    let said = messages(&out.events);
+    assert_eq!(said[0], "Hello there.");
+    assert_eq!(said.last().unwrap(), "t1=allow t2=allow mode=default");
+    assert!(out.events.iter().any(|e| matches!(
+        e,
+        AgentEvent::ToolResult { id, content, is_error: false } if id == "t1" && content == "wrote in.txt"
+    )));
+    assert!(matches!(out.events.last(), Some(AgentEvent::Done { .. })));
+}
+
+#[tokio::test]
+async fn a_deny_or_no_answer_rejects_the_write() {
+    let repo = repo("deny");
+    let out = turn(&repo.root, "full", None, Answer::Give(Decision::Deny)).await;
+    out.end.unwrap();
+    assert!(messages(&out.events).contains(&"t1=allow t2=reject mode=default".to_string()));
+
+    let out = turn(&repo.root, "full", None, Answer::Drop).await;
+    out.end.unwrap();
+    assert!(messages(&out.events).contains(&"t1=allow t2=reject mode=default".to_string()));
+}
+
+#[tokio::test]
+async fn resume_loads_the_session_without_replaying_history() {
+    let repo = repo("load");
+    let out = turn(
+        &repo.root,
+        "full",
+        Some("fake-session"),
+        Answer::Give(Decision::Deny),
+    )
+    .await;
+    assert_eq!(out.end.unwrap().session_id, "fake-session");
+    let said = messages(&out.events);
+    assert!(!said.iter().any(|m| m.contains("old history")), "{said:?}");
+    assert_eq!(said[0], "Hello there.");
+}
+
+#[tokio::test]
+async fn an_adapter_without_modes_is_refused() {
+    let repo = repo("nomodes");
+    let out = turn(&repo.root, "nomodes", None, Answer::Drop).await;
+    let err = out.end.unwrap_err();
+    assert!(matches!(err, CliError::Mode { .. }), "{err}");
+    assert!(err.to_string().contains("cannot pin `default`"), "{err}");
+}
+
+#[tokio::test]
+async fn leaving_the_pinned_mode_stops_the_turn_and_denies() {
+    let repo = repo("leave");
+    let out = turn(&repo.root, "leave", None, Answer::Give(Decision::AllowOnce)).await;
+    let err = out.end.unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("switched from the pinned mode `default` to `auto`"),
+        "{err}"
+    );
+    assert!(out.asks.is_empty());
+    assert!(messages(&out.events).contains(&"after leaving: reject".to_string()));
+}
+
+#[tokio::test]
+async fn a_missing_adapter_is_a_start_error() {
+    let repo = repo("missing");
+    let scope = CliScope::new(&repo.root, "a").unwrap();
+    let mut launch = launch("full");
+    launch.argv = vec![repo.root.join("no-such-adapter").display().to_string()];
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let err = CliTurn {
+        launch: &launch,
+        scope: &scope,
+        resume: None,
+        prompt: "go",
+    }
+    .run(tx)
+    .await
+    .unwrap_err();
+    assert!(matches!(err, CliError::Start { .. }), "{err}");
+}

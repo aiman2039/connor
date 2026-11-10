@@ -24,7 +24,11 @@
 //! or `session/load` are ignored (a log line on stderr says so).
 //!
 //! Stdout carries JSON-RPC only; logs go to stderr.
+//!
+//! [`client`] is the other direction: Connor as an ACP client that drives a user-installed
+//! agent CLI for a provider instance.
 
+pub mod client;
 mod events;
 mod prompt;
 mod server;

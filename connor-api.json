@@ -69,6 +69,206 @@
         "signature": "pub settings: ModelSettings"
       }
     ],
+    "apps/backend/src/acp/client": [
+      {
+        "path": "connor_backend::acp",
+        "kind": "Module",
+        "name": "client",
+        "signature": "pub mod client"
+      },
+      {
+        "path": "connor_backend::acp::client",
+        "kind": "Enum",
+        "name": "CliError",
+        "signature": "pub enum CliError"
+      },
+      {
+        "path": "connor_backend::acp::client",
+        "kind": "Enum",
+        "name": "CliEvent",
+        "signature": "pub enum CliEvent"
+      },
+      {
+        "path": "connor_backend::acp::client",
+        "kind": "Struct",
+        "name": "CliTurn",
+        "signature": "pub struct CliTurn<'a>"
+      },
+      {
+        "path": "connor_backend::acp::client",
+        "kind": "Struct",
+        "name": "CliTurnEnd",
+        "signature": "pub struct CliTurnEnd"
+      },
+      {
+        "path": "connor_backend::acp::client::CliError",
+        "kind": "EnumMember",
+        "name": "Mode",
+        "signature": "Mode"
+      },
+      {
+        "path": "connor_backend::acp::client::CliError",
+        "kind": "EnumMember",
+        "name": "Protocol",
+        "signature": "Protocol"
+      },
+      {
+        "path": "connor_backend::acp::client::CliError",
+        "kind": "EnumMember",
+        "name": "Start",
+        "signature": "Start"
+      },
+      {
+        "path": "connor_backend::acp::client::CliError::Mode",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::acp::client::CliError::Protocol",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::acp::client::CliError::Start",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::acp::client::CliEvent",
+        "kind": "EnumMember",
+        "name": "Agent",
+        "signature": "Agent(AgentEvent)"
+      },
+      {
+        "path": "connor_backend::acp::client::CliEvent",
+        "kind": "EnumMember",
+        "name": "Ask",
+        "signature": "Ask"
+      },
+      {
+        "path": "connor_backend::acp::client::CliEvent::Ask",
+        "kind": "Field",
+        "name": "ask",
+        "signature": "pub ask: CliAsk"
+      },
+      {
+        "path": "connor_backend::acp::client::CliEvent::Ask",
+        "kind": "Field",
+        "name": "reply",
+        "signature": "pub reply: Sender<Decision>"
+      },
+      {
+        "path": "connor_backend::acp::client::CliTurn",
+        "kind": "Field",
+        "name": "launch",
+        "signature": "pub launch: &'a CliLaunch"
+      },
+      {
+        "path": "connor_backend::acp::client::CliTurn",
+        "kind": "Field",
+        "name": "prompt",
+        "signature": "pub prompt: &'a str"
+      },
+      {
+        "path": "connor_backend::acp::client::CliTurn",
+        "kind": "Field",
+        "name": "resume",
+        "signature": "pub resume: Option<&'a str>"
+      },
+      {
+        "path": "connor_backend::acp::client::CliTurn",
+        "kind": "Field",
+        "name": "scope",
+        "signature": "pub scope: &'a CliScope"
+      },
+      {
+        "path": "connor_backend::acp::client::CliTurn<'_>",
+        "kind": "Method",
+        "name": "run",
+        "signature": "pub async fn run(self, events: mpsc::UnboundedSender<CliEvent>) -> Result<CliTurnEnd, CliError>"
+      },
+      {
+        "path": "connor_backend::acp::client::CliTurnEnd",
+        "kind": "Field",
+        "name": "cancelled",
+        "signature": "pub cancelled: bool"
+      },
+      {
+        "path": "connor_backend::acp::client::CliTurnEnd",
+        "kind": "Field",
+        "name": "session_id",
+        "signature": "pub session_id: String"
+      },
+      {
+        "path": "connor_backend::acp::client::CliTurnEnd",
+        "kind": "Field",
+        "name": "stop",
+        "signature": "pub stop: StopReason"
+      },
+      {
+        "path": "connor_backend::acp::client::gate",
+        "kind": "Struct",
+        "name": "CliAsk",
+        "signature": "pub struct CliAsk"
+      },
+      {
+        "path": "connor_backend::acp::client::gate",
+        "kind": "Struct",
+        "name": "CliScope",
+        "signature": "pub struct CliScope"
+      },
+      {
+        "path": "connor_backend::acp::client::gate::CliAsk",
+        "kind": "Field",
+        "name": "command",
+        "signature": "pub command: Option<String>"
+      },
+      {
+        "path": "connor_backend::acp::client::gate::CliAsk",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: String"
+      },
+      {
+        "path": "connor_backend::acp::client::gate::CliAsk",
+        "kind": "Field",
+        "name": "paths",
+        "signature": "pub paths: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::acp::client::gate::CliAsk",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::acp::client::gate::CliAsk",
+        "kind": "Field",
+        "name": "title",
+        "signature": "pub title: String"
+      },
+      {
+        "path": "connor_backend::acp::client::gate::CliAsk",
+        "kind": "Field",
+        "name": "tool_call_id",
+        "signature": "pub tool_call_id: String"
+      },
+      {
+        "path": "connor_backend::acp::client::gate::CliScope",
+        "kind": "Method",
+        "name": "cwd",
+        "signature": "pub fn cwd(&self) -> &Path"
+      },
+      {
+        "path": "connor_backend::acp::client::gate::CliScope",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(root: &Path, scope: &str) -> std::io::Result<Self>"
+      }
+    ],
     "apps/backend/src/agent": [
       {
         "path": "connor_backend",
@@ -9275,6 +9475,264 @@
         "kind": "StaticMethod",
         "name": "from_vars",
         "signature": "pub fn from_vars(effort: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<Self, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::instances",
+        "kind": "Constant",
+        "name": "PROVIDERS_FILE_ENV",
+        "signature": "pub const PROVIDERS_FILE_ENV: &str"
+      },
+      {
+        "path": "connor_backend::llm::instances",
+        "kind": "Enum",
+        "name": "InstanceDriver",
+        "signature": "pub enum InstanceDriver"
+      },
+      {
+        "path": "connor_backend::llm::instances",
+        "kind": "Struct",
+        "name": "CliLaunch",
+        "signature": "pub struct CliLaunch"
+      },
+      {
+        "path": "connor_backend::llm::instances",
+        "kind": "Struct",
+        "name": "InstanceConfig",
+        "signature": "pub struct InstanceConfig"
+      },
+      {
+        "path": "connor_backend::llm::instances",
+        "kind": "Struct",
+        "name": "InstanceStatus",
+        "signature": "pub struct InstanceStatus"
+      },
+      {
+        "path": "connor_backend::llm::instances",
+        "kind": "Struct",
+        "name": "ProviderInstance",
+        "signature": "pub struct ProviderInstance"
+      },
+      {
+        "path": "connor_backend::llm::instances",
+        "kind": "Struct",
+        "name": "ProviderInstances",
+        "signature": "pub struct ProviderInstances"
+      },
+      {
+        "path": "connor_backend::llm::instances",
+        "kind": "Struct",
+        "name": "SystemHost",
+        "signature": "pub struct SystemHost"
+      },
+      {
+        "path": "connor_backend::llm::instances",
+        "kind": "Trait",
+        "name": "InstanceHost",
+        "signature": "pub trait InstanceHost"
+      },
+      {
+        "path": "connor_backend::llm::instances::CliLaunch",
+        "kind": "Field",
+        "name": "argv",
+        "signature": "pub argv: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::llm::instances::CliLaunch",
+        "kind": "Field",
+        "name": "driver",
+        "signature": "pub driver: InstanceDriver"
+      },
+      {
+        "path": "connor_backend::llm::instances::CliLaunch",
+        "kind": "Field",
+        "name": "env",
+        "signature": "pub env: BTreeMap<String, String, Global>"
+      },
+      {
+        "path": "connor_backend::llm::instances::CliLaunch",
+        "kind": "Field",
+        "name": "instance",
+        "signature": "pub instance: String"
+      },
+      {
+        "path": "connor_backend::llm::instances::CliLaunch",
+        "kind": "Field",
+        "name": "mode",
+        "signature": "pub mode: String"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceConfig",
+        "kind": "Field",
+        "name": "command",
+        "signature": "pub command: Option<Vec<String, Global>>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceConfig",
+        "kind": "Field",
+        "name": "display_name",
+        "signature": "pub display_name: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceConfig",
+        "kind": "Field",
+        "name": "driver",
+        "signature": "pub driver: InstanceDriver"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceConfig",
+        "kind": "Field",
+        "name": "env",
+        "signature": "pub env: BTreeMap<String, String, Global>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceConfig",
+        "kind": "Field",
+        "name": "mode",
+        "signature": "pub mode: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceDriver",
+        "kind": "EnumMember",
+        "name": "ClaudeCli",
+        "signature": "ClaudeCli"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceDriver",
+        "kind": "EnumMember",
+        "name": "CodexCli",
+        "signature": "CodexCli"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceDriver",
+        "kind": "Method",
+        "name": "as_str",
+        "signature": "pub fn as_str(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceDriver",
+        "kind": "Method",
+        "name": "config_var",
+        "signature": "pub fn config_var(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceHost",
+        "kind": "TraitMethod",
+        "name": "exists",
+        "signature": "pub fn exists(&self, path: &Path) -> bool"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceHost",
+        "kind": "TraitMethod",
+        "name": "find",
+        "signature": "pub fn find(&self, program: &str) -> Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceHost",
+        "kind": "TraitMethod",
+        "name": "home",
+        "signature": "pub fn home(&self) -> Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceStatus",
+        "kind": "Field",
+        "name": "adapter",
+        "signature": "pub adapter: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceStatus",
+        "kind": "Field",
+        "name": "available",
+        "signature": "pub available: bool"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceStatus",
+        "kind": "Field",
+        "name": "config_dir",
+        "signature": "pub config_dir: String"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceStatus",
+        "kind": "Field",
+        "name": "display_name",
+        "signature": "pub display_name: String"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceStatus",
+        "kind": "Field",
+        "name": "driver",
+        "signature": "pub driver: InstanceDriver"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceStatus",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceStatus",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::instances::ProviderInstance",
+        "kind": "Field",
+        "name": "config",
+        "signature": "pub config: InstanceConfig"
+      },
+      {
+        "path": "connor_backend::llm::instances::ProviderInstance",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::llm::instances::ProviderInstance",
+        "kind": "Method",
+        "name": "display_name",
+        "signature": "pub fn display_name(&self) -> String"
+      },
+      {
+        "path": "connor_backend::llm::instances::ProviderInstance",
+        "kind": "Method",
+        "name": "launch",
+        "signature": "pub fn launch(&self, host: &dyn InstanceHost) -> Result<CliLaunch, String>"
+      },
+      {
+        "path": "connor_backend::llm::instances::ProviderInstances",
+        "kind": "Method",
+        "name": "get",
+        "signature": "pub fn get(&self, id: &str) -> Option<&ProviderInstance>"
+      },
+      {
+        "path": "connor_backend::llm::instances::ProviderInstances",
+        "kind": "Method",
+        "name": "list",
+        "signature": "pub fn list(&self) -> &[ProviderInstance]"
+      },
+      {
+        "path": "connor_backend::llm::instances::ProviderInstances",
+        "kind": "Method",
+        "name": "statuses",
+        "signature": "pub fn statuses(&self, host: &dyn InstanceHost) -> Vec<InstanceStatus>"
+      },
+      {
+        "path": "connor_backend::llm::instances::ProviderInstances",
+        "kind": "StaticMethod",
+        "name": "file_path",
+        "signature": "pub fn file_path() -> Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::llm::instances::ProviderInstances",
+        "kind": "StaticMethod",
+        "name": "load",
+        "signature": "pub fn load() -> Result<Self, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::instances::ProviderInstances",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(text: &str) -> Result<Self, LlmError>"
       },
       {
         "path": "connor_backend::llm::openai",
