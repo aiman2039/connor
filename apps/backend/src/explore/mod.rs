@@ -24,6 +24,7 @@ const SKIP_NAMES: &[&str] = &[
 
 /// A file's first bytes for the Inspector.
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct FilePreview {
     pub path: String,
     /// SHA-256 of the whole file; send it back when saving to detect conflicts.

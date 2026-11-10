@@ -12,6 +12,7 @@ use super::thread::AgentThread;
 use crate::llm::{Provider, Usage};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadStatus {
     pub thread_id: String,
@@ -40,6 +41,7 @@ pub struct ThreadStatus {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct StatusWorktree {
     /// Repo-relative folder.
     pub path: String,

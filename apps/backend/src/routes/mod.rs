@@ -5,6 +5,8 @@ mod agent_runs;
 mod agent_tests;
 mod assets;
 mod commands;
+#[cfg(test)]
+mod contract;
 mod errors;
 mod facts;
 mod feedback;

@@ -60,6 +60,7 @@ pub struct SubmitQueueInput<'a> {
 
 /// A staged answer targets a file outside the thread's scope; nothing was saved.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct BlockedTarget {
     pub target_path: String,

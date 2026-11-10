@@ -16,6 +16,7 @@ use crate::spec::{SPEC_FILE, SpecParser};
 const LEGACY_SPEC_FILE: &str = ".connor.spec";
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct GraphDiff {
     pub base: String,

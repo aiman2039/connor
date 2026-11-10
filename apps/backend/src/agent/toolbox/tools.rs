@@ -112,6 +112,7 @@ struct WriteRequest<'a> {
 
 /// Something only the user can allow.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Approval {
     /// A write to this repo-relative path.
@@ -124,6 +125,7 @@ pub enum Approval {
     Mcp {
         server: String,
         tool: String,
+        #[cfg_attr(test, ts(type = "unknown"))]
         input: Value,
     },
     /// The turn-end gate holds the turn; allowing overrides it.
