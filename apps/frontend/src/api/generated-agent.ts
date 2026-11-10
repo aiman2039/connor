@@ -444,3 +444,122 @@ export type MentionSkip = { path: string,
  * `not found`, `a folder`, `outside the repo`, `binary`, `too large`, or a read error.
  */
 reason: string, };
+
+/**
+ * The user's answer to a permission request (ACP: allow once / allow always / reject).
+ */
+export type AgentDecision = "allow_once" | "allow_always" | "deny";
+
+/**
+ * Where a thread works. Stored in the thread header.
+ */
+export type ThreadWorktree = { 
+/**
+ * Repo-relative path, `.connor-state/worktrees/<id>`.
+ */
+path: string, 
+/**
+ * `connor/<id>`.
+ */
+branch: string, 
+/**
+ * The commit the branch started from.
+ */
+base: string, };
+
+/**
+ * Facts about a thread, written first. A later header record (a model, goal or title
+ * change) replaces it.
+ */
+export type ThreadHeader = { id: string, 
+/**
+ * Re-sent to the model every turn (`/goal` changes it from the next model call).
+ */
+goal: string, 
+/**
+ * A name for thread lists, separate from the goal (`/rename`). `None` = lists show
+ * the goal, else the first message.
+ */
+title?: string, provider: string, model: string, 
+/**
+ * Reasoning effort for this thread (`low` … `max`); `None` = the default
+ * (`CONNOR_EFFORT` / `--effort`). Only Anthropic uses it.
+ */
+effort?: string, created_ms: number, 
+/**
+ * The thread's own git worktree and branch. `None` (old threads, non-git repos,
+ * worktrees off) = the thread runs in the main tree.
+ */
+worktree?: ThreadWorktree, 
+/**
+ * Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and
+ * the worktree stay.
+ */
+archived?: boolean, parent?: string, 
+/**
+ * The parent's `delegate` tool call that started this thread.
+ */
+delegated_by_call?: string, };
+
+/**
+ * A thread list row: the newest header plus facts read from the log.
+ */
+export type AgentThreadHeader = { 
+/**
+ * The first user message, on one line, cut to 80 characters. `None` = no message.
+ */
+preview?: string, 
+/**
+ * Last activity (the newest save), in ms. Old logs use the file time.
+ */
+last_ms: number, 
+/**
+ * The scope at the newest save; `None` = the log has no state record.
+ */
+scope?: string, 
+/**
+ * Where the thread stands. `summaries()` gives `blocked`, `error`, `done` or `idle`; a
+ * frontend that knows of a run in progress sets `working`.
+ */
+status: ThreadRunStatus, 
+/**
+ * Tokens of every model call of the thread, summed (zero for a CLI instance, which
+ * reports none: see `cost.tokens_reported`).
+ */
+usage: Usage, 
+/**
+ * The estimated cost of `usage` at the thread's current model.
+ */
+cost: CostEstimate, 
+/**
+ * The rate limit the last run stopped on, while it still holds.
+ */
+rate_limit?: RateLimit, id: string, 
+/**
+ * Re-sent to the model every turn (`/goal` changes it from the next model call).
+ */
+goal: string, 
+/**
+ * A name for thread lists, separate from the goal (`/rename`). `None` = lists show
+ * the goal, else the first message.
+ */
+title?: string, provider: string, model: string, 
+/**
+ * Reasoning effort for this thread (`low` … `max`); `None` = the default
+ * (`CONNOR_EFFORT` / `--effort`). Only Anthropic uses it.
+ */
+effort?: string, created_ms: number, 
+/**
+ * The thread's own git worktree and branch. `None` (old threads, non-git repos,
+ * worktrees off) = the thread runs in the main tree.
+ */
+worktree?: ThreadWorktree, 
+/**
+ * Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and
+ * the worktree stay.
+ */
+archived?: boolean, parent?: string, 
+/**
+ * The parent's `delegate` tool call that started this thread.
+ */
+delegated_by_call?: string, };

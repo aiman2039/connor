@@ -310,6 +310,20 @@ fn declaration_list() -> Vec<Declaration> {
         super::input::MentionsResponse,
         super::agent_runs::AgentRunStarted,
         super::agent_runs::AgentRunFailed,
+        crate::agent::Decision,
+        super::agent::AgentImageBody,
+        super::agent::AgentSendBody,
+        super::agent::AgentDecisionBody,
+        super::agent::AgentCommandBody,
+        super::agent::AgentCompactBody,
+        super::agent::AgentStartBody,
+        super::agent::AgentForkBody,
+        crate::spec::SpecEdit,
+        crate::agent::ThreadWorktree,
+        crate::agent::ThreadHeader,
+        crate::agent::ThreadSummary,
+        super::agent::AgentRunResponse,
+        super::agent_runs::AgentRunEnded<'static>,
     )
 }
 
@@ -319,14 +333,17 @@ fn routes() -> String {
     let lines: BTreeSet<(String, String)> = crate::graph::GraphHelpers::extract_routes(&dir)
         .into_iter()
         .map(|route| {
-            // `build_router` nests every API router under `/api`; routers merged from
-            // other files carry no prefix in the source.
-            let path = if route.path.starts_with("/api/") {
-                route.path
-            } else {
-                format!("/api{}", route.path)
-            };
-            (path, route.method)
+            // The scan applies `build_router`'s `.nest("/api", api)`, also to the routers
+            // that `api` merges from other files.
+            assert!(
+                route.path.starts_with("/api/"),
+                "{} {} ({}:{}) is not under /api",
+                route.method,
+                route.path,
+                route.file,
+                route.line
+            );
+            (route.path, route.method)
         })
         .collect();
     let mut out = String::from(

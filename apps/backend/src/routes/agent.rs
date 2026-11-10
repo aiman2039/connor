@@ -208,49 +208,64 @@ pub struct AgentMessageBody {
 
 /// `POST /api/agent/threads/{id}/messages`: the text and the images attached to it.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentSendBody {
     pub text: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<Vec<AgentImageBody>>", optional))]
     pub images: Vec<AgentImageBody>,
 }
 
 /// One pasted or dropped image: base64 (or a `data:` URL). The type is checked from the
 /// bytes; `media_type` is only a hint.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "ImageBody"))]
 pub struct AgentImageBody {
     #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
     pub media_type: Option<String>,
     pub data: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
     pub name: Option<String>,
 }
 
 /// `POST /api/agent/threads/{id}/fork`.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentForkBody {
     /// Messages to keep (a `forkAt` value from the transcript); omitted = all finished turns.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
     pub keep: Option<usize>,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
     pub scope: Option<String>,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
     pub goal: Option<String>,
     /// `full` (default) copies the messages; `summary` then compacts them (needs a model).
     #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
     pub mode: Option<String>,
     /// Provider for the fork; default: the source thread's.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
     pub provider: Option<String>,
     /// Model for the fork; default: the source thread's.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
     pub model: Option<String>,
 }
 
 /// `POST /api/agent/threads/{id}/compact`; the body is optional.
 #[derive(Default, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentCompactBody {
     /// What the summary must keep in detail (e.g. "keep the API decisions").
     #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
     pub focus: Option<String>,
 }
 
@@ -260,12 +275,14 @@ pub struct AgentSummaryBody {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentDecisionBody {
     pub decision: Decision,
 }
 
 /// `POST /api/agent/threads/{id}/start`: starts a run without waiting for it.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum AgentStartBody {
     Message(AgentSendBody),
@@ -282,6 +299,7 @@ pub struct AgentPlanBody {
 
 /// `POST /api/agent/threads/{id}/command`: a `!cmd` from the composer.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentCommandBody {
     pub argv: Vec<String>,
 }
@@ -388,6 +406,7 @@ pub struct WorktreeView {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AgentRunResponse {
     /// `end` is the tag: `done`, `paused`, `step_limit`, `blocked` (a prompt hook refused
@@ -1408,4 +1427,108 @@ pub(super) enum AgentInput {
     Compact(Option<String>),
     /// `!cmd`.
     Command(Vec<String>),
+}
+
+/// `RunEnd` has a hand-written `Serialize`; the TypeScript comes from this enum of the same
+/// JSON, and the test checks each variant against `RunEnd`'s own JSON.
+#[cfg(test)]
+mod run_end_ts {
+    use serde::Serialize;
+
+    use crate::agent::{Approval, RunEnd};
+    use crate::llm::StopReason;
+
+    /// How a run call returned: `end` is the tag; `stop`, `approval` or `reason` sit beside it.
+    #[derive(Serialize, ts_rs::TS)]
+    #[ts(rename = "RunEnd")]
+    #[serde(tag = "end", rename_all = "snake_case")]
+    enum RunEndShape {
+        Done {
+            stop: StopReason,
+        },
+        Paused {
+            approval: Approval,
+        },
+        StepLimit,
+        /// A `user_prompt_submit` hook blocked the message; nothing was sent.
+        Blocked {
+            reason: String,
+        },
+        Cancelled,
+    }
+
+    impl From<&RunEnd> for RunEndShape {
+        fn from(end: &RunEnd) -> Self {
+            match end.clone() {
+                RunEnd::Done(stop) => Self::Done { stop },
+                RunEnd::Paused(approval) => Self::Paused { approval },
+                RunEnd::StepLimit => Self::StepLimit,
+                RunEnd::Blocked(reason) => Self::Blocked { reason },
+                RunEnd::Cancelled => Self::Cancelled,
+            }
+        }
+    }
+
+    impl ts_rs::TS for RunEnd {
+        type WithoutGenerics = Self;
+        type OptionInnerType = Self;
+
+        fn docs() -> Option<String> {
+            <RunEndShape as ts_rs::TS>::docs()
+        }
+
+        fn ident(cfg: &ts_rs::Config) -> String {
+            <RunEndShape as ts_rs::TS>::ident(cfg)
+        }
+
+        fn decl(cfg: &ts_rs::Config) -> String {
+            <RunEndShape as ts_rs::TS>::decl(cfg)
+        }
+
+        fn decl_concrete(cfg: &ts_rs::Config) -> String {
+            <RunEndShape as ts_rs::TS>::decl_concrete(cfg)
+        }
+
+        fn name(cfg: &ts_rs::Config) -> String {
+            <RunEndShape as ts_rs::TS>::name(cfg)
+        }
+
+        fn inline(cfg: &ts_rs::Config) -> String {
+            <RunEndShape as ts_rs::TS>::inline(cfg)
+        }
+
+        fn inline_flattened(cfg: &ts_rs::Config) -> String {
+            <RunEndShape as ts_rs::TS>::inline_flattened(cfg)
+        }
+
+        fn visit_dependencies(v: &mut impl ts_rs::TypeVisitor)
+        where
+            Self: 'static,
+        {
+            <RunEndShape as ts_rs::TS>::visit_dependencies(v);
+        }
+    }
+
+    #[test]
+    fn the_typescript_shape_of_a_run_end_is_its_json() {
+        let approval = Approval::Write {
+            path: "a.rs".to_string(),
+            reason: "outside the scope".to_string(),
+        };
+        let ends = [
+            RunEnd::Done(StopReason::EndTurn),
+            RunEnd::Done(StopReason::Refusal("no".to_string())),
+            RunEnd::Paused(approval),
+            RunEnd::StepLimit,
+            RunEnd::Blocked("hook said no".to_string()),
+            RunEnd::Cancelled,
+        ];
+        for end in &ends {
+            assert_eq!(
+                serde_json::to_value(end).unwrap(),
+                serde_json::to_value(RunEndShape::from(end)).unwrap(),
+                "{end:?}"
+            );
+        }
+    }
 }

@@ -32,7 +32,7 @@ export async function waitForRun(id: string, onEvent: (event: AgentEvent) => voi
     events.push(event);
     onEvent(event);
   });
-  if (ended.idle) return { end: 'done', events, thread: await api.agentThread(id) };
-  if (ended.error !== undefined) throw new Error(ended.error);
+  if ('idle' in ended) return { end: 'done', events, thread: await api.agentThread(id) };
+  if ('error' in ended) throw new Error(ended.error);
   return { end: ended.end, events, thread: ended.thread };
 }

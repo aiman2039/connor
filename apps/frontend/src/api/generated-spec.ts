@@ -279,3 +279,8 @@ old: string | null, new: string,
  * of `.connor.jsonc` when the folder has no spec.
  */
 file: string, };
+
+/**
+ * One rule edit of a component's spec.
+ */
+export type SpecEdit = { "kind": "add_uses", target: string, } | { "kind": "remove_uses", target: string, } | { "kind": "add_never", target: string, } | { "kind": "remove_never", target: string, } | { "kind": "set_layer", layer: string | null, } | { "kind": "add_tag", tag: string, } | { "kind": "remove_tag", tag: string, } | { "kind": "add_expose", name: string, } | { "kind": "remove_expose", name: string, } | { "kind": "set_effects", effects: Array<string>, } | { "kind": "add_allow", code: string, target: string, reason: string, until?: string, } | { "kind": "remove_allow", code: string, target: string, } | { "kind": "to_unverified", text: string, reason: string, } | { "kind": "to_holds", text: string, by: Array<string>, };

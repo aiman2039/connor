@@ -12,6 +12,7 @@ use crate::scope::ScopeHelpers;
 
 /// One rule edit of a component's spec.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SpecEdit {
     AddUses {
@@ -53,6 +54,7 @@ pub enum SpecEdit {
         target: String,
         reason: String,
         #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
         until: Option<String>,
     },
     RemoveAllow {

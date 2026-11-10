@@ -36,8 +36,6 @@ use crate::llm::ModelClient;
 const EVENT_AGENT: &str = "agent";
 /// `GET …/events` tag of the last event; see [`LiveRun::finish`].
 const EVENT_END: &str = "end";
-/// The answer to a client that follows a thread with no run.
-const NO_RUN: &str = r#"{"idle":true}"#;
 
 /// The runs in progress on this server.
 pub(crate) struct AgentRuns {
@@ -207,6 +205,23 @@ pub struct AgentRunFailed {
     pub thread: AgentThreadView,
 }
 
+/// The last `GET …/events` message (event `end`): the run's result without its events
+/// (the stream sent them), `{"idle": true}` when no run is in progress, or a failure.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(untagged)]
+pub enum AgentRunEnded<'a> {
+    Ended(&'a AgentRunResponse),
+    Idle { idle: bool },
+    Failed(&'a AgentRunFailed),
+}
+
+impl AgentRunEnded<'_> {
+    fn data(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+}
+
 /// What [`RouteHelpers::run_task`] needs: everything it owns until the run ends.
 struct RunTask {
     state: Arc<SharedState>,
@@ -312,7 +327,9 @@ impl RouteHelpers {
         match follow {
             Follow::Closed => None,
             Follow::Idle => {
-                let end = Event::default().event(EVENT_END).data(NO_RUN);
+                // A client that follows a thread with no run.
+                let idle = AgentRunEnded::Idle { idle: true };
+                let end = Event::default().event(EVENT_END).data(idle.data());
                 Some((Ok(end), Follow::Closed))
             }
             Follow::Live(live, at) => match live.wait(at).await {
@@ -567,7 +584,7 @@ impl RouteHelpers {
                     events: Vec::new(),
                     thread: view,
                 };
-                live.finish(serde_json::to_string(&response).unwrap_or_default());
+                live.finish(AgentRunEnded::Ended(&response).data());
                 response.events = live.events();
                 Ok(response)
             }
@@ -576,7 +593,7 @@ impl RouteHelpers {
                     error: err.to_string(),
                     thread: view,
                 };
-                live.finish(serde_json::to_string(&data).unwrap_or_default());
+                live.finish(AgentRunEnded::Failed(&data).data());
                 Err(err)
             }
         }
@@ -630,5 +647,33 @@ mod tests {
         .unwrap();
         let old = serde_json::json!({ "error": "boom", "thread": view() });
         assert_eq!(typed, old);
+    }
+
+    #[test]
+    fn the_end_messages_keep_their_json() {
+        let root = Path::new("/nonexistent");
+        let thread = AgentThread::new("t1".into(), ".".into(), "g".into());
+        let view = || RouteHelpers::view(root, &header(), &thread);
+        assert_eq!(
+            AgentRunEnded::Idle { idle: true }.data(),
+            r#"{"idle":true}"#
+        );
+        let response = AgentRunResponse {
+            end: RunEnd::Cancelled,
+            events: Vec::new(),
+            thread: view(),
+        };
+        assert_eq!(
+            AgentRunEnded::Ended(&response).data(),
+            serde_json::to_string(&response).unwrap()
+        );
+        let failed = AgentRunFailed {
+            error: "boom".to_string(),
+            thread: view(),
+        };
+        assert_eq!(
+            AgentRunEnded::Failed(&failed).data(),
+            serde_json::to_string(&failed).unwrap()
+        );
     }
 }
