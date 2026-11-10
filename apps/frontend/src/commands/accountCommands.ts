@@ -7,8 +7,9 @@ import type { AgentModelChoice, AgentThreadHeader } from '../api/types.js';
 
 /** One provider (GET /api/agent/providers). Never holds the key. */
 export interface ProviderView {
+  /** `openrouter`, or a named API instance `openrouter:work`. */
   provider: string;
-  /** The environment variable read for the key. */
+  /** The environment variable read for the key; empty for an instance without `keyEnv`. */
   keyVar: string;
   /** The variable is set in the server's environment. */
   envKey: boolean;
@@ -20,6 +21,8 @@ export interface ProviderView {
   models: string[];
   /** The server's default model is on this provider. */
   isDefault: boolean;
+  /** A named instance's display name. */
+  displayName?: string;
 }
 
 export interface ProvidersView {
@@ -56,13 +59,21 @@ export const accountApi = {
   deleteThread: (thread: string, force: boolean) => post<DeletedThread>(`/api/agent/threads/${thread}/delete`, { force }),
 };
 
-/** `/login <provider>` and `/logout <provider>`: a known provider name. */
+/** `anthropic`, `openai`, `openrouter`, or a named API instance `<provider>:<id>`
+ * (`openrouter:work`, from the server's providers file). */
+export function isProviderName(name: string): boolean {
+  const [head = '', id, ...more] = name.split(':');
+  const known = (PROVIDERS as readonly string[]).includes(head);
+  return known && more.length === 0 && (id === undefined || /^[a-z0-9_-]+$/.test(id));
+}
+
+/** `/login <provider>` and `/logout <provider>`: a known provider name or API instance. */
 export function parseProviderArg(arg: string | undefined): { provider: string } | { error: string } {
   const words = (arg ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.includes('--device')) return { error: DEVICE_NOTE };
   const name = words[0] ?? '';
-  if (words.length === 1 && (PROVIDERS as readonly string[]).includes(name)) return { provider: name };
-  return { error: `Unknown provider \`${words.join(' ') || '(none)'}\`; use ${PROVIDERS.join(', ')}.` };
+  if (words.length === 1 && isProviderName(name)) return { provider: name };
+  return { error: `Unknown provider \`${words.join(' ') || '(none)'}\`; use ${PROVIDERS.join(', ')} or an API instance <provider>:<id>.` };
 }
 
 export type ArchiveAction = 'on' | 'off' | 'show' | 'hide';

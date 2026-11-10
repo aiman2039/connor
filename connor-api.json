@@ -11531,6 +11531,90 @@
         "signature": "pub fn all_input(self) -> u64"
       },
       {
+        "path": "connor_backend::llm::accounts",
+        "kind": "Struct",
+        "name": "ApiAccount",
+        "signature": "pub struct ApiAccount"
+      },
+      {
+        "path": "connor_backend::llm::accounts",
+        "kind": "Struct",
+        "name": "InstanceKeyState",
+        "signature": "pub struct InstanceKeyState"
+      },
+      {
+        "path": "connor_backend::llm::accounts::ApiAccount",
+        "kind": "Field",
+        "name": "instance",
+        "signature": "pub instance: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::accounts::ApiAccount",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: Provider"
+      },
+      {
+        "path": "connor_backend::llm::accounts::ApiAccount",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(&self) -> String"
+      },
+      {
+        "path": "connor_backend::llm::accounts::ApiAccount",
+        "kind": "StaticMethod",
+        "name": "of",
+        "signature": "pub fn of(provider: Provider) -> Self"
+      },
+      {
+        "path": "connor_backend::llm::accounts::ApiAccount",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(raw: &str) -> Option<Self>"
+      },
+      {
+        "path": "connor_backend::llm::accounts::InstanceKeyState",
+        "kind": "Field",
+        "name": "available",
+        "signature": "pub available: bool"
+      },
+      {
+        "path": "connor_backend::llm::accounts::InstanceKeyState",
+        "kind": "Field",
+        "name": "display_name",
+        "signature": "pub display_name: String"
+      },
+      {
+        "path": "connor_backend::llm::accounts::InstanceKeyState",
+        "kind": "Field",
+        "name": "env_key",
+        "signature": "pub env_key: bool"
+      },
+      {
+        "path": "connor_backend::llm::accounts::InstanceKeyState",
+        "kind": "Field",
+        "name": "key_var",
+        "signature": "pub key_var: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::accounts::InstanceKeyState",
+        "kind": "Field",
+        "name": "label",
+        "signature": "pub label: String"
+      },
+      {
+        "path": "connor_backend::llm::accounts::InstanceKeyState",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: Provider"
+      },
+      {
+        "path": "connor_backend::llm::accounts::InstanceKeyState",
+        "kind": "Field",
+        "name": "session_key",
+        "signature": "pub session_key: bool"
+      },
+      {
         "path": "connor_backend::llm::anthropic",
         "kind": "Struct",
         "name": "AnthropicClient",
@@ -11565,6 +11649,12 @@
         "kind": "Enum",
         "name": "InstanceDriver",
         "signature": "pub enum InstanceDriver"
+      },
+      {
+        "path": "connor_backend::llm::instances",
+        "kind": "Struct",
+        "name": "ApiInstance",
+        "signature": "pub struct ApiInstance"
       },
       {
         "path": "connor_backend::llm::instances",
@@ -11607,6 +11697,36 @@
         "kind": "Trait",
         "name": "InstanceHost",
         "signature": "pub trait InstanceHost"
+      },
+      {
+        "path": "connor_backend::llm::instances::ApiInstance",
+        "kind": "Field",
+        "name": "display_name",
+        "signature": "pub display_name: String"
+      },
+      {
+        "path": "connor_backend::llm::instances::ApiInstance",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::llm::instances::ApiInstance",
+        "kind": "Field",
+        "name": "key_env",
+        "signature": "pub key_env: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::instances::ApiInstance",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: Provider"
+      },
+      {
+        "path": "connor_backend::llm::instances::ApiInstance",
+        "kind": "Method",
+        "name": "label",
+        "signature": "pub fn label(&self) -> String"
       },
       {
         "path": "connor_backend::llm::instances::CliLaunch",
@@ -11671,8 +11791,20 @@
       {
         "path": "connor_backend::llm::instances::InstanceConfig",
         "kind": "Field",
+        "name": "key_env",
+        "signature": "pub key_env: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceConfig",
+        "kind": "Field",
         "name": "mode",
         "signature": "pub mode: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceDriver",
+        "kind": "EnumMember",
+        "name": "AnthropicApi",
+        "signature": "AnthropicApi"
       },
       {
         "path": "connor_backend::llm::instances::InstanceDriver",
@@ -11685,6 +11817,24 @@
         "kind": "EnumMember",
         "name": "CodexCli",
         "signature": "CodexCli"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceDriver",
+        "kind": "EnumMember",
+        "name": "OpenAiApi",
+        "signature": "OpenAiApi"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceDriver",
+        "kind": "EnumMember",
+        "name": "OpenRouterApi",
+        "signature": "OpenRouterApi"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceDriver",
+        "kind": "Method",
+        "name": "api_provider",
+        "signature": "pub fn api_provider(self) -> Option<Provider>"
       },
       {
         "path": "connor_backend::llm::instances::InstanceDriver",
@@ -11773,6 +11923,12 @@
       {
         "path": "connor_backend::llm::instances::ProviderInstance",
         "kind": "Method",
+        "name": "api",
+        "signature": "pub fn api(&self) -> Option<ApiInstance>"
+      },
+      {
+        "path": "connor_backend::llm::instances::ProviderInstance",
+        "kind": "Method",
         "name": "display_name",
         "signature": "pub fn display_name(&self) -> String"
       },
@@ -11781,6 +11937,18 @@
         "kind": "Method",
         "name": "launch",
         "signature": "pub fn launch(&self, host: &dyn InstanceHost) -> Result<CliLaunch, String>"
+      },
+      {
+        "path": "connor_backend::llm::instances::ProviderInstances",
+        "kind": "Method",
+        "name": "api_instance",
+        "signature": "pub fn api_instance(&self, provider: Provider, id: &str) -> Result<ApiInstance, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::instances::ProviderInstances",
+        "kind": "Method",
+        "name": "api_instances",
+        "signature": "pub fn api_instances(&self) -> Vec<ApiInstance>"
       },
       {
         "path": "connor_backend::llm::instances::ProviderInstances",
@@ -11971,6 +12139,12 @@
       {
         "path": "connor_backend::llm::pool::ModelChoice",
         "kind": "Field",
+        "name": "instance",
+        "signature": "pub instance: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelChoice",
+        "kind": "Field",
         "name": "model",
         "signature": "pub model: String"
       },
@@ -11983,20 +12157,56 @@
       {
         "path": "connor_backend::llm::pool::ModelChoice",
         "kind": "Method",
+        "name": "account",
+        "signature": "pub fn account(&self) -> ApiAccount"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelChoice",
+        "kind": "Method",
         "name": "label",
         "signature": "pub fn label(&self) -> String"
       },
       {
         "path": "connor_backend::llm::pool::ModelChoice",
         "kind": "StaticMethod",
+        "name": "on",
+        "signature": "pub fn on(account: ApiAccount, model: String) -> Self"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelChoice",
+        "kind": "StaticMethod",
         "name": "parse",
-        "signature": "pub fn parse(raw: &str, current: Provider) -> Result<Self, LlmError>"
+        "signature": "pub fn parse(raw: &str, current: &ApiAccount) -> Result<Self, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
+        "name": "account_client",
+        "signature": "pub fn account_client(&self, account: &ApiAccount, effort: Option<&str>) -> Result<Arc<ModelClient>, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
+        "name": "account_has_key",
+        "signature": "pub fn account_has_key(&self, account: &ApiAccount) -> bool"
       },
       {
         "path": "connor_backend::llm::pool::ModelPool",
         "kind": "Method",
         "name": "available",
         "signature": "pub fn available(&self) -> Vec<Provider>"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
+        "name": "available_instances",
+        "signature": "pub fn available_instances(&self) -> Vec<ApiAccount>"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
+        "name": "clear_account_key",
+        "signature": "pub fn clear_account_key(&self, account: &ApiAccount) -> bool"
       },
       {
         "path": "connor_backend::llm::pool::ModelPool",
@@ -12037,8 +12247,20 @@
       {
         "path": "connor_backend::llm::pool::ModelPool",
         "kind": "Method",
+        "name": "instance_keys",
+        "signature": "pub fn instance_keys(&self) -> Result<Vec<InstanceKeyState>, LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
         "name": "key_states",
         "signature": "pub fn key_states(&self) -> Vec<ProviderKeyState>"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
+        "name": "require_account_key",
+        "signature": "pub fn require_account_key(&self, account: &ApiAccount) -> Result<(), LlmError>"
       },
       {
         "path": "connor_backend::llm::pool::ModelPool",
@@ -12049,8 +12271,20 @@
       {
         "path": "connor_backend::llm::pool::ModelPool",
         "kind": "Method",
+        "name": "set_account_key",
+        "signature": "pub fn set_account_key(&self, account: &ApiAccount, key: &str) -> Result<(), LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
         "name": "set_session_key",
         "signature": "pub fn set_session_key(&self, provider: Provider, key: &str) -> Result<(), LlmError>"
+      },
+      {
+        "path": "connor_backend::llm::pool::ModelPool",
+        "kind": "Method",
+        "name": "with_instances",
+        "signature": "pub fn with_instances(self, instances: ProviderInstances) -> Self"
       },
       {
         "path": "connor_backend::llm::pool::ModelPool",
@@ -13761,20 +13995,50 @@
       {
         "path": "connor_backend::routes::account::ProviderView",
         "kind": "Field",
+        "name": "available",
+        "signature": "pub available: bool"
+      },
+      {
+        "path": "connor_backend::routes::account::ProviderView",
+        "kind": "Field",
+        "name": "display_name",
+        "signature": "pub display_name: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::account::ProviderView",
+        "kind": "Field",
+        "name": "env_key",
+        "signature": "pub env_key: bool"
+      },
+      {
+        "path": "connor_backend::routes::account::ProviderView",
+        "kind": "Field",
         "name": "is_default",
         "signature": "pub is_default: bool"
       },
       {
         "path": "connor_backend::routes::account::ProviderView",
         "kind": "Field",
-        "name": "key",
-        "signature": "pub key: ProviderKeyState"
+        "name": "key_var",
+        "signature": "pub key_var: String"
       },
       {
         "path": "connor_backend::routes::account::ProviderView",
         "kind": "Field",
         "name": "models",
         "signature": "pub models: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::routes::account::ProviderView",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "pub provider: String"
+      },
+      {
+        "path": "connor_backend::routes::account::ProviderView",
+        "kind": "Field",
+        "name": "session_key",
+        "signature": "pub session_key: bool"
       },
       {
         "path": "connor_backend::routes::account::ProvidersView",
@@ -14074,7 +14338,7 @@
         "path": "connor_backend::routes::agent::AgentModelOption",
         "kind": "Field",
         "name": "provider",
-        "signature": "pub provider: Provider"
+        "signature": "pub provider: String"
       },
       {
         "path": "connor_backend::routes::agent::AgentModels",
@@ -14105,6 +14369,12 @@
         "kind": "Field",
         "name": "providers",
         "signature": "pub providers: Vec<Provider, Global>"
+      },
+      {
+        "path": "connor_backend::routes::agent::AgentModels",
+        "kind": "Method",
+        "name": "with_api_instances",
+        "signature": "pub fn with_api_instances(self, accounts: &[ApiAccount]) -> Self"
       },
       {
         "path": "connor_backend::routes::agent::AgentModels",

@@ -11,7 +11,7 @@ use super::sandbox::Sandbox;
 use super::store::ThreadHeader;
 use super::thread::AgentThread;
 use super::turn_gate::{TurnGateHelpers, TurnGateView};
-use crate::llm::{CostEstimate, PriceTable, Provider, Usage};
+use crate::llm::{ApiAccount, CostEstimate, PriceTable, Usage};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -81,7 +81,7 @@ impl StatusHelpers {
             compact_at_tokens,
             has_key,
         } = input;
-        let provider = Provider::parse(&header.provider);
+        let provider = ApiAccount::parse(&header.provider).map(|a| a.provider);
         let (mcp, notes) = McpTools::status(McpStart {
             workspace_root: thread_root,
             thread_id: &header.id,

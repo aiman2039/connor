@@ -6,7 +6,7 @@
 
 use connor_backend::agent::{DeleteInput, ThreadLifecycle, WorktreeHelpers};
 use connor_backend::commands::ParsedCommand;
-use connor_backend::llm::{ModelChoice, Provider};
+use connor_backend::llm::{ApiAccount, ModelChoice};
 use connor_backend::routes::ProvidersView;
 
 use super::Controller;
@@ -14,9 +14,10 @@ use crate::tui::state::{Overlay, PickItem, PickKind, Picker, SecretPrompt};
 use crate::tui::terminal_setup::{SetupPlan, TerminalSetupHelpers};
 use crate::tui::transcript::Transcript;
 
-/// The `/login` prompt's provider and the key typed so far. Not `Debug`, not `Clone`.
+/// The `/login` prompt's provider (or named API instance) and the key typed so far. Not
+/// `Debug`, not `Clone`.
 pub(in crate::tui::controller) struct SecretInput {
-    provider: Provider,
+    account: ApiAccount,
     key: String,
 }
 
@@ -44,29 +45,40 @@ impl Controller {
         let view = ProvidersView::new(&self.models, self.default_choice());
         let mut lines = view.lines();
         lines.push(String::new());
-        lines.push("/login <provider> sets a key · /logout <provider> forgets it".to_string());
+        lines.push(
+            "/login <provider|provider:instance> sets a key · /logout <…> forgets it".to_string(),
+        );
         self.app.overlay = Some(Overlay::new("Providers", lines));
     }
 
     /// The default model of new threads, when its provider has a key.
     fn default_choice(&self) -> Option<ModelChoice> {
         let settings = &self.defaults.settings;
-        self.models.has_key(settings.provider).then(|| ModelChoice {
-            provider: settings.provider,
-            model: settings.model.clone(),
-        })
+        self.models
+            .has_key(settings.provider)
+            .then(|| ModelChoice::on(ApiAccount::of(settings.provider), settings.model.clone()))
     }
 
-    /// `/login <provider>`: opens the masked key prompt.
+    /// `/login <provider>` or `/login <provider>:<instance>`: opens the masked key prompt.
     fn login(&mut self, raw: &str) -> Result<(), String> {
-        let provider = Self::provider_arg(raw)?;
-        self.secret = Some(SecretInput {
-            provider,
-            key: String::new(),
-        });
+        let account = Self::provider_arg(raw)?;
+        if account.instance.is_some() {
+            // Check the instance before the key is typed.
+            let known = self.models.instance_keys().map_err(|err| err.to_string())?;
+            if !known.iter().any(|k| k.label == account.label()) {
+                return Err(format!(
+                    "no API instance `{}` in the providers file; `connor providers` lists them",
+                    account.label()
+                ));
+            }
+        }
         self.app.secret = Some(SecretPrompt {
-            provider: provider.as_str().to_string(),
+            provider: account.label(),
             len: 0,
+        });
+        self.secret = Some(SecretInput {
+            account,
+            key: String::new(),
         });
         self.app.overlay = None;
         Ok(())
@@ -91,19 +103,18 @@ impl Controller {
 
     /// Enter in the key prompt: the pool keeps the key; open threads use it at once.
     pub(in crate::tui::controller) fn secret_submit(&mut self) -> Result<(), String> {
-        let Some(SecretInput { provider, mut key }) = self.secret.take() else {
+        let Some(SecretInput { account, mut key }) = self.secret.take() else {
             return Ok(());
         };
         self.app.secret = None;
-        let saved = self.models.set_session_key(provider, &key);
+        let saved = self.models.set_account_key(&account, &key);
         // Overwrite the buffer before it is dropped.
         key.replace_range(.., &"\0".repeat(key.len()));
         saved.map_err(|err| err.to_string())?;
         self.refresh_client();
+        let name = account.label();
         self.app.transcript.notice(format!(
-            "{} key set for this Connor process. It is kept in memory only: never written to disk, logged or shown, and gone when Connor stops. /logout {} forgets it.",
-            provider.as_str(),
-            provider.as_str()
+            "{name} key set for this Connor process. It is kept in memory only: never written to disk, logged or shown, and gone when Connor stops. /logout {name} forgets it."
         ));
         Ok(())
     }
@@ -119,16 +130,14 @@ impl Controller {
 
     /// `/logout <provider>`: forgets the `/login` key. An environment key stays.
     fn logout(&mut self, raw: &str) -> Result<(), String> {
-        let provider = Self::provider_arg(raw)?;
-        let had = self.models.clear_session_key(provider);
+        let account = Self::provider_arg(raw)?;
+        let had = self.models.clear_account_key(&account);
         self.refresh_client();
-        let env = self
-            .models
-            .key_states()
-            .into_iter()
-            .any(|s| s.provider == provider && s.env_key);
-        let var = provider.key_var();
-        let name = provider.as_str();
+        let name = account.label();
+        let view = ProvidersView::new(&self.models, None);
+        let row = view.providers.iter().find(|p| p.provider == name);
+        let env = row.is_some_and(|p| p.env_key);
+        let var = row.map(|p| p.key_var.clone()).unwrap_or_default();
         let text = match (had, env) {
             (true, true) => format!(
                 "{name}: /login key forgotten; {var} from the environment is used again (it cannot be cleared here)"
@@ -152,13 +161,13 @@ impl Controller {
         self.refresh_threads();
     }
 
-    fn provider_arg(raw: &str) -> Result<Provider, String> {
+    fn provider_arg(raw: &str) -> Result<ApiAccount, String> {
         if raw.split_whitespace().any(|w| w == "--device") {
             return Err("device sign-in is not offered: the OpenAI device flow gives a ChatGPT token for another endpoint, not an API key; use /login openai and paste an API key".to_string());
         }
-        Provider::parse(raw).ok_or_else(|| {
+        ApiAccount::parse(raw).ok_or_else(|| {
             format!(
-                "unknown provider `{}`; use anthropic, openai or openrouter",
+                "unknown provider `{}`; use anthropic, openai, openrouter or an API instance <provider>:<id>",
                 raw.trim()
             )
         })

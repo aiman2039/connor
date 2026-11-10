@@ -15,21 +15,39 @@ use serde::{Deserialize, Serialize};
 use super::{RouteHelpers, SharedState};
 use crate::agent::{DeleteInput, DeletedThread, ThreadHeader, ThreadLifecycle, ThreadStore};
 use crate::error::BackendError;
-use crate::llm::{ModelChoice, ModelPool, Provider, ProviderKeyState};
+use crate::llm::{ApiAccount, ModelChoice, ModelPool, Provider};
 
 /// What the providers view says about key handling.
 pub const KEY_NOTE: &str = "A /login key is kept in memory for this Connor process only: it is never written to disk, logged or shown again, and it is gone when Connor stops. Environment keys cannot be cleared from here.";
 
-/// One provider in `/providers` (`GET /api/agent/providers`).
+/// One provider, or one named API instance, in `/providers` (`GET /api/agent/providers`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderView {
-    #[serde(flatten)]
-    pub key: ProviderKeyState,
+    /// `openrouter`, or a named API instance `openrouter:work`.
+    pub provider: String,
+    /// The environment variable read for the key; empty for an instance without `keyEnv`.
+    pub key_var: String,
+    /// The variable is set.
+    pub env_key: bool,
+    /// A `/login` key for this process; it replaces the variable's key.
+    pub session_key: bool,
+    /// A client can be built now.
+    pub available: bool,
     /// Curated model ids (any other id of the provider works too).
     pub models: Vec<String>,
     /// The server's default model is on this provider.
     pub is_default: bool,
+    /// A named instance's display name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+}
+
+impl ProviderView {
+    fn curated(provider: Provider) -> Vec<String> {
+        let models = provider.curated_models().iter();
+        models.map(|m| (*m).to_string()).collect()
+    }
 }
 
 /// `GET /api/agent/providers` and the answer of the key routes.
@@ -44,20 +62,33 @@ pub struct ProvidersView {
 impl ProvidersView {
     /// Shared by the route and `connor tui`.
     pub fn new(pool: &ModelPool, default: Option<ModelChoice>) -> Self {
-        let providers = pool
-            .key_states()
-            .into_iter()
-            .map(|key| ProviderView {
-                models: key
-                    .provider
-                    .curated_models()
-                    .iter()
-                    .map(|m| (*m).to_string())
-                    .collect(),
-                is_default: default.as_ref().is_some_and(|d| d.provider == key.provider),
-                key,
-            })
-            .collect();
+        let own = pool.key_states().into_iter().map(|key| ProviderView {
+            provider: key.provider.as_str().to_string(),
+            key_var: key.key_var.to_string(),
+            env_key: key.env_key,
+            session_key: key.session_key,
+            available: key.available,
+            models: ProviderView::curated(key.provider),
+            is_default: default
+                .as_ref()
+                .is_some_and(|d| d.account() == ApiAccount::of(key.provider)),
+            display_name: None,
+        });
+        // A broken providers file shows no instances here; `connor providers` says why.
+        let instances = pool.instance_keys().unwrap_or_default();
+        let named = instances.into_iter().map(|key| ProviderView {
+            is_default: default
+                .as_ref()
+                .is_some_and(|d| d.account().label() == key.label),
+            provider: key.label,
+            key_var: key.key_var.unwrap_or_default(),
+            env_key: key.env_key,
+            session_key: key.session_key,
+            available: key.available,
+            models: ProviderView::curated(key.provider),
+            display_name: Some(key.display_name),
+        });
+        let providers = own.chain(named).collect();
         Self {
             providers,
             default,
@@ -69,20 +100,28 @@ impl ProvidersView {
     pub fn lines(&self) -> Vec<String> {
         let mut lines = Vec::new();
         for p in &self.providers {
-            let source = match (p.key.session_key, p.key.env_key, p.key.available) {
-                (true, true, _) => format!("/login key (replaces {})", p.key.key_var),
+            let set = if p.key_var.is_empty() {
+                String::new()
+            } else {
+                format!("set {} or ", p.key_var)
+            };
+            let source = match (p.session_key, p.env_key, p.available) {
+                (true, true, _) => format!("/login key (replaces {})", p.key_var),
                 (true, false, _) => "/login key".to_string(),
-                (false, true, _) => format!("{} (environment)", p.key.key_var),
+                (false, true, _) => format!("{} (environment)", p.key_var),
                 (false, false, true) => "configured client".to_string(),
-                (false, false, false) => format!("no key (set {} or /login)", p.key.key_var),
+                (false, false, false) => format!("no key ({set}/login {})", p.provider),
             };
             let default = if p.is_default {
                 " · server default"
             } else {
                 ""
             };
-            lines.push(format!("{:<11} {source}{default}", p.key.provider.as_str()));
-            if p.key.available {
+            lines.push(format!("{:<11} {source}{default}", p.provider));
+            if let Some(name) = p.display_name.as_ref().filter(|n| **n != p.provider) {
+                lines.push(format!("            {name}"));
+            }
+            if p.available {
                 lines.push(format!("            models: {}", p.models.join(", ")));
             }
         }
@@ -154,10 +193,10 @@ impl RouteHelpers {
         Json(body): Json<ProviderKeyBody>,
     ) -> Result<Json<ProvidersView>, BackendError> {
         let ProviderKeyBody { key } = body;
-        let provider = Self::key_provider(&provider)?;
+        let account = Self::key_account(&provider)?;
         state
             .models
-            .set_session_key(provider, &key)
+            .set_account_key(&account, &key)
             .map_err(|err| BackendError::BadRequest {
                 reason: err.to_string(),
             })?;
@@ -169,8 +208,8 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
         AxumPath(provider): AxumPath<String>,
     ) -> Result<Json<ProvidersView>, BackendError> {
-        let provider = Self::key_provider(&provider)?;
-        state.models.clear_session_key(provider);
+        let account = Self::key_account(&provider)?;
+        state.models.clear_account_key(&account);
         Ok(Json(Self::providers_view(&state)))
     }
 
@@ -218,9 +257,11 @@ impl RouteHelpers {
         ProvidersView::new(&state.models, Self::default_choice(state))
     }
 
-    fn key_provider(raw: &str) -> Result<Provider, BackendError> {
-        Provider::parse(raw).ok_or_else(|| BackendError::NotFound {
-            item: format!("provider `{raw}` (use anthropic, openai or openrouter)"),
+    fn key_account(raw: &str) -> Result<ApiAccount, BackendError> {
+        ApiAccount::parse(raw).ok_or_else(|| BackendError::NotFound {
+            item: format!(
+                "provider `{raw}` (use anthropic, openai, openrouter or an API instance `<provider>:<id>`)"
+            ),
         })
     }
 }

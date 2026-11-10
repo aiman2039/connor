@@ -49,7 +49,7 @@ impl RouteHelpers {
         let accepted = Self::off_loop(move || {
             store.accept(AcceptRequest {
                 id: &id,
-                provider: choice.provider.as_str().to_string(),
+                provider: choice.account().label(),
                 model: choice.model,
                 worktree: true,
             })

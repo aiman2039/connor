@@ -5,6 +5,7 @@ use connor_backend::text::{Clip, Limit, TextHelpers};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest, CliStates, DecideInput,
@@ -13,8 +14,8 @@ use connor_backend::agent::{
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{
-    ContentBlock, Message, ModelClient, ModelResponse, ModelSettings, Provider, Role,
-    ScriptedClient, StopReason, Usage,
+    ApiAccount, ApiInstance, ContentBlock, Message, ModelClient, ModelPool, ModelResponse,
+    ModelSettings, ProviderInstances, Role, ScriptedClient, StopReason, Usage,
 };
 
 use crate::RootHelpers;
@@ -71,8 +72,10 @@ pub struct ChatArgs {
     /// With `--remove-worktree`: discard uncommitted changes.
     #[arg(long)]
     force: bool,
-    /// Start a thread on a CLI provider instance (`connor providers` lists them) instead
-    /// of Connor's own agent loop. `--resume <thread>` continues it in the agent's session.
+    /// Start a thread on a provider instance (`connor providers` lists them). A CLI
+    /// instance runs its agent CLI instead of Connor's own loop (`--resume <thread>`
+    /// continues it in the agent's session); an API instance runs Connor's loop on that
+    /// account's own key (with `--model`).
     #[arg(long, value_name = "ID", conflicts_with_all = ["resume", "list", "diff", "remove_worktree"])]
     instance: Option<String>,
     /// Replay model responses from a JSON file instead of calling a provider (tests).
@@ -105,7 +108,8 @@ impl ChatCommand {
             Self::remove_worktree(&root, id, args.force)?;
             return Ok(ExitCode::SUCCESS);
         }
-        if args.instance.is_some() || Self::is_cli_thread(&store, args.resume.as_deref()) {
+        let cli_instance = args.instance.is_some() && Self::api_instance(args).is_none();
+        if cli_instance || Self::is_cli_thread(&store, args.resume.as_deref()) {
             let message = args
                 .message
                 .as_deref()
@@ -182,6 +186,12 @@ impl ChatCommand {
         Ok(ExitCode::SUCCESS)
     }
 
+    /// The named API instance `--instance` names (`None` for a CLI instance or none).
+    fn api_instance(args: &ChatArgs) -> Option<ApiInstance> {
+        let id = args.instance.as_deref()?;
+        ProviderInstances::load().ok()?.get(id)?.api()
+    }
+
     /// `true` when `resume` names a thread that runs on a CLI instance.
     fn is_cli_thread(store: &ThreadStore, resume: Option<&str>) -> bool {
         resume
@@ -256,8 +266,18 @@ impl ChatCommand {
         if !root.join(&scope).is_dir() {
             return Err(format!("scope `{scope}` is not a folder in the repo"));
         }
-        let settings = Self::settings(args)?;
-        Self::require_key(args, settings.provider)?;
+        let (settings, account) = match Self::api_instance(args) {
+            // A named API instance: `--model` (required for OpenAI and OpenRouter) on its key.
+            Some(api) => {
+                let effort = ModelHelpers::effort(&args.llm, &ModelHelpers::env);
+                let settings = ModelSettings::new(api.provider, args.llm.model.clone(), &effort)
+                    .map_err(|err| format!("{err} (use --model)"))?;
+                (settings, ApiAccount::parse(&api.label()))
+            }
+            None => (Self::settings(args)?, None),
+        };
+        let account = account.unwrap_or_else(|| ApiAccount::of(settings.provider));
+        Self::require_key(args, &account)?;
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
         let goal = match item {
             Some(item) if args.goal.trim().is_empty() => ForgeStart::goal(item),
@@ -277,7 +297,7 @@ impl ChatCommand {
             title: None,
             id: id.clone(),
             goal: goal.clone(),
-            provider: settings.provider.as_str().to_string(),
+            provider: account.label(),
             model: settings.model,
             effort: None,
             created_ms: std::time::SystemTime::now()
@@ -310,11 +330,11 @@ impl ChatCommand {
     }
 
     /// A new thread needs a key for its provider, unless the run is scripted.
-    fn require_key(args: &ChatArgs, provider: Provider) -> Result<(), String> {
+    fn require_key(args: &ChatArgs, account: &ApiAccount) -> Result<(), String> {
         if args.scripted.is_some() {
             return Ok(());
         }
-        ModelHelpers::require_key(provider)
+        ModelHelpers::require_account_key(account)
     }
 
     /// `--resume` with `--provider` or `--model`: the thread runs on that model from now on.
@@ -327,19 +347,23 @@ impl ChatCommand {
             return Ok(header);
         }
         ModelHelpers::check_locks(&args.llm)?;
-        let current = Provider::parse(&header.provider)
+        let current = ApiAccount::parse(&header.provider)
             .ok_or_else(|| format!("unknown provider `{}` in thread", header.provider))?;
-        let provider = args.llm.provider.map_or(current, ProviderArg::provider);
+        // `--provider` leaves a named instance for the provider's own key.
+        let account = args.llm.provider.map_or_else(
+            || current.clone(),
+            |p| ApiAccount::of(ProviderArg::provider(p)),
+        );
         let model = args
             .llm
             .model
             .clone()
-            .or_else(|| (provider == current).then(|| header.model.clone()));
+            .or_else(|| (account == current).then(|| header.model.clone()));
         let effort = ModelHelpers::effort(&args.llm, &ModelHelpers::env);
-        let settings = ModelSettings::new(provider, model, &effort)
+        let settings = ModelSettings::new(account.provider, model, &effort)
             .map_err(|err| format!("{err} (use --model)"))?;
         let header = ThreadHeader {
-            provider: settings.provider.as_str().to_string(),
+            provider: account.label(),
             model: settings.model,
             ..header
         };
@@ -347,7 +371,7 @@ impl ChatCommand {
         Ok(header)
     }
 
-    fn client(args: &ChatArgs, header: &ThreadHeader) -> Result<ModelClient, String> {
+    fn client(args: &ChatArgs, header: &ThreadHeader) -> Result<Arc<ModelClient>, String> {
         if let Some(path) = &args.scripted {
             let text = std::fs::read_to_string(path)
                 .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
@@ -366,16 +390,25 @@ impl ChatCommand {
                     notices: Vec::new(),
                 })
                 .collect();
-            return Ok(ModelClient::Scripted(ScriptedClient::new(responses)));
+            return Ok(Arc::new(ModelClient::Scripted(ScriptedClient::new(
+                responses,
+            ))));
         }
-        let provider = Provider::parse(&header.provider)
+        let account = ApiAccount::parse(&header.provider)
             .ok_or_else(|| format!("unknown provider `{}` in thread", header.provider))?;
         let effort = header
             .effort
             .clone()
             .unwrap_or_else(|| ModelHelpers::effort(&args.llm, &ModelHelpers::env));
-        ModelSettings::new(provider, Some(header.model.clone()), &effort)
+        if account.instance.is_some() {
+            // A named instance: its own key only (`keyEnv`); never the provider's.
+            return ModelPool::from_env(&effort)
+                .account_client(&account, Some(&effort))
+                .map_err(|err| err.to_string());
+        }
+        ModelSettings::new(account.provider, Some(header.model.clone()), &effort)
             .and_then(|settings| settings.client())
+            .map(Arc::new)
             .map_err(|err| err.to_string())
     }
 }

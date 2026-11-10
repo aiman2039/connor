@@ -12,6 +12,12 @@ describe('parseModelArg', () => {
     expect(parseModelArg('openai/', 'anthropic')).toEqual({ provider: 'anthropic', model: 'openai/' });
   });
 
+  it('reads a named API instance and keeps a bare model id on it', () => {
+    expect(parseModelArg('openrouter:work/openai/gpt-5', 'anthropic')).toEqual({ provider: 'openrouter:work', model: 'openai/gpt-5' });
+    expect(parseModelArg('gpt-5-nano', 'openai:home')).toEqual({ provider: 'openai:home', model: 'gpt-5-nano' });
+    expect(parseModelArg('gemini:x/y', 'anthropic')).toEqual({ provider: 'anthropic', model: 'gemini:x/y' });
+  });
+
   it('refuses empty text and spaces', () => {
     expect(parseModelArg('  ', 'anthropic')).toHaveProperty('error');
     expect(parseModelArg('gpt 5', 'anthropic')).toHaveProperty('error');

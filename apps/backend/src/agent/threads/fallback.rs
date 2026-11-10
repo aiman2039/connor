@@ -15,7 +15,9 @@ use std::path::Path;
 use super::cli_state::{CLI_PROVIDER_PREFIX, CliStates};
 use super::store::{ThreadStore, ThreadSummary};
 use crate::agent::{AgentEvent, AgentThread};
-use crate::llm::{InstanceHost, ModelChoice, Provider, ProviderInstances, RateLimit, SystemHost};
+use crate::llm::{
+    ApiAccount, InstanceHost, ModelChoice, Provider, ProviderInstances, RateLimit, SystemHost,
+};
 
 /// The environment variable of the `model.fallback` setting.
 pub const FALLBACK_ENV: &str = "CONNOR_FALLBACK";
@@ -174,19 +176,20 @@ impl ModelFallback {
             return Self::cli_thread(input.instances, instance, input.host);
         }
         let choice = match Provider::parse(raw) {
-            Some(provider) => ModelChoice {
-                provider,
-                model: provider
+            Some(provider) => ModelChoice::on(
+                ApiAccount::of(provider),
+                provider
                     .curated_models()
                     .first()
                     .map(|m| (*m).to_string())
                     .unwrap_or_default(),
-            },
+            ),
             None if raw
                 .split_once('/')
                 .is_some_and(|(head, _)| Provider::parse(head).is_some()) =>
             {
-                ModelChoice::parse(raw, Provider::Anthropic).map_err(|err| err.to_string())?
+                ModelChoice::parse(raw, &ApiAccount::of(Provider::Anthropic))
+                    .map_err(|err| err.to_string())?
             }
             None => {
                 return Err("write a provider, provider/model or cli:<instance>".to_string());

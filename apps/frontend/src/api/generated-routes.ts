@@ -69,7 +69,11 @@ estimated: boolean, injectedAgentsFiles: Array<string>, compiledSystemPrompt: st
 /**
  * One entry of `GET /api/agent/models`.
  */
-export type AgentModelOption = { provider: Provider, model: string, label: string, };
+export type AgentModelOption = { 
+/**
+ * `openrouter`, or a named API instance `openrouter:work`.
+ */
+provider: string, model: string, label: string, };
 
 /**
  * `GET /api/agent/models`: what a thread can run on.
@@ -80,8 +84,8 @@ export type AgentModels = {
  */
 default: ModelChoice | null, 
 /**
- * Curated models of each provider with a key, plus the default. Any other model id of
- * those providers is accepted too.
+ * Curated models of each provider and named API instance with a key, plus the
+ * default. Any other model id of those providers is accepted too.
  */
 available: Array<AgentModelOption>, 
 /**

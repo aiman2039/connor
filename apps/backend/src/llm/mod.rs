@@ -5,6 +5,7 @@
 //! same provider, so thinking/reasoning signatures stay valid. The canonical blocks drive
 //! the loop and are used only when the history moves to another provider.
 
+mod accounts;
 mod anthropic;
 mod instances;
 mod limits;
@@ -22,10 +23,11 @@ use serde_json::Value;
 
 use retry::{RetryHelpers, RetryPolicy};
 
+pub use accounts::{ApiAccount, InstanceKeyState};
 pub use anthropic::AnthropicClient;
 pub use instances::{
-    CliLaunch, InstanceConfig, InstanceDriver, InstanceHost, InstanceStatus, PROVIDERS_FILE_ENV,
-    ProviderInstance, ProviderInstances, SystemHost,
+    ApiInstance, CliLaunch, InstanceConfig, InstanceDriver, InstanceHost, InstanceStatus,
+    PROVIDERS_FILE_ENV, ProviderInstance, ProviderInstances, SystemHost,
 };
 pub use limits::RateLimit;
 pub use openai::{OpenAiClient, OpenAiConfig};

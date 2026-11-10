@@ -27,9 +27,14 @@ at_ms: number,
 message: string, };
 
 /**
- * A provider and a model id of that provider.
+ * A provider (or a named API instance of it) and a model id of that provider.
  */
-export type ModelChoice = { provider: Provider, model: string, };
+export type ModelChoice = { provider: Provider, model: string, 
+/**
+ * A named API instance of the provider (`work` in `openrouter:work`); `None` = the
+ * provider's own key.
+ */
+instance?: string, };
 
 /**
  * Whether an instance can start now, and why not (`connor providers`).
@@ -51,7 +56,7 @@ configDir: string, };
 /**
  * How an instance runs.
  */
-export type InstanceDriver = "claude-cli" | "codex-cli";
+export type InstanceDriver = "claude-cli" | "codex-cli" | "anthropic-api" | "openai-api" | "openrouter-api";
 
 /**
  * The estimated cost of some token use.

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { ruleTokens } from './agentView.js';
-import { customModel, groupModels, lockReason, modelLabel, sameModel } from '../api/agentModels.js';
+import { customModel, groupModels, keyedProviders, lockReason, modelLabel, sameModel } from '../api/agentModels.js';
 import { AgentStatusView } from './AgentStatusView.js';
 import { ProvidersSection } from '../providers/ProvidersSection.js';
 import { commandUsage, findCommand, groupCommands } from '../commands/commands.js';
@@ -247,7 +247,7 @@ function SettingsView({
   onProvidersChanged: () => void;
 }) {
   const current = { provider: thread.provider, model: thread.model };
-  const keyed = models?.providers ?? [];
+  const keyed = keyedProviders(models);
   const [otherProvider, setOtherProvider] = useState(thread.provider);
   const [otherModel, setOtherModel] = useState('');
   useEffect(() => setOtherProvider(keyed.includes(thread.provider) ? thread.provider : (keyed[0] ?? '')), [thread.provider, keyed.join()]);

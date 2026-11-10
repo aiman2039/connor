@@ -3,7 +3,7 @@
 
 use clap::ValueEnum;
 use connor_backend::config::LayeredSettings;
-use connor_backend::llm::{ModelPool, ModelSettings, Provider};
+use connor_backend::llm::{ApiAccount, ModelPool, ModelSettings, Provider};
 
 #[derive(clap::Args)]
 pub(crate) struct ModelArgs {
@@ -90,8 +90,13 @@ impl ModelHelpers {
     /// Fails with the variable to set when `provider` has no API key (and no
     /// `CONNOR_REPLAY`). Call it before a thread or a worktree is created.
     pub(crate) fn require_key(provider: Provider) -> Result<(), String> {
+        Self::require_account_key(&ApiAccount::of(provider))
+    }
+
+    /// [`Self::require_key`] for a provider or a named API instance (its own key only).
+    pub(crate) fn require_account_key(account: &ApiAccount) -> Result<(), String> {
         ModelPool::from_env(ModelSettings::DEFAULT_EFFORT)
-            .require_key(provider)
+            .require_account_key(account)
             .map_err(|err| format!("{err}; set it or pick another provider with --provider"))
     }
 }

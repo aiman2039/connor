@@ -1,9 +1,16 @@
-//! Named provider instances that run a vendor's own agent CLI through an ACP adapter.
+//! Named provider instances: several accounts per provider.
 //!
-//! Each instance is one account: its own config folder (`CLAUDE_CONFIG_DIR` or
-//! `CODEX_HOME`) and environment. The user installs the CLI and the adapter and signs in
-//! with the vendor's own flow; Connor only finds the programs (`which`), never bundles
-//! them, never signs in, and never reads or copies credentials.
+//! A CLI instance runs a vendor's own agent CLI through an ACP adapter. Each one is one
+//! account: its own config folder (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`) and environment.
+//! The user installs the CLI and the adapter and signs in with the vendor's own flow;
+//! Connor only finds the programs (`which`), never bundles them, never signs in, and never
+//! reads or copies credentials.
+//!
+//! An API instance (`anthropic-api`, `openai-api`, `openrouter-api`) is one more account of
+//! an API provider, run by Connor's own loop. Threads name it `<provider>:<id>`
+//! (`openrouter:work`). Its key comes from the environment variable that `keyEnv` names, or
+//! from `/login <provider>:<id>` (memory only); the file never holds a key. An instance
+//! never falls back to another instance or to the provider's own key.
 //!
 //! The file is `~/.connor/providers.jsonc` (`CONNOR_PROVIDERS` names another file):
 //!
@@ -15,7 +22,8 @@
 //!       "displayName": "Claude (CLI), work",
 //!       "env": { "CLAUDE_CONFIG_DIR": "~/.claude-work" }
 //!     },
-//!     "codex-home": { "driver": "codex-cli", "env": { "CODEX_HOME": "~/.codex-home" } }
+//!     "codex-home": { "driver": "codex-cli", "env": { "CODEX_HOME": "~/.codex-home" } },
+//!     "work": { "driver": "openrouter-api", "keyEnv": "OPENROUTER_WORK_KEY" }
 //!   }
 //! }
 //! ```
@@ -27,12 +35,13 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::LlmError;
+use super::{LlmError, Provider};
 
 /// Names another instances file.
 pub const PROVIDERS_FILE_ENV: &str = "CONNOR_PROVIDERS";
 const PROVIDERS_FILE: &str = ".connor/providers.jsonc";
 const MAX_ID_LEN: usize = 40;
+const MAX_KEY_ENV_LEN: usize = 64;
 
 /// How an instance runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -43,6 +52,14 @@ pub enum InstanceDriver {
     ClaudeCli,
     /// The user's Codex login through the `codex-acp` adapter.
     CodexCli,
+    /// One more Anthropic API account, run by Connor's own loop.
+    AnthropicApi,
+    /// One more OpenAI API account.
+    #[serde(rename = "openai-api")]
+    OpenAiApi,
+    /// One more OpenRouter API account.
+    #[serde(rename = "openrouter-api")]
+    OpenRouterApi,
 }
 
 impl InstanceDriver {
@@ -50,14 +67,28 @@ impl InstanceDriver {
         match self {
             Self::ClaudeCli => "claude-cli",
             Self::CodexCli => "codex-cli",
+            Self::AnthropicApi => "anthropic-api",
+            Self::OpenAiApi => "openai-api",
+            Self::OpenRouterApi => "openrouter-api",
         }
     }
 
-    /// The variable that selects the account's config folder.
+    /// The API provider of an API driver; `None` for a CLI driver.
+    pub fn api_provider(self) -> Option<Provider> {
+        match self {
+            Self::ClaudeCli | Self::CodexCli => None,
+            Self::AnthropicApi => Some(Provider::Anthropic),
+            Self::OpenAiApi => Some(Provider::OpenAi),
+            Self::OpenRouterApi => Some(Provider::OpenRouter),
+        }
+    }
+
+    /// The variable that selects the account's config folder (empty for an API driver).
     pub fn config_var(self) -> &'static str {
         match self {
             Self::ClaudeCli => "CLAUDE_CONFIG_DIR",
             Self::CodexCli => "CODEX_HOME",
+            Self::AnthropicApi | Self::OpenAiApi | Self::OpenRouterApi => "",
         }
     }
 
@@ -66,6 +97,7 @@ impl InstanceDriver {
         match self {
             Self::ClaudeCli => "~/.claude",
             Self::CodexCli => "~/.codex",
+            Self::AnthropicApi | Self::OpenAiApi | Self::OpenRouterApi => "",
         }
     }
 
@@ -74,6 +106,7 @@ impl InstanceDriver {
         match self {
             Self::ClaudeCli => &["claude-agent-acp", "claude-code-acp"],
             Self::CodexCli => &["codex-acp"],
+            Self::AnthropicApi | Self::OpenAiApi | Self::OpenRouterApi => &[],
         }
     }
 
@@ -82,6 +115,7 @@ impl InstanceDriver {
         match self {
             Self::ClaudeCli => "default",
             Self::CodexCli => "read-only",
+            Self::AnthropicApi | Self::OpenAiApi | Self::OpenRouterApi => "",
         }
     }
 }
@@ -108,6 +142,10 @@ pub struct InstanceConfig {
     /// on its own (see #513: no pooling of accounts to get round their limits).
     #[serde(default)]
     pub fallback: bool,
+    /// API drivers: the name of the environment variable that holds this account's key.
+    /// Never the key itself. Without it, only a `/login` key serves the instance.
+    #[serde(default)]
+    pub key_env: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -135,6 +173,23 @@ pub struct CliLaunch {
     pub env: BTreeMap<String, String>,
     /// The ACP session mode every session must run in.
     pub mode: String,
+}
+
+/// An API instance from the file: one more account of `provider`. Holds the name of the
+/// key's variable, never the key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApiInstance {
+    pub id: String,
+    pub provider: Provider,
+    pub display_name: String,
+    pub key_env: Option<String>,
+}
+
+impl ApiInstance {
+    /// `openrouter:work`: the thread `provider` of this instance.
+    pub fn label(&self) -> String {
+        format!("{}:{}", self.provider.as_str(), self.id)
+    }
 }
 
 /// Whether an instance can start now, and why not (`connor providers`).
@@ -238,13 +293,47 @@ impl ProviderInstances {
         self.instances.iter().find(|i| i.id == id)
     }
 
-    /// One status per instance. Looks up programs and folders only: it never starts the
-    /// adapter, a session or a login.
+    /// One status per CLI instance. Looks up programs and folders only: it never starts
+    /// the adapter, a session or a login. (API instances: `ModelPool::instance_keys`.)
     pub fn statuses(&self, host: &dyn InstanceHost) -> Vec<InstanceStatus> {
         self.instances
             .iter()
+            .filter(|instance| instance.config.driver.api_provider().is_none())
             .map(|instance| instance.status(host))
             .collect()
+    }
+
+    /// The API instances, in id order.
+    pub fn api_instances(&self) -> Vec<ApiInstance> {
+        self.instances
+            .iter()
+            .filter_map(ProviderInstance::api)
+            .collect()
+    }
+
+    /// The API instance `id` of `provider` (`openrouter:work`). Fails with the reason when
+    /// there is none or it has another driver.
+    pub fn api_instance(&self, provider: Provider, id: &str) -> Result<ApiInstance, LlmError> {
+        let config = |reason: String| LlmError::Config { reason };
+        let instance = self.get(id).ok_or_else(|| {
+            config(format!(
+                "no API instance `{id}` in the providers file; `connor providers` lists them"
+            ))
+        })?;
+        let api = instance.api().ok_or_else(|| {
+            config(format!(
+                "instance `{id}` is a {} instance: use `cli:{id}`",
+                instance.config.driver.as_str()
+            ))
+        })?;
+        if api.provider != provider {
+            return Err(config(format!(
+                "instance `{id}` is a {} instance: use `{}`",
+                instance.config.driver.as_str(),
+                api.label()
+            )));
+        }
+        Ok(api)
     }
 
     fn validate(&self) -> Result<(), LlmError> {
@@ -252,6 +341,9 @@ impl ProviderInstances {
         for instance in &self.instances {
             instance.validate()?;
             let driver = instance.config.driver;
+            if driver.api_provider().is_some() {
+                continue;
+            }
             let dir = instance.config_dir_text();
             if let Some(other) = dirs.insert((driver, dir.clone()), &instance.id) {
                 return Err(LlmError::Config {
@@ -276,9 +368,27 @@ impl ProviderInstance {
             .unwrap_or_else(|| self.id.clone())
     }
 
+    /// The API instance, when this is one.
+    pub fn api(&self) -> Option<ApiInstance> {
+        let provider = self.config.driver.api_provider()?;
+        Some(ApiInstance {
+            id: self.id.clone(),
+            provider,
+            display_name: self.display_name(),
+            key_env: self.config.key_env.clone(),
+        })
+    }
+
     /// The adapter argv and environment, or why the instance cannot start.
     pub fn launch(&self, host: &dyn InstanceHost) -> Result<CliLaunch, String> {
         let driver = self.config.driver;
+        if let Some(api) = self.api() {
+            return Err(format!(
+                "`{}` is an API instance: use `{}`",
+                self.id,
+                api.label()
+            ));
+        }
         let home = host.home();
         let expand = |raw: &str| Self::expand(raw, home.as_deref());
         let config_dir = PathBuf::from(expand(&self.config_dir_text()));
@@ -370,6 +480,9 @@ impl ProviderInstance {
         match driver {
             InstanceDriver::ClaudeCli => "claude",
             InstanceDriver::CodexCli => "codex login",
+            InstanceDriver::AnthropicApi
+            | InstanceDriver::OpenAiApi
+            | InstanceDriver::OpenRouterApi => "",
         }
     }
 
@@ -408,6 +521,15 @@ impl ProviderInstance {
                 "the id must be 1 to {MAX_ID_LEN} characters of a-z, 0-9, `-` or `_`"
             ));
         }
+        if self.config.driver.api_provider().is_some() {
+            return self.validate_api().map_or(Ok(()), fail);
+        }
+        if self.config.key_env.is_some() {
+            return fail(
+                "`keyEnv` is for API drivers: a CLI instance signs in with the CLI's own flow"
+                    .to_string(),
+            );
+        }
         for key in self.config.env.keys() {
             if let Some(reason) = Self::refused_var(key, self.config.driver) {
                 return fail(reason);
@@ -422,6 +544,30 @@ impl ProviderInstance {
             return fail("`command` needs a program".to_string());
         }
         Ok(())
+    }
+
+    /// Why an API instance's fields are refused. The reason never shows the `keyEnv`
+    /// value: a pasted key must not reach an error or a log.
+    fn validate_api(&self) -> Option<String> {
+        let config = &self.config;
+        if !config.env.is_empty() || config.command.is_some() || config.mode.is_some() {
+            return Some(
+                "`env`, `command` and `mode` are for CLI drivers; an API instance takes `keyEnv`"
+                    .to_string(),
+            );
+        }
+        let name = config.key_env.as_deref()?;
+        let name_ok = !name.is_empty()
+            && name.len() <= MAX_KEY_ENV_LEN
+            && !name.starts_with(|c: char| c.is_ascii_digit())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+        (!name_ok).then(|| {
+            format!(
+                "`keyEnv` must name an environment variable (1 to {MAX_KEY_ENV_LEN} characters of A-Z, 0-9 and `_`), never hold the key: put the key in that variable or use `/login`"
+            )
+        })
     }
 
     /// Why `key` may not be set in an instance's `env`.
@@ -591,5 +737,86 @@ mod tests {
         assert!(parsed.get("a").unwrap().config.fallback);
         assert!(!parsed.get("b").unwrap().config.fallback);
         assert!(ProviderInstances::parse("").unwrap().list().is_empty());
+    }
+
+    #[test]
+    fn api_instances_name_a_key_variable_never_a_key() {
+        let text = r#"{ "instances": {
+            "work": { "driver": "openrouter-api", "displayName": "OpenRouter, work",
+                      "keyEnv": "OPENROUTER_WORK_KEY" },
+            "home": { "driver": "anthropic-api" },
+            "o": { "driver": "openai-api", "keyEnv": "OPENAI_KEY_2" },
+            "claude": { "driver": "claude-cli" } } }"#;
+        let instances = ProviderInstances::parse(text).unwrap();
+        let api = instances.api_instances();
+        assert_eq!(
+            api.iter().map(ApiInstance::label).collect::<Vec<_>>(),
+            ["anthropic:home", "openai:o", "openrouter:work"]
+        );
+        let work = instances
+            .api_instance(Provider::OpenRouter, "work")
+            .unwrap();
+        assert_eq!(work.key_env.as_deref(), Some("OPENROUTER_WORK_KEY"));
+        assert_eq!(work.display_name, "OpenRouter, work");
+        // CLI statuses list CLI instances only; an API instance does not launch.
+        let host = FakeHost::new(&[], &[]);
+        let ids: Vec<String> = instances
+            .statuses(&host)
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(ids, ["claude"]);
+        let launch = instances.get("work").unwrap().launch(&host).unwrap_err();
+        assert!(launch.contains("use `openrouter:work`"), "{launch}");
+        for (provider, id, needle) in [
+            (Provider::Anthropic, "work", "use `openrouter:work`"),
+            (Provider::Anthropic, "claude", "use `cli:claude`"),
+            (Provider::OpenAi, "nope", "no API instance `nope`"),
+        ] {
+            let err = instances
+                .api_instance(provider, id)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(needle), "{err}");
+        }
+
+        // A pasted key, CLI fields on an API driver, or `keyEnv` on a CLI driver: refused,
+        // and the error never repeats the value.
+        let secret = "sk-or-v1-0123456789abcdef";
+        for (fields, needle) in [
+            (
+                format!(r#""driver": "openrouter-api", "keyEnv": "{secret}""#),
+                "never hold the key",
+            ),
+            (
+                r#""driver": "openrouter-api", "keyEnv": "lower_case""#.to_string(),
+                "`keyEnv`",
+            ),
+            (
+                r#""driver": "openrouter-api", "keyEnv": "1KEY""#.to_string(),
+                "`keyEnv`",
+            ),
+            (
+                r#""driver": "openai-api", "env": { "X": "1" }"#.to_string(),
+                "for CLI drivers",
+            ),
+            (
+                r#""driver": "openai-api", "command": ["x"]"#.to_string(),
+                "for CLI drivers",
+            ),
+            (
+                r#""driver": "claude-cli", "keyEnv": "KEY""#.to_string(),
+                "for API drivers",
+            ),
+            (
+                r#""driver": "anthropic-api", "key": "x""#.to_string(),
+                "unknown field",
+            ),
+        ] {
+            let text = format!(r#"{{ "instances": {{ "a": {{ {fields} }} }} }}"#);
+            let err = ProviderInstances::parse(&text).unwrap_err().to_string();
+            assert!(err.contains(needle), "{fields}: {err}");
+            assert!(!err.contains(secret), "{err}");
+        }
     }
 }

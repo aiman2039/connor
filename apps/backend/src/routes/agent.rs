@@ -21,8 +21,8 @@ use crate::agent::{
 use crate::config::{LayeredSettings, SettingLock};
 use crate::error::BackendError;
 use crate::llm::{
-    ContentBlock, InstanceStatus, LlmError, ModelChoice, ModelClient, ModelSettings, Provider,
-    ProviderInstances, Role, SystemHost,
+    ApiAccount, ContentBlock, InstanceStatus, LlmError, ModelChoice, ModelClient, ModelSettings,
+    Provider, ProviderInstances, Role, SystemHost,
 };
 use crate::scope::ScopeHelpers;
 
@@ -80,7 +80,8 @@ pub struct AgentContextBody {
 #[derive(Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentModelOption {
-    pub provider: Provider,
+    /// `openrouter`, or a named API instance `openrouter:work`.
+    pub provider: String,
     pub model: String,
     pub label: String,
 }
@@ -91,8 +92,8 @@ pub struct AgentModelOption {
 pub struct AgentModels {
     /// The server's model (`CONNOR_PROVIDER` / `CONNOR_MODEL`); `None` when it has no key.
     pub default: Option<ModelChoice>,
-    /// Curated models of each provider with a key, plus the default. Any other model id of
-    /// those providers is accepted too.
+    /// Curated models of each provider and named API instance with a key, plus the
+    /// default. Any other model id of those providers is accepted too.
     pub available: Vec<AgentModelOption>,
     /// Providers with a key, in display order.
     pub providers: Vec<Provider>,
@@ -108,40 +109,59 @@ impl AgentModels {
     /// Curated models of each provider in `providers` (those with a key), plus `default`
     /// first in its provider's group. Shared by the route and `connor tui`.
     pub fn new(default: Option<ModelChoice>, providers: Vec<Provider>) -> Self {
-        let mut available: Vec<AgentModelOption> = Vec::new();
-        for provider in &providers {
-            let default_model = default
-                .as_ref()
-                .filter(|d| d.provider == *provider)
-                .map(|d| d.model.as_str());
-            let curated = provider.curated_models().iter().copied();
-            for model in default_model.into_iter().chain(curated) {
-                if available
-                    .iter()
-                    .any(|o| o.provider == *provider && o.model == model)
-                {
-                    continue;
-                }
-                available.push(AgentModelOption {
-                    provider: *provider,
-                    model: model.to_string(),
-                    label: if Some(model) == default_model {
-                        format!("{model} (default)")
-                    } else {
-                        model.to_string()
-                    },
-                });
-            }
-        }
-        Self {
+        let accounts: Vec<ApiAccount> = providers.iter().copied().map(ApiAccount::of).collect();
+        let mut models = Self {
             default,
-            available,
+            available: Vec::new(),
             providers,
             instances: Vec::new(),
             locks: LayeredSettings::locks()
                 .into_iter()
                 .filter(|l| l.key.starts_with("model."))
                 .collect(),
+        };
+        models.add_accounts(&accounts);
+        models
+    }
+
+    /// Adds the curated models of each named API instance with a key (`openrouter:work`).
+    #[must_use]
+    pub fn with_api_instances(mut self, accounts: &[ApiAccount]) -> Self {
+        self.add_accounts(accounts);
+        self
+    }
+
+    fn add_accounts(&mut self, accounts: &[ApiAccount]) {
+        for account in accounts {
+            let label = account.label();
+            let default_model = self
+                .default
+                .as_ref()
+                .filter(|d| d.account() == *account)
+                .map(|d| d.model.clone());
+            let curated = account
+                .provider
+                .curated_models()
+                .iter()
+                .map(|m| (*m).to_string());
+            for model in default_model.clone().into_iter().chain(curated) {
+                if self
+                    .available
+                    .iter()
+                    .any(|o| o.provider == label && o.model == model)
+                {
+                    continue;
+                }
+                self.available.push(AgentModelOption {
+                    provider: label.clone(),
+                    label: if Some(&model) == default_model.as_ref() {
+                        format!("{model} (default)")
+                    } else {
+                        model.clone()
+                    },
+                    model,
+                });
+            }
         }
     }
 }
@@ -447,7 +467,7 @@ impl RouteHelpers {
             cli?
         } else {
             let choice = Self::choose_model(state, model, None)?;
-            (choice.provider.as_str().to_string(), choice.model)
+            (choice.account().label(), choice.model)
         };
         let setting = LayeredSettings::var(FALLBACK_ENV);
         let has_key = |p| state.models.has_key(p);
@@ -715,7 +735,7 @@ impl RouteHelpers {
                 parent: source_header.id.clone(),
             },
             worktree,
-            provider: choice.provider.as_str().to_string(),
+            provider: choice.account().label(),
             model: choice.model,
             effort: source_header.effort.clone(),
             archived: false,
@@ -778,7 +798,8 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
     ) -> Json<AgentModels> {
         let default = Self::default_choice(&state);
-        let mut models = AgentModels::new(default, state.models.available());
+        let mut models = AgentModels::new(default, state.models.available())
+            .with_api_instances(&state.models.available_instances());
         models.instances = ProviderInstances::load()
             .map(|instances| instances.statuses(&SystemHost))
             .unwrap_or_default();
@@ -805,7 +826,7 @@ impl RouteHelpers {
                 },
                 None,
             )?;
-            (choice.provider.as_str().to_string(), choice.model)
+            (choice.account().label(), choice.model)
         };
         let mut open = Self::open_thread(&state, &id).await?;
         if open.thread.pending.is_some() {
@@ -833,7 +854,7 @@ impl RouteHelpers {
         Json(body): Json<AgentEffortBody>,
     ) -> Result<Json<AgentThreadView>, BackendError> {
         let open = Self::open_thread(&state, &id).await?;
-        let provider = Self::parse_provider(&open.header.provider)?;
+        let provider = Self::parse_account(&open.header.provider)?.provider;
         let effort = ModelSettings::check_effort(provider, &body.effort).map_err(|err| {
             BackendError::BadRequest {
                 reason: err.to_string(),
@@ -855,7 +876,8 @@ impl RouteHelpers {
     ) -> Result<Json<ThreadStatus>, BackendError> {
         let (root, header, thread) = Self::read_thread(&state, &id)?;
         let thread_root = WorktreeHelpers::thread_root(&root, header.worktree.as_ref())?;
-        let has_key = Provider::parse(&header.provider).is_some_and(|p| state.models.has_key(p));
+        let has_key =
+            ApiAccount::parse(&header.provider).is_some_and(|a| state.models.account_has_key(&a));
         Ok(Json(StatusHelpers::thread(StatusInput {
             thread_root: &thread_root,
             header: &header,
@@ -1091,19 +1113,30 @@ impl RouteHelpers {
         )
     }
 
-    /// The client for the thread's provider. A provider without a key is a 400.
+    /// The client for the thread's provider or named API instance. One without a key is a
+    /// 400; an instance never falls back to another key.
     pub(super) fn thread_client(
         state: &SharedState,
         header: &ThreadHeader,
     ) -> Result<Arc<ModelClient>, BackendError> {
-        let provider = Self::parse_provider(&header.provider)?;
-        let effort = header.effort.as_deref();
+        let account = Self::parse_account(&header.provider)?;
+        Self::require_key(state, &account)?;
         state
             .models
-            .client_with_effort(provider, effort)
+            .account_client(&account, header.effort.as_deref())
+            .map_err(|err| BackendError::Provider {
+                reason: err.to_string(),
+            })
+    }
+
+    /// A 400 that says what to set when `account` has no key.
+    fn require_key(state: &SharedState, account: &ApiAccount) -> Result<(), BackendError> {
+        state
+            .models
+            .require_account_key(account)
             .map_err(|err| match err {
-                LlmError::MissingKey { var } => Self::no_key(provider, var),
-                other => BackendError::Provider {
+                LlmError::MissingKey { var } => Self::no_key(account.provider, var),
+                other => BackendError::BadRequest {
                     reason: other.to_string(),
                 },
             })
@@ -1124,18 +1157,15 @@ impl RouteHelpers {
             .filter(|m| !m.is_empty());
         Self::model_lock(provider.as_deref(), model.as_deref(), None)?;
         let fallback = match inherit {
-            Some(header) => Some(ModelChoice {
-                provider: Self::parse_provider(&header.provider)?,
-                model: header.model.clone(),
-            }),
+            Some(header) => Some(ModelChoice::on(
+                Self::parse_account(&header.provider)?,
+                header.model.clone(),
+            )),
             None => Self::default_choice(state),
         };
         let choice = match (provider, model, fallback) {
             (None, None, Some(fallback)) => fallback,
-            (None, Some(model), Some(fallback)) => ModelChoice {
-                provider: fallback.provider,
-                model,
-            },
+            (None, Some(model), Some(fallback)) => ModelChoice::on(fallback.account(), model),
             (None, _, None) => {
                 return Err(BackendError::ModelUnavailable {
                     reason: state
@@ -1147,17 +1177,18 @@ impl RouteHelpers {
                 });
             }
             (Some(raw), model, fallback) => {
-                let provider = Self::parse_provider(&raw)?;
+                let account = Self::parse_account(&raw)?;
                 let model = model
-                    .or_else(|| fallback.filter(|f| f.provider == provider).map(|f| f.model))
-                    .or_else(|| provider.curated_models().first().map(|m| (*m).to_string()))
+                    .or_else(|| fallback.filter(|f| f.account() == account).map(|f| f.model))
+                    .or_else(|| {
+                        let curated = account.provider.curated_models();
+                        curated.first().map(|m| (*m).to_string())
+                    })
                     .unwrap_or_default();
-                ModelChoice { provider, model }
+                ModelChoice::on(account, model)
             }
         };
-        if !state.models.has_key(choice.provider) {
-            return Err(Self::no_key(choice.provider, choice.provider.key_var()));
-        }
+        Self::require_key(state, &choice.account())?;
         Ok(choice)
     }
 
@@ -1165,18 +1196,13 @@ impl RouteHelpers {
     /// (`CONNOR_PROVIDER` / `CONNOR_MODEL`) once its provider has a key (a `/login` key).
     pub(super) fn default_choice(state: &SharedState) -> Option<ModelChoice> {
         if let Ok(handle) = &state.model {
-            return Some(ModelChoice {
-                provider: handle.settings.provider,
-                model: handle.settings.model.clone(),
-            });
+            let account = ApiAccount::of(handle.settings.provider);
+            return Some(ModelChoice::on(account, handle.settings.model.clone()));
         }
         ModelSettings::from_env()
             .ok()
             .filter(|settings| state.models.has_key(settings.provider))
-            .map(|settings| ModelChoice {
-                provider: settings.provider,
-                model: settings.model,
-            })
+            .map(|settings| ModelChoice::on(ApiAccount::of(settings.provider), settings.model))
     }
 
     /// The default model and its client from the pool, as threads get theirs: a `/login`
@@ -1208,9 +1234,12 @@ impl RouteHelpers {
         )
     }
 
-    fn parse_provider(raw: &str) -> Result<Provider, BackendError> {
-        Provider::parse(raw).ok_or_else(|| BackendError::BadRequest {
-            reason: format!("provider `{raw}` is not `anthropic`, `openai` or `openrouter`"),
+    /// A provider (`openrouter`) or a named API instance (`openrouter:work`).
+    fn parse_account(raw: &str) -> Result<ApiAccount, BackendError> {
+        ApiAccount::parse(raw).ok_or_else(|| BackendError::BadRequest {
+            reason: format!(
+                "provider `{raw}` is not `anthropic`, `openai`, `openrouter` or an API instance `<provider>:<id>`"
+            ),
         })
     }
 

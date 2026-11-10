@@ -678,6 +678,51 @@ asks in a masked prompt; the web UI has a password field in Settings → Provide
 
 OAuth sign-in is not offered: a key comes from the environment or `/login`.
 
+### API instances (several accounts per provider)
+
+An API instance is one more account of an API provider, for example a work and a personal
+OpenRouter key. It runs on Connor's own agent loop like the provider itself. Instances are
+in the same file as the CLI instances below, `~/.connor/providers.jsonc`:
+
+    {
+      "instances": {
+        "work": {
+          "driver": "openrouter-api",
+          "displayName": "OpenRouter, work",
+          "keyEnv": "OPENROUTER_WORK_KEY"
+        },
+        "personal": { "driver": "anthropic-api" }
+      }
+    }
+
+- Drivers: `anthropic-api`, `openai-api`, `openrouter-api`. A thread names an instance
+  `<provider>:<id>` (`openrouter:work`); the base URL is the provider's (`*_BASE_URL`).
+- The file never holds a key. `keyEnv` names the environment variable that holds the key
+  (`A-Z`, `0-9`, `_`; a value that looks like a pasted key is refused without echoing it).
+  Without `keyEnv`, only `/login openrouter:work` (memory only, as above) gives it a key.
+  `env`, `command` and `mode` are for CLI drivers only.
+- An instance uses only its own key. It never falls back to the provider's key, to
+  another instance, or to the `/login` key of another account: without its key, a thread
+  on it stops with "no key for openrouter:work; set OPENROUTER_WORK_KEY or use /login
+  openrouter:work".
+- Where it shows: `connor providers` and `/providers` list each instance and its key
+  source; the web model picker and `/model` show an instance with a key as its own group
+  of the provider's curated models (`/model openrouter:work/openai/gpt-5`, or a bare
+  model id stays on the thread's instance); `POST /api/agent/threads`, `…/fork` and
+  `…/model` take `"provider": "openrouter:work"`; Settings → Providers has a key field per
+  instance (`POST /api/agent/providers/openrouter:work/key`). `connor chat --instance work
+  --model <id> "…"` starts a thread on it; `--resume` keeps it, and `--provider` moves the
+  thread back to the provider's own key.
+- A thread can move between the provider and its instances at any time (same history;
+  raw items replay to the same provider). Usage and cost (`connor usage`, the Usage page)
+  count per instance: the instance column shows `openrouter:work`.
+- A managed `model.provider` lock (for example `openrouter`) also refuses its instances.
+- The server's default model (`model.provider`) is a provider, not an instance; `delegate`
+  children run on the caller's instance.
+- Rate limits count per instance (a limit on `openrouter:work` does not mark
+  `openrouter`). An API instance is not a `model.fallback` target: nothing moves work to
+  another account on its own.
+
 ### CLI instances (local use)
 
 A CLI instance runs a vendor's own agent CLI on your own login, through its ACP adapter.
@@ -708,8 +753,8 @@ Each one is one account with its own config folder:
 - Two instances of one driver cannot share a folder: one folder per account. `HOME` is
   never changed, and an `env` name that looks like a credential (`*KEY*`, `*TOKEN*`, …) is
   refused: set it in your own environment.
-- `connor providers` lists the API providers and each instance as available, or
-  unavailable with the reason (adapter or CLI not found, folder missing, not signed in).
+- `connor providers` lists the API providers, the API instances, and each CLI instance as
+  available, or unavailable with the reason (adapter or CLI not found, folder missing, not signed in).
   It only looks up programs and folders: it starts no session and no login.
 - `connor chat --instance <id> --scope <folder> "…"` starts a saved thread on the instance
   (`provider` `cli:<id>`, its own worktree like any thread; `--no-worktree` opts out) and

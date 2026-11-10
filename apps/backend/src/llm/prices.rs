@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Provider, Usage};
+use super::{ApiAccount, Provider, Usage};
 use crate::config::LayeredSettings;
 
 /// The day the built-in prices were taken from the providers' price pages.
@@ -237,10 +237,10 @@ impl PriceTable {
             .collect()
     }
 
-    /// The estimated cost of `usage` on `provider` (`anthropic`, `openai`, `openrouter`,
-    /// `cli:<id>`) and `model`.
+    /// The estimated cost of `usage` on `provider` (`anthropic`, `openai`, `openrouter`, an
+    /// API instance such as `openrouter:work`, or `cli:<id>`) and `model`.
     pub fn estimate(&self, provider: &str, model: &str, usage: Usage) -> CostEstimate {
-        let Some(provider) = Provider::parse(provider) else {
+        let Some(provider) = ApiAccount::parse(provider).map(|a| a.provider) else {
             return CostEstimate::default();
         };
         let Some(priced) = self.lookup(model) else {
@@ -331,6 +331,12 @@ mod tests {
         assert!(unknown.tokens_reported);
         assert_eq!(unknown.micro_usd, None);
         assert_eq!(unknown.price_source, None);
+        // A named API instance is priced like its provider.
+        let used = usage(1_000_000, 1_000_000, 0, 0);
+        assert_eq!(
+            table.estimate("openrouter:work", "openai/gpt-5", used),
+            table.estimate("openrouter", "openai/gpt-5", used)
+        );
     }
 
     #[test]
