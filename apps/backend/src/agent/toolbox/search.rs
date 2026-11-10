@@ -292,10 +292,8 @@ impl SearchToolHelpers {
                 let below = want.is_empty() || rel.starts_with(&format!("{want}/"));
                 let name = entry.file_name().to_string_lossy();
                 let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
-                below
-                    && !name.starts_with('.')
-                    && !ScopeHelpers::secret_name(&name)
-                    && !(is_dir && SKIPPED_DIRS.contains(&name.as_ref()))
+                let skipped = is_dir && SKIPPED_DIRS.contains(&name.as_ref());
+                below && !skipped && !name.starts_with('.') && !ScopeHelpers::secret_name(&name)
             })
             .build()
             .filter_map(Result::ok)
