@@ -9,3 +9,6 @@
 /.connor-state/
 /.claude/
 /.connor-layout.json
+
+# tsc -b build info
+*.tsbuildinfo
