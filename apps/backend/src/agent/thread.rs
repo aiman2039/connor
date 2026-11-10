@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::cancel::RunCancel;
-use super::run_phase::RunMachine;
+use super::run_phase::{RunMachine, RunPhaseView};
 use super::todo::TodoItem;
 use super::tools::Approval;
 use super::turn_gate::TurnGateState;
@@ -650,6 +650,8 @@ pub enum AgentEvent {
     StepLimit {
         steps: usize,
     },
+    /// The run machine took a transition: the new phase and the transition.
+    Phase(RunPhaseView),
 }
 
 impl AgentEvent {
@@ -673,7 +675,8 @@ impl AgentEvent {
             | Self::PermissionRequest { .. }
             | Self::Context { .. }
             | Self::Todo { .. }
-            | Self::Usage { .. } => false,
+            | Self::Usage { .. }
+            | Self::Phase(_) => false,
         }
     }
 }

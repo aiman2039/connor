@@ -138,6 +138,17 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
   so a cell above the diagonal goes up; off without layers), name, or instability. Click a cell for its
   symbols and evidence; click a name to show the component on the chart. The data is the
   components graph and `/api/check`; there is no backend part.
+- **State machines** (Inspector section of a component whose spec has a `machine` block;
+  needs a check run): "Open" shows the machine as a state diagram in place of the chart.
+  The initial state has a start dot and terminal states a double border. Transitions
+  between the same two states are one edge with their events stacked; each event is
+  colored by the verdict of its claim (green = in the code table, red = differs, C0016
+  text in its tooltip; grey dashed = not checked). Click an event to open `.connor.md` at
+  its line. Below are the invariants with their C0017 result, and machine findings that are
+  not on a line of their own above. When the machine's `enum` is the one the run phase
+  names (`apps/backend/src/agent.RunPhase`), the phase of the thread open in the Agent panel
+  is highlighted with its last transition, and it follows `phase` events of the run while
+  the Agent panel is shown.
 - **Layout**: Direction, Spacing, Arrows (Auto and Right-angled: routed right angles;
   Curved; remembered in this browser), Node detail. ELK places the cards and routes the edges around them, with a frame per folder on levels that are not dense. Switching between Files, Functions and Components keeps your place. Clicking into a component with no child components shows its parts (folders and files) with their import links. Edges of a moved card are drawn directly until "Reset positions". Large levels open with 32 cards; "Show 32 more" adds sections up to 128, and search finds the rest. "Arrange" lays out again and keeps nodes you
   moved; "Reset positions" forgets them. Node detail "Full" also shows whole cards on

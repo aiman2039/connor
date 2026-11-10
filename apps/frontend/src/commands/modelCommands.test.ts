@@ -34,6 +34,7 @@ const status: ThreadStatus = {
   sandbox: 'seatbelt',
   mcp: [{ name: 'docs', state: 'running' }],
   notes: [],
+  run: { machine: 'apps/backend/src/agent.RunPhase', phase: 'idle', last: null },
 };
 
 describe('status', () => {

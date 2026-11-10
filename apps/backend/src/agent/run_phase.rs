@@ -11,8 +11,13 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The `enum` endpoint of `machine agent_run` in this component's `.connor.md`: the
+/// frontend finds the machine diagram of [`RunPhase`] by it.
+pub const RUN_PHASE_ENUM: &str = "apps/backend/src/agent.RunPhase";
+
 /// Where a run is. At rest a thread is `Idle` (nothing pending) or `Paused`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum RunPhase {
     #[default]
@@ -25,6 +30,7 @@ pub enum RunPhase {
 
 /// What moves a run from one phase to another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum RunEvent {
     /// A user message starts a run.
@@ -131,10 +137,22 @@ pub struct IllegalTransition {
 
 /// One taken transition, as the thread log keeps it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct RunTransition {
     pub from: RunPhase,
     pub event: RunEvent,
     pub to: RunPhase,
+}
+
+/// The phase of a thread's run for the frontends: the thread status and the run stream.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct RunPhaseView {
+    /// The `enum` endpoint of the spec machine the phase belongs to ([`RUN_PHASE_ENUM`]).
+    pub machine: String,
+    pub phase: RunPhase,
+    /// The transition that led to `phase`; `None` before the first one.
+    pub last: Option<RunTransition>,
 }
 
 /// Why [`RunMachine::replay`] refused a log.
@@ -157,6 +175,8 @@ pub enum ReplayError {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RunMachine {
     phase: RunPhase,
+    /// The transition that led to `phase` (also a restored one; `log` has only new ones).
+    last: Option<RunTransition>,
     log: Vec<RunTransition>,
     logged: usize,
 }
@@ -175,6 +195,15 @@ impl RunMachine {
         self.phase
     }
 
+    /// The phase and the transition that led to it, for the frontends.
+    pub fn view(&self) -> RunPhaseView {
+        RunPhaseView {
+            machine: RUN_PHASE_ENUM.to_string(),
+            phase: self.phase,
+            last: self.last,
+        }
+    }
+
     /// The phase `event` leads to from the current phase, or the refusal.
     pub fn check(&self, event: RunEvent) -> Result<RunPhase, IllegalTransition> {
         Self::target(self.phase, event).ok_or(IllegalTransition {
@@ -188,13 +217,16 @@ impl RunMachine {
         let from = self.phase;
         let to = self.check(event)?;
         self.phase = to;
-        self.log.push(RunTransition { from, event, to });
+        let transition = RunTransition { from, event, to };
+        self.last = Some(transition);
+        self.log.push(transition);
         Ok(())
     }
 
-    /// The phase of the saved run a loaded thread comes from (see `ThreadStore::load`).
-    pub fn restore(&mut self, phase: RunPhase) {
-        self.phase = phase;
+    /// The last saved transition of a loaded thread (see `ThreadStore::load`): its phase.
+    pub fn restore(&mut self, last: RunTransition) {
+        self.phase = last.to;
+        self.last = Some(last);
     }
 
     /// The transitions not yet in the thread log.
@@ -271,6 +303,45 @@ mod tests {
         assert_eq!(machine.phase(), RunPhase::Ended);
         assert_eq!(machine.unsaved().len(), 6);
         assert_eq!(RunMachine::replay(machine.unsaved()), Ok(6));
+    }
+
+    #[test]
+    fn the_view_carries_the_phase_and_the_last_transition() {
+        let mut machine = RunMachine::default();
+        assert_eq!(machine.view().last, None);
+        machine.apply(RunEvent::Send).unwrap();
+        machine.apply(RunEvent::ToolUse).unwrap();
+        let view = machine.view();
+        assert_eq!(view.machine, RUN_PHASE_ENUM);
+        assert_eq!(view.phase, RunPhase::RunningTools);
+        assert_eq!(
+            view.last,
+            Some(t(
+                RunPhase::CallingModel,
+                RunEvent::ToolUse,
+                RunPhase::RunningTools
+            ))
+        );
+        let mut loaded = RunMachine::default();
+        loaded.restore(t(
+            RunPhase::RunningTools,
+            RunEvent::NeedsApproval,
+            RunPhase::Paused,
+        ));
+        assert_eq!(loaded.view().phase, RunPhase::Paused);
+        assert_eq!(
+            loaded.view().last.map(|l| l.event),
+            Some(RunEvent::NeedsApproval)
+        );
+    }
+
+    #[test]
+    fn the_spec_machine_names_the_run_phase_enum() {
+        let spec = include_str!("../../src/agent/.connor.md");
+        assert!(
+            spec.contains(&format!("enum {RUN_PHASE_ENUM}\n")),
+            "`machine agent_run` must say `enum {RUN_PHASE_ENUM}`"
+        );
     }
 
     #[test]

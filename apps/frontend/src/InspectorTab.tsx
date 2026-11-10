@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { edgeDetails, evidenceFor, statusLabel, type Proposal, type proposalsByVisiblePair } from './chart/chartView.js';
 import type { OverlayEdge } from './chart/claims.js';
 import { EdgeFindings } from './lens/EdgeFindings.js';
@@ -48,6 +49,8 @@ interface Props {
   expandNode: (node: FlowNode) => Promise<void>;
   reviseNode: () => Promise<void>;
   patchUi: (id: string, patch: Partial<NodeUi>) => void;
+  /** Sections for the selected card from other views (the state machines list). */
+  extraSections?: ReactNode;
 }
 
 /** The Inspector dock tab: details and evidence for the selected card or edge. */
@@ -79,6 +82,7 @@ export function InspectorTab({
   expandNode,
   reviseNode,
   patchUi,
+  extraSections,
 }: Props) {
   return (
     <>
@@ -292,6 +296,8 @@ export function InspectorTab({
               </ul>
             </div>
           )}
+
+          {extraSections}
 
           {edges.some((e) => isExtraEvidence(e, selected)) && (
             <div className="inspector-section">

@@ -103,6 +103,9 @@ import { ProvidersTab } from './providers/ProvidersTab.js';
 import { InspectorTab, openLabel } from './InspectorTab.js';
 import { ScopedQueue } from './ScopedQueue.js';
 import { DsmView } from './dsm/DsmView.js';
+import { MachineList } from './machines/MachineList.js';
+import { findMachine } from './machines/machineView.js';
+import { MachineDiagram } from './machines/MachineDiagram.js';
 import { SettingsTab } from './SettingsTab.js';
 import { displayScope } from './chart/chartView.js';
 import {
@@ -159,6 +162,24 @@ const nodeTypes = { brief: BriefNode, frame: FrameNode };
 const COMPILE_DEBOUNCE_MS = 300;
 const edgeTypes = { routed: RoutedEdge };
 
+/** The chart footer's first part: `22 of 37 parts · 10 links · apps/backend`. */
+function chartFootText(f: {
+  overview: boolean;
+  graphMode: GraphMode;
+  level: { kind: string; path: string };
+  shown: number;
+  total: number;
+  links: number;
+  capped: boolean;
+  canShowMore: boolean;
+}): string {
+  if (!f.overview) return f.level.path;
+  const word = f.graphMode === 'functions' ? 'functions' : f.graphMode === 'files' ? 'items' : f.level.kind === 'root' ? 'components' : 'parts';
+  const of = f.capped ? ` of ${f.total}` : '';
+  const path = f.level.kind === 'root' ? '' : ` · ${f.level.path}`;
+  const rest = f.capped && !f.canShowMore ? ' · search finds the rest' : '';
+  return `${f.shown}${of} ${word} · ${f.links} links${path}${rest}`;
+}
 
 
 export default function App() {
@@ -262,6 +283,8 @@ export default function App() {
   const paneRef = useRef<HTMLDivElement>(null);
   /** The lens: what the edge colors mean (one at a time; components view only). */
   const [lens, setLens] = useLens(paneRef, graphMode === 'components');
+  /** The `machine` block shown as a state diagram in the center view. */
+  const [openMachine, setOpenMachine] = useState<{ component: string; name: string } | null>(null);
   /** Boundaries: mark the cards a proven `never` of the selected card covers. */
   const [showBoundaries, setShowBoundaries] = useState(true);
   /** The snapshot of the graph on screen, to compare with the check's. */
@@ -1253,6 +1276,20 @@ export default function App() {
     [goToTrailIndex],
   );
 
+  const machineOpen = findMachine(checkData?.specs, openMachine);
+  // The open state machine diagram takes the center view; opening its spec leaves it.
+  const machineCenter = machineOpen && checkData && (
+    <MachineDiagram
+      {...machineOpen}
+      check={checkData}
+      onOpenFile={(path, line) => {
+        setOpenMachine(null);
+        openFileAt(path, line);
+      }}
+      onClose={() => setOpenMachine(null)}
+    />
+  );
+
   /** A card's open action: files with no definitions go straight to the editor. */
   const openCard = (node: FlowNode) => {
     if (node.kind === 'file' && !hasSymbols(node.folder)) openFileAt(node.folder, 1);
@@ -1757,12 +1794,18 @@ export default function App() {
 
   const hullNodes = cycleHullNodes(overlayActive ? checkData.cycles : [], cardNodes, card);
   const rfNodes: Node[] = [...frameNodes, ...hullNodes, ...cardNodes];
-  const countWord = graphMode === 'functions' ? 'functions' : graphMode === 'files' ? 'items' : level.kind === 'root' ? 'components' : 'parts';
   const capped = overview && traceOrder.length === 0 && allLevelNodes.length > shownNodes.length;
   const canShowMore = capped && chartLimit < CHART_MAX;
-  const footText = !overview
-    ? level.path
-    : `${visibleNodes.length}${capped ? ` of ${allLevelNodes.length}` : ''} ${countWord} · ${depEdges.length} links${level.kind === 'root' ? '' : ` · ${level.path}`}${capped && !canShowMore ? ' · search finds the rest' : ''}`;
+  const footText = chartFootText({
+    overview,
+    graphMode,
+    level,
+    shown: visibleNodes.length,
+    total: allLevelNodes.length,
+    links: depEdges.length,
+    capped,
+    canShowMore,
+  });
   const levelOwner = level.kind === 'root' || graphMode !== 'components' ? null : ownerComponent(rootNodes, level.path);
   const traceable = (node: FlowNode | null | undefined) => Boolean(node && rootNodes.some((n) => n.id === node.id));
   const noSubComponents = levelOwner !== null && level.kind === 'folder' && childComponents(rootNodes, level.path).length === 0;
@@ -2434,7 +2477,7 @@ export default function App() {
 
             {agentCenterOpen ? (
               <div ref={setAgentCenterSlot} className="agent-center-slot" />
-            ) : matrixOn && graphMode === 'components' ? (
+            ) : machineCenter ?? (matrixOn && graphMode === 'components' ? (
               <DsmView
                 nodes={rootNodes}
                 edges={rootEdges}
@@ -2572,7 +2615,7 @@ export default function App() {
                 <Background gap={24} size={1} color="var(--line-2)" />
                 <Controls showInteractive={false} />
               </ReactFlow>
-            )}
+            ))}
 
             <ToastStack toasts={toasts} busy={busy} onDismiss={dismissToast} placement="canvas" />
 
@@ -2774,6 +2817,7 @@ export default function App() {
                   expandNode={expandNode}
                   reviseNode={reviseNode}
                   patchUi={patchUi}
+                  extraSections={<MachineList component={selected?.folder} check={checkData} onOpen={setOpenMachine} />}
                 />
               )}
 

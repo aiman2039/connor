@@ -29,6 +29,49 @@ async function loadBundledElk(): Promise<ElkInstance> {
 
 export type Spacing = 'compact' | 'normal' | 'wide';
 
+/** A small graph laid out by layered ELK with orthogonal routes (self-loops included).
+ *  Sort the input first: the same input gives the same layout. */
+export async function layoutBoxes(
+  nodes: readonly { id: string; width: number; height: number }[],
+  /** `label`: ELK reserves room for it and places it (it skips a label with no text). */
+  edges: readonly { id: string; from: string; to: string; label?: { text: string; width: number; height: number } }[],
+  direction: Direction = 'RIGHT',
+): Promise<{ positions: Map<string, Point>; routes: Map<string, Point[]>; labels: Map<string, Point> }> {
+  const elk = await loadElk();
+  const laidOut = await elk.layout({
+    id: 'root',
+    layoutOptions: {
+      'elk.algorithm': 'layered',
+      'elk.direction': direction,
+      'elk.randomSeed': '1',
+      'elk.edgeRouting': 'ORTHOGONAL',
+      'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
+      'elk.spacing.nodeNode': '40',
+      'elk.layered.spacing.nodeNodeBetweenLayers': '70',
+      'elk.spacing.edgeLabel': '4',
+      'elk.edgeLabels.inline': 'false',
+    },
+    children: nodes.map((n) => ({ ...n })),
+    edges: edges.map((e) => ({
+      id: e.id,
+      sources: [e.from],
+      targets: [e.to],
+      ...(e.label ? { labels: [{ id: `${e.id}:label`, ...e.label }] } : {}),
+    })),
+  });
+  const round = (p: { x: number; y: number }) => ({ x: Math.round(p.x), y: Math.round(p.y) });
+  const positions = new Map((laidOut.children ?? []).map((c) => [c.id, round({ x: c.x ?? 0, y: c.y ?? 0 })]));
+  const routes = new Map<string, Point[]>();
+  const labels = new Map<string, Point>();
+  for (const edge of laidOut.edges ?? []) {
+    const section = edge.sections?.[0];
+    if (section) routes.set(edge.id, [section.startPoint, ...(section.bendPoints ?? []), section.endPoint].map(round));
+    const label = edge.labels?.[0];
+    if (label) labels.set(edge.id, round({ x: (label.x ?? 0) + (label.width ?? 0) / 2, y: (label.y ?? 0) + (label.height ?? 0) / 2 }));
+  }
+  return { positions, routes, labels };
+}
+
 /** Most cards for which a level keeps its folder frames; denser levels need the room. */
 const MAX_GROUPED_CARDS = 16;
 

@@ -16,6 +16,10 @@ export type {
   HeatReport,
   HistoryEntry,
   ItemState,
+  RunEvent,
+  RunPhase,
+  RunPhaseView,
+  RunTransition,
   RuntimeEdge,
   RuntimeReport,
   TodoItem,
@@ -32,6 +36,7 @@ import type {
   CustomCommand,
   Freshness,
   ItemState,
+  RunPhaseView,
   TodoItem,
 } from './generated';
 
@@ -311,6 +316,8 @@ export interface ThreadStatus {
   sandbox: string;
   mcp: { name: string; state: 'running' | 'starting' | 'stopped' | 'failed'; error?: string }[];
   notes: string[];
+  /** The run phase as last saved, and the transition that led to it. */
+  run: RunPhaseView;
 }
 
 /** A provider and one of its model ids. */
@@ -336,6 +343,8 @@ export type AgentEvent =
   | { type: 'step_limit'; steps: number }
   | { type: 'hook'; event: string; command: string; outcome: string; text: string | null }
   | { type: 'done'; stop: unknown }
+  /** The run machine took a transition. */
+  | ({ type: 'phase' } & RunPhaseView)
   | { type: string; [key: string]: unknown };
 
 export interface AgentRunResponse {
@@ -459,9 +468,24 @@ export interface SpecNamed {
   line: number;
 }
 
+/** A `machine` block: its states are the variants of `states_enum`. */
+export interface SpecMachine {
+  name: string;
+  line: number;
+  states_enum: SpecEndpoint;
+  table: SpecEndpoint;
+  initial: string;
+  terminal: string[];
+  transitions: { from: string; to: string; event: string; line: number }[];
+  /** `via` null: `invariant never <from> -> <to>`. */
+  invariants: { from: string; to: string; via: string | null; line: number }[];
+}
+
 export interface SpecView {
   component: string;
   flows: SpecFlow[];
+  /** `machine` blocks (C0016, C0017). */
+  machines?: SpecMachine[];
   /** `layer <name>` (children inherit it). */
   layer?: SpecNamed;
   /** `tag <name>, …` (children inherit them). */

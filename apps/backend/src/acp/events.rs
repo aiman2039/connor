@@ -117,10 +117,12 @@ impl EventMapper {
                     .collect::<Vec<_>>()
                     .join("\n")
             ))),
-            // Shown through `session/request_permission`; context and usage are not shown.
+            // Shown through `session/request_permission`; context, usage and the run phase
+            // are not shown.
             AgentEvent::PermissionRequest { .. }
             | AgentEvent::Context { .. }
-            | AgentEvent::Usage { .. } => None,
+            | AgentEvent::Usage { .. }
+            | AgentEvent::Phase(_) => None,
         }
     }
 
