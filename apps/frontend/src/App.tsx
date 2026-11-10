@@ -91,6 +91,7 @@ import { UsagePage } from './providers/UsagePage.js';
 import { ProvidersTab } from './providers/ProvidersTab.js';
 import { InspectorTab, openLabel } from './InspectorTab.js';
 import { ScopedQueue } from './ScopedQueue.js';
+import { DsmView } from './dsm/DsmView.js';
 import { SettingsTab } from './SettingsTab.js';
 import { displayScope } from './chart/chartView.js';
 import {
@@ -255,6 +256,8 @@ export default function App() {
   /** Latest `connor check` result (findings, intents, specs), loaded on demand. */
   const [checkData, setCheckData] = useState<CheckResponse | null>(null);
   const [checking, setChecking] = useState(false);
+  /** The dependency matrix replaces the chart (Components view only). */
+  const [matrixOn, setMatrixOn] = useState(false);
   const [showViolations, setShowViolations] = useState(true);
   /** The snapshot of the graph on screen, to compare with the check's. */
   const [graphSnapshot, setGraphSnapshot] = useState<CheckSnapshot | null>(null);
@@ -587,6 +590,12 @@ export default function App() {
     } finally {
       setChecking(false);
     }
+  }
+
+  /** Shows or hides the dependency matrix; its cells are colored by a check run. */
+  function toggleMatrix() {
+    setMatrixOn((on) => !on);
+    if (!matrixOn && !checkData && !checking) void refreshCheck();
   }
 
   function toggleHeat() {
@@ -1409,6 +1418,7 @@ export default function App() {
     { separator: true },
     { label: `${showViolations ? 'Hide' : 'Show'} violations`, disabled: graphMode !== 'components', onSelect: () => void toggleViolations() },
     { label: `${heatData ? 'Hide' : 'Show'} change heat`, disabled: graphMode !== 'components', onSelect: toggleHeat },
+    { label: 'Dependency matrix', disabled: graphMode !== 'components', onSelect: toggleMatrix },
     { label: `${diffData ? 'Hide' : 'Show'} compare with ${compareBase}`, disabled: graphMode !== 'components', onSelect: toggleCompare },
     { label: `Refresh stale (${staleList.length})`, disabled: staleList.length === 0, onSelect: () => void refreshDescriptions() },
     { separator: true },
@@ -2326,6 +2336,15 @@ export default function App() {
                     </div>
                   </div>
                 </Popover>
+                <button
+                  className={`ghost${matrixOn ? ' on' : ''}`}
+                  aria-pressed={matrixOn}
+                  disabled={graphMode !== 'components'}
+                  title="Dependency matrix of all components (Components view)"
+                  onClick={toggleMatrix}
+                >
+                  Matrix
+                </button>
                 <button className="ghost rescan" title="Scan the repository again" onClick={generateGraph} disabled={Boolean(busy)}>
                   <Icon name="scan" />
                   <span className="wide-only">Rescan</span>
@@ -2368,6 +2387,23 @@ export default function App() {
 
             {agentCenterOpen ? (
               <div ref={setAgentCenterSlot} className="agent-center-slot" />
+            ) : matrixOn && graphMode === 'components' ? (
+              <DsmView
+                nodes={rootNodes}
+                edges={rootEdges}
+                check={checkData}
+                checking={checking}
+                onRunCheck={() => void refreshCheck()}
+                onOpenFile={(path, line) => {
+                  setMatrixOn(false);
+                  openFileAt(path, line);
+                }}
+                onOpenOnChart={(folder) => {
+                  setMatrixOn(false);
+                  openOnChart(folder);
+                }}
+                onClose={() => setMatrixOn(false)}
+              />
             ) : level.kind === 'file' ? (
               <Suspense fallback={<div className="empty-state">Loading editor…</div>}>
                 <FileEditor
