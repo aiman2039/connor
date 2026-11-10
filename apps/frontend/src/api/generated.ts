@@ -386,7 +386,11 @@ base: string,
 /**
  * `false` after removal; the next run restores it from the branch.
  */
-exists: boolean, };
+exists: boolean, 
+/**
+ * Its `scripts.setup` ran and failed (the thread notice has the output).
+ */
+setupFailed: boolean, };
 
 export type ThreadStatus = { threadId: string, goal: string, scope: string, provider: string, model: string, 
 /**
@@ -570,6 +574,28 @@ truncated: boolean,
  * Files with uncommitted changes in the worktree (untracked files count).
  */
 uncommitted: number, };
+
+/**
+ * Where a run action is.
+ */
+export type RunActionState = "idle" | "running" | "stopping" | "exited" | "failed" | "stopped";
+
+/**
+ * One `scripts.run.<name>` action of a worktree.
+ */
+export type RunActionView = { name: string, 
+/**
+ * The command as written in `.connor.jsonc`.
+ */
+command: string, state: RunActionState, 
+/**
+ * Exit code after it ended; `None` while it runs or after a signal.
+ */
+exitCode: number | null, 
+/**
+ * The last 64 KB of stdout and stderr, in the order they came.
+ */
+output: string, };
 
 /**
  * One custom command file.

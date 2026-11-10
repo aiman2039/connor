@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use super::actions::RunActions;
 use super::ports::WorktreePorts;
 use crate::agent::checks::ChecksHelpers;
 use crate::agent::worktree::{WORKTREES_DIR, WorktreeHelpers};
@@ -36,7 +37,7 @@ struct SetupRecord {
     at_ms: u64,
 }
 
-pub(crate) struct WorktreeScriptHelpers;
+pub struct WorktreeScriptHelpers;
 
 impl WorktreeScriptHelpers {
     /// The variables for scripts and commands in `thread_root`; none outside a thread
@@ -109,8 +110,10 @@ impl WorktreeScriptHelpers {
 
     /// Runs `scripts.archive` in the worktree folder, when it exists and the repo is
     /// trusted. A failure is logged; it does not stop the removal.
+    /// Its run actions are stopped first.
     pub(crate) fn archive(main_root: &Path, worktree_path: &str) {
         let dir = main_root.join(worktree_path);
+        RunActions::stop_all_in(&dir);
         if let Some(failure) = Self::archive_with(&dir, RepoTrust::is_trusted(main_root)) {
             tracing::warn!("{failure}");
         }
@@ -148,13 +151,25 @@ impl WorktreeScriptHelpers {
         }
     }
 
+    /// `true` when the setup of the worktree at `worktree_path` (repo-relative) ran and
+    /// failed.
+    pub fn setup_failed(main_root: &Path, worktree_path: &str) -> bool {
+        let Some(id) = Path::new(worktree_path).file_name() else {
+            return false;
+        };
+        std::fs::read_to_string(Self::record_path(main_root, &id.to_string_lossy()))
+            .ok()
+            .and_then(|text| serde_json::from_str::<SetupRecord>(&text).ok())
+            .is_some_and(|record| !record.ok)
+    }
+
     /// A restored worktree folder is new: its setup runs again.
     pub(crate) fn reset_setup(main_root: &Path, id: &str) {
         let _ = std::fs::remove_file(Self::record_path(main_root, id));
     }
 
     /// The main checkout and the worktree id when `thread_root` is a thread worktree.
-    fn worktree_of(thread_root: &Path) -> Option<(PathBuf, String)> {
+    pub(super) fn worktree_of(thread_root: &Path) -> Option<(PathBuf, String)> {
         let main = WorktreeHelpers::main_root(thread_root);
         if main == thread_root {
             return None;
@@ -163,7 +178,7 @@ impl WorktreeScriptHelpers {
         Some((main, id))
     }
 
-    fn config(main_root: &Path) -> Result<Option<ConnorFolderMeta>, String> {
+    pub(super) fn config(main_root: &Path) -> Result<Option<ConnorFolderMeta>, String> {
         ScopeHelpers::read_connor_meta(main_root, ".").map_err(|err| err.to_string())
     }
 
@@ -265,7 +280,7 @@ impl WorktreeScriptHelpers {
         std::fs::copy(from, to).map(|_| ())
     }
 
-    fn shown(script: &ScriptCommand) -> String {
+    pub(super) fn shown(script: &ScriptCommand) -> String {
         match script {
             ScriptCommand::Shell(text) => text.clone(),
             ScriptCommand::Argv(argv) => argv.join(" "),
@@ -386,6 +401,7 @@ mod tests {
             "{notices:?}"
         );
         assert!(WorktreeHelpers::exists(&root, &worktree));
+        assert!(WorktreeScriptHelpers::setup_failed(&root, &worktree.path));
         assert!(
             WorktreeScriptHelpers::setup_with(&dir, true)
                 .await

@@ -46,6 +46,8 @@ POST /api/agent/threads/{id}/queue/stage
 POST /api/agent/threads/{id}/queue/submit
 POST /api/agent/threads/{id}/queue/widen
 POST /api/agent/threads/{id}/review
+GET /api/agent/threads/{id}/run
+POST /api/agent/threads/{id}/run/{name}
 POST /api/agent/threads/{id}/seen
 POST /api/agent/threads/{id}/start
 GET /api/agent/threads/{id}/status

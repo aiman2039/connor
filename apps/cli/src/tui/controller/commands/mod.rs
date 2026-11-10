@@ -10,6 +10,7 @@ mod inspect;
 mod mode;
 mod model;
 mod review;
+mod run_actions;
 mod setup;
 mod share;
 mod thread;

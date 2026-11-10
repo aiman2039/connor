@@ -93,6 +93,8 @@ fn typescript() -> String {
         crate::agent::RequestState,
         crate::agent::ChangeRequest,
         crate::agent::WorktreeDiff,
+        crate::agent::RunActionState,
+        crate::agent::RunActionView,
         crate::commands::CustomCommand,
         crate::explore::FilePreview,
     );

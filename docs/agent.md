@@ -207,6 +207,7 @@ root `.connor.jsonc` of your main checkout can fix that:
   "scripts": {
     "setup": "npm ci",
     "archive": ["sh", "-c", "docker compose down"],
+    "run": { "dev": "npm run dev -- --port $CONNOR_PORT" },
     "timeoutSecs": 900
   }
 }
@@ -217,12 +218,20 @@ root `.connor.jsonc` of your main checkout can fix that:
   left out.
 - `scripts.setup`: runs in the worktree once, before the thread's first model call (after
   `copy`). Its output shows in the thread as a notice. A failed setup is shown as failed
-  in the thread; the worktree is kept and the setup does not run again for it. Stop the
+  in the thread (and as "setup failed" in the web UI's worktree row); the worktree is kept and the setup does not run again for it. Stop the
   run to stop the setup; it then runs again at the next run.
 - `scripts.archive`: runs in the worktree before Connor removes it (remove worktree,
   delete thread). A failure is logged; the worktree is still removed.
-- A string runs with `sh -c`; an array is an argv run without a shell. Each script has a
-  time limit of `timeoutSecs` (default 900).
+- `scripts.run.<name>`: named actions, such as a dev server, that you start and stop.
+  The web UI shows a Start/Stop button for each one below the worktree row, and the
+  state button opens the end of its output (the last 64 KB). In `connor tui`: `/run`
+  lists them, `/run <name>` starts one, `/run <name> output` shows its output, `/run
+  <name> stop` stops it. Stop sends SIGTERM to the action's process group, then SIGKILL
+  after 5 s. Actions have no time limit; they stop when the worktree is removed and when
+  Connor quits. HTTP API: `GET /api/agent/threads/{id}/run`, `POST
+  /api/agent/threads/{id}/run/{name}` with `{"action":"start"}` or `{"action":"stop"}`.
+- A string runs with `sh -c`; an array is an argv run without a shell. `setup` and
+  `archive` have a time limit of `timeoutSecs` (default 900).
 - Files that a script makes must be git-ignored (such as `node_modules`), or they count
   as uncommitted changes and removing the worktree needs `--force`.
 

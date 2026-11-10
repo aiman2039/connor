@@ -15,7 +15,7 @@ use crate::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore, Decision,
     DisplayHelpers, DisplayItem, ForkHelpers, ForkInput, NewWorktree, PromptPreview, RunEnd,
     RunLimits, StatusHelpers, StatusInput, ThreadHeader, ThreadOrigin, ThreadStatus, ThreadStore,
-    ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers,
+    ThreadSummary, ThreadWorktree, TodoItem, WorktreeDiff, WorktreeHelpers, WorktreeScriptHelpers,
 };
 use crate::error::BackendError;
 use crate::llm::{ContentBlock, LlmError, ModelChoice, ModelClient, ModelSettings, Provider, Role};
@@ -335,6 +335,8 @@ pub struct WorktreeView {
     pub base: String,
     /// `false` after removal; the next run restores it from the branch.
     pub exists: bool,
+    /// Its `scripts.setup` ran and failed (the thread notice has the output).
+    pub setup_failed: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -961,7 +963,7 @@ impl RouteHelpers {
         Ok((worktree, notices))
     }
 
-    fn require_worktree(header: &ThreadHeader) -> Result<&ThreadWorktree, BackendError> {
+    pub(super) fn require_worktree(header: &ThreadHeader) -> Result<&ThreadWorktree, BackendError> {
         header
             .worktree
             .as_ref()
@@ -1227,6 +1229,7 @@ impl RouteHelpers {
                 branch: w.branch.clone(),
                 base: w.base.clone(),
                 exists: WorktreeHelpers::exists(root, w),
+                setup_failed: WorktreeScriptHelpers::setup_failed(root, &w.path),
             }),
             notices: Vec::new(),
             running: false,

@@ -21,6 +21,8 @@ export type {
   RunPhaseView,
   RunTransition,
   RuntimeEdge,
+  RunActionState,
+  RunActionView,
   RuntimeReport,
   TodoItem,
   TrendCommit,

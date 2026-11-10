@@ -66,3 +66,5 @@ pub use todo::{TodoItem, TodoStatus};
 pub use tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
 pub use turn_gate::{GateInput, GateVerdict, TurnGateHelpers, TurnGateState};
 pub use worktree::{NewWorktree, ThreadWorktree, WorktreeDiff, WorktreeError, WorktreeHelpers};
+pub use worktrees::actions::{RunActionState, RunActionView, RunActions, STOP_GRACE};
+pub use worktrees::scripts::WorktreeScriptHelpers;
