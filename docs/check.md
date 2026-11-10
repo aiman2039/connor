@@ -23,10 +23,10 @@ The check runs four stages in order and stops after the first stage with finding
 
 | Stage | Name | Codes |
 | --- | --- | --- |
-| 1 | metadata | C0001, C0002, C0008, C0009, C0014, C0026 |
-| 2 | intent | C0003, C0006, C0007, C0025 |
+| 1 | metadata | C0001, C0002, C0008, C0009, C0014, C0026, C0031 |
+| 2 | intent | C0003, C0006, C0007, C0025, C0030 |
 | 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019, C0020, C0021, C0022, C0023, C0024, C0027, C0028 |
-| 4 | flows | C0011, C0012, C0016, C0017, C0018 |
+| 4 | flows | C0011, C0012, C0016, C0017, C0018, C0029 |
 
 `connor check --all` runs every stage and reports every finding.
 
@@ -67,6 +67,9 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0026 | Warning: `.connor.jsonc` `oneLiner` and the spec `purpose` both exist and differ. `purpose` is the one source of the summary line; the chart and the thread scope show it. The Markdown heading and prose of `.connor.md` are not compared. | Remove `oneLiner`. | No | Yes: removes `oneLiner` |
 | C0027 | Warning: a component with `status: approved` whose code facts (real dependencies, top-level public Rust items, manifest packages) differ from the ones stored at approval (`factsHash`, `facts`), or that has no `factsHash`. The message names what changed, e.g. `2 new dependencies (…), 1 new public item (…)`. | Review the description against the code, then `connor approve <component>` (or Approve in the chart). | Yes (target = the component itself) | No |
 | C0028 | C0027 as an error: the root spec says `require reviewed`. | As C0027. | Yes (target = the component itself) | No |
+| C0029 | A `holds` evidence line (`by …`) names no usable test: unknown or ambiguous name, a function without `#[test]`, an `#[ignore]`d test or one behind a `#[cfg(...)]` other than `cfg(test)`, a vitest title that is missing or `it.skip` / `it.todo` / `it.fails`, or a test outside the component and its children. | Name the test as it is in the code, or write `unverified "…" reason "…"`. | No | No |
+| C0030 | A `holds` statement has no `by` line. | Add `by` lines, or write `unverified "…" reason "…"`. | No | No |
+| C0031 | Warning: `.connor.jsonc` still has prose `spec` statements. Nothing checks them; they belong in the `.connor.md` block. | Run `connor spec migrate`. | No | No |
 
 The `allow` target is the dependency folder for C0003, C0004, C0005, C0010, C0019 and C0024, the folder
 without `.connor.jsonc` for C0001, the flow name for C0011, the machine name for C0016 and
@@ -170,6 +173,9 @@ index was obtained and the verdict counts of the claims (see below) to the text 
     index: rust (cached), ts apps/frontend (rebuilt 2.7s)
     claims: 40 proven, 0 violated, 0 open, 0 excepted, 0 unchecked
 
+With `holds` or `unverified` statements the line goes on:
+`; holds: 12 proven, 0 violated, 3 not run; 40 unverified`.
+
 The JSON output also has `claims`, `exceptions` and `snapshot`.
 
 ## Claims and verdicts
@@ -184,6 +190,8 @@ per check:
 | `expose` | one `expose <name>, …` line | no other component uses a symbol the component does not expose | - | a name on the line names no symbol, or (first line only) another component uses a hidden symbol (C0019) |
 | `flow_step` | one flow step | a non-test reference exists (`~>`: a chain of calls) | no reference (C0011) | unknown name, ambiguous name, or wrong shape (C0012, C0018) |
 | `transition` | one `machine` transition | it is in the code table | - | it differs from the code (C0016, C0017) |
+| `holds` | `holds "<statement>"` and its `by` tests | the tests passed at the current code (needs a test run; `connor check` alone gives `unchecked` with `why: "evidence not run"`) | - | a `by` line names no usable test (C0029), or there is no `by` line (C0030) |
+| `unverified` | `unverified "<statement>" reason "<why>"` | - | - | - (always `unchecked`, with the reason as `why`) |
 
 An `allow` that covers the finding makes the verdict `excepted` with its reason (and its
 `until` and `issue`, when written). `unchecked`
@@ -192,6 +200,11 @@ or the code could not be read, with the reason in `why`. A claim is one of `prov
 `violated`, `open`, `excepted` or `unchecked`, never two.
 
 A `never direct` claim has `"direct": true` (the field is absent on other claims).
+
+A `holds` or `unverified` claim has the id `<component>|holds|<hash of the text>`, so it
+keeps its id when its line moves or it changes between `holds` and `unverified`. A `holds`
+claim that is not `violated` has a `witness` hop per test: `toName` is the test, `file` and
+`line` its definition (for vitest, the `it` call).
 
 A proven flow step has a `witness`: the references that back it, in call order. A `->` or
 `=>` step has one, a `~>` step the shortest chain of calls. A proven `uses` has one: the

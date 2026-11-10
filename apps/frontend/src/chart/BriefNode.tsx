@@ -2,6 +2,7 @@ import { Handle, Position, useStore, type NodeProps } from '@xyflow/react';
 import { Icon } from '../ui/Icon.js';
 import { META_FILE } from '../files/componentFiles.js';
 import { EXTERNAL_KIND, OWN_FILES_KIND, hasSymbols } from './componentLevel.js';
+import type { StatementCount } from './claims.js';
 import { Sparkline } from './Sparkline.js';
 import type { TrendSeries } from './trend.js';
 import { findingsTitle } from './chartView.js';
@@ -21,6 +22,8 @@ export interface BriefNodeData {
   impacted: boolean;
   /** Codes of the `connor check` findings in this node (violations overlay); empty when off. */
   findings: string[];
+  /** The component's `holds` statements (violations overlay); absent when off or none. */
+  statements?: StatementCount;
   /** Change heat 0..1 (0 = none / off). */
   heat: number;
   /** Findings per commit, oldest first (History: Trend); absent when off or none. */
@@ -138,6 +141,14 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         {d.findings.length > 0 && (
           <span className="brief-findings" title={findingsTitle(d.findings)}>
             ⚠ {d.findings.length}
+          </span>
+        )}
+        {d.statements && !d.dense && (
+          <span
+            className={`brief-holds${d.statements.violated > 0 ? ' violated' : d.statements.proven === d.statements.total ? ' proven' : ''}`}
+            title={`holds: ${d.statements.proven} of ${d.statements.total} statements proven${d.statements.violated > 0 ? `, ${d.statements.violated} violated` : ''}`}
+          >
+            holds {d.statements.proven}/{d.statements.total}
           </span>
         )}
         {d.boundary && (

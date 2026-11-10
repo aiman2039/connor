@@ -22,6 +22,8 @@ const KINDS = [
   { value: 'expose', label: 'expose' },
   { value: 'flow_step', label: 'flow step' },
   { value: 'transition', label: 'transition' },
+  { value: 'holds', label: 'holds' },
+  { value: 'unverified', label: 'unverified' },
 ];
 
 /** Claims in check order, one group per component. */

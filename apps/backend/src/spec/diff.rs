@@ -42,6 +42,7 @@ impl SpecDiff {
             Direction::Tighten,
         );
         diff.expose(old, new);
+        diff.statements(old, new);
         if old.stability != new.stability {
             let line = match new.stability {
                 super::Stability::Stable => &mut diff.tightens,
@@ -262,7 +263,62 @@ impl SpecDiff {
             layers: Vec::new(),
             tag_rules: Vec::new(),
             requires: Vec::new(),
+            holds: Vec::new(),
+            unverified: Vec::new(),
         }
+    }
+
+    /// `holds` and its `by` lines tighten when added; removing one weakens. A statement
+    /// that only moves between `holds` and `unverified` is one entry: to `unverified`
+    /// weakens, to `holds` tightens. Its `by` lines count on their own.
+    fn statements(&mut self, old: &Spec, new: &Spec) {
+        let holds = |spec: &Spec| -> BTreeSet<String> {
+            spec.holds.iter().map(|h| h.text.clone()).collect()
+        };
+        let unverified = |spec: &Spec| -> BTreeSet<String> {
+            spec.unverified.iter().map(|u| u.text.clone()).collect()
+        };
+        let (old_holds, new_holds) = (holds(old), holds(new));
+        let (old_open, new_open) = (unverified(old), unverified(new));
+        let demoted: BTreeSet<&String> = old_holds.intersection(&new_open).collect();
+        let promoted: BTreeSet<&String> = old_open.intersection(&new_holds).collect();
+        let quoted = |set: &BTreeSet<String>, kind: &str, skip: &BTreeSet<&String>| {
+            set.iter()
+                .filter(|t| !skip.contains(t))
+                .map(|t| format!("{kind} {}", super::Quote::text(t)))
+                .collect::<BTreeSet<String>>()
+        };
+        let moved: BTreeSet<&String> = demoted.union(&promoted).copied().collect();
+        self.claims(
+            &quoted(&old_holds, "holds", &moved),
+            &quoted(&new_holds, "holds", &moved),
+            Direction::Tighten,
+        );
+        self.claims(
+            &quoted(&old_open, "unverified", &moved),
+            &quoted(&new_open, "unverified", &moved),
+            Direction::Tighten,
+        );
+        let evidence = |spec: &Spec| -> BTreeSet<String> {
+            spec.holds
+                .iter()
+                .flat_map(|h| {
+                    h.by.iter()
+                        .map(|e| format!("holds {} by {}", super::Quote::text(&h.text), e.text()))
+                })
+                .collect()
+        };
+        self.claims(&evidence(old), &evidence(new), Direction::Tighten);
+        self.weakens.extend(
+            demoted
+                .iter()
+                .map(|t| format!("turns `holds {}` into `unverified`", super::Quote::text(t))),
+        );
+        self.tightens.extend(
+            promoted
+                .iter()
+                .map(|t| format!("turns `unverified {}` into `holds`", super::Quote::text(t))),
+        );
     }
 }
 
@@ -381,6 +437,34 @@ mod tests {
             SpecDiff::between(Some(&root("")), &root("require allow until")).tightens,
             ["adds `require allow until`"]
         );
+    }
+
+    #[test]
+    fn removed_evidence_and_holds_to_unverified_weaken() {
+        let old = spec("holds \"x\"\n  by a.t::one\n  by a.t::two\nunverified \"y\" reason \"r\"");
+        let new = spec("holds \"y\"\n  by a.t::three\nunverified \"x\" reason \"r\"");
+        let diff = SpecDiff::between(Some(&old), &new);
+        assert_eq!(
+            diff.weakens,
+            [
+                "removes `holds \"x\" by a.t::one`",
+                "removes `holds \"x\" by a.t::two`",
+                "turns `holds \"x\"` into `unverified`",
+            ]
+        );
+        assert_eq!(
+            diff.tightens,
+            [
+                "adds `holds \"y\" by a.t::three`",
+                "turns `unverified \"y\"` into `holds`",
+            ]
+        );
+        let added = SpecDiff::between(Some(&spec("")), &spec("holds \"z\"\n  by a.t::z"));
+        assert_eq!(
+            added.tightens,
+            ["adds `holds \"z\"`", "adds `holds \"z\" by a.t::z`"]
+        );
+        assert!(added.weakens.is_empty());
     }
 
     #[test]

@@ -23,7 +23,7 @@ JSON with comments. Only `title` is required.
 | `title` | string | Short name. Required. |
 | `oneLiner` | string | One sentence. Optional: the `purpose` in `.connor.md` is the source of the summary line, and `oneLiner` is read only when the spec has no `purpose`. When both exist and differ, `connor check` gives the warning C0026 and `--fix` removes `oneLiner`. `connor init` does not write it. |
 | `paragraph` | string | Longer description, shown in the UI. |
-| `spec` | string[] | Short statements about the component, shown in the UI. Not checked. |
+| `spec` | string[] | Old: short statements about the component, shown in the UI. Not checked, and a warning (C0031): write them as `holds` or `unverified` in `.connor.md` (`connor spec migrate` moves them). Read for one more release. |
 | `status` | string | `draft` (written by `connor init` or by the model) or `approved` (only by the owner: `connor approve` or Approve in the chart). Any other value is an error. The web UI shows it. An agent can never change it, not even with approval. |
 | `rules` | string[] | Rules sent to the agent every turn, for threads scoped here or below. |
 | `prompt` | object | `systemPrefix`, `systemSuffix`, `userPrefix`, `userSuffix`: text put around the system prompt and around each of your messages. Root first, joined by a blank line. |
@@ -135,6 +135,10 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `  <from> ~> <to> [within <n>]` | A reach step: a chain of at most `n` non-test calls (default 4, at most 8) leads from `from` to the function `to` (C0011). |
 | `  branch <from> -> <to>` | A step that leaves a point the flow already reached. Without `branch`, a step must start where the previous step ended (C0018). `=>` is allowed too. |
 | `  emits <folder>.<symbol>` | The flow produces this symbol. It must exist (C0012) and a function of the flow must refer to it (C0011). |
+| `holds "<statement>"` | A behaviour of the component. The indented `by` lines below it name the tests that prove it (C0029, C0030). |
+| `  by <folder>.<test>` | A Rust test function of the component or a child: `apps/backend/src/init.tests::keeps_existing_file`. It must have `#[test]` (or `#[tokio::test]`) and not be `#[ignore]`d. |
+| `  by <file> "<test title>"` | A vitest test: `apps/frontend/src/chart/claims.test.ts "draws no edge"`. |
+| `unverified "<statement>" reason "<why>"` | A statement that no test proves yet. The reason is required and says what is missing. |
 | `machine <name>` | Start a state machine. The indented lines below it declare it. |
 | `  enum <folder>.<symbol>` | The code enum of the states (its variants in snake_case). |
 | `  table <folder>.<symbol>` | The code table of `(From, Event, To)` entries. |
@@ -241,6 +245,29 @@ A step to a symbol that does not exist or is ambiguous is C0012. A step with no 
 behind it (for `~>`, no chain short enough) is C0011. A step that does not continue the path, or whose arrow does not fit
 its symbols, is C0018.
 
+### Statements: `holds` and `unverified`
+
+The rules that say what a component does are claims too. Each statement is either backed by
+tests or marked as not verified, with the reason in the spec where a reviewer sees it:
+
+```connor
+holds "Commands are argv arrays, never shell strings"
+  by apps/backend/src/agent/toolbox.tests::rejects_shell_string
+holds "Never overwrites an existing file"
+  by apps/backend/src/init.tests::keeps_existing_file
+unverified "Keeps prompt prefix stable for provider caching" reason "needs a provider recording"
+```
+
+A statement that a structural rule can express is that rule, not a `holds`: "No dependency
+on the check module" is `never apps/backend/src/check`; "Pure: no I/O" is `effects none`.
+
+`connor check` checks that each `by` test exists and runs (C0029, C0030); it does not run
+the tests, so a usable `holds` is `unchecked` with `why: "evidence not run"`. The agent's
+system prompt lists the statements of the components from the repo root to its scope. In
+an approval for a spec write, removing a `holds` or a `by` line, or turning a `holds` into
+`unverified`, is under `Weakens:`. The chart shows `holds 3/5` on a card and lists each
+statement with its verdict and tests in the inspector.
+
 ### Machines
 
 A `machine` declares a state machine that the code implements as one enum and one table of
@@ -324,3 +351,7 @@ sequenceDiagram
 Older repos kept `declaredDeps` and `allow` in `.connor.jsonc`. When a component has a
 `.connor.md`, Connor ignores those keys and reports C0009. `connor spec migrate` writes a
 `.connor.md` for each component that has none and moves the keys out of `.connor.jsonc`.
+It also moves each prose `spec` statement into the block (of a new or an existing
+`.connor.md`, in order, other lines kept) as
+`unverified "<statement>" reason "migrated, no evidence yet"`, and removes `spec` from
+`.connor.jsonc` (C0031 until then).

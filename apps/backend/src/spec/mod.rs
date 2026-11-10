@@ -30,6 +30,10 @@
 //!   apps/backend/src/check.CheckHelpers::run => apps/backend/src/check.CheckReport
 //!   branch apps/backend/src/check.CheckHelpers::run ~> apps/backend/src/scip.ScipIndex::load within 3
 //!   emits apps/backend/src/check.CheckReport
+//! holds "A check run writes nothing"
+//!   by apps/cli.tests::check_writes_nothing
+//!   by apps/frontend/src/chart/claims.test.ts "draws no edge for a clean run"
+//! unverified "Keeps the prompt prefix stable" reason "needs a provider recording"
 //! machine run
 //!   enum apps/cli.Phase
 //!   table apps/cli.PHASE_TABLE
@@ -43,6 +47,7 @@ mod arrows;
 mod diff;
 mod editor;
 mod expiry;
+mod holds;
 mod layers;
 mod machine;
 mod markdown;
@@ -56,6 +61,7 @@ use serde::Serialize;
 pub use diff::SpecDiff;
 pub use editor::SpecEditor;
 pub use expiry::SpecDate;
+pub use holds::StatementPrompt;
 pub use markdown::{SpecBlock, SpecMarkdown};
 pub use mermaid::{MermaidHelpers, MermaidVerdicts};
 pub use migrate::{MigrateHelpers, MigrateOutcome};
@@ -76,6 +82,13 @@ impl ClaimIds {
 
     pub fn flow_step(component: &str, flow: &str, index: usize) -> String {
         format!("{component}|flow|{flow}|{index}")
+    }
+
+    /// A `holds` or `unverified` statement: keyed by a hash of its text, so it survives
+    /// line moves and a change between `holds` and `unverified`.
+    pub fn statement(component: &str, text: &str) -> String {
+        let hash = crate::scope::ScopeHelpers::sha256_hex(text);
+        format!("{component}|holds|{}", &hash[..12])
     }
 
     pub fn transition(component: &str, machine: &str, t: &Transition) -> String {
@@ -135,6 +148,66 @@ pub struct Spec {
     /// Root only, `require <rule>`: opt-in rules for every component.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<Required>,
+    /// `holds "<text>"` statements with the tests that prove them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub holds: Vec<Holds>,
+    /// `unverified "<text>" reason "<why>"` statements: true, but nothing proves them yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unverified: Vec<Unverified>,
+}
+
+/// `holds "<text>"` and its indented `by` lines: a behaviour of the component and the
+/// tests that prove it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Holds {
+    pub text: String,
+    pub by: Vec<Evidence>,
+    pub line: usize,
+}
+
+/// One `by` line of a `holds`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Evidence {
+    pub test: EvidenceTest,
+    pub line: usize,
+}
+
+/// The test a `by` line names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum EvidenceTest {
+    /// `by <folder>.<path::test>`: a Rust test function, named like a flow step symbol.
+    Symbol { endpoint: Endpoint },
+    /// `by <file> "<title>"`: a TypeScript (vitest) test, by file and title.
+    Titled { file: String, title: String },
+}
+
+impl Evidence {
+    /// As written after `by`.
+    pub fn text(&self) -> String {
+        match &self.test {
+            EvidenceTest::Symbol { endpoint } => endpoint.text(),
+            EvidenceTest::Titled { file, title } => format!("{file} {}", Quote::text(title)),
+        }
+    }
+}
+
+/// `unverified "<text>" reason "<why>"`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Unverified {
+    pub text: String,
+    pub reason: String,
+    pub line: usize,
+}
+
+/// Quoted DSL strings.
+pub struct Quote;
+
+impl Quote {
+    /// `text` as a DSL string: `"…"` with `\"` and `\\` escaped.
+    pub fn text(text: &str) -> String {
+        format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+    }
 }
 
 /// One opt-in rule of the root spec.

@@ -38,7 +38,7 @@ import {
 } from './chart/chartView.js';
 import { hasLayers, layerModel, layerPartitions, upwardEdges } from './layers/layers.js';
 import { UNCOUNTED_CLASS, UNCOUNTED_DASH, canShowViolation, countedPairs, isUncounted, uncountedOpacity } from './counted/counted.js';
-import { OVERLAY_STYLE, boundaryCount, boundaryMarks, claimsOverlay, placeClaims, uncoveredEdges } from './chart/claims.js';
+import { OVERLAY_STYLE, boundaryCount, boundaryMarks, claimsOverlay, placeClaims, statementCounts, uncoveredEdges } from './chart/claims.js';
 import { ChartLegend } from './lens/ChartLegend.js';
 import { COMPARE_STYLE, FLOW_STEP_STYLE } from './lens/legend.js';
 import { ChartToolbar } from './lens/ChartToolbar.js';
@@ -1087,6 +1087,8 @@ export default function App() {
     () => (overlayActive ? findingsByFolder(checkData.diagnostics, visibleFolders) : new Map<string, string[]>()),
     [overlayActive, checkData, visibleFolders],
   );
+  // `holds 3/5` on the cards whose spec has statements.
+  const holdsCounts = useMemo(() => statementCounts(checkData?.claims, overlayActive), [overlayActive, checkData]);
   // Boundaries: the proven `never` rules of the selected card, as marks on cards.
   const boundariesOn = overlayActive && showBoundaries;
   const boundaryOf = boundariesOn ? (visibleNodes.find((n) => n.id === selectedId)?.folder ?? null) : null;
@@ -1784,6 +1786,7 @@ export default function App() {
         fanIn: nodeDegrees.get(n.id)?.in ?? 0,
         fanOut: nodeDegrees.get(n.id)?.out ?? 0,
         findings: findingCodes.get(n.folder) ?? [],
+        statements: holdsCounts.get(n.folder),
         heat: heat.get(n.folder) ?? 0,
         trend: trendSeries.get(n.folder),
         added: diffView?.addedNodes.has(n.folder) ?? false,

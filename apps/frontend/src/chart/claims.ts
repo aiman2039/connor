@@ -215,3 +215,27 @@ export function verdictSummary(claims: readonly CheckClaim[]): string {
     .map((s) => `${counts.get(s)} ${s}`)
     .join(' · ');
 }
+
+/** `holds` statements of one card: how many are proven, violated, and all of them. */
+export interface StatementCount {
+  proven: number;
+  violated: number;
+  total: number;
+}
+
+/** The `holds` claims per component folder (exact folder, not rolled up: a statement
+ *  belongs to the component whose spec says it). Empty when `on` is false (the overlay
+ *  is off) or there is no check run. */
+export function statementCounts(claims: readonly CheckClaim[] | undefined, on = true): Map<string, StatementCount> {
+  const out = new Map<string, StatementCount>();
+  if (!on || !claims) return out;
+  for (const c of claims) {
+    if (c.kind !== 'holds') continue;
+    const count = out.get(c.component) ?? { proven: 0, violated: 0, total: 0 };
+    count.total += 1;
+    if (c.verdict.state === 'proven') count.proven += 1;
+    if (c.verdict.state === 'violated') count.violated += 1;
+    out.set(c.component, count);
+  }
+  return out;
+}

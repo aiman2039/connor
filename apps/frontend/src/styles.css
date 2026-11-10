@@ -2817,6 +2817,23 @@ textarea.agent-selection {
   background: var(--danger-bg);
   font-weight: 600;
 }
+.brief-holds {
+  font-size: var(--fs-sm);
+  padding: 0 6px;
+  border-radius: var(--radius);
+  color: var(--muted);
+  border: 1px dashed var(--line-2);
+  white-space: nowrap;
+}
+.brief-holds.proven {
+  color: var(--ok);
+  border-color: var(--ok);
+  border-style: solid;
+}
+.brief-holds.violated {
+  color: var(--danger);
+  border-color: var(--danger);
+}
 .overlay-edge .react-flow__edge-text {
   font-size: var(--fs-sm);
 }

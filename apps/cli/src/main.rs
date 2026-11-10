@@ -148,7 +148,8 @@ enum SpecCommands {
         max_arrows: usize,
     },
     /// Write `.connor.md` for components without one, moving `declaredDeps` and
-    /// `allow` out of `.connor.jsonc` (comments and layout of `.connor.jsonc` are kept).
+    /// `allow` out of `.connor.jsonc`, and move prose `spec` statements into the block as
+    /// `unverified` lines (comments and layout of both files are kept).
     Migrate {
         /// Repo root. Default: git top-level of the current directory.
         #[arg(long)]

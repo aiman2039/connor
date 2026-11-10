@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CheckClaim, CheckDiagnostic, CheckException } from '../api/types.js';
-import { CLEAR_NEVER, FLOW_NOT_SELECTED, boundaryCount, boundaryMarks, claimsOverlay, placeClaims, placementSummary, uncoveredEdges, verdictSummary } from './claims.js';
+import {
+  CLEAR_NEVER,
+  FLOW_NOT_SELECTED,
+  boundaryCount,
+  boundaryMarks,
+  claimsOverlay,
+  placeClaims,
+  placementSummary,
+  statementCounts,
+  uncoveredEdges,
+  verdictSummary,
+} from './claims.js';
 
 function claim(partial: Partial<CheckClaim> & Pick<CheckClaim, 'id' | 'kind' | 'from' | 'to'>): CheckClaim {
   return { component: partial.from, file: 'x', line: 1, label: partial.id, verdict: { state: 'proven' }, ...partial };
@@ -152,5 +163,29 @@ describe('placeClaims', () => {
 
   it('counts verdict states', () => {
     expect(verdictSummary(claims)).toBe('4 proven · 1 violated · 1 open · 1 excepted · 2 unchecked');
+  });
+});
+
+describe('statements', () => {
+  const statements: CheckClaim[] = [
+    claim({ id: 'a|holds|1', kind: 'holds', from: 'a', to: 'a', line: 4, label: 'holds "x"' }),
+    claim({ id: 'a|holds|2', kind: 'holds', from: 'a', to: 'a', line: 2, verdict: { state: 'unchecked', why: 'evidence not run' } }),
+    claim({ id: 'a|holds|3', kind: 'holds', from: 'a', to: 'a', line: 6, verdict: { state: 'violated' } }),
+    claim({ id: 'a|holds|4', kind: 'unverified', from: 'a', to: 'a', line: 8, verdict: { state: 'unchecked', why: 'needs a recording' } }),
+    claim({ id: 'a/b|holds|1', kind: 'holds', from: 'a/b', to: 'a/b' }),
+  ];
+
+  it('counts holds per component, not rolled up, and leaves unverified out', () => {
+    const counts = statementCounts([...claims, ...statements]);
+    expect(counts.get('a')).toEqual({ proven: 1, violated: 1, total: 3 });
+    expect(counts.get('a/b')).toEqual({ proven: 1, violated: 0, total: 1 });
+    expect(counts.has('b')).toBe(false);
+    expect(statementCounts(statements, false).size).toBe(0);
+    expect(statementCounts(undefined).size).toBe(0);
+  });
+
+  it('rolls a statement into its card', () => {
+    const places = placeClaims(statements, { visible: ['a'], selectedFlow: '', hiddenFilter: 'drill' });
+    expect(places.get('a|holds|1')).toEqual({ kind: 'rolled', into: 'a' });
   });
 });

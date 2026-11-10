@@ -1,0 +1,254 @@
+//! `holds "<text>"` with indented `by <test>` lines, and `unverified "<text>" reason "<why>"`:
+//! the behaviour a component keeps, as claims next to `uses` and `never`.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use super::parser::SpecParser;
+use super::{Evidence, EvidenceTest, Holds, Quote, SPEC_FILE, Unverified};
+use crate::scope::ScopeHelpers;
+
+/// The `holds` and `unverified` lines of one spec, while it is parsed.
+#[derive(Default)]
+pub(super) struct HoldsDraft {
+    pub holds: Vec<Holds>,
+    pub unverified: Vec<Unverified>,
+}
+
+impl HoldsDraft {
+    /// True for the keywords this draft reads.
+    pub fn owns(keyword: &str) -> bool {
+        matches!(keyword, "holds" | "unverified")
+    }
+
+    /// One `holds` or `unverified` line; `Err` is the message.
+    pub fn line(&mut self, line: usize, keyword: &str, rest: &str) -> Result<(), String> {
+        if keyword == "holds" {
+            let Some((text, tail)) = SpecParser::quoted(rest) else {
+                return Err(
+                    "expected `holds \"<statement>\"` and indented `by <test>` lines".to_string(),
+                );
+            };
+            if !tail.trim().is_empty() || text.trim().is_empty() {
+                return Err(
+                    "expected `holds \"<statement>\"` and indented `by <test>` lines".to_string(),
+                );
+            }
+            self.unique(&text)?;
+            self.holds.push(Holds {
+                text,
+                by: Vec::new(),
+                line,
+            });
+            return Ok(());
+        }
+        let expected =
+            "expected `unverified \"<statement>\" reason \"<why>\"` (the reason is required)";
+        let (text, tail) = SpecParser::quoted(rest).ok_or_else(|| expected.to_string())?;
+        let reason = tail
+            .trim()
+            .strip_prefix("reason")
+            .and_then(|r| SpecParser::quoted(r.trim()));
+        match reason {
+            Some((reason, tail))
+                if tail.trim().is_empty()
+                    && !reason.trim().is_empty()
+                    && !text.trim().is_empty() =>
+            {
+                self.unique(&text)?;
+                self.unverified.push(Unverified { text, reason, line });
+                Ok(())
+            }
+            _ => Err(expected.to_string()),
+        }
+    }
+
+    /// An indented line under the last `holds`: `by <folder>.<test>` or
+    /// `by <file> "<test title>"`.
+    pub fn by_line(&mut self, line: usize, text: &str) -> Result<(), String> {
+        let Some(holds) = self.holds.last_mut() else {
+            return Err("indented line outside a `flow`, `machine` or `holds`".to_string());
+        };
+        let Some(rest) = text.strip_prefix("by ") else {
+            return Err(
+                "expected `by <folder>.<test>` or `by <file> \"<test title>\"` under `holds`"
+                    .to_string(),
+            );
+        };
+        let test = Self::test(rest.trim()).ok_or_else(|| {
+            "expected `by <folder>.<test>` (a Rust test, e.g. `a/src.tests::keeps_x`) or `by <file> \"<test title>\"` (a vitest test)".to_string()
+        })?;
+        let evidence = Evidence { test, line };
+        if holds.by.iter().any(|e| e.test == evidence.test) {
+            return Err(format!("`by {}` appears twice", evidence.text()));
+        }
+        holds.by.push(evidence);
+        Ok(())
+    }
+
+    fn test(rest: &str) -> Option<EvidenceTest> {
+        if let Some((file, title)) = rest.split_once(char::is_whitespace) {
+            let (title, tail) = SpecParser::quoted(title.trim())?;
+            let file = SpecParser::folder(file)?;
+            return (tail.trim().is_empty() && !title.trim().is_empty() && file != ".")
+                .then_some(EvidenceTest::Titled { file, title });
+        }
+        let endpoint = SpecParser::endpoint(rest)?;
+        endpoint.symbol.as_ref()?;
+        Some(EvidenceTest::Symbol { endpoint })
+    }
+
+    /// One statement text per spec: it is the claim's key.
+    fn unique(&self, text: &str) -> Result<(), String> {
+        let seen: BTreeSet<&str> = self
+            .holds
+            .iter()
+            .map(|h| h.text.as_str())
+            .chain(self.unverified.iter().map(|u| u.text.as_str()))
+            .collect();
+        if seen.contains(text) {
+            return Err(format!("the statement \"{text}\" appears twice"));
+        }
+        Ok(())
+    }
+}
+
+/// The statements an agent must keep true, for its system prompt.
+pub struct StatementPrompt;
+
+impl StatementPrompt {
+    /// The `holds` and `unverified` lines of every `.connor.md` from the repo root down to
+    /// `scope`, with their evidence or reason; `None` when there are none. A spec that does
+    /// not parse is left out (the turn gate reports it).
+    pub fn collect(workspace_root: &Path, scope: &str) -> Option<String> {
+        let mut out = String::new();
+        for folder in ScopeHelpers::folder_chain(scope) {
+            let path = workspace_root.join(&folder).join(SPEC_FILE);
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let Ok(spec) = SpecParser::parse(&text, &folder) else {
+                continue;
+            };
+            if spec.holds.is_empty() && spec.unverified.is_empty() {
+                continue;
+            }
+            out.push_str(&format!("### {}\n", spec.component));
+            for holds in &spec.holds {
+                let tests: Vec<String> = holds.by.iter().map(Evidence::text).collect();
+                out.push_str(&format!(
+                    "- holds {} (proved by: {})\n",
+                    Quote::text(&holds.text),
+                    if tests.is_empty() {
+                        "nothing yet".to_string()
+                    } else {
+                        tests.join(", ")
+                    }
+                ));
+            }
+            for statement in &spec.unverified {
+                out.push_str(&format!(
+                    "- unverified {} (no test yet: {})\n",
+                    Quote::text(&statement.text),
+                    statement.reason
+                ));
+            }
+        }
+        (!out.is_empty()).then(|| {
+            format!(
+                "COMPONENT STATEMENTS (from `{SPEC_FILE}`): keep each one true. A `holds` is proved by the tests it names; do not weaken those tests to make a change pass.\n{out}"
+            )
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::spec::{EvidenceTest, SpecParser, StatementPrompt};
+
+    #[test]
+    fn the_prompt_lists_statements_from_root_to_scope() {
+        let dir = crate::scope::TestRepo::new("statement-prompt");
+        std::fs::create_dir_all(dir.join("a/b")).unwrap();
+        std::fs::create_dir_all(dir.join("c")).unwrap();
+        let write = |folder: &str, body: &str| {
+            std::fs::write(
+                dir.join(folder).join(".connor.md"),
+                format!("```connor\ncomponent {folder}\n{body}```\n"),
+            )
+            .unwrap();
+        };
+        write("a", "holds \"x\"\n  by a.tests::x\n");
+        write("a/b", "unverified \"y\" reason \"needs a recording\"\n");
+        write("c", "holds \"z\"\n  by c.tests::z\n");
+        let prompt = StatementPrompt::collect(&dir, "a/b").unwrap();
+        assert!(
+            prompt.contains("### a\n- holds \"x\" (proved by: a.tests::x)\n"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains("### a/b\n- unverified \"y\" (no test yet: needs a recording)\n"),
+            "{prompt}"
+        );
+        assert!(!prompt.contains("\"z\""), "{prompt}");
+        assert!(StatementPrompt::collect(&dir, "c/d").is_some());
+        assert!(StatementPrompt::collect(&dir, ".").is_none());
+    }
+
+    #[test]
+    fn parses_holds_with_rust_and_vitest_evidence_and_unverified() {
+        let spec = SpecParser::parse_dsl(
+            "component a\nholds \"Never \\\"overwrites\\\" a file\"\n  by a.tests::keeps_file\n  by a/web/x.test.ts \"keeps the file\"\nuses b\nunverified \"Fast\" reason \"needs a benchmark\"\n",
+            "a",
+        )
+        .unwrap();
+        let holds = &spec.holds[0];
+        assert_eq!(
+            (holds.text.as_str(), holds.line),
+            ("Never \"overwrites\" a file", 2)
+        );
+        assert_eq!(holds.by.len(), 2);
+        match &holds.by[0].test {
+            EvidenceTest::Symbol { endpoint } => {
+                assert_eq!(endpoint.folder, "a");
+                assert_eq!(endpoint.symbol.as_deref(), Some("tests::keeps_file"));
+            }
+            other @ EvidenceTest::Titled { .. } => panic!("{other:?}"),
+        }
+        assert_eq!(holds.by[1].text(), "a/web/x.test.ts \"keeps the file\"");
+        assert_eq!(holds.by[1].line, 4);
+        assert_eq!(spec.unverified[0].reason, "needs a benchmark");
+        assert_eq!(spec.uses[0].folder, "b");
+    }
+
+    #[test]
+    fn a_holds_without_by_parses_and_the_check_reports_it() {
+        let spec = SpecParser::parse_dsl("component a\nholds \"x\"\n", "a").unwrap();
+        assert!(spec.holds[0].by.is_empty());
+    }
+
+    #[test]
+    fn bad_lines_are_errors() {
+        let cases = [
+            ("unverified \"x\"", "the reason is required"),
+            ("unverified \"x\" reason \"\"", "the reason is required"),
+            ("holds x", "expected `holds"),
+            ("holds \"x\" extra", "expected `holds"),
+            ("holds \"x\"\n  by a", "expected `by"),
+            ("holds \"x\"\n  by a/b.ts title", "expected `by"),
+            ("holds \"x\"\n  a.y", "expected `by"),
+            ("holds \"x\"\n  by a.t\n  by a.t", "appears twice"),
+            (
+                "holds \"x\"\nunverified \"x\" reason \"r\"",
+                "appears twice",
+            ),
+        ];
+        for (body, needle) in cases {
+            let errors = SpecParser::parse_dsl(&format!("component a\n{body}\n"), "a").unwrap_err();
+            assert!(
+                errors.iter().any(|e| e.message.contains(needle)),
+                "{body}: {errors:?}"
+            );
+        }
+    }
+}

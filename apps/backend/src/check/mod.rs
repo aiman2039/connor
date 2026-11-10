@@ -11,6 +11,7 @@ mod cycles;
 mod deps;
 mod diagnostic;
 mod drift;
+mod evidence;
 mod explain;
 mod exposed;
 mod flows;
@@ -38,6 +39,7 @@ pub use cycles::{Cycle, CycleEdge};
 use deps::DependencyHelpers;
 pub use diagnostic::{Code, Diagnostic, Stage};
 use drift::DriftHelpers;
+use evidence::HoldsHelpers;
 use exposed::ExposeHelpers;
 use flows::FlowHelpers;
 pub use history::{CheckHistory, FindingsTrend, HistoryEntry, TrendCommit};
@@ -138,7 +140,8 @@ impl CheckReport {
 
 impl CheckHelpers {
     /// Writes `.connor.md` for every component that has a valid `.connor.jsonc` and no spec,
-    /// moving `declaredDeps` / `allow` into it. Returns the migrated folders.
+    /// moving `declaredDeps` / `allow` into it, and moves the prose `spec` statements of
+    /// every component into its block as `unverified` lines. Returns the changed folders.
     pub fn migrate_specs(workspace_root: &Path) -> Result<Vec<String>, BackendError> {
         let folders = ComponentHelpers::scan(workspace_root)?;
         let loaded = ComponentHelpers::load(workspace_root, &folders)?;
@@ -148,7 +151,7 @@ impl CheckHelpers {
                 continue;
             };
             if crate::spec::MigrateHelpers::migrate(workspace_root, &component.folder, meta)?
-                == crate::spec::MigrateOutcome::Migrated
+                != crate::spec::MigrateOutcome::HasSpec
             {
                 migrated.push(component.folder.clone());
             }
@@ -493,6 +496,7 @@ impl CheckHelpers {
             Stage::Intent => {
                 let mut out = DependencyHelpers::targets(input.components);
                 out.extend(PackageHelpers::targets(input.components));
+                out.extend(HoldsHelpers::without_evidence(input.components));
                 out
             }
             Stage::Dependencies => {
@@ -530,12 +534,16 @@ impl CheckHelpers {
                 let flows = FlowHelpers::check(input.components, &input.folders, &facts.graph);
                 witnesses.extend(flows.witnesses);
                 let mut out = flows.findings;
-                out.extend(MachineHelpers::check(&MachineCheck {
+                let code = MachineCheck {
                     workspace_root: input.workspace_root,
                     components: input.components,
                     folders: &input.folders,
                     graph: &facts.graph,
-                }));
+                };
+                out.extend(MachineHelpers::check(&code));
+                let holds = HoldsHelpers::check(&code);
+                witnesses.extend(holds.witnesses);
+                out.extend(holds.findings);
                 out
             }
         })

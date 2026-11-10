@@ -1,5 +1,6 @@
 //! The claims list: one verdict per spec claim (`uses`, `never`, `expose` line, flow step,
-//! machine transition), from one snapshot. `connor check`, the chart, Mermaid and the TUI read it.
+//! machine transition, `holds` and `unverified` statement), from one snapshot. `connor check`,
+//! the chart, Mermaid and the TUI read it.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -10,6 +11,7 @@ use super::allow::{AllowHelpers, AllowNote};
 use super::components::{Component, ComponentHelpers};
 use super::deps::Edge;
 use super::diagnostic::{Code, Diagnostic, Stage};
+use super::evidence::{StatementClaims, StatementInput};
 use crate::scope::{GitHelpers, ScopeHelpers};
 use crate::spec::{ClaimIds, Exposed, Flow, FlowStep, Machine, SPEC_FILE};
 
@@ -28,6 +30,10 @@ pub enum ClaimKind {
     FlowStep,
     /// One transition of a `machine`.
     Transition,
+    /// A `holds` statement and the tests that prove it.
+    Holds,
+    /// An `unverified` statement: nothing proves it yet, and the spec says why.
+    Unverified,
 }
 
 /// The single verdict of a claim.
@@ -180,17 +186,19 @@ pub(super) struct ClaimsInput<'a> {
 pub(super) struct ClaimHelpers;
 
 impl ClaimHelpers {
-    /// `claims: 40 proven, 0 violated, 2 open, 1 excepted, 3 unchecked`.
+    /// `claims: 40 proven, 0 violated, 2 open, 1 excepted, 3 unchecked; holds: …`.
     pub(super) fn summary(claims: &[Claim]) -> String {
         let count = |state: &str| claims.iter().filter(|c| c.verdict.name() == state).count();
-        format!(
+        let mut out = format!(
             "claims: {} proven, {} violated, {} open, {} excepted, {} unchecked",
             count("proven"),
             count("violated"),
             count("open"),
             count("excepted"),
             count("unchecked")
-        )
+        );
+        out.push_str(&StatementClaims::summary(claims));
+        out
     }
 
     /// One claim per `uses`, `never`, `expose` line, flow step and machine transition, sorted by component
@@ -335,6 +343,8 @@ impl Judge<'_> {
         for machine in &spec.machines {
             out.extend(self.transition_claims(folder, &file, machine));
         }
+        let statements = StatementInput::new(folder, &file, self.input);
+        out.extend(StatementClaims::build(spec, &statements));
         out
     }
 
