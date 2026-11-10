@@ -280,6 +280,25 @@
         {
           "type": "object",
           "properties": {
+            "threads": {
+              "type": "number"
+            },
+            "tool_call_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "threads_waiting"
+            }
+          },
+          "required": [
+            "threads",
+            "tool_call_id",
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "scope": {
               "type": "string"
             },
@@ -1667,6 +1686,9 @@
             }
           ]
         },
+        "tier": {
+          "$ref": "#/$defs/EvidenceTier"
+        },
         "to": {
           "type": "string"
         },
@@ -1730,7 +1752,8 @@
         "C0033",
         "C0034",
         "C0035",
-        "C0036"
+        "C0036",
+        "C0038"
       ],
       "x-direction": "reply"
     },
@@ -2829,6 +2852,14 @@
         "failed",
         "notRun",
         "passed"
+      ],
+      "x-direction": "reply"
+    },
+    "EvidenceTier": {
+      "enum": [
+        "example",
+        "property",
+        "proof"
       ],
       "x-direction": "reply"
     },
@@ -5948,6 +5979,21 @@
             "file",
             "kind",
             "title"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "endpoint": {
+              "$ref": "#/$defs/SpecEndpoint"
+            },
+            "kind": {
+              "const": "kani"
+            }
+          },
+          "required": [
+            "endpoint",
+            "kind"
           ]
         }
       ],
