@@ -33,7 +33,7 @@ impl RouteHelpers {
         {
             return Vec::new();
         }
-        let mut routes = Vec::new();
+        let mut scans = Vec::new();
         for file in files {
             let Ok(source) = std::fs::read_to_string(file) else {
                 continue;
@@ -54,10 +54,12 @@ impl RouteHelpers {
                 file: &rel,
                 routes: Vec::new(),
                 nests: Vec::new(),
+                merges: Vec::new(),
             };
-            scan.walk(tree.root_node(), None);
-            routes.extend(scan.prefixed());
+            scan.walk(tree.root_node(), Owner::default());
+            scans.push(scan.found());
         }
+        let mut routes = FileRoutes::prefixed(scans);
         routes.sort();
         routes.dedup();
         routes
@@ -100,18 +102,54 @@ impl RouteHelpers {
     }
 }
 
-/// One file's route scan. Routes are tagged with the `let` binding that built them, and
-/// `.nest("/prefix", binding)` calls are keyed by the same binding name.
+/// Where a `.route(...)` call is: the nearest enclosing `let <ident> = ...` binding and
+/// the nearest enclosing function, if any.
+#[derive(Clone, Copy, Default)]
+struct Owner<'s> {
+    binding: Option<&'s str>,
+    function: Option<&'s str>,
+}
+
+/// One route and the binding and function that built it.
+struct OwnedRoute {
+    binding: Option<String>,
+    function: Option<String>,
+    route: RouteDef,
+}
+
+/// One file's route scan. Routes are tagged with the `let` binding and the function that
+/// built them. `.nest("/prefix", binding)` calls are keyed by the binding name, and
+/// `.merge(Self::f())` calls record that binding's router takes in the routes of `f`.
 struct RouteScan<'a> {
     source: &'a str,
     file: &'a str,
-    routes: Vec<(Option<String>, RouteDef)>,
+    routes: Vec<OwnedRoute>,
+    /// `(binding, prefix)` of each `.nest("/prefix", binding)`.
     nests: Vec<(String, String)>,
+    /// `(binding, function)` of each `.merge(f())` in a `let binding = ...` chain.
+    merges: Vec<(String, String)>,
+}
+
+/// What one file's scan found, without the source text.
+struct FileRoutes {
+    routes: Vec<OwnedRoute>,
+    nests: Vec<(String, String)>,
+    merges: Vec<(String, String)>,
 }
 
 impl RouteScan<'_> {
-    /// `owner` is the nearest enclosing `let <ident> = ...` binding, if any.
-    fn walk(&mut self, node: tree_sitter::Node<'_>, owner: Option<&str>) {
+    fn found(self) -> FileRoutes {
+        FileRoutes {
+            routes: self.routes,
+            nests: self.nests,
+            merges: self.merges,
+        }
+    }
+
+    fn walk<'s>(&mut self, node: tree_sitter::Node<'s>, owner: Owner<'s>)
+    where
+        Self: 's,
+    {
         let source = self.source;
         let text = |n: tree_sitter::Node<'_>| n.utf8_text(source.as_bytes()).unwrap_or("");
         let binding = (node.kind() == "let_declaration")
@@ -119,7 +157,19 @@ impl RouteScan<'_> {
             .flatten()
             .filter(|p| p.kind() == "identifier")
             .map(text);
-        let owner = binding.or(owner);
+        let function = (node.kind() == "function_item")
+            .then(|| node.child_by_field_name("name"))
+            .flatten()
+            .map(text);
+        let owner = Owner {
+            // A new function starts without the caller's binding.
+            binding: binding.or(if function.is_some() {
+                None
+            } else {
+                owner.binding
+            }),
+            function: function.or(owner.function),
+        };
         if node.kind() == "call_expression"
             && let Some(function) = node.child_by_field_name("function")
             && function.kind() == "field_expression"
@@ -136,16 +186,29 @@ impl RouteScan<'_> {
                     let mut handlers = Vec::new();
                     RouteHelpers::walk_method_handlers(*handler_node, source, &mut handlers);
                     for (method, handler) in handlers {
-                        self.routes.push((
-                            owner.map(str::to_string),
-                            RouteDef {
+                        self.routes.push(OwnedRoute {
+                            binding: owner.binding.map(str::to_string),
+                            function: owner.function.map(str::to_string),
+                            route: RouteDef {
                                 file: self.file.to_string(),
                                 line: path_node.start_position().row as u32 + 1,
                                 path: path.clone(),
                                 method,
                                 handler,
                             },
-                        ));
+                        });
+                    }
+                }
+                (Some("merge"), [call, ..]) if call.kind() == "call_expression" => {
+                    let merged =
+                        call.child_by_field_name("function")
+                            .and_then(|f| match f.kind() {
+                                "identifier" => Some(text(f)),
+                                "scoped_identifier" => f.child_by_field_name("name").map(text),
+                                _ => None,
+                            });
+                    if let (Some(binding), Some(merged)) = (owner.binding, merged) {
+                        self.merges.push((binding.to_string(), merged.to_string()));
                     }
                 }
                 (Some("nest"), [path_node, router_node, ..])
@@ -165,22 +228,42 @@ impl RouteScan<'_> {
             self.walk(child, owner);
         }
     }
+}
 
-    /// Routes with the `.nest` prefix of their binding applied (same file, one level).
-    fn prefixed(self) -> Vec<RouteDef> {
-        let Self { routes, nests, .. } = self;
-        routes
-            .into_iter()
-            .map(|(owner, mut route)| {
-                if let Some((_, prefix)) = owner
+impl FileRoutes {
+    /// Routes with their `.nest` prefix applied, one level: the prefix of the binding that
+    /// built the route (same file), else the prefix of a binding that merges the route's
+    /// function (`.merge(Self::f())`, in any file).
+    fn prefixed(files: Vec<Self>) -> Vec<RouteDef> {
+        let mut merged_prefix: Vec<(String, String)> = Vec::new();
+        for file in &files {
+            for (binding, function) in &file.merges {
+                if let Some((_, prefix)) = file.nests.iter().find(|(name, _)| name == binding) {
+                    merged_prefix.push((function.clone(), prefix.clone()));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for file in files {
+            for OwnedRoute {
+                binding,
+                function,
+                mut route,
+            } in file.routes
+            {
+                let own = binding
                     .as_deref()
-                    .and_then(|o| nests.iter().find(|(name, _)| name == o))
-                {
+                    .and_then(|b| file.nests.iter().find(|(name, _)| name == b));
+                let merged = function
+                    .as_deref()
+                    .and_then(|f| merged_prefix.iter().find(|(name, _)| name == f));
+                if let Some((_, prefix)) = own.or(merged) {
                     route.path = Self::join_prefix(prefix, &route.path);
                 }
-                route
-            })
-            .collect()
+                out.push(route);
+            }
+        }
+        out
     }
 
     /// Applies an Axum `.nest` prefix: `("/api", "/graph")` -> `/api/graph`.
@@ -200,10 +283,34 @@ mod tests {
 
     #[test]
     fn nest_prefix_joins_cleanly() {
-        assert_eq!(RouteScan::join_prefix("/api", "/graph"), "/api/graph");
-        assert_eq!(RouteScan::join_prefix("/api/", "/graph"), "/api/graph");
-        assert_eq!(RouteScan::join_prefix("/api", "/"), "/api");
-        assert_eq!(RouteScan::join_prefix("/", "/x"), "/x");
+        assert_eq!(FileRoutes::join_prefix("/api", "/graph"), "/api/graph");
+        assert_eq!(FileRoutes::join_prefix("/api/", "/graph"), "/api/graph");
+        assert_eq!(FileRoutes::join_prefix("/api", "/"), "/api");
+        assert_eq!(FileRoutes::join_prefix("/", "/x"), "/x");
+    }
+
+    #[test]
+    fn a_router_merged_from_another_file_gets_the_nest_prefix() {
+        let dir = crate::scope::TestRepo::new("routes-merge");
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        let main = "fn build() {\n    let api = Router::new()\n        .route(\"/own\", get(Self::own))\n        .merge(Self::extra_routes());\n    Router::new().nest(\"/api\", api)\n}\n";
+        let extra = "fn extra_routes() -> Router {\n    Router::new().route(\"/extra\", post(Self::extra))\n}\nfn other() { Router::new().route(\"/loose\", get(Self::loose)); }\n";
+        std::fs::write(dir.join("src/main.rs"), main).unwrap();
+        std::fs::write(dir.join("src/extra.rs"), extra).unwrap();
+        let routes =
+            RouteHelpers::extract(&dir, &[dir.join("src/main.rs"), dir.join("src/extra.rs")]);
+        let found: Vec<(&str, &str)> = routes
+            .iter()
+            .map(|r| (r.path.as_str(), r.handler.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("/api/extra", "extra"),
+                ("/loose", "loose"),
+                ("/api/own", "own")
+            ]
+        );
     }
 
     #[test]

@@ -502,6 +502,8 @@ impl TryFrom<PendingRecord> for Pending {
 
 /// The user's answer to a permission request (ACP: allow once / allow always / reject).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "AgentDecision"))]
 #[serde(rename_all = "snake_case")]
 pub enum Decision {
     AllowOnce,

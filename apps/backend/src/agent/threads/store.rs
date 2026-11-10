@@ -31,6 +31,7 @@ const SEEN_FILE: &str = "seen.json";
 /// Facts about a thread, written first. A later header record (a model, goal or title
 /// change) replaces it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ThreadHeader {
     pub id: String,
     /// Re-sent to the model every turn (`/goal` changes it from the next model call).
@@ -38,12 +39,14 @@ pub struct ThreadHeader {
     /// A name for thread lists, separate from the goal (`/rename`). `None` = lists show
     /// the goal, else the first message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub title: Option<String>,
     pub provider: String,
     pub model: String,
     /// Reasoning effort for this thread (`low` … `max`); `None` = the default
     /// (`CONNOR_EFFORT` / `--effort`). Only Anthropic uses it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub effort: Option<String>,
     pub created_ms: u64,
     /// How the thread came to be; stored as the flat `parent` and `delegated_by_call`
@@ -53,10 +56,12 @@ pub struct ThreadHeader {
     /// The thread's own git worktree and branch. `None` (old threads, non-git repos,
     /// worktrees off) = the thread runs in the main tree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub worktree: Option<ThreadWorktree>,
     /// Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and
     /// the worktree stay.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub archived: bool,
 }
 
@@ -97,14 +102,36 @@ impl ThreadOrigin {
     }
 }
 
+/// In the TypeScript, a header's origin is the two flat fields it is stored as.
+#[cfg(test)]
+impl ts_rs::TS for ThreadOrigin {
+    type WithoutGenerics = Self;
+    type OptionInnerType = Self;
+
+    fn name(cfg: &ts_rs::Config) -> String {
+        <OriginFields as ts_rs::TS>::name(cfg)
+    }
+
+    fn inline(cfg: &ts_rs::Config) -> String {
+        <OriginFields as ts_rs::TS>::inline(cfg)
+    }
+
+    fn inline_flattened(cfg: &ts_rs::Config) -> String {
+        <OriginFields as ts_rs::TS>::inline_flattened(cfg)
+    }
+}
+
 /// The stored shape of [`ThreadOrigin`], unchanged so existing thread logs open and thread
 /// lists keep their JSON.
 #[derive(Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 struct OriginFields {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     parent: Option<String>,
     /// The parent's `delegate` tool call that started this thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     delegated_by_call: Option<String>,
 }
 
@@ -197,16 +224,20 @@ const MAX_PREVIEW_CHARS: usize = 80;
 
 /// A thread list row: the newest header plus facts read from the log.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "AgentThreadHeader"))]
 pub struct ThreadSummary {
     #[serde(flatten)]
     pub header: ThreadHeader,
     /// The first user message, on one line, cut to 80 characters. `None` = no message.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub preview: Option<String>,
     /// Last activity (the newest save), in ms. Old logs use the file time.
     pub last_ms: u64,
     /// The scope at the newest save; `None` = the log has no state record.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub scope: Option<String>,
     /// Where the thread stands. `summaries()` gives `blocked`, `error`, `done` or `idle`; a
     /// frontend that knows of a run in progress sets `working`.
@@ -218,6 +249,7 @@ pub struct ThreadSummary {
     pub cost: CostEstimate,
     /// The rate limit the last run stopped on, while it still holds.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub rate_limit: Option<RateLimit>,
 }
 

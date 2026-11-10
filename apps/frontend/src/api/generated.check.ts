@@ -5,10 +5,12 @@
 import type * as Gen from './generated';
 import type {
   AgentEvent,
+  AgentForkBody,
   AgentModelChoice,
   AgentModels,
-  AgentRunEnded,
+  AgentRunResponse,
   AgentRunStarted,
+  AgentThreadHeader,
   AgentThreadStatus,
   AgentThreadView,
   ChangeRequest,
@@ -23,10 +25,12 @@ import type {
   FlowNode,
   GraphResponse,
   HarnessConfig,
+  ImageBody,
   MentionsResponse,
   RefreshResult,
   RepoSearch,
   ReviewItem,
+  SpecEdit,
   SpecEndpoint,
   SpecFlow,
   SpecMachine,
@@ -83,6 +87,15 @@ export type GeneratedFitsHandWritten = [
   Fits<Gen.AgentThreadView, AgentThreadView>,
   Fits<Gen.MentionsResponse, MentionsResponse>,
   Fits<Gen.AgentRunStarted, AgentRunStarted>,
-  // The `end` message of a failed run: `AgentRunEnded` without `end`.
-  Fits<Gen.AgentRunFailed, Pick<AgentRunEnded, 'error' | 'thread'>>,
+  // The UI's `AgentEvent` keeps a catch-all variant.
+  Fits<Gen.AgentRunResponse, AgentRunResponse>,
+  // A thread list row; the UI marks `status` optional for a thread just created.
+  Fits<Gen.AgentThreadHeader, AgentThreadHeader>,
+];
+
+/** Request bodies go the other way: what the UI sends must fit what the server reads. */
+export type HandWrittenFitsGenerated = [
+  Fits<ImageBody, Gen.ImageBody>,
+  Fits<AgentForkBody, Gen.AgentForkBody>,
+  Fits<SpecEdit, Gen.SpecEdit>,
 ];

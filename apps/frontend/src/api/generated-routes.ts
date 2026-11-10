@@ -1,10 +1,10 @@
 // Generated from the Rust API types by `CONNOR_UPDATE_CONTRACTS=1 cargo test -p connor-backend contract`.
 // Do not edit: `cargo test` fails when this file is stale.
 
-import type { AgentEvent, Approval, MentionSkip, TodoItem, TurnGateView, UsageReport } from './generated-agent';
+import type { AgentDecision, AgentEvent, Approval, MentionSkip, TodoItem, TurnGateView, UsageReport } from './generated-agent';
 import type { CheckClaim, CheckCoverage, CheckCycle, CheckDiagnostic, CheckException, CheckSnapshot, EvidenceSummary } from './generated-check';
 import type { HarnessConfig, SettingLock, ToggleDef } from './generated-config';
-import type { InstanceStatus, ModelChoice, Provider } from './generated-llm';
+import type { InstanceStatus, ModelChoice, Provider, StopReason } from './generated-llm';
 import type { ReviewItem } from './generated-queue';
 import type { LiveIndexStatus } from './generated-scip';
 import type { FlowEdge, FlowNode, InferredEdgeMeta } from './generated-scope';
@@ -472,3 +472,64 @@ export type AgentRunStarted = { running: boolean, thread: AgentThreadView, };
  * The last `GET …/events` message of a run that failed: why, and the thread as saved.
  */
 export type AgentRunFailed = { error: string, thread: AgentThreadView, };
+
+/**
+ * One pasted or dropped image: base64 (or a `data:` URL). The type is checked from the
+ * bytes; `media_type` is only a hint.
+ */
+export type ImageBody = { media_type?: string, data: string, name?: string, };
+
+/**
+ * `POST /api/agent/threads/{id}/messages`: the text and the images attached to it.
+ */
+export type AgentSendBody = { text: string, images?: Array<ImageBody>, };
+
+export type AgentDecisionBody = { decision: AgentDecision, };
+
+/**
+ * `POST /api/agent/threads/{id}/command`: a `!cmd` from the composer.
+ */
+export type AgentCommandBody = { argv: Array<string>, };
+
+/**
+ * `POST /api/agent/threads/{id}/compact`; the body is optional.
+ */
+export type AgentCompactBody = { 
+/**
+ * What the summary must keep in detail (e.g. "keep the API decisions").
+ */
+focus?: string, };
+
+/**
+ * `POST /api/agent/threads/{id}/start`: starts a run without waiting for it.
+ */
+export type AgentStartBody = { "message": AgentSendBody } | { "decision": AgentDecisionBody } | { "command": AgentCommandBody } | { "compact": AgentCompactBody };
+
+/**
+ * `POST /api/agent/threads/{id}/fork`.
+ */
+export type AgentForkBody = { 
+/**
+ * Messages to keep (a `forkAt` value from the transcript); omitted = all finished turns.
+ */
+keep?: number, scope?: string, goal?: string, 
+/**
+ * `full` (default) copies the messages; `summary` then compacts them (needs a model).
+ */
+mode?: string, 
+/**
+ * Provider for the fork; default: the source thread's.
+ */
+provider?: string, 
+/**
+ * Model for the fork; default: the source thread's.
+ */
+model?: string, };
+
+export type AgentRunResponse = { events: Array<AgentEvent>, thread: AgentThreadView, } & ({ "end": "done", stop: StopReason, } | { "end": "paused", approval: Approval, } | { "end": "step_limit" } | { "end": "blocked", reason: string, } | { "end": "cancelled" });
+
+/**
+ * The last `GET …/events` message (event `end`): the run's result without its events
+ * (the stream sent them), `{"idle": true}` when no run is in progress, or a failure.
+ */
+export type AgentRunEnded = AgentRunResponse | { idle: boolean, } | AgentRunFailed;

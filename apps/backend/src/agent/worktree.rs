@@ -24,6 +24,7 @@ const GIT_TIMEOUT: Duration = Duration::from_mins(2);
 
 /// Where a thread works. Stored in the thread header.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadWorktree {
     /// Repo-relative path, `.connor-state/worktrees/<id>`.

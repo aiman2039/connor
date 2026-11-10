@@ -15418,6 +15418,12 @@
     "apps/backend/src/routes/agent_runs": [
       {
         "path": "connor_backend::routes::agent_runs",
+        "kind": "Enum",
+        "name": "AgentRunEnded",
+        "signature": "pub enum AgentRunEnded<'a>"
+      },
+      {
+        "path": "connor_backend::routes::agent_runs",
         "kind": "Struct",
         "name": "AgentRunFailed",
         "signature": "pub struct AgentRunFailed"
@@ -15427,6 +15433,30 @@
         "kind": "Struct",
         "name": "AgentRunStarted",
         "signature": "pub struct AgentRunStarted"
+      },
+      {
+        "path": "connor_backend::routes::agent_runs::AgentRunEnded",
+        "kind": "EnumMember",
+        "name": "Ended",
+        "signature": "Ended(&'a AgentRunResponse)"
+      },
+      {
+        "path": "connor_backend::routes::agent_runs::AgentRunEnded",
+        "kind": "EnumMember",
+        "name": "Failed",
+        "signature": "Failed(&'a AgentRunFailed)"
+      },
+      {
+        "path": "connor_backend::routes::agent_runs::AgentRunEnded",
+        "kind": "EnumMember",
+        "name": "Idle",
+        "signature": "Idle"
+      },
+      {
+        "path": "connor_backend::routes::agent_runs::AgentRunEnded::Idle",
+        "kind": "Field",
+        "name": "idle",
+        "signature": "pub idle: bool"
       },
       {
         "path": "connor_backend::routes::agent_runs::AgentRunFailed",

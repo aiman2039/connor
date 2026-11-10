@@ -1,6 +1,9 @@
 // Types that match the Rust API types come from `generated.ts` (see `apps/backend/src/routes/contract_test.rs`).
 // The others are hand-written; `generated.check.ts` keeps them in step with the server.
 export type {
+  AgentDecision,
+  AgentRunEnded,
+  AgentStartBody,
   AgentWorktree,
   Approval,
   BlockedTarget,
@@ -229,8 +232,6 @@ export interface UsageLogEntry {
 
 // --- Agent threads (native agent loop, /api/agent/*) ---
 
-export type AgentDecision = 'allow_once' | 'allow_always' | 'deny';
-
 export type TranscriptEntry =
   | { kind: 'user'; text: string }
   | { kind: 'assistant'; text: string; fork_at?: number }
@@ -408,21 +409,6 @@ export interface AgentRunResponse {
 /** POST /api/agent/threads/{id}/start: the run goes on in the background. */
 export interface AgentRunStarted {
   running: boolean;
-  thread: AgentThreadView;
-}
-
-/** The body of the `start` route: what the run does. */
-export type AgentStartBody =
-  | { message: { text: string; images?: ImageBody[] } }
-  | { decision: { decision: AgentDecision } }
-  | { command: { argv: string[] } }
-  | { compact: { focus?: string } };
-
-/** The last `GET …/events` message: the run's result, or `idle` (no run), or a failure. */
-export interface AgentRunEnded {
-  idle?: boolean;
-  error?: string;
-  end: AgentRunResponse['end'];
   thread: AgentThreadView;
 }
 
