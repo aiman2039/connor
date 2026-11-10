@@ -237,6 +237,7 @@ impl RouteHelpers {
                 goal: goal.clone(),
                 worktree: None,
                 model: RequestedModel::default(),
+                orchestrate: false,
             },
         )
         .await;
@@ -275,6 +276,7 @@ impl RouteHelpers {
             origin: crate::agent::ThreadOrigin::Root,
             worktree: None,
             archived: false,
+            orchestrate: false,
         };
         let thread = AgentThread::new(id, scope.to_string(), goal.to_string());
         ThreadStore::new(&root).create(&header, &thread)?;

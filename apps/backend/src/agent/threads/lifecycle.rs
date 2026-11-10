@@ -230,6 +230,7 @@ mod tests {
             origin: ThreadOrigin::Root,
             worktree: None,
             archived: false,
+            orchestrate: false,
         }
     }
 

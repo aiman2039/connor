@@ -755,6 +755,7 @@ async fn a_cli_thread_lists_blocked_during_an_ask_and_resumes_its_session() {
         origin: ThreadOrigin::Root,
         worktree: None,
         archived: false,
+        orchestrate: false,
     };
     store
         .create(

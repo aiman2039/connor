@@ -286,6 +286,7 @@ mod tests {
                 origin: ThreadOrigin::Root,
                 worktree: None,
                 archived: false,
+                orchestrate: false,
             },
             preview: None,
             last_ms: 1,

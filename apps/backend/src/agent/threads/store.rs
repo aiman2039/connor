@@ -63,6 +63,13 @@ pub struct ThreadHeader {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub archived: bool,
+    /// A lead thread (#657): the model gets `spawn_thread`, `list_threads`, `read_thread`
+    /// and `wait_threads` (in `connor serve` only). Only the user sets it, when the thread
+    /// is made (`POST /api/agent/threads {"orchestrate": true}`,
+    /// `connor thread new --orchestrate`); no tool, repo file or setting changes it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub orchestrate: bool,
 }
 
 /// How a thread came to be.
@@ -76,16 +83,29 @@ pub enum ThreadOrigin {
     Forked { parent: String },
     /// A child of `parent`, started by its `delegate` tool call `call`, in its worktree.
     Delegated { parent: String, call: String },
+    /// A child of the lead thread `parent`, started by its `spawn_thread` tool call `call`
+    /// (#657): a separate run in its own worktree. Its approvals go to the user, never to
+    /// the lead.
+    Spawned { parent: String, call: String },
 }
 
 impl ThreadOrigin {
-    /// From the two stored fields. A `delegated_by_call` with no `parent` no code writes;
-    /// it opens as a root thread.
+    /// From the stored fields. A `delegated_by_call` or `spawned_by_call` with no `parent`
+    /// no code writes; it opens as a root thread.
     pub fn from_fields(parent: Option<String>, delegated_by_call: Option<String>) -> Self {
-        match (parent, delegated_by_call) {
-            (None, _) => Self::Root,
-            (Some(parent), None) => Self::Forked { parent },
-            (Some(parent), Some(call)) => Self::Delegated { parent, call },
+        Self::from_stored(parent, delegated_by_call, None)
+    }
+
+    fn from_stored(
+        parent: Option<String>,
+        delegated_by_call: Option<String>,
+        spawned_by_call: Option<String>,
+    ) -> Self {
+        match (parent, delegated_by_call, spawned_by_call) {
+            (None, _, _) => Self::Root,
+            (Some(parent), Some(call), _) => Self::Delegated { parent, call },
+            (Some(parent), None, Some(call)) => Self::Spawned { parent, call },
+            (Some(parent), None, None) => Self::Forked { parent },
         }
     }
 
@@ -93,8 +113,15 @@ impl ThreadOrigin {
     pub fn parent(&self) -> Option<&str> {
         match self {
             Self::Root => None,
-            Self::Forked { parent } | Self::Delegated { parent, .. } => Some(parent),
+            Self::Forked { parent }
+            | Self::Delegated { parent, .. }
+            | Self::Spawned { parent, .. } => Some(parent),
         }
+    }
+
+    /// A child of a lead's `spawn_thread` call.
+    pub fn is_spawned(&self) -> bool {
+        matches!(self, Self::Spawned { .. })
     }
 
     pub fn is_delegated(&self) -> bool {
@@ -133,25 +160,35 @@ struct OriginFields {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     delegated_by_call: Option<String>,
+    /// The lead's `spawn_thread` tool call that started this thread (#657).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    spawned_by_call: Option<String>,
 }
 
 impl From<ThreadOrigin> for OriginFields {
     fn from(origin: ThreadOrigin) -> Self {
-        let (parent, delegated_by_call) = match origin {
-            ThreadOrigin::Root => (None, None),
-            ThreadOrigin::Forked { parent } => (Some(parent), None),
-            ThreadOrigin::Delegated { parent, call } => (Some(parent), Some(call)),
+        let (parent, delegated_by_call, spawned_by_call) = match origin {
+            ThreadOrigin::Root => (None, None, None),
+            ThreadOrigin::Forked { parent } => (Some(parent), None, None),
+            ThreadOrigin::Delegated { parent, call } => (Some(parent), Some(call), None),
+            ThreadOrigin::Spawned { parent, call } => (Some(parent), None, Some(call)),
         };
         Self {
             parent,
             delegated_by_call,
+            spawned_by_call,
         }
     }
 }
 
 impl From<OriginFields> for ThreadOrigin {
     fn from(fields: OriginFields) -> Self {
-        Self::from_fields(fields.parent, fields.delegated_by_call)
+        Self::from_stored(
+            fields.parent,
+            fields.delegated_by_call,
+            fields.spawned_by_call,
+        )
     }
 }
 
@@ -1100,6 +1137,7 @@ mod tests {
             origin: ThreadOrigin::Root,
             worktree: None,
             archived: false,
+            orchestrate: false,
         }
     }
 

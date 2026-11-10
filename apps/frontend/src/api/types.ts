@@ -275,6 +275,10 @@ export interface AgentThreadHeader {
   parent?: string;
   /** The parent's `delegate` tool call that started this thread (a delegated sub-agent). */
   delegated_by_call?: string;
+  /** The lead's `spawn_thread` tool call that started this thread (#657); it has its own worktree and run. */
+  spawned_by_call?: string;
+  /** A lead thread (#657): set only by the user when the thread is made. */
+  orchestrate?: boolean;
   /** Hidden from thread lists (`/archive`); absent = shown. */
   archived?: boolean;
   /** The first user message, on one line, cut to 80 characters; absent = none yet. */

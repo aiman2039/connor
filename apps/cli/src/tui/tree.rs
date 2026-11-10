@@ -159,6 +159,7 @@ mod tests {
                 ),
                 worktree: None,
                 archived: false,
+                orchestrate: false,
             },
             preview: None,
             last_ms,

@@ -41,6 +41,7 @@ async fn the_cancel_route_stops_a_running_command() {
             provider: None,
             model: None,
             issue: None,
+            orchestrate: false,
         }),
     )
     .await
@@ -103,6 +104,7 @@ async fn new_thread(state: &Arc<SharedState>) -> String {
             provider: None,
             model: None,
             issue: None,
+            orchestrate: false,
         }),
     )
     .await
@@ -252,6 +254,7 @@ async fn agent_thread_pauses_on_out_of_scope_write_and_resumes() {
             provider: None,
             model: None,
             issue: None,
+            orchestrate: false,
         }),
     )
     .await
@@ -333,6 +336,7 @@ async fn agent_plan_and_bang_command_routes() {
             provider: None,
             model: None,
             issue: None,
+            orchestrate: false,
         }),
     )
     .await
@@ -445,6 +449,7 @@ async fn agent_api_needs_a_model_and_a_real_scope() {
             provider: None,
             model: None,
             issue: None,
+            orchestrate: false,
         })
     };
     let err = RouteHelpers::create_agent_thread(State(state), body())
@@ -462,6 +467,7 @@ async fn agent_api_needs_a_model_and_a_real_scope() {
             provider: None,
             model: None,
             issue: None,
+            orchestrate: false,
         }),
     )
     .await
@@ -508,6 +514,7 @@ fn create_body(provider: Option<&str>, model: Option<&str>) -> Json<agent::Creat
         provider: provider.map(str::to_string),
         model: model.map(str::to_string),
         issue: None,
+        orchestrate: false,
     })
 }
 

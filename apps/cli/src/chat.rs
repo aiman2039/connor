@@ -335,6 +335,7 @@ impl ChatCommand {
             origin: connor_backend::agent::ThreadOrigin::Root,
             worktree,
             archived: false,
+            orchestrate: false,
         };
         let mut thread = AgentThread::new(id, scope, goal);
         if let Some(item) = item {
@@ -470,6 +471,7 @@ impl RunnerParts<'_> {
                 ..RunLimits::default()
             },
             saver: None,
+            threads: None,
         }
     }
 }

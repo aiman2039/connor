@@ -126,6 +126,7 @@ impl Bridge {
                     ..RunLimits::default()
                 },
                 saver: Some(&saver),
+                threads: None,
             };
             let events = tx.clone();
             let mut on_event = move |event: AgentEvent| {

@@ -19,18 +19,19 @@ const t = (id: string, status: AgentThreadStatus, more: Partial<AgentThreadHeade
 const wt = (id: string) => ({ worktree: { path: `.connor-state/worktrees/${id}`, branch: `connor/${id}`, base: 'abc' } });
 
 describe('fleet board', () => {
-  it('shows every thread that is not idle or archived, by attention, with delegated children under their parent', () => {
+  it('shows every thread that is not idle or archived, by attention, with delegated and spawned children under their parent', () => {
     const cards = fleetCards([
       t('idle', 'idle'),
       t('w', 'working', { last_ms: 9 }),
       t('p', 'blocked'),
       t('child', 'blocked', { parent: 'p', delegated_by_call: 'call1' }),
       t('fork', 'done', { parent: 'p' }),
+      t('kid', 'working', { parent: 'p', spawned_by_call: 'call2' }),
       t('gone', 'error', { archived: true }),
       t('orphan', 'error', { parent: 'missing', delegated_by_call: 'c' }),
     ]);
     expect(cards.map((c) => [c.thread.id, c.children.map((x) => x.id)])).toEqual([
-      ['p', ['child']],
+      ['p', ['child', 'kid']],
       ['orphan', []],
       ['fork', []],
       ['w', []],

@@ -33,6 +33,7 @@ mod search;
 mod setup;
 mod spec_api;
 mod sse;
+mod thread_host;
 mod usage;
 mod worktree_apply;
 

@@ -24,6 +24,7 @@ use cli::CliRunTask;
 use super::agent::{
     AGENT_MAX_STEPS, AgentInput, AgentRunResponse, AgentStartBody, AgentThreadView,
 };
+use super::thread_host::ServeThreads;
 use super::{RouteHelpers, SharedState};
 use crate::agent::{
     AgentError, AgentEvent, AgentRunner, AgentThread, AttachmentStore, DecideInput, NewImage,
@@ -282,7 +283,7 @@ struct RunTask {
 }
 
 /// A run started by [`RouteHelpers::launch_run`].
-struct LaunchedRun {
+pub(super) struct LaunchedRun {
     /// The thread as the run found it.
     thread: AgentThreadView,
     /// The run's result; the sender is dropped if the task panics.
@@ -390,7 +391,7 @@ impl RouteHelpers {
 
     /// Takes the locks, loads the thread and spawns the run. The guard moves into the
     /// run, which releases it at the end.
-    fn launch_run(
+    pub(super) fn launch_run(
         state: &Arc<SharedState>,
         id: &str,
         input: AgentInput,
@@ -544,6 +545,7 @@ impl RouteHelpers {
             done,
         } = task;
         let saver = ThreadSaver::new(store, saved);
+        let host = ServeThreads::new(Arc::clone(&state));
         let runner = AgentRunner {
             client: &client,
             workspace_root: &thread_root,
@@ -554,6 +556,7 @@ impl RouteHelpers {
                 ..RunLimits::default()
             },
             saver: Some(&saver),
+            threads: Some(&host),
         };
         let calls_model = !matches!(input, AgentInput::Command(_));
         let result = Self::run_input(&runner, &header, &mut thread, input, &live).await;
@@ -673,6 +676,7 @@ mod tests {
             origin: ThreadOrigin::Root,
             worktree: None,
             archived: false,
+            orchestrate: false,
         }
     }
 

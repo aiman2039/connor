@@ -206,6 +206,7 @@ impl InstanceCommand {
             origin: ThreadOrigin::Root,
             worktree,
             archived: false,
+            orchestrate: false,
         };
         let thread = AgentThread::new(id, scope, input.goal.to_string());
         store

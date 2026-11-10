@@ -621,11 +621,22 @@ worktree?: ThreadWorktree,
  * Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and
  * the worktree stay.
  */
-archived?: boolean, parent?: string, 
+archived?: boolean, 
+/**
+ * A lead thread (#657): the model gets `spawn_thread`, `list_threads`, `read_thread`
+ * and `wait_threads` (in `connor serve` only). Only the user sets it, when the thread
+ * is made (`POST /api/agent/threads {"orchestrate": true}`,
+ * `connor thread new --orchestrate`); no tool, repo file or setting changes it.
+ */
+orchestrate?: boolean, parent?: string, 
 /**
  * The parent's `delegate` tool call that started this thread.
  */
-delegated_by_call?: string, };
+delegated_by_call?: string, 
+/**
+ * The lead's `spawn_thread` tool call that started this thread (#657).
+ */
+spawned_by_call?: string, };
 
 /**
  * A thread list row: the newest header plus facts read from the log.
@@ -689,8 +700,19 @@ worktree?: ThreadWorktree,
  * Hidden from thread lists (`/archive`); `/archive off` shows it again. The log and
  * the worktree stay.
  */
-archived?: boolean, parent?: string, 
+archived?: boolean, 
+/**
+ * A lead thread (#657): the model gets `spawn_thread`, `list_threads`, `read_thread`
+ * and `wait_threads` (in `connor serve` only). Only the user sets it, when the thread
+ * is made (`POST /api/agent/threads {"orchestrate": true}`,
+ * `connor thread new --orchestrate`); no tool, repo file or setting changes it.
+ */
+orchestrate?: boolean, parent?: string, 
 /**
  * The parent's `delegate` tool call that started this thread.
  */
-delegated_by_call?: string, };
+delegated_by_call?: string, 
+/**
+ * The lead's `spawn_thread` tool call that started this thread (#657).
+ */
+spawned_by_call?: string, };

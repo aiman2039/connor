@@ -789,6 +789,7 @@ impl Controller {
             origin: connor_backend::agent::ThreadOrigin::Root,
             worktree,
             archived: false,
+            orchestrate: false,
         };
         let mut thread = AgentThread::new(id, self.defaults.scope.clone(), goal);
         // A new thread keeps the plan mode that is on screen.
@@ -1129,6 +1130,7 @@ mod notify_tests {
                 origin: ThreadOrigin::Root,
                 worktree: None,
                 archived: false,
+                orchestrate: false,
             },
             preview: None,
             last_ms: 1,

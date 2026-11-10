@@ -85,6 +85,7 @@ impl SessionHelpers {
             origin: crate::agent::ThreadOrigin::Root,
             worktree,
             archived: false,
+            orchestrate: false,
         };
         let thread = AgentThread::new(id, scope, String::new());
         let store = ThreadStore::new(&root);
@@ -359,6 +360,7 @@ impl PromptRun<'_> {
                 ..RunLimits::default()
             },
             saver: None,
+            threads: None,
         }
     }
 
@@ -558,6 +560,7 @@ mod tests {
             origin: crate::agent::ThreadOrigin::Root,
             worktree: None,
             archived: false,
+            orchestrate: false,
         };
         let store = ThreadStore::new(&root);
         store.create(&header, &thread).unwrap();
