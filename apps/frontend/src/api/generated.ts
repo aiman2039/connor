@@ -802,3 +802,51 @@ export type FilePreview = { path: string,
  * SHA-256 of the whole file; send it back when saving to detect conflicts.
  */
 sha: string, size: number, binary: boolean, truncated: boolean, text: string, };
+
+/**
+ * A finding the edit adds or removes.
+ */
+export type PreviewFinding = { code: string, component: string | null, target: string | null, message: string, };
+
+/**
+ * The check before and after the edit.
+ */
+export type SpecPreview = { 
+/**
+ * Findings now.
+ */
+before: number, 
+/**
+ * Findings with the edit applied.
+ */
+after: number, added: Array<PreviewFinding>, removed: Array<PreviewFinding>, };
+
+/**
+ * `POST /api/spec/propose`: the reviewed diff. Nothing is written.
+ */
+export type SpecProposal = { component: string, 
+/**
+ * Repo-relative `.connor.md`.
+ */
+file: string, 
+/**
+ * SHA-256 of the file now; `apply` refuses when the file changed since.
+ */
+base: string, 
+/**
+ * Unified diff of the file.
+ */
+diff: string, 
+/**
+ * The rules the edit makes stricter and looser, in words (`SpecDiff`).
+ */
+tightens: Array<string>, weakens: Array<string>, preview: SpecPreview, };
+
+/**
+ * `POST /api/spec/apply`.
+ */
+export type SpecApplied = { file: string, 
+/**
+ * SHA-256 of the written file.
+ */
+sha: string, };

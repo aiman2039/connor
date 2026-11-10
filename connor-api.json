@@ -6105,6 +6105,12 @@
       {
         "path": "connor_backend::check::CheckHelpers",
         "kind": "StaticMethod",
+        "name": "run_preview",
+        "signature": "pub fn run_preview(workspace_root: &Path, scip: &ScipIndex, options: &CheckOptions, spec: Option<&crate::spec::Spec>) -> Result<CheckReport, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::CheckHelpers",
+        "kind": "StaticMethod",
         "name": "run_with",
         "signature": "pub fn run_with(workspace_root: &Path, scip: &ScipIndex, options: &CheckOptions) -> Result<CheckReport, BackendError>"
       },
@@ -15391,6 +15397,158 @@
         "signature": "pub fn run(workspace_root: &Path, model: &ImportedThreadModel)"
       }
     ],
+    "apps/backend/src/routes/spec_api": [
+      {
+        "path": "connor_backend::routes::spec_api",
+        "kind": "Struct",
+        "name": "PreviewFinding",
+        "signature": "pub struct PreviewFinding"
+      },
+      {
+        "path": "connor_backend::routes::spec_api",
+        "kind": "Struct",
+        "name": "SpecApplied",
+        "signature": "pub struct SpecApplied"
+      },
+      {
+        "path": "connor_backend::routes::spec_api",
+        "kind": "Struct",
+        "name": "SpecEditBody",
+        "signature": "pub struct SpecEditBody"
+      },
+      {
+        "path": "connor_backend::routes::spec_api",
+        "kind": "Struct",
+        "name": "SpecPreview",
+        "signature": "pub struct SpecPreview"
+      },
+      {
+        "path": "connor_backend::routes::spec_api",
+        "kind": "Struct",
+        "name": "SpecProposal",
+        "signature": "pub struct SpecProposal"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::PreviewFinding",
+        "kind": "Field",
+        "name": "code",
+        "signature": "pub code: String"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::PreviewFinding",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::PreviewFinding",
+        "kind": "Field",
+        "name": "message",
+        "signature": "pub message: String"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::PreviewFinding",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::SpecApplied",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::SpecApplied",
+        "kind": "Field",
+        "name": "sha",
+        "signature": "pub sha: String"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::SpecEditBody",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::SpecEditBody",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::SpecEditBody",
+        "kind": "Field",
+        "name": "edits",
+        "signature": "pub edits: Vec<SpecEdit, Global>"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::SpecPreview",
+        "kind": "Field",
+        "name": "added",
+        "signature": "pub added: Vec<PreviewFinding, Global>"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::SpecPreview",
+        "kind": "Field",
+        "name": "after",
+        "signature": "pub after: usize"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::SpecPreview",
+        "kind": "Field",
+        "name": "before",
+        "signature": "pub before: usize"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::SpecPreview",
+        "kind": "Field",
+        "name": "removed",
+        "signature": "pub removed: Vec<PreviewFinding, Global>"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::SpecProposal",
+        "kind": "Field",
+        "name": "base",
+        "signature": "pub base: String"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::SpecProposal",
+        "kind": "Field",
+        "name": "component",
+        "signature": "pub component: String"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::SpecProposal",
+        "kind": "Field",
+        "name": "diff",
+        "signature": "pub diff: String"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::SpecProposal",
+        "kind": "Field",
+        "name": "file",
+        "signature": "pub file: String"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::SpecProposal",
+        "kind": "Field",
+        "name": "preview",
+        "signature": "pub preview: SpecPreview"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::SpecProposal",
+        "kind": "Field",
+        "name": "tightens",
+        "signature": "pub tightens: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::routes::spec_api::SpecProposal",
+        "kind": "Field",
+        "name": "weakens",
+        "signature": "pub weakens: Vec<String, Global>"
+      }
+    ],
     "apps/backend/src/runtime": [
       {
         "path": "connor_backend",
@@ -18085,6 +18243,222 @@
         "kind": "StaticMethod",
         "name": "set_purpose",
         "signature": "pub fn set_purpose(text: &str, folder: &str, purpose: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::edits",
+        "kind": "Enum",
+        "name": "SpecEdit",
+        "signature": "pub enum SpecEdit"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit",
+        "kind": "EnumMember",
+        "name": "AddAllow",
+        "signature": "AddAllow"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit",
+        "kind": "EnumMember",
+        "name": "AddExpose",
+        "signature": "AddExpose"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit",
+        "kind": "EnumMember",
+        "name": "AddNever",
+        "signature": "AddNever"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit",
+        "kind": "EnumMember",
+        "name": "AddTag",
+        "signature": "AddTag"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit",
+        "kind": "EnumMember",
+        "name": "AddUses",
+        "signature": "AddUses"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit",
+        "kind": "EnumMember",
+        "name": "RemoveAllow",
+        "signature": "RemoveAllow"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit",
+        "kind": "EnumMember",
+        "name": "RemoveExpose",
+        "signature": "RemoveExpose"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit",
+        "kind": "EnumMember",
+        "name": "RemoveNever",
+        "signature": "RemoveNever"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit",
+        "kind": "EnumMember",
+        "name": "RemoveTag",
+        "signature": "RemoveTag"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit",
+        "kind": "EnumMember",
+        "name": "RemoveUses",
+        "signature": "RemoveUses"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit",
+        "kind": "EnumMember",
+        "name": "SetEffects",
+        "signature": "SetEffects"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit",
+        "kind": "EnumMember",
+        "name": "SetLayer",
+        "signature": "SetLayer"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit",
+        "kind": "EnumMember",
+        "name": "ToHolds",
+        "signature": "ToHolds"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit",
+        "kind": "EnumMember",
+        "name": "ToUnverified",
+        "signature": "ToUnverified"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit",
+        "kind": "Method",
+        "name": "apply",
+        "signature": "pub fn apply(&self, text: &str, folder: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::AddAllow",
+        "kind": "Field",
+        "name": "code",
+        "signature": "pub code: String"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::AddAllow",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::AddAllow",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: String"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::AddAllow",
+        "kind": "Field",
+        "name": "until",
+        "signature": "pub until: Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::AddExpose",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::AddNever",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: String"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::AddTag",
+        "kind": "Field",
+        "name": "tag",
+        "signature": "pub tag: String"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::AddUses",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: String"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::RemoveAllow",
+        "kind": "Field",
+        "name": "code",
+        "signature": "pub code: String"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::RemoveAllow",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: String"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::RemoveExpose",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: String"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::RemoveNever",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: String"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::RemoveTag",
+        "kind": "Field",
+        "name": "tag",
+        "signature": "pub tag: String"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::RemoveUses",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: String"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::SetEffects",
+        "kind": "Field",
+        "name": "effects",
+        "signature": "pub effects: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::SetLayer",
+        "kind": "Field",
+        "name": "layer",
+        "signature": "pub layer: Option<String>"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::ToHolds",
+        "kind": "Field",
+        "name": "by",
+        "signature": "pub by: Vec<String, Global>"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::ToHolds",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::ToUnverified",
+        "kind": "Field",
+        "name": "reason",
+        "signature": "pub reason: String"
+      },
+      {
+        "path": "connor_backend::spec::edits::SpecEdit::ToUnverified",
+        "kind": "Field",
+        "name": "text",
+        "signature": "pub text: String"
       },
       {
         "path": "connor_backend::spec::expiry",

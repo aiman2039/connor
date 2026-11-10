@@ -46,6 +46,7 @@
 mod arrows;
 mod diff;
 mod editor;
+mod edits;
 mod expiry;
 mod holds;
 mod layers;
@@ -60,6 +61,7 @@ use serde::Serialize;
 
 pub use diff::SpecDiff;
 pub use editor::SpecEditor;
+pub use edits::SpecEdit;
 pub use expiry::SpecDate;
 pub use holds::{MODEL_REASON, StatementPrompt, StatementWriter};
 pub use markdown::{SpecBlock, SpecMarkdown};

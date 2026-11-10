@@ -23,6 +23,7 @@ export type {
   PrComment,
   PrDraft,
   PrPanel,
+  PreviewFinding,
   RunEvent,
   RunPhase,
   RunPhaseView,
@@ -31,6 +32,9 @@ export type {
   RunActionState,
   RunActionView,
   RuntimeReport,
+  SpecApplied,
+  SpecPreview,
+  SpecProposal,
   ThreadForge,
   TodoItem,
   TrendCommit,
@@ -674,3 +678,15 @@ export interface ImageBody {
   data: string;
   name: string;
 }
+
+/** One rule edit of a component's `.connor.md` (`SpecEdit` in `spec/edits.rs`). */
+export type SpecEdit =
+  | { kind: 'add_uses' | 'remove_uses' | 'add_never' | 'remove_never'; target: string }
+  | { kind: 'set_layer'; layer: string | null }
+  | { kind: 'add_tag' | 'remove_tag'; tag: string }
+  | { kind: 'add_expose' | 'remove_expose'; name: string }
+  | { kind: 'set_effects'; effects: string[] }
+  | { kind: 'add_allow'; code: string; target: string; reason: string; until?: string }
+  | { kind: 'remove_allow'; code: string; target: string }
+  | { kind: 'to_unverified'; text: string; reason: string }
+  | { kind: 'to_holds'; text: string; by: string[] };

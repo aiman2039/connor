@@ -46,6 +46,8 @@ import { ChartToolbar } from './lens/ChartToolbar.js';
 import { LENSES, lensLegend, lensView, needsCheck } from './lens/lens.js';
 import { useLens } from './lens/useLens.js';
 import { FixThreadContext, useFixThreads } from './fixthread/FixButtons.js';
+import { SpecEditContext, SpecEditDialog } from './specedit/SpecEditDialog.js';
+import { cardDrafts, draftItems, overlayDrafts, specListed, type SpecDraft } from './specedit/specEdit.js';
 import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, runtimeOverlay, runtimeSummary } from './chart/runtimeView.js';
 import { FlowPlayback } from './flowplay/FlowPlayback.js';
 import { useThreadMapData } from './threadmap/ThreadControls.js';
@@ -893,6 +895,8 @@ export default function App() {
     }
   }
 
+  /** A rule edit from the chart, shown as a reviewed diff (nothing is written before Apply). */
+  const [specDraft, setSpecDraft] = useState<SpecDraft | null>(null);
   // `Open a thread to fix` on a finding or claim: a thread scoped to the owning component.
   const fixThreads = useFixThreads(agentThreads, {
     open: (threadId) => {
@@ -1486,6 +1490,8 @@ export default function App() {
       { separator: true },
       { label: `Open ${META_FILE}`, disabled: !isFolder || !node.hasConnorFile, onSelect: () => openFileAt(connorFile(META_FILE), 1) },
       { label: `Open ${SPEC_FILE}`, disabled: !isFolder || !node.hasConnorFile, onSelect: () => openFileAt(connorFile(SPEC_FILE), 1) },
+      // Rule edits: each opens a reviewed diff of the card's `.connor.md`.
+      ...draftItems(graphMode === 'components' && node.hasConnorFile ? cardDrafts(node.folder, visibleFolders, layers.order, specListed(checkData?.intents, node.folder)) : [], setSpecDraft),
       { label: 'Copy path', onSelect: () => copyText(node.folder) },
       {
         label: 'Propose hidden links (model)',
@@ -1613,6 +1619,7 @@ export default function App() {
         disabled: !evidence[0],
         onSelect: () => openFileAt(evidence[0]!.file, evidence[0]!.line ?? 1),
       },
+      ...draftItems(overlayDrafts(overlayEdges, folderById.get(from), folderById.get(to)), setSpecDraft),
     ];
   };
 
@@ -2028,6 +2035,7 @@ export default function App() {
 
   return (
     <FixThreadContext.Provider value={fixThreads}>
+    <SpecEditContext.Provider value={setSpecDraft}>
     <div className="app">
       <header className="topbar">
         <div className="brand">
@@ -2895,6 +2903,8 @@ export default function App() {
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} title={menu.title} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
+    {specDraft && <SpecEditDialog draft={specDraft} onClose={() => setSpecDraft(null)} onApplied={(file) => { notify(`Wrote ${file}`); void refreshCheck(); }} />}
+    </SpecEditContext.Provider>
     </FixThreadContext.Provider>
   );
 }

@@ -175,7 +175,7 @@ impl SpecEditor {
     }
 
     /// The last line of the `component` / `purpose` header (1-based), inside the block.
-    fn header_end(lines: &Lines<'_>, block: &SpecBlock) -> usize {
+    pub(super) fn header_end(lines: &Lines<'_>, block: &SpecBlock) -> usize {
         lines
             .items
             .iter()
@@ -193,25 +193,25 @@ impl SpecEditor {
     }
 
     /// (text before the comment, the comment) of one line.
-    fn split_comment(raw: &str) -> (&str, &str) {
+    pub(super) fn split_comment(raw: &str) -> (&str, &str) {
         let content = SpecParser::strip_comment(raw);
         (content, &raw[content.len()..])
     }
 
     /// `edited` when it parses and differs from `original`.
-    fn checked(edited: String, folder: &str, original: &str) -> Option<String> {
+    pub(super) fn checked(edited: String, folder: &str, original: &str) -> Option<String> {
         (edited != original && SpecParser::parse(&edited, folder).is_ok()).then_some(edited)
     }
 }
 
 /// A text split into lines; each line keeps its own line ending.
-struct Lines<'a> {
+pub(super) struct Lines<'a> {
     /// (line without its ending, line ending).
-    items: Vec<(String, &'a str)>,
+    pub(super) items: Vec<(String, &'a str)>,
 }
 
 impl<'a> Lines<'a> {
-    fn split(text: &'a str) -> Self {
+    pub(super) fn split(text: &'a str) -> Self {
         let items = text
             .split_inclusive('\n')
             .map(|raw| {
@@ -224,14 +224,14 @@ impl<'a> Lines<'a> {
     }
 
     /// Line `line` (1-based) without its ending.
-    fn get(&self, line: usize) -> Option<&str> {
+    pub(super) fn get(&self, line: usize) -> Option<&str> {
         self.items
             .get(line.checked_sub(1)?)
             .map(|(b, _)| b.as_str())
     }
 
     /// Replaces line `line` (1-based); `None` removes it.
-    fn replace(&mut self, line: usize, body: Option<String>) {
+    pub(super) fn replace(&mut self, line: usize, body: Option<String>) {
         let index = line - 1;
         match body {
             Some(body) => self.items[index].0 = body,
@@ -242,7 +242,7 @@ impl<'a> Lines<'a> {
     }
 
     /// Inserts a line after line `line` (1-based; 0 inserts at the top).
-    fn insert_after(&mut self, line: usize, body: String) {
+    pub(super) fn insert_after(&mut self, line: usize, body: String) {
         let ending = self
             .items
             .get(line.saturating_sub(1))
@@ -255,7 +255,7 @@ impl<'a> Lines<'a> {
         self.items.insert(line, (body, ending));
     }
 
-    fn join(&self) -> String {
+    pub(super) fn join(&self) -> String {
         let mut out = String::new();
         for (body, ending) in &self.items {
             out.push_str(body);

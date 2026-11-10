@@ -3,6 +3,7 @@ import type { CheckClaim, CheckException } from '../api/types.js';
 import { hopPlace, hopText } from '../flowplay/playback.js';
 import type { ClaimGroup } from './select.js';
 import { FixClaim } from '../fixthread/FixButtons.js';
+import { StatementEditButton } from '../specedit/SpecButtons.js';
 
 /** The second line of a claim row: the `excepted` reason, the `unchecked` why, else the
  *  detail (evidence or the finding's message). */
@@ -57,6 +58,7 @@ export function ClaimList({ groups, exceptions = [], home, onOpen, actions }: Pr
                   </div>
                   {actions?.(claim)}
                   <FixClaim claim={claim} />
+                  <StatementEditButton claim={claim} />
                   {note && <div className="claim-note">{note}</div>}
                   {(claim.witness ?? []).length > 0 && (
                     <div className="claim-witness" aria-label="Witness call sites">
