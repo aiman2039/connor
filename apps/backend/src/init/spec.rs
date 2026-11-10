@@ -18,7 +18,11 @@ use crate::check::{CheckHelpers, ComponentSummary};
 use crate::error::BackendError;
 use crate::scip::ScipIndex;
 use crate::scope::{ConnorFolderMeta, ScopeHelpers};
-use crate::spec::{MigrateHelpers, SPEC_FILE, SpecEditor, SpecMarkdown, SpecParser};
+use crate::spec::{
+    MODEL_REASON, MigrateHelpers, Quote, SPEC_FILE, SpecEditor, SpecMarkdown, SpecParser,
+};
+
+use super::sections::{SectionHelpers, SectionProse};
 
 /// Files of the component the refresh prompt lists at most.
 const MAX_PROMPT_FILES: usize = 60;
@@ -49,6 +53,73 @@ pub struct SpecProposal {
     pub diff: String,
     /// Real dependencies the block did not list; the proposal adds them to `uses`.
     pub added_uses: Vec<String>,
+    /// The model's invariants, added as `unverified "…" reason "proposed by model"`.
+    pub added_statements: Vec<String>,
+}
+
+/// One component's answer: the prose sections, the invariants and the text after the
+/// block ([`SpecInitHelpers::answer_schema`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FillAnswer {
+    pub prose: SectionProse,
+    /// Statements that stay true; they become `unverified` lines (owner answer on #534).
+    pub invariants: Vec<String>,
+    pub after: String,
+}
+
+impl FillAnswer {
+    /// Reads an answer object; `Err` names what is wrong.
+    pub fn from_value(value: &Value) -> Result<Self, String> {
+        let text = |key: &str| {
+            value
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        };
+        let invariants = match value.get("invariants") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(items)) => items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect(),
+            Some(_) => return Err("`invariants` is not a list of strings".to_string()),
+        };
+        Ok(Self {
+            prose: SectionProse {
+                overview: text("overview"),
+                side_effects: text("sideEffects"),
+                notes: text("notes"),
+            },
+            invariants,
+            after: text("after"),
+        })
+    }
+}
+
+/// What [`SpecInitHelpers::fill`] needs.
+#[derive(Clone, Copy)]
+pub struct FillInput<'a> {
+    pub workspace_root: &'a Path,
+    pub folder: &'a str,
+    pub title: &'a str,
+    /// The current `.connor.md` text.
+    pub base: &'a str,
+    /// Real dependencies of the component.
+    pub uses: &'a [String],
+    pub answer: &'a FillAnswer,
+}
+
+/// The new `.connor.md` text and what it adds to the block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FilledSpec {
+    pub content: String,
+    pub added_uses: Vec<String>,
+    pub added_statements: Vec<String>,
 }
 
 /// The model request for a refresh: the caller sends it with a JSON-object ask.
@@ -78,6 +149,9 @@ pub struct RefreshInput<'a> {
 }
 
 const SYSTEM: &str = "You edit the prose of a Connor component spec file (`.connor.md`). The file is Markdown with exactly one fenced ```connor block that holds the machine-checked spec; you never write or change that block. Write in plain, short sentences (ASD-STE100 Simplified Technical English). State only what the file list, the spec block and the current text show; do not invent features.";
+
+/// What the answer holds; the same for `/init` and `connor init --auto`.
+pub const FILL_INSTRUCTIONS: &str = "Write the prose sections of this component's `.connor.md` so they help a coding agent that works in this component. Connor adds the title, the headings, and the generated sections (Interface, Invariants, Verification). Keep facts from the current text that are still true.\n- `overview`: what the component does and why (one or two short paragraphs).\n- `invariants`: up to 5 short statements of behaviour that stay true and that a test could prove (for example \"A second run creates nothing\"). Leave out what a structural rule says (`uses`, `never`, `layer`, `effects`, `expose`). Connor adds each as an `unverified` line in the block.\n- `sideEffects`: what the component changes outside itself: files, processes, network. Write \"None.\" when it has none.\n- `notes`: \"Notes for agents\": how to work here, what to keep in mind (a short list).\n- `after`: Markdown after the block (often empty).\nDo not write headings, a ```connor block or any spec lines.";
 
 pub struct SpecInitHelpers;
 
@@ -187,7 +261,7 @@ impl SpecInitHelpers {
         let existing = Self::existing(target)?;
         let files = Self::component_files(workspace_root, &target.component);
         let user = format!(
-            "Component folder: `{component}`\nTitle: {title}\nOne line: {one_liner}\nReal dependencies (from the code): {uses}\n\nFiles in the component (up to {MAX_PROMPT_FILES}):\n{files}\n\nThe current `{file}`:\n<<<\n{existing}\n>>>\n\nRewrite the prose around the ```connor block so it helps a coding agent that works in this component:\n- `before`: the Markdown before the block: a `# {title}` heading, a purpose paragraph (what the component does and why), and \"Notes for agents\" (how to work here, what to keep in mind). Keep facts from the current text that are still true.\n- `after`: Markdown after the block (often empty). Keep what the current text has after the block when it is still true.\nDo not write a ```connor block or any spec lines; Connor puts the current block back between `before` and `after`.",
+            "Component folder: `{component}`\nTitle: {title}\nOne line: {one_liner}\nReal dependencies (from the code): {uses}\n\nFiles in the component (up to {MAX_PROMPT_FILES}):\n{files}\n\nThe current `{file}`:\n<<<\n{existing}\n>>>\n\n{FILL_INSTRUCTIONS}",
             component = target.component,
             title = target.title,
             one_liner = target.one_liner.as_deref().unwrap_or("(none)"),
@@ -206,66 +280,117 @@ impl SpecInitHelpers {
         Ok(RefreshAsk {
             system: SYSTEM.to_string(),
             user,
-            schema: json!({
-                "type": "object",
-                "properties": {
-                    "before": { "type": "string" },
-                    "after": { "type": "string" }
-                },
-                "required": ["before", "after"]
-            }),
+            schema: Self::answer_schema(),
         })
     }
 
-    /// The new text from the model's answer: its prose around the current block, with
-    /// the missing real `uses` added. An error when the answer has its own block.
+    /// The new text from the model's answer: the section template (#534) around the
+    /// current block, with the missing real `uses` added and the model's invariants as
+    /// `unverified "…" reason "proposed by model"` lines. Nothing is written.
     pub fn proposal(
         input: &RefreshInput<'_>,
         answer: &Value,
     ) -> Result<SpecProposal, BackendError> {
         let RefreshInput {
-            workspace_root: _,
+            workspace_root,
             target,
             uses,
         } = input;
         let base = Self::existing(target)?;
-        let (with_uses, added_uses) = Self::add_missing_uses(base, &target.component, uses);
-        let block = Self::block_text(&with_uses)?;
-        let text = |key: &str| {
-            answer
-                .get(key)
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .trim()
-                .to_string()
+        let not_usable = |reason: String| BackendError::Provider {
+            reason: format!("the model's text is not usable: {reason}"),
         };
-        let (before, after) = (text("before"), text("after"));
-        if before.is_empty() {
-            return Err(BackendError::Provider {
-                reason: "the model gave no text before the block".to_string(),
-            });
-        }
-        let mut content = format!("{before}\n\n{block}");
-        if !after.is_empty() {
-            content.push_str(&format!("\n{after}\n"));
-        }
-        Self::validate(&target.component, base, &content).map_err(|reason| {
-            BackendError::Provider {
-                reason: format!("the model's text is not usable: {reason}"),
-            }
-        })?;
+        let answer = FillAnswer::from_value(answer).map_err(not_usable)?;
+        let filled = Self::fill(&FillInput {
+            workspace_root,
+            folder: &target.component,
+            title: &target.title,
+            base,
+            uses,
+            answer: &answer,
+        })
+        .map_err(not_usable)?;
         Ok(SpecProposal {
             component: target.component.clone(),
             file: target.file.clone(),
             base: base.to_string(),
-            diff: Self::diff(&target.file, base, &content),
+            diff: Self::diff(&target.file, base, &filled.content),
+            content: filled.content,
+            added_uses: filled.added_uses,
+            added_statements: filled.added_statements,
+        })
+    }
+
+    /// The JSON Schema of one component's answer ([`FillAnswer`]).
+    pub fn answer_schema() -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "overview": { "type": "string" },
+                "invariants": { "type": "array", "items": { "type": "string" } },
+                "sideEffects": { "type": "string" },
+                "notes": { "type": "string" },
+                "after": { "type": "string" }
+            },
+            "required": ["overview", "invariants", "sideEffects", "notes"]
+        })
+    }
+
+    /// `base` in the section template: the model's prose and the generated sections
+    /// before the block, the block with the missing real `uses` and the new invariants,
+    /// then `after`. `Err` when the result does not parse or the block changed otherwise.
+    pub fn fill(input: &FillInput<'_>) -> Result<FilledSpec, String> {
+        let FillInput {
+            workspace_root,
+            folder,
+            title,
+            base,
+            uses,
+            answer,
+        } = *input;
+        if answer.prose.overview.trim().is_empty() {
+            return Err("the model gave no overview".to_string());
+        }
+        let (with_uses, added_uses) = Self::add_missing_uses(base, folder, uses);
+        let with_statements =
+            SpecEditor::add_unverified(&with_uses, folder, &answer.invariants, MODEL_REASON)
+                .unwrap_or(with_uses);
+        let spec = SpecParser::parse(&with_statements, folder).map_err(|errors| {
+            errors
+                .iter()
+                .map(|e| format!("line {}: {}", e.line, e.message))
+                .collect::<Vec<_>>()
+                .join("; ")
+        })?;
+        let before_texts: Vec<String> = SpecParser::parse(base, folder)
+            .map(|old| old.unverified.into_iter().map(|u| u.text).collect())
+            .unwrap_or_default();
+        let added_statements: Vec<String> = spec
+            .unverified
+            .iter()
+            .filter(|u| !before_texts.contains(&u.text))
+            .map(|u| u.text.clone())
+            .collect();
+        let block = Self::block_text(&with_statements).map_err(|err| err.to_string())?;
+        let generated = SectionHelpers::generated(workspace_root, &spec);
+        let mut content = format!(
+            "{}\n{block}",
+            SectionHelpers::before(title, &answer.prose, &generated)
+        );
+        let after = answer.after.trim();
+        if !after.is_empty() {
+            content.push_str(&format!("\n{after}\n"));
+        }
+        Self::validate(folder, base, &content)?;
+        Ok(FilledSpec {
             content,
             added_uses,
+            added_statements,
         })
     }
 
     /// Writes a confirmed proposal. Refuses when the file changed since the proposal,
-    /// or when the new text changes the block other than in `uses`.
+    /// or when the new text changes the block other than in `uses` and new model statements.
     pub fn apply(workspace_root: &Path, apply: &ApplyProposal) -> Result<String, BackendError> {
         let ApplyProposal {
             component,
@@ -343,7 +468,8 @@ impl SpecInitHelpers {
         Ok(format!("{}\n", lines.join("\n")))
     }
 
-    /// The new text parses, and its block equals the base block except for `uses` lines.
+    /// The new text parses, and its block equals the base block except for `uses` lines
+    /// and added `unverified "…" reason "proposed by model"` lines.
     fn validate(folder: &str, base: &str, content: &str) -> Result<(), String> {
         SpecParser::parse(content, folder).map_err(|errors| {
             errors
@@ -352,17 +478,31 @@ impl SpecInitHelpers {
                 .collect::<Vec<_>>()
                 .join("; ")
         })?;
-        let non_uses = |text: &str| -> Result<Vec<String>, String> {
-            let block = SpecMarkdown::block(text)
-                .map_err(|err| format!("line {}: {}", err.line, err.message))?;
-            Ok(block
-                .body
-                .into_iter()
-                .filter(|l| !l.trim_start().starts_with("uses "))
-                .collect())
+        let body = |text: &str| -> Result<Vec<String>, String> {
+            SpecMarkdown::block(text)
+                .map(|block| block.body)
+                .map_err(|err| format!("line {}: {}", err.line, err.message))
         };
-        if non_uses(base)? != non_uses(content)? {
-            return Err("the ```connor block changed other than in `uses`".to_string());
+        let (old, new) = (body(base)?, body(content)?);
+        let model_tail = format!(" reason {}", Quote::text(MODEL_REASON));
+        let kept = |lines: &[String], added_ok: bool| -> Vec<String> {
+            lines
+                .iter()
+                .filter(|l| !l.trim_start().starts_with("uses "))
+                .filter(|l| {
+                    !(added_ok
+                        && l.starts_with("unverified ")
+                        && l.trim_end().ends_with(&model_tail)
+                        && !old.contains(l))
+                })
+                .cloned()
+                .collect()
+        };
+        if kept(&old, false) != kept(&new, true) {
+            return Err(
+                "the ```connor block changed other than in `uses` and new model statements"
+                    .to_string(),
+            );
         }
         Ok(())
     }
@@ -416,6 +556,51 @@ mod tests {
     }
 
     const EXISTING: &str = "# A\n\nOld text.\n\n```connor\ncomponent a\npurpose \"the a\"\nnever c\n```\n\nTail notes.\n";
+
+    const PROPOSED: &str = "# A
+
+## Overview
+
+Does a.
+
+## Interface
+
+<!-- connor:interface -->
+No `expose` list: other components may use every public item.
+
+No public Rust items in `connor-api.json`.
+<!-- /connor:interface -->
+
+## Invariants
+
+<!-- connor:invariants -->
+From the block below:
+
+- Never writes outside a (unverified: proposed by model)
+<!-- /connor:invariants -->
+
+## Side effects
+
+None.
+
+## Verification
+
+<!-- connor:verification -->
+No component checks in `.connor.jsonc`.
+<!-- /connor:verification -->
+
+## Notes for agents
+
+- Keep it small.
+
+```connor
+component a
+purpose \"the a\"
+uses b
+never c
+unverified \"Never writes outside a\" reason \"proposed by model\"
+```
+";
 
     fn repo() -> crate::scope::TestRepo {
         fixture(&[
@@ -485,14 +670,18 @@ mod tests {
                 ask.user
             );
         }
-        let answer = json!({ "before": "# A\n\nDoes a.\n\n## Notes for agents\n\n- Keep it small.", "after": "" });
+        assert_eq!(ask.schema, SpecInitHelpers::answer_schema());
+        let answer = json!({
+            "overview": "Does a.",
+            "invariants": ["Never writes outside a", " "],
+            "sideEffects": "None.",
+            "notes": "- Keep it small."
+        });
         let proposal = SpecInitHelpers::proposal(&input, &answer).unwrap();
         // `c` is under `never`, so only `b` is added.
         assert_eq!(proposal.added_uses, ["b"]);
-        assert_eq!(
-            proposal.content,
-            "# A\n\nDoes a.\n\n## Notes for agents\n\n- Keep it small.\n\n```connor\ncomponent a\npurpose \"the a\"\nuses b\nnever c\n```\n"
-        );
+        assert_eq!(proposal.added_statements, ["Never writes outside a"]);
+        assert_eq!(proposal.content, PROPOSED);
         assert!(proposal.diff.contains("-Old text."), "{}", proposal.diff);
         assert!(proposal.diff.contains("+uses b"), "{}", proposal.diff);
         assert!(
@@ -536,9 +725,12 @@ mod tests {
             target: &target,
             uses: &[],
         };
-        let own_block = json!({ "before": "# A\n\n```connor\ncomponent a\n```", "after": "" });
+        let answer = |overview: &str, after: &str| json!({ "overview": overview, "invariants": [], "sideEffects": "", "notes": "", "after": after });
+        let own_block = answer("A\n\n```connor\ncomponent a\n```", "");
         assert!(SpecInitHelpers::proposal(&input, &own_block).is_err());
-        assert!(SpecInitHelpers::proposal(&input, &json!({ "before": " ", "after": "" })).is_err());
+        assert!(SpecInitHelpers::proposal(&input, &answer(" ", "")).is_err());
+        let bad = json!({ "overview": "A", "invariants": "x", "sideEffects": "", "notes": "" });
+        assert!(SpecInitHelpers::proposal(&input, &bad).is_err());
         let tampered = ApplyProposal {
             component: "a".into(),
             base: EXISTING.into(),
@@ -546,8 +738,17 @@ mod tests {
         };
         let err = SpecInitHelpers::apply(&dir, &tampered).unwrap_err();
         assert!(err.to_string().contains("other than in `uses`"), "{err}");
-        let tail = json!({ "before": "# A\n\nNew.", "after": "Tail notes." });
-        let kept = SpecInitHelpers::proposal(&input, &tail).unwrap();
+        let edited = ApplyProposal {
+            component: "a".into(),
+            base: EXISTING.into(),
+            content: EXISTING.replace(
+                "never c\n",
+                "never c\nunverified \"x\" reason \"because\"\n",
+            ),
+        };
+        // Only the model's reason may be added.
+        assert!(SpecInitHelpers::apply(&dir, &edited).is_err());
+        let kept = SpecInitHelpers::proposal(&input, &answer("New.", "Tail notes.")).unwrap();
         assert!(
             kept.content.ends_with("```\n\nTail notes.\n"),
             "{}",

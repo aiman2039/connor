@@ -6,6 +6,7 @@
 //! [`SpecInitHelpers`] is `/init` for one component: the same draft for a missing
 //! `.connor.md`, or a confirmed prose refresh of an existing one.
 
+mod sections;
 mod spec;
 mod split;
 
@@ -24,8 +25,10 @@ use crate::spec::{MigrateHelpers, SPEC_FILE, SpecParser};
 use split::SplitHelpers;
 pub use split::{SplitGroup, SplitProposal};
 
+pub use sections::{GeneratedSections, SECTION_HEADINGS, SectionHelpers, SectionProse};
 pub use spec::{
-    ApplyProposal, InitTarget, RefreshAsk, RefreshInput, SpecInitHelpers, SpecProposal,
+    ApplyProposal, FILL_INSTRUCTIONS, FillAnswer, FillInput, FilledSpec, InitTarget, RefreshAsk,
+    RefreshInput, SpecInitHelpers, SpecProposal,
 };
 
 /// `oneLiner` and `purpose` when the manifest has no description.
