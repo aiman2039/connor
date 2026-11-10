@@ -11,6 +11,7 @@ mod anthropic;
 mod instances;
 mod limits;
 mod openai;
+mod opencode;
 mod pool;
 mod prices;
 mod replay;

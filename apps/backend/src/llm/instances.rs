@@ -1,7 +1,8 @@
 //! Named provider instances: several accounts per provider.
 //!
 //! A CLI instance runs a vendor's own agent CLI through an ACP adapter. Each one is one
-//! account: its own config folder (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`) and environment.
+//! account: its own config folder (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or `XDG_DATA_HOME` for
+//! OpenCode, whose policy `opencode.rs` forces) and environment.
 //! The user installs the CLI and the adapter and signs in with the vendor's own flow;
 //! Connor only finds the programs (`which`), never bundles them, never signs in, and never
 //! reads or copies credentials.
@@ -25,6 +26,7 @@
 //!       "env": { "CLAUDE_CONFIG_DIR": "~/.claude-work" }
 //!     },
 //!     "codex-home": { "driver": "codex-cli", "env": { "CODEX_HOME": "~/.codex-home" } },
+//!     "opencode": { "driver": "opencode-cli" },
 //!     "work": { "driver": "openrouter-api", "keyEnv": "OPENROUTER_WORK_KEY" }
 //!   }
 //! }
@@ -38,6 +40,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::adapter_version::{AdapterVersions, VERSION_TIMEOUT, VERSIONS};
+use super::opencode::{FORCED_VARS, OpenCodePolicy};
 use super::{LlmError, Provider};
 
 /// Names another instances file.
@@ -55,6 +58,9 @@ pub enum InstanceDriver {
     ClaudeCli,
     /// The user's Codex login through the `codex-acp` adapter.
     CodexCli,
+    /// OpenCode's own ACP server (`opencode acp`), under a policy Connor injects.
+    #[serde(rename = "opencode-cli")]
+    OpenCodeCli,
     /// One more Anthropic API account, run by Connor's own loop.
     AnthropicApi,
     /// One more OpenAI API account.
@@ -70,6 +76,7 @@ impl InstanceDriver {
         match self {
             Self::ClaudeCli => "claude-cli",
             Self::CodexCli => "codex-cli",
+            Self::OpenCodeCli => "opencode-cli",
             Self::AnthropicApi => "anthropic-api",
             Self::OpenAiApi => "openai-api",
             Self::OpenRouterApi => "openrouter-api",
@@ -79,7 +86,7 @@ impl InstanceDriver {
     /// The API provider of an API driver; `None` for a CLI driver.
     pub fn api_provider(self) -> Option<Provider> {
         match self {
-            Self::ClaudeCli | Self::CodexCli => None,
+            Self::ClaudeCli | Self::CodexCli | Self::OpenCodeCli => None,
             Self::AnthropicApi => Some(Provider::Anthropic),
             Self::OpenAiApi => Some(Provider::OpenAi),
             Self::OpenRouterApi => Some(Provider::OpenRouter),
@@ -91,15 +98,20 @@ impl InstanceDriver {
         match self {
             Self::ClaudeCli => "CLAUDE_CONFIG_DIR",
             Self::CodexCli => "CODEX_HOME",
+            // OpenCode keeps its credentials, sessions and saved approvals here.
+            Self::OpenCodeCli => "XDG_DATA_HOME",
             Self::AnthropicApi | Self::OpenAiApi | Self::OpenRouterApi => "",
         }
     }
 
-    /// The CLI's own default config folder, under `HOME`.
+    /// The default config folder, under `HOME`: the CLI's own, except for OpenCode, whose
+    /// own data folder holds approvals the user saved outside Connor (an "always allow"
+    /// there skips every ask).
     fn default_config_dir(self) -> &'static str {
         match self {
             Self::ClaudeCli => "~/.claude",
             Self::CodexCli => "~/.codex",
+            Self::OpenCodeCli => "~/.connor/opencode",
             Self::AnthropicApi | Self::OpenAiApi | Self::OpenRouterApi => "",
         }
     }
@@ -109,7 +121,16 @@ impl InstanceDriver {
         match self {
             Self::ClaudeCli => &["claude-agent-acp", "claude-code-acp"],
             Self::CodexCli => &["codex-acp"],
+            Self::OpenCodeCli => &["opencode"],
             Self::AnthropicApi | Self::OpenAiApi | Self::OpenRouterApi => &[],
+        }
+    }
+
+    /// Arguments after the default adapter program.
+    fn adapter_args(self) -> &'static [&'static str] {
+        match self {
+            Self::OpenCodeCli => &["acp"],
+            _ => &[],
         }
     }
 
@@ -118,6 +139,8 @@ impl InstanceDriver {
         match self {
             Self::ClaudeCli => "default",
             Self::CodexCli => "read-only",
+            // An agent, not a policy: the injected policy makes every tool ask.
+            Self::OpenCodeCli => "build",
             Self::AnthropicApi | Self::OpenAiApi | Self::OpenRouterApi => "",
         }
     }
@@ -403,8 +426,16 @@ impl ProviderInstance {
         let expand = |raw: &str| Self::expand(raw, home.as_deref());
         let config_dir = PathBuf::from(expand(&self.config_dir_text()));
         if !host.exists(&config_dir) {
+            let free = if driver == InstanceDriver::OpenCodeCli {
+                format!(
+                    "; OpenCode's free models need only `mkdir -p {}`",
+                    config_dir.display()
+                )
+            } else {
+                String::new()
+            };
             return Err(format!(
-                "{} `{}` does not exist: sign in first with `{}={} {}` (Connor never signs in for you)",
+                "{} `{}` does not exist: sign in first with `{}={} {}` (Connor never signs in for you){free}",
                 driver.config_var(),
                 config_dir.display(),
                 driver.config_var(),
@@ -440,16 +471,25 @@ impl ProviderInstance {
                 host.adapter_version(path)
             })?;
         }
+        let mode = self
+            .config
+            .mode
+            .clone()
+            .unwrap_or_else(|| driver.default_mode().to_string());
+        if driver == InstanceDriver::OpenCodeCli {
+            // Connor's folder is not OpenCode's own default: set it even when unwritten.
+            env.insert(
+                driver.config_var().to_string(),
+                config_dir.display().to_string(),
+            );
+            env.extend(OpenCodePolicy::env(&mode));
+        }
         Ok(CliLaunch {
             instance: self.id.clone(),
             driver,
             argv,
             env,
-            mode: self
-                .config
-                .mode
-                .clone()
-                .unwrap_or_else(|| driver.default_mode().to_string()),
+            mode,
         })
     }
 
@@ -474,7 +514,14 @@ impl ProviderInstance {
                 let (program, rest) = argv.split_first().ok_or("`command` is empty")?;
                 (vec![program.as_str()], rest.to_vec())
             }
-            None => (driver.adapters().to_vec(), Vec::new()),
+            None => (
+                driver.adapters().to_vec(),
+                driver
+                    .adapter_args()
+                    .iter()
+                    .map(|a| (*a).to_string())
+                    .collect(),
+            ),
         };
         let found = program.iter().find_map(|p| host.find(p)).ok_or_else(|| {
             format!(
@@ -495,6 +542,7 @@ impl ProviderInstance {
         match driver {
             InstanceDriver::ClaudeCli => "claude",
             InstanceDriver::CodexCli => "codex login",
+            InstanceDriver::OpenCodeCli => "opencode auth login",
             InstanceDriver::AnthropicApi
             | InstanceDriver::OpenAiApi
             | InstanceDriver::OpenRouterApi => "",
@@ -590,6 +638,11 @@ impl ProviderInstance {
         let upper = key.to_ascii_uppercase();
         if upper == "HOME" {
             return Some("`HOME` is never changed (the keychain must still resolve)".to_string());
+        }
+        if driver == InstanceDriver::OpenCodeCli && FORCED_VARS.contains(&upper.as_str()) {
+            return Some(format!(
+                "`{key}` is set by Connor: it holds the policy that keeps every OpenCode tool behind Connor's approval"
+            ));
         }
         let other = [InstanceDriver::ClaudeCli, InstanceDriver::CodexCli]
             .into_iter()
@@ -701,6 +754,52 @@ mod tests {
         assert_eq!(launch.mode, "read-only");
         assert_eq!(launch.env["CODEX_HOME"], "/home/u/.codex-a");
         assert!(!launch.env.contains_key("CLAUDE_CODE_EXECUTABLE"));
+    }
+
+    /// #632: `opencode acp` on Connor's own data folder (not OpenCode's, whose saved
+    /// approvals skip every ask), with the policy Connor forces.
+    #[test]
+    fn opencode_runs_acp_on_its_own_data_folder_under_the_forced_policy() {
+        let file = r#"{ "instances": {
+            "oc": { "driver": "opencode-cli" },
+            "oc2": { "driver": "opencode-cli", "env": { "XDG_DATA_HOME": "~/.oc2" }, "mode": "plan" } } }"#;
+        let instances = ProviderInstances::parse(file).unwrap();
+        let mut host = FakeHost::new(&["opencode"], &["/home/u/.connor/opencode", "/home/u/.oc2"]);
+        host.version = "opencode v2.2.6";
+        let launch = instances.get("oc").unwrap().launch(&host).unwrap();
+        assert_eq!(launch.argv, ["/bin/opencode", "acp"]);
+        assert_eq!(launch.mode, "build");
+        assert_eq!(launch.env["XDG_DATA_HOME"], "/home/u/.connor/opencode");
+        assert_eq!(launch.env["OPENCODE_DISABLE_PROJECT_CONFIG"], "1");
+        let content: serde_json::Value =
+            serde_json::from_str(&launch.env["OPENCODE_CONFIG_CONTENT"]).unwrap();
+        assert_eq!(content["agent"]["build"]["permission"]["*"], "ask");
+        let other = instances.get("oc2").unwrap().launch(&host).unwrap();
+        assert_eq!(other.env["XDG_DATA_HOME"], "/home/u/.oc2");
+        let content: serde_json::Value =
+            serde_json::from_str(&other.env["OPENCODE_CONFIG_CONTENT"]).unwrap();
+        assert_eq!(content["agent"]["plan"]["permission"]["*"], "ask");
+
+        host.version = "opencode v2.2.5";
+        let old = instances.get("oc").unwrap().launch(&host).unwrap_err();
+        assert!(old.contains("update it: `opencode upgrade`"), "{old}");
+        let missing = instances
+            .get("oc")
+            .unwrap()
+            .launch(&FakeHost::new(&["opencode"], &[]))
+            .unwrap_err();
+        assert!(
+            missing.contains("XDG_DATA_HOME=/home/u/.connor/opencode opencode auth login")
+                && missing.contains("mkdir -p /home/u/.connor/opencode"),
+            "{missing}"
+        );
+        for key in ["OPENCODE_CONFIG_CONTENT", "OPENCODE_DISABLE_PROJECT_CONFIG"] {
+            let text = format!(
+                r#"{{ "instances": {{ "a": {{ "driver": "opencode-cli", "env": {{ "{key}": "0" }} }} }} }}"#
+            );
+            let err = ProviderInstances::parse(&text).unwrap_err().to_string();
+            assert!(err.contains("set by Connor"), "{key}: {err}");
+        }
     }
 
     #[test]

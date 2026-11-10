@@ -11857,6 +11857,12 @@
       {
         "path": "connor_backend::llm::instances::InstanceDriver",
         "kind": "EnumMember",
+        "name": "OpenCodeCli",
+        "signature": "OpenCodeCli"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceDriver",
+        "kind": "EnumMember",
         "name": "OpenRouterApi",
         "signature": "OpenRouterApi"
       },

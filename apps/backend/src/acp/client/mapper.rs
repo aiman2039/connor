@@ -9,6 +9,7 @@ use agent_client_protocol::schema::v1::{
 use serde_json::{Value, json};
 
 use super::gate::ToolInfo;
+use super::mode::ModeState;
 use crate::agent::AgentEvent;
 
 /// Tool result text sent on, at most this many characters.
@@ -37,9 +38,17 @@ impl UpdateMapper {
     }
 
     pub fn update(&mut self, update: SessionUpdate) -> Vec<AgentEvent> {
-        if let SessionUpdate::CurrentModeUpdate(mode) = &update {
-            let id = mode.current_mode_id.0.to_string();
-            if id != self.pinned {
+        let mode = match &update {
+            SessionUpdate::CurrentModeUpdate(mode) => {
+                Some(Some(mode.current_mode_id.0.to_string()))
+            }
+            SessionUpdate::ConfigOptionUpdate(update) => {
+                Some(ModeState::from_options(&update.config_options).map(|state| state.current))
+            }
+            _ => None,
+        };
+        if let Some(mode) = mode {
+            if let Some(id) = mode.filter(|id| *id != self.pinned) {
                 self.left_mode = Some(id);
             }
             return Vec::new();

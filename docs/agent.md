@@ -750,7 +750,8 @@ Each one is one account with its own config folder:
           "displayName": "Claude (CLI), work",
           "env": { "CLAUDE_CONFIG_DIR": "~/.claude-work" }
         },
-        "codex-home": { "driver": "codex-cli", "env": { "CODEX_HOME": "~/.codex-home" } }
+        "codex-home": { "driver": "codex-cli", "env": { "CODEX_HOME": "~/.codex-home" } },
+        "opencode": { "driver": "opencode-cli" }
       }
     }
 
@@ -758,6 +759,7 @@ Each one is one account with its own config folder:
 | --- | --- | --- | --- | --- | --- |
 | `claude-cli` | `claude-agent-acp`, `claude-code-acp` | 0.103.0 (`@agentclientprotocol/claude-agent-acp`) | `claude` on `PATH` (passed as `CLAUDE_CODE_EXECUTABLE`) | `CLAUDE_CONFIG_DIR`, default `~/.claude` | `default` |
 | `codex-cli` | `codex-acp` | 2.6.0 (`@agentclientprotocol/codex-acp`) | `auth.json` in the folder (`codex login`) | `CODEX_HOME`, default `~/.codex` | `read-only` |
+| `opencode-cli` | `opencode acp` | 2.2.6 (`opencode upgrade`) | a model in your OpenCode config (below) | `XDG_DATA_HOME`, default `~/.connor/opencode` (not OpenCode's own) | `build` (agent) |
 
 - `command` (argv, no shell) replaces the adapter; `mode` replaces the pinned mode.
 - Two instances of one driver cannot share a folder: one folder per account. `HOME` is
@@ -821,6 +823,34 @@ Each one is one account with its own config folder:
   config). An edit sent without a diff cannot be checked against `holds` tests.
   `connor acp` (Connor as an editor's agent) does not run CLI threads.
 - Account fallback is opt-in only: see [Rate limits and fallback](#rate-limits-and-fallback).
+
+#### OpenCode (`opencode-cli`)
+
+OpenCode has no approval mode: its agents (`build`, `plan`) are not permission policies,
+its own defaults allow most tools, and its config can come from the checked repo. Connor
+starts `opencode acp` with a policy it forces, so every tool goes through Connor's scope
+check as above (checked on OpenCode 2.2.6, #632):
+
+- `OPENCODE_DISABLE_PROJECT_CONFIG=1`: the repo's `opencode.json` and `.opencode/`
+  (agents, plugins, commands) are not loaded, so the checked repo cannot loosen the policy.
+- `OPENCODE_CONFIG_CONTENT`: `{"*": "ask", "subagent": "deny"}` globally and on the pinned
+  agent. It merges after your global config, so a global `allow` (also one on the agent)
+  loses. Subagents are denied: they run under their own agents' rules.
+- `OPENCODE_DISABLE_AUTOUPDATE=1`: the version check holds only while the program stays.
+- The session is pinned to the agent through ACP's `mode` config option; an agent switch
+  stops the turn. Set `mode` to pin another agent (the policy follows it).
+- Its own data folder: `XDG_DATA_HOME` holds OpenCode's credentials, sessions and the
+  approvals saved as "Always allow". A saved approval skips every ask, so Connor never
+  uses your own OpenCode data folder by default: the default is `~/.connor/opencode`.
+  Create it and sign in with `XDG_DATA_HOME=~/.connor/opencode opencode auth login`
+  (OpenCode's free models need only the folder). Shell commands the agent runs see the
+  same `XDG_DATA_HOME`.
+- These variables cannot be set in the instance's `env`. Your global OpenCode config
+  (`~/.config/opencode`: providers, `model`, global plugins and agents) still applies; a
+  global plugin is your own code, like a Claude hook. Choose the model there (`model`),
+  or point `OPENCODE_CONFIG` in the instance's `env` at a JSON file with a `model` key;
+  OpenCode's built-in default can be a retired free model.
+- OpenCode ends its turn when a request is denied (the turn shows as cancelled).
 
 ## Rate limits and fallback
 
