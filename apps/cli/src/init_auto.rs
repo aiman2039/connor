@@ -3,20 +3,15 @@
 //! [`AutoInit`] and prints what changed.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use connor_backend::acp::client::{CliEvent, CliScope, CliTurn};
-use connor_backend::agent::{AgentEvent, Decision};
+use connor_backend::acp::client::CliOneShot;
 use connor_backend::check::Diagnostic;
-use connor_backend::llm::{
-    CliLaunch, JsonAskInput, ModelClient, ModelPool, ProviderInstances, StructuredHelpers,
-    SystemHost,
-};
+use connor_backend::llm::{JsonAskInput, ModelClient, ModelPool, StructuredHelpers, SystemHost};
 use connor_backend::scip::ScipIndex;
 use serde_json::Value;
-use tokio::sync::mpsc;
 
 use crate::auto::{Ask, AutoInit, AutoInput, AutoOutcome, JsonAsker};
 use crate::model::{ModelArgs, ModelHelpers};
@@ -67,14 +62,16 @@ impl InitAutoCommand {
             .build()
             .map_err(|err| format!("cannot start runtime: {err}"))?;
         if let Some(id) = args.instance {
-            let instances = ProviderInstances::load().map_err(|err| err.to_string())?;
-            let instance = instances.get(id).ok_or_else(|| {
-                format!("no instance `{id}`; `connor providers` lists the configured ones")
+            // A CLI instance (#513, #671): read-only one-shot turns in an empty folder,
+            // every permission refused; the answer is parsed as an API model's.
+            let asker = CliOneShot::for_instance(id, &SystemHost).map_err(|reason| {
+                format!("{reason}; `connor providers` lists the configured ones")
             })?;
-            let launch = instance
-                .launch(&SystemHost)
-                .map_err(|reason| format!("instance `{id}` is unavailable: {reason}"))?;
-            return Ok(Box::new(InstanceAsker { launch, runtime }));
+            return Ok(Box::new(ApiAsker {
+                client: asker.client(),
+                model: String::new(),
+                runtime,
+            }));
         }
         if let Some(path) = args.scripted {
             return Ok(Box::new(ApiAsker {
@@ -185,7 +182,8 @@ impl InitAutoCommand {
     }
 }
 
-/// An API provider through the structured JSON ask.
+/// A model client (an API provider, a script, or a CLI instance) through the structured
+/// JSON ask.
 struct ApiAsker {
     client: Arc<ModelClient>,
     model: String,
@@ -204,72 +202,5 @@ impl JsonAsker for ApiAsker {
                 max_tokens: MAX_TOKENS,
             }))
             .map_err(|err| format!("the model did not answer: {err}"))
-    }
-}
-
-/// A CLI instance (#513): one turn of its agent in an empty scratch folder, every
-/// permission denied, the answer read from its text.
-struct InstanceAsker {
-    launch: CliLaunch,
-    runtime: tokio::runtime::Runtime,
-}
-
-impl JsonAsker for InstanceAsker {
-    fn ask(&self, ask: &Ask) -> Result<Value, String> {
-        let scratch = Scratch::new()?;
-        let scope = CliScope::new(&scratch.0, ".").map_err(|err| err.to_string())?;
-        let prompt = format!(
-            "{}\n\n{}\n\nDo not use tools and do not change files. Reply with ONLY a JSON object that matches this JSON Schema. No prose, no code fences.\n{}",
-            ask.system, ask.user, ask.schema
-        );
-        let said = self.runtime.block_on(async {
-            let (tx, mut rx) = mpsc::unbounded_channel();
-            let turn = CliTurn {
-                launch: &self.launch,
-                scope: &scope,
-                resume: None,
-                prompt: &prompt,
-                cancel: None,
-            }
-            .run(tx);
-            let collect = async {
-                let mut said = Vec::new();
-                while let Some(event) = rx.recv().await {
-                    match event {
-                        CliEvent::Agent(AgentEvent::Message { text }) => said.push(text),
-                        CliEvent::Ask { reply, .. } => {
-                            let _ = reply.send(Decision::Deny);
-                        }
-                        _ => {}
-                    }
-                }
-                said
-            };
-            let (end, said) = tokio::join!(turn, collect);
-            end.map(|_| said).map_err(|err| err.to_string())
-        })?;
-        StructuredHelpers::extract_object(&said.join("\n"))
-            .map_err(|reason| format!("the instance did not answer with JSON: {reason}"))
-    }
-}
-
-/// An empty folder for one instance turn; removed afterwards.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Result<Self, String> {
-        let dir = std::env::temp_dir().join(format!(
-            "connor-init-auto-{}",
-            uuid::Uuid::new_v4().simple()
-        ));
-        std::fs::create_dir_all(&dir)
-            .map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
-        Ok(Self(dir))
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }

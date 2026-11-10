@@ -9,7 +9,7 @@ use serde::Deserialize;
 
 use super::graph::{ExpandNodePayload, ReviseBody};
 use crate::check::CheckHelpers;
-use crate::config::HarnessConfig;
+use crate::config::{HarnessConfig, ModelOverride};
 use crate::error::BackendError;
 use crate::graph::{FactsHelpers, GraphMode, VersionedGraph};
 use crate::routes::replies::{FactsApproved, RefreshFailure, RefreshReply, StatementsWritten};
@@ -26,6 +26,10 @@ pub struct RefreshBody {
     /// Component folders to refresh. Absent = every stale component.
     #[serde(default)]
     pub components: Option<Vec<String>>,
+    /// The model to ask (an API provider or a CLI instance `cli:<id>`). Absent = the
+    /// server's default model.
+    #[serde(default)]
+    pub model: Option<ModelOverride>,
 }
 
 #[derive(Deserialize)]
@@ -91,7 +95,9 @@ impl RouteHelpers {
         State(state): State<Arc<SharedState>>,
         Json(body): Json<RefreshBody>,
     ) -> Result<Json<RefreshReply>, BackendError> {
-        if let Err(reason) = Self::default_model(&state) {
+        if body.model.is_none()
+            && let Err(reason) = Self::default_model(&state)
+        {
             return Err(BackendError::BadRequest {
                 reason: format!(
                     "no model is configured ({reason}); configure a model to refresh descriptions, or use approve-facts to accept the current facts"
@@ -104,7 +110,7 @@ impl RouteHelpers {
         let mut failed = Vec::new();
         let mut statements = Vec::new();
         for node in targets {
-            match Self::refresh_one(&state, &graph, node).await {
+            match Self::refresh_one(&state, &graph, node, body.model.as_ref()).await {
                 Ok(proposal) => {
                     refreshed.push(node.folder.clone());
                     statements.extend(proposal);
@@ -191,10 +197,14 @@ impl RouteHelpers {
         state: &SharedState,
         graph: &VersionedGraph,
         node: &FlowNode,
+        model: Option<&ModelOverride>,
     ) -> Result<Option<StatementProposal>, String> {
         let body = ReviseBody {
             goal: String::new(),
-            config: HarnessConfig::default(),
+            config: HarnessConfig {
+                model: model.cloned(),
+                ..HarnessConfig::default()
+            },
             node: ExpandNodePayload {
                 title: node.title.clone(),
                 one_liner: node.one_liner.clone(),

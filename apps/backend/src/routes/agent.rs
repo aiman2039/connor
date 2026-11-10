@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{RouteHelpers, SharedState};
+use crate::acp::client::CliOneShot;
 use crate::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, AttachmentHelpers, AttachmentStore, CliStates,
     Decision, DisplayHelpers, DisplayItem, ForgeItem, ForgeRef, ForgeStart, ForkHelpers, ForkInput,
@@ -1137,11 +1138,15 @@ impl RouteHelpers {
     }
 
     /// The client for the thread's provider or named API instance. One without a key is a
-    /// 400; an instance never falls back to another key.
+    /// 400; an instance never falls back to another key. A CLI instance (`cli:<id>`) gets
+    /// its read-only one-shot client: structured asks only, every tool refused.
     pub(super) fn thread_client(
         state: &SharedState,
         header: &ThreadHeader,
     ) -> Result<Arc<ModelClient>, BackendError> {
+        if let Some(client) = Self::cli_client(&header.provider) {
+            return client;
+        }
         let account = Self::parse_account(&header.provider)?;
         Self::require_key(state, &account)?;
         state
@@ -1150,6 +1155,17 @@ impl RouteHelpers {
             .map_err(|err| BackendError::Provider {
                 reason: err.to_string(),
             })
+    }
+
+    /// `cli:<instance>`: the instance's one-shot client ([`CliOneShot`]), or a 400 when it
+    /// is not configured or not available; `None` for any other provider.
+    pub(super) fn cli_client(provider: &str) -> Option<Result<Arc<ModelClient>, BackendError>> {
+        let instance = CliStates::instance_of(provider.trim())?;
+        Some(
+            CliOneShot::for_instance(instance, &SystemHost)
+                .map(CliOneShot::client)
+                .map_err(|reason| BackendError::BadRequest { reason }),
+        )
     }
 
     /// A 400 that says what to set when `account` has no key.

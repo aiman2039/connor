@@ -18,6 +18,7 @@
 mod gate;
 mod mapper;
 mod mode;
+mod one_shot;
 mod thread;
 mod transport;
 
@@ -39,6 +40,7 @@ use gate::Verdict;
 pub use gate::{CliAsk, CliScope};
 use mapper::UpdateMapper;
 use mode::ModeState;
+pub use one_shot::CliOneShot;
 pub use thread::CliThreadTurn;
 use transport::AdapterProcess;
 

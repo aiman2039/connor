@@ -102,6 +102,10 @@ export function ScopedQueue({
               ...(queueModels?.available ?? [])
                 .filter((m) => !queueModels?.default || !sameModel(m, queueModels.default))
                 .map((m) => ({ value: modelKey(m), label: m.label || m.model })),
+              // CLI instances answer read-only one-shot asks (#671).
+              ...(queueModels?.instances ?? [])
+                .filter((i) => i.available)
+                .map((i) => ({ value: modelKey({ provider: `cli:${i.id}`, model: i.driver }), label: i.displayName })),
             ]}
             onChange={(key) => setConfig((c) => ({ ...c, model: parseModelKey(key) ?? undefined }))}
           />

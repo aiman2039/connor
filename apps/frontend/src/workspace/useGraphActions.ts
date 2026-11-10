@@ -212,7 +212,7 @@ export function useGraphActions(d: ActionDeps) {
   async function refreshDescriptions(folders?: string[]) {
     setBusy(folders ? `Refreshing ${folders.join(', ')} with the model…` : `Refreshing ${d.staleCount} stale description(s)…`);
     try {
-      const result = await api.refreshStale(folders);
+      const result = await api.refreshStale(folders, config.model);
       d.addStatements(result.statements);
       const summary = refreshSummary(result);
       notify(summary.text, summary.level);

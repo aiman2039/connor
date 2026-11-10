@@ -179,7 +179,8 @@ impl SharedState {
 struct ModelAnswer {
     value: Value,
     label: String,
-    usage: ReportedUsage,
+    /// `None` for a CLI instance: it reports no tokens.
+    usage: Option<ReportedUsage>,
 }
 
 impl ScopeHelpers {
@@ -552,6 +553,25 @@ impl RouteHelpers {
         user: &str,
         schema: &Value,
     ) -> Result<ModelAnswer, String> {
+        if let Some(cli) = chosen.and_then(|m| Self::cli_client(&m.provider)) {
+            let client = cli.map_err(|err| err.to_string())?;
+            let label = chosen.map(|m| m.provider.clone()).unwrap_or_default();
+            let asked = StructuredHelpers::ask_json(&JsonAskInput {
+                client: &client,
+                model: "",
+                system,
+                user,
+                schema,
+                max_tokens: STRUCTURED_MAX_TOKENS,
+            })
+            .await
+            .map_err(|err| err.to_string())?;
+            return Ok(ModelAnswer {
+                value: asked,
+                label,
+                usage: None,
+            });
+        }
         let (client, choice) = match chosen {
             Some(m) => {
                 let account = ApiAccount::parse(&m.provider)
@@ -584,11 +604,11 @@ impl RouteHelpers {
         Ok(ModelAnswer {
             value,
             label: format!("{} {}", choice.account().label(), choice.model),
-            usage: ReportedUsage {
+            usage: Some(ReportedUsage {
                 input,
                 output: usage.output_tokens,
                 cached: usage.cache_read_tokens,
-            },
+            }),
         })
     }
 

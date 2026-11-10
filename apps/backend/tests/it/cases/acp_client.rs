@@ -25,12 +25,14 @@ use agent_client_protocol::schema::v1::{
     ToolCallUpdateFields, ToolKind,
 };
 use agent_client_protocol::{Agent, Client, ConnectionTo, Stdio};
-use connor_backend::acp::client::{CliError, CliEvent, CliScope, CliTurn, CliTurnEnd};
+use connor_backend::acp::client::{CliError, CliEvent, CliOneShot, CliScope, CliTurn, CliTurnEnd};
 use connor_backend::agent::{
     AgentEvent, AgentThread, CliRunState, CliStateReport, CliStates, Decision, ThreadHeader,
     ThreadOrigin, ThreadRunStatus, ThreadStore,
 };
-use connor_backend::llm::{CliLaunch, InstanceDriver, ModelPool, StopReason as LlmStop};
+use connor_backend::llm::{
+    CliLaunch, InstanceDriver, JsonAskInput, ModelPool, StopReason as LlmStop, StructuredHelpers,
+};
 use connor_backend::routes::{AccessGate, RouteHelpers, SharedState};
 use tokio::sync::mpsc;
 
@@ -251,6 +253,29 @@ impl FakeAgent {
             let account = std::env::var("CLAUDE_CONFIG_DIR").unwrap_or_default();
             say(&format!("account={account} w1={answer}"))?;
             return Ok(StopReason::EndTurn);
+        }
+        if self.scenario == "json" {
+            // A one-shot ask (#671): tries a write, a command and a read, then answers
+            // with one object that fits every structured ask, the outcomes and its folder.
+            let edit = self.ask(session, cx, "j1", ToolKind::Edit, "x.txt").await?;
+            let run = self
+                .ask(session, cx, "j2", ToolKind::Execute, "x.sh")
+                .await?;
+            let read = self.ask(session, cx, "j3", ToolKind::Read, "x.txt").await?;
+            let cwd = self.cwd.lock().unwrap().display().to_string();
+            let reply = serde_json::json!({
+                "findings": [], "overview": "Does a things.", "invariants": [],
+                "sideEffects": "None.", "notes": "- Run the tests.",
+                "assistantReply": "Plan ready",
+                "items": [{ "title": "Name", "prompt": "Pick", "options": ["keep"], "targetFiles": [] }],
+                "title": "A", "oneLiner": "Reads notes", "paragraph": "New para", "spec": ["one"],
+                "denied": format!("{edit} {run} {read}"), "cwd": cwd,
+            });
+            say(&reply.to_string())?;
+            return Ok(StopReason::EndTurn);
+        }
+        if self.scenario == "hang" {
+            std::future::pending::<()>().await;
         }
         if self.scenario == "options-model" {
             let model = self.model.lock().unwrap().clone();
@@ -748,6 +773,183 @@ async fn a_cli_thread_lists_blocked_during_an_ask_and_resumes_its_session() {
     assert!(
         said.last().unwrap().ends_with("mode=default loaded"),
         "{said:?}"
+    );
+}
+
+// ---------------------------------------------------------------- one-shot asks (#671)
+
+#[tokio::test]
+async fn a_one_shot_ask_runs_in_an_empty_folder_with_every_permission_refused() {
+    let text = CliOneShot::new(launch("json")).ask("go").await.unwrap();
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    // The write, the command and the read are all refused.
+    assert_eq!(value["denied"], "reject reject reject", "{value}");
+    // A scratch folder, removed afterwards: no repo files.
+    let cwd = PathBuf::from(value["cwd"].as_str().unwrap());
+    assert!(
+        cwd.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("connor-one-shot-"),
+        "{cwd:?}"
+    );
+    assert!(!cwd.exists(), "{cwd:?}");
+
+    // The client answers structured asks as an API model does: parsed, keys checked.
+    let client = CliOneShot::new(launch("json")).client();
+    let ask = |required: &'static str| {
+        let client = Arc::clone(&client);
+        async move {
+            StructuredHelpers::ask_json(&JsonAskInput {
+                client: &client,
+                model: "",
+                system: "s",
+                user: "u",
+                schema: &serde_json::json!({ "required": [required] }),
+                max_tokens: 100,
+            })
+            .await
+        }
+    };
+    assert_eq!(
+        ask("findings").await.unwrap()["findings"],
+        serde_json::json!([])
+    );
+    let err = ask("missing").await.unwrap_err();
+    assert!(err.to_string().contains("missing required keys"), "{err}");
+}
+
+#[tokio::test]
+async fn a_one_shot_ask_that_does_not_end_in_time_is_an_error() {
+    let started = std::time::Instant::now();
+    let err = CliOneShot::new(launch("hang"))
+        .with_timeout(std::time::Duration::from_secs(2))
+        .ask("go")
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("no answer from cli:fake"), "{err}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(30));
+}
+
+/// #671 acceptance: `/review`, `/init`, `/bisect` and Refresh stale run on a CLI
+/// instance with no API model.
+#[test]
+fn structured_asks_run_on_a_cli_instance_without_an_api_key() {
+    if std::env::var(SERVE_ENV).is_ok() {
+        return;
+    }
+    let dir = connor_backend::scope::TestRepo::new("acp-one-shot-cfg").canonical();
+    let folder = dir.join("claude-one-shot");
+    std::fs::create_dir_all(&folder).unwrap();
+    let providers = serde_json::json!({
+        "instances": { "oneshot": fake_instance(&folder, "json") }
+    });
+    run_child(&dir, "one_shot_inner", &providers, &[]);
+}
+
+#[tokio::test]
+async fn one_shot_inner() {
+    if std::env::var(SERVE_ENV).is_err() {
+        return;
+    }
+    let repo = repo("one-shot");
+    let root = &repo.root;
+    std::fs::write(root.join(".connor.jsonc"), "{}").unwrap();
+    std::fs::write(root.join(".gitignore"), ".connor-state/\n").unwrap();
+    std::fs::write(
+        root.join("a/.connor.jsonc"),
+        r#"{ "title": "A", "oneLiner": "old a", "status": "approved", "factsHash": "edges:0:000000000000 files:0:000000000000 items:? deps:0:000000000000" }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("a/.connor.md"),
+        "# A\n\nOld.\n\n```connor\ncomponent a\n```\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("a/f.txt"), "one\n").unwrap();
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["config", "user.email", "t@t"],
+        &["config", "user.name", "t"],
+        &["config", "commit.gpgsign", "false"],
+        &["add", "-A"],
+        &["commit", "-qm", "base"],
+    ] {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    }
+    std::fs::write(root.join("a/f.txt"), "one\ntwo\n").unwrap();
+    let state = SharedState::new(root.clone(), Err("no API model".to_string()));
+    let (status, created) = call(
+        &state,
+        "POST",
+        "/api/agent/threads",
+        Some(serde_json::json!({
+            "scope": "a", "goal": "g", "provider": "cli:oneshot", "worktree": false
+        })),
+    )
+    .await;
+    assert!(status.is_success(), "{status} {created}");
+    let id = created["id"].as_str().unwrap().to_string();
+
+    let (status, review) = call(
+        &state,
+        "POST",
+        &format!("/api/agent/threads/{id}/review"),
+        Some(serde_json::json!({ "base": "HEAD" })),
+    )
+    .await;
+    assert!(status.is_success(), "/review: {status} {review}");
+    assert_eq!(review["findings"], serde_json::json!([]), "{review}");
+
+    let (status, init) = call(
+        &state,
+        "POST",
+        "/api/init",
+        Some(serde_json::json!({ "thread": id })),
+    )
+    .await;
+    assert!(status.is_success(), "/init: {status} {init}");
+    assert_eq!(init["kind"], "proposal", "{init}");
+
+    let (status, queue) = call(
+        &state,
+        "POST",
+        &format!("/api/agent/threads/{id}/queue/items"),
+        Some(serde_json::json!({ "request": "tidy" })),
+    )
+    .await;
+    assert!(status.is_success(), "/bisect: {status} {queue}");
+    assert_eq!(queue["lastReply"], "Plan ready", "{queue}");
+
+    // Refresh stale: the CLI instance as the chosen model; without one there is none.
+    let (status, _) = call(
+        &state,
+        "POST",
+        "/api/graph/refresh",
+        Some(serde_json::json!({ "components": ["a"] })),
+    )
+    .await;
+    assert_eq!(status.as_u16(), 400);
+    let (status, refreshed) = call(
+        &state,
+        "POST",
+        "/api/graph/refresh",
+        Some(serde_json::json!({
+            "components": ["a"],
+            "model": { "provider": "cli:oneshot", "model": "claude-cli" }
+        })),
+    )
+    .await;
+    assert!(status.is_success(), "refresh: {status} {refreshed}");
+    assert_eq!(
+        refreshed["refreshed"],
+        serde_json::json!(["a"]),
+        "{refreshed}"
     );
 }
 

@@ -896,8 +896,17 @@ Each one is one account with its own config folder:
   (`provider` `cli:<id>`, its own worktree like any thread; `--no-worktree` opts out) and
   runs one turn in its scope folder. `connor chat --resume <thread> "…"` runs the next
   turn in the agent's own session (`session/load`), also after a restart. Top-level turns
-  only: `delegate` and the chart's structured asks stay on API providers. The thread log
-  keeps the user and agent text; tool calls stay in the agent's session.
+  only: `delegate` stays on API providers. The thread log keeps the user and agent text;
+  tool calls stay in the agent's session.
+- One-shot structured asks (#671): `/review`, `/init`, `/bisect` (web and `connor tui`)
+  on a CLI thread, chart Refresh stale with a CLI instance as the model (the queue's Model
+  picker lists the available instances; the request sends it as `model`), and
+  `connor init --auto --instance <id>` ask the instance with a read-only one-shot turn
+  (`acp::client::CliOneShot`): a new session in an empty scratch folder (no repo files, no
+  Connor MCP tools), every permission request refused (reads, writes, commands, fetches,
+  other tools), and a 5 min limit (a timeout is an error and stops the adapter, never an
+  answer). The agent's text is parsed as an API model's answer: one JSON object, its
+  required keys checked, one repair ask. Tokens and cost are n/a.
 - State reports: each turn reports `working` (with the agent's session id), `blocked`
   while a permission waits for you, and `idle` at the end, to
   `.connor-state/threads/<id>.cli.json`. Each report has a rising sequence number; a report
