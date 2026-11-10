@@ -9,6 +9,7 @@ use super::{LlmError, ModelClient, ModelSettings, Provider};
 
 /// A provider and a model id of that provider.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ModelChoice {
     pub provider: Provider,
     pub model: String,

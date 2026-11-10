@@ -47,16 +47,19 @@ impl From<Answer> for String {
 
 /// Where a review item is.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ItemState {
     Open,
     /// An answer is staged. `revised`: it was changed or noted after the first answer.
     Drafted {
+        #[cfg_attr(test, ts(type = "string"))]
         answer: Answer,
         revised: bool,
     },
     /// The answer was submitted; edits are refused until the item is reopened.
     Locked {
+        #[cfg_attr(test, ts(type = "string"))]
         answer: Answer,
     },
 }
@@ -90,6 +93,7 @@ impl ItemState {
 
 /// One decision for the user.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewItem {
     pub id: String,

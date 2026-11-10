@@ -69,6 +69,7 @@ pub struct AgentContextBody {
 
 /// One entry of `GET /api/agent/models`.
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentModelOption {
     pub provider: Provider,
     pub model: String,
@@ -77,6 +78,7 @@ pub struct AgentModelOption {
 
 /// `GET /api/agent/models`: what a thread can run on.
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AgentModels {
     /// The server's model (`CONNOR_PROVIDER` / `CONNOR_MODEL`); `None` when it has no key.
     pub default: Option<ModelChoice>,
@@ -322,6 +324,8 @@ pub struct AgentThreadView {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "AgentWorktree"))]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeView {
     /// Repo-relative folder, `.connor-state/worktrees/<id>`.

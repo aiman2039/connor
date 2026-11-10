@@ -11,10 +11,12 @@ use crate::error::BackendError;
 use crate::scope::{META_FILE, ScopeHelpers};
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct HeatReport {
     /// Human-readable range, e.g. `HEAD~10..working tree`.
     pub range: String,
     /// Changed-file count per component folder (only components with changes).
+    #[cfg_attr(test, ts(type = "Record<string, number>"))]
     pub components: BTreeMap<String, usize>,
 }
 

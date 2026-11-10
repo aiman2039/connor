@@ -189,6 +189,7 @@ pub struct ReviseBody {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct GraphApiResponse {
     pub version: u32,
@@ -199,14 +200,17 @@ pub struct GraphApiResponse {
     pub edges: Vec<FlowEdge>,
     pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub warning: Option<String>,
     /// Components mode: declared `uses` edges (see `VersionedGraph::declared`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<FlowEdge>>", optional))]
     pub declared: Vec<FlowEdge>,
     /// How each SCIP index behind the graph was obtained; empty when the mode uses none.
     pub index: Vec<crate::scip::LiveIndexStatus>,
     /// Components mode: what the graph was built from; `/api/check` has the same fields.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub snapshot: Option<crate::check::Snapshot>,
 }
 

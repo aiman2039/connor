@@ -47,6 +47,7 @@ pub struct IndexPlan {
 
 /// How one index of a [`super::ScipGraph`] was obtained.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct IndexStatus {
     /// `rust` or `ts <project>`.

@@ -27,6 +27,7 @@ pub enum RequestStatus {
 /// Where a request stands, with the facts only that state has. On disk the fields sit
 /// beside `status`; files written before `at_ms` existed load with `at_ms` = 0.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum RequestState {
     Open,
@@ -43,6 +44,7 @@ pub enum RequestState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ChangeRequest {
     pub id: String,
     pub created_ms: u64,

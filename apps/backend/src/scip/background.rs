@@ -18,6 +18,7 @@ use super::watch::WatchMsg;
 
 /// One index of the current graph plus its background state.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LiveIndexStatus {
     #[serde(flatten)]

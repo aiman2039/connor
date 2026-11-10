@@ -27,6 +27,7 @@ const SKIPPED_DIRS: [&str; 2] = ["target", "node_modules"];
 
 /// Whether a human accepted a component's description. Stored in `.connor.jsonc`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum ComponentStatus {
     #[default]
@@ -36,6 +37,7 @@ pub enum ComponentStatus {
 
 /// How a component's description relates to the current code facts.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "state", rename_all = "lowercase")]
 pub enum Freshness {
     /// No `factsHash`: the description was never reviewed against the code.
@@ -278,6 +280,7 @@ pub struct InferredEdgeMeta {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct FlowNode {
     pub id: String,
@@ -322,6 +325,7 @@ pub struct FlowNode {
     /// Component role for filtering (`rust-crate`, `rust-module`, `ts-package`, `root`,
     /// `folder`); set on component nodes only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub role: Option<String>,
 }
 
@@ -330,6 +334,7 @@ fn default_node_kind() -> String {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct FlowEdge {
     pub from: String,

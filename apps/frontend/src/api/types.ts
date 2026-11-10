@@ -1,3 +1,39 @@
+// Types that match the Rust API types come from `generated.ts` (see `apps/backend/src/routes/contract.rs`).
+// The others are hand-written; `generated.check.ts` keeps them in step with the server.
+export type {
+  AgentWorktree,
+  Approval,
+  BlockedTarget,
+  CheckSnapshot,
+  ClaimKind,
+  ComponentStatus,
+  CustomCommand,
+  FilePreview,
+  FindingsTrend,
+  Freshness,
+  GraphDiff,
+  HeatReport,
+  HistoryEntry,
+  ItemState,
+  RuntimeEdge,
+  RuntimeReport,
+  TodoItem,
+  TrendCommit,
+  WorktreeDiff,
+} from './generated';
+import type {
+  AgentWorktree,
+  Approval,
+  BlockedTarget,
+  CheckSnapshot,
+  ClaimKind,
+  ComponentStatus,
+  CustomCommand,
+  Freshness,
+  ItemState,
+  TodoItem,
+} from './generated';
+
 export interface ToggleDef {
   id: string;
   label: string;
@@ -43,12 +79,8 @@ export const defaultConfig = (): HarnessConfig => ({
   source: 'model',
 });
 
-/** `status` in `.connor.jsonc`. */
-export type ComponentStatus = 'draft' | 'approved';
 /** `locked` exists only in the browser. */
 export type NodeStatus = ComponentStatus | 'locked';
-/** The description against the current code facts. */
-export type Freshness = { state: 'unreviewed' } | { state: 'fresh' } | { state: 'stale'; reason: string };
 
 export interface FlowNode {
   id: string;
@@ -121,12 +153,6 @@ export interface GraphResponse {
   snapshot?: CheckSnapshot;
 }
 
-/** A review item: `locked` = submitted; a locked item always has an answer. */
-export type ItemState =
-  | { kind: 'open' }
-  | { kind: 'drafted'; answer: string; revised: boolean }
-  | { kind: 'locked'; answer: string };
-
 export type ReviewItemStatus = 'unanswered' | 'answered' | 'edited' | 'locked';
 
 export interface ReviewItem {
@@ -149,13 +175,6 @@ export interface ThreadQueue {
   items: ReviewItem[];
   active: number;
   lastReply?: string | null;
-}
-
-/** A staged answer targets a file outside the thread's scope; nothing was saved. */
-export interface BlockedTarget {
-  targetPath: string;
-  activeScope: string;
-  reason: string;
 }
 
 export interface QueueSubmitResult {
@@ -185,13 +204,6 @@ export interface UsageLogEntry {
 }
 
 // --- Agent threads (native agent loop, /api/agent/*) ---
-
-export type Approval =
-  | { kind: 'write'; path: string; reason: string }
-  | { kind: 'command'; argv: string[] }
-  | { kind: 'unsandboxed'; argv: string[]; output: string }
-  | { kind: 'mcp'; server: string; tool: string; input: unknown }
-  | { kind: 'turn_gate'; reason: string };
 
 export type AgentDecision = 'allow_once' | 'allow_always' | 'deny';
 
@@ -262,12 +274,6 @@ export interface AgentThreadView {
   plan?: boolean;
   /** The model's todo list (`todo` tool); each call replaces it. */
   todos?: TodoItem[];
-}
-
-/** One item of the model's todo list. */
-export interface TodoItem {
-  text: string;
-  status: 'pending' | 'in_progress' | 'done';
 }
 
 /** POST /api/agent/threads/{id}/mentions: what `@path` mentions attached. */
@@ -360,15 +366,6 @@ export interface AgentRunEnded {
 
 // --- connor check (/api/check) ---
 
-export interface FilePreview {
-  path: string;
-  sha: string;
-  size: number;
-  binary: boolean;
-  truncated: boolean;
-  text: string;
-}
-
 export interface CheckDiagnostic {
   file: string;
   line: number | null;
@@ -385,9 +382,6 @@ export interface ComponentIntent {
   uses: string[];
   never: string[];
 }
-
-/** What a claim states. */
-export type ClaimKind = 'uses' | 'never' | 'flow_step' | 'transition';
 
 /** One verdict per claim. */
 export type ClaimVerdict =
@@ -439,16 +433,6 @@ export interface CheckException {
   line: number | null;
 }
 
-/** What a check or graph was computed from. */
-export interface CheckSnapshot {
-  head: string;
-  dirty: boolean;
-  changes: string;
-  specs: string;
-  index: string;
-  id: string;
-}
-
 export interface SpecEndpoint {
   folder: string;
   symbol: string | null;
@@ -497,63 +481,6 @@ export interface CheckResponse {
   cycles: CheckCycle[];
 }
 
-export interface HeatReport {
-  range: string;
-  components: Record<string, number>;
-}
-
-/** One full `connor check` run saved for a commit (`GET /api/check/history`). */
-export interface HistoryEntry {
-  atMs: number;
-  /** The run saw uncommitted changes. */
-  dirty: boolean;
-  index: string;
-  total: number;
-  /** Component folder -> findings (components with none are left out). */
-  components: Record<string, number>;
-}
-
-export interface TrendCommit {
-  sha: string;
-  subject: string;
-  /** Commit time, Unix seconds. */
-  time: number;
-  /** `null` when no full check ran on this commit. */
-  entry: HistoryEntry | null;
-}
-
-/** The last commits on HEAD's first-parent line, oldest first. */
-export interface FindingsTrend {
-  commits: TrendCommit[];
-}
-
-/** Calls observed at runtime from one component into another (`POST /api/graph/runtime`). */
-export interface RuntimeEdge {
-  from: string;
-  to: string;
-  count: number;
-  /** Span names that crossed the boundary. */
-  examples: string[];
-}
-
-export interface RuntimeReport {
-  edges: RuntimeEdge[];
-  /** Records whose location maps to no component. */
-  unmapped: number;
-  records: number;
-  /** Lines that are not JSON. */
-  skipped: number;
-}
-
-export interface GraphDiff {
-  base: string;
-  baseCommit: string;
-  addedNodes: string[];
-  removedNodes: string[];
-  addedEdges: [string, string][];
-  removedEdges: [string, string][];
-}
-
 /** POST /api/agent/threads/{id}/preview: what a send would put in front of the model. */
 export interface PromptWrapFields {
   systemPrefix?: string;
@@ -582,17 +509,6 @@ export interface AgentForkBody {
   model?: string;
 }
 
-export interface AgentWorktree {
-  /** Repo-relative, `.connor-state/worktrees/<id>`. */
-  path: string;
-  /** `connor/<id>`; Connor never merges it. */
-  branch: string;
-  /** Commit the branch started from. */
-  base: string;
-  /** False after removal; the next run restores it from the branch. */
-  exists: boolean;
-}
-
 /** A change an agent asked for in another component (`request_change`). GET /api/requests */
 export interface ChangeRequest {
   id: string;
@@ -606,17 +522,6 @@ export interface ChangeRequest {
   status: 'open' | 'accepted' | 'dismissed';
   /** The thread opened from it (accepted). */
   thread_id?: string;
-}
-
-/** GET /api/agent/threads/{id}/diff */
-export interface WorktreeDiff {
-  branch: string;
-  base: string;
-  files: string[];
-  diff: string;
-  truncated: boolean;
-  /** Files with uncommitted changes in the worktree. */
-  uncommitted: number;
 }
 
 /** What a slash-command argument names (GET /api/commands). */
@@ -643,21 +548,6 @@ export interface CommandSpec {
   readOnly: boolean;
   /** Set on a custom command (`.connor/commands/<name>.md`). */
   custom?: CustomCommand;
-}
-
-/** A custom command file (`.connor/commands/<name>.md`) of the thread's scope. */
-export interface CustomCommand {
-  name: string;
-  /** Empty when the file gives none. */
-  description: string;
-  argumentHint: string | null;
-  /** `provider/model`: the thread switches to it before the prompt is sent. */
-  model: string | null;
-  /** Folder to run in; a different scope starts a new thread there. */
-  scope: string | null;
-  template: string;
-  /** Repo-relative path of the file. */
-  source: string;
 }
 
 /** GET /api/commands */

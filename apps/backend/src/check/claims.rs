@@ -15,6 +15,7 @@ use crate::spec::{ClaimIds, Flow, FlowStep, Machine, SPEC_FILE};
 
 /// What a claim states.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ClaimKind {
     /// `uses <folder>`.
@@ -87,6 +88,7 @@ pub struct Claim {
 
 /// One reference of a witness path: `from` calls or uses `to` at `file:line`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct WitnessHop {
     /// Node id of the enclosing function; `None` for code outside a function.
@@ -123,6 +125,8 @@ pub struct Exception {
 
 /// What one list of claims was computed from.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "CheckSnapshot"))]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     /// HEAD; empty outside a git repo.
