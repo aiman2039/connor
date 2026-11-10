@@ -220,8 +220,16 @@ impl McpTools {
 
     /// Stops the servers of threads with no run for `idle_after`.
     fn reap_idle(idle_after: Duration) {
-        let reaped = Self::take_entries(|_, entry| {
-            entry.last_used.elapsed() >= idle_after && !Self::in_use(&entry.servers)
+        Self::reap_idle_where(idle_after, |_| true);
+    }
+
+    /// `reap_idle` for the threads `thread_id` accepts. Tests reap only their own
+    /// thread, so they do not stop servers of tests running beside them.
+    fn reap_idle_where(idle_after: Duration, thread_id: impl Fn(&str) -> bool) {
+        let reaped = Self::take_entries(|(_, id), entry| {
+            thread_id(id)
+                && entry.last_used.elapsed() >= idle_after
+                && !Self::in_use(&entry.servers)
         });
         drop(reaped);
     }
@@ -771,19 +779,19 @@ done
         let (tools, _) = McpTools::start(start()).await;
         let pid = wait_for_pid(&pid_file).await;
 
-        McpTools::reap_idle(Duration::ZERO);
+        McpTools::reap_idle_where(Duration::ZERO, |t| t == id);
         assert!(alive(&pid), "a run still holds the server");
         let (servers, _) = McpTools::status(start());
         assert!(matches!(servers[0].state, McpState::Running { .. }));
 
         drop(tools);
-        McpTools::reap_idle(IDLE_AFTER);
+        McpTools::reap_idle_where(IDLE_AFTER, |t| t == id);
         let (servers, _) = McpTools::status(start());
         assert!(
             matches!(servers[0].state, McpState::Running { .. }),
             "recently used"
         );
-        McpTools::reap_idle(Duration::ZERO);
+        McpTools::reap_idle_where(Duration::ZERO, |t| t == id);
         assert!(gone(&pid).await, "the idle server is stopped");
     }
 
