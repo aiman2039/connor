@@ -149,10 +149,7 @@ impl AgentRunner<'_> {
                 *at
             }
         };
-        thread.messages.drain(..at);
-        thread.compacted_messages += at;
-        let first = thread.compacted_messages;
-        thread.rewritten_messages.retain(|&index, _| index >= first);
+        thread.drop_leading(at);
         at
     }
 
@@ -190,7 +187,7 @@ impl AgentRunner<'_> {
     }
 
     /// Plain-text rendering of messages for the summarizer (no provider raw items).
-    pub(super) fn transcript(previous: Option<&str>, messages: &[crate::llm::Message]) -> String {
+    pub(crate) fn transcript(previous: Option<&str>, messages: &[crate::llm::Message]) -> String {
         let mut out = String::new();
         if let Some(previous) = previous {
             out.push_str(&format!("[Earlier summary]\n{previous}\n\n"));

@@ -730,14 +730,15 @@ Each one is one account with its own config folder:
   answer denies, and "always" is sent to the agent as "once", so no standing rule in the
   CLI can skip the check.
 - Web UI and `connor serve`: Settings → "CLI instances" (from `GET /api/agent/models`,
-  `instances`) moves a thread without messages to one; `POST /api/agent/threads` takes
+  `instances`) moves a thread to one (with history: see "History handoff" below);
+  `POST /api/agent/threads` takes
   `"provider": "cli:<id>"` too. A message runs as a normal server run (`…/start`, events,
   cancel). A permission request of the CLI agent waits inside the run: the thread view
   shows it as `pending`, lists and the attention queue show the thread `blocked` (so
   notifications fire), and a decision on `…/start` or `…/decision` answers that run. Cancel
   denies a waiting request and sends `session/cancel`.
-- `connor tui`: `/model cli:<id>` moves the open thread (without messages) to the
-  instance, or starts a new thread on it; `/model` lists the instances. A request of the
+- `connor tui`: `/model cli:<id>` moves the open thread to the instance (a new agent
+  session, seeded with the history handoff), or starts a new thread on it; `/model` lists the instances. A request of the
   CLI agent shows the usual permission prompt during the run; o / a / d answer it.
 - What applies to a CLI turn: scope check and approvals (above), the write rules of
   Connor's own write tool (an edit of a `.connor.md`, `.connor.jsonc` or
@@ -764,7 +765,30 @@ Each thread keeps its own provider and model. Every provider with a key is avail
 - API: `GET /api/agent/models`; `provider` and `model` on `POST /api/agent/threads` and
   on fork; `POST /api/agent/threads/{id}/model` between turns.
 
-After a change, the history goes to the new model as it is.
+After a change to another model of the same provider, the history goes to it as it is.
+
+### History handoff (#544)
+
+A move to another provider or CLI instance (`POST /api/agent/threads/{id}/model`, `/model`
+in `connor tui` and the web UI, `connor chat --resume <id> --provider …`) sends a
+size-limited selection of the history, not the raw history (`HandoffHelpers`, code in
+`apps/backend/src/agent/threads/handoff.rs`; no model call):
+
+- Budget: half the target's context budget (the compaction threshold, 150,000 tokens:
+  75,000), estimated at 4 characters per token.
+- An API model: when the summary and the history fit the budget, the history goes over
+  as it is. Else the newest whole turns that fit half the budget stay as they are; the
+  summary (clipped to a quarter of the budget) gets the newest part of the older turns as
+  a plain transcript (tool results cut to 2,000 characters) in the rest, and the todo
+  list. The older turns leave the history sent to the model as with compaction.
+- A CLI instance: a new agent session starts (the old session record is replaced). Its
+  first prompt starts with a `[handoff]` block: the goal, the summary (clipped to a
+  quarter), the todo list, the pending `[context]` notes (pinned context) and the newest
+  part of the transcript in the rest of the budget. The thread's messages do not change.
+  The block is sent once; when the agent did not start, the next message sends it.
+- The unsent user message (pending `[context]` notes) always stays.
+- A notice in the thread says what was carried over. The thread log keeps the full
+  transcript.
 
 ## Record and replay
 

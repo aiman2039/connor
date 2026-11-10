@@ -31,7 +31,7 @@ impl AgentRunner<'_> {
         });
     }
 
-    pub(super) fn estimate_tokens(text: &str) -> u64 {
+    pub(crate) fn estimate_tokens(text: &str) -> u64 {
         (text.chars().count() as u64).div_ceil(4)
     }
 

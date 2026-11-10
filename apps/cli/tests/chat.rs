@@ -430,6 +430,14 @@ fn provider_and_model_flags_override_env() {
         "again",
     ];
     let out = chat(&dir, &resume, "");
+    // Another provider: the notice says what goes over (#544).
+    assert!(
+        stdout(&out).lines().nth(1).unwrap().starts_with(
+            "! Moved from openai/gpt-5-nano to openrouter/openai/gpt-5-nano. The history goes over in full"
+        ),
+        "{}",
+        stdout(&out)
+    );
     assert!(
         stdout(&out)
             .lines()

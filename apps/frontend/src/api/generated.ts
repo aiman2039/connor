@@ -838,7 +838,7 @@ available: Array<AgentModelOption>,
 providers: Array<Provider>, 
 /**
  * CLI provider instances (`~/.connor/providers.jsonc`) with their status. A thread
- * moves to one with provider `cli:<id>` while it has no messages.
+ * moves to one with provider `cli:<id>`; its new session gets the history handoff.
  */
 instances: Array<InstanceStatus>, 
 /**

@@ -123,6 +123,10 @@ impl FakeAgent {
                     let agent = Arc::clone(&on_prompt);
                     let task_cx = cx.clone();
                     cx.spawn(async move {
+                        if agent.scenario == "echo" {
+                            return responder
+                                .respond(PromptResponse::new(Self::echo(&request, &task_cx)?));
+                        }
                         let stop = agent.prompt(&request.session_id, &task_cx).await?;
                         responder.respond(PromptResponse::new(stop))
                     })
@@ -141,6 +145,28 @@ impl FakeAgent {
                 SessionMode::new("auto", "Auto"),
             ],
         )
+    }
+
+    /// Scenario `echo`: says the prompt's text back.
+    fn echo(
+        request: &PromptRequest,
+        cx: &ConnectionTo<Client>,
+    ) -> Result<StopReason, agent_client_protocol::Error> {
+        let text: String = request
+            .prompt
+            .iter()
+            .filter_map(|block| match block {
+                ContentBlock::Text(t) => Some(t.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        cx.send_notification(SessionNotification::new(
+            request.session_id.clone(),
+            SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::Text(
+                TextContent::new(format!("echo: {text}")),
+            ))),
+        ))?;
+        Ok(StopReason::EndTurn)
     }
 
     async fn prompt(
@@ -568,6 +594,8 @@ fn serve_runs_a_cli_thread_with_a_live_ask_and_resumes_it() {
     let exe = std::env::current_exe().unwrap();
     let config = dir.join("claude-config");
     std::fs::create_dir_all(&config).unwrap();
+    let echo_config = dir.join("echo-config");
+    std::fs::create_dir_all(&echo_config).unwrap();
     let providers = serde_json::json!({
         "instances": {
             "fake": {
@@ -578,6 +606,16 @@ fn serve_runs_a_cli_thread_with_a_live_ask_and_resumes_it() {
                     "CLAUDE_CONFIG_DIR": config.display().to_string(),
                     "CLAUDE_CODE_EXECUTABLE": "/bin/false",
                     SCENARIO_ENV: "full"
+                }
+            },
+            "echo": {
+                "driver": "claude-cli",
+                "displayName": "Echo CLI",
+                "command": [exe.display().to_string(), "fake_acp_agent", "--exact", "--nocapture", "--quiet"],
+                "env": {
+                    "CLAUDE_CONFIG_DIR": echo_config.display().to_string(),
+                    "CLAUDE_CODE_EXECUTABLE": "/bin/false",
+                    SCENARIO_ENV: "echo"
                 }
             }
         }
@@ -658,6 +696,47 @@ async fn serve_inner() {
     // Connor's own `!cmd` does not run on a CLI thread.
     let (status, _) = start(serde_json::json!({ "command": { "argv": ["ls"] } })).await;
     assert_eq!(status.as_u16(), 400);
+
+    // A thread with history moves to another instance: a notice says what goes over,
+    // and the new session's first prompt carries the handoff (#544).
+    let (status, moved) = call(
+        &state,
+        "POST",
+        &format!("/api/agent/threads/{id}/model"),
+        Some(serde_json::json!({ "provider": "cli:echo", "model": "" })),
+    )
+    .await;
+    assert!(status.is_success(), "{status} {moved}");
+    assert!(
+        moved["transcript"]
+            .to_string()
+            .contains("Moved from cli:fake/claude-cli to cli:echo/claude-cli"),
+        "{moved}"
+    );
+    let record = CliStates::new(&repo.root).load(&id).unwrap();
+    assert_eq!(
+        (record.instance.as_str(), record.session_id),
+        ("echo", None)
+    );
+    let (status, _) = start(serde_json::json!({ "message": { "text": "next step" } })).await;
+    assert_eq!(status.as_u16(), 202);
+    let view = wait_view(&state, &id, |v| v["running"] == false).await;
+    let text = view.to_string();
+    assert!(
+        text.contains("echo: [handoff] This conversation moved here from cli:fake/claude-cli"),
+        "{text}"
+    );
+    assert!(text.contains("User: again"), "{text}");
+    assert!(text.contains("next step"), "{text}");
+    assert!(
+        text.contains("Moved from cli:fake"),
+        "the notice is in the thread: {text}"
+    );
+    // The seed goes once: the next message is only the message.
+    let (status, _) = start(serde_json::json!({ "message": { "text": "third" } })).await;
+    assert_eq!(status.as_u16(), 202);
+    let view = wait_view(&state, &id, |v| v["running"] == false).await;
+    assert!(view.to_string().contains("echo: third"), "{view}");
 }
 
 async fn wait_view(

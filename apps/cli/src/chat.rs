@@ -8,8 +8,8 @@ use std::process::ExitCode;
 
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, Approval, ChangeRequest, CliStates, DecideInput,
-    Decision, ForgeItem, ForgeStart, Gh, NewWorktree, RequestStore, RunEnd, RunLimits,
-    ThreadHeader, ThreadLock, ThreadStore, ThreadWorktree, WorktreeHelpers,
+    Decision, ForgeItem, ForgeStart, Gh, HandoffHelpers, NewWorktree, RequestStore, RunEnd,
+    RunLimits, ThreadHeader, ThreadLock, ThreadStore, ThreadWorktree, WorktreeHelpers,
 };
 use connor_backend::config::HarnessConfig;
 use connor_backend::llm::{
@@ -134,7 +134,8 @@ impl ChatCommand {
             }
             None => None,
         };
-        let (lock, header, thread, saved) = Self::open_thread(args, &store, &root, item.as_ref())?;
+        let (lock, header, thread, saved, handoff) =
+            Self::open_thread(args, &store, &root, item.as_ref())?;
         let message = args
             .message
             .clone()
@@ -173,6 +174,9 @@ impl ChatCommand {
             "thread {} · scope `{}` · {} {}",
             header.id, session.thread.scope, header.provider, header.model
         ));
+        if let Some(text) = handoff {
+            Out::line(&format!("! {text}"));
+        }
         Out::worktree(header.worktree.as_ref());
         runtime.block_on(session.run(message.as_deref()))?;
         Ok(ExitCode::SUCCESS)
@@ -233,12 +237,20 @@ impl ChatCommand {
         store: &ThreadStore,
         root: &Path,
         item: Option<&ForgeItem>,
-    ) -> Result<(ThreadLock, ThreadHeader, AgentThread, usize), String> {
+    ) -> Result<(ThreadLock, ThreadHeader, AgentThread, usize, Option<String>), String> {
         if let Some(id) = &args.resume {
             let lock = store.lock(id).map_err(|err| err.to_string())?;
-            let (header, thread, saved) = store.load(id).map_err(|err| err.to_string())?;
-            let header = Self::switch_model(args, store, header)?;
-            return Ok((lock, header, thread, saved));
+            let (from, mut thread, mut saved) = store.load(id).map_err(|err| err.to_string())?;
+            let header = Self::switch_model(args, store, from.clone())?;
+            // Another provider gets the history handoff (#544).
+            let handoff = HandoffHelpers::switch(root, &from, &header, &mut thread)
+                .map_err(|err| err.to_string())?;
+            if handoff.is_some() {
+                saved = store
+                    .save(&mut thread, saved)
+                    .map_err(|err| err.to_string())?;
+            }
+            return Ok((lock, header, thread, saved, handoff));
         }
         let scope = connor_backend::scope::ScopeHelpers::normalize_rel_folder(&args.scope);
         if !root.join(&scope).is_dir() {
@@ -289,7 +301,7 @@ impl ChatCommand {
             ForgeStart::save(root, &header.id, item).map_err(|err| err.to_string())?;
         }
         let lock = store.lock(&header.id).map_err(|err| err.to_string())?;
-        Ok((lock, header, thread, 0))
+        Ok((lock, header, thread, 0, None))
     }
 
     /// The model for a new thread (see [`ModelHelpers::settings`]).
