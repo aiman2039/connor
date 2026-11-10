@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::State;
-use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::sse::{Event, Sse};
 use axum::routing::get;
 use axum::{Json, Router};
 use futures_util::Stream;
@@ -110,14 +110,17 @@ impl RouteHelpers {
         Ok(Json(AttentionHelpers::report(&Self::thread_rows(&state)?)))
     }
 
-    /// `GET /api/agent/attention/events`: one `thread.attention_changed` event each time a
-    /// thread's state changes after the client connected. Archived threads are left out.
+    /// `GET /api/agent/attention/events`: an `open` comment at once, then one
+    /// `thread.attention_changed` event each time a thread's state changes after the client
+    /// connected. Archived threads are left out.
     pub(super) async fn agent_attention_events(
         State(state): State<Arc<SharedState>>,
     ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
         let start = Watch::new(state);
-        let stream = futures_util::stream::unfold(start, Self::next_attention_event);
-        Sse::new(stream).keep_alive(KeepAlive::default())
+        Self::sse(futures_util::stream::unfold(
+            start,
+            Self::next_attention_event,
+        ))
     }
 
     async fn next_attention_event(mut watch: Watch) -> Option<(Result<Event, Infallible>, Watch)> {

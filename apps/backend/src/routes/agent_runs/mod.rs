@@ -11,7 +11,7 @@ use std::time::Instant;
 use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::sse::{Event, Sse};
 use futures_util::Stream;
 use serde::Serialize;
 use tokio::sync::{OwnedMutexGuard, oneshot, watch};
@@ -344,9 +344,9 @@ impl RouteHelpers {
         }
     }
 
-    /// `GET …/events`: the run's events as Server-Sent Events, then one `end` event. A
-    /// client that sends `Last-Event-ID` continues after that event. Without a run the
-    /// stream is one `end` event.
+    /// `GET …/events`: an `open` comment, the run's events as Server-Sent Events, then one
+    /// `end` event. A client that sends `Last-Event-ID` continues after that event. Without
+    /// a run the stream is one `end` event.
     pub(super) async fn agent_run_events(
         State(state): State<Arc<SharedState>>,
         AxumPath(id): AxumPath<String>,
@@ -361,8 +361,7 @@ impl RouteHelpers {
             Some(live) => Follow::Live(live, after),
             None => Follow::Idle,
         };
-        let stream = futures_util::stream::unfold(start, Self::next_stream_item);
-        Sse::new(stream).keep_alive(KeepAlive::default())
+        Self::sse(futures_util::stream::unfold(start, Self::next_stream_item))
     }
 
     async fn next_stream_item(follow: Follow) -> Option<(Result<Event, Infallible>, Follow)> {

@@ -1481,6 +1481,37 @@ async fn an_approval_in_a_background_thread_reports_it_blocked() {
     assert_eq!(report["threads"][0]["status"], json!("blocked"));
 }
 
+/// The first frame of an SSE response: it must come at once, before any event.
+async fn first_sse_frame(response: axum::response::Response) -> String {
+    use futures_util::StreamExt;
+    let mut body = response.into_body().into_data_stream();
+    let chunk = tokio::time::timeout(std::time::Duration::from_secs(1), body.next())
+        .await
+        .expect("a frame at once")
+        .unwrap()
+        .unwrap();
+    String::from_utf8_lossy(&chunk).into_owned()
+}
+
+#[tokio::test]
+async fn each_event_stream_sends_an_open_comment_at_once() {
+    use axum::response::IntoResponse;
+    let root = repo();
+    let state = SharedState::new(root.to_path_buf(), scripted(&[]));
+    let attention = RouteHelpers::agent_attention_events(State(Arc::clone(&state)))
+        .await
+        .into_response();
+    assert_eq!(first_sse_frame(attention).await, ": open\n\n");
+    let run = RouteHelpers::agent_run_events(
+        State(state),
+        AxumPath("none".to_string()),
+        axum::http::HeaderMap::new(),
+    )
+    .await
+    .into_response();
+    assert_eq!(first_sse_frame(run).await, ": open\n\n");
+}
+
 fn work_client(_: Provider) -> ModelClient {
     ModelClient::Scripted(ScriptedClient::new(vec![text_reply("from work")]))
 }
