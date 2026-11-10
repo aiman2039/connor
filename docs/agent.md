@@ -441,7 +441,19 @@ to a component folder strictly inside its own scope.
 - An approval in the child pauses the caller; your answer resumes the child. The answer
   applies only while the child still asks the same thing. When you answered in the child
   and it moved on to another request, the caller shows the new request instead.
-- Limits: depth 2, and 3 `delegate` calls per user turn.
+- Several `delegate` calls in a row whose components do not overlap (neither is the other
+  or inside it) run at the same time in the shared worktree; each child still writes only
+  inside its own component without asking. Overlapping components run one after the
+  other. Results reach the model in call order; `delegated` and `delegate_progress`
+  events carry `tool_call_id` and `child_thread`, so each line names its child.
+- When some of those children ask for approval, the others run on to their end or their
+  own request. The caller asks for the first request in call order; the results of the
+  later calls and the children still waiting are kept in its pending state (they survive a
+  restart). After your answer the caller asks each waiting child's current request in
+  turn (or takes its result when you answered in the child itself).
+- Limits: depth 2, and 3 `delegate` calls per user turn (so at most 3 children at once).
+  The per-turn limit is fixed, not a setting: a repo's `.connor.jsonc` could otherwise
+  raise how many children write in your worktree at once.
 - For a component outside the scope, the model must use `request_change`.
 
 ## Change requests

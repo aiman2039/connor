@@ -1370,8 +1370,32 @@ mod tests {
                     name: "write_file".to_string(),
                     input: json!({}),
                 },
-                rest: vec![],
+                rest: ["d2", "d3"]
+                    .map(|id| ToolCall {
+                        id: id.to_string(),
+                        name: "delegate".to_string(),
+                        input: json!({}),
+                    })
+                    .to_vec(),
                 results: vec![],
+                // Parallel `delegate` calls that ran with the head keep their place.
+                ahead: vec![
+                    crate::agent::Ahead::Done {
+                        result: crate::llm::ContentBlock::ToolResult {
+                            tool_use_id: "d2".to_string(),
+                            content: "done".to_string(),
+                            is_error: false,
+                        },
+                    },
+                    crate::agent::Ahead::Waiting {
+                        call: "d3".to_string(),
+                        child: "kid3".to_string(),
+                        child_call: Some("k1".to_string()),
+                        approval: Approval::Command {
+                            argv: vec!["ls".to_string()],
+                        },
+                    },
+                ],
             },
             approval: Approval::Command {
                 argv: vec!["make".to_string()],

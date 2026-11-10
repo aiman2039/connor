@@ -2532,3 +2532,215 @@ async fn user_command_in_plan_mode_is_refused_without_a_note() {
     f.command(&["ls", "a"]).await;
     assert!(f.note().starts_with("[command] $ ls a"));
 }
+
+// --- parallel delegate ---
+
+/// Adds the child components `a/<name>` to a delegate fixture.
+fn components(f: &Fixture, names: &[&str]) {
+    for name in names {
+        std::fs::create_dir_all(f.root.join("a").join(name)).unwrap();
+        std::fs::write(f.root.join("a").join(name).join(".connor.jsonc"), "{}\n").unwrap();
+    }
+}
+
+fn delegates(targets: &[(&str, &str)]) -> ModelResponse {
+    let calls = targets
+        .iter()
+        .map(|(id, component)| ContentBlock::ToolUse {
+            id: id.to_string(),
+            name: "delegate".to_string(),
+            input: json!({ "component": component, "task": format!("work in {component}") }),
+        })
+        .collect();
+    reply(calls, StopReason::ToolUse)
+}
+
+/// The `delegated` events as (call id, status).
+fn delegated_calls(events: &[AgentEvent]) -> Vec<(String, DelegationStatus)> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::Delegated {
+                tool_call_id,
+                status,
+                ..
+            } => Some((tool_call_id.clone(), *status)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn delegate_targets_overlap_when_one_is_the_other_or_inside_it() {
+    use super::delegates::DelegateBatch;
+    assert!(DelegateBatch::overlap("a/c", "a/c"));
+    assert!(DelegateBatch::overlap("a/c", "a/c/e"));
+    assert!(DelegateBatch::overlap("a/c/e", "a/c"));
+    assert!(!DelegateBatch::overlap("a/c", "a/cd"));
+    assert!(!DelegateBatch::overlap("a/c", "a/d"));
+}
+
+#[tokio::test]
+async fn disjoint_delegates_run_at_the_same_time_and_answer_in_call_order() {
+    use DelegationStatus::{Done, Started};
+    let mut f = delegate_fixture(vec![
+        delegates(&[("d1", "a/c"), ("d2", "a/d")]),
+        // The child of d1 runs a command; while it waits, the child of d2 runs.
+        call("c1", "run_command", json!({ "argv": ["ls", "a/c"] })),
+        text("d finished"),
+        text("c finished"),
+        text("parent done"),
+    ]);
+    components(&f, &["d"]);
+    assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
+    let s = |id: &str, status| (id.to_string(), status);
+    assert_eq!(
+        delegated_calls(&f.events),
+        [
+            s("d1", Started),
+            s("d2", Started),
+            s("d2", Done),
+            s("d1", Done)
+        ]
+    );
+    // The results keep call order, whatever order the children ended in.
+    let results = tool_results(&f.thread.messages[2]);
+    assert!(results[0].0.starts_with("c finished"), "{results:?}");
+    assert!(results[1].0.starts_with("d finished"), "{results:?}");
+    assert!(results.iter().all(|r| !r.1));
+    let ids: Vec<&str> = f
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::ToolResult { id, .. } => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ids, ["d1", "d2"]);
+    // Each progress event names its call and child.
+    let children: std::collections::BTreeSet<(String, String)> = f
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::DelegateProgress {
+                tool_call_id,
+                component,
+                ..
+            } => Some((tool_call_id.clone(), component.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        children.into_iter().collect::<Vec<_>>(),
+        [
+            ("d1".to_string(), "a/c".to_string()),
+            ("d2".to_string(), "a/d".to_string())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn overlapping_delegates_run_one_after_the_other() {
+    use DelegationStatus::{Done, Started};
+    let mut f = delegate_fixture(vec![
+        delegates(&[("d1", "a/c"), ("d2", "a/c/e")]),
+        call("c1", "run_command", json!({ "argv": ["ls", "a/c"] })),
+        text("c finished"),
+        text("e finished"),
+        text("parent done"),
+    ]);
+    components(&f, &["c/e"]);
+    assert_eq!(f.send("go").await, RunEnd::Done(StopReason::EndTurn));
+    let s = |id: &str, status| (id.to_string(), status);
+    assert_eq!(
+        delegated_calls(&f.events),
+        [
+            s("d1", Started),
+            s("d1", Done),
+            s("d2", Started),
+            s("d2", Done)
+        ]
+    );
+    let results = tool_results(&f.thread.messages[2]);
+    assert!(results[0].0.starts_with("c finished"), "{results:?}");
+    assert!(results[1].0.starts_with("e finished"), "{results:?}");
+}
+
+#[tokio::test]
+async fn parallel_children_that_ask_are_asked_in_call_order_across_restarts() {
+    let mut f = delegate_fixture(vec![
+        delegates(&[("d1", "a/c"), ("d2", "a/d"), ("d3", "a/e")]),
+        call(
+            "c1",
+            "write_file",
+            json!({ "path": "a/one.txt", "content": "1" }),
+        ),
+        text("d finished"),
+        call(
+            "e1",
+            "write_file",
+            json!({ "path": "a/three.txt", "content": "3" }),
+        ),
+        text("c finished"),
+        text("e finished"),
+        text("parent done"),
+    ]);
+    components(&f, &["d", "e"]);
+    let end = f.send("go").await;
+    assert!(
+        matches!(&end, RunEnd::Paused(Approval::Write { path, .. }) if path == "a/one.txt"),
+        "{end:?}"
+    );
+    // The caller asks for the first child; the second is done, the third waits.
+    let pending = f.thread.pending.clone().unwrap();
+    assert_eq!(pending.head().id, "d1");
+    let Pending::Child { step, .. } = &pending else {
+        panic!("{pending:?}")
+    };
+    assert!(
+        matches!(&step.ahead[..], [Ahead::Done { .. }, Ahead::Waiting { call, .. }] if call == "d3")
+    );
+
+    let restart = |f: &mut Fixture| {
+        let store = ThreadStore::new(&f.root);
+        let saved = store.load("t1").unwrap().2;
+        store.save(&mut f.thread, saved).unwrap();
+        let (_, reloaded, _) = store.load("t1").unwrap();
+        assert_eq!(reloaded.pending, f.thread.pending);
+        f.thread = reloaded;
+    };
+    restart(&mut f);
+    // Allowing the first request finishes that child; the caller then asks the third.
+    let end = f.resume(Decision::AllowOnce).await;
+    assert!(
+        matches!(&end, RunEnd::Paused(Approval::Write { path, .. }) if path == "a/three.txt"),
+        "{end:?}"
+    );
+    let pending = f.thread.pending.clone().unwrap();
+    assert_eq!(pending.head().id, "d3");
+    let child = pending.child_thread().unwrap().to_string();
+    let (_, waiting, _) = ThreadStore::new(&f.root).load(&child).unwrap();
+    assert_eq!(waiting.scope, "a/e");
+    assert!(f.events.iter().any(|e| matches!(
+        e,
+        AgentEvent::PermissionRequest { tool_call_id, child_thread: Some(c), .. }
+            if tool_call_id == "d3" && *c == child
+    )));
+
+    restart(&mut f);
+    assert_eq!(
+        f.resume(Decision::AllowOnce).await,
+        RunEnd::Done(StopReason::EndTurn)
+    );
+    let results = tool_results(&f.thread.messages[2]);
+    let starts: Vec<&str> = results.iter().map(|r| &r.0[..10]).collect();
+    assert_eq!(starts, ["c finished", "d finished", "e finished"]);
+    assert_eq!(
+        std::fs::read_to_string(f.root.join("a/one.txt")).unwrap(),
+        "1"
+    );
+    assert_eq!(
+        std::fs::read_to_string(f.root.join("a/three.txt")).unwrap(),
+        "3"
+    );
+}

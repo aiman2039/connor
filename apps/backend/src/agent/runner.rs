@@ -15,7 +15,8 @@ use super::prune::{KEEP_STEPS, PruneHelpers};
 use super::run_phase::{IllegalTransition, RunEvent, RunPhase};
 use super::store::ThreadSaver;
 use super::thread::{
-    AgentEvent, AgentThread, ChildRef, ContextItem, Decision, Pending, RunEnd, ToolCall, ToolStep,
+    AgentEvent, AgentThread, Ahead, ChildRef, ContextItem, Decision, Pending, RunEnd, ToolCall,
+    ToolStep,
 };
 use super::todo::TodoHelpers;
 use super::tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
@@ -28,6 +29,8 @@ use crate::scope::{HookEntry, HookEvent, META_FILE, PromptWrap, ScopeHelpers};
 
 #[path = "runner_compact.rs"]
 mod compact;
+#[path = "runner_delegates.rs"]
+mod delegates;
 #[path = "runner_gate.rs"]
 mod gate;
 #[path = "runner_prompt.rs"]
@@ -35,6 +38,7 @@ mod prompt;
 #[path = "runner_reads.rs"]
 mod reads;
 
+use delegates::DelegateBatch;
 use reads::ReadBatch;
 
 #[derive(Debug, thiserror::Error)]
@@ -267,7 +271,7 @@ impl AgentRunner<'_> {
                     resume_child: Some(ResumeChild {
                         child: &child,
                         approval: &approval,
-                        decision,
+                        decision: Some(decision),
                     }),
                 };
                 let end = self
@@ -397,6 +401,7 @@ impl AgentRunner<'_> {
             head,
             rest,
             mut results,
+            ahead,
         } = step;
         match end {
             CallEnd::Done(result) => results.push(result),
@@ -407,6 +412,7 @@ impl AgentRunner<'_> {
                     head,
                     rest,
                     results,
+                    ahead,
                 };
                 let pending = Pending::step(step, approval, child);
                 return Ok(RunEnd::Paused(Self::pause(thread, pending, on_event)?));
@@ -414,7 +420,7 @@ impl AgentRunner<'_> {
         }
         let hooks = self.hooks(thread, on_event);
         match self
-            .run_calls(thread, &hooks, mcp, &rest, results, on_event)
+            .run_calls(thread, &hooks, mcp, &rest, (results, ahead), on_event)
             .await?
         {
             StepEnd::Paused(approval) => Ok(RunEnd::Paused(approval)),
@@ -658,7 +664,14 @@ impl AgentRunner<'_> {
             Self::step(thread, RunEvent::ToolUse, on_event)?;
             self.checkpoint(thread);
             match self
-                .run_calls(thread, &hooks, mcp, &calls, Vec::new(), on_event)
+                .run_calls(
+                    thread,
+                    &hooks,
+                    mcp,
+                    &calls,
+                    (Vec::new(), Vec::new()),
+                    on_event,
+                )
                 .await?
             {
                 StepEnd::Paused(approval) => return Ok(RunEnd::Paused(approval)),
@@ -684,7 +697,7 @@ impl AgentRunner<'_> {
         hooks: &[HookEntry],
         mcp: &McpTools,
         calls: &[ToolCall],
-        mut results: Vec<ContentBlock>,
+        (mut results, mut ahead): (Vec<ContentBlock>, Vec<Ahead>),
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<StepEnd, AgentError> {
         let mut index = 0;
@@ -698,38 +711,85 @@ impl AgentRunner<'_> {
                 index += reads;
                 continue;
             }
-            index += 1;
-            if thread.cancel_requested() {
-                results.push(Self::finish_call(
-                    call,
-                    (format!("not run: {CANCELLED}"), true),
-                    on_event,
-                ));
+            // So do consecutive `delegate` calls to components that do not overlap.
+            let delegates =
+                DelegateBatch::len(self.workspace_root, thread, &calls[index..], &ahead);
+            if delegates > 1 {
+                let batch = &calls[index..index + delegates];
+                let ends = Box::pin(self.run_delegates(thread, hooks, batch, on_event)).await;
+                if let Some((at, approval, child)) =
+                    DelegateBatch::sort(batch, ends, &mut results, &mut ahead)
+                {
+                    let step = ToolStep {
+                        head: batch[at].clone(),
+                        rest: calls[index + at + 1..].to_vec(),
+                        results,
+                        ahead,
+                    };
+                    let pending = Pending::step(step, approval, Some(child));
+                    return Ok(StepEnd::Paused(Self::pause(thread, pending, on_event)?));
+                }
+                index += delegates;
                 continue;
             }
-            self.capture_gate_baseline(thread, call).await;
-            let gate = Self::remembered_gate(thread, mcp, call);
-            match self
-                .execute_call(
-                    thread,
-                    hooks,
-                    mcp,
-                    call,
+            index += 1;
+            // A call that already ran with an earlier paused one.
+            let early = ahead
+                .iter()
+                .position(|a| a.call_id() == call.id)
+                .map(|at| ahead.remove(at));
+            let (waiting, approval);
+            let mode = match early {
+                Some(Ahead::Done { result }) => {
+                    results.push(result);
+                    continue;
+                }
+                Some(Ahead::Waiting {
+                    child,
+                    child_call,
+                    approval: asked,
+                    ..
+                }) => {
+                    waiting = ChildRef {
+                        id: child,
+                        call_id: child_call,
+                    };
+                    approval = asked;
                     CallMode {
-                        gate,
+                        gate: Gate::Check,
+                        pre_hooks: false,
+                        resume_child: Some(ResumeChild {
+                            child: &waiting,
+                            approval: &approval,
+                            decision: None,
+                        }),
+                    }
+                }
+                None => {
+                    if thread.cancel_requested() {
+                        results.push(Self::finish_call(
+                            call,
+                            (format!("not run: {CANCELLED}"), true),
+                            on_event,
+                        ));
+                        continue;
+                    }
+                    self.capture_gate_baseline(thread, call).await;
+                    CallMode {
+                        gate: Self::remembered_gate(thread, mcp, call),
                         pre_hooks: true,
                         resume_child: None,
-                    },
-                    on_event,
-                )
-                .await
-            {
+                    }
+                }
+            };
+            match Box::pin(self.execute_call(thread, hooks, mcp, call, mode, on_event)).await {
                 CallEnd::Done(result) => results.push(result),
                 CallEnd::NeedsApproval { approval, child } => {
                     let step = ToolStep {
                         head: call.clone(),
                         rest: calls[index..].to_vec(),
                         results,
+                        ahead,
                     };
                     let pending = Pending::step(step, approval, child);
                     return Ok(StepEnd::Paused(Self::pause(thread, pending, on_event)?));

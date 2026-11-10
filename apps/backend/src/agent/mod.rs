@@ -71,8 +71,8 @@ pub use store::{
     ThreadSummary,
 };
 pub use thread::{
-    AgentEvent, AgentThread, ChildProgress, ChildRef, ContextItem, Decision, DelegationStatus,
-    Pending, RunEnd, ThreadNotice, ToolCall, ToolStep,
+    AgentEvent, AgentThread, Ahead, ChildProgress, ChildRef, ContextItem, Decision,
+    DelegationStatus, Pending, RunEnd, ThreadNotice, ToolCall, ToolStep,
 };
 pub use todo::{TodoItem, TodoStatus};
 pub use tools::{Approval, Gate, ToolContext, ToolHelpers, ToolOutcome};
