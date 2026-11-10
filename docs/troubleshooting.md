@@ -1,5 +1,50 @@
 # Troubleshooting
 
+## Start with `connor doctor`
+
+    $ connor doctor
+    connor doctor: /home/me/shop
+    ok    indexer rust: rust-analyzer at /home/me/.cargo/bin/rust-analyzer
+    FAIL  indexer typescript (web): scip-typescript not found for web: web/node_modules is missing: `connor check` cannot verify this code (exit 2)
+            fix: cd web && npm ci
+             or: connor check --skip-index typescript   (skips this indexer on purpose)
+    FAIL  sandbox: bwrap is installed, but AppArmor blocks unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns=1, the Ubuntu 24.04 default)
+            fix: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+             or: add an AppArmor profile that gives bwrap `userns` (docs/troubleshooting.md)
+    ok    git: git version 2.43.0
+    warn  gh: /usr/bin/gh; not logged in: GitHub features are off (`connor chat --issue`, `/issue`, pull requests)
+            fix: gh auth login
+    ok    repo trust: trusted
+    ok    settings: valid: /home/me/.connor/settings.jsonc
+    ok    provider anthropic: ANTHROPIC_API_KEY is set
+    not healthy: 5 ok, 1 warning(s), 2 failure(s)
+
+One line per check, then its fixes: run the `fix:` line, or one of the `or:` lines.
+
+| Check | `FAIL` when | `warn` when |
+| --- | --- | --- |
+| `indexer …` | `rust-analyzer` (a root `Cargo.toml`) or `scip-typescript` (each TypeScript project) is not found, by the lookup `connor check` uses | the indexer is skipped (`--skip-index`, `index.skip`) |
+| `sandbox` | macOS has no `/usr/bin/sandbox-exec`; Linux has no `bwrap`, or `bwrap` cannot run (AppArmor or `kernel.unprivileged_userns_clone=0` blocks user namespaces) | `CONNOR_SANDBOX=off` |
+| `git` | `git` is not on `PATH` | |
+| `gh` | | `gh` is not found (`PATH`, `CONNOR_GH`), or has no token |
+| `repo trust` | | the repo is not trusted |
+| `settings` | a managed, user or local settings file is not valid JSONC | the root `.connor.jsonc` is not valid; `index.skip` names no indexer |
+| `provider …`, `model` | `~/.connor/providers.jsonc` is not valid | a CLI or API instance is unavailable; no API key and no CLI instance at all |
+
+Exit code: 0 when no check is `FAIL` (warnings may be left), 1 when one is, 2 when the
+command could not run. `connor doctor --format json` prints
+`{ root, healthy, checks: [{ group, name, status, detail, fix }] }` with `status` one of
+`ok`, `warn`, `fail`.
+
+`connor doctor` only looks: it searches `PATH`, reads files, asks `git` for its version,
+`gh auth token` whether a token is set (no request is made and the token is dropped) and
+a CLI adapter for its version. It writes no file, downloads nothing, asks nothing and
+does not change the repo's trust. It prints the names of key variables, never a key. It
+does not run an indexer, so a `rust-analyzer` that is only a rustup proxy without the
+component shows as found; `connor check` then names the fix
+(`rustup component add rust-analyzer`). Unlike every other command, it also runs when a
+settings file is not valid, and reports the file.
+
 ## `warning: … not found; its components are not indexed`
 
     warning: scip-typescript not found for apps/frontend; its components are not indexed: apps/frontend
@@ -136,4 +181,5 @@ Install bubblewrap (`bwrap`). Without it, agent commands run unsandboxed.
 Connor also runs `bwrap` once at startup. On Ubuntu 24.04, AppArmor can block unprivileged
 user namespaces, so `bwrap` is installed but cannot run, and Connor reports no sandbox. To
 allow it, add an AppArmor profile for `bwrap`, or as root run
-`sysctl kernel.apparmor_restrict_unprivileged_userns=0`.
+`sysctl kernel.apparmor_restrict_unprivileged_userns=0`. `connor doctor` says which of
+these is the cause.

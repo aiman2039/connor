@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use super::cache::IndexerKind;
+use super::cache::{IndexError, IndexerKind};
 use super::worktree::WorktreeIndexHelpers;
-use super::{SCIP_TYPESCRIPT_VERSION, ScipHelpers};
+use super::{MissingFix, SCIP_TYPESCRIPT_VERSION, ScipHelpers};
 use crate::process::{MAX_STREAM_BYTES, ProcessHelpers, ProcessRequest};
 use crate::scope::RepoTrust;
 
@@ -192,6 +192,36 @@ pub enum FetchOutcome {
     Failed(String),
 }
 
+/// One indexer the repo's code needs, and where it was found (`connor doctor`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IndexerNeed {
+    pub language: IndexLanguage,
+    /// The TypeScript project (repo-relative, `.` for the root); `.` for Rust.
+    pub project: String,
+    /// The indexer program, when it is installed.
+    pub program: Option<PathBuf>,
+    /// Why there is no program: not installed, or skipped on purpose (`fix.skipped`).
+    pub reason: Option<String>,
+    /// How to get it; empty when `program` is set.
+    pub fix: MissingFix,
+}
+
+impl IndexerNeed {
+    fn of(language: IndexLanguage, project: &str, found: Result<PathBuf, IndexError>) -> Self {
+        let (program, reason, fix) = match found {
+            Ok(program) => (Some(program), None, MissingFix::default()),
+            Err(err) => (None, Some(err.reason), err.missing.unwrap_or_default()),
+        };
+        Self {
+            language,
+            project: project.to_string(),
+            program,
+            reason,
+            fix,
+        }
+    }
+}
+
 /// Where the fetched tools live and whether Connor may fetch them.
 #[derive(Clone, Debug)]
 pub struct ScipTools {
@@ -338,6 +368,41 @@ impl ScipTools {
                     && ScipHelpers::repo_or_path_indexer(workspace_root, &dir).is_none()
             })
             .collect()
+    }
+
+    /// The indexers the code of `workspace_root` needs (the ones `connor check` would
+    /// run), each with the program found or the fix. Lookups only: no indexer runs,
+    /// nothing is fetched or asked, and trust is not needed.
+    pub fn needs(workspace_root: &Path) -> Vec<IndexerNeed> {
+        let mut out = Vec::new();
+        if workspace_root.join("Cargo.toml").exists() {
+            let found = if IndexSkip::skips_language(IndexLanguage::Rust) {
+                Err(IndexError::skipped(&IndexerKind::Rust))
+            } else {
+                which::which("rust-analyzer").map_err(|_| IndexError::no_rust_analyzer(None))
+            };
+            out.push(IndexerNeed::of(IndexLanguage::Rust, ".", found));
+        }
+        for project in ScipHelpers::ts_projects(workspace_root) {
+            let found = if IndexSkip::skips_language(IndexLanguage::Typescript) {
+                Err(IndexError::skipped(&IndexerKind::Ts {
+                    project: project.clone(),
+                }))
+            } else {
+                let dir = workspace_root.join(&project);
+                ScipHelpers::repo_or_path_indexer(workspace_root, &dir)
+                    .or_else(|| {
+                        WorktreeIndexHelpers::has_modules(workspace_root, &project)
+                            .then(|| Self::global()?.installed())
+                            .flatten()
+                    })
+                    .ok_or_else(|| {
+                        WorktreeIndexHelpers::missing_ts_indexer(workspace_root, &project)
+                    })
+            };
+            out.push(IndexerNeed::of(IndexLanguage::Typescript, &project, found));
+        }
+        out
     }
 
     /// The terminal offer, at most once: when the policy is [`FetchPolicy::Ask`], no copy
@@ -519,6 +584,39 @@ mod tests {
         let fresh = TestRepo::new("tools-none");
         let none = ScipTools::new(&fresh, FetchPolicy::Ask);
         assert_eq!(none.offer(&[], &mut |_| panic!("asked"), &installer), None);
+    }
+
+    #[test]
+    fn needs_lists_each_indexer_with_its_fix_and_changes_nothing() {
+        let repo = TestRepo::new("tools-needs");
+        std::fs::write(repo.join("Cargo.toml"), "[workspace]\n").unwrap();
+        std::fs::create_dir_all(repo.join("web")).unwrap();
+        std::fs::write(repo.join("web/tsconfig.json"), "{}").unwrap();
+        std::fs::write(repo.join("web/package.json"), "{}").unwrap();
+        let needs = ScipTools::needs(&repo);
+        assert_eq!(needs.len(), 2, "{needs:?}");
+        assert_eq!(needs[0].language, IndexLanguage::Rust);
+        assert_eq!(
+            needs[0].program.is_some(),
+            which::which("rust-analyzer").is_ok()
+        );
+        let ts = &needs[1];
+        assert_eq!(
+            (ts.language, ts.project.as_str()),
+            (IndexLanguage::Typescript, "web")
+        );
+        if which::which("scip-typescript").is_err() {
+            // No `node_modules`: the fix is to install them, not a fetch.
+            assert_eq!(ts.program, None);
+            assert_eq!(ts.fix.install, ["cd web && npm ci"]);
+            assert!(ts.reason.as_deref().unwrap().contains("web/node_modules"));
+        }
+        // The repo's own copy is found without running it.
+        let bin = repo.join("web/node_modules/.bin/scip-typescript");
+        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        std::fs::write(&bin, "#!/bin/sh\nexit 1\n").unwrap();
+        assert_eq!(ScipTools::needs(&repo)[1].program, Some(bin));
+        assert!(!repo.join(".connor-cache").exists());
     }
 
     #[test]

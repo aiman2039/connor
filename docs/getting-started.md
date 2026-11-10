@@ -57,6 +57,16 @@ Check the install:
     connor --version     # connor 0.1.0-alpha.1
     connor --help
 
+Then, in the repo you want to use Connor in, check the machine and the repo:
+
+    connor doctor
+
+It reports the indexers the repo needs, the OS sandbox, `git`, `gh` and its login, the
+repo's trust, the settings files, the API key variables and the CLI instances, each as
+`ok`, `warn` or `FAIL`, with the command that fixes each problem. It changes nothing: no
+download, no prompt, no trust change. See
+[troubleshooting.md](troubleshooting.md#start-with-connor-doctor).
+
 ## Add Connor to a repo
 
 Run these in the root of a git repo. Connor uses the git top-level of the current

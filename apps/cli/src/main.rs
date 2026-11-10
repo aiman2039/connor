@@ -25,7 +25,9 @@
 //! `thread …`: see [`thread`] (0 ok, 1 error, 2 could not run, 3 blocked, 4 timeout, 5 busy).
 //! `config show`: 0 = printed, 2 = a settings file is not valid.
 //! `usage`: 0 = printed, 2 = could not run.
-//! Every command: 2 when `~/.connor/settings.managed.jsonc`, `~/.connor/settings.jsonc` or
+//! `doctor`: 0 = healthy (warnings may be left), 1 = a needed capability is missing,
+//! 2 = could not run. It also runs when a settings file is not valid, and reports it.
+//! Every other command: 2 when `~/.connor/settings.managed.jsonc`, `~/.connor/settings.jsonc` or
 //! `.connor/settings.local.jsonc` is not valid JSONC.
 
 mod agents_setup;
@@ -35,6 +37,7 @@ mod auto;
 mod baseline;
 mod chat;
 mod config;
+mod doctor;
 mod hooks;
 mod init_auto;
 mod instance;
@@ -72,6 +75,7 @@ use connor_backend::routes::{AccessGate, RouteHelpers};
 use connor_backend::scip::ScipIndex;
 use connor_backend::scope::RepoTrust;
 use connor_backend::spec::{MermaidHelpers, MermaidVerdicts, SpecDate};
+use doctor::{DoctorArgs, DoctorCommand};
 use hooks::{HooksCommand, HooksCommands};
 use render::{FixView, RenderHelpers};
 use sarif::SarifHelpers;
@@ -161,6 +165,10 @@ enum Commands {
     /// Tokens and estimated cost per provider instance and model, over the saved threads.
     /// CLI instances report no tokens ("n/a"). `--prices` prints the price table.
     Usage(UsageArgs),
+    /// Report what Connor needs from this machine and repo, with the fix for each
+    /// problem: indexers, OS sandbox, git, gh, repo trust, settings, API keys and CLI
+    /// instances. Changes nothing. Exits 1 when a needed capability is missing.
+    Doctor(DoctorArgs),
 }
 
 #[derive(Subcommand)]
@@ -346,12 +354,18 @@ fn main() -> ExitCode {
         Commands::Chat(args) => args.root.clone(),
         Commands::Tui(args) => args.root.clone(),
         Commands::Usage(args) => args.root.clone(),
+        Commands::Doctor(args) => args.root.clone(),
         _ => None,
     };
-    let result = ConfigCommand::init(settings_root.as_deref()).and_then(|()| {
-        tools::ToolsGate::configure(cli.fetch_tools, &cli.skip_index);
-        command.run()
-    });
+    // `doctor` reports a settings file that is not valid; it does not stop on it.
+    let lenient = matches!(command, Commands::Doctor(_));
+    let loaded = ConfigCommand::init(settings_root.as_deref());
+    let result = loaded
+        .or_else(|err| lenient.then_some(()).ok_or(err))
+        .and_then(|()| {
+            tools::ToolsGate::configure(cli.fetch_tools, &cli.skip_index);
+            command.run()
+        });
     result.unwrap_or_else(|reason| {
         let _ = writeln!(std::io::stderr(), "error: {reason}");
         ExitCode::from(EXIT_FAILURE)
@@ -382,6 +396,7 @@ impl Commands {
             Commands::Hooks(command) => HooksCommand::execute(&command),
             Commands::Thread(args) => ThreadCommand::execute(&args),
             Commands::Usage(args) => UsageCommand::execute(&args),
+            Commands::Doctor(args) => DoctorCommand::execute(&args),
         }
     }
 }
