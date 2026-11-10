@@ -145,6 +145,7 @@ fn declaration_list() -> Vec<Declaration> {
         crate::scope::Freshness,
         crate::scope::FlowNode,
         crate::scope::FlowEdge,
+        crate::scope::EdgeMark,
         crate::graph::TraceResult,
         crate::graph::HeatReport,
         crate::graph::GraphDiff,

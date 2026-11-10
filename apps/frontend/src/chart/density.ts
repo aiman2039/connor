@@ -59,8 +59,8 @@ export interface BundledEdge extends FlowEdge {
 }
 
 /** Merges parallel edges (same `from` and `to`, any kind). Kind, label and data type of
- *  the first edge win; the bundle is inferred only when every edge in it is. Edge order
- *  is kept (first appearance). */
+ *  the first edge win; the bundle is inferred only when every edge in it is, and carries
+ *  the marks of all of them. Edge order is kept (first appearance). */
 export function bundleEdges(edges: readonly FlowEdge[]): BundledEdge[] {
   const out = new Map<string, BundledEdge>();
   for (const e of edges) {
@@ -74,6 +74,7 @@ export function bundleEdges(edges: readonly FlowEdge[]): BundledEdge[] {
     prev.inferred = Boolean(prev.inferred && e.inferred);
     prev.label ??= e.label ?? null;
     prev.dataType ??= e.dataType ?? null;
+    if (e.marks?.length) prev.marks = [...new Set([...(prev.marks ?? []), ...e.marks])];
     // A code edge describes the pair better than a declared `uses`.
     if (prev.kind === 'uses' && e.kind !== 'uses') prev.kind = e.kind;
   }

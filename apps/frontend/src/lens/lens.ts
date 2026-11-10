@@ -1,6 +1,7 @@
 import type { OverlayEdge } from '../chart/claims.js';
 import type { RuntimeOverlayEdge } from '../chart/runtimeView.js';
 import type { ThreadEdge } from '../threadmap/threadMap.js';
+import type { MarkKey } from './marks.js';
 import { chartLegend, type CompareChange, type LegendGroup } from './legend.js';
 import type { StepVerdict } from '../chart/chartView.js';
 
@@ -73,7 +74,7 @@ export function lensLegend(
     { edges: readonly { change: CompareChange }[] },
     { edges: readonly Pick<ThreadEdge, 'kind'>[] }
   >,
-  extras: { code: boolean; proposals: number; upward: number; uncounted?: number; adjacent?: number },
+  extras: { code: boolean; proposals: number; upward: number; uncounted?: number; adjacent?: number; marks?: Iterable<MarkKey> },
 ): LegendGroup[] {
   return chartLegend({
     check: view.check,

@@ -17463,6 +17463,12 @@
       {
         "path": "connor_backend::scope",
         "kind": "Enum",
+        "name": "EdgeMark",
+        "signature": "pub enum EdgeMark"
+      },
+      {
+        "path": "connor_backend::scope",
+        "kind": "Enum",
         "name": "Freshness",
         "signature": "pub enum Freshness"
       },
@@ -17767,6 +17773,24 @@
         "signature": "pub title: Option<String>"
       },
       {
+        "path": "connor_backend::scope::EdgeMark",
+        "kind": "EnumMember",
+        "name": "Code",
+        "signature": "Code"
+      },
+      {
+        "path": "connor_backend::scope::EdgeMark",
+        "kind": "EnumMember",
+        "name": "Declared",
+        "signature": "Declared"
+      },
+      {
+        "path": "connor_backend::scope::EdgeMark",
+        "kind": "EnumMember",
+        "name": "Runtime",
+        "signature": "Runtime"
+      },
+      {
         "path": "connor_backend::scope::FlowEdge",
         "kind": "Field",
         "name": "data_type",
@@ -17801,6 +17825,12 @@
         "kind": "Field",
         "name": "label",
         "signature": "pub label: Option<String>"
+      },
+      {
+        "path": "connor_backend::scope::FlowEdge",
+        "kind": "Field",
+        "name": "marks",
+        "signature": "pub marks: BTreeSet<EdgeMark, Global>"
       },
       {
         "path": "connor_backend::scope::FlowEdge",

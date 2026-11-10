@@ -21,6 +21,7 @@ export type {
   CoverageGap,
   CoverageRule,
   CustomCommand,
+  EdgeMark,
   EvidenceSummary,
   FilePreview,
   FindingsTrend,
@@ -79,6 +80,7 @@ import type {
   ComponentStatus,
   CostEstimate,
   CustomCommand,
+  EdgeMark,
   EvidenceSummary,
   Freshness,
   ItemState,
@@ -185,6 +187,9 @@ export interface FlowEdge {
   evidence?: string | null;
   inferred?: boolean;
   dataType?: string | null;
+  /** Components mode: where the pair is known from (`declared`, `code`; the UI adds
+   *  `runtime` from an imported trace). */
+  marks?: EdgeMark[];
 }
 
 export interface GraphResponse {

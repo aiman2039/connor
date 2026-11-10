@@ -1,6 +1,7 @@
 import { OVERLAY_STYLE, type OverlayStatus } from '../chart/claims.js';
 import type { StepVerdict } from '../chart/chartView.js';
 import { RUNTIME_STYLE, runtimeKind } from '../chart/runtimeView.js';
+import { MARK_STYLE, type MarkKey } from './marks.js';
 import { THREAD_EDGE_STYLE, threadKindsDrawn, type ThreadEdge } from '../threadmap/threadMap.js';
 
 /** One line of the legend: a stroke sample and what it means. */
@@ -75,6 +76,8 @@ export interface LegendInputs {
   uncounted?: number;
   /** Schematic: proven `uses` one band down, drawn thin and grey. */
   adjacent?: number;
+  /** The marks the drawn code edges show (declared, in code, seen at runtime). */
+  marks?: Iterable<MarkKey>;
 }
 
 /** One group per overlay that draws something, listing only the kinds on screen. */
@@ -86,6 +89,7 @@ export function chartLegend(inputs: LegendInputs): LegendGroup[] {
     { title: 'Runtime', rows: legendRows(RUNTIME_STYLE, (inputs.runtime ?? []).map(runtimeKind)) },
     { title: 'Thread', rows: legendRows(THREAD_EDGE_STYLE, threadKindsDrawn(inputs.thread ?? [])) },
     { title: 'Code', rows: inputs.code ? legendRows(STRUCTURE_STYLE, ['out', 'in', 'other'] as const) : [] },
+    { title: 'Marks', rows: legendRows(MARK_STYLE, inputs.marks ?? []) },
     {
       title: 'Other',
       rows: legendRows(EXTRA_STYLE, [

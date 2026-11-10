@@ -501,6 +501,7 @@ impl ExplorerHelpers {
                         evidence: Some(format!("{}:{line_no}", Self::join_rel(rel, source_name))),
                         inferred: false,
                         data_type: None,
+                        marks: Default::default(),
                     });
                 }
             }

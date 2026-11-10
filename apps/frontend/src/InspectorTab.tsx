@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { edgeDetails, evidenceFor, statusLabel, type Proposal, type proposalsByVisiblePair } from './chart/chartView.js';
 import type { OverlayEdge } from './chart/claims.js';
 import { EdgeFindings } from './lens/EdgeFindings.js';
+import { EdgeMarks } from './lens/EdgeMarks.js';
+import { pairMarks, runtimePairs } from './lens/marks.js';
 import { CardFindings } from './fixthread/FixButtons.js';
 import { ExposeButton } from './specedit/SpecButtons.js';
 import { canDrill, hasSymbols } from './chart/componentLevel.js';
@@ -27,6 +29,10 @@ interface Props {
   selectedUi: NodeUi;
   nodes: FlowNode[];
   edges: FlowEdge[];
+  /** Root level: the declared `uses` and flow steps, for pairs with no code edge. */
+  declared: FlowEdge[];
+  /** The imported runtime trace on the visible cards; null when none is loaded. */
+  runtimeSeen: readonly { from: string; to: string }[] | null;
   overlayEdges: OverlayEdge[];
   /** Findings of the last check run (C0019 marks uses of symbols that are not exposed). */
   diagnostics: CheckDiagnostic[];
@@ -62,6 +68,8 @@ export function InspectorTab({
   selectedUi,
   nodes,
   edges,
+  declared,
+  runtimeSeen,
   overlayEdges,
   diagnostics,
   rules,
@@ -94,6 +102,8 @@ export function InspectorTab({
         const d = edgeDetails(edges, selectedEdge.from, selectedEdge.to);
         const spec = overlayEdges.find((o) => o.from === from?.folder && o.to === to?.folder);
         const hidden = from && to ? unexposedUses(diagnostics, from.folder, to.folder) : [];
+        const seen = runtimePairs(runtimeSeen).has(`${from?.folder}→${to?.folder}`);
+        const marks = pairMarks([...edges, ...declared], selectedEdge.from, selectedEdge.to, seen);
         return (
           <div className="edge-inspector">
             <div className="inspector-head">
@@ -108,6 +118,7 @@ export function InspectorTab({
               {spec && <span className={`status overlay-${spec.status}`}>{spec.status}</span>}
             </div>
             {spec && <EdgeFindings edge={spec} diagnostics={diagnostics} openFileAt={openFileAt} />}
+            <EdgeMarks marks={marks} traceLoaded={runtimeSeen !== null} />
             {d.kinds.length === 0 && <p className="muted">No dependency facts on this edge (overlay or containment).</p>}
             {d.kinds.length > 0 && (
               <div className="inspector-section">

@@ -431,6 +431,25 @@ pub struct FlowEdge {
     /// Type or signature that crosses this edge, when known.
     #[serde(default)]
     pub data_type: Option<String>,
+    /// Components mode: where the component pair of this edge is known from. Empty in
+    /// the other modes.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<EdgeMark>>", optional))]
+    pub marks: BTreeSet<EdgeMark>,
+}
+
+/// Where a chart edge is known from. An edge can carry more than one mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum EdgeMark {
+    /// A `uses` line or a flow step in a `.connor.md`.
+    Declared,
+    /// A SCIP reference, or an HTTP route to its handler.
+    Code,
+    /// An edge of an imported runtime trace (`RuntimeEdge`). The server keeps no trace,
+    /// so the client adds this mark.
+    Runtime,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -965,6 +984,7 @@ impl GraphScanHelpers {
                     evidence: None,
                     inferred: false,
                     data_type: None,
+                    marks: Default::default(),
                 });
             }
 
@@ -996,6 +1016,7 @@ impl GraphScanHelpers {
                         // `connor check` does not count it, so the chart draws it faint.
                         inferred: true,
                         data_type: inferred.data_type.clone(),
+                        marks: Default::default(),
                     });
                 }
             }
@@ -1194,6 +1215,7 @@ impl GraphScanHelpers {
                                 evidence: Some(format!("{folder}/Cargo.toml:1")),
                                 inferred: false,
                                 data_type: None,
+                                marks: Default::default(),
                             });
                         }
                     }
@@ -1263,6 +1285,7 @@ impl GraphScanHelpers {
                                     )),
                                     inferred: false,
                                     data_type: None,
+                                    marks: Default::default(),
                                 });
                             }
                         }
@@ -1287,6 +1310,7 @@ impl GraphScanHelpers {
                                     )),
                                     inferred: false,
                                     data_type: None,
+                                    marks: Default::default(),
                                 });
                             }
                         }

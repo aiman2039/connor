@@ -5,6 +5,7 @@ import { bundleLabel, type BundledEdge } from '../chart/density.js';
 import { runtimeEdgeLabel, runtimeEdgeStyle, runtimeEdgeTitle, type RuntimeOverlayEdge } from '../chart/runtimeView.js';
 import { UNCOUNTED_CLASS, UNCOUNTED_DASH, canShowViolation, isUncounted, uncountedOpacity } from '../counted/counted.js';
 import { stepEmphasis } from '../flowplay/playback.js';
+import { MARK_STYLE, markKeys, unionMarks, type MarkKey } from '../lens/marks.js';
 import { COMPARE_STYLE, FLOW_STEP_STYLE } from '../lens/legend.js';
 import { overlayLook } from '../schematic/schematic.js';
 import { THREAD_EDGE_STYLE, threadEdgeLabel, type ThreadEdge } from '../threadmap/threadMap.js';
@@ -49,6 +50,20 @@ export interface CodeEdgeLook {
   edgeType: string;
   /** The routed points of an edge still at its laid-out ends. */
   points: (e: BundledEdge) => { x: number; y: number }[] | undefined;
+  /** `from→to` card ids of the pairs an imported runtime trace saw. */
+  runtime: ReadonlySet<string>;
+}
+
+/** The marks a code edge shows (see `MARK_STYLE`): the gap as a dash unless the edge is
+ *  already dashed (inferred, uncounted, declared only), and the runtime color. */
+export function codeEdgeMarks(e: BundledEdge, look: Pick<CodeEdgeLook, 'counted' | 'runtime'>): { keys: MarkKey[]; dash?: string; runtime: boolean } {
+  const all = markKeys(unionMarks([e], look.runtime.has(edgeKey(e))));
+  // The uncounted dash wins: the chart follows the check.
+  const dashed = Boolean(e.inferred) || isUncounted(e, look.counted);
+  const intent = e.kind === 'uses';
+  const keys = all.filter((k) => k === 'runtime' || (!dashed && (!intent || k === 'no-code')));
+  const gap = keys.find((k) => k === 'undeclared' || k === 'no-code');
+  return { keys, dash: !dashed && !intent && gap ? MARK_STYLE[gap].dash : undefined, runtime: keys.includes('runtime') };
 }
 
 /** A code edge. Dense levels: only the focused card's own edges are strong, with labels. */
@@ -60,7 +75,9 @@ export function codeRfEdge(e: BundledEdge, i: number, look: CodeEdgeLook): Edge 
   const strong = onRoute || out || inc;
   const faint = isUncounted(e, counted);
   const points = look.points(e);
-  const color = onRoute ? 'var(--edge-route)' : out ? 'var(--accent)' : inc ? 'var(--edge-in)' : 'var(--edge-idle)';
+  const marks = codeEdgeMarks(e, look);
+  const idle = marks.runtime ? MARK_STYLE.runtime.color : 'var(--edge-idle)';
+  const color = onRoute ? 'var(--edge-route)' : out ? 'var(--accent)' : inc ? 'var(--edge-in)' : idle;
   return {
     id: `${e.from}-${e.to}-${i}`,
     source: e.from,
@@ -76,10 +93,10 @@ export function codeRfEdge(e: BundledEdge, i: number, look: CodeEdgeLook): Edge 
       stroke: color,
       strokeWidth: strong ? 2 : 1,
       opacity: Math.min(strong ? 1 : focusId !== null ? (dense ? 0.12 : 0.6) : dense ? 0.35 : 0.8, faint ? uncountedOpacity(strong) : 1),
-      strokeDasharray: e.inferred || faint ? UNCOUNTED_DASH : e.kind === 'uses' ? '2 4' : undefined,
+      strokeDasharray: e.inferred || faint ? UNCOUNTED_DASH : e.kind === 'uses' ? '2 4' : marks.dash,
     },
     // Labels on hover only: the gaps between cards are too narrow for them.
-    className: faint ? `edge-faint ${UNCOUNTED_CLASS}` : 'edge-faint',
+    className: [faint ? `edge-faint ${UNCOUNTED_CLASS}` : 'edge-faint', ...marks.keys.map((k) => `mark-${k}`)].join(' '),
   };
 }
 

@@ -553,7 +553,7 @@ export default function App() {
   const noSubComponents = levelOwner !== null && level.kind === 'folder' && childComponents(rootNodes, level.path).length === 0;
   const openFileSelected = (node: FlowNode) => node.kind === 'file' && level.kind === 'file' && level.path === node.folder;
 
-  const { edges: canvasEdges, uncounted, upward } = canvasRfEdges({
+  const { edges: canvasEdges, uncounted, upward, marks: edgeMarkKeys } = canvasRfEdges({
     drawnEdges,
     visibleEdges,
     visibleNodes,
@@ -569,6 +569,7 @@ export default function App() {
     threadEdges: threadView?.edges ?? [],
     diffEdges: diffView?.edges ?? [],
     runtimeEdges: runtimeView ?? [],
+    runtimeSeen: overlays.runtimeAll ?? [],
     proposals,
     diagnostics: layoutParts && checkData ? checkData.diagnostics : null,
     selectedEdge,
@@ -873,7 +874,7 @@ export default function App() {
               claims={overlayActive && claimCount > 0 && claimPlacements && <ClaimsFooter claims={checkData.claims} placements={claimPlacements} evidence={checkData.evidence} onPick={openClaims} />}
               coverage={overlayActive ? coverageText(checkData.coverage) || null : null}
               boundaries={overlayActive && boundariesOn && !boundaryOf ? `${boundaryCount(checkData.claims, visibleFolders)} boundaries (select a card)` : null}
-              legend={<ChartLegend groups={lensLegend(view, { code: overview && depEdges.length > 0, proposals: proposals.size, upward: upward?.size ?? 0, uncounted, adjacent: shown.edges?.filter((e) => e.adjacent).length })} />}
+              legend={<ChartLegend groups={lensLegend(view, { code: overview && depEdges.length > 0, proposals: proposals.size, upward: upward?.size ?? 0, uncounted, adjacent: shown.edges?.filter((e) => e.adjacent).length, marks: edgeMarkKeys })} />}
               selectedCount={selectedIds.size}
             />
           </section>
@@ -948,6 +949,8 @@ export default function App() {
                   selectedUi={selectedUi}
                   nodes={nodes}
                   edges={edges}
+                  declared={level.kind === 'root' ? rootDeclared.current : []}
+                  runtimeSeen={overlays.runtimeAll}
                   overlayEdges={overlayEdges}
                   diagnostics={checkData?.diagnostics ?? []}
                   rules={claimRules}
