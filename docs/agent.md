@@ -225,6 +225,8 @@ to allowed folders.
 - Linux: bubblewrap (`bwrap`). Install it; without it, commands run without a sandbox and
   Connor says so.
 - `CONNOR_SANDBOX=off` turns the sandbox off.
+- Commands (sandboxed or not) and every other child process never get `CONNOR_TOKEN`
+  or `CONNOR_URL`, the session token of `connor serve` (`scope::ChildEnv`).
 - In the home folder, commands can write Cargo's download caches (`~/.cargo/registry`,
   `~/.cargo/git` and its lock files), `~/.npm`, `~/.cache` and `Library/Caches`. They
   cannot write `~/.cargo/bin`, `~/.cargo/config.toml` or `~/.rustup`: code placed there

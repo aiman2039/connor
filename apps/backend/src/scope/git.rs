@@ -35,7 +35,7 @@ impl GitHelpers {
     /// `git` in `dir`, with no stdin. Use this for every git call of Connor itself.
     pub fn command(dir: &Path) -> Command {
         let mut command = Command::new("git");
-        command
+        super::ChildEnv::scrub(&mut command)
             .args(Self::args(dir))
             .current_dir(dir)
             .stdin(Stdio::null());

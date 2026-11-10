@@ -35,7 +35,9 @@ impl AdapterProcess {
         let (program, args) = launch.argv.split_first().ok_or_else(|| CliError::Start {
             reason: "the adapter argv is empty".to_string(),
         })?;
-        let mut child = Command::new(program)
+        let mut command = Command::new(program);
+        crate::scope::ChildEnv::scrub(command.as_std_mut());
+        let mut child = command
             .args(args)
             .envs(&launch.env)
             .current_dir(cwd)

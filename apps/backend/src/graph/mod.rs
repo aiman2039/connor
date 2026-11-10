@@ -524,7 +524,7 @@ impl GraphHelpers {
         if !crate::scope::RepoTrust::is_trusted(workspace_root) {
             return Vec::new();
         }
-        let Ok(output) = Command::new("cargo")
+        let Ok(output) = crate::scope::ChildEnv::scrub(&mut Command::new("cargo"))
             .args(["metadata", "--no-deps", "--format-version", "1"])
             .current_dir(workspace_root)
             // Never a `rustc` or wrapper named in the repo's `.cargo/config.toml` (#619).

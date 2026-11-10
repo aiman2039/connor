@@ -1,7 +1,15 @@
-//! Access gate for the local server: a per-session token and a Host check.
+//! Access gate for the local server: a per-session token, a Host check and an Origin check.
 //!
 //! - Every request must name a loopback host (`localhost`, `127.0.0.1`, `[::1]`), so a
 //!   page on another site cannot reach the server through DNS rebinding.
+//! - A browser request from another origin is refused (403), also with `CONNOR_TOKEN=off`:
+//!   an `Origin` header must be `http://<Host>` exactly (the origin the browser loaded the
+//!   UI from; behind the Vite dev proxy the Host stays the dev server's). A request that
+//!   is not GET or HEAD and has no `Origin` is checked on its `Referer`; a WebSocket
+//!   upgrade must carry an `Origin`. Another port is another origin, so a page on
+//!   `http://localhost:<other port>` (such as a worktree's `scripts.run.dev` server) is
+//!   refused even though the browser sends it the cookie (same site). Requests with neither
+//!   header (`connor thread`, `curl`) pass to the token check.
 //! - `/api/*` needs the session token in the `x-connor-token` header or the
 //!   `connor_token` cookie. Opening `/?token=<token>` once sets the cookie (HttpOnly,
 //!   SameSite=Strict) and redirects to the same page without the token.
@@ -11,7 +19,7 @@
 //! `CONNOR_TOKEN=off` disables the token check (the Host check stays).
 
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use sha2::{Digest, Sha256};
@@ -70,6 +78,14 @@ impl AccessGate {
         if !Self::loopback_host(request.headers()) {
             return (StatusCode::FORBIDDEN, "connor: host not allowed").into_response();
         }
+        if !Self::same_origin(&request) {
+            return (
+                StatusCode::FORBIDDEN,
+                [(header::CONTENT_TYPE, "application/json")],
+                r#"{"error":"request from another origin refused"}"#,
+            )
+                .into_response();
+        }
         let Some(token) = gate.token.as_deref() else {
             return next.run(request).await;
         };
@@ -114,6 +130,39 @@ impl AccessGate {
             None => host.split(':').next().unwrap_or_default(),
         };
         matches!(name, "localhost" | "127.0.0.1" | "::1")
+    }
+
+    /// False for a browser request from another origin (see the module notes).
+    fn same_origin(request: &Request) -> bool {
+        let headers = request.headers();
+        let Some(host) = headers.get(header::HOST).and_then(|h| h.to_str().ok()) else {
+            // HTTP/1.1 requires Host; requests without one come from in-process tests.
+            return true;
+        };
+        let own = format!("http://{host}");
+        let text = |name: header::HeaderName| headers.get(name).map(|v| v.to_str().unwrap_or(""));
+        if let Some(origin) = text(header::ORIGIN) {
+            return origin.eq_ignore_ascii_case(&own);
+        }
+        if headers.contains_key(header::UPGRADE) {
+            return false;
+        }
+        if matches!(*request.method(), Method::GET | Method::HEAD) {
+            return true;
+        }
+        text(header::REFERER)
+            .is_none_or(|referer| Self::origin_of(referer).eq_ignore_ascii_case(&own))
+    }
+
+    /// `scheme://host[:port]` of a URL: everything before the first `/` after `://`.
+    fn origin_of(url: &str) -> &str {
+        let Some(start) = url.find("://").map(|i| i + 3) else {
+            return url;
+        };
+        let end = url[start..]
+            .find(['/', '?', '#'])
+            .map_or(url.len(), |i| start + i);
+        &url[..end]
     }
 
     fn presented(headers: &HeaderMap) -> Option<&str> {
@@ -219,12 +268,124 @@ mod tests {
         assert_eq!(res.headers()[header::LOCATION], "/");
         let cookie = res.headers()[header::SET_COOKIE].to_str().unwrap();
         assert!(
-            cookie.starts_with("connor_token=s3cret;") && cookie.contains("HttpOnly"),
+            cookie.starts_with("connor_token=s3cret;")
+                && cookie.contains("; HttpOnly")
+                && cookie.contains("; SameSite=Strict"),
             "{cookie}"
         );
         assert_eq!(
             call(&gate, "/?token=bad", &[]).await.status(),
             StatusCode::UNAUTHORIZED
+        );
+    }
+
+    async fn send(
+        gate: &AccessGate,
+        method: &str,
+        host: &str,
+        headers: &[(&str, &str)],
+    ) -> StatusCode {
+        let mut req = Request::builder()
+            .method(method)
+            .uri("/api/health")
+            .header("host", host);
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        let app = Router::new()
+            .route(
+                "/api/health",
+                get(|| async { "ok" }).post(|| async { "ok" }),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                gate.clone(),
+                AccessGate::guard,
+            ));
+        app.oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .status()
+    }
+
+    #[tokio::test]
+    async fn requests_from_another_origin_are_refused() {
+        let token = AccessGate::with_token("s3cret");
+        let off = AccessGate::disabled();
+        let host = "127.0.0.1:3001";
+        let auth = (TOKEN_HEADER, "s3cret");
+        for gate in [&token, &off] {
+            // Refused: another port (a worktree dev server), another site, `null`, also
+            // with the right token (the browser sends the cookie to every localhost port).
+            for origin in [
+                "http://127.0.0.1:5174",
+                "http://localhost:3001",
+                "https://evil.example",
+                "null",
+            ] {
+                for method in ["POST", "GET"] {
+                    assert_eq!(
+                        send(gate, method, host, &[auth, ("origin", origin)]).await,
+                        StatusCode::FORBIDDEN,
+                        "{method} {origin}"
+                    );
+                }
+            }
+            assert_eq!(
+                send(
+                    gate,
+                    "POST",
+                    host,
+                    &[auth, ("referer", "http://localhost:20001/app")]
+                )
+                .await,
+                StatusCode::FORBIDDEN,
+                "Referer is the fallback"
+            );
+            let upgrade = [auth, ("connection", "upgrade"), ("upgrade", "websocket")];
+            assert_eq!(
+                send(gate, "GET", host, &upgrade).await,
+                StatusCode::FORBIDDEN,
+                "an upgrade needs an Origin"
+            );
+            // Allowed: the server's own origin, and clients with neither header.
+            let own = ("origin", "http://127.0.0.1:3001");
+            assert_eq!(send(gate, "POST", host, &[auth, own]).await, StatusCode::OK);
+            assert_eq!(send(gate, "GET", host, &[auth, own]).await, StatusCode::OK);
+            assert_eq!(
+                send(
+                    gate,
+                    "POST",
+                    host,
+                    &[auth, ("referer", "http://127.0.0.1:3001/?x=1")]
+                )
+                .await,
+                StatusCode::OK
+            );
+            assert_eq!(
+                send(gate, "POST", host, &[auth]).await,
+                StatusCode::OK,
+                "CLI"
+            );
+            assert_eq!(
+                send(gate, "GET", host, &[auth, ("referer", "http://x.example/")]).await,
+                StatusCode::OK
+            );
+            // Behind the Vite dev proxy the Host stays the dev server's.
+            assert_eq!(
+                send(
+                    gate,
+                    "POST",
+                    "localhost:5173",
+                    &[auth, ("origin", "http://localhost:5173")]
+                )
+                .await,
+                StatusCode::OK
+            );
+        }
+        assert_eq!(
+            send(&token, "POST", host, &[("origin", "http://127.0.0.1:3001")]).await,
+            StatusCode::UNAUTHORIZED,
+            "the Origin check does not replace the token"
         );
     }
 

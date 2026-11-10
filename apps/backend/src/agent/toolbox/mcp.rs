@@ -552,6 +552,7 @@ impl McpServer {
             return Err("`command` is empty".to_string());
         };
         let mut command = tokio::process::Command::new(program);
+        crate::scope::ChildEnv::scrub(command.as_std_mut());
         command
             .args(args)
             .envs(&config.env)

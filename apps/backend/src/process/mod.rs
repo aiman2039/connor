@@ -155,6 +155,7 @@ impl ProcessHelpers {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        crate::scope::ChildEnv::scrub(command.as_std_mut());
         #[cfg(unix)]
         command.process_group(0);
         command
@@ -377,6 +378,24 @@ mod tests {
         let run = ProcessHelpers::run(request(&argv, &dir, 30));
         let _ = tokio::time::timeout(Duration::from_millis(700), run).await;
         assert!(process_ends(&dir.join("pid")).await);
+    }
+
+    #[tokio::test]
+    async fn a_child_never_sees_the_connor_token() {
+        let dir = temp("secrets");
+        let argv = sh("echo \"${CONNOR_TOKEN-unset} ${CONNOR_URL-unset} $KEPT\"");
+        let env = [
+            ("CONNOR_TOKEN".to_string(), "s3cret".to_string()),
+            (
+                "CONNOR_URL".to_string(),
+                "http://127.0.0.1:3001/?token=s3cret".to_string(),
+            ),
+            ("KEPT".to_string(), "kept".to_string()),
+        ];
+        let mut req = request(&argv, &dir, 30);
+        req.env = &env;
+        let output = ProcessHelpers::run(req).await.unwrap();
+        assert_eq!(output.stdout, b"unset unset kept\n");
     }
 
     #[tokio::test]
