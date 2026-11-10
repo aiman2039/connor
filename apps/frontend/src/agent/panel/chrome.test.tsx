@@ -1,0 +1,199 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+import type { AgentThreadView, PromptPreview, RunActionView } from '../../api/types.js';
+import type { PrState } from '../../forge/PrPanel.js';
+import { promptWarning, RULES_BUDGET_TOKENS } from '../agentView.js';
+import type { RunActionsState } from '../RunOutput.js';
+import { Composer } from './Composer.js';
+import { ActionsMenu, StatusStrip } from './StatusStrip.js';
+import { ThreadMenu } from './ThreadHeader.js';
+import type { ComposerState } from './useComposer.js';
+
+const noop = () => undefined;
+const asyncNoop = async () => undefined;
+
+const thread = (over: Partial<AgentThreadView> = {}) =>
+  ({
+    id: 't1',
+    goal: 'goal',
+    scope: 'apps/web',
+    provider: 'anthropic',
+    model: 'm',
+    transcript: [],
+    contextTokens: 12_000,
+    worktree: { path: '.connor-state/worktrees/t1', branch: 'connor/t1', base: 'abcdef0123456', exists: true },
+    ...over,
+  }) as unknown as AgentThreadView;
+
+const action = (name: string, state: RunActionView['state']): RunActionView => ({ name, command: `npm run ${name}`, state, exitCode: null, output: '' });
+
+const runState = (actions: RunActionView[]): RunActionsState => ({ actions, open: null, setOpen: noop, error: '', act: noop });
+
+const prState = (over: Partial<PrState> = {}): PrState => ({
+  forge: {},
+  draft: null,
+  setDraft: noop,
+  panel: null,
+  work: '',
+  error: '',
+  toggleDraft: noop,
+  toggleChecks: noop,
+  loadChecks: asyncNoop,
+  confirm: noop,
+  fix: noop,
+  onPrompt: noop,
+  ...over,
+});
+
+const preview = (over: Partial<PromptPreview> = {}): PromptPreview => ({ userMessage: '', system: '', items: [], totalTokens: 0, wraps: [], promptHooks: [], ...over });
+
+function strip(t: AgentThreadView) {
+  return renderToStaticMarkup(
+    <StatusStrip
+      thread={t}
+      mainId={null}
+      busy=""
+      diff={null}
+      toggleDiff={asyncNoop}
+      removing="idle"
+      setRemoving={noop}
+      removeWorktree={asyncNoop}
+      deleting={null}
+      setDeleting={noop}
+      deleteThread={asyncNoop}
+      setNotes={noop}
+      setInput={noop}
+      onApplied={noop}
+      requestsLabel={null}
+      requestsOpen={false}
+      toggleRequests={noop}
+    />,
+  );
+}
+
+function composer(p: { preview?: PromptPreview | null; plan?: boolean }) {
+  const state = {
+    input: '',
+    images: [],
+    mentionItems: [],
+    popupCommands: [],
+    history: [],
+    hintsOpen: false,
+    composerRef: { current: null },
+  } as unknown as ComposerState;
+  return renderToStaticMarkup(
+    <Composer
+      thread={thread({ plan: p.plan ?? false } as Partial<AgentThreadView>)}
+      busy=""
+      running={false}
+      error=""
+      model={{ label: 'claude-x', title: 'This thread: anthropic claude-x' }}
+      onModel={noop}
+      center={null}
+      setCenter={noop}
+      preview={p.preview ?? null}
+      contextBox={null}
+      setContextBox={noop}
+      saveContext={asyncNoop}
+      composer={state}
+      queued={null}
+      setQueue={noop}
+      setPlan={asyncNoop}
+      stopRun={asyncNoop}
+      submit={noop}
+      pickCommand={noop}
+    />,
+  );
+}
+
+describe('agent panel chrome', () => {
+  it('shows the worktree, GitHub and run rows as one status strip with an Actions menu', () => {
+    const html = strip(thread());
+    expect(html.match(/class="agent-strip"/g)).toHaveLength(1);
+    expect(html).toContain('apps/web');
+    expect(html).toContain('connor/t1');
+    expect(html).toContain('>Diff<');
+    expect(html).toContain('Actions ▾');
+    // The actions are in the closed menu, not in rows of their own.
+    expect(html).not.toContain('Draft PR');
+    expect(html).not.toContain('Copy merge');
+    expect(html).not.toContain('aria-label="GitHub"');
+    expect(html).not.toContain('aria-label="Run actions"');
+  });
+
+  it('has no Actions menu for a thread without a worktree folder', () => {
+    const html = strip(thread({ worktree: null } as Partial<AgentThreadView>));
+    expect(html).toContain('apps/web');
+    expect(html).not.toContain('Actions ▾');
+    expect(html).not.toContain('>Diff<');
+  });
+
+  it('lists merge, apply, run actions and the pull request in the Actions menu', () => {
+    const items = (pr: PrState) =>
+      [...renderToStaticMarkup(<ActionsMenu applying={false} run={runState([action('dev', 'running'), action('test', 'exited')])} pr={pr} close={noop} onCopyMerge={noop} onApply={noop} />).matchAll(/role="menuitem"[^>]*>([^<]*)</g)].map(
+        (m) => m[1],
+      );
+    expect(items(prState())).toEqual(['Copy merge command', 'Apply to main checkout…', 'Stop dev', 'running', 'Start test', 'exited 0', 'Draft PR…']);
+    const linked = prState({ forge: { pr: { repo: 'o/r', number: 7, title: 'x', url: 'u' } } });
+    expect(items(linked).slice(-2)).toEqual(['Push…', 'Checks']);
+  });
+
+  it('puts the model chip beside Plan in the composer footer, without the context pills', () => {
+    const html = composer({});
+    const bar = html.slice(html.indexOf('agent-input-bar'));
+    expect(bar).toContain('aria-label="Model claude-x; open agent settings"');
+    expect(bar.indexOf('agent-model-chip')).toBeLessThan(bar.indexOf('plan-toggle'));
+    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain('prompt-warn');
+  });
+
+  it('keeps a prompt warning in the composer when a prefix or suffix wraps the prompt', () => {
+    const wraps = preview({ wraps: [{ path: '.connor.jsonc', prompt: { userPrefix: 'Be brief.' } }] as unknown as PromptPreview['wraps'] });
+    expect(composer({ preview: wraps })).toMatch(/class="sm ghost prompt-warn"[^>]*>⚠ prefix active</);
+  });
+
+  it('opens the prompt views from Inspect prompt… in the thread menu', () => {
+    const html = renderToStaticMarkup(
+      <ThreadMenu
+        thread={thread()}
+        threads={[]}
+        threadPicker={0}
+        showArchived={false}
+        setShowArchived={noop}
+        mainId={null}
+        labelContext={{ nowMs: 0, scope: '.', mainId: null }}
+        busy=""
+        models={null}
+        threadModel={null}
+        removing="idle"
+        setRemoving={noop}
+        open={asyncNoop}
+        setForkDraft={noop}
+        setNewDraft={noop}
+        refreshModels={asyncNoop}
+        run={asyncNoop}
+        setThread={noop}
+        setNotes={noop}
+        refreshList={asyncNoop}
+        showError={noop}
+        archiveThread={asyncNoop}
+        onDelete={noop}
+        onInspectPrompt={noop}
+        close={noop}
+      />,
+    );
+    expect(html).toMatch(/role="menuitem"[^>]*>Inspect prompt…</);
+  });
+});
+
+describe('promptWarning', () => {
+  it('warns when rules are over budget, then when the prompt is wrapped, else not', () => {
+    expect(promptWarning(null)).toBeNull();
+    expect(promptWarning(preview())).toBeNull();
+    const over = preview({ items: [{ source: 'AGENTS.md', tokens: RULES_BUDGET_TOKENS + 1, rule: true }] as PromptPreview['items'] });
+    expect(promptWarning(over)?.tab).toBe('rules');
+    const wrapped = preview({ wraps: [{ path: 'x', prompt: { systemSuffix: 's' } }] as unknown as PromptPreview['wraps'] });
+    expect(promptWarning(wrapped)).toMatchObject({ tab: 'wraps', label: 'suffix active' });
+  });
+});

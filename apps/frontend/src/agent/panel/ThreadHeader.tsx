@@ -36,13 +36,15 @@ interface Props {
   archiveThread: (id: string, archived: boolean) => Promise<void>;
   /** "Delete thread…": the `/delete` command (it asks to confirm). */
   onDelete: () => void;
+  /** "Inspect prompt…": the context views (message, system, wraps, rules, history). */
+  onInspectPrompt: () => void;
 }
 
 /** The open thread's name and state, a compact thread switcher (`/threads`; the Threads
  * drawer is the main one), fork and new-thread buttons, and the thread actions menu. */
 export function ThreadHeader(p: Props) {
-  const { thread, threads, threadPicker, showArchived, setShowArchived, mainId, labelContext, busy, models, threadModel, removing, setRemoving } = p;
-  const { open, setForkDraft, setNewDraft, refreshModels, run, setThread, setNotes, refreshList, showError, archiveThread, onDelete } = p;
+  const { thread, threads, threadPicker, showArchived, mainId, labelContext, busy, models, threadModel } = p;
+  const { open, setForkDraft, setNewDraft, refreshModels } = p;
   const [menuOpen, setMenuOpen] = useState(false);
   // The open thread's tokens and estimated cost, from its list row.
   const row = thread ? threads.find((t) => t.id === thread.id) : undefined;
@@ -113,84 +115,100 @@ export function ThreadHeader(p: Props) {
         >
           <Icon name="more" />
         </button>
-        {menuOpen && thread && (
-          <div className="agent-menu" role="menu" onMouseLeave={() => setMenuOpen(false)}>
-            <button
-              role="menuitem"
-              disabled={!!busy || !!thread.pending || thread.transcript.length === 0}
-              title="Summarize older turns now (also happens automatically above 150k tokens)"
-              onClick={() => {
-                setMenuOpen(false);
-                void run('Compacting…', () => api.startAgent(thread.id, { compact: {} }));
-              }}
-            >
-              Compact history
-            </button>
-            <button
-              role="menuitem"
-              disabled={!!busy}
-              title="Start a fresh thread with the same scope, goal and summary"
-              onClick={() => {
-                setMenuOpen(false);
-                void api
-                  .handoffAgent(thread.id)
-                  .then(async (fresh) => {
-                    setThread(fresh);
-                    setNotes([`Handed off from ${thread.id}`]);
-                    await refreshList();
-                  })
-                  .catch(showError);
-              }}
-            >
-              Hand off to a fresh thread
-            </button>
-            <button
-              role="menuitem"
-              disabled={!!busy}
-              title="Hide this thread from thread lists; /archive off shows it again"
-              onClick={() => {
-                setMenuOpen(false);
-                void archiveThread(thread.id, !threads.find((t) => t.id === thread.id)?.archived);
-              }}
-            >
-              {threads.find((t) => t.id === thread.id)?.archived ? 'Unarchive thread' : 'Archive thread'}
-            </button>
-            <button
-              role="menuitem"
-              onClick={() => {
-                setMenuOpen(false);
-                setShowArchived((on) => !on);
-              }}
-            >
-              {showArchived ? 'Hide archived threads' : `Show archived threads (${threads.filter((t) => t.archived).length})`}
-            </button>
-            {thread.worktree?.exists && removing === 'idle' && !threads.find((t) => t.id === thread.id)?.delegated_by_call && (
-              <button
-                role="menuitem"
-                disabled={!!busy}
-                title="Delete the worktree folder; the branch is kept"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setRemoving('confirm');
-                }}
-              >
-                Remove worktree…
-              </button>
-            )}
-            <button
-              role="menuitem"
-              disabled={!!busy || !!thread.pending}
-              title="Delete this thread and its worktree folder; the branch is kept"
-              onClick={() => {
-                setMenuOpen(false);
-                onDelete();
-              }}
-            >
-              Delete thread…
-            </button>
-          </div>
-        )}
+        {menuOpen && thread && <ThreadMenu {...p} thread={thread} close={() => setMenuOpen(false)} />}
       </div>
+    </div>
+  );
+}
+
+/** The thread actions menu (the header's ⋯). */
+export function ThreadMenu(p: Props & { thread: AgentThreadView; close: () => void }) {
+  const { thread, threads, busy, showArchived, setShowArchived, removing, setRemoving, run, setThread, setNotes, refreshList, showError, archiveThread, onDelete, onInspectPrompt, close } = p;
+  return (
+    <div className="agent-menu" role="menu" onMouseLeave={close}>
+      <button
+        role="menuitem"
+        title="The message, system prompt, prefix/suffix, rules and history as the model gets them (center pane)"
+        onClick={() => {
+          close();
+          onInspectPrompt();
+        }}
+      >
+        Inspect prompt…
+      </button>
+      <button
+        role="menuitem"
+        disabled={!!busy || !!thread.pending || thread.transcript.length === 0}
+        title="Summarize older turns now (also happens automatically above 150k tokens)"
+        onClick={() => {
+          close();
+          void run('Compacting…', () => api.startAgent(thread.id, { compact: {} }));
+        }}
+      >
+        Compact history
+      </button>
+      <button
+        role="menuitem"
+        disabled={!!busy}
+        title="Start a fresh thread with the same scope, goal and summary"
+        onClick={() => {
+          close();
+          void api
+            .handoffAgent(thread.id)
+            .then(async (fresh) => {
+              setThread(fresh);
+              setNotes([`Handed off from ${thread.id}`]);
+              await refreshList();
+            })
+            .catch(showError);
+        }}
+      >
+        Hand off to a fresh thread
+      </button>
+      <button
+        role="menuitem"
+        disabled={!!busy}
+        title="Hide this thread from thread lists; /archive off shows it again"
+        onClick={() => {
+          close();
+          void archiveThread(thread.id, !threads.find((t) => t.id === thread.id)?.archived);
+        }}
+      >
+        {threads.find((t) => t.id === thread.id)?.archived ? 'Unarchive thread' : 'Archive thread'}
+      </button>
+      <button
+        role="menuitem"
+        onClick={() => {
+          close();
+          setShowArchived((on) => !on);
+        }}
+      >
+        {showArchived ? 'Hide archived threads' : `Show archived threads (${threads.filter((t) => t.archived).length})`}
+      </button>
+      {thread.worktree?.exists && removing === 'idle' && !threads.find((t) => t.id === thread.id)?.delegated_by_call && (
+        <button
+          role="menuitem"
+          disabled={!!busy}
+          title="Delete the worktree folder; the branch is kept"
+          onClick={() => {
+            close();
+            setRemoving('confirm');
+          }}
+        >
+          Remove worktree…
+        </button>
+      )}
+      <button
+        role="menuitem"
+        disabled={!!busy || !!thread.pending}
+        title="Delete this thread and its worktree folder; the branch is kept"
+        onClick={() => {
+          close();
+          onDelete();
+        }}
+      >
+        Delete thread…
+      </button>
     </div>
   );
 }

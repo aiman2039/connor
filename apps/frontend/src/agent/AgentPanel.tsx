@@ -22,13 +22,13 @@ import { commandHandlers as buildCommandHandlers } from './panel/commandHandlers
 import { Composer } from './panel/Composer.js';
 import { keyOf, shownFromIndex, type NewDraft, type SelectionDraft } from './panel/panelLogic.js';
 import { ThreadDialogs } from './panel/ThreadDialogs.js';
+import { StatusStrip } from './panel/StatusStrip.js';
 import { ThreadHeader } from './panel/ThreadHeader.js';
 import { Transcript } from './panel/Transcript.js';
 import { MAIN_KEY, useAgentThread } from './panel/useAgentThread.js';
 import { useCenterViews } from './panel/useCenterViews.js';
 import { useComposer } from './panel/useComposer.js';
 import { useThreadActions } from './panel/useThreadActions.js';
-import { WorktreeBar } from './panel/WorktreeBar.js';
 
 export interface AgentScopeRequest {
   scope: string;
@@ -332,6 +332,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
         showError={showError}
         archiveThread={archiveThread}
         onDelete={() => commandHandlers.delete!([])}
+        onInspectPrompt={() => setCenter(() => 'message')}
       />
 
       {!thread && (
@@ -348,35 +349,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
 
       {thread && (
         <>
-          <div className="agent-meta">
-            <button
-              className={`agent-model-chip${center === 'settings' ? ' on' : ''}`}
-              title={`This thread: ${thread.provider} ${thread.model}. Server default: ${serverLabel || 'checking…'}. Click to change the model.`}
-              aria-label={`Model ${modelLabel(threadModel!)}; open agent settings`}
-              onClick={() => {
-                void refreshModels();
-                setCenter((c) => (c === 'settings' ? null : 'settings'));
-              }}
-            >
-              {modelLabel(threadModel!)} ▾
-            </button>
-            <span className="agent-meta-sep" />
-            <span className="mono">{thread.scope === '.' ? 'repo root' : thread.scope}</span>
-            <span>·</span>
-            <span>{Math.round(thread.contextTokens / 1000)}k tokens</span>
-            {requestsLabel(requests) && (
-              <button
-                className={`sm${requestsOpen ? ' on' : ''}`}
-                title="Changes agents asked for in other components"
-                aria-expanded={requestsOpen}
-                onClick={() => setRequestsOpen((o) => !o)}
-              >
-                {requestsLabel(requests)}
-              </button>
-            )}
-          </div>
-
-          <WorktreeBar
+          <StatusStrip
             thread={thread}
             mainId={mainId}
             busy={busy}
@@ -391,6 +364,9 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
             setNotes={setNotes}
             setInput={setInput}
             onApplied={appliedToMain}
+            requestsLabel={requestsLabel(requests) || null}
+            requestsOpen={requestsOpen}
+            toggleRequests={() => setRequestsOpen((o) => !o)}
           />
 
           <div className="agent-scroll">
@@ -423,7 +399,14 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
             busy={busy}
             running={running}
             error={error}
-            tabs={tabs}
+            model={{
+              label: modelLabel(threadModel!),
+              title: `This thread: ${thread.provider} ${thread.model}. Server default: ${serverLabel || 'checking…'}. Click to change the model.`,
+            }}
+            onModel={() => {
+              void refreshModels();
+              setCenter((c) => (c === 'settings' ? null : 'settings'));
+            }}
             center={center}
             setCenter={setCenter}
             preview={preview}

@@ -213,6 +213,22 @@ export function ruleTokens(preview: Pick<PromptPreview, 'items'>): number {
   return preview.items.filter((i) => i.rule).reduce((sum, i) => sum + i.tokens, 0);
 }
 
+/** The rules budget of the server (`RULES_BUDGET_TOKENS` in `agent/runner.rs`): rules above
+ * it get a warning, since they are re-sent on every model call. */
+export const RULES_BUDGET_TOKENS = 32_000;
+
+/** The composer's prompt warning: a prefix or suffix wraps the prompt, or the rules are over
+ * budget. Its `tab` is the context view that shows why; null when all is plain. */
+export function promptWarning(preview: Pick<PromptPreview, 'items' | 'wraps'> | null): { tab: 'wraps' | 'rules'; label: string; title: string } | null {
+  if (!preview) return null;
+  const rules = ruleTokens(preview);
+  if (rules > RULES_BUDGET_TOKENS) {
+    return { tab: 'rules', label: `rules ~${Math.round(rules / 1000)}k`, title: `Rules use about ${rules} tokens, over the budget of ${RULES_BUDGET_TOKENS}; they are re-sent on every call` };
+  }
+  const wraps = wrapChip(preview);
+  return wraps ? { tab: 'wraps', label: wraps, title: 'A .connor.jsonc puts text around the system prompt or your messages' } : null;
+}
+
 /** Place in thread lists: blocked first, idle last (same order as the server's
  * `ThreadRunStatus::rank`). */
 const ATTENTION_RANK: Record<AgentThreadStatus, number> = { blocked: 0, error: 1, done: 2, working: 3, idle: 4 };

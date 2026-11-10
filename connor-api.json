@@ -19529,10 +19529,52 @@
         "signature": "function ReviewSection({ review, thread, onOpenFile, onSend, busy }: Props)"
       },
       {
-        "path": "apps/frontend/src/agent/RunActionsBar",
+        "path": "apps/frontend/src/agent/RunOutput",
         "kind": "Function",
-        "name": "RunActionsBar",
-        "signature": "function RunActionsBar({ threadId }: { threadId: string })"
+        "name": "RunOutput",
+        "signature": "function RunOutput({ run }: { run: RunActionsState })"
+      },
+      {
+        "path": "apps/frontend/src/agent/RunOutput",
+        "kind": "Function",
+        "name": "useRunActions",
+        "signature": "function useRunActions(threadId: string | null): RunActionsState"
+      },
+      {
+        "path": "apps/frontend/src/agent/RunOutput",
+        "kind": "Interface",
+        "name": "RunActionsState",
+        "signature": "interface RunActionsState"
+      },
+      {
+        "path": "apps/frontend/src/agent/RunOutput::RunActionsState",
+        "kind": "Field",
+        "name": "act",
+        "signature": "act: (a: RunActionView) => void"
+      },
+      {
+        "path": "apps/frontend/src/agent/RunOutput::RunActionsState",
+        "kind": "Field",
+        "name": "actions",
+        "signature": "actions: RunActionView[]"
+      },
+      {
+        "path": "apps/frontend/src/agent/RunOutput::RunActionsState",
+        "kind": "Field",
+        "name": "error",
+        "signature": "error: string"
+      },
+      {
+        "path": "apps/frontend/src/agent/RunOutput::RunActionsState",
+        "kind": "Field",
+        "name": "open",
+        "signature": "open: string | null"
+      },
+      {
+        "path": "apps/frontend/src/agent/RunOutput::RunActionsState",
+        "kind": "Field",
+        "name": "setOpen",
+        "signature": "setOpen: (name: string | null) => void"
       },
       {
         "path": "apps/frontend/src/agent/agentRun",
@@ -19557,6 +19599,12 @@
         "kind": "Constant",
         "name": "NO_LIVE_REPLY",
         "signature": "const NO_LIVE_REPLY: LiveReply"
+      },
+      {
+        "path": "apps/frontend/src/agent/agentView",
+        "kind": "Constant",
+        "name": "RULES_BUDGET_TOKENS",
+        "signature": "const RULES_BUDGET_TOKENS"
       },
       {
         "path": "apps/frontend/src/agent/agentView",
@@ -19671,6 +19719,12 @@
         "kind": "Function",
         "name": "mergeCommand",
         "signature": "function mergeCommand(branch: string): string"
+      },
+      {
+        "path": "apps/frontend/src/agent/agentView",
+        "kind": "Function",
+        "name": "promptWarning",
+        "signature": "function promptWarning(preview: Pick<PromptPreview, 'items' | 'wraps'> | null): { tab: 'wraps' | 'rules'; label: string; title: string } | null"
       },
       {
         "path": "apps/frontend/src/agent/agentView",
@@ -20467,6 +20521,18 @@
         "signature": "function Composer(p: Props)"
       },
       {
+        "path": "apps/frontend/src/agent/panel/StatusStrip",
+        "kind": "Function",
+        "name": "ActionsMenu",
+        "signature": "function ActionsMenu({ applying, run, pr, close, onCopyMerge, onApply }: MenuProps)"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/StatusStrip",
+        "kind": "Function",
+        "name": "StatusStrip",
+        "signature": "function StatusStrip(p: Props)"
+      },
+      {
         "path": "apps/frontend/src/agent/panel/ThreadDialogs",
         "kind": "Function",
         "name": "ThreadDialogs",
@@ -20479,16 +20545,16 @@
         "signature": "function ThreadHeader(p: Props)"
       },
       {
+        "path": "apps/frontend/src/agent/panel/ThreadHeader",
+        "kind": "Function",
+        "name": "ThreadMenu",
+        "signature": "function ThreadMenu(p: Props & { thread: AgentThreadView; close: () => void })"
+      },
+      {
         "path": "apps/frontend/src/agent/panel/Transcript",
         "kind": "Function",
         "name": "Transcript",
         "signature": "function Transcript(p: Props)"
-      },
-      {
-        "path": "apps/frontend/src/agent/panel/WorktreeBar",
-        "kind": "Function",
-        "name": "WorktreeBar",
-        "signature": "function WorktreeBar(p: Props)"
       },
       {
         "path": "apps/frontend/src/agent/panel/browserFiles",
@@ -28161,8 +28227,98 @@
       {
         "path": "apps/frontend/src/forge/PrPanel",
         "kind": "Function",
-        "name": "PrPanel",
-        "signature": "function PrPanel({ threadId, busy, onPrompt }: Props)"
+        "name": "PrChips",
+        "signature": "function PrChips({ forge }: { forge: ThreadForge })"
+      },
+      {
+        "path": "apps/frontend/src/forge/PrPanel",
+        "kind": "Function",
+        "name": "PrDetails",
+        "signature": "function PrDetails({ pr, busy }: { pr: PrState; busy: boolean })"
+      },
+      {
+        "path": "apps/frontend/src/forge/PrPanel",
+        "kind": "Function",
+        "name": "usePrPanel",
+        "signature": "function usePrPanel(threadId: string | null, onPrompt: (text: string) => void): PrState"
+      },
+      {
+        "path": "apps/frontend/src/forge/PrPanel",
+        "kind": "Interface",
+        "name": "PrState",
+        "signature": "interface PrState"
+      },
+      {
+        "path": "apps/frontend/src/forge/PrPanel::PrState",
+        "kind": "Field",
+        "name": "confirm",
+        "signature": "confirm: () => void"
+      },
+      {
+        "path": "apps/frontend/src/forge/PrPanel::PrState",
+        "kind": "Field",
+        "name": "draft",
+        "signature": "draft: (PrDraft & { commit: boolean }) | null"
+      },
+      {
+        "path": "apps/frontend/src/forge/PrPanel::PrState",
+        "kind": "Field",
+        "name": "error",
+        "signature": "error: string"
+      },
+      {
+        "path": "apps/frontend/src/forge/PrPanel::PrState",
+        "kind": "Field",
+        "name": "fix",
+        "signature": "fix: (checkId: number) => void"
+      },
+      {
+        "path": "apps/frontend/src/forge/PrPanel::PrState",
+        "kind": "Field",
+        "name": "forge",
+        "signature": "forge: ThreadForge"
+      },
+      {
+        "path": "apps/frontend/src/forge/PrPanel::PrState",
+        "kind": "Field",
+        "name": "loadChecks",
+        "signature": "loadChecks: () => Promise<void>"
+      },
+      {
+        "path": "apps/frontend/src/forge/PrPanel::PrState",
+        "kind": "Field",
+        "name": "onPrompt",
+        "signature": "onPrompt: (text: string) => void"
+      },
+      {
+        "path": "apps/frontend/src/forge/PrPanel::PrState",
+        "kind": "Field",
+        "name": "panel",
+        "signature": "panel: PrPanelView | null"
+      },
+      {
+        "path": "apps/frontend/src/forge/PrPanel::PrState",
+        "kind": "Field",
+        "name": "setDraft",
+        "signature": "setDraft: (draft: (PrDraft & { commit: boolean }) | null) => void"
+      },
+      {
+        "path": "apps/frontend/src/forge/PrPanel::PrState",
+        "kind": "Field",
+        "name": "toggleChecks",
+        "signature": "toggleChecks: () => void"
+      },
+      {
+        "path": "apps/frontend/src/forge/PrPanel::PrState",
+        "kind": "Field",
+        "name": "toggleDraft",
+        "signature": "toggleDraft: () => void"
+      },
+      {
+        "path": "apps/frontend/src/forge/PrPanel::PrState",
+        "kind": "Field",
+        "name": "work",
+        "signature": "work: string"
       },
       {
         "path": "apps/frontend/src/forge/prChecks",

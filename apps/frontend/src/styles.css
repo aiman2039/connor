@@ -2166,13 +2166,74 @@ button.scope-switch {
 .agent-menu button:hover:not(:disabled) {
   background: var(--hover);
 }
-.agent-meta {
+/* The status row under the thread header (#659): one line; scope and branch shrink first. */
+.agent-strip {
   flex: none;
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   font-size: var(--fs-sm);
   color: var(--faint);
+}
+.agent-strip > * {
+  flex: none;
+}
+.agent-strip .chip {
+  font-size: var(--fs-sm);
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--panel-3);
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.agent-strip .chip.danger-text {
+  color: var(--danger);
+}
+.agent-strip .agent-branch,
+.agent-strip .agent-strip-scope {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-strip-gap {
+  flex: 1 1 0;
+}
+.agent-strip .run-chip {
+  color: var(--ok);
+}
+.agent-menu-label {
+  padding: 6px 8px 2px;
+  font-size: var(--fs-sm);
+  color: var(--faint);
+}
+.agent-menu-row {
+  display: flex;
+}
+.agent-menu-row > button:first-child {
+  flex: 1;
+}
+.agent-menu button.agent-menu-aside {
+  color: var(--muted);
+}
+.agent-menu button.on {
+  color: var(--accent-ink);
+}
+button.sm.prompt-warn {
+  color: var(--warn);
+}
+.agent-input-bar .muted,
+.agent-input-bar .agent-model-chip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-input-bar .agent-model-chip {
+  flex: 0 1 auto;
+  display: block;
 }
 .agent-scroll {
   flex: 1;
@@ -2483,9 +2544,6 @@ button.sm.agent-queued-drop {
   border-radius: 10px;
   background: var(--panel-3);
   color: var(--ink-2);
-}
-.agent-meta button.sm {
-  margin-left: auto;
 }
 .agent-worktree .chip.danger-text {
   color: var(--danger);
@@ -4569,12 +4627,6 @@ button.queue-chat-head:hover {
 .agent-model-chip.on {
   color: var(--accent-ink);
 }
-.agent-meta {
-  align-items: center;
-}
-.agent-meta-sep {
-  flex: 1;
-}
 .agent-branch {
   flex: 1;
   min-width: 0;
@@ -4592,7 +4644,6 @@ button.sm.ghost.on {
   background: var(--panel-3);
   color: var(--ink);
 }
-.agent-ctx-tabs,
 .agent-center-bar .agent-pills {
   display: flex;
   flex-wrap: nowrap;
@@ -4600,11 +4651,9 @@ button.sm.ghost.on {
   overflow-x: auto;
   scrollbar-width: none;
 }
-.agent-ctx-tabs::-webkit-scrollbar,
 .agent-center-bar .agent-pills::-webkit-scrollbar {
   display: none;
 }
-.agent-ctx-tabs .pill,
 .agent-center-bar .pill {
   flex: none;
   min-height: 0;
@@ -4618,15 +4667,10 @@ button.sm.ghost.on {
   white-space: nowrap;
   cursor: pointer;
 }
-.agent-ctx-tabs .pill:hover,
-.agent-ctx-tabs .pill.on,
 .agent-center-bar .pill:hover,
 .agent-center-bar .pill.on {
   background: transparent;
   color: var(--ink);
-}
-.agent-ctx-tabs .pill.warn {
-  color: var(--warn);
 }
 .agent-hints {
   padding: 0 10px 6px;
