@@ -7,7 +7,7 @@ use super::components::{Component, ComponentHelpers};
 use super::deps::DependencyHelpers;
 use super::diagnostic::{Code, Diagnostic, Stage};
 use crate::scip::{ScipGraph, ScipRef, ScipSymbol, SymbolPath};
-use crate::spec::{ClaimIds, Exposed, SPEC_FILE};
+use crate::spec::{ClaimIds, Exposed, SPEC_FILE, Spec};
 
 pub(super) struct ExposeHelpers;
 
@@ -16,12 +16,15 @@ pub(super) struct ExposeHelpers;
 pub(super) struct ExposeOutcome {
     pub(super) findings: Vec<Diagnostic>,
     pub(super) witnesses: Witnesses,
+    /// `expose` claim ids that rest on a `generated` name, and why they are not checked.
+    pub(super) declared: BTreeMap<String, String>,
 }
 
 impl ExposeHelpers {
     /// C0019: a reference from another component to a symbol that the owner's `expose`
     /// list does not cover (one finding per user, owner and symbol), and an `expose` name
-    /// that covers no symbol of its component. A component without `expose` limits nothing.
+    /// that covers no symbol of its component and no `generated` name of its spec (the
+    /// line is then not checked against code). A component without `expose` limits nothing.
     /// References from a component's own descendants do not count: they are inside it.
     ///
     /// The witness of each `expose` line's claim: the hidden uses (on the first line, as
@@ -42,7 +45,13 @@ impl ExposeHelpers {
         if exposing.is_empty() {
             return outcome;
         }
-        outcome.findings = Self::unknown_names(&exposing, folders, graph);
+        let specs: BTreeMap<&str, &Spec> = components
+            .iter()
+            .filter_map(|c| Some((c.folder.as_str(), c.spec.as_ref()?)))
+            .collect();
+        let unknown = Self::unknown_names(&exposing, &specs, folders, graph);
+        outcome.findings = unknown.findings;
+        outcome.declared = unknown.declared;
         let by_id: BTreeMap<&str, &ScipSymbol> =
             graph.symbols.iter().map(|s| (s.id.as_str(), s)).collect();
         let hop = |r: &ScipRef, from: &str, to: &str, path: &SymbolPath| WitnessHop {
@@ -182,12 +191,14 @@ impl ExposeHelpers {
         }
     }
 
-    /// `expose` names that cover no non-test symbol of their component.
+    /// `expose` names that cover no non-test symbol of their component. A name that a
+    /// `generated` line covers is no finding: its line is not checked against code.
     fn unknown_names(
         exposing: &BTreeMap<&str, &[Exposed]>,
+        specs: &BTreeMap<&str, &Spec>,
         folders: &[&str],
         graph: &ScipGraph,
-    ) -> Vec<Diagnostic> {
+    ) -> ExposeOutcome {
         let mut paths: BTreeMap<&str, Vec<SymbolPath>> = BTreeMap::new();
         for symbol in graph.symbols.iter().filter(|s| !s.test) {
             if let Some(owner) = DependencyHelpers::owner(folders, &symbol.file)
@@ -197,14 +208,28 @@ impl ExposeHelpers {
                 paths.entry(owner).or_default().push(path);
             }
         }
-        let mut out = Vec::new();
+        let mut out = ExposeOutcome::default();
         for (folder, expose) in exposing {
             let owned = paths.get(folder).map_or(&[][..], Vec::as_slice);
             for name in *expose {
                 if owned.iter().any(|p| p.is_covered_by(&name.name)) {
                     continue;
                 }
-                out.push(Diagnostic {
+                if let Some(generated) = specs
+                    .get(folder)
+                    .and_then(|spec| spec.generated_for(&name.name))
+                {
+                    let line = ClaimIds::expose_lines(expose)
+                        .into_iter()
+                        .find(|line| line.iter().any(|e| e.line == name.line));
+                    if let Some(line) = line {
+                        out.declared
+                            .entry(ClaimIds::expose(folder, line))
+                            .or_insert_with(|| generated.why(&name.name));
+                    }
+                    continue;
+                }
+                out.findings.push(Diagnostic {
                     file: ComponentHelpers::rel_file(folder, SPEC_FILE),
                     line: Some(name.line),
                     code: Code::C0019,

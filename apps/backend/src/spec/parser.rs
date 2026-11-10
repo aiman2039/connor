@@ -7,7 +7,8 @@ use super::machine::MachineDraft;
 use super::markdown::SpecMarkdown;
 use super::{
     EffectRef, EffectsDecl, Endpoint, EntryPoint, Exposed, Flow, FlowEmit, FlowStep, FolderRef,
-    Machine, PackageRef, PackageRules, Required, Requirement, Spec, SpecAllow, SpecError, StepKind,
+    Generated, Machine, PackageRef, PackageRules, Required, Requirement, Spec, SpecAllow,
+    SpecError, StepKind,
 };
 use crate::scope::ScopeHelpers;
 
@@ -23,6 +24,7 @@ pub struct SpecParser {
     uses: Vec<FolderRef>,
     never: Vec<FolderRef>,
     expose: Vec<Exposed>,
+    generated: Vec<Generated>,
     allows: Vec<SpecAllow>,
     flows: Vec<Flow>,
     machines: Vec<MachineDraft>,
@@ -105,6 +107,7 @@ impl SpecParser {
             uses: Vec::new(),
             never: Vec::new(),
             expose: Vec::new(),
+            generated: Vec::new(),
             allows: Vec::new(),
             flows: Vec::new(),
             machines: Vec::new(),
@@ -217,6 +220,7 @@ impl SpecParser {
                 }
             }
             "expose" => self.expose(line, rest_col, rest),
+            "generated" => self.generated(line, rest_col, rest),
             "stability" => self.stability(line, rest_col, rest),
             "require" => self.require(line, rest_col, rest),
             "entry" => match Self::endpoint(rest) {
@@ -252,7 +256,7 @@ impl SpecParser {
             other => self.error(
                 line,
                 1,
-                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, stability, layer, layers, tag, allow, require, entry, acyclic, flow, machine, holds, or unverified"),
+                &format!("unknown keyword `{other}`; expected component, purpose, uses, never, expose, generated, stability, layer, layers, tag, allow, require, entry, acyclic, flow, machine, holds, or unverified"),
             ),
         }
     }
@@ -463,6 +467,35 @@ impl SpecParser {
         }
     }
 
+    /// `generated <name>, <name> by "<what makes them>"`: names as `expose` writes them.
+    fn generated(&mut self, line: usize, column: usize, rest: &str) {
+        const USAGE: &str = "expected `generated <name>, <name> by \"<what makes them>\"` (a symbol, `Type` or `Type::method`)";
+        let parsed = rest.split_once(" by ").and_then(|(names, by)| {
+            let names: Option<Vec<&str>> = names
+                .split(',')
+                .map(str::trim)
+                .map(|name| name.split("::").all(Self::is_name).then_some(name))
+                .collect();
+            let (by, tail) = Self::quoted(by.trim())?;
+            (tail.trim().is_empty() && !by.trim().is_empty()).then_some((names?, by))
+        });
+        let Some((names, by)) = parsed else {
+            self.error(line, column, USAGE);
+            return;
+        };
+        for name in names {
+            if self.generated.iter().any(|g| g.name == name) {
+                self.error(line, column, &format!("`generated {name}` appears twice"));
+                continue;
+            }
+            self.generated.push(Generated {
+                name: name.to_string(),
+                by: by.clone(),
+                line,
+            });
+        }
+    }
+
     /// Takes the `crate:` / `npm:` entries of a `uses` (`never`: `forbid`) list into the
     /// package rules and returns the folder entries left. A `uses` entry names a whole
     /// package; a `never` entry may name a module (`crate:std::process`).
@@ -575,6 +608,7 @@ impl SpecParser {
                 uses: self.uses,
                 never: self.never,
                 expose: self.expose,
+                generated: self.generated,
                 allows: self.allows,
                 flows: self.flows,
                 machines,
@@ -876,6 +910,53 @@ flow chat
         let errors =
             SpecParser::parse_dsl("component a\nexpose run\nexpose run\n", "a").unwrap_err();
         assert_eq!(errors[0].message, "`expose run` appears twice");
+    }
+
+    #[test]
+    fn generated_lists_names_and_what_makes_them() {
+        let spec = SpecParser::parse_dsl(
+            "component a\ngenerated Greeter::say_hello, HelloRequest by \"tonic-build (build.rs)\"\n",
+            "a",
+        )
+        .unwrap();
+        let names: Vec<(&str, &str, usize)> = spec
+            .generated
+            .iter()
+            .map(|g| (g.name.as_str(), g.by.as_str(), g.line))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("Greeter::say_hello", "tonic-build (build.rs)", 2),
+                ("HelloRequest", "tonic-build (build.rs)", 2)
+            ]
+        );
+        assert!(
+            spec.generated_for("HelloRequest::new").is_some(),
+            "a type covers its members"
+        );
+        assert!(spec.generated_for("HelloRequestX").is_none());
+        assert!(spec.generated_for("Greeter").is_none());
+        for bad in [
+            "generated a",
+            "generated a by",
+            "generated a by \"\"",
+            "generated a by build",
+            "generated a.b by \"x\"",
+            "generated a by \"x\" extra",
+        ] {
+            let errors = SpecParser::parse_dsl(&format!("component a\n{bad}\n"), "a").unwrap_err();
+            assert!(
+                errors[0].message.starts_with("expected `generated"),
+                "{bad}: {errors:?}"
+            );
+        }
+        let errors = SpecParser::parse_dsl(
+            "component a\ngenerated f by \"x\"\ngenerated f by \"y\"\n",
+            "a",
+        )
+        .unwrap_err();
+        assert_eq!(errors[0].message, "`generated f` appears twice");
     }
 
     #[test]

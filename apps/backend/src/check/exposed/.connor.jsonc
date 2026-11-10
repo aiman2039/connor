@@ -1,0 +1,8 @@
+// The expose rule (JSONC)
+{
+  "title": "exposed",
+  "oneLiner": "The expose rule: a component uses only the symbols another component exposes (C0019).",
+  "paragraph": "Part of `connor check`. Reports a use of a symbol that its owner's `expose` list does not cover, and an `expose` name that names no symbol of its component, unless the component declares it `generated` (#641): that line is then `unchecked`. Gives each `expose` line's witness and proposes a first `expose` list (`connor api expose`).",
+  "status": "draft",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "check::exposed"]}]
+}

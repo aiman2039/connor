@@ -43,6 +43,11 @@ impl SpecDiff {
             Direction::Tighten,
         );
         diff.expose(old, new);
+        diff.claims(
+            &Self::generated(old),
+            &Self::generated(new),
+            Direction::Loosen,
+        );
         diff.statements(old, new);
         if old.stability != new.stability {
             let line = match new.stability {
@@ -178,6 +183,14 @@ impl SpecDiff {
         }
     }
 
+    /// A `generated` name removes findings: adding one weakens.
+    fn generated(spec: &Spec) -> BTreeSet<String> {
+        spec.generated
+            .iter()
+            .map(|g| format!("generated {}", g.name))
+            .collect()
+    }
+
     fn requires(spec: &Spec) -> BTreeSet<String> {
         spec.requires
             .iter()
@@ -260,6 +273,7 @@ impl SpecDiff {
             uses: Vec::new(),
             never: Vec::new(),
             expose: Vec::new(),
+            generated: Vec::new(),
             allows: Vec::new(),
             flows: Vec::new(),
             machines: Vec::new(),
@@ -358,6 +372,16 @@ mod tests {
         );
         let diff = SpecDiff::between(Some(&spec("layer a\ntag ui")), &spec(""));
         assert_eq!(diff.weakens, ["removes `layer a`", "removes `tag ui`"]);
+    }
+
+    #[test]
+    fn adding_a_generated_name_weakens_and_removing_one_tightens() {
+        let diff = SpecDiff::between(
+            Some(&spec("generated f by \"build.rs\"")),
+            &spec("generated g by \"build.rs\""),
+        );
+        assert_eq!(diff.weakens, ["adds `generated g`"]);
+        assert_eq!(diff.tightens, ["removes `generated f`"]);
     }
 
     #[test]

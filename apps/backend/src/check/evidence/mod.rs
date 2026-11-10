@@ -35,6 +35,8 @@ struct HoldsOutcome {
 #[derive(Default)]
 pub(super) struct StageExtras {
     pub(super) witnesses: Witnesses,
+    /// Claim ids that rest on a `generated` name, and why they are not checked.
+    pub(super) declared: std::collections::BTreeMap<String, String>,
     /// Whether this check runs the evidence tests.
     pub(super) mode: EvidenceMode,
     pub(super) evidence: EvidenceOutcome,

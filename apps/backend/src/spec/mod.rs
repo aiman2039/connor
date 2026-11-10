@@ -20,6 +20,7 @@
 //! layer app
 //! tag cli
 //! expose CheckCommand, Phase
+//! generated Phase::Gen by "a build script (build.rs)"
 //! stability unstable
 //! uses crate:serde, crate:tokio
 //! never npm:axios
@@ -128,6 +129,12 @@ pub struct Spec {
     pub never: Vec<FolderRef>,
     /// `expose <name>, …`: the only symbols other components may use. Empty: no limit.
     pub expose: Vec<Exposed>,
+    /// `generated <name>, … by "<what makes them>"`: symbols a build script or a macro
+    /// makes, so the index (built without them, #619) does not have them. `flow` and
+    /// `expose` accept them as claims that are not checked against code.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<Generated>>", optional))]
+    pub generated: Vec<Generated>,
     pub allows: Vec<SpecAllow>,
     pub flows: Vec<Flow>,
     pub machines: Vec<Machine>,
@@ -362,6 +369,44 @@ pub struct FolderRef {
 pub struct Exposed {
     pub name: String,
     pub line: usize,
+}
+
+/// One `generated` name: a symbol of the component that a build script or a macro makes
+/// (`function`, `Type`, `Type::method`). A type covers its members.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "SpecGenerated"))]
+pub struct Generated {
+    pub name: String,
+    /// What makes the symbol, as written after `by`.
+    pub by: String,
+    pub line: usize,
+}
+
+impl Generated {
+    /// True when `name` (as a flow step or `expose` writes it) is this symbol or a member
+    /// of it.
+    pub fn covers(&self, name: &str) -> bool {
+        name == self.name
+            || name
+                .strip_prefix(self.name.as_str())
+                .is_some_and(|rest| rest.starts_with("::"))
+    }
+
+    /// Why a claim that rests on this symbol is not checked.
+    pub fn why(&self, name: &str) -> String {
+        format!(
+            "`{name}` is declared `generated` (by {}): not in the index, so this is not verified against code",
+            Quote::text(&self.by)
+        )
+    }
+}
+
+impl Spec {
+    /// The `generated` line that covers `name`.
+    pub fn generated_for(&self, name: &str) -> Option<&Generated> {
+        self.generated.iter().find(|g| g.covers(name))
+    }
 }
 
 /// `allow <code> <target> reason "<text>" [until YYYY-MM-DD] [issue #<n>]`.
