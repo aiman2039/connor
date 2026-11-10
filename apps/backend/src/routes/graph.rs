@@ -861,12 +861,18 @@ impl RouteHelpers {
             // Keep fields this flow does not edit (declaredDeps, inferredEdges, allow).
             let existing = lock.read()?.unwrap_or_default();
             let in_spec = Self::write_purpose(&state.workspace_root, folder, &revised.one_liner)?;
+            // The model's statements go into the spec block as `unverified` lines.
+            crate::spec::StatementWriter::propose(
+                &state.workspace_root,
+                folder,
+                &revised.spec,
+                crate::spec::MODEL_REASON,
+            )?;
             lock.save(&ConnorFolderMeta {
                 title: Some(revised.title.clone()),
                 // The spec `purpose` is the one source when the component has a spec.
                 one_liner: (!in_spec).then(|| revised.one_liner.clone()),
                 paragraph: Some(revised.paragraph.clone()),
-                spec: revised.spec.clone(),
                 status: Some(ComponentStatus::Draft),
                 ..existing
             })?;
@@ -1182,6 +1188,12 @@ mod tests {
         assert_eq!(meta.one_liner.as_deref(), Some("Parses config files"));
         assert_eq!(meta.declared_deps, ["lib"]);
         assert_eq!(meta.status, Some(ComponentStatus::Draft));
+        assert!(meta.spec.is_empty(), "no prose in .connor.jsonc");
+        let spec = std::fs::read_to_string(root.join("core/.connor.md")).unwrap();
+        assert!(
+            spec.contains("unverified \"one\" reason \"proposed by model\""),
+            "{spec}"
+        );
     }
 
     #[tokio::test]

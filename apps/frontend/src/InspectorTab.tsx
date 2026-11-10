@@ -290,7 +290,7 @@ export function InspectorTab({
 
           {selected.spec.length > 0 && (
             <div className="inspector-section">
-              <h4>Spec</h4>
+              <h4>Old notes (not checked)</h4>
               <ul className="spec-list">
                 {selected.spec.map((s, i) => (
                   <li key={i}>{s}</li>

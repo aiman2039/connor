@@ -61,7 +61,7 @@ use serde::Serialize;
 pub use diff::SpecDiff;
 pub use editor::SpecEditor;
 pub use expiry::SpecDate;
-pub use holds::StatementPrompt;
+pub use holds::{MODEL_REASON, StatementPrompt, StatementWriter};
 pub use markdown::{SpecBlock, SpecMarkdown};
 pub use mermaid::{MermaidHelpers, MermaidVerdicts};
 pub use migrate::{MigrateHelpers, MigrateOutcome};
