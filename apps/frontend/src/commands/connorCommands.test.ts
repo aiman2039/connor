@@ -14,6 +14,8 @@ describe('connor command helpers', () => {
     expect(checkUrl('apps/cli/src')).toBe('/api/check?scope=apps%2Fcli%2Fsrc');
     expect(checkUrl('.', 'apps/backend')).toBe('/api/check?component=apps%2Fbackend');
     expect(checkUrl('a', ' ')).toBe('/api/check?scope=a');
+    expect(checkUrl('a', undefined, 't 1')).toBe('/api/check?scope=a&thread=t%201');
+    expect(checkUrl('.', 'apps/backend', 't1')).toBe('/api/check?component=apps%2Fbackend&thread=t1');
   });
 
   it('formats finding locations and stale index notes', () => {

@@ -12,7 +12,7 @@ use crate::agent::{GrantError, GrantHelpers, GrantKind, ScopeView};
 use crate::check::CheckTarget;
 use crate::error::BackendError;
 
-/// `GET /api/check?component=…` or `?scope=…`.
+/// `GET /api/check?component=…` or `?scope=…`, and `&thread=…`.
 #[derive(Debug, Default, Deserialize)]
 pub struct CheckQuery {
     /// A component folder: only its findings (and those of components inside it).
@@ -21,6 +21,9 @@ pub struct CheckQuery {
     /// A folder: only the findings of the component that holds it.
     #[serde(default)]
     pub scope: Option<String>,
+    /// A thread id: check the thread's worktree instead of the main tree.
+    #[serde(default)]
+    pub thread: Option<String>,
 }
 
 impl CheckQuery {
@@ -84,11 +87,13 @@ mod tests {
         let q = CheckQuery {
             component: Some("a".into()),
             scope: Some("b".into()),
+            ..CheckQuery::default()
         };
         assert_eq!(q.target(), Some(CheckTarget::Named("a".into())));
         let q = CheckQuery {
             component: Some(" ".into()),
             scope: Some("b/c".into()),
+            ..CheckQuery::default()
         };
         assert_eq!(q.target(), Some(CheckTarget::Holding("b/c".into())));
         assert_eq!(CheckQuery::default().target(), None);

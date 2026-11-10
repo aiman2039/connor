@@ -5166,6 +5166,12 @@
       },
       {
         "path": "connor_backend::agent::threads::store::ThreadStore",
+        "kind": "Method",
+        "name": "worktree_root",
+        "signature": "pub fn worktree_root(&self, root: &Path, id: &str) -> Result<Option<PathBuf>, StoreError>"
+      },
+      {
+        "path": "connor_backend::agent::threads::store::ThreadStore",
         "kind": "StaticMethod",
         "name": "for_thread_root",
         "signature": "pub fn for_thread_root(thread_root: &Path) -> Self"
@@ -7529,6 +7535,12 @@
         "kind": "StaticMethod",
         "name": "record",
         "signature": "pub fn record(workspace_root: &Path, report: &CheckReport) -> Result<bool, BackendError>"
+      },
+      {
+        "path": "connor_backend::check::history::CheckHistory",
+        "kind": "StaticMethod",
+        "name": "run_all",
+        "signature": "pub fn run_all(workspace_root: &Path, main: Option<&ScipIndex>) -> Result<CheckReport, BackendError>"
       },
       {
         "path": "connor_backend::check::history::CheckHistory",
@@ -14993,6 +15005,12 @@
         "kind": "Field",
         "name": "scope",
         "signature": "pub scope: Option<String>"
+      },
+      {
+        "path": "connor_backend::routes::grants::CheckQuery",
+        "kind": "Field",
+        "name": "thread",
+        "signature": "pub thread: Option<String>"
       },
       {
         "path": "connor_backend::routes::grants::CheckQuery",
