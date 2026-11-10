@@ -2,6 +2,9 @@
 // The others are hand-written; `generated.check.ts` keeps them in step with the server.
 export type {
   AgentDecision,
+  AttentionReport,
+  ThreadAttention,
+  ThreadWorktree,
   AgentRunEnded,
   AgentStartBody,
   AgentWorktree,
@@ -74,6 +77,7 @@ export type {
 } from './generated';
 import type {
   AgentWorktree,
+  ThreadWorktree,
   Approval,
   CheckCoverage,
   CheckException,
@@ -287,6 +291,8 @@ export interface AgentThreadHeader {
   rate_limit?: RateLimit;
   /** Seconds a `working` run has sent no event, once past the server's stall limit. */
   stalled_secs?: number;
+  /** The thread's own git worktree and branch; absent = it works in the main tree. */
+  worktree?: ThreadWorktree;
 }
 
 export interface TokenUsage {

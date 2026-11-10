@@ -5631,6 +5631,108 @@ th.dsm-hot {
   }
 }
 
+/* ---------- Left rail (#665): New thread, nav, Attention ---------- */
+
+.rail-head {
+  align-items: center;
+  padding: 0 6px 0 10px;
+}
+.rail-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rail-new kbd {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  opacity: 0.7;
+}
+.rail-nav {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.rail-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+  padding: 4px 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.rail-item:hover,
+.rail-item.active {
+  background: var(--panel-3);
+  color: var(--ink);
+}
+.attention {
+  flex: none;
+  max-height: 40%;
+  overflow: auto;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--line);
+}
+.attention-head {
+  margin: 0 8px 4px;
+  font-size: var(--fs-sm);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.attention .note {
+  margin: 0 8px;
+}
+.attention-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px 2px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--muted);
+}
+.attention-group.state-blocked .attention-title {
+  color: var(--warn);
+}
+.attention-group.state-error .attention-title {
+  color: var(--danger);
+}
+.attention-group.state-done .attention-title {
+  color: var(--ok);
+}
+.attention-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 8px 3px 16px;
+  text-align: left;
+  background: transparent;
+  cursor: pointer;
+}
+.attention-item:hover,
+.attention-item.active {
+  background: var(--panel-3);
+}
+.attention-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.attention-age {
+  flex: none;
+  font-size: var(--fs-sm);
+  color: var(--faint);
+}
+
 /* ---------- Top bar (#666): serif brand, repo / branch, search, icons ---------- */
 .topbar-left {
   display: flex;
