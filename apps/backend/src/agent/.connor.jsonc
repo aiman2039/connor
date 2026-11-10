@@ -3,10 +3,6 @@
   "title": "agent",
   "oneLiner": "Connor's native agent loop and its scoped tools (read anywhere; gated writes and commands).",
   "paragraph": "Runs model turns through the llm adapters, rebuilds rules + AGENTS chain + goal each call, and executes tools: reads anywhere in the repo, writes inside the scope, approval for out-of-scope writes, .connor.jsonc edits and non-allowlisted commands.",
-  "spec": [
-    "Paths never escape the repo; .git is never writable",
-    "Commands are argv arrays, never shell strings"
-  ],
   "status": "approved",
   "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "agent::"]}]
 }

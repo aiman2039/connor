@@ -3,15 +3,6 @@
   "title": "connor-frontend",
   "oneLiner": "Unified React Flow canvas, Main/Scoped Chat, One-by-One review card, and OAuth/Usage views.",
   "paragraph": "Combines ai-flow's React Flow canvas and progressive disclosure with ai-proxy's OAuth Browser/Device flows, Model selector, Usage/Context logs, and the One-by-One review queue.",
-  "spec": [
-    "Canvas-first dark workspace with ELK orthogonal layout, compact nodes, and layer toggles",
-    "Drill-down from component folders to files and tree-sitter definitions, one level per double-click",
-    "Right dock tabs for Queue, Chat, and Inspector; left drawer with Files, Threads, and Rules tabs",
-    "Lazy file explorer tree that drives the canvas level and the Inspector",
-    "Drill-down React Flow component graph with breadcrumb navigation",
-    "One-by-One staged review queue (answer, edit, comment, expand single item, submit batch)",
-    "Providers OAuth (Browser & Device) + API keys + Usage & Injected Context inspector"
-  ],
   "status": "approved",
   "checks": [
     {"command": ["npm", "--prefix", "apps/frontend", "test"]},

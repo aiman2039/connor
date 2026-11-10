@@ -3,10 +3,5 @@
   "title": "Connor Harness Root",
   "oneLiner": "Scoped Rust agent harness with React Flow canvas and One-by-One review queue.",
   "paragraph": "Root workspace combining an Axum scope-enforcing backend, a CLI, and a React Flow + Bisect UI.",
-  "spec": [
-    "One folder with AGENTS.md or .connor.jsonc equals one component scope",
-    "System prompt rebuilds active AGENTS.md chain on every turn",
-    "One-by-One review queue holds staged answers in memory until Submit Batch"
-  ],
   "status": "approved"
 }

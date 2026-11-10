@@ -3,10 +3,6 @@
   "title": "commands",
   "oneLiner": "One slash-command catalog for the terminal UI and the web UI: specs, parsing, completion and suggestions.",
   "paragraph": "Each command group lives in its own file as a const table; the module lists every group file once. Parsing turns input into a message or a command (`//` escapes a `/`), completion feeds the `/` popups and the palette, and an unknown name gets a 'did you mean' suggestion. Each surface maps command names to its own actions; GET /api/commands serves the catalog to the web.",
-  "spec": [
-    "Names and aliases are unique lowercase words; every command has a summary",
-    "Pure: no I/O, no thread state, no model calls"
-  ],
   "status": "approved",
   "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "commands::"]}]
 }

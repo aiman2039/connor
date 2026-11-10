@@ -52,3 +52,17 @@ impl IntoResponse for BackendError {
         (status, Json(body)).into_response()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scope_approval_required_is_409() {
+        let error = BackendError::ScopeApprovalRequired {
+            path: "b/x.rs".to_string(),
+            scope: "a".to_string(),
+        };
+        assert_eq!(error.into_response().status(), StatusCode::CONFLICT);
+    }
+}

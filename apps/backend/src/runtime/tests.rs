@@ -109,3 +109,12 @@ fn imports_repo_relative_files_only() {
         Err(BackendError::NotFound { .. })
     ));
 }
+
+#[test]
+fn the_same_trace_and_tree_give_the_same_report() {
+    let root = fixture::repo("same");
+    let trace = fixture::capture(true, false);
+    let first = serde_json::to_string(&import(&root, &trace)).unwrap();
+    let second = serde_json::to_string(&import(&root, &trace)).unwrap();
+    assert_eq!(first, second);
+}

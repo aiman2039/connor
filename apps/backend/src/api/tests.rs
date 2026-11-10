@@ -159,3 +159,14 @@ fn baseline_round_trips_and_rejects_other_versions() {
     let err = ApiHelpers::read(&dir).unwrap_err().to_string();
     assert!(err.contains("unsupported version 2"), "{err}");
 }
+
+#[test]
+fn the_baseline_text_is_byte_stable() {
+    let dir = crate::scope::TestRepo::new("api-stable");
+    let write = |folders: &[&str]| {
+        ApiHelpers::write(&dir, &ApiHelpers::surface(&graph(), folders)).unwrap();
+        std::fs::read_to_string(dir.join(BASELINE_FILE)).unwrap()
+    };
+    let first = write(&["src/a", "src/b"]);
+    assert_eq!(first, write(&["src/b", "src/a"]), "same code, same bytes");
+}

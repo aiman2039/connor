@@ -376,8 +376,26 @@ impl TestAttributes {
         }
         attributes
             .iter()
-            .find(|a| a.starts_with("cfg(") && a.as_str() != "cfg(test)")
-            .map(|a| format!("is behind `#[{a}]`; evidence must run on every platform"))
+            .filter(|a| a.starts_with("cfg("))
+            .find(|a| Self::cfg_is_on(a) != Some(true))
+            .map(|a| match Self::cfg_is_on(a) {
+                Some(_) => format!("is behind `#[{a}]`, which is off on this platform"),
+                None => format!("is behind `#[{a}]`, which Connor cannot evaluate"),
+            })
+    }
+
+    /// Whether a `cfg(…)` (spaces removed) is on where Connor runs: `test`, `unix`,
+    /// `windows` and `target_os = "…"`; `None` for any other condition.
+    fn cfg_is_on(cfg: &str) -> Option<bool> {
+        let inner = cfg.strip_prefix("cfg(")?.strip_suffix(')')?;
+        match inner {
+            "test" => Some(true),
+            "unix" => Some(cfg!(unix)),
+            "windows" => Some(cfg!(windows)),
+            _ => inner
+                .strip_prefix("target_os=")
+                .map(|os| os.trim_matches('"') == std::env::consts::OS),
+        }
     }
 }
 
@@ -428,6 +446,17 @@ impl TitledTests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cfg_that_is_on_here_is_fine() {
+        assert_eq!(TestAttributes::cfg_is_on("cfg(test)"), Some(true));
+        assert_eq!(TestAttributes::cfg_is_on("cfg(unix)"), Some(cfg!(unix)));
+        assert_eq!(
+            TestAttributes::cfg_is_on(&format!("cfg(target_os=\"{}\")", std::env::consts::OS)),
+            Some(true)
+        );
+        assert_eq!(TestAttributes::cfg_is_on("cfg(feature=\"x\")"), None);
+    }
 
     #[test]
     fn attributes_tell_a_running_test_from_others() {

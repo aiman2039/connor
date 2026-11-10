@@ -3,10 +3,5 @@
   "title": "process",
   "oneLiner": "Runs a child process with a time limit, a limit on kept output, and a killed process group.",
   "paragraph": "Used by agent commands, hooks and checks. Stdin is written while the output is read, and the whole process group is killed on exit, timeout and cancel.",
-  "spec": [
-    "The child gets its own process group; the group is killed when the run ends",
-    "Keeps only the end of each output stream and counts the bytes it dropped",
-    "Stdin writes and output reads share the time limit"
-  ],
   "status": "approved"
 }

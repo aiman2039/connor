@@ -3,11 +3,5 @@
   "title": "fix",
   "oneLiner": "`connor check --fix`: mechanical fixes for check findings; never decides intent.",
   "paragraph": "Removes unused `uses` entries (C0005) and unused `allow` lines (C0007) from the ```connor block of `.connor.md` (prose and fences are kept), creates draft metadata for C0001 folders with the `connor init` code path, and, only when asked, adds undeclared dependencies to `uses` (C0004). Every other finding needs a human.",
-  "spec": [
-    "Spec edits keep comments, blank lines and order",
-    "A `.connor.md` that does not parse is never edited",
-    "Never adds a folder that the spec lists under `never`",
-    "A dry run writes nothing"
-  ],
   "status": "approved"
 }

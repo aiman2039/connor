@@ -3,11 +3,6 @@
   "title": "check",
   "oneLiner": "Deterministic `connor check` rules over `.connor.jsonc` components.",
   "paragraph": "Walks the repo (git-ignore aware), treats folders with a .connor.jsonc file as components, and reports coded diagnostics (C0001 manifest without .connor.jsonc, C0002 invalid .connor.jsonc). Every finding is an error.",
-  "spec": [
-    "A component is a folder with a .connor.jsonc file",
-    "Output is sorted and byte-stable for the same input",
-    "Every diagnostic fails the check unless allowed"
-  ],
   "status": "approved",
   "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "check::"]}]
 }

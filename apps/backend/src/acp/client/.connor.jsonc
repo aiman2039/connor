@@ -3,11 +3,6 @@
   "title": "client",
   "oneLiner": "Connor as an ACP client: one turn of a user-installed agent CLI through its ACP adapter, behind Connor's scope check.",
   "paragraph": "Starts the instance's adapter (argv, no shell) in the scope folder, pins the session mode that asks for every write and command, maps session updates to agent events, and answers session/request_permission from the scope rules or the user.",
-  "spec": [
-    "Fails closed: no session modes, a missing pinned mode, or leaving it stops the turn",
-    "A permission request nobody answers is refused; allow-always is never sent to the agent",
-    "Never signs in, reads or stores CLI credentials"
-  ],
   "status": "draft",
   "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--test", "acp_client"]}]
 }
