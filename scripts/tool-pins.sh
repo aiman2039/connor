@@ -13,10 +13,12 @@
 #       Download that release's archives and print the `ToolAsset` entries (sha256 from
 #       the download; checked against the upstream checksum file where there is one).
 #       Paste them over the old entries and update `version`.
-#   scripts/tool-pins.sh lock <scip-typescript|scip-python> <version>
+#   scripts/tool-pins.sh lock <tool> <version>
+#       <tool>: scip-typescript, scip-python, claude-agent-acp or codex-acp.
 #       Write apps/backend/src/scip/bun_locks/<tool>.lock for that npm version with the
 #       pinned Bun (fetched like Connor does). Then update the version in
 #       apps/backend/src/scip/bun.rs (and SCIP_TYPESCRIPT_VERSION for scip-typescript).
+#       The ACP adapters never get their optional packages (the vendor's own CLI).
 #
 # Prefer releases at least two weeks old.
 
@@ -135,18 +137,19 @@ pinned_bun() {
 }
 
 lock() {
-  local tool=$1 version=$2 bun_bin dir out
+  local tool=$1 version=$2 bun_bin dir out package omit=()
   case "$tool" in
-    scip-typescript | scip-python) ;;
-    *) die "lock: use scip-typescript or scip-python" ;;
+    scip-typescript | scip-python) package="@sourcegraph/$tool" ;;
+    claude-agent-acp | codex-acp) package="@agentclientprotocol/$tool"; omit=(--omit optional) ;;
+    *) die "lock: use scip-typescript, scip-python, claude-agent-acp or codex-acp" ;;
   esac
   bun_bin=$(pinned_bun)
   dir="$WORK/lock"
   mkdir -p "$dir"
-  printf '{\n  "private": true,\n  "dependencies": {\n    "@sourcegraph/%s": "%s"\n  }\n}\n' \
-    "$tool" "$version" > "$dir/package.json"
-  (cd "$dir" && "$bun_bin" install --ignore-scripts --no-progress --no-summary) \
-    || die "bun install @sourcegraph/$tool@$version failed"
+  printf '{\n  "private": true,\n  "dependencies": {\n    "%s": "%s"\n  }\n}\n' \
+    "$package" "$version" > "$dir/package.json"
+  (cd "$dir" && "$bun_bin" install --ignore-scripts --no-progress --no-summary ${omit[@]+"${omit[@]}"}) \
+    || die "bun install $package@$version failed"
   out="$ROOT/apps/backend/src/scip/bun_locks/$tool.lock"
   cp "$dir/bun.lock" "$out"
   echo "wrote $out ($(grep -c '"sha512-' "$out") packages)"
@@ -157,6 +160,6 @@ case "${1:-}" in
   rust-analyzer) [ $# -eq 2 ] || die "usage: $0 rust-analyzer <tag>"; rust_analyzer "$2" ;;
   bun) [ $# -eq 2 ] || die "usage: $0 bun <version>"; bun "$2" ;;
   scip-go) [ $# -eq 2 ] || die "usage: $0 scip-go <version>"; scip_go "$2" ;;
-  lock) [ $# -eq 3 ] || die "usage: $0 lock <scip-typescript|scip-python> <version>"; lock "$2" "$3" ;;
-  *) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  lock) [ $# -eq 3 ] || die "usage: $0 lock <tool> <version>"; lock "$2" "$3" ;;
+  *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

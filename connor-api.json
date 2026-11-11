@@ -15271,6 +15271,18 @@
         "signature": "pub fn config_var(self) -> &'static str"
       },
       {
+        "path": "connor_backend::llm::instances::InstanceDriver",
+        "kind": "Method",
+        "name": "pinned_adapter",
+        "signature": "pub fn pinned_adapter(self) -> Option<&'static dyn PinnedFetch>"
+      },
+      {
+        "path": "connor_backend::llm::instances::InstanceHost",
+        "kind": "Method",
+        "name": "pinned_adapter",
+        "signature": "pub fn pinned_adapter(&self, _driver: InstanceDriver) -> Option<PathBuf>"
+      },
+      {
         "path": "connor_backend::llm::instances::InstanceHost",
         "kind": "TraitMethod",
         "name": "adapter_version",
@@ -19167,6 +19179,18 @@
       {
         "path": "connor_backend::scip::bun",
         "kind": "Constant",
+        "name": "CLAUDE_AGENT_ACP_BUN",
+        "signature": "pub const CLAUDE_AGENT_ACP_BUN: BunPackage"
+      },
+      {
+        "path": "connor_backend::scip::bun",
+        "kind": "Constant",
+        "name": "CODEX_ACP_BUN",
+        "signature": "pub const CODEX_ACP_BUN: BunPackage"
+      },
+      {
+        "path": "connor_backend::scip::bun",
+        "kind": "Constant",
         "name": "SCIP_PYTHON_BUN",
         "signature": "pub const SCIP_PYTHON_BUN: BunPackage"
       },
@@ -19799,6 +19823,12 @@
         "kind": "StaticMethod",
         "name": "new",
         "signature": "pub fn new(home: &Path, policy: FetchPolicy) -> Self"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "StaticMethod",
+        "name": "present",
+        "signature": "pub fn present(tool: &dyn PinnedFetch) -> Option<PathBuf>"
       },
       {
         "path": "connor_backend::scip::tools::ScipTools",

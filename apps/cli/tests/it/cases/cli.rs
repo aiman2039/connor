@@ -861,12 +861,14 @@ fn tools_list_names_each_pinned_indexer_and_install_fetches_only_what_is_needed(
     assert_eq!(list.status.code(), Some(0), "{list:?}");
     let text = String::from_utf8_lossy(&list.stdout);
     let rows: Vec<&str> = text.lines().collect();
-    assert_eq!(rows.len(), 4, "{text}");
+    assert_eq!(rows.len(), 6, "{text}");
     for (row, (language, tool)) in rows.iter().zip([
         ("rust", "rust-analyzer"),
         ("typescript", "scip-typescript"),
         ("python", "scip-python"),
         ("go", "scip-go"),
+        ("adapter", "claude-agent-acp"),
+        ("adapter", "codex-acp"),
     ]) {
         let words: Vec<&str> = row.split_whitespace().collect();
         assert_eq!(words[..2], [language, tool], "{row}");

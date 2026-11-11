@@ -2,6 +2,8 @@
 //! indexer installed by that Bun from a lockfile kept in this repo
 //! (`bun install --frozen-lockfile --ignore-scripts`: every package version and sha512
 //! is fixed), then started through a small launcher that runs it with that Bun.
+//! The ACP adapters of the Claude and Codex CLI instances use the same install, without
+//! their optional packages (the vendor's own CLI, which the user installs).
 
 use std::path::Path;
 use std::time::Duration;
@@ -48,7 +50,7 @@ pub const BUN: PinnedTool = PinnedTool {
     ],
 };
 
-/// An npm indexer that Bun installs from a fixed lockfile and runs.
+/// An npm program that Bun installs from a fixed lockfile and runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BunPackage {
     /// The program name: the launcher is `node_modules/.bin/<program>`, the install
@@ -61,6 +63,8 @@ pub struct BunPackage {
     pub lock: &'static str,
     /// The script Bun runs, relative to `node_modules`.
     pub entry: &'static str,
+    /// Installs no optional package (`--omit optional`).
+    pub skip_optional: bool,
 }
 
 /// `@sourcegraph/scip-typescript` at [`super::SCIP_TYPESCRIPT_VERSION`].
@@ -70,6 +74,7 @@ pub const SCIP_TYPESCRIPT_BUN: BunPackage = BunPackage {
     package_json: "{\n  \"private\": true,\n  \"dependencies\": {\n    \"@sourcegraph/scip-typescript\": \"0.4.0\"\n  }\n}\n",
     lock: include_str!("bun_locks/scip-typescript.lock"),
     entry: "@sourcegraph/scip-typescript/dist/src/main.js",
+    skip_optional: false,
 };
 
 /// `@sourcegraph/scip-python`: Pyright-based, so it needs no Python either (Connor
@@ -80,6 +85,29 @@ pub const SCIP_PYTHON_BUN: BunPackage = BunPackage {
     package_json: "{\n  \"private\": true,\n  \"dependencies\": {\n    \"@sourcegraph/scip-python\": \"0.6.8\"\n  }\n}\n",
     lock: include_str!("bun_locks/scip-python.lock"),
     entry: "@sourcegraph/scip-python/index.js",
+    skip_optional: false,
+};
+
+/// The ACP adapter of the `claude-cli` driver. Its optional packages are the Claude Code
+/// binaries: the adapter runs the user's own `claude` (`CLAUDE_CODE_EXECUTABLE`).
+pub const CLAUDE_AGENT_ACP_BUN: BunPackage = BunPackage {
+    program: "claude-agent-acp",
+    version: "0.103.0",
+    package_json: "{\n  \"private\": true,\n  \"dependencies\": {\n    \"@agentclientprotocol/claude-agent-acp\": \"0.103.0\"\n  }\n}\n",
+    lock: include_str!("bun_locks/claude-agent-acp.lock"),
+    entry: "@agentclientprotocol/claude-agent-acp/dist/index.js",
+    skip_optional: true,
+};
+
+/// The ACP adapter of the `codex-cli` driver. Its optional packages are the Codex
+/// binaries: the adapter runs the user's own `codex` (`CODEX_PATH`).
+pub const CODEX_ACP_BUN: BunPackage = BunPackage {
+    program: "codex-acp",
+    version: "2.6.0",
+    package_json: "{\n  \"private\": true,\n  \"dependencies\": {\n    \"@agentclientprotocol/codex-acp\": \"2.6.0\"\n  }\n}\n",
+    lock: include_str!("bun_locks/codex-acp.lock"),
+    entry: "@agentclientprotocol/codex-acp/dist/index.js",
+    skip_optional: true,
 };
 
 impl BunPackage {
@@ -118,6 +146,11 @@ impl BunInstall {
         };
         write("package.json", package.package_json)?;
         write("bun.lock", package.lock)?;
+        let omit: &[&str] = if package.skip_optional {
+            &["--omit", "optional"]
+        } else {
+            &[]
+        };
         let argv: Vec<String> = [
             bun.to_string_lossy().as_ref(),
             "install",
@@ -126,8 +159,10 @@ impl BunInstall {
             "--no-progress",
             "--no-summary",
         ]
-        .map(String::from)
-        .to_vec();
+        .iter()
+        .chain(omit)
+        .map(|arg| (*arg).to_string())
+        .collect();
         let output = ProcessHelpers::run_blocking(ProcessRequest {
             argv: &argv,
             cwd: prefix,
@@ -208,6 +243,12 @@ mod tests {
         for (package, npm, at_least) in [
             (SCIP_TYPESCRIPT_BUN, "@sourcegraph/scip-typescript", 5),
             (SCIP_PYTHON_BUN, "@sourcegraph/scip-python", 40),
+            (
+                CLAUDE_AGENT_ACP_BUN,
+                "@agentclientprotocol/claude-agent-acp",
+                100,
+            ),
+            (CODEX_ACP_BUN, "@agentclientprotocol/codex-acp", 20),
         ] {
             let pin = format!("\"{npm}\": \"{}\"", package.version);
             assert!(package.package_json.contains(&pin), "{npm}");
@@ -221,6 +262,21 @@ mod tests {
             SCIP_TYPESCRIPT_BUN.version,
             super::super::SCIP_TYPESCRIPT_VERSION
         );
+        // The vendor CLI binaries are optional packages of the adapters: never installed.
+        for (adapter, vendor) in [
+            (
+                CLAUDE_AGENT_ACP_BUN,
+                "\"@anthropic-ai/claude-agent-sdk-darwin-arm64\"",
+            ),
+            (CODEX_ACP_BUN, "\"@openai/codex-darwin-arm64\""),
+        ] {
+            assert!(adapter.skip_optional, "{}", adapter.program);
+            let optional = adapter.lock.split("\"optionalDependencies\"").nth(1);
+            assert!(
+                optional.is_some_and(|rest| rest.split('}').next().unwrap().contains(vendor)),
+                "{vendor}"
+            );
+        }
     }
 
     #[test]

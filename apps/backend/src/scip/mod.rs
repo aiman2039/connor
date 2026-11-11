@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use background::IndexShared;
 pub use background::LiveIndexStatus;
-pub use bun::{SCIP_PYTHON_BUN, ToolPlace};
+pub use bun::{CLAUDE_AGENT_ACP_BUN, CODEX_ACP_BUN, SCIP_PYTHON_BUN, ToolPlace};
 pub use cache::IndexStatus;
 use cache::{IndexCacheHelpers, IndexError, IndexPlan};
 pub use cached::CachedGraph;

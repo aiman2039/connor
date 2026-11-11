@@ -19,6 +19,10 @@ download is needed:
 
     connor tools list   # each indexer, its version, and where it is (bundled)
 
+The release also carries `codex-acp`, the ACP adapter of the Codex CLI instances.
+`connor tools install claude-agent-acp` fetches the Claude Code adapter (no Node or npm);
+see [CLI instances](agent.md#cli-instances-local-use).
+
 Rust indexing still uses the repo's own toolchain (`rustc`, `cargo`) for the standard
 library and dependencies, and a TypeScript project needs its `node_modules` (`npm ci`) for
 imports to resolve.
