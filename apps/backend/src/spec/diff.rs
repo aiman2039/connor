@@ -30,6 +30,7 @@ impl SpecDiff {
             &Self::requires(new),
             Direction::Tighten,
         );
+        diff.holds_tier(old, new);
         diff.claims(&Self::steps(old), &Self::steps(new), Direction::Tighten);
         diff.claims(&Self::entries(old), &Self::entries(new), Direction::Tighten);
         diff.claims(&Self::guards(old), &Self::guards(new), Direction::Tighten);
@@ -210,6 +211,26 @@ impl SpecDiff {
             .collect()
     }
 
+    /// `require holds <tier>`: a higher tier (or a new line) tightens, a lower one (or no
+    /// line) weakens.
+    fn holds_tier(&mut self, old: &Spec, new: &Spec) {
+        let (before, after) = (
+            old.holds_tier.as_ref().map(|r| r.tier),
+            new.holds_tier.as_ref().map(|r| r.tier),
+        );
+        let text = |tier: Option<super::HoldsTier>| {
+            tier.map_or("no `require holds <tier>`".to_string(), |t| {
+                format!("require holds {}", t.text())
+            })
+        };
+        let line = format!("{} -> {}", text(before), text(after));
+        match before.cmp(&after) {
+            std::cmp::Ordering::Less => self.tightens.push(line),
+            std::cmp::Ordering::Greater => self.weakens.push(line),
+            std::cmp::Ordering::Equal => {}
+        }
+    }
+
     fn requires(spec: &Spec) -> BTreeSet<String> {
         spec.requires
             .iter()
@@ -347,6 +368,7 @@ impl SpecDiff {
             layers: Vec::new(),
             tag_rules: Vec::new(),
             requires: Vec::new(),
+            holds_tier: None,
             entries: Vec::new(),
             guards: Vec::new(),
             holds: Vec::new(),
@@ -530,6 +552,34 @@ mod tests {
         let more = SpecDiff::between(Some(&one), &two);
         assert_eq!(more.weakens, ["adds `expose Config`"]);
         assert!(more.tightens.is_empty());
+    }
+
+    #[test]
+    fn raising_the_required_holds_tier_tightens_and_lowering_it_weakens() {
+        let (none, property, proof) = (
+            spec(""),
+            spec("require holds property"),
+            spec("require holds proof"),
+        );
+        let diff = SpecDiff::between(Some(&property), &proof);
+        assert_eq!(
+            diff.tightens,
+            ["require holds property -> require holds proof"]
+        );
+        assert!(diff.weakens.is_empty());
+        assert_eq!(
+            SpecDiff::between(Some(&proof), &property).weakens,
+            ["require holds proof -> require holds property"]
+        );
+        assert_eq!(
+            SpecDiff::between(Some(&none), &property).tightens,
+            ["no `require holds <tier>` -> require holds property"]
+        );
+        assert_eq!(
+            SpecDiff::between(Some(&proof), &none).weakens,
+            ["require holds proof -> no `require holds <tier>`"]
+        );
+        assert_eq!(SpecDiff::between(Some(&proof), &proof), SpecDiff::default());
     }
 
     #[test]

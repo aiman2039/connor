@@ -137,11 +137,14 @@ pub enum Code {
     /// Weak evidence (a warning): a mutant of a function a `holds` statement's tests reach
     /// survives them (`connor check --mutants`).
     C0038,
+    /// Under a component's `require holds property|proof`: a `holds` statement whose
+    /// evidence is below that tier.
+    C0040,
 }
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 38] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -179,6 +182,7 @@ impl Code {
         Self::C0035,
         Self::C0036,
         Self::C0038,
+        Self::C0040,
     ];
 
     /// The stage that reports this code. C0007 is reported in the later of
@@ -191,7 +195,9 @@ impl Code {
             Self::C0003 | Self::C0006 | Self::C0007 | Self::C0025 => Stage::Intent,
             Self::C0031 => Stage::Metadata,
             Self::C0030 | Self::C0034 => Stage::Intent,
-            Self::C0029 | Self::C0032 | Self::C0033 | Self::C0036 | Self::C0038 => Stage::Flows,
+            Self::C0029 | Self::C0032 | Self::C0033 | Self::C0036 | Self::C0038 | Self::C0040 => {
+                Stage::Flows
+            }
             Self::C0004
             | Self::C0005
             | Self::C0010

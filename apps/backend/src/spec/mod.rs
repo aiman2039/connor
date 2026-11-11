@@ -190,6 +190,11 @@ pub struct Spec {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(as = "Option<Vec<Required>>", optional))]
     pub requires: Vec<Required>,
+    /// `require holds property|proof` (any component): each of its `holds` claims must
+    /// reach at least this evidence tier (else C0040).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub holds_tier: Option<RequiredTier>,
     /// `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a
     /// job). With the root `require flows for entries`, a flow must start at each one.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -362,6 +367,38 @@ impl Requirement {
             Self::Holds => "holds",
         }
     }
+}
+
+/// The least evidence tier that `require holds <tier>` asks of a component's `holds`
+/// claims. A higher tier is stricter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "SpecHoldsTier"))]
+#[serde(rename_all = "snake_case")]
+pub enum HoldsTier {
+    /// A test that uses a property-testing package, or a Kani proof.
+    Property,
+    /// A Kani proof (`by kani …`).
+    Proof,
+}
+
+impl HoldsTier {
+    /// The tier as written after `require holds`.
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Property => "property",
+            Self::Proof => "proof",
+        }
+    }
+}
+
+/// `require holds <tier>` and its line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "SpecRequiredTier"))]
+pub struct RequiredTier {
+    pub tier: HoldsTier,
+    pub line: usize,
 }
 
 /// `require <rule>` and its line.

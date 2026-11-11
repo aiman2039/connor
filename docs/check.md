@@ -26,7 +26,7 @@ The check runs four stages in order and stops after the first stage with finding
 | 1 | metadata | C0001, C0002, C0008, C0009, C0014, C0026, C0031 |
 | 2 | intent | C0003, C0006, C0007, C0025, C0030, C0034 |
 | 3 | dependencies | C0004, C0005, C0010, C0013, C0015, C0019, C0020, C0021, C0022, C0023, C0024, C0027, C0028, C0035 |
-| 4 | flows | C0011, C0012, C0016, C0017, C0018, C0029, C0032, C0033, C0036, C0038 (only `--mutants`) |
+| 4 | flows | C0011, C0012, C0016, C0017, C0018, C0029, C0032, C0033, C0036, C0038 (only `--mutants`), C0040 |
 
 `connor check --all` runs every stage and reports every finding.
 
@@ -47,6 +47,13 @@ the crate folder, in the sandbox and only in a trusted repo. When `cargo-kani` i
 installed, the harness does not run and the claim is `unchecked` (`why` says how to install
 it), never `violated`. The Web UI shows the tier as a chip next to the verdict in the
 claims panel and the inspector's Rules section.
+
+A component may ask for a least tier with `require holds property` or `require holds
+proof` (any component, the root too; once per spec). Each of its own `holds` claims (not
+its children's, not `unverified` lines) must then reach that tier, else C0040 at the
+`holds` line; `proof` meets `property`. A claim without a tier (C0029 or C0030) gets no
+C0040. In the approval of a spec write, a higher tier (or a new line) is `Tightens`, a
+lower one (or a removed line) is `Weakens`.
 
 `connor check --mutants [component]` (#691) is mutation testing of the evidence, opt-in
 and only in a trusted repo. It runs `cargo-mutants` through the same sandbox as
@@ -110,6 +117,7 @@ unused `allow C0004` shows up only once stage 3 runs.
 | C0034 | Under a root `require boundary`, `layer`, `expose`, `effects` or `holds`: a component (not the root) without the line the rule asks for. | Add the line. | Yes (target = the rule, e.g. `boundary`) | No |
 | C0035 | A construct that a `forbid` line names, in the component's own non-test Rust code, at its `file:line`: `unsafe` (block, fn, impl, trait); `panic` (`.unwrap()`, `.expect(…)`, `panic!`, `todo!`, `unimplemented!`, `unreachable!`); `index` (`v[i]`, `&s[1..]`); `blocking_in_async` (a `std::sync` lock guard held across `.await`, or a blocking `std::fs` / `std::thread::sleep` call, in async code). Found with tree-sitter; the SCIP index, when it has the file, confirms the `std` item. | Return an error, use `.get`, drop the guard before `.await`, use `tokio::fs` or `spawn_blocking`. | Yes, only with `until` (target = `<rule>:<file>`, e.g. `panic:a/src/lib.rs`) | No |
 | C0036 | A `guard <from> -> <sink> via <gate>`: a non-test call path from `from` reaches `sink` without passing `gate` (the message has the shortest bypass, `file:line` per call). A guard end that names no function is C0012. | Call the gate on that path, or change the guard. | Yes (target = the sink's folder) | No |
+| C0040 | Under a component's `require holds property` or `require holds proof`: one of its `holds` claims has a lower evidence tier (`example`, or `property` under `proof`). | Add a property test or a Kani harness as a `by` line, write `unverified "…" reason "…"`, or lower the `require holds` line. | No | No |
 | C0038 | Warning, only from `connor check --mutants`: a `cargo-mutants` mutant of a function that the Rust `by` tests of a `holds` statement reach survives those tests (weak evidence). Names the statement, the mutation and the tests that still pass. | Assert on the result of the function, or add a `by` test. | No | No |
 
 The `allow` target is the dependency folder for C0003, C0004, C0005, C0010, C0019 and C0024, the folder

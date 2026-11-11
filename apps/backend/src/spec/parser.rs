@@ -7,8 +7,8 @@ use super::machine::{MachineBlock, MachineDraft};
 use super::markdown::SpecMarkdown;
 use super::{
     EffectRef, EffectsDecl, Endpoint, EntryPoint, Exposed, Flow, FlowEmit, FlowStep, FolderRef,
-    Forbid, ForbidRule, Generated, Guard, Machine, PackageRef, PackageRules, Required, Requirement,
-    Spec, SpecAllow, SpecError, StepKind,
+    Forbid, ForbidRule, Generated, Guard, HoldsTier, Machine, PackageRef, PackageRules, Required,
+    RequiredTier, Requirement, Spec, SpecAllow, SpecError, StepKind,
 };
 use crate::scope::ScopeHelpers;
 
@@ -38,6 +38,7 @@ pub struct SpecParser {
     /// `layer`, `layers` and `tag` lines.
     layers: LayerDraft,
     requires: Vec<Required>,
+    holds_tier: Option<RequiredTier>,
     entries: Vec<EntryPoint>,
     guards: Vec<Guard>,
     /// `holds` and `unverified` lines.
@@ -120,6 +121,7 @@ impl SpecParser {
             packages: PackageRules::default(),
             layers: LayerDraft::default(),
             requires: Vec::new(),
+            holds_tier: None,
             entries: Vec::new(),
             guards: Vec::new(),
             statements: HoldsDraft::default(),
@@ -467,9 +469,22 @@ impl SpecParser {
         }
     }
 
-    /// `require <rule>`: root only, each rule once.
+    /// `require <rule>`: root only, each rule once. `require holds property|proof` is
+    /// valid in any component, once.
     fn require(&mut self, line: usize, column: usize, rest: &str) {
         let words: Vec<&str> = rest.split_whitespace().collect();
+        if let ["holds", tier] = words.as_slice()
+            && let Some(tier) = [HoldsTier::Property, HoldsTier::Proof]
+                .into_iter()
+                .find(|t| t.text() == *tier)
+        {
+            if self.holds_tier.is_some() {
+                self.error(line, 1, "`require holds <tier>` appears twice");
+            } else {
+                self.holds_tier = Some(RequiredTier { tier, line });
+            }
+            return;
+        }
         let Some(rule) = Requirement::ALL
             .into_iter()
             .find(|r| r.text().split(' ').eq(words.iter().copied()))
@@ -477,6 +492,7 @@ impl SpecParser {
             let rules: Vec<String> = Requirement::ALL
                 .iter()
                 .map(|r| format!("`require {}`", r.text()))
+                .chain(["`require holds property`, `require holds proof`".to_string()])
                 .collect();
             self.error(
                 line,
@@ -693,6 +709,7 @@ impl SpecParser {
                 layers: self.layers.layers,
                 tag_rules: self.layers.tag_rules,
                 requires: self.requires,
+                holds_tier: self.holds_tier,
                 entries: self.entries,
                 guards: self.guards,
                 holds: self.statements.holds,
@@ -1213,6 +1230,33 @@ flow chat
         )
         .unwrap_err();
         assert_eq!(errors[0].message, "`require allow until` appears twice");
+    }
+
+    #[test]
+    fn require_holds_tier_is_valid_in_any_component_once() {
+        let spec = SpecParser::parse_dsl("component a\nrequire holds proof\n", "a").unwrap();
+        let required = spec.holds_tier.unwrap();
+        assert_eq!((required.tier, required.line), (HoldsTier::Proof, 2));
+        assert!(spec.requires.is_empty());
+        let spec =
+            SpecParser::parse_dsl("component .\nrequire holds\nrequire holds property\n", ".")
+                .unwrap();
+        assert_eq!(spec.requires[0].rule, Requirement::Holds);
+        assert_eq!(spec.holds_tier.unwrap().tier, HoldsTier::Property);
+        let errors = SpecParser::parse_dsl(
+            "component a\nrequire holds property\nrequire holds proof\n",
+            "a",
+        )
+        .unwrap_err();
+        assert_eq!(errors[0].message, "`require holds <tier>` appears twice");
+        let errors =
+            SpecParser::parse_dsl("component a\nrequire holds example\n", "a").unwrap_err();
+        assert!(
+            errors.iter().any(|e| e
+                .message
+                .contains("`require holds property`, `require holds proof`")),
+            "{errors:?}"
+        );
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! `holds` statements: each `by` line must name one test of the component (or a child)
 //! that runs. C0030 for a `holds` with no `by` line (stage 2), C0029 for a `by` line with
 //! no usable test (stage 4, it needs the index). Whether the tests pass is not checked here.
-//! Each usable test has a tier (`example`, `property`, `proof`); see [`EvidenceTier`].
+//! Each usable test has a tier (`example`, `property`, `proof`); see [`EvidenceTier`]. Under
+//! a component's `require holds property|proof`, a statement below that tier is C0040.
 
 mod claims;
 pub(super) mod explain;
@@ -156,6 +157,14 @@ impl HoldsHelpers {
                 let id = ClaimIds::statement(&component.folder, &holds.text);
                 if let Some(tier) = tier.filter(|_| tests.len() == holds.by.len()) {
                     out.tiers.insert(id.clone(), tier);
+                    if let Some(required) = &spec.holds_tier {
+                        out.findings.extend(tier.below_required(
+                            required,
+                            &file,
+                            &component.folder,
+                            holds,
+                        ));
+                    }
                 }
                 out.targets.insert(id.clone(), targets);
                 out.witnesses.insert(id, tests);
@@ -790,5 +799,60 @@ mod tests {
                 .contains("no `#[kani::proof]` harness `gone`")
         );
         assert_eq!(TitledTests::last_line("it('x', () => {\n\n});\n", 1), 3);
+    }
+
+    #[test]
+    fn a_statement_below_the_required_tier_is_c0040() {
+        let dir = crate::scope::TestRepo::new("holds-required-tier");
+        std::fs::create_dir_all(dir.join("a/web")).unwrap();
+        std::fs::create_dir_all(dir.join("a/src")).unwrap();
+        std::fs::write(
+            dir.join("a/web/x.test.ts"),
+            "it('plain', () => {});\nit('prop', () => {\n  fc.assert(1);\n});\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("a/src/lib.rs"),
+            "#[cfg(kani)]\nmod proofs {\n    #[kani::proof]\n    fn no_overflow() {}\n}\n",
+        )
+        .unwrap();
+        let body = "holds \"plain\"\n  by a/web/x.test.ts \"plain\"\nholds \"prop\"\n  by a/web/x.test.ts \"prop\"\nholds \"proof\"\n  by kani a.proofs::no_overflow\nholds \"broken\"\n  by kani a.gone\nunverified \"later\" reason \"no test\"\n";
+        let graph = crate::scip::ScipGraph {
+            externals: vec![crate::scip::ExternalRef {
+                from_file: "a/web/x.test.ts".to_string(),
+                manager: "npm".to_string(),
+                package: "fast-check".to_string(),
+                path: Vec::new(),
+                from_test: true,
+                line: 3,
+            }],
+            ..crate::scip::ScipGraph::default()
+        };
+        let below = |require: &str| -> Vec<(usize, String)> {
+            let components = [component("a", &format!("component a\n{require}{body}"))];
+            HoldsHelpers::usable_tests(&HoldsCheck {
+                workspace_root: &dir,
+                components: &components,
+                folders: &["a"],
+                graph: &graph,
+            })
+            .findings
+            .into_iter()
+            .filter(|d| d.code == Code::C0040)
+            .map(|d| (d.line.unwrap(), d.target.unwrap()))
+            .collect()
+        };
+        assert!(below("").is_empty(), "no `require holds <tier>`, no C0040");
+        assert_eq!(
+            below("require holds property\n"),
+            [(3, "plain".to_string())],
+            "a proof meets property; a claim with no usable test is C0029 only"
+        );
+        assert_eq!(
+            below("require holds proof\n"),
+            [(3, "plain".to_string()), (5, "prop".to_string())]
+        );
+        assert!(Code::C0040.explain().contains("require holds proof"));
+        assert!(!Code::C0040.allowable());
     }
 }

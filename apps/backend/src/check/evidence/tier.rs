@@ -4,7 +4,9 @@
 
 use serde::Serialize;
 
+use super::super::diagnostic::{Code, Diagnostic, Stage};
 use crate::scip::ScipGraph;
+use crate::spec::{Holds, HoldsTier, RequiredTier};
 
 /// The evidence tier of a `holds` claim.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -48,6 +50,46 @@ impl EvidenceTier {
         } else {
             Self::Example
         }
+    }
+
+    /// True when this tier is at least the one `require holds <tier>` asks for.
+    pub(super) fn meets(self, required: HoldsTier) -> bool {
+        self >= match required {
+            HoldsTier::Property => Self::Property,
+            HoldsTier::Proof => Self::Proof,
+        }
+    }
+
+    /// C0040 when the statement's tier is below the component's `require holds <tier>`.
+    pub(super) fn below_required(
+        self,
+        required: &RequiredTier,
+        file: &str,
+        folder: &str,
+        holds: &Holds,
+    ) -> Option<Diagnostic> {
+        if self.meets(required.tier) {
+            return None;
+        }
+        let needed = required.tier.text();
+        Some(Diagnostic {
+            file: file.to_string(),
+            line: Some(holds.line),
+            code: Code::C0040,
+            message: format!(
+                "`holds \"{}\"` has `{}` evidence; the component says `require holds {needed}` (line {})",
+                holds.text,
+                self.name(),
+                required.line
+            ),
+            help: Some(match required.tier {
+                HoldsTier::Property => "add a `by` test that uses proptest, quickcheck, bolero or fast-check, or a Kani harness (`by kani <folder>.<harness>`)".to_string(),
+                HoldsTier::Proof => "add a Kani harness (`by kani <folder>.<harness>`)".to_string(),
+            }),
+            component: Some(folder.to_string()),
+            target: Some(holds.text.clone()),
+            stage: Stage::Flows,
+        })
     }
 
     fn is_property_package(manager: &str, package: &str) -> bool {
