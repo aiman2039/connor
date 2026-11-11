@@ -27,6 +27,8 @@ struct FakeHost {
     froms: Mutex<Vec<Option<String>>>,
     /// The pool `thread_options` reads (#782).
     pool: Option<crate::llm::ModelPool>,
+    /// The host runs CLI threads (#783).
+    cli: bool,
 }
 
 impl FakeHost {
@@ -40,7 +42,15 @@ impl FakeHost {
             costs: Mutex::default(),
             froms: Mutex::default(),
             pool: None,
+            cli: false,
         })
+    }
+
+    /// A host that runs CLI threads, as `connor serve` does.
+    fn with_cli(root: &Path) -> Arc<Self> {
+        let mut host = Arc::into_inner(Self::new(root, ThreadRunStatus::Done)).unwrap();
+        host.cli = true;
+        Arc::new(host)
     }
 
     /// A host whose pool has a key for Anthropic only.
@@ -148,6 +158,10 @@ impl ThreadHost for FakeHost {
 
     fn pool(&self) -> Option<&crate::llm::ModelPool> {
         self.pool.as_ref()
+    }
+
+    fn runs_cli(&self) -> bool {
+        self.cli
     }
 }
 
@@ -1120,8 +1134,16 @@ fn a_child_model_is_checked_against_the_managed_locks() {
     assert!(err.contains("`model.name` is locked to `m`"), "{err}");
     let err = choose(json!({ "provider": "openai" })).unwrap_err();
     assert!(err.contains("`model.provider` is locked"), "{err}");
+    // A CLI instance (#783) passes the same locks.
     let err = choose(json!({ "provider": "cli:claude" })).unwrap_err();
-    assert!(err.contains("CLI instance"), "{err}");
+    assert!(err.contains("`model.provider` is locked"), "{err}");
+    assert_eq!(
+        ThreadTools::child_model(&json!({ "provider": "cli:claude" }), None),
+        Ok(Some(ChildModel {
+            provider: Some("cli:claude".to_string()),
+            model: None,
+        }))
+    );
     // No managed file: any API model.
     assert!(ThreadTools::child_model(&json!({ "model": "other" }), None).is_ok());
 }
@@ -1146,6 +1168,104 @@ async fn spawn_thread_takes_a_model_for_the_child() {
         (child.provider.as_str(), child.model.as_str()),
         ("openai", "gpt-x")
     );
+}
+
+/// #783: a child on a CLI instance needs a host that runs CLI threads, and each of its
+/// runs (spawn or prompt) counts toward the user's CLI run cap (default 10).
+#[tokio::test]
+async fn cli_children_run_only_on_a_cli_host_and_count_toward_the_run_cap() {
+    let cli = json!({ "provider": "cli:fake" });
+    let mut lead = Lead::new(vec![
+        calls(vec![spawn_with("s1", "b", cli.clone())]),
+        text("ok"),
+    ]);
+    let tui = FakeHost::new(&lead.root, ThreadRunStatus::Done);
+    lead.send(Some(&*tui)).await;
+    let (content, is_error) = &lead.results()[0];
+    assert!(
+        *is_error && content.contains("does not run CLI threads"),
+        "{content}"
+    );
+    assert!(lead.children().is_empty());
+
+    let mut lead = Lead::new(vec![
+        calls(vec![
+            spawn_with("s1", "b", cli.clone()),
+            spawn_with("s2", "c1", cli.clone()),
+            prompt_call("p1", "kid"),
+            spawn_with("s3", "c2", json!({})),
+        ]),
+        text("ok"),
+    ]);
+    lead.child("kid", "a", None);
+    let mut kid = ThreadStore::new(&lead.root).header("kid").unwrap();
+    kid.provider = "cli:fake".to_string();
+    ThreadStore::new(&lead.root).set_header(&kid).unwrap();
+    let states = crate::agent::CliStates::new(&lead.root);
+    for _ in 0..8 {
+        states.take_cli_run("lead", 10).unwrap();
+    }
+    let host = FakeHost::with_cli(&lead.root);
+    lead.send(Some(&*host)).await;
+    let results = lead.results();
+    assert!(!results[0].1, "{}", results[0].0);
+    assert!(!results[1].1, "{}", results[1].0);
+    assert!(
+        results[2].1 && results[2].0.contains("CLI run cap reached"),
+        "{}",
+        results[2].0
+    );
+    assert!(
+        !results[3].1,
+        "an API child does not count: {}",
+        results[3].0
+    );
+    assert_eq!(states.cli_runs("lead"), 10);
+    let providers: Vec<String> = lead.children().into_iter().map(|h| h.provider).collect();
+    assert_eq!(
+        providers.iter().filter(|p| *p == "cli:fake").count(),
+        3,
+        "kid and two new CLI children: {providers:?}"
+    );
+}
+
+#[test]
+fn the_cli_run_cap_is_ten_unless_the_user_sets_it() {
+    assert_eq!(ThreadTools::cli_run_cap(None), 10);
+    assert_eq!(ThreadTools::cli_run_cap(Some("3")), 3);
+    assert_eq!(ThreadTools::cli_run_cap(Some("0")), 0);
+    for bad in ["-1", "lots", "2.5", "off"] {
+        assert_eq!(ThreadTools::cli_run_cap(Some(bad)), 10, "{bad}");
+    }
+    // A user-level key: a repo file cannot set it.
+    let home = crate::scope::TestRepo::new("lead-cli-cap-home");
+    let root = crate::scope::TestRepo::new("lead-cli-cap-repo");
+    std::fs::create_dir_all(home.join(".connor")).unwrap();
+    std::fs::create_dir_all(root.join(".connor")).unwrap();
+    std::fs::write(
+        root.join(".connor.jsonc"),
+        r#"{ "threads": { "cliRuns": 1000 } }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".connor/settings.local.jsonc"),
+        r#"{ "threads": { "cliRuns": 500 } }"#,
+    )
+    .unwrap();
+    let key = LayeredSettings::key_of_env(CLI_RUNS_ENV).unwrap();
+    let resolve = || {
+        LayeredSettings::load(Some(&home), &root)
+            .unwrap()
+            .resolve(key, &|_| None)
+            .value
+    };
+    assert_eq!(resolve(), None, "repo files are ignored");
+    std::fs::write(
+        home.join(".connor/settings.jsonc"),
+        r#"{ "threads": { "cliRuns": 4 } }"#,
+    )
+    .unwrap();
+    assert_eq!(resolve().as_deref(), Some("4"));
 }
 
 fn spawn_with(id: &str, component: &str, extra: Value) -> (String, &'static str, Value) {
@@ -1342,20 +1462,38 @@ fn thread_options_follows_the_managed_locks_and_the_cost_cap() {
     rows[0].cost.micro_usd = Some(3_000_000);
     let children: Vec<&ThreadSummary> = rows.iter().collect();
     let locks = settings.managed_locks();
-    let options = |cap: Option<u64>| {
+    let options_with = |cap: Option<u64>, settings: Option<&LayeredSettings>, cli_runs| {
         ThreadTools::options(&OptionsInput {
             lead: &lead,
             pool: Some(&pool),
-            settings: Some(&settings),
+            settings,
             locked_model: locks
                 .iter()
                 .find(|l| l.key == "model.name")
                 .map(|l| l.value.as_str()),
             children: &children,
             cap,
+            cli_runs,
             plan: false,
         })
     };
+    let options = |cap: Option<u64>| options_with(cap, Some(&settings), Some((0, 10)));
+    let text = options(Some(10_000_000));
+    // The managed provider lock refuses CLI instances too (#783).
+    assert!(
+        text.contains("- CLI instances (`cli:<id>`): `model.provider` is locked"),
+        "{text}"
+    );
+    // Without a lock: the CLI run cap, or a host that runs no CLI threads.
+    let text = options_with(None, None, Some((3, 10)));
+    assert!(text.contains("3 of the user's 10 CLI runs used"), "{text}");
+    let text = options_with(None, None, Some((10, 10)));
+    assert!(
+        text.contains("CLI run cap reached (10 of the user's 10 runs)"),
+        "{text}"
+    );
+    let text = options_with(None, None, None);
+    assert!(text.contains("this frontend does not run them"), "{text}");
     let text = options(Some(10_000_000));
     assert!(
         text.contains("- `anthropic`: only `m` (managed lock)"),

@@ -16,6 +16,9 @@
 //!   interrupted; open thread <id>", never an allow. A restart loses the call with the
 //!   adapter process: the waiting children are kept in `<id>.delegating.json`, and the
 //!   caller's next turn starts with the interrupted result.
+//! - A lead on a CLI instance (#783) also gets the lead tools here (see [`lead`]).
+
+mod lead;
 
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
@@ -65,6 +68,9 @@ pub(super) struct TurnDelegates {
     pub calls: Mutex<TurnCalls>,
     /// Signalled when a call ends (an overlapping call may go on).
     pub ended: Notify,
+    /// The caller is a lead (a root thread with `orchestrate`, #783): it gets the lead
+    /// tools too.
+    pub lead: bool,
 }
 
 /// The `delegate` calls of the turn so far.
@@ -72,6 +78,8 @@ pub(super) struct TurnDelegates {
 pub(super) struct TurnCalls {
     /// Calls that passed the target and depth checks.
     pub started: usize,
+    /// `spawn_thread` and `prompt_thread` calls of a lead (#783).
+    pub lead_starts: usize,
     /// Components of the children that run now, with their thread ids.
     pub running: Vec<(String, String)>,
 }
@@ -93,6 +101,15 @@ impl DelegateReply {
 
     fn interrupted(child: &str) -> Self {
         Self::error(format!("delegation interrupted; open thread {child}"))
+    }
+
+    fn into_result(self) -> CallToolResult {
+        let content = vec![ContentBlock::text(self.text)];
+        if self.is_error {
+            CallToolResult::error(content)
+        } else {
+            CallToolResult::success(content)
+        }
     }
 }
 
@@ -252,6 +269,17 @@ impl TurnDelegates {
     /// The note for the first prompt after a restart cut `delegate` calls of `parent`
     /// short; the list is cleared. `None` when no call was cut.
     pub(super) fn interrupted_note(main_root: &std::path::Path, parent: &str) -> Option<String> {
+        let notes: Vec<String> = [
+            Self::delegate_note(main_root, parent),
+            lead::wait_note(main_root, parent),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        (!notes.is_empty()).then(|| notes.join("\n\n"))
+    }
+
+    fn delegate_note(main_root: &std::path::Path, parent: &str) -> Option<String> {
         let states = CliStates::new(main_root);
         let children = states.waiting_children(parent);
         if children.is_empty() {
@@ -312,7 +340,11 @@ impl ServerHandler for DelegateTool {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        Ok(ListToolsResult::with_all_items(vec![Self::tool()]))
+        let mut tools = vec![Self::tool()];
+        if self.turn.lead {
+            tools.extend(lead::tools());
+        }
+        Ok(ListToolsResult::with_all_items(tools))
     }
 
     async fn call_tool(
@@ -320,6 +352,12 @@ impl ServerHandler for DelegateTool {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
+        if self.turn.lead && crate::agent::LeadCall::is_tool(&request.name) {
+            let input = Value::Object(request.arguments.unwrap_or_default());
+            let stopped = context.ct.cancelled_owned();
+            let reply = self.turn.lead_tool(&request.name, &input, stopped).await;
+            return Ok(reply.into_result().into());
+        }
         if request.name != "delegate" {
             return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "unknown tool `{}`",
@@ -342,13 +380,7 @@ impl ServerHandler for DelegateTool {
             }
             _ => DelegateReply::error("missing string argument `component` or `task`"),
         };
-        let content = vec![ContentBlock::text(reply.text)];
-        Ok(if reply.is_error {
-            CallToolResult::error(content)
-        } else {
-            CallToolResult::success(content)
-        }
-        .into())
+        Ok(reply.into_result().into())
     }
 }
 
@@ -457,16 +489,16 @@ mod tests {
     use crate::llm::{ContentBlock as LlmBlock, Message, Role};
 
     /// Children's runs: `working` until the test ends them, or done at once with `auto`.
-    struct FakeHost {
+    pub(super) struct FakeHost {
         root: PathBuf,
         auto: bool,
-        states: Mutex<HashMap<String, ThreadRunStatus>>,
+        pub(super) states: Mutex<HashMap<String, ThreadRunStatus>>,
         spawned: Mutex<Vec<String>>,
-        signal: watch::Sender<u64>,
+        pub(super) signal: watch::Sender<u64>,
     }
 
     impl FakeHost {
-        fn new(root: &Path, auto: bool) -> Arc<Self> {
+        pub(super) fn new(root: &Path, auto: bool) -> Arc<Self> {
             Arc::new(Self {
                 root: root.to_path_buf(),
                 auto,
@@ -476,12 +508,12 @@ mod tests {
             })
         }
 
-        fn spawned(&self) -> Vec<String> {
+        pub(super) fn spawned(&self) -> Vec<String> {
             self.spawned.lock().unwrap().clone()
         }
 
         /// Ends the child's run with `reply` as its last message.
-        fn finish(&self, id: &str, status: ThreadRunStatus, reply: &str) {
+        pub(super) fn finish(&self, id: &str, status: ThreadRunStatus, reply: &str) {
             let store = ThreadStore::new(&self.root);
             let (_, mut thread, saved) = store.load(id).unwrap();
             thread.messages.push(Message {
@@ -530,7 +562,7 @@ mod tests {
             _: &str,
             _: String,
         ) -> HostFuture<'_, Result<crate::agent::QueueOutcome, String>> {
-            Box::pin(async { Err("not used".to_string()) })
+            Box::pin(async { Ok(crate::agent::QueueOutcome::Queued { position: 1 }) })
         }
 
         fn rows(&self) -> Result<Vec<ThreadSummary>, String> {
@@ -549,11 +581,15 @@ mod tests {
         fn changes(&self) -> watch::Receiver<u64> {
             self.signal.subscribe()
         }
+
+        fn runs_cli(&self) -> bool {
+            true
+        }
     }
 
     /// Components `a`, `a/b`, `a/b/x`, `a/c`; a saved CLI thread `p` on `a` (delegated
     /// `depth` levels deep).
-    fn repo(depth: usize) -> crate::scope::TestRepo {
+    pub(super) fn repo(depth: usize) -> crate::scope::TestRepo {
         let repo = crate::scope::TestRepo::new("cli-delegate").canonical();
         for dir in ["a", "a/b", "a/b/x", "a/c"] {
             std::fs::create_dir_all(repo.join(dir)).unwrap();
@@ -599,7 +635,7 @@ mod tests {
         repo
     }
 
-    fn turn(root: &Path, host: Arc<FakeHost>, wait: Duration) -> Arc<TurnDelegates> {
+    pub(super) fn turn(root: &Path, host: Arc<FakeHost>, wait: Duration) -> Arc<TurnDelegates> {
         Arc::new(TurnDelegates {
             host,
             main_root: root.to_path_buf(),
@@ -610,6 +646,7 @@ mod tests {
             wait_limit: wait,
             calls: Mutex::default(),
             ended: Notify::new(),
+            lead: false,
         })
     }
 
