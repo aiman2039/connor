@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
-import { packTokens, ruleTokens } from './agentView.js';
+import { packTokens, ruleTokens, togglePart, toggleable } from './agentView.js';
+import { partKind } from './panel/ScopePreview.js';
 import { customModel, groupModels, keyedProviders, lockReason, modelLabel, sameModel } from '../api/agentModels.js';
 import { AgentStatusView } from './AgentStatusView.js';
 import { ProvidersSection } from '../providers/ProvidersSection.js';
@@ -32,6 +33,8 @@ interface Props {
   onPickModel: (choice: AgentModelChoice) => Promise<void>;
   onCompact: () => void;
   onSaveSummary: (summary: string) => Promise<void>;
+  /** Saves the parts turned off and the files pinned for this thread (#728). */
+  onPromptParts: (off: string[], pins: string[]) => Promise<void>;
   /** For the help view (`/help`). */
   commands: CommandCatalog | null;
   /** `/help <command>`: the command shown first. */
@@ -45,7 +48,7 @@ interface Props {
 }
 
 /** The agent's context and settings, roomy, in the center pane where the chart is. */
-export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, commands, helpFocus, summaryEdit = 0, providersFocus = null, onProvidersChanged = () => {} }: Props) {
+export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTab, onClose, onPickModel, onCompact, onSaveSummary, onPromptParts, commands, helpFocus, summaryEdit = 0, providersFocus = null, onProvidersChanged = () => {} }: Props) {
   // Escape goes back to the chart, unless a menu is open or the user is typing.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -72,6 +75,9 @@ export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTa
         <button className="icon ghost" title="Back to the chart (Esc)" aria-label="Close agent view" onClick={onClose}>
           ✕
         </button>
+        <span className="agent-pills-label" title="What this thread's model gets: message, system prompt, scope pack, prefix/suffix, rules, history">
+          Context for {thread.scope === '.' ? 'repo root' : thread.scope}
+        </span>
         <div className="agent-pills" role="tablist" aria-label="Agent views">
           {all.map((t) => (
             <button key={t.id} role="tab" aria-selected={tab === t.id} className={`pill${tab === t.id ? ' on' : ''}`} title={t.title} onClick={() => onTab(t.id)}>
@@ -93,7 +99,7 @@ export function AgentCenterView({ tab, tabs, thread, preview, models, busy, onTa
         ) : !preview && tab !== 'history' ? (
           <div className="muted">Loading…</div>
         ) : (
-          <ContextView tab={tab} thread={thread} preview={preview} busy={busy} onCompact={onCompact} onSaveSummary={onSaveSummary} summaryEdit={summaryEdit} />
+          <ContextView tab={tab} thread={thread} preview={preview} busy={busy} onCompact={onCompact} onSaveSummary={onSaveSummary} onPromptParts={onPromptParts} summaryEdit={summaryEdit} />
         )}
       </div>
     </div>
@@ -107,6 +113,7 @@ function ContextView({
   busy,
   onCompact,
   onSaveSummary,
+  onPromptParts,
   summaryEdit,
 }: {
   tab: ContextTab;
@@ -115,8 +122,14 @@ function ContextView({
   busy: string;
   onCompact: () => void;
   onSaveSummary: (summary: string) => Promise<void>;
+  onPromptParts: (off: string[], pins: string[]) => Promise<void>;
   summaryEdit: number;
 }) {
+  const parts = thread.promptParts ?? { off: [], pins: [] };
+  const toggle = (item: PromptPreview['items'][number]) =>
+    toggleable(item) ? (
+      <PartSwitch item={item} disabled={!!busy} onToggle={() => void onPromptParts(togglePart(parts.off, item.source), parts.pins)} />
+    ) : null;
   const [draft, setDraft] = useState<string | null>(null);
   useEffect(() => setDraft(null), [thread.id]);
   // `/summary edit`: open the editor with the current summary.
@@ -172,17 +185,20 @@ function ContextView({
     return (
       <section className="agent-center-section">
         <h2>System prompt · ~{preview.totalTokens} tokens</h2>
+        <p className="muted">Turn rules and pack sections off for this thread, or pin a file. The prompt changes only when you change these, so the prompt cache stays valid.</p>
         <table className="agent-center-table">
           <tbody>
             {preview.items.map((i) => (
-              <tr key={i.source}>
+              <tr key={i.source} className={i.off ? 'prompt-part-off' : undefined}>
                 <td className="mono">{i.source}</td>
                 <td className="muted">~{i.tokens}</td>
-                <td className="muted">{i.rule ? 'rule' : i.pack ? 'pack' : ''}</td>
+                <td className="muted">{partKind(i)}</td>
+                <td>{toggle(i)}</td>
               </tr>
             ))}
           </tbody>
         </table>
+        <PinnedFiles pins={parts.pins} busy={!!busy} onPins={(pins) => onPromptParts(parts.off, pins)} />
         <h3>Full text</h3>
         <pre className="agent-center-pre">{preview.system}</pre>
       </section>
@@ -198,16 +214,17 @@ function ContextView({
           <>
             <p className="muted">
               Built on the server when the thread started, the same way for chart, file-tree and CLI starts. Each section has a token budget; a cut list names the
-              tools that read the rest. It does not change during the thread.
+              tools that read the rest. When the scope's .connor.jsonc or .connor.md or the code index changes, it is built again and the next message gets a note.
             </p>
             <table className="agent-center-table">
               <tbody>
                 {preview.items
                   .filter((i) => i.pack)
                   .map((i) => (
-                    <tr key={i.source}>
+                    <tr key={i.source} className={i.off ? 'prompt-part-off' : undefined}>
                       <td className="mono">{i.source}</td>
                       <td className="muted">~{i.tokens}</td>
+                      <td>{toggle(i)}</td>
                     </tr>
                   ))}
               </tbody>
@@ -251,14 +268,78 @@ function ContextView({
           {preview.items
             .filter((i) => i.rule)
             .map((i) => (
-              <tr key={i.source}>
+              <tr key={i.source} className={i.off ? 'prompt-part-off' : undefined}>
                 <td className="mono">{i.source}</td>
                 <td className="muted">~{i.tokens}</td>
+                <td>{toggle(i)}</td>
               </tr>
             ))}
         </tbody>
       </table>
     </section>
+  );
+}
+
+/** On/off for one part of this thread's system prompt (#728). */
+function PartSwitch({ item, disabled, onToggle }: { item: PromptPreview['items'][number]; disabled: boolean; onToggle: () => void }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={!item.off}
+      aria-label={`Send ${item.source}`}
+      className={`pill sm${item.off ? '' : ' on'}`}
+      disabled={disabled}
+      title={item.off ? 'Off for this thread: not sent. Click to send it again.' : 'Sent. Click to leave it out of this thread.'}
+      onClick={onToggle}
+    >
+      {item.off ? 'Off' : 'On'}
+    </button>
+  );
+}
+
+/** Files pinned into this thread's system prompt, as they were when pinned (#728). */
+function PinnedFiles({ pins, busy, onPins }: { pins: string[]; busy: boolean; onPins: (pins: string[]) => Promise<void> }) {
+  const [path, setPath] = useState('');
+  const add = () => {
+    const p = path.trim();
+    if (!p || busy) return;
+    void onPins([...pins, p]).then(() => setPath(''));
+  };
+  return (
+    <>
+      <h3>Pinned files</h3>
+      {pins.length === 0 && <p className="muted">None. A pinned file goes into the system prompt as it is when you pin it (at most 8 files, 16 KB each).</p>}
+      {pins.length > 0 && (
+        <table className="agent-center-table">
+          <tbody>
+            {pins.map((p) => (
+              <tr key={p}>
+                <td className="mono">{p}</td>
+                <td>
+                  <button className="sm ghost" disabled={busy} aria-label={`Unpin ${p}`} onClick={() => void onPins(pins.filter((x) => x !== p))}>
+                    Unpin
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className="prompt-pin-row">
+        <input
+          value={path}
+          placeholder="Repo path, e.g. docs/agent.md"
+          aria-label="File to pin"
+          onChange={(e) => setPath(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') add();
+          }}
+        />
+        <button disabled={busy || !path.trim()} onClick={add}>
+          Pin
+        </button>
+      </div>
+    </>
   );
 }
 

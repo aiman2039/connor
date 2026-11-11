@@ -43,6 +43,8 @@ export interface AgentScopeRequest {
   ask?: boolean;
   /** Open the new-thread dialog (scope, goal, model) instead of starting one. */
   newThread?: boolean;
+  /** The new-thread dialog's title ("Context for this component", #728). */
+  title?: string;
 }
 
 /** A command from the ⌘K palette: run `line`, or put it in the composer for its arguments. */
@@ -157,7 +159,9 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
       previewOpen ? 300 : 0,
     );
     return () => window.clearTimeout(timer);
-  }, [threadId, previewOpen, previewOpen ? input : '']);
+    // A change to the thread's toggles or pins (#728) changes the preview.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threadId, previewOpen, previewOpen ? input : '', JSON.stringify(thread?.promptParts ?? null)]);
 
   // One active thread for the whole app: open the one picked elsewhere, report the one
   // opened here (a pick, a new thread, a fork, a hand-off).
@@ -202,7 +206,7 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
     onRequestDone?.(request.nonce);
     if (request.newThread) {
       // The panel may have just mounted: the model list is read first.
-      void refreshModels().then((m) => setNewDraft({ scope: request.scope, goal: request.goal, model: keyOf(initialModel(m ?? models, threadModel)) }));
+      void refreshModels().then((m) => setNewDraft({ scope: request.scope, goal: request.goal, model: keyOf(initialModel(m ?? models, threadModel)), title: request.title }));
       return;
     }
     if (request.threadId) {
@@ -482,6 +486,12 @@ export function AgentPanel({ onModelCall, request, onRequestDone, activeThreadId
             onSaveSummary={(summary) =>
               api
                 .setAgentSummary(thread.id, summary)
+                .then(setThread)
+                .catch(showError)
+            }
+            onPromptParts={(off, pins) =>
+              api
+                .setPromptParts(thread.id, off, pins)
                 .then(setThread)
                 .catch(showError)
             }

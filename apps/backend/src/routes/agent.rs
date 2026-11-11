@@ -342,6 +342,36 @@ pub struct InterruptedWaitView {
     pub remaining_secs: u64,
 }
 
+/// `POST /api/agent/preview`: what a new thread on `scope` would get (#728).
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ScopePreviewBody {
+    pub scope: String,
+    /// The first message, to show it wrapped; empty shows only the system prompt.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub text: String,
+}
+
+/// `PUT /api/agent/threads/{id}/prompt-parts`: the whole new setting (#728).
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PromptPartsBody {
+    /// Sources of the parts to leave out (`pack: edges`, `apps/AGENTS.md`, …).
+    pub off: Vec<String>,
+    /// Repo-relative files pinned into the system prompt, in order. A file pinned already
+    /// keeps the text it had when pinned.
+    pub pins: Vec<String>,
+}
+
+/// The user's changes to the thread's system prompt (#728).
+#[derive(Debug, Default, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PromptPartsView {
+    pub off: Vec<String>,
+    pub pins: Vec<String>,
+}
+
 /// `POST /api/agent/threads/{id}/plan`.
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -441,6 +471,8 @@ pub struct AgentThreadView {
     /// A lead's interrupted `wait_threads` waiting for the user's Resume (#657). Ignore it
     /// while `running` (a live wait is saved too).
     pub interrupted_wait: Option<InterruptedWaitView>,
+    /// Parts of the system prompt turned off and files pinned in it (#728).
+    pub prompt_parts: PromptPartsView,
 }
 
 #[derive(Debug, Serialize)]
@@ -721,6 +753,50 @@ impl RouteHelpers {
             &thread,
             &body.text,
         )))
+    }
+
+    /// What a new thread on `scope` would get before its first message: the system
+    /// prompt with its parts, the rules and the scope pack (#728). No thread is made.
+    pub(super) async fn preview_scope(
+        State(state): State<Arc<SharedState>>,
+        Json(body): Json<ScopePreviewBody>,
+    ) -> Result<Json<PromptPreview>, BackendError> {
+        let root = Self::canonical_root(&state)?;
+        let scope = ScopeHelpers::normalize_rel_folder(&body.scope);
+        if !root.join(&scope).is_dir() {
+            return Err(BackendError::BadRequest {
+                reason: format!("scope `{scope}` is not a folder in the repo"),
+            });
+        }
+        let thread = AgentThread::new(String::new(), scope, String::new());
+        let preview = Self::off_loop(move || {
+            Ok::<_, BackendError>(AgentRunner::preview(
+                &root,
+                &crate::config::HarnessConfig::default(),
+                &thread,
+                &body.text,
+            ))
+        })
+        .await??;
+        Ok(Json(preview))
+    }
+
+    /// Sets the parts of the thread's system prompt that are off and the files pinned in
+    /// it (#728). The prompt changes only here, so the prompt cache stays valid otherwise.
+    pub(super) async fn set_prompt_parts(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+        Json(body): Json<PromptPartsBody>,
+    ) -> Result<Json<AgentThreadView>, BackendError> {
+        let mut open = Self::open_thread(&state, &id).await?;
+        let thread_root = WorktreeHelpers::thread_root(&open.root, open.header.worktree.as_ref())?;
+        open.thread.prompt_parts = open
+            .thread
+            .prompt_parts
+            .update(&thread_root, body.off.into_iter().collect(), &body.pins)
+            .map_err(|reason| BackendError::BadRequest { reason })?;
+        open.store.save(&mut open.thread, open.saved)?;
+        Ok(Json(Self::view(&open.root, &open.header, &open.thread)))
     }
 
     /// Compacts now; an optional `focus` guides the summary.
@@ -1459,6 +1535,15 @@ impl RouteHelpers {
             notices: Vec::new(),
             running: false,
             interrupted_wait: None,
+            prompt_parts: PromptPartsView {
+                off: thread.prompt_parts.off.iter().cloned().collect(),
+                pins: thread
+                    .prompt_parts
+                    .pins
+                    .iter()
+                    .map(|p| p.path.clone())
+                    .collect(),
+            },
         }
     }
 

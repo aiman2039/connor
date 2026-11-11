@@ -117,7 +117,11 @@ impl Overlay {
     pub fn context(preview: &PromptPreview, summary: Option<&str>, pending: Option<&str>) -> Self {
         let mut lines = vec![format!("System prompt ~{} tokens", preview.total_tokens)];
         for item in &preview.items {
-            let kind = if item.rule {
+            let kind = if item.off {
+                " (off for this thread)"
+            } else if item.pin {
+                " (pinned)"
+            } else if item.rule {
                 " (rule)"
             } else if item.pack {
                 " (scope pack)"
@@ -414,18 +418,24 @@ mod tests {
                     tokens: 900,
                     rule: false,
                     pack: false,
+                    pin: false,
+                    off: false,
                 },
                 ContextItem {
                     source: "apps/cli/AGENTS.md".into(),
                     tokens: 120,
                     rule: true,
                     pack: false,
+                    pin: false,
+                    off: false,
                 },
                 ContextItem {
                     source: "pack: spec".into(),
                     tokens: 40,
                     rule: false,
                     pack: true,
+                    pin: false,
+                    off: false,
                 },
             ],
             total_tokens: 1060,

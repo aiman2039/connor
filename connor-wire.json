@@ -1106,6 +1106,9 @@
         "plan": {
           "type": "boolean"
         },
+        "promptParts": {
+          "$ref": "#/$defs/PromptPartsView"
+        },
         "provider": {
           "type": "string"
         },
@@ -1170,6 +1173,7 @@
         "pendingChild",
         "pendingContext",
         "plan",
+        "promptParts",
         "provider",
         "running",
         "scope",
@@ -2486,7 +2490,13 @@
     "ContextItem": {
       "type": "object",
       "properties": {
+        "off": {
+          "type": "boolean"
+        },
         "pack": {
+          "type": "boolean"
+        },
+        "pin": {
           "type": "boolean"
         },
         "rule": {
@@ -2500,7 +2510,9 @@
         }
       },
       "required": [
+        "off",
         "pack",
+        "pin",
         "rule",
         "source",
         "tokens"
@@ -4764,6 +4776,50 @@
       ],
       "x-direction": "reply"
     },
+    "PromptPartsBody": {
+      "type": "object",
+      "properties": {
+        "off": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "off",
+        "pins"
+      ],
+      "x-direction": "request"
+    },
+    "PromptPartsView": {
+      "type": "object",
+      "properties": {
+        "off": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "off",
+        "pins"
+      ],
+      "x-direction": "reply"
+    },
     "PromptPreview": {
       "type": "object",
       "properties": {
@@ -5613,6 +5669,21 @@
         "unmapped"
       ],
       "x-direction": "reply"
+    },
+    "ScopePreviewBody": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "x-direction": "request"
     },
     "SettingLock": {
       "type": "object",

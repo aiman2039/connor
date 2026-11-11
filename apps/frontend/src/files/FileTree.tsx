@@ -17,6 +17,8 @@ export interface FileTreeProps {
   /** Path of the level the canvas currently shows. Empty string means the component root. */
   activePath: string;
   onOpen: (node: FlowNode) => void;
+  /** Right-click on a row: the app's menu at the pointer (#728). */
+  onMenu?: (node: FlowNode, x: number, y: number) => void;
 }
 
 interface TreeRowProps {
@@ -30,6 +32,7 @@ interface TreeRowProps {
   status: StatusIndex;
   onToggle: (path: string) => void;
   onOpen: (node: FlowNode) => void;
+  onMenu?: (node: FlowNode, x: number, y: number) => void;
 }
 
 function matches(node: FlowNode, filter: string): boolean {
@@ -49,7 +52,7 @@ function containsMatch(
 }
 
 function TreeRow(props: TreeRowProps) {
-  const { node, depth, activePath, expanded, loading, childrenByPath, filter, status, onToggle, onOpen } =
+  const { node, depth, activePath, expanded, loading, childrenByPath, filter, status, onToggle, onOpen, onMenu } =
     props;
   const isFolder = node.kind !== 'file';
   const isOpen = expanded.has(node.folder);
@@ -93,7 +96,16 @@ function TreeRow(props: TreeRowProps) {
         ) : (
           <span className="tree-chevron spacer" />
         )}
-        <button className="tree-label" onClick={() => onOpen(node)} title={node.folder}>
+        <button
+          className="tree-label"
+          onClick={() => onOpen(node)}
+          onContextMenu={(e) => {
+            if (!onMenu) return;
+            e.preventDefault();
+            onMenu(node, e.clientX, e.clientY);
+          }}
+          title={node.folder}
+        >
           <span className={`tree-glyph${isFolder ? ' folder' : ''}`} style={{ color: tint.icon }}>
             <TreeIcon icon={icon} />
           </span>
@@ -124,6 +136,7 @@ function TreeRow(props: TreeRowProps) {
               status={status}
               onToggle={onToggle}
               onOpen={onOpen}
+              onMenu={onMenu}
             />
           ))}
           {!isLoading && children.length === 0 && (
@@ -137,7 +150,7 @@ function TreeRow(props: TreeRowProps) {
   );
 }
 
-export function FileTree({ activePath, onOpen }: FileTreeProps) {
+export function FileTree({ activePath, onOpen, onMenu }: FileTreeProps) {
   const [childrenByPath, setChildrenByPath] = useState<Record<string, FlowNode[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState<Set<string>>(new Set());
@@ -243,6 +256,7 @@ export function FileTree({ activePath, onOpen }: FileTreeProps) {
             status={status}
             onToggle={toggle}
             onOpen={onOpen}
+            onMenu={onMenu}
           />
         ))}
         {rootChildren.length === 0 && !error && <p className="empty">Loading repository tree…</p>}

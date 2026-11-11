@@ -320,6 +320,11 @@ impl RouteHelpers {
                 "/agent/threads/{id}/preview",
                 post(Self::preview_agent_message),
             )
+            .route("/agent/preview", post(Self::preview_scope))
+            .route(
+                "/agent/threads/{id}/prompt-parts",
+                axum::routing::put(Self::set_prompt_parts),
+            )
             .route(
                 "/agent/threads/{id}/messages",
                 post(Self::send_agent_message)

@@ -284,7 +284,7 @@ fn secrets_and_files_outside_the_repo_never_reach_the_pack() {
 }
 
 #[test]
-fn the_system_prompt_keeps_the_pack_of_thread_start_until_the_scope_changes() {
+fn the_system_prompt_keeps_the_pack_until_the_scope_or_its_spec_changes() {
     let dir = repo("scope-pack-prompt");
     let config = HarnessConfig::default();
     let mut thread = AgentThread::new("t".into(), "a".into(), String::new());
@@ -311,10 +311,18 @@ fn the_system_prompt_keeps_the_pack_of_thread_start_until_the_scope_changes() {
     );
     assert!(first.items.iter().filter(|i| i.pack).all(|i| !i.rule));
 
-    // The spec changes mid-thread: the prompt stays byte-identical (prompt cache).
-    component(&dir, "a", r#"{ "title": "A" }"#, "CHANGED_PROSE");
+    // No change: the prompt stays byte-identical (prompt cache).
     let again = AgentRunner::preview(&dir, &config, &thread, "hi");
     assert_eq!(again.system, first.system);
+
+    // The spec changes mid-thread: the pack is built again (#728).
+    component(&dir, "a", r#"{ "title": "A" }"#, "CHANGED_PROSE");
+    let changed = AgentRunner::preview(&dir, &config, &thread, "hi");
+    assert!(
+        changed.system.contains("CHANGED_PROSE"),
+        "{}",
+        changed.system
+    );
 
     // A new scope gets a new pack.
     thread.scope = "a/b".into();

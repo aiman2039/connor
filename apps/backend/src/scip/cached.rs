@@ -34,6 +34,12 @@ impl CachedGraph {
 }
 
 impl ScipIndex {
+    /// The folder of this checkout's index files (`.connor-cache/scip`). A new file there
+    /// means a new index.
+    pub fn cache_dir(workspace_root: &Path) -> PathBuf {
+        IndexCacheHelpers::cache_root(workspace_root)
+    }
+
     /// The graph of the indexes already in the cache (this checkout's, or the main
     /// checkout's for the same sources). Never runs an indexer; an index of older sources
     /// is used and named in `stale`. Blocking: call from `spawn_blocking`.

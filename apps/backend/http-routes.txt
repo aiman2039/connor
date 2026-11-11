@@ -4,6 +4,7 @@ GET /api/agent/attention
 GET /api/agent/attention/events
 GET /api/agent/models
 GET /api/agent/notify
+POST /api/agent/preview
 GET /api/agent/providers
 DELETE /api/agent/providers/{provider}/key
 POST /api/agent/providers/{provider}/key
@@ -46,6 +47,7 @@ GET /api/agent/threads/{id}/pr/checks
 GET /api/agent/threads/{id}/pr/checks/{check}/prompt
 GET /api/agent/threads/{id}/pr/draft
 POST /api/agent/threads/{id}/preview
+PUT /api/agent/threads/{id}/prompt-parts
 GET /api/agent/threads/{id}/queue
 POST /api/agent/threads/{id}/queue/items
 POST /api/agent/threads/{id}/queue/reopen

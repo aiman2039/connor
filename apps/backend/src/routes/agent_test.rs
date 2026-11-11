@@ -1751,3 +1751,102 @@ async fn an_interrupted_wait_waits_for_resume_and_resume_continues() {
         serde_json::from_value(serde_json::json!({ "resume_wait": {} })).unwrap();
     assert!(matches!(body, agent::AgentStartBody::ResumeWait(_)));
 }
+
+#[tokio::test]
+async fn a_scope_preview_needs_no_thread_and_prompt_parts_change_the_thread_prompt() {
+    let root = repo();
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    std::fs::write(root.join("a/AGENTS.md"), "A_RULE_TEXT").unwrap();
+    std::fs::write(root.join("a/notes.txt"), "PINNED_NOTES").unwrap();
+    let state = SharedState::new(root.to_path_buf(), scripted_turns(vec![]));
+
+    // Before Start: no thread exists, and none is made.
+    let preview = RouteHelpers::preview_scope(
+        State(Arc::clone(&state)),
+        Json(agent::ScopePreviewBody {
+            scope: "a".to_string(),
+            text: "hi".to_string(),
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert!(
+        preview.system.contains("ACTIVE SCOPE: `a`"),
+        "{}",
+        preview.system
+    );
+    assert!(preview.system.contains("A_RULE_TEXT"));
+    assert!(
+        preview
+            .items
+            .iter()
+            .any(|i| i.source == "a/AGENTS.md" && i.rule)
+    );
+    assert!(
+        crate::agent::ThreadStore::new(&root)
+            .list()
+            .unwrap()
+            .is_empty()
+    );
+    let missing = RouteHelpers::preview_scope(
+        State(Arc::clone(&state)),
+        Json(agent::ScopePreviewBody {
+            scope: "nope".to_string(),
+            text: String::new(),
+        }),
+    )
+    .await;
+    assert!(matches!(missing, Err(BackendError::BadRequest { .. })));
+
+    // Per thread: turn the rule file off and pin a file.
+    let id = new_thread(&state).await;
+    let parts = |off: &[&str], pins: &[&str]| {
+        Json(agent::PromptPartsBody {
+            off: off.iter().map(|s| (*s).to_string()).collect(),
+            pins: pins.iter().map(|s| (*s).to_string()).collect(),
+        })
+    };
+    let view = RouteHelpers::set_prompt_parts(
+        State(Arc::clone(&state)),
+        AxumPath(id.clone()),
+        parts(&["a/AGENTS.md"], &["a/notes.txt"]),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(view.prompt_parts.off, ["a/AGENTS.md"]);
+    assert_eq!(view.prompt_parts.pins, ["a/notes.txt"]);
+    let after = RouteHelpers::preview_agent_message(
+        State(Arc::clone(&state)),
+        AxumPath(id.clone()),
+        Json(agent::AgentMessageBody {
+            text: String::new(),
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert!(!after.system.contains("A_RULE_TEXT"), "{}", after.system);
+    assert!(after.system.contains("PINNED_NOTES"));
+    let rule = after
+        .items
+        .iter()
+        .find(|i| i.source == "a/AGENTS.md")
+        .unwrap();
+    assert!(rule.off);
+    assert!(
+        after
+            .items
+            .iter()
+            .any(|i| i.source == "pin: a/notes.txt" && i.pin)
+    );
+
+    let refused = RouteHelpers::set_prompt_parts(
+        State(Arc::clone(&state)),
+        AxumPath(id.clone()),
+        parts(&[], &["../outside.txt"]),
+    )
+    .await;
+    assert!(matches!(refused, Err(BackendError::BadRequest { .. })));
+}

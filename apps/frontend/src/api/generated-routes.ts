@@ -489,7 +489,11 @@ running: boolean,
  * A lead's interrupted `wait_threads` waiting for the user's Resume (#657). Ignore it
  * while `running` (a live wait is saved too).
  */
-interruptedWait: InterruptedWaitView | null, };
+interruptedWait: InterruptedWaitView | null, 
+/**
+ * Parts of the system prompt turned off and files pinned in it (#728).
+ */
+promptParts: PromptPartsView, };
 
 export type MentionsResponse = { 
 /**
@@ -634,6 +638,34 @@ export type AgentSummaryBody = { summary: string, };
  * `POST /api/agent/threads/{id}/plan`.
  */
 export type AgentPlanBody = { on: boolean, };
+
+/**
+ * `POST /api/agent/preview`: what a new thread on `scope` would get (#728).
+ */
+export type ScopePreviewBody = { scope: string, 
+/**
+ * The first message, to show it wrapped; empty shows only the system prompt.
+ */
+text?: string, };
+
+/**
+ * `PUT /api/agent/threads/{id}/prompt-parts`: the whole new setting (#728).
+ */
+export type PromptPartsBody = { 
+/**
+ * Sources of the parts to leave out (`pack: edges`, `apps/AGENTS.md`, …).
+ */
+off: Array<string>, 
+/**
+ * Repo-relative files pinned into the system prompt, in order. A file pinned already
+ * keeps the text it had when pinned.
+ */
+pins: Array<string>, };
+
+/**
+ * The user's changes to the thread's system prompt (#728).
+ */
+export type PromptPartsView = { off: Array<string>, pins: Array<string>, };
 
 /**
  * `POST /api/agent/threads/{id}/goal`.

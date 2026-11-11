@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { IDLE_RUN, NO_LIVE_REPLY, byAttention, childLineStep, childProgressLine, isStreamPiece, liveReasoningTail, liveReplySaved, liveReplyStep, rateLimitText, runStateReducer, stalledText, statusPrefix, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip } from './agentView.js';
+import { IDLE_RUN, NO_LIVE_REPLY, byAttention, childLineStep, childProgressLine, isStreamPiece, liveReasoningTail, liveReplySaved, liveReplyStep, rateLimitText, runStateReducer, stalledText, statusPrefix, alwaysLabel, clip, contextTabs, delegationLine, delegationOf, diffLineClass, eventNote, mergeCommand, describeApproval, describeToolCall, requestOrigin, requestsLabel, ruleTokens, runNotes, scopeForNode, threadLabel, threadTitle, threadTree, timeAgo, unloggedSkips, wrapChip, packTokens, toggleable, togglePart } from './agentView.js';
 import type { AgentEvent, AgentThreadHeader, AgentThreadStatus, TranscriptEntry } from '../api/types.js';
 
 describe('agent view helpers', () => {
@@ -142,7 +142,7 @@ describe('prompt preview chips', () => {
     ).toBe('prefix + suffix active');
     expect(wrapChip({ wraps: [{ folder: '.', prompt: { userSuffix: '  ' } }] })).toBeNull();
     expect(
-      ruleTokens({ items: [{ source: 'AGENTS.md', tokens: 120, rule: true, pack: false }, { source: 'goal', tokens: 5, rule: false, pack: false }] }),
+      ruleTokens({ items: [{ source: 'AGENTS.md', tokens: 120, rule: true, pack: false, pin: false, off: false }, { source: 'goal', tokens: 5, rule: false, pack: false, pin: false, off: false }] }),
     ).toBe(120);
   });
 });
@@ -267,10 +267,10 @@ describe('contextTabs', () => {
     const preview = {
       totalTokens: 674,
       items: [
-        { source: 'AGENTS.md', tokens: 470, rule: true, pack: false },
-        { source: 'instructions', tokens: 95, rule: false, pack: false },
-        { source: 'pack: spec', tokens: 60, rule: false, pack: true },
-        { source: 'pack: edges', tokens: 49, rule: false, pack: true },
+        { source: 'AGENTS.md', tokens: 470, rule: true, pack: false, pin: false, off: false },
+        { source: 'instructions', tokens: 95, rule: false, pack: false, pin: false, off: false },
+        { source: 'pack: spec', tokens: 60, rule: false, pack: true, pin: false, off: false },
+        { source: 'pack: edges', tokens: 49, rule: false, pack: true, pin: false, off: false },
       ],
       wraps: [{ folder: '.', prompt: { userPrefix: 'Be brief.' } }],
     };
@@ -415,5 +415,25 @@ describe('the live status of a delegated child', () => {
     expect(childLineStep(null, { type: 'threads_waiting', tool_call_id: 'w1', threads: 1 })).toBe('⏳ waiting on 1 thread');
     expect(childLineStep(waiting, { type: 'usage', usage: {} })).toBe(waiting);
     expect(childLineStep(waiting, { type: 'tool_result', id: 'w1', content: 'wait ended', is_error: false })).toBeNull();
+  });
+});
+
+describe('prompt part toggles (#728)', () => {
+  it('only rules and pack sections can be turned off, and a toggle flips one source', () => {
+    expect(toggleable({ rule: true, pack: false })).toBe(true);
+    expect(toggleable({ rule: false, pack: true })).toBe(true);
+    expect(toggleable({ rule: false, pack: false })).toBe(false);
+    expect(togglePart(['a'], 'b')).toEqual(['a', 'b']);
+    expect(togglePart(['a', 'b'], 'a')).toEqual(['b']);
+  });
+
+  it('rule and pack sizes leave out the parts turned off', () => {
+    const items = [
+      { source: 'AGENTS.md', tokens: 10, rule: true, pack: false, pin: false, off: false },
+      { source: 'a/AGENTS.md', tokens: 5, rule: true, pack: false, pin: false, off: true },
+      { source: 'pack: edges', tokens: 7, rule: false, pack: true, pin: false, off: true },
+    ];
+    expect(ruleTokens({ items })).toBe(10);
+    expect(packTokens({ items })).toBe(0);
   });
 });

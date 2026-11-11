@@ -701,8 +701,14 @@ gets no pack.
   system prompt already), `hooks`, `checks`, `mcp`, `scripts`, `copy` (commands,
   environments, secret paths), `factsHash`, `facts`, and any key whose name looks like a
   credential.
-- The pack does not change when a spec changes during the thread; re-sending it, a
-  preview before Start, and toggles per section are #728.
+- Re-sent on change (#728): before each model call the runner reads a cheap digest of the
+  pack's inputs (the `.connor.jsonc` and `.connor.md` of the scope and its parents, and the
+  list of index files in `.connor-cache/scip`). When it differs, the pack is built again;
+  when the new pack differs from the one last sent, the user turn about to be sent gets
+  the note `[Connor] The scope context pack changed …`, as an AGENTS.md change does. The
+  thread saves the digest of the pack text, so a thread reopened after a change gets the
+  note too. Specs of other components (their `uses` into this one) are seen only when the
+  code index changes.
 
 ## MCP servers
 
@@ -810,6 +816,25 @@ Before you send, see exactly what the model gets:
 - TUI: `c` opens the context view; pack sections are marked `(scope pack)` and the pack
   text follows the parts.
 - API: `POST /api/agent/threads/{id}/preview` with `{"text":"…"}`.
+- Before Start (#728): the "Agent with this selection" dialog (new thread), the New thread
+  dialog, and **Context for this component** (chart node menu, and the file tree's
+  right-click menu, which also has **New thread here…**) show what a thread on that scope
+  gets: the system prompt with its parts, the rules and the scope pack. No thread is made.
+  API: `POST /api/agent/preview` with `{"scope":"…","text":"…"}`.
+- The center view's bar names it: "Context for <scope>".
+
+### Turn parts off, pin files (#728)
+
+In the System, Pack and Rules views each rule part (AGENTS.md files, rule toggles, the
+prefix and suffix, component statements) and each pack section has an **On/Off** switch
+for this thread. **Pinned files** (System view) adds a repo file to the system prompt, after
+the pack: at most 8 files of up to 16 KB; never a `.env*`, `.git` or outside path. The
+pinned text is the file as it was when pinned, so the system prompt (and the prompt cache)
+changes only when you change a switch or a pin. The instructions, plan mode, goal and
+summary cannot be turned off. A part turned off is listed with `off` and its size, and is
+not counted in the totals. Saved on the thread (`prompt_parts` in the state record). API:
+`PUT /api/agent/threads/{id}/prompt-parts` with `{"off":[sources],"pins":[paths]}`; the
+thread view has `promptParts {off, pins}`.
 
 ## Decision log
 

@@ -156,6 +156,11 @@ export const api = {
   startAgent: (id: string, body: AgentStartBody) => post<AgentRunStarted>(`/api/agent/threads/${id}/start`, body),
   previewAgent: (id: string, text: string) =>
     post<PromptPreview>(`/api/agent/threads/${id}/preview`, { text }),
+  /** What a new thread on `scope` would get, before Start; no thread is made (#728). */
+  previewScope: (scope: string, text = '') => post<PromptPreview>('/api/agent/preview', { scope, text }),
+  /** Parts of the thread's system prompt turned off, and files pinned in it (#728). */
+  setPromptParts: (id: string, off: string[], pins: string[]) =>
+    put<AgentThreadView>(`/api/agent/threads/${id}/prompt-parts`, { off, pins }),
   forkAgent: (id: string, body: AgentForkBody) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/fork`, body),
   addAgentContext: (id: string, text: string) =>

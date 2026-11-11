@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::attention::AttentionHelpers;
 use crate::agent::checks::NOTE_PREFIXES;
+use crate::agent::prompt_parts::PromptParts;
 use crate::agent::run_phase::{RunEvent, RunPhase, RunTransition};
 use crate::agent::thread::{AgentThread, ParkedWait, Pending, PendingRecord, ThreadNotice};
 use crate::agent::todo::TodoItem;
@@ -396,6 +397,12 @@ struct ThreadState {
     rules_digest: Option<String>,
     #[serde(default)]
     summary: Option<String>,
+    /// Digest of the scope pack last sent (#728).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pack_digest: Option<String>,
+    /// Parts the user turned off, files pinned (#728).
+    #[serde(default, skip_serializing_if = "PromptParts::is_empty")]
+    prompt_parts: PromptParts,
     #[serde(default)]
     context_tokens: u64,
     /// Leading message records that compaction removed (skipped on load).
@@ -692,6 +699,8 @@ impl ThreadStore {
             scope_grants,
             rules_digest,
             summary,
+            pack_digest,
+            prompt_parts,
             context_tokens,
             compacted_messages,
             rewritten_messages,
@@ -730,6 +739,8 @@ impl ThreadStore {
         thread.scope_grants = scope_grants;
         thread.rules_digest = rules_digest;
         thread.summary = summary;
+        thread.pack_digest = pack_digest;
+        thread.prompt_parts = prompt_parts;
         thread.context_tokens = context_tokens;
         thread.usage = usage;
         thread.plan = plan;
@@ -996,6 +1007,8 @@ impl ThreadStore {
             scope_grants: thread.scope_grants.clone(),
             rules_digest: thread.rules_digest.clone(),
             summary: thread.summary.clone(),
+            pack_digest: thread.pack_digest.clone(),
+            prompt_parts: thread.prompt_parts.clone(),
             context_tokens: thread.context_tokens,
             compacted_messages: thread.compacted_messages,
             rewritten_messages: thread

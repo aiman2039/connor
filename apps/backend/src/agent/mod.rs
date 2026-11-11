@@ -10,6 +10,7 @@ mod grants;
 mod hooks;
 mod inputs;
 mod limits;
+mod prompt_parts;
 mod requests;
 mod run_phase;
 mod runner;
@@ -57,6 +58,7 @@ pub use lifecycle::{DeleteError, DeleteInput, DeletedThread, ThreadLifecycle};
 pub use limits::RunLimits;
 pub use mcp::{McpServerState, McpStart, McpState, McpTools};
 pub use mentions::{MentionHelpers, MentionInput, MentionReport, MentionSkip, MentionText};
+pub use prompt_parts::{MAX_PIN_BYTES, MAX_PINS, PinnedFile, PromptParts};
 pub use requests::{
     AcceptRequest, AcceptedRequest, ChangeRequest, NewRequest, RequestError, RequestState,
     RequestStatus, RequestStore,

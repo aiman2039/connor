@@ -170,6 +170,13 @@ export default function App() {
     agent.ask({ scope: '.', goal: '', newThread: true });
   };
   useNewThreadKey(newThread);
+  /** The new-thread dialog for `scope`; it shows the context the thread will get (#728). */
+  const newThreadAt = (scope: string, title?: string) => {
+    setActiveTab('workspace');
+    setDockOpen(true);
+    agent.ask({ scope, goal: '', newThread: true, title });
+  };
+  const contextFor = (node: FlowNode) => newThreadAt(scopeForNode(node), 'Context for this component');
   const { commandCatalog, paletteOpen, setPaletteOpen, agentCommand, runPaletteCommand } = useCommandPalette({
     openClaims: () => openClaims({}),
     showAgent: () => {
@@ -528,6 +535,7 @@ export default function App() {
     agentHere: (node) => agentAt(scopeForNode(node)),
     agentAt,
     askAgent,
+    contextFor,
     traceable,
     traceFrom: (node) => {
       setSelectedId(node.id);
@@ -743,7 +751,24 @@ export default function App() {
             tab={drawerTab}
             setTab={setDrawerTab}
             resize={panels.drawerResize}
-            files={<FileTree activePath={level.path} onOpen={openFromTree} />}
+            files={
+              <FileTree
+                activePath={level.path}
+                onOpen={openFromTree}
+                onMenu={(node, x, y) =>
+                  setMenu({
+                    x,
+                    y,
+                    title: node.folder || '.',
+                    items: [
+                      { label: node.kind === 'file' ? 'Open file' : 'Open', onSelect: () => openFromTree(node) },
+                      { label: 'New thread here…', hint: 'Shows the context before Start', onSelect: () => newThreadAt(scopeForNode(node)) },
+                      { label: 'Context for this component', hint: 'System prompt, rules and scope pack', onSelect: () => contextFor(node) },
+                    ],
+                  })
+                }
+              />
+            }
             threads={visibleAgentThreads}
             activeThreadId={activeThreadId ?? undefined}
             queueCounts={queue.queueCounts}

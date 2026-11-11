@@ -6217,3 +6217,33 @@ button.topbar-icon {
   border-left: 1px solid var(--notspec-line);
   color: var(--muted);
 }
+.scope-preview {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.scope-preview-title,
+.agent-pills-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.scope-preview-pre {
+  max-height: 280px;
+  overflow: auto;
+}
+.prompt-part-off td {
+  opacity: 0.55;
+}
+.prompt-pin-row {
+  display: flex;
+  gap: 8px;
+  max-width: 720px;
+}
+.prompt-pin-row input {
+  flex: 1;
+}
