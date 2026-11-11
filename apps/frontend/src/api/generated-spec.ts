@@ -58,6 +58,11 @@ tag_rules?: Array<SpecTagRule>,
  */
 requires?: Array<SpecRequired>, 
 /**
+ * `require holds property|proof` (any component): each of its `holds` claims must
+ * reach at least this evidence tier (else C0040).
+ */
+holds_tier?: SpecRequiredTier, 
+/**
  * `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a
  * job). With the root `require flows for entries`, a flow must start at each one.
  */
@@ -117,6 +122,17 @@ export type SpecRequirement = "allow_until" | "reviewed" | "flows_for_entries" |
  * `require <rule>` and its line.
  */
 export type SpecRequired = { rule: SpecRequirement, line: number, };
+
+/**
+ * `require holds <tier>` and its line.
+ */
+export type SpecRequiredTier = { tier: SpecHoldsTier, line: number, };
+
+/**
+ * The least evidence tier that `require holds <tier>` asks of a component's `holds`
+ * claims. A higher tier is stricter.
+ */
+export type SpecHoldsTier = "property" | "proof";
 
 /**
  * How a public API change of the component is reported (C0013 or C0020).

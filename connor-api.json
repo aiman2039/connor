@@ -8378,6 +8378,12 @@
       },
       {
         "path": "connor_backend::check::diagnostic::Code",
+        "kind": "EnumMember",
+        "name": "C0040",
+        "signature": "C0040"
+      },
+      {
+        "path": "connor_backend::check::diagnostic::Code",
         "kind": "Method",
         "name": "allowable",
         "signature": "pub fn allowable(self) -> bool"
@@ -18897,6 +18903,12 @@
       {
         "path": "connor_backend::spec",
         "kind": "Enum",
+        "name": "HoldsTier",
+        "signature": "pub enum HoldsTier"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Enum",
         "name": "PropertyKind",
         "signature": "pub enum PropertyKind"
       },
@@ -19031,6 +19043,12 @@
         "kind": "Struct",
         "name": "Required",
         "signature": "pub struct Required"
+      },
+      {
+        "path": "connor_backend::spec",
+        "kind": "Struct",
+        "name": "RequiredTier",
+        "signature": "pub struct RequiredTier"
       },
       {
         "path": "connor_backend::spec",
@@ -19459,6 +19477,24 @@
         "signature": "pub text: String"
       },
       {
+        "path": "connor_backend::spec::HoldsTier",
+        "kind": "EnumMember",
+        "name": "Proof",
+        "signature": "Proof"
+      },
+      {
+        "path": "connor_backend::spec::HoldsTier",
+        "kind": "EnumMember",
+        "name": "Property",
+        "signature": "Property"
+      },
+      {
+        "path": "connor_backend::spec::HoldsTier",
+        "kind": "Method",
+        "name": "text",
+        "signature": "pub fn text(self) -> &'static str"
+      },
+      {
         "path": "connor_backend::spec::Invariant",
         "kind": "Field",
         "name": "from",
@@ -19585,6 +19621,18 @@
         "signature": "pub rule: Requirement"
       },
       {
+        "path": "connor_backend::spec::RequiredTier",
+        "kind": "Field",
+        "name": "line",
+        "signature": "pub line: usize"
+      },
+      {
+        "path": "connor_backend::spec::RequiredTier",
+        "kind": "Field",
+        "name": "tier",
+        "signature": "pub tier: HoldsTier"
+      },
+      {
         "path": "connor_backend::spec::Requirement",
         "kind": "Constant",
         "name": "ALL",
@@ -19709,6 +19757,12 @@
         "kind": "Field",
         "name": "holds",
         "signature": "pub holds: Vec<Holds, Global>"
+      },
+      {
+        "path": "connor_backend::spec::Spec",
+        "kind": "Field",
+        "name": "holds_tier",
+        "signature": "pub holds_tier: Option<RequiredTier>"
       },
       {
         "path": "connor_backend::spec::Spec",
@@ -22880,7 +22934,7 @@
         "path": "apps/frontend/src/api/generated-check",
         "kind": "TypeAlias",
         "name": "CheckCode",
-        "signature": "type CheckCode = \"C0001\" | \"C0002\" | \"C0003\" | \"C0004\" | \"C0005\" | \"C0006\" | \"C0007\" | \"C0008\" | \"C0009\" | \"C0010\" | \"C0011\" | \"C0012\" | \"C0013\" | \"C0014\" | \"C0015\" | \"C0016\" | \"C0017\" | \"C0018\" | \"C0019\" | \"C0020\" | \"C0021\" | \"C0022\" | \"C0023\" | \"C0024\" | \"C0025\" | \"C0026\" | \"C0027\" | \"C0028\" | \"C0029\" | \"C0030\" | \"C0031\" | \"C0032\" | \"C0033\" | \"C0034\" | \"C0035\" | \"C0036\" | \"C0038\""
+        "signature": "type CheckCode = \"C0001\" | \"C0002\" | \"C0003\" | \"C0004\" | \"C0005\" | \"C0006\" | \"C0007\" | \"C0008\" | \"C0009\" | \"C0010\" | \"C0011\" | \"C0012\" | \"C0013\" | \"C0014\" | \"C0015\" | \"C0016\" | \"C0017\" | \"C0018\" | \"C0019\" | \"C0020\" | \"C0021\" | \"C0022\" | \"C0023\" | \"C0024\" | \"C0025\" | \"C0026\" | \"C0027\" | \"C0028\" | \"C0029\" | \"C0030\" | \"C0031\" | \"C0032\" | \"C0033\" | \"C0034\" | \"C0035\" | \"C0036\" | \"C0038\" | \"C0040\""
       },
       {
         "path": "apps/frontend/src/api/generated-check",
@@ -23965,6 +24019,12 @@
       {
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
+        "name": "SpecHoldsTier",
+        "signature": "type SpecHoldsTier = \"property\" | \"proof\""
+      },
+      {
+        "path": "apps/frontend/src/api/generated-spec",
+        "kind": "TypeAlias",
         "name": "SpecInvariant",
         "signature": "type SpecInvariant = { from: string, to: string, via: string | null, line: number, }"
       },
@@ -23997,6 +24057,12 @@
         "kind": "TypeAlias",
         "name": "SpecRequired",
         "signature": "type SpecRequired = { rule: SpecRequirement, line: number, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-spec",
+        "kind": "TypeAlias",
+        "name": "SpecRequiredTier",
+        "signature": "type SpecRequiredTier = { tier: SpecHoldsTier, line: number, }"
       },
       {
         "path": "apps/frontend/src/api/generated-spec",
@@ -24050,7 +24116,7 @@
         "path": "apps/frontend/src/api/generated-spec",
         "kind": "TypeAlias",
         "name": "SpecView",
-        "signature": "type SpecView = { component: string, purpose: string | null, uses: Array<SpecFolderRef>, never: Array<SpecFolderRef>, /** * `expose <name>, …`: the only symbols other components may use. Empty: no limit. */ expose: Array<SpecExposed>, /** * `generated <name>, … by \"<what makes them>\"`: symbols a build script or a macro * makes, so the index (built without them, #619) does not have them. `flow` and * `expose` accept them as claims that are not checked against code. */ generated?: Array<SpecGenerated>, /** * `forbid unsafe, panic, index, blocking_in_async`: constructs the component's * non-test Rust code must not have (C0035). */ forbids?: Array<SpecForbid>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, /** * `machine` blocks with `compose`: machines checked together (C0017). */ compositions?: Array<SpecComposition>, /** * False when the root spec says `acyclic off` (no C0015 findings). */ acyclic: boolean, /** * `stability stable|unstable`; stable when not written. */ stability: SpecStability, /** * Third-party packages and effects. */ packages?: PackageRules, /** * `layer <name>`: the component's layer. Child components inherit it. */ layer?: SpecNamed, /** * `tag <name>, …`: the component's tags. Child components inherit them. */ tags?: Array<SpecNamed>, /** * Root only, `layers app > service > domain`: the layers from top to bottom. A * component may depend on its own layer and the layers below it. */ layers?: Array<SpecNamed>, /** * Root only, `tag ui never tag infra`. */ tag_rules?: Array<SpecTagRule>, /** * Root only, `require <rule>`: opt-in rules for every component. */ requires?: Array<SpecRequired>, /** * `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a * job). With the root `require flows for entries`, a flow must start at each one. */ entries?: Array<SpecEntry>, /** * `guard <from> -> <sink> via <gate>`: must-pass-through invariants (#686). */ guards?: Array<SpecGuard>, /** * `holds \"<text>\"` statements with the tests that prove them. */ holds?: Array<SpecHolds>, /** * `unverified \"<text>\" reason \"<why>\"` statements: true, but nothing proves them yet. */ unverified?: Array<SpecUnverified>, }"
+        "signature": "type SpecView = { component: string, purpose: string | null, uses: Array<SpecFolderRef>, never: Array<SpecFolderRef>, /** * `expose <name>, …`: the only symbols other components may use. Empty: no limit. */ expose: Array<SpecExposed>, /** * `generated <name>, … by \"<what makes them>\"`: symbols a build script or a macro * makes, so the index (built without them, #619) does not have them. `flow` and * `expose` accept them as claims that are not checked against code. */ generated?: Array<SpecGenerated>, /** * `forbid unsafe, panic, index, blocking_in_async`: constructs the component's * non-test Rust code must not have (C0035). */ forbids?: Array<SpecForbid>, allows: Array<SpecAllow>, flows: Array<SpecFlow>, machines: Array<SpecMachine>, /** * `machine` blocks with `compose`: machines checked together (C0017). */ compositions?: Array<SpecComposition>, /** * False when the root spec says `acyclic off` (no C0015 findings). */ acyclic: boolean, /** * `stability stable|unstable`; stable when not written. */ stability: SpecStability, /** * Third-party packages and effects. */ packages?: PackageRules, /** * `layer <name>`: the component's layer. Child components inherit it. */ layer?: SpecNamed, /** * `tag <name>, …`: the component's tags. Child components inherit them. */ tags?: Array<SpecNamed>, /** * Root only, `layers app > service > domain`: the layers from top to bottom. A * component may depend on its own layer and the layers below it. */ layers?: Array<SpecNamed>, /** * Root only, `tag ui never tag infra`. */ tag_rules?: Array<SpecTagRule>, /** * Root only, `require <rule>`: opt-in rules for every component. */ requires?: Array<SpecRequired>, /** * `require holds property|proof` (any component): each of its `holds` claims must * reach at least this evidence tier (else C0040). */ holds_tier?: SpecRequiredTier, /** * `entry <folder>.<symbol>`: entry points that are not HTTP routes (a CLI command, a * job). With the root `require flows for entries`, a flow must start at each one. */ entries?: Array<SpecEntry>, /** * `guard <from> -> <sink> via <gate>`: must-pass-through invariants (#686). */ guards?: Array<SpecGuard>, /** * `holds \"<text>\"` statements with the tests that prove them. */ holds?: Array<SpecHolds>, /** * `unverified \"<text>\" reason \"<why>\"` statements: true, but nothing proves them yet. */ unverified?: Array<SpecUnverified>, }"
       },
       {
         "path": "apps/frontend/src/api/generated-spec",

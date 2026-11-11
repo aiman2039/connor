@@ -1753,7 +1753,8 @@
         "C0034",
         "C0035",
         "C0036",
-        "C0038"
+        "C0038",
+        "C0040"
       ],
       "x-direction": "reply"
     },
@@ -6235,6 +6236,13 @@
       ],
       "x-direction": "reply"
     },
+    "SpecHoldsTier": {
+      "enum": [
+        "property",
+        "proof"
+      ],
+      "x-direction": "reply"
+    },
     "SpecInvariant": {
       "type": "object",
       "properties": {
@@ -6438,6 +6446,22 @@
       "required": [
         "line",
         "rule"
+      ],
+      "x-direction": "reply"
+    },
+    "SpecRequiredTier": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "number"
+        },
+        "tier": {
+          "$ref": "#/$defs/SpecHoldsTier"
+        }
+      },
+      "required": [
+        "line",
+        "tier"
       ],
       "x-direction": "reply"
     },
@@ -6645,6 +6669,9 @@
           "items": {
             "$ref": "#/$defs/SpecHolds"
           }
+        },
+        "holds_tier": {
+          "$ref": "#/$defs/SpecRequiredTier"
         },
         "layer": {
           "$ref": "#/$defs/SpecNamed"
