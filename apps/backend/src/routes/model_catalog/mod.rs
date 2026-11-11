@@ -5,11 +5,19 @@
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{Query, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use serde::{Deserialize, Serialize};
 
 use super::{RouteHelpers, SharedState};
-use crate::llm::{ApiAccount, CatalogCache, CatalogEntry, CatalogModel, ModelCatalog};
+use crate::acp::client::CliModelProbe;
+use crate::error::BackendError;
+use crate::llm::{
+    ApiAccount, CatalogCache, CatalogEntry, CatalogModel, ModelCatalog, ProviderInstances,
+    SystemHost,
+};
+
+/// Saved lists of CLI instances are under `cli:<id>`, like their thread `provider`.
+const CLI_PREFIX: &str = "cli:";
 
 /// One provider (or named API instance) and its models.
 #[derive(Debug, Serialize)]
@@ -135,6 +143,54 @@ impl RouteHelpers {
             };
             providers.push(view);
         }
+        // CLI instances: only what a refresh saved (starting an adapter is slow).
+        providers.extend(
+            saved
+                .into_iter()
+                .filter(|(label, _)| label.starts_with(CLI_PREFIX))
+                .map(|(provider, entry)| CatalogProvider {
+                    provider,
+                    models: entry.models,
+                    fetched_ms: Some(entry.fetched_ms),
+                    error: None,
+                }),
+        );
         Json(ModelCatalogReply { providers })
+    }
+
+    /// `POST /api/agent/models/cli/{id}/refresh`: starts the instance's adapter, reads the
+    /// models its session offers, saves them, and stops the adapter. No prompt is sent.
+    pub(super) async fn refresh_cli_models(
+        State(state): State<Arc<SharedState>>,
+        AxumPath(id): AxumPath<String>,
+    ) -> Result<Json<CatalogProvider>, BackendError> {
+        let bad = |reason: String| BackendError::BadRequest { reason };
+        let instances = ProviderInstances::load().map_err(|err| bad(err.to_string()))?;
+        let launch = instances
+            .get(&id)
+            .ok_or_else(|| bad(format!("no CLI instance `{id}`")))?
+            .launch(&SystemHost)
+            .map_err(|reason| bad(format!("instance `{id}` is unavailable: {reason}")))?;
+        let root = Self::canonical_root(&state)?;
+        let models =
+            CliModelProbe::run(&launch, &root)
+                .await
+                .map_err(|err| BackendError::Provider {
+                    reason: format!("cannot read the models of `{id}`: {err}"),
+                })?;
+        let entry = CatalogEntry {
+            fetched_ms: CatalogCache::now_ms(),
+            models,
+        };
+        let label = format!("{CLI_PREFIX}{id}");
+        if let Err(err) = CatalogCache::new(&state.workspace_root).save(&label, entry.clone()) {
+            tracing::warn!("model catalog: cannot save: {err}");
+        }
+        Ok(Json(CatalogProvider {
+            provider: label,
+            models: entry.models,
+            fetched_ms: Some(entry.fetched_ms),
+            error: None,
+        }))
     }
 }

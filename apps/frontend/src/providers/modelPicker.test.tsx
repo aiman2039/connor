@@ -48,12 +48,19 @@ describe('model picker', () => {
     expect(html).not.toContain('claude-x');
   });
 
-  it('a CLI instance has no model list: one Use button', () => {
-    const models = { instances: [{ id: 'claude-max', driver: 'claude', displayName: 'Claude Code', available: true, reason: null, adapter: null, configDir: '' }] } as never;
-    const html = renderToStaticMarkup(<ModelPicker current={{ provider: 'cli:claude-max', model: 'claude' }} models={models} locked={false} onPick={() => undefined} initial={catalog} nowMs={0} />);
-    expect(html).toContain('2 · Use it');
-    expect(html).toContain('>Using Claude Code<');
-    expect(html).not.toContain('role="listbox"');
+  it('a CLI instance offers Load models, then lists what its session offers beside the CLI default', () => {
+    const models = { instances: [{ id: 'claude-max', driver: 'claude-cli', displayName: 'Claude Code', available: true, reason: null, adapter: null, configDir: '' }] } as never;
+    const before = renderToStaticMarkup(<ModelPicker current={{ provider: 'cli:claude-max', model: 'claude-cli' }} models={models} locked={false} onPick={() => undefined} initial={catalog} nowMs={0} />);
+    expect(before).toContain('2 · Model on Claude Code');
+    expect(before).toContain('>Load models<');
+    expect(before).toMatch(/aria-selected="true"[^>]*><span class="model-row-id">CLI default</);
+    const loaded = { providers: [...catalog.providers, { provider: 'cli:claude-max', fetchedMs: 0, models: [{ id: 'sonnet' }, { id: 'opus', name: 'Opus' }] }] };
+    const after = renderToStaticMarkup(<ModelPicker current={{ provider: 'cli:claude-max', model: 'opus' }} models={models} locked={false} onPick={() => undefined} initial={loaded} nowMs={0} />);
+    expect(after).toContain('↻ Refresh models');
+    expect(after).toMatch(/aria-selected="true"[^>]*><span class="model-row-id">opus</);
+    expect(after).toContain('>sonnet<');
+    // A saved CLI list is not an API provider card.
+    expect(after.match(/class="model-provider-name">cli:/g)).toBeNull();
   });
 
   it('browses without picking on the Providers page, marking the default', () => {

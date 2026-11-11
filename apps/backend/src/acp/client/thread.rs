@@ -53,11 +53,15 @@ impl CliThreadTurn<'_> {
         let instance = CliStates::instance_of(&self.header.provider)
             .ok_or_else(|| start(format!("thread {} is not a CLI thread", self.header.id)))?;
         let instances = ProviderInstances::load().map_err(|err| start(err.to_string()))?;
-        let launch = instances
+        let mut launch = instances
             .get(instance)
             .ok_or_else(|| start(format!("no instance `{instance}` in the providers file")))?
             .launch(self.host)
             .map_err(|reason| start(format!("instance `{instance}` is unavailable: {reason}")))?;
+        // The thread's model, when one was picked: the header holds the driver otherwise.
+        if self.header.model != launch.driver.as_str() {
+            launch.model = Some(self.header.model.clone());
+        }
         let scope = CliScope::new(self.thread_root, &self.thread.scope)
             .map_err(|err| start(format!("scope `{}`: {err}", self.thread.scope)))?;
         let states = CliStates::new(self.workspace_root);

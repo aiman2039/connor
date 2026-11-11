@@ -994,8 +994,17 @@ impl RouteHelpers {
     ) -> Result<Json<AgentThreadView>, BackendError> {
         let AgentModelBody { provider, model } = body;
         let cli = Self::cli_choice(Some(&provider)).transpose()?;
-        let (provider, model) = if let Some(cli) = cli {
-            cli
+        let (provider, model) = if let Some((provider, driver)) = cli {
+            // A model the CLI offers (from its refreshed list); else the CLI's own.
+            let picked = model.trim();
+            (
+                provider,
+                if picked.is_empty() {
+                    driver
+                } else {
+                    picked.to_string()
+                },
+            )
         } else {
             let choice = Self::choose_model(
                 &state,

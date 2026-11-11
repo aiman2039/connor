@@ -1221,7 +1221,12 @@ it bills (an API key per token, or a CLI instance's own login or subscription), 
 model is not run through the wrong account by mistake; then it lists every model that
 provider offers, from the provider's own `GET /models`, cached a day in
 `.connor-state/model-catalog.json` (↻ fetches again; a failed fetch keeps the last list,
-else the curated ids). API: `GET /api/agent/models/catalog[?refresh=true]`.
+else the curated ids). API: `GET /api/agent/models/catalog[?refresh=true]`. A CLI instance's
+models are read only on request: **Load models** (or ↻) starts its adapter once, opens a
+session in the repo root, reads the session's model selector and stops the adapter; no
+prompt is sent (`POST /api/agent/models/cli/{id}/refresh`, saved as `cli:<id>` in the same
+file). A model picked from that list is kept on the thread and selected in each of its
+sessions (the instance's `model` setting is the default; **CLI default** keeps the CLI's own).
 
 `/login <provider>` sets an API key for the running Connor process only. The terminal UI
 asks in a masked prompt; the web UI has a password field in Settings → Providers

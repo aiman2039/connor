@@ -315,6 +315,10 @@ impl RouteHelpers {
             )
             .route("/agent/models", get(Self::list_agent_models))
             .route("/agent/models/catalog", get(Self::model_catalog))
+            .route(
+                "/agent/models/cli/{id}/refresh",
+                post(Self::refresh_cli_models),
+            )
             .route("/agent/threads/{id}/model", post(Self::set_agent_model))
             .route("/agent/threads/{id}/effort", post(Self::set_agent_effort))
             .route("/agent/threads/{id}/plan", post(Self::set_agent_plan))

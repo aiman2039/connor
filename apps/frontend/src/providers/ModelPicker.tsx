@@ -35,7 +35,7 @@ export interface PickerProvider {
 
 /** The providers to choose from: each API account with a key, then each CLI instance. */
 export function pickerProviders(catalog: Pick<ModelCatalogReply, 'providers'> | null, models: Pick<AgentModels, 'instances'> | null): PickerProvider[] {
-  const api = (catalog?.providers ?? []).map((p) => ({
+  const api = (catalog?.providers ?? []).filter((p) => !p.provider.startsWith('cli:')).map((p) => ({
     id: p.provider,
     label: p.provider,
     billing: p.provider.startsWith('openrouter') ? 'OpenRouter API key, billed per token by OpenRouter' : `${p.provider.split(':')[0]} API key, billed per token`,
@@ -61,6 +61,8 @@ export function ModelPicker({ current, models, locked, onPick, initial, nowMs = 
   const [chosen, setChosen] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  /** The CLI instance whose models are being read. */
+  const [probing, setProbing] = useState<string | null>(null);
 
   const load = async (refresh: boolean) => {
     setLoading(true);
@@ -73,6 +75,19 @@ export function ModelPicker({ current, models, locked, onPick, initial, nowMs = 
       setLoading(false);
     }
   };
+  /** Starts the CLI's adapter once to read the models it offers (no prompt is sent). */
+  const probe = async (providerId: string) => {
+    setProbing(providerId);
+    setError('');
+    try {
+      const entry = await api.refreshCliModels(providerId.slice('cli:'.length));
+      setCatalog((c) => ({ providers: [...(c?.providers ?? []).filter((p) => p.provider !== entry.provider), entry] }));
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setProbing(null);
+    }
+  };
   useEffect(() => {
     if (!initial) void load(false);
     // Loads once; Refresh fetches again.
@@ -82,13 +97,14 @@ export function ModelPicker({ current, models, locked, onPick, initial, nowMs = 
   const browse = !onPick;
   const providers = pickerProviders(catalog, models);
   const provider = providers.find((p) => p.id === (chosen ?? current.provider)) ?? providers[0] ?? null;
-  const rows = useMemo(
-    () => (provider && !provider.cli ? catalogRows(catalog, current.provider === provider.id ? current : null, query, provider.id) : []),
-    [catalog, current.provider, current.model, query, provider?.id],
-  );
-  const typed = !browse && provider && !provider.cli && query.trim() && !rows.some((r) => r.model === query.trim()) ? customModel(provider.id, query) : null;
   const entry = catalog?.providers.find((p) => p.provider === provider?.id);
   const instance = provider?.cli ? (models?.instances ?? []).find((i) => `cli:${i.id}` === provider.id) : undefined;
+  const cliDriver = instance?.driver;
+  const rows = useMemo(
+    () => (provider ? catalogRows(catalog, current.provider === provider.id && !(provider.cli && current.model === cliDriver) ? current : null, query, provider.id) : []),
+    [catalog, current.provider, current.model, query, provider?.id, cliDriver],
+  );
+  const typed = !browse && provider && !provider.cli && query.trim() && !rows.some((r) => r.model === query.trim()) ? customModel(provider.id, query) : null;
 
   const row = (choice: AgentModelChoice, title: string, detail: string | null, extra: string | null, disabledWhy: string | null) => {
     const on = sameModel(choice, current);
@@ -180,23 +196,26 @@ export function ModelPicker({ current, models, locked, onPick, initial, nowMs = 
 
       {provider?.cli && instance && (
         <>
-          <div className="model-step">2 · Use it</div>
+          <div className="model-step">2 · Model on {provider.label}</div>
           {provider.off && <p className="note bad">{provider.off}</p>}
-          <p className="note">It runs the model your {instance.displayName} CLI is set to. A thread with history starts a new session there, seeded with a short handoff.</p>
-          {!browse && (
-            <div>
-              {(() => {
-                const choice = { provider: provider.id, model: instance.driver };
-                const on = sameModel(choice, current);
-                const why = lockReason(models, choice) ?? provider.off;
-                return (
-                  <button className="primary sm" disabled={locked || on || !!why} title={why ?? `Use ${instance.displayName}`} onClick={() => onPick?.(choice)}>
-                    {on ? `Using ${instance.displayName}` : `Use ${instance.displayName}`}
-                  </button>
-                );
-              })()}
-            </div>
-          )}
+          <div className="model-picker-bar">
+            {entry && entry.models.length > 0 && (
+              <input className="model-search" value={query} placeholder={`Search ${entry.models.length} ${provider.label} models`} aria-label="Search models" onChange={(e) => setQuery(e.target.value)} />
+            )}
+            <button className="sm" disabled={!!probing || !!provider.off} title="Start the CLI once to read the models it offers (no prompt is sent)" onClick={() => void probe(provider.id)}>
+              {probing === provider.id ? 'Reading models…' : entry ? '↻ Refresh models' : 'Load models'}
+            </button>
+          </div>
+          <p className="note">
+            {entry?.fetchedMs !== undefined ? `Read from ${provider.label}, ${agoText(entry.fetchedMs, nowMs)}. ` : 'Load models asks the CLI which models it offers. '}
+            A thread with history starts a new session there, seeded with a short handoff.
+            {error && ` ${error}`}
+          </p>
+          <div className="model-list" role="listbox" aria-label={`${provider.label} models`}>
+            {row({ provider: provider.id, model: instance.driver }, 'CLI default', 'Whatever model the CLI is set to', null, lockReason(models, { provider: provider.id, model: instance.driver }) ?? provider.off)}
+            {rows.slice(0, MAX_ROWS).map((r) => row({ provider: r.provider, model: r.model }, r.model, r.name ?? null, null, lockReason(models, r) ?? provider.off))}
+            {entry && entry.models.length > 0 && rows.length === 0 && <p className="note">No model matches.</p>}
+          </div>
         </>
       )}
     </div>

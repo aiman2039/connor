@@ -365,6 +365,18 @@
         "signature": "pub fn new(launch: CliLaunch) -> Self"
       },
       {
+        "path": "connor_backend::acp::client::probe",
+        "kind": "Struct",
+        "name": "CliModelProbe",
+        "signature": "pub struct CliModelProbe"
+      },
+      {
+        "path": "connor_backend::acp::client::probe::CliModelProbe",
+        "kind": "StaticMethod",
+        "name": "run",
+        "signature": "pub async fn run(launch: &CliLaunch, cwd: &Path) -> Result<Vec<CatalogModel>, CliError>"
+      },
+      {
         "path": "connor_backend::acp::client::thread",
         "kind": "Struct",
         "name": "CliThreadTurn",
