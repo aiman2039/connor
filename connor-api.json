@@ -499,6 +499,36 @@
         "signature": "pub fn touched(thread: &AgentThread) -> Vec<String>"
       },
       {
+        "path": "connor_backend::agent::context_use",
+        "kind": "Struct",
+        "name": "ContextUse",
+        "signature": "pub struct ContextUse"
+      },
+      {
+        "path": "connor_backend::agent::context_use::ContextUse",
+        "kind": "Field",
+        "name": "pack",
+        "signature": "pub pack: BTreeMap<String, u64, Global>"
+      },
+      {
+        "path": "connor_backend::agent::context_use::ContextUse",
+        "kind": "Field",
+        "name": "tools",
+        "signature": "pub tools: BTreeMap<String, u64, Global>"
+      },
+      {
+        "path": "connor_backend::agent::context_use::ContextUse",
+        "kind": "Method",
+        "name": "is_empty",
+        "signature": "pub fn is_empty(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::context_use::ContextUse",
+        "kind": "Method",
+        "name": "record",
+        "signature": "pub fn record<'a>(&mut self, calls: impl IntoIterator<Item = (&'a str, &'a serde_json::Value)>, pack: Option<&ScopePack>)"
+      },
+      {
         "path": "connor_backend::agent::decisions",
         "kind": "Struct",
         "name": "DecideInput",
@@ -2031,6 +2061,12 @@
       {
         "path": "connor_backend::agent::scope_pack::ScopePack",
         "kind": "StaticMethod",
+        "name": "boundary",
+        "signature": "pub fn boundary(workspace_root: &Path, from_scope: &str, target: &str) -> Option<String>"
+      },
+      {
+        "path": "connor_backend::agent::scope_pack::ScopePack",
+        "kind": "StaticMethod",
         "name": "build",
         "signature": "pub fn build(workspace_root: &Path, scope: &str, budget: PackBudget) -> Option<Self>"
       },
@@ -2751,6 +2787,12 @@
       {
         "path": "connor_backend::agent::thread::AgentThread",
         "kind": "Field",
+        "name": "context_use",
+        "signature": "pub context_use: ContextUse"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Field",
         "name": "goal",
         "signature": "pub goal: String"
       },
@@ -2903,6 +2945,12 @@
         "kind": "Method",
         "name": "cancel_requested",
         "signature": "pub fn cancel_requested(&self) -> bool"
+      },
+      {
+        "path": "connor_backend::agent::thread::AgentThread",
+        "kind": "Method",
+        "name": "carry_context_from",
+        "signature": "pub fn carry_context_from(&mut self, source: &Self)"
       },
       {
         "path": "connor_backend::agent::thread::AgentThread",
@@ -22587,6 +22635,30 @@
         "signature": "shown: string"
       },
       {
+        "path": "apps/frontend/src/agent/contextTransfer",
+        "kind": "Constant",
+        "name": "MAX_PINS",
+        "signature": "const MAX_PINS"
+      },
+      {
+        "path": "apps/frontend/src/agent/contextTransfer",
+        "kind": "Function",
+        "name": "countRows",
+        "signature": "function countRows(counts: { [key in string]?: number } | undefined): Array<[string, number]>"
+      },
+      {
+        "path": "apps/frontend/src/agent/contextTransfer",
+        "kind": "Function",
+        "name": "lessonsMessage",
+        "signature": "function lessonsMessage(scope: string): string"
+      },
+      {
+        "path": "apps/frontend/src/agent/contextTransfer",
+        "kind": "Function",
+        "name": "withPin",
+        "signature": "function withPin(pins: string[], path: string): string[] | null"
+      },
+      {
         "path": "apps/frontend/src/agent/diffComments",
         "kind": "Function",
         "name": "commentPlace",
@@ -23619,6 +23691,12 @@
       {
         "path": "apps/frontend/src/api/generated-agent",
         "kind": "TypeAlias",
+        "name": "ContextUse",
+        "signature": "type ContextUse = { /** * Tool calls per tool name. */ tools?: { [key in string]: number }, /** * Per pack section: the tool calls that named something the section lists. */ pack?: { [key in string]: number }, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-agent",
+        "kind": "TypeAlias",
         "name": "DelegationStatus",
         "signature": "type DelegationStatus = \"started\" | \"paused\" | \"done\" | \"failed\""
       },
@@ -24274,7 +24352,7 @@
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
         "name": "AgentThreadView",
-        "signature": "type AgentThreadView = { id: string, scope: string, goal: string, /** * The thread's own name (`/rename`); `None` = lists show the goal. */ title: string | null, provider: string, model: string, /** * The thread's own effort (`/effort`); `None` = the server default. */ effort: string | null, /** * The thread this one was forked or handed off from. */ parent: string | null, pending: Approval | null, /** * The delegated child thread that asks for `pending`; the decision resumes it. */ pendingChild: string | null, transcript: Array<TranscriptEntry>, /** * Summary of compacted turns (editable). */ summary: string | null, /** * Tokens the last model call used. */ contextTokens: number, /** * `[context]` notes waiting for the next message (editable until it is sent). */ pendingContext: string | null, /** * Plan mode: writes and commands that are not read-only are refused. */ plan: boolean, /** * The model's todo list (`todo` tool). */ todos: Array<TodoItem>, /** * The thread's git worktree; `None` = it runs in the main tree. */ worktree: AgentWorktree | null, /** * Things the user should know about this response (e.g. what a fork did not carry over). */ notices?: Array<string>, /** * A run is in progress on this server: follow it on `GET …/events`. */ running: boolean, /** * A lead's interrupted `wait_threads` waiting for the user's Resume (#657). Ignore it * while `running` (a live wait is saved too). */ interruptedWait: InterruptedWaitView | null, /** * Parts of the system prompt turned off and files pinned in it (#728). */ promptParts: PromptPartsView, }"
+        "signature": "type AgentThreadView = { id: string, scope: string, goal: string, /** * The thread's own name (`/rename`); `None` = lists show the goal. */ title: string | null, provider: string, model: string, /** * The thread's own effort (`/effort`); `None` = the server default. */ effort: string | null, /** * The thread this one was forked or handed off from. */ parent: string | null, pending: Approval | null, /** * The delegated child thread that asks for `pending`; the decision resumes it. */ pendingChild: string | null, transcript: Array<TranscriptEntry>, /** * Summary of compacted turns (editable). */ summary: string | null, /** * Tokens the last model call used. */ contextTokens: number, /** * `[context]` notes waiting for the next message (editable until it is sent). */ pendingContext: string | null, /** * Plan mode: writes and commands that are not read-only are refused. */ plan: boolean, /** * The model's todo list (`todo` tool). */ todos: Array<TodoItem>, /** * The thread's git worktree; `None` = it runs in the main tree. */ worktree: AgentWorktree | null, /** * Things the user should know about this response (e.g. what a fork did not carry over). */ notices?: Array<string>, /** * A run is in progress on this server: follow it on `GET …/events`. */ running: boolean, /** * A lead's interrupted `wait_threads` waiting for the user's Resume (#657). Ignore it * while `running` (a live wait is saved too). */ interruptedWait: InterruptedWaitView | null, /** * Parts of the system prompt turned off and files pinned in it (#728). */ promptParts: PromptPartsView, /** * Tool calls per tool and the pack sections they named (#728). */ contextUse: ContextUse, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -25135,6 +25213,30 @@
         "signature": "async function request<T>(url: string, init?: RequestInit): Promise<T>"
       },
       {
+        "path": "apps/frontend/src/api/pinDrag",
+        "kind": "Constant",
+        "name": "PIN_MIME",
+        "signature": "const PIN_MIME"
+      },
+      {
+        "path": "apps/frontend/src/api/pinDrag",
+        "kind": "Function",
+        "name": "carriesPin",
+        "signature": "function carriesPin(types: readonly string[]): boolean"
+      },
+      {
+        "path": "apps/frontend/src/api/pinDrag",
+        "kind": "Function",
+        "name": "pinPathFor",
+        "signature": "function pinPathFor(path: string, kind: 'file' | 'component'): string"
+      },
+      {
+        "path": "apps/frontend/src/api/pinDrag",
+        "kind": "Function",
+        "name": "startPinDrag",
+        "signature": "function startPinDrag(dt: DataTransfer, path: string): void"
+      },
+      {
         "path": "apps/frontend/src/api/types",
         "kind": "Constant",
         "name": "HOOKS",
@@ -25739,6 +25841,12 @@
         "kind": "Field",
         "name": "contextTokens",
         "signature": "contextTokens: number"
+      },
+      {
+        "path": "apps/frontend/src/api/types::AgentThreadView",
+        "kind": "Field",
+        "name": "contextUse",
+        "signature": "contextUse?: ContextUse"
       },
       {
         "path": "apps/frontend/src/api/types::AgentThreadView",
