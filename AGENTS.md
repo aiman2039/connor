@@ -36,7 +36,7 @@
   `connor spec mermaid` renders the specs.
 - Spec statements in the ```` ```connor ```` block, one per bullet:
   - `uses`, `never`, `expose`, `generated`, `allow`, `flow`.
-  - `forbid unsafe|panic|index|blocking_in_async` (C0035).
+  - `forbid unsafe|panic|index|blocking_in_async` (C0035; Rust and TypeScript, `index` Rust only).
   - `machine` (also `compose <m1>, <m2>` with `always` / `eventually` properties, model-checked with stateright: C0017;
     the web MachineDiagram highlights a finding's shortest trace;
     `connor trace verify <log.jsonl>` replays a `tracing` log against a machine or composition).

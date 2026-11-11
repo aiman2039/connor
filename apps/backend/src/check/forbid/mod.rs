@@ -1,16 +1,18 @@
 //! `forbid unsafe`, `forbid panic`, `forbid index` and `forbid blocking_in_async` (C0035):
-//! constructs a component's non-test Rust code must not have. tree-sitter finds them; the
-//! SCIP index, when it has the file, confirms that a lock or a blocking call is the
-//! standard library one. No repo code runs.
+//! constructs a component's non-test Rust and TypeScript code must not have. tree-sitter
+//! finds them; the SCIP index, when it has the file, confirms that a lock or a blocking
+//! call is the standard library (or Node) one. No repo code runs.
 
 mod explain;
 mod scan;
+mod scan_ts;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub(super) use explain::C0035;
 use scan::{Hit, RustScan, StdPath};
+use scan_ts::TsScan;
 
 use super::claims::{Claim, ClaimKind, Verdict, WitnessHop};
 use super::components::{Component, ComponentHelpers};
@@ -42,8 +44,8 @@ pub(super) struct ForbidClaim<'a> {
 pub(super) struct ForbidHelpers;
 
 impl ForbidHelpers {
-    /// C0035 for each hit of a `forbid` rule in the non-test Rust code a component owns
-    /// (not its sub-components). The target is `<rule>:<file>`.
+    /// C0035 for each hit of a `forbid` rule in the non-test Rust and TypeScript code a
+    /// component owns (not its sub-components). The target is `<rule>:<file>`.
     pub(super) fn check(input: &ForbidCheck<'_>) -> Vec<Diagnostic> {
         let ForbidCheck {
             workspace_root,
@@ -64,7 +66,7 @@ impl ForbidHelpers {
         }
         let confirmed = StdRefs::of(graph);
         let mut out = Vec::new();
-        for file in Self::rust_files(workspace_root, &rules) {
+        for file in Self::source_files(workspace_root, &rules) {
             let Some(owner) = DependencyHelpers::owner(folders, &file) else {
                 continue;
             };
@@ -77,9 +79,13 @@ impl ForbidHelpers {
             let Ok(source) = std::fs::read_to_string(workspace_root.join(&file)) else {
                 continue;
             };
-            out.extend(
+            let hits = if file.ends_with(".rs") {
                 RustScan::scan(&source)
-                    .into_iter()
+            } else {
+                TsScan::scan(&source, file.ends_with(".tsx"))
+            };
+            out.extend(
+                hits.into_iter()
                     .filter(|hit| owned.contains(&hit.rule))
                     .filter(|hit| hit.std.is_none_or(|std| confirmed.has(&file, std)))
                     .map(|hit| Self::finding(owner, &file, &hit)),
@@ -156,13 +162,23 @@ impl ForbidHelpers {
 
     fn finding(component: &str, file: &str, hit: &Hit) -> Diagnostic {
         let rule = hit.rule.text();
+        let ts = !file.ends_with(".rs");
         let fix = match hit.rule {
+            ForbidRule::Unsafe if ts => {
+                "use `unknown` and narrow it, fix the type error instead of hiding it, and parse instead of `eval`"
+            }
+            ForbidRule::Panic if ts => {
+                "return a result (`{ ok: false, error }`) or catch it in the function; narrow instead of `!`"
+            }
             ForbidRule::Unsafe => {
                 "remove the `unsafe` code or move it to a component without `forbid unsafe`"
             }
             ForbidRule::Panic => "return an error instead (`?`, `ok_or`, `let … else`)",
             ForbidRule::Index => "use `.get(i)` / `.get(a..b)` and handle `None`",
             ForbidRule::BlockingInAsync => match hit.std {
+                Some(StdPath::NodeSync) => {
+                    "use the promise API (`fs/promises`, `util.promisify(exec)`) and `await` it"
+                }
                 Some(StdPath::SyncLock) => {
                     "drop the guard before `.await` (a block or `drop(guard)`), or use `tokio::sync::Mutex`"
                 }
@@ -185,8 +201,9 @@ impl ForbidHelpers {
         }
     }
 
-    /// Rust files (repo-relative, sorted) of the folders inside a component with rules.
-    fn rust_files(
+    /// Rust and TypeScript files (repo-relative, sorted) of the folders inside a component
+    /// with rules.
+    fn source_files(
         workspace_root: &Path,
         rules: &BTreeMap<&str, BTreeSet<ForbidRule>>,
     ) -> Vec<String> {
@@ -202,7 +219,8 @@ impl ForbidHelpers {
             };
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
-                if name.ends_with(".rs") && entry.file_type().is_ok_and(|t| t.is_file()) {
+                let source = name.ends_with(".rs") || TsScan::is_ts_file(&name);
+                if source && entry.file_type().is_ok_and(|t| t.is_file()) {
                     out.push(ComponentHelpers::rel_file(folder, &name));
                 }
             }
@@ -216,7 +234,7 @@ impl ForbidHelpers {
 struct StdRefs {
     /// Files the index has.
     indexed: BTreeSet<String>,
-    /// Non-test `std` references by file.
+    /// Non-test `std` (and Node `*Sync`) references by file.
     uses: BTreeSet<(String, StdPath)>,
 }
 
@@ -232,8 +250,15 @@ impl StdRefs {
         let uses = graph
             .externals
             .iter()
-            .filter(|e| e.package == "std" && !e.from_test)
+            .filter(|e| !e.from_test)
             .filter_map(|e| {
+                if e.package == "@types/node" {
+                    let sync = e.path.last().is_some_and(|p| p.ends_with("Sync"));
+                    return sync.then(|| (e.from_file.clone(), StdPath::NodeSync));
+                }
+                if e.package != "std" {
+                    return None;
+                }
                 let path: Vec<&str> = e.path.iter().map(String::as_str).collect();
                 let key = match path.as_slice() {
                     ["fs", ..] => StdPath::Fs,

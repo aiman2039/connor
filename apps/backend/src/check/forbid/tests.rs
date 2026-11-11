@@ -333,3 +333,166 @@ fn a_forbid_rule_is_a_claim_that_an_expiring_allow_can_except() {
     ));
     assert_eq!(verdict(&report, "forbid unsafe").0, "violated");
 }
+
+/// Lines of the hits of `rule` in TypeScript (TSX) `source`.
+fn ts_lines(source: &str, rule: &str) -> Vec<usize> {
+    TsScan::scan(source, true)
+        .into_iter()
+        .filter(|h| h.rule.text() == rule)
+        .map(|h| h.line)
+        .collect()
+}
+
+#[test]
+fn typescript_unsafe_is_any_ts_pragmas_and_eval() {
+    let source = "\
+export function a(x: any): unknown {
+  // @ts-ignore
+  const y = x as any;
+  /* @ts-expect-error old api */
+  return eval(\"1\") + new Function(\"return 1\")() + y;
+}
+export const b = (x: unknown) => x as string;
+const anyText = \"any\";
+";
+    assert_eq!(ts_lines(source, "unsafe"), [1, 2, 3, 4, 5, 5]);
+    assert_eq!(TsScan::scan("// @ts-nocheck\n", false).len(), 1);
+}
+
+#[test]
+fn typescript_panic_is_a_throw_outside_try_and_a_non_null_assertion() {
+    let source = "\
+export function a(x?: string): string {
+  if (!x) throw new Error(\"no\");
+  try {
+    if (x === \"\") throw new Error(\"empty\");
+    const f = () => { throw new Error(\"inner\"); };
+    f();
+  } catch (e) {
+    throw e;
+  }
+  return x!.trim() + document.getElementById(\"r\")!.id;
+}
+let late!: string;
+if (import.meta.vitest) {
+  throw new Error(\"in-source test\");
+}
+";
+    assert_eq!(ts_lines(source, "panic"), [2, 5, 8, 10, 10]);
+    assert!(
+        ts_lines(source, "index").is_empty(),
+        "no index rule in TypeScript"
+    );
+}
+
+#[test]
+fn typescript_blocking_in_async_is_a_sync_node_call_in_async_code() {
+    let source = "\
+import fs, { readFileSync as read } from \"node:fs\";
+import * as cp from \"child_process\";
+const { writeFileSync } = require(\"fs\");
+import { readFileSync as local } from \"./fs\";
+export async function load(): Promise<string> {
+  fs.existsSync(\"x\");
+  writeFileSync(\"x\", \"y\");
+  cp.execSync(\"ls\");
+  local(\"x\");
+  await fs.promises.readFile(\"x\");
+  [1].map(() => fs.readFileSync(\"x\"));
+  return read(\"x\", \"utf8\");
+}
+export function sync(): string {
+  return fs.readFileSync(\"x\", \"utf8\");
+}
+export const run = async () => fs.statSync(\"x\");
+class C { async m() { cp.spawnSync(\"ls\"); } }
+";
+    let hits = TsScan::scan(source, false);
+    let found: Vec<(usize, &str)> = hits
+        .iter()
+        .filter(|h| h.rule == ForbidRule::BlockingInAsync)
+        .map(|h| (h.line, h.what.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (6, "blocking `fs.existsSync` inside `async` function `load`"),
+            (
+                7,
+                "blocking `fs.writeFileSync` inside `async` function `load`"
+            ),
+            (
+                8,
+                "blocking `child_process.execSync` inside `async` function `load`"
+            ),
+            (
+                12,
+                "blocking `fs.readFileSync` inside `async` function `load`"
+            ),
+            (
+                17,
+                "blocking `fs.statSync` inside an `async` arrow function"
+            ),
+            (
+                18,
+                "blocking `child_process.spawnSync` inside `async` function `m`"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn typescript_test_and_declaration_files_do_not_count_and_the_index_confirms_node() {
+    const SOURCE: &str = "import fs from \"fs\";\nexport async function a(x?: string) {\n  fs.readFileSync(x!);\n}\n";
+    let dir = repo(&[
+        ("web/src/a.ts", SOURCE),
+        ("web/src/a.test.ts", SOURCE),
+        ("web/src/__tests__/b.tsx", SOURCE),
+        ("web/src/types.d.ts", "declare const x: any;\n"),
+    ]);
+    let components = [component(
+        "web",
+        "component web\nforbid panic, unsafe, blocking_in_async",
+    )];
+    let folders = ["web"];
+    let check = |graph: &ScipGraph| -> Vec<(String, Option<usize>, String)> {
+        ForbidHelpers::check(&ForbidCheck {
+            workspace_root: &dir,
+            components: &components,
+            folders: &folders,
+            graph,
+        })
+        .into_iter()
+        .map(|d| (d.file, d.line, d.target.unwrap_or_default()))
+        .collect()
+    };
+    assert_eq!(
+        check(&ScipGraph::default()),
+        [
+            (
+                "web/src/a.ts".to_string(),
+                Some(3),
+                "blocking_in_async:web/src/a.ts".to_string()
+            ),
+            (
+                "web/src/a.ts".to_string(),
+                Some(3),
+                "panic:web/src/a.ts".to_string()
+            ),
+        ]
+    );
+    let node = |path: &[&str]| ScipGraph {
+        externals: vec![ExternalRef {
+            manager: "npm".to_string(),
+            package: "@types/node".to_string(),
+            ..external("web/src/a.ts", path)
+        }],
+        ..ScipGraph::default()
+    };
+    assert_eq!(check(&node(&["fs.d.ts", "fs", "readFileSync"])).len(), 2);
+    assert_eq!(
+        check(&node(&["fs.d.ts", "fs", "promises"])).len(),
+        1,
+        "the index has the file and no Node `*Sync` use: a local `fs`"
+    );
+}
