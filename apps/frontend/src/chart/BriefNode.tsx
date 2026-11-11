@@ -75,6 +75,8 @@ export interface BriefNodeData {
   /** Components view: the status line (`● Approved · 92%`), its color key and tooltip;
    *  the card then also shows its one-line purpose. */
   face?: { key: string; text: string; title: string };
+  /** The spec's `icon <name>` (#824); the folder icon when absent. */
+  icon?: string;
   [key: string]: unknown;
 }
 
@@ -96,8 +98,8 @@ const GLYPHS: Record<string, string> = {
 };
 
 /** Folders and files take the file tree's icons and folder colours (#820). */
-function glyphFor(kind: string, path: string) {
-  if (kind === 'folder') return <PathIcon path={path} folder size={14} />;
+function glyphFor(kind: string, path: string, icon?: string) {
+  if (kind === 'folder') return <PathIcon path={path} folder size={14} icon={icon} />;
   if (kind === 'file') return <PathIcon path={path} folder={false} size={14} />;
   if (kind === 'mod') return <Icon name="folder" size={13} />;
   if (kind === OWN_FILES_KIND) return <Icon name="file" size={13} />;
@@ -164,12 +166,12 @@ export function BriefNode({ id, data, selected }: NodeProps) {
       <Handle type="target" position={targetPos} />
       {face && (
         <span className="face-icon nodrag pin-drag" {...pinHandle}>
-          {glyphFor(d.kind, d.folder)}
+          {glyphFor(d.kind, d.folder, d.icon)}
         </span>
       )}
       <div className="brief-head">
         <span className={`node-glyph${isFolder ? ' folder' : ''}${pinHandle ? ' nodrag pin-drag' : ''}`} {...pinHandle}>
-          {glyphFor(d.kind, d.folder)}
+          {glyphFor(d.kind, d.folder, d.icon)}
         </span>
         <h4 title={d.title} style={compact ? { fontSize: `${13 * scale}px` } : undefined}>
           {d.title}

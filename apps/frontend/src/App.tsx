@@ -628,6 +628,7 @@ export default function App() {
 
   // Folders of the components that have a spec block; known only after a check.
   const specFolders = useMemo(() => (checkData ? new Set(checkData.specs.map((s) => s.component)) : null), [checkData]);
+  const specIcons = useMemo(() => new Map((checkData?.specs ?? []).flatMap((s) => (s.icon ? [[s.component, s.icon.name] as const] : []))), [checkData]);
   // Layer lanes behind the cards, when the bands on screen are the spec layers.
   const laneBands = overview ? (view.schematic ? (schematic?.source === 'layers' ? schematic.bands : null) : layerParts) : null;
   const laneNodes = laneBands ? laneBoxes(laneBands, elkPositions, card, layers.order, layoutDir).map((lane) => laneRfNode(lane, layoutDir)) : [];
@@ -658,6 +659,7 @@ export default function App() {
       overlayActive,
       coverage: checkData?.coverage,
       specFolders,
+      icons: specIcons,
       thread: threadView,
       direction: layoutDir,
       onDrillIn: openCard,

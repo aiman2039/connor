@@ -122,6 +122,7 @@ One statement per line. `#` starts a comment (outside quotes). Folders are repo-
 | `never transitive effect <name>, <name>` | Same, and a chain of non-test calls into another component that has the effect counts too (C0023 with the shortest call chain). |
 | `layer <name>` | The component's layer. Child components without their own `layer` inherit it. The name must be in the root `layers` (C0024). |
 | `tag <name>, <name>` | The component's tags. Child components inherit them. |
+| `icon <name>` | The component's picture on the chart card and in the inspector, instead of the folder icon. One of: bell, book, bot, box, brain, chart-bar, clock, cloud, code, cpu, database, eye, file-text, git-branch, globe, hard-drive, key, layers, list-checks, lock, map, message-square, monitor, network, package, plug, scale, search, server, settings, shield, sparkles, terminal, users, workflow, wrench, zap (Lucide icons). Not inherited; any other name is a spec error. |
 | `layers <top> > <next> > …` | Root component only: the layers from top to bottom. A dependency from a lower layer to a higher one is C0024. |
 | `tag <a> never tag <b>` | Root component only: a component tagged `a` must not depend on one tagged `b` (C0024). |
 | `acyclic off` | Root component only: turn off the cycle rule (C0015), which is on by default. |

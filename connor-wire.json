@@ -7191,6 +7191,9 @@
         "holds_tier": {
           "$ref": "#/$defs/SpecRequiredTier"
         },
+        "icon": {
+          "$ref": "#/$defs/SpecNamed"
+        },
         "layer": {
           "$ref": "#/$defs/SpecNamed"
         },

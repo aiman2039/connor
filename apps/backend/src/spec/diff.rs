@@ -379,6 +379,7 @@ impl SpecDiff {
             entries: Vec::new(),
             guards: Vec::new(),
             shared: None,
+            icon: None,
             holds: Vec::new(),
             unverified: Vec::new(),
         }

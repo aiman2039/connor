@@ -600,6 +600,8 @@ export interface SpecView {
   tag_rules?: { from: string; to: string; line: number }[];
   /** `shared`: its line. Any component may use this one without a `uses` entry (#723). */
   shared?: number;
+  /** `icon <name>`: the component's picture on the chart (#824). */
+  icon?: SpecNamed;
 }
 
 /** A set of components that depend on each other (C0015), not covered by an `allow`. */

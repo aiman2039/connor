@@ -244,6 +244,7 @@ export function InspectorTab({
               title={selected.title}
               folderIcon={selected.kind === 'folder'}
               iconPath={selected.folder}
+              icon={isComponent ? check?.specs.find((s) => s.component === selected.folder)?.icon?.name : undefined}
               layer={isComponent && layers ? layerTag(layerIndex(layers, selected.folder), layers.order) : null}
               path={isComponent ? componentFile(selected.folder, META_FILE) : selected.kind === 'file' ? selected.folder : `${selected.folder}:${selected.line ?? '?'}`}
               status={isComponent ? cardStatus(selected, hasSpec) : null}

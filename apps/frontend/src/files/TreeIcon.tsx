@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { fileIcon, folderIcon, folderRole, type FileIcon, type LucideName } from './fileIcons.js';
 import { folderTint } from './treeColors.js';
+import { COMPONENT_ICONS } from './componentIcons.js';
 
 const LUCIDE: Record<LucideName, LucideIcon> = {
   Database,
@@ -79,9 +80,12 @@ export function TreeIcon({ icon, size = 16, color }: { icon: FileIcon; size?: nu
  * inspector): a folder takes its role icon and colour (plain folders: `currentColor`),
  * a file its type icon. No git status here, so only build-output names count as ignored.
  */
-export function PathIcon({ path, folder, size = 16 }: { path: string; folder: boolean; size?: number }) {
+export function PathIcon({ path, folder, size = 16, icon }: { path: string; folder: boolean; size?: number; icon?: string }) {
+  // The spec's `icon <name>` wins (#824); an unknown name falls back to the tree's icon.
+  const Named = icon ? COMPONENT_ICONS[icon] : undefined;
+  if (Named) return <Named className="tree-icon" size={size} strokeWidth={1.75} aria-hidden="true" />;
   const name = path.slice(path.lastIndexOf('/') + 1) || path;
   if (!folder) return <TreeIcon icon={fileIcon(name)} size={size} />;
-  const icon = { kind: 'lucide', name: folderIcon(name, false, false) } as const;
-  return <TreeIcon icon={icon} size={size} color={folderTint(folderRole(name, false)).icon} />;
+  const glyph = { kind: 'lucide', name: folderIcon(name, false, false) } as const;
+  return <TreeIcon icon={glyph} size={size} color={folderTint(folderRole(name, false)).icon} />;
 }
