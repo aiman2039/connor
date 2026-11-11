@@ -20,14 +20,14 @@ While the repository is private, anonymous downloads fail: use
 `gh release download v0.1.0-alpha.1 -R aiman2039/connor -p '*<target>.tar.gz'` and unpack it,
 or build from source.
 
-Or build from source with `scripts/release.sh --install` (see [Getting started](docs/getting-started.md)).
+Or build from source with `scripts/release.sh --install` (needs Rust and Node 22 + npm; see
+[Getting started](docs/getting-started.md)).
 
 ## Quick start
 
-Requirements: Rust (toolchain from `rust-toolchain.toml`), Node 22 + npm,
-`rustup component add rust-analyzer`.
-
-    scripts/release.sh --install   # build the web UI and target/release/connor; copy to ~/.local/bin
+Install the prebuilt binary (above). Indexers are fetched on first use: Connor asks once
+in a terminal, or pass `--fetch-tools` (CI: `connor tools install`). No rustup component,
+Node, npm or Python needed; see [Getting started](docs/getting-started.md#requirements).
 
     cd your-repo
     connor init     # .connor.jsonc + .connor.md per component, and AGENTS.md

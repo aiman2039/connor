@@ -41,8 +41,9 @@ command could not run. `connor doctor --format json` prints
 a CLI adapter for its version. It writes no file, downloads nothing, asks nothing and
 does not change the repo's trust. It prints the names of key variables, never a key. It
 does not run an indexer, so a `rust-analyzer` that is only a rustup proxy without the
-component shows as found; `connor check` then names the fix
-(`rustup component add rust-analyzer`). Unlike every other command, it also runs when a
+component shows as found; `connor check` then uses the pinned copy Connor fetched, or
+names the fix (`rustup component add rust-analyzer`, `--fetch-tools`). An indexer Connor
+fetched shows its pinned version and `(fetched by Connor)`. Unlike every other command, it also runs when a
 settings file is not valid, and reports the file.
 
 ## `warning: … not found; its components are not indexed`
@@ -67,34 +68,46 @@ check` then exits 2 when it has no error findings (1 when it has), and prints
 `unverified: …` instead of `ok: …`. The turn gate pauses as unverified. `connor approve`
 and `connor api` still fail: they would save facts from a partial index.
 
-TypeScript: Connor looks for `scip-typescript` in `node_modules/.bin` of the project folder
-or a parent folder in the repo, then on `PATH`, then in `~/.connor/tools`. In a terminal,
-`connor check` and `connor init` ask once whether to download the pinned version
-(0.4.0) with your npm into `~/.connor/tools/scip-typescript/0.4.0`; a no is remembered
-(`~/.connor/tools/scip-typescript/declined-0.4.0`; delete it to be asked again). Without a
+Pinned downloads: for each indexer Connor can fetch a pinned build into
+`~/.connor/tools/<tool>/<version>/`: `rust-analyzer` (upstream release), `scip-typescript`
+and `scip-python` (installed and run by a pinned Bun from lockfiles in the Connor repo, with
+install scripts off: no Node, npm or Python), and `scip-go` (upstream release; none for
+Intel macOS). Every archive is checked against its pinned sha256 and every npm package
+against the lockfile's sha512 before anything is installed. In a terminal, `connor check`
+and `connor init` ask once per tool; a no is remembered
+(`~/.connor/tools/<tool>/declined-<version>`; delete it to be asked again). Without a
 terminal (CI, `connor acp`, `connor serve`, the turn gate) Connor never downloads unless
-you said so: `--fetch-tools`, or `{ "tools": { "fetch": "on" } }` in
-`~/.connor/settings.jsonc` (`"off"`: never ask). Only the user file counts: no repo file
-can make Connor download. The repo's `package.json` and `node_modules` are never changed.
-The fetched copy is used only when the project has a `node_modules` (without it imports
-do not resolve; the warning then says to run `npm ci`). Or add
-`@sourcegraph/scip-typescript` as a dev dependency. In this repo:
+you said so: `--fetch-tools`, `{ "tools": { "fetch": "on" } }` in
+`~/.connor/settings.jsonc` (`"off"`: never ask), or `connor tools install`. Only the user
+file counts: no repo file can make Connor download. `connor tools list` shows what is
+fetched; delete a tool's folder to fetch it again. The GitHub Action fetches what the repo
+needs and caches `~/.connor/tools` (`fetch-tools: true`, the default).
+
+TypeScript: Connor looks for `scip-typescript` in `node_modules/.bin` of the project folder
+or a parent folder in the repo, then on `PATH`, then the fetched copy. The repo's
+`package.json` and `node_modules` are never changed. The fetched copy is used only when
+the project has a `node_modules` (without it imports do not resolve; the warning then says
+to run `npm ci`). Or add `@sourcegraph/scip-typescript` as a dev dependency. In this repo:
 
     cd apps/frontend && npm ci
 
-Rust: install `rust-analyzer` for the repo's toolchain, from the repo root:
+Rust: Connor uses the `rust-analyzer` on `PATH` when `rust-analyzer --version` runs in the
+repo (a rustup proxy without the component does not), else the fetched copy. Either way
+the repo's toolchain (`rustc`, `cargo`) loads the standard library and dependencies. To
+use your own:
 
     rustup component add rust-analyzer
     rust-analyzer --version
 
 Python: a Python project is an outermost folder with `pyproject.toml`, `setup.py`,
 `setup.cfg` or `requirements.txt`; loose `.py` files outside one are not indexed. Connor
-looks for `scip-python` on `PATH` and never fetches it:
+looks for `scip-python` on `PATH`, then the fetched copy. Or:
 
     npm install -g @sourcegraph/scip-python
 
-Go: each folder with a `go.mod` is one module. Connor looks for `scip-go` on `PATH`, then
-in `~/go/bin`, and needs `go` on `PATH`:
+Go: each folder with a `go.mod` is one module. Connor looks for `scip-go` on `PATH`, in
+`~/go/bin`, then the fetched copy, and needs `go` on `PATH` (scip-go runs it; Connor
+fetches scip-go only when `go` is there). Or:
 
     go install github.com/sourcegraph/scip-go/cmd/scip-go@latest
 

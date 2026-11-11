@@ -4,31 +4,34 @@ Connor is alpha. Commands and file formats can change.
 
 ## Requirements
 
-- Rust. The repo pins the toolchain in `rust-toolchain.toml`; `rustup` installs it on first use.
-- Node 22 and npm, to build the web UI.
-- `rust-analyzer`, for `connor check` on Rust code:
+The prebuilt `connor` (see [Install](#install)) needs nothing else to run. To index code,
+`connor check` needs an indexer per language. Connor looks for one you already have, and
+otherwise can download a pinned, checksummed build into `~/.connor/tools` (shared by every
+repo; nothing in the repo changes). No `rustup` component, Node, npm or Python is needed:
 
-      rustup component add rust-analyzer
+| Language | Indexer | Connor looks in | Pinned build Connor can fetch |
+|---|---|---|---|
+| Rust (a root `Cargo.toml`) | `rust-analyzer` | `PATH` (when it runs for the repo's toolchain) | rust-analyzer 2026-10-26, upstream release |
+| TypeScript (`tsconfig.json` + `package.json`) | `scip-typescript` | the project's or a parent's `node_modules/.bin`, `PATH` | 0.4.0, run with a pinned Bun 1.4.4 |
+| Python (`pyproject.toml`, `setup.py`, `setup.cfg`, `requirements.txt`) | `scip-python` | `PATH` | 0.6.8, run with the same Bun |
+| Go (`go.mod`) | `scip-go` | `PATH`, `~/go/bin` | 0.2.9 (not for Intel macOS); needs `go` on `PATH` |
 
-- `scip-typescript`, for `connor check` on TypeScript code. Connor looks for
-  `node_modules/.bin/scip-typescript` in the TypeScript project folder or a parent folder
-  inside the repo, then on `PATH`, then in `~/.connor/tools`. Your repo does not need it as
-  a dependency: in a terminal, `connor check` and `connor init` offer once to download the
-  pinned version (0.4.0) with your npm into `~/.connor/tools/scip-typescript/0.4.0`
-  (nothing in the repo changes). Without a terminal, pass `--fetch-tools` or set
-  `{ "tools": { "fetch": "on" } }` in `~/.connor/settings.jsonc`. Or install it yourself:
+Downloading needs a yes: in a terminal, `connor check` and `connor init` ask once per tool
+(a no is remembered). Elsewhere (CI, `connor serve`, the turn gate) pass `--fetch-tools`,
+set `{ "tools": { "fetch": "on" } }` in `~/.connor/settings.jsonc`, or fetch ahead of
+time:
 
-      npm install --prefix ~/.connor/tools/scip-typescript/0.4.0 @sourcegraph/scip-typescript@0.4.0
+    connor tools install           # what this repo needs and this machine lacks
+    connor tools install rust go   # these, now
+    connor tools list              # pinned versions and what is fetched
 
-  The project needs its `node_modules` (`npm ci`) for imports to resolve.
+Rust indexing still uses the repo's own toolchain (`rustc`, `cargo`) for the standard
+library and dependencies. A TypeScript project needs its `node_modules` (`npm ci`) for
+imports to resolve. To use your own indexers instead:
 
-- `scip-python`, for `connor check` on Python code (a folder with `pyproject.toml`,
-  `setup.py`, `setup.cfg` or `requirements.txt`), and `scip-go` plus Go, for Go code (a
-  folder with `go.mod`). Connor looks for them on `PATH` only (`scip-go` also in
-  `~/go/bin`) and never downloads them:
-
-      npm install -g @sourcegraph/scip-python
-      go install github.com/sourcegraph/scip-go/cmd/scip-go@latest
+    rustup component add rust-analyzer
+    npm install -g @sourcegraph/scip-typescript @sourcegraph/scip-python
+    go install github.com/sourcegraph/scip-go/cmd/scip-go@latest
 
 A missing indexer never stops `connor init` or `connor check`: the code it covers is
 reported as not indexed and the rules of those components as unverified (`connor check`
@@ -50,7 +53,8 @@ right one, checks its sha256 and copies `connor` to `~/.local/bin`:
 While the repository is private, anonymous downloads fail: use
 `gh release download <tag> -R aiman2039/connor -p '*<target>.tar.gz'` and unpack it.
 
-Or build from source:
+Or build from source (needs Rust, with the toolchain in `rust-toolchain.toml`, and Node 22
+with npm for the web UI):
 
     git clone https://github.com/aiman2039/connor
     cd connor
