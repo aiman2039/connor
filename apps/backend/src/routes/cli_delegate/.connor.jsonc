@@ -1,0 +1,6 @@
+// CLI delegate metadata (JSONC)
+{
+  "title": "cli_delegate",
+  "oneLiner": "The per-turn MCP server that gives a CLI thread the delegate tool.",
+  "paragraph": "Under connor serve each CLI turn gets an MCP server on 127.0.0.1 with a per-turn secret that offers only delegate. A call follows the API rules, starts the child on this server and blocks until its run ends; a timeout, a stopped turn or a restart gives delegation interrupted, never an allow."
+}
