@@ -854,6 +854,41 @@ fn without_scip_typescript(home: &std::path::Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
+#[test]
+fn tools_list_names_each_pinned_indexer_and_install_fetches_only_what_is_needed() {
+    let home = fixture(&[]);
+    let list = without_scip_typescript(&home, &["tools", "list"]);
+    assert_eq!(list.status.code(), Some(0), "{list:?}");
+    let text = String::from_utf8_lossy(&list.stdout);
+    let rows: Vec<&str> = text.lines().collect();
+    assert_eq!(rows.len(), 4, "{text}");
+    for (row, (language, tool)) in rows.iter().zip([
+        ("rust", "rust-analyzer"),
+        ("typescript", "scip-typescript"),
+        ("python", "scip-python"),
+        ("go", "scip-go"),
+    ]) {
+        let words: Vec<&str> = row.split_whitespace().collect();
+        assert_eq!(words[..2], [language, tool], "{row}");
+        assert!(
+            row.ends_with("not fetched") || row.ends_with("no build for this machine"),
+            "{row}"
+        );
+    }
+    // A repo with no code to index needs nothing: no download, nothing written.
+    let dir = fixture(&[("README.md", "hi\n")]);
+    let install = without_scip_typescript(
+        &home,
+        &["tools", "install", "--root", dir.to_str().unwrap()],
+    );
+    assert_eq!(install.status.code(), Some(0), "{install:?}");
+    assert!(
+        String::from_utf8_lossy(&install.stdout).starts_with("nothing to fetch"),
+        "{install:?}"
+    );
+    assert!(!home.join(".connor/tools").exists());
+}
+
 /// A TypeScript project `web` with `node_modules` but no `scip-typescript`, and a folder `lib`.
 const TS_REPO: &[(&str, &str)] = &[
     ("web/package.json", "{ \"description\": \"The web app\" }"),

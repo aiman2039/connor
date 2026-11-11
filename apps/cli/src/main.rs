@@ -179,6 +179,10 @@ enum Commands {
     /// Tokens and estimated cost per provider instance and model, over the saved threads.
     /// CLI instances report no tokens ("n/a"). `--prices` prints the price table.
     Usage(UsageArgs),
+    /// The pinned indexers Connor can fetch into `~/.connor/tools` (rust-analyzer,
+    /// scip-typescript, scip-python, scip-go): list them, or fetch them ahead of time.
+    #[command(subcommand)]
+    Tools(tools::ToolsCommands),
     /// Report what Connor needs from this machine and repo, with the fix for each
     /// problem: indexers, OS sandbox, git, gh, repo trust, settings, API keys and CLI
     /// instances. Changes nothing. Exits 1 when a needed capability is missing.
@@ -446,6 +450,7 @@ impl Commands {
             Commands::Schedule(args) => ScheduleCommand::execute(&args),
             Commands::Usage(args) => UsageCommand::execute(&args),
             Commands::Doctor(args) => DoctorCommand::execute(&args),
+            Commands::Tools(command) => tools::ToolsCommand::execute(&command),
         }
     }
 }

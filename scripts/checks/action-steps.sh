@@ -115,6 +115,16 @@ run_check 1 true ""; c=$?
 [ $c -eq 0 ] && grep -qx "exit-code=1" "$work/output" && grep -q "^sarif-file=.*connor.sarif" "$work/output" \
   && grep -q '"version":"2.1.0"' "$work/tmp/connor-action/connor.sarif" \
   && ok "check: findings keep the step going so SARIF can upload; exit code saved" || { bad "check sarif"; cat "$work/out" "$work/output"; }
+# The fetch step runs `connor tools install` in the repo; a failed fetch fails the job.
+run_tools() { # code
+  : > "$work/fake.log"
+  (cd "$work/repo" && PATH="$work/rel/$name:$PATH" FAKE_LOG="$work/fake.log" FAKE_CODE=$1 \
+    bash "$work/step-tools.sh" > "$work/out" 2>&1)
+}
+run_tools 0; c=$?
+[ $c -eq 0 ] && grep -qx "fake connor tools install" "$work/fake.log" \
+  && ok "tools: runs \`connor tools install\`" || { bad "tools"; cat "$work/out" "$work/fake.log"; }
+run_tools 1; [ $? -ne 0 ] && ok "tools: a failed fetch fails the job" || bad "tools failure"
 result 0; [ $? -eq 0 ] && ok "result: exit 0 passes" || bad "result 0"
 result 1; [ $? -eq 1 ] && grep -q "::error" "$work/out2" && ok "result: findings fail the job (1)" || bad "result 1"
 result 2; [ $? -eq 2 ] && ok "result: could-not-run fails the job (2)" || bad "result 2"

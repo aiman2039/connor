@@ -19484,6 +19484,12 @@
       },
       {
         "path": "connor_backend::scip::tools::IndexLanguage",
+        "kind": "Constant",
+        "name": "ALL",
+        "signature": "pub const ALL: [Self; {const}]"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexLanguage",
         "kind": "EnumMember",
         "name": "Go",
         "signature": "Go"
@@ -19511,6 +19517,12 @@
         "kind": "Method",
         "name": "name",
         "signature": "pub fn name(self) -> &'static str"
+      },
+      {
+        "path": "connor_backend::scip::tools::IndexLanguage",
+        "kind": "Method",
+        "name": "pinned",
+        "signature": "pub fn pinned(self) -> &'static dyn PinnedFetch"
       },
       {
         "path": "connor_backend::scip::tools::IndexLanguage",
@@ -19637,6 +19649,12 @@
         "kind": "Method",
         "name": "fetch",
         "signature": "pub fn fetch(&self, installer: &dyn ToolInstaller) -> Result<PathBuf, String>"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "Method",
+        "name": "fetch_now",
+        "signature": "pub fn fetch_now(&self, tool: &dyn PinnedFetch, downloader: &dyn Downloader) -> Result<PathBuf, String>"
       },
       {
         "path": "connor_backend::scip::tools::ScipTools",

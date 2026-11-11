@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use connor_backend::agent::Sandbox;
-use connor_backend::scip::{IndexLanguage, IndexerNeed};
+use connor_backend::scip::{IndexLanguage, IndexerNeed, ScipTools};
 use probes::{GhFacts, Probes, ProviderFacts, SandboxFacts, SettingsFacts};
 use serde::Serialize;
 
@@ -194,7 +194,19 @@ impl Checks {
             IndexLanguage::Go => (format!("indexer go ({})", need.project), "scip-go"),
         };
         if let Some(path) = &need.program {
-            return Finding::ok("indexer", &name, format!("{program} at {}", path.display()));
+            let tool = need.language.pinned();
+            let fetched =
+                ScipTools::global().is_some_and(|tools| path.starts_with(tools.store().root()));
+            let detail = if fetched {
+                format!(
+                    "{program} {} at {} (fetched by Connor)",
+                    tool.version(),
+                    path.display()
+                )
+            } else {
+                format!("{program} at {}", path.display())
+            };
+            return Finding::ok("indexer", &name, detail);
         }
         let reason = need
             .reason

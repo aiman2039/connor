@@ -1,15 +1,131 @@
 //! The pinned indexers in `~/.connor/tools` (#633, #792): whether Connor may fetch them,
-//! and the questions `connor check` / `connor init` ask once in a terminal.
+//! the questions `connor check` / `connor init` ask once in a terminal, and
+//! `connor tools list|install`.
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use connor_backend::config::LayeredSettings;
 use connor_backend::scip::{
-    BunInstaller, FetchOutcome, FetchPolicy, IndexSkip, RUST_ANALYZER, RustAnalyzer, SCIP_GO,
-    SCIP_PYTHON_BUN, ScipTools,
+    BunInstaller, FetchOutcome, FetchPolicy, IndexLanguage, IndexSkip, RUST_ANALYZER, RustAnalyzer,
+    SCIP_GO, SCIP_PYTHON_BUN, ScipTools,
 };
 use connor_backend::tools::HttpDownloader;
+
+use crate::RootHelpers;
+
+/// `connor tools`: the pinned indexers in `~/.connor/tools` (#798).
+#[derive(clap::Subcommand)]
+pub enum ToolsCommands {
+    /// Each pinned indexer: its version, whether this machine has a build, and where it
+    /// is fetched (or "not fetched"). Changes nothing.
+    List,
+    /// Fetch pinned indexers now (CI, offline use). Without a language: the ones the
+    /// repo's code needs and this machine does not have, as `connor doctor` finds them.
+    /// With languages: those, even when another copy is installed.
+    Install {
+        /// `rust`, `typescript`, `python`, `go`.
+        #[arg(value_parser = ["rust", "typescript", "python", "go"])]
+        languages: Vec<String>,
+        /// Repo root. Default: git top-level of the current directory, else the current
+        /// directory.
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
+}
+
+pub struct ToolsCommand;
+
+impl ToolsCommand {
+    pub fn execute(command: &ToolsCommands) -> Result<std::process::ExitCode, String> {
+        let tools = ScipTools::global().ok_or("HOME is not set: no tools folder")?;
+        match command {
+            ToolsCommands::List => {
+                let mut out = std::io::stdout();
+                for language in IndexLanguage::ALL {
+                    let tool = language.pinned();
+                    let state = match (tool.installed(&tools.store()), tool.available()) {
+                        (Some(path), _) => path.display().to_string(),
+                        (None, true) => "not fetched".to_string(),
+                        (None, false) => "no build for this machine".to_string(),
+                    };
+                    let _ = writeln!(
+                        out,
+                        "{:<11}{:<16} {:<11} {state}",
+                        language.name(),
+                        tool.name(),
+                        tool.version()
+                    );
+                }
+                Ok(std::process::ExitCode::SUCCESS)
+            }
+            ToolsCommands::Install { languages, root } => {
+                let wanted = if languages.is_empty() {
+                    let root = RootHelpers::resolve(root.as_deref())?;
+                    Self::needed(&root)
+                } else {
+                    languages
+                        .iter()
+                        .filter_map(|name| IndexLanguage::parse(name))
+                        .collect()
+                };
+                Self::install(tools, &wanted)
+            }
+        }
+    }
+
+    /// The languages whose indexer the code of `root` needs and that Connor can fetch:
+    /// missing (not skipped), and for Go only when `go` is there to run scip-go.
+    fn needed(root: &Path) -> Vec<IndexLanguage> {
+        let mut out: Vec<IndexLanguage> = ScipTools::needs(root)
+            .into_iter()
+            .filter(|need| need.program.is_none() && need.fix.fetchable && !need.fix.skipped)
+            .map(|need| need.language)
+            .filter(|language| *language != IndexLanguage::Go || which::which("go").is_ok())
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    fn install(
+        tools: &ScipTools,
+        languages: &[IndexLanguage],
+    ) -> Result<std::process::ExitCode, String> {
+        let mut out = std::io::stdout();
+        if languages.is_empty() {
+            let _ = writeln!(
+                out,
+                "nothing to fetch: every indexer this repo needs is installed"
+            );
+            return Ok(std::process::ExitCode::SUCCESS);
+        }
+        let mut failed = false;
+        for language in languages {
+            let tool = language.pinned();
+            match tools.fetch_now(tool, &HttpDownloader) {
+                Ok(path) => {
+                    let _ = writeln!(
+                        out,
+                        "ok    {} {}: {}",
+                        tool.name(),
+                        tool.version(),
+                        path.display()
+                    );
+                }
+                Err(reason) => {
+                    failed = true;
+                    let _ = writeln!(std::io::stderr(), "error: {}: {reason}", tool.name());
+                }
+            }
+        }
+        Ok(if failed {
+            std::process::ExitCode::FAILURE
+        } else {
+            std::process::ExitCode::SUCCESS
+        })
+    }
+}
 
 pub struct ToolsGate;
 
