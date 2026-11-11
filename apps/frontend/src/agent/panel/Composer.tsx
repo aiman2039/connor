@@ -301,14 +301,14 @@ export function Composer(p: Props) {
           </button>
         </div>
       ))}
-      {hintsOpen && !running && <div className="agent-hints">Paste or drop images · ↑ history · Ctrl+R search · ⌘K palette · ! run a command</div>}
+      {hintsOpen && !running && <div className="agent-hints">⌘↵ send · / commands · @ files · paste or drop images · ↑ history · Ctrl+R search · ⌘K palette · ! run a command</div>}
       <div className="agent-input-bar">
         {thread.plan && (
           <span className="plan-badge" title="Plan mode: the agent reads and proposes; writes and other commands are refused">
             PLAN
           </span>
         )}
-        <span className="muted">{running ? `${busy} · ⌘↵ queues` : '⌘↵ send · / commands · @ files'}</span>
+        <span className="muted">{running ? `${busy} · ⌘↵ queues` : ''}</span>
         {!running && (
           <button className={`sm ghost agent-hints-toggle${hintsOpen ? ' on' : ''}`} aria-expanded={hintsOpen} aria-label="More shortcuts" title="More shortcuts" onClick={() => setHintsOpen((o) => !o)}>
             ?

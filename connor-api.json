@@ -14845,6 +14845,108 @@
         "signature": "pub fn from_vars(effort: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<Self, LlmError>"
       },
       {
+        "path": "connor_backend::llm::catalog",
+        "kind": "Constant",
+        "name": "CATALOG_TTL_MS",
+        "signature": "pub const CATALOG_TTL_MS: u64"
+      },
+      {
+        "path": "connor_backend::llm::catalog",
+        "kind": "Struct",
+        "name": "CatalogCache",
+        "signature": "pub struct CatalogCache"
+      },
+      {
+        "path": "connor_backend::llm::catalog",
+        "kind": "Struct",
+        "name": "CatalogEntry",
+        "signature": "pub struct CatalogEntry"
+      },
+      {
+        "path": "connor_backend::llm::catalog",
+        "kind": "Struct",
+        "name": "CatalogModel",
+        "signature": "pub struct CatalogModel"
+      },
+      {
+        "path": "connor_backend::llm::catalog",
+        "kind": "Struct",
+        "name": "ModelCatalog",
+        "signature": "pub struct ModelCatalog"
+      },
+      {
+        "path": "connor_backend::llm::catalog::CatalogCache",
+        "kind": "Method",
+        "name": "read",
+        "signature": "pub fn read(&self) -> BTreeMap<String, CatalogEntry>"
+      },
+      {
+        "path": "connor_backend::llm::catalog::CatalogCache",
+        "kind": "Method",
+        "name": "save",
+        "signature": "pub fn save(&self, label: &str, entry: CatalogEntry) -> std::io::Result<()>"
+      },
+      {
+        "path": "connor_backend::llm::catalog::CatalogCache",
+        "kind": "StaticMethod",
+        "name": "fresh",
+        "signature": "pub fn fresh(entry: &CatalogEntry, now_ms: u64) -> bool"
+      },
+      {
+        "path": "connor_backend::llm::catalog::CatalogCache",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(root: &Path) -> Self"
+      },
+      {
+        "path": "connor_backend::llm::catalog::CatalogCache",
+        "kind": "StaticMethod",
+        "name": "now_ms",
+        "signature": "pub fn now_ms() -> u64"
+      },
+      {
+        "path": "connor_backend::llm::catalog::CatalogEntry",
+        "kind": "Field",
+        "name": "fetched_ms",
+        "signature": "pub fetched_ms: u64"
+      },
+      {
+        "path": "connor_backend::llm::catalog::CatalogEntry",
+        "kind": "Field",
+        "name": "models",
+        "signature": "pub models: Vec<CatalogModel, Global>"
+      },
+      {
+        "path": "connor_backend::llm::catalog::CatalogModel",
+        "kind": "Field",
+        "name": "context",
+        "signature": "pub context: Option<u64>"
+      },
+      {
+        "path": "connor_backend::llm::catalog::CatalogModel",
+        "kind": "Field",
+        "name": "id",
+        "signature": "pub id: String"
+      },
+      {
+        "path": "connor_backend::llm::catalog::CatalogModel",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: Option<String>"
+      },
+      {
+        "path": "connor_backend::llm::catalog::ModelCatalog",
+        "kind": "StaticMethod",
+        "name": "fetch",
+        "signature": "pub async fn fetch(client: &ModelClient) -> Option<Result<Vec<CatalogModel>, LlmError>>"
+      },
+      {
+        "path": "connor_backend::llm::catalog::ModelCatalog",
+        "kind": "StaticMethod",
+        "name": "parse",
+        "signature": "pub fn parse(value: &Value, provider: Provider) -> Vec<CatalogModel>"
+      },
+      {
         "path": "connor_backend::llm::child_keys",
         "kind": "Struct",
         "name": "ProviderKeys",
@@ -25107,8 +25209,26 @@
       {
         "path": "apps/frontend/src/api/agentModels",
         "kind": "Function",
+        "name": "agoText",
+        "signature": "function agoText(ms: number, nowMs: number): string"
+      },
+      {
+        "path": "apps/frontend/src/api/agentModels",
+        "kind": "Function",
+        "name": "catalogRows",
+        "signature": "function catalogRows( catalog: Pick<ModelCatalogReply, 'providers'> | null, current: AgentModelChoice | null, query: string, only: string | null, ): CatalogRow[]"
+      },
+      {
+        "path": "apps/frontend/src/api/agentModels",
+        "kind": "Function",
         "name": "contextChip",
         "signature": "function contextChip(pending: string | null | undefined): string | null"
+      },
+      {
+        "path": "apps/frontend/src/api/agentModels",
+        "kind": "Function",
+        "name": "contextText",
+        "signature": "function contextText(tokens: number): string"
       },
       {
         "path": "apps/frontend/src/api/agentModels",
@@ -25185,8 +25305,38 @@
       {
         "path": "apps/frontend/src/api/agentModels",
         "kind": "Interface",
+        "name": "CatalogRow",
+        "signature": "interface CatalogRow"
+      },
+      {
+        "path": "apps/frontend/src/api/agentModels",
+        "kind": "Interface",
         "name": "ModelGroup",
         "signature": "interface ModelGroup"
+      },
+      {
+        "path": "apps/frontend/src/api/agentModels::CatalogRow",
+        "kind": "Field",
+        "name": "context",
+        "signature": "context?: number"
+      },
+      {
+        "path": "apps/frontend/src/api/agentModels::CatalogRow",
+        "kind": "Field",
+        "name": "model",
+        "signature": "model: string"
+      },
+      {
+        "path": "apps/frontend/src/api/agentModels::CatalogRow",
+        "kind": "Field",
+        "name": "name",
+        "signature": "name?: string"
+      },
+      {
+        "path": "apps/frontend/src/api/agentModels::CatalogRow",
+        "kind": "Field",
+        "name": "provider",
+        "signature": "provider: string"
       },
       {
         "path": "apps/frontend/src/api/agentModels::ModelGroup",
@@ -25797,6 +25947,12 @@
       {
         "path": "apps/frontend/src/api/generated-llm",
         "kind": "TypeAlias",
+        "name": "CatalogModel",
+        "signature": "type CatalogModel = { id: string, /** * The provider's display name, when it gives one. */ name?: string, /** * Context window in tokens, when the provider gives it (OpenRouter). */ context?: number, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-llm",
+        "kind": "TypeAlias",
         "name": "CliQuota",
         "signature": "type CliQuota = { fiveHour?: QuotaWindow, /** * The `seven_day` window, else the last per-model weekly window. */ weekly?: QuotaWindow, /** * Every window seen, by kind (`seven_day_opus` next to `seven_day`). */ windows: { [key in string]: QuotaWindow }, }"
       },
@@ -26109,6 +26265,12 @@
       {
         "path": "apps/frontend/src/api/generated-routes",
         "kind": "TypeAlias",
+        "name": "CatalogProvider",
+        "signature": "type CatalogProvider = { /** * `openrouter`, or a named API instance `openrouter:work`. */ provider: string, models: Array<CatalogModel>, /** * When the list was fetched; absent = the curated ids (never fetched). */ fetchedMs?: number, /** * Why the last fetch failed (the list shown is older or curated). */ error?: string, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
         "name": "CheckResponse",
         "signature": "type CheckResponse = { diagnostics: Array<CheckDiagnostic>, intents: Array<ComponentIntent>, specs: Array<SpecView>, cycles: Array<CheckCycle>, evidence: EvidenceSummary, claims: Array<CheckClaim>, exceptions: Array<CheckException>, snapshot: CheckSnapshot, coverage: CheckCoverage, index: Array<LiveIndexStatus>, /** * Set by `?component=` or `?scope=`: the component whose findings the reply keeps. */ component?: string, }"
       },
@@ -26291,6 +26453,12 @@
         "kind": "TypeAlias",
         "name": "MentionsResponse",
         "signature": "type MentionsResponse = { /** * The text to send (`@@` is now `@`). */ message: string, attached: Array<string>, skipped: Array<MentionSkip>, /** * One line for the user, e.g. `attached: 2 files (a.rs, b.md)`; `None` = no files. */ summary: string | null, thread: AgentThreadView, }"
+      },
+      {
+        "path": "apps/frontend/src/api/generated-routes",
+        "kind": "TypeAlias",
+        "name": "ModelCatalogReply",
+        "signature": "type ModelCatalogReply = { providers: Array<CatalogProvider>, }"
       },
       {
         "path": "apps/frontend/src/api/generated-routes",
@@ -32641,6 +32809,12 @@
       {
         "path": "apps/frontend/src/commands/reviewCommands",
         "kind": "Function",
+        "name": "nothingToReview",
+        "signature": "function nothingToReview(error: string): string | null"
+      },
+      {
+        "path": "apps/frontend/src/commands/reviewCommands",
+        "kind": "Function",
         "name": "parseReviewArg",
         "signature": "function parseReviewArg(arg: string | undefined): { kind: 'run'; base?: string } | { kind: 'send' }"
       },
@@ -34866,6 +35040,12 @@
       }
     ],
     "apps/frontend/src/providers": [
+      {
+        "path": "apps/frontend/src/providers/ModelPicker",
+        "kind": "Function",
+        "name": "ModelPicker",
+        "signature": "function ModelPicker({ current, models, locked, onPick, initial, nowMs = Date.now() }: Props)"
+      },
       {
         "path": "apps/frontend/src/providers/ProvidersSection",
         "kind": "Function",
@@ -37122,7 +37302,19 @@
         "path": "apps/frontend/src/workspace/toolbar/ChartHeader",
         "kind": "Function",
         "name": "ChartHeader",
-        "signature": "function ChartHeader({ title, summary, threads, search, marks, zoom }: Props)"
+        "signature": "function ChartHeader({ title, summary, search }: Props)"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/ChartHeader",
+        "kind": "Function",
+        "name": "MarkToggles",
+        "signature": "function MarkToggles({ shown, enabled, onToggle }: { shown: ReadonlySet<EdgeMark>; enabled: boolean; onToggle: (mark: EdgeMark) => void })"
+      },
+      {
+        "path": "apps/frontend/src/workspace/toolbar/ChartHeader",
+        "kind": "Function",
+        "name": "ZoomControls",
+        "signature": "function ZoomControls({ value, onFit, onIn, onOut, onReset }: { value: number; onFit: () => void; onIn: () => void; onOut: () => void; onReset: () => void })"
       },
       {
         "path": "apps/frontend/src/workspace/toolbar/ToolbarNav",
@@ -37158,7 +37350,7 @@
         "path": "apps/frontend/src/workspace/toolbar/ViewSwitch",
         "kind": "Function",
         "name": "ViewSwitch",
-        "signature": "function ViewSwitch({ view, onView, deps, data, tree, toggleDeps, toggleData, toggleTree }: Props)"
+        "signature": "function ViewSwitch({ view, onView, deps, data, tree, toggleDeps, toggleData, toggleTree, marks }: Props)"
       },
       {
         "path": "apps/frontend/src/workspace/toolbar/ViewSwitch",

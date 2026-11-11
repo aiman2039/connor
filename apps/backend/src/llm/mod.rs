@@ -8,6 +8,7 @@
 mod accounts;
 mod adapter_version;
 mod anthropic;
+mod catalog;
 mod child_keys;
 mod default_provider;
 mod instances;
@@ -32,6 +33,7 @@ use retry::{RetryHelpers, RetryPolicy};
 
 pub use accounts::{ApiAccount, InstanceKeyState};
 pub use anthropic::AnthropicClient;
+pub use catalog::{CATALOG_TTL_MS, CatalogCache, CatalogEntry, CatalogModel, ModelCatalog};
 pub use child_keys::ProviderKeys;
 pub use default_provider::DefaultProvider;
 pub use instances::{

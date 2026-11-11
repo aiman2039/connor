@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { packTokens, ruleTokens, togglePart, toggleable } from './agentView.js';
 import { countRows } from './panel/contextTransfer.js';
 import { partKind } from './panel/ScopePreview.js';
-import { customModel, groupModels, keyedProviders, lockReason, modelLabel, sameModel } from '../api/agentModels.js';
+import { keyedProviders, modelLabel } from '../api/agentModels.js';
+import { ModelPicker } from '../providers/ModelPicker.js';
 import { AgentStatusView } from './AgentStatusView.js';
 import { ProvidersSection } from '../providers/ProvidersSection.js';
 import { commandUsage, findCommand, groupCommands } from '../commands/commands.js';
@@ -362,112 +363,33 @@ function SettingsView({
 }) {
   const current = { provider: thread.provider, model: thread.model };
   const keyed = keyedProviders(models);
-  const [otherProvider, setOtherProvider] = useState(thread.provider);
-  const [otherModel, setOtherModel] = useState('');
-  useEffect(() => setOtherProvider(keyed.includes(thread.provider) ? thread.provider : (keyed[0] ?? '')), [thread.provider, keyed.join()]);
   const locked = !!busy || !!thread.pending;
-  const other = customModel(otherProvider, otherModel);
 
   return (
     <section className="agent-center-section">
-      <h2>Agent settings</h2>
       <div className="agent-settings-current">
-        <span className="muted">This thread runs on</span>
+        <h2>Model</h2>
         <span className="agent-model-chip big">{modelLabel(current)}</span>
       </div>
-      <p className="muted">
-        Pick another model between turns. The history goes to the new model as it is.
+      <p className="note">
+        Switch between turns; the history goes to the new model as it is.
         {thread.pending ? ' Answer the permission request first.' : ''}
       </p>
-
       {(models?.locks ?? []).map((l) => (
-        <p key={l.key} className="muted">
+        <p key={l.key} className="note">
           <span className="mono">
             {l.key} = {l.value}
           </span>
           : {l.reason}
         </p>
       ))}
-      {!models && <p className="muted">Loading models…</p>}
-      {models && keyed.length === 0 && <p className="muted">No provider has a key. Set one below with /login (this process only), or set its variable and restart Connor.</p>}
-      {groupModels(models, current).map((g) => (
-        <div key={g.provider} className="agent-model-group">
-          <h3>{g.provider}</h3>
-          <div className="agent-model-list" role="radiogroup" aria-label={`${g.provider} models`}>
-            {g.models.map((m) => {
-              const choice = { provider: g.provider, model: m.model };
-              const on = sameModel(choice, current);
-              return (
-                <button
-                  key={m.model}
-                  role="radio"
-                  aria-checked={on}
-                  className={`pill${on ? ' on' : ''}`}
-                  disabled={locked || on || !keyed.includes(g.provider) || !!lockReason(models, choice)}
-                  title={lockReason(models, choice) ?? (keyed.includes(g.provider) ? `Use ${modelLabel(choice)}` : `No key for ${g.provider}`)}
-                  onClick={() => void onPickModel(choice)}
-                >
-                  <span className="mono">{m.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ))}
+      {models && keyed.length === 0 && <p className="note">No provider has a key. Add one under Provider keys.</p>}
+      <ModelPicker current={current} models={models} locked={locked} onPick={(choice) => void onPickModel(choice)} />
 
-      {(models?.instances ?? []).length > 0 && (
-        <div className="agent-model-group">
-          <h3>CLI instances</h3>
-          <p className="muted">Your own agent CLI and login, through its ACP adapter. A thread with history starts a new agent session there, seeded with a size-limited handoff (summary, newest turns, pinned context); the thread log keeps the full transcript.</p>
-          <div className="agent-model-list" role="radiogroup" aria-label="CLI instances">
-            {(models?.instances ?? []).map((instance) => {
-              const choice = { provider: `cli:${instance.id}`, model: instance.driver };
-              const on = sameModel(choice, current);
-              return (
-                <button
-                  key={instance.id}
-                  role="radio"
-                  aria-checked={on}
-                  className={`pill${on ? ' on' : ''}`}
-                  disabled={locked || on || !instance.available || !!lockReason(models, choice)}
-                  title={lockReason(models, choice) ?? (instance.available ? `Use ${instance.displayName}` : `Unavailable: ${instance.reason ?? ''}`)}
-                  onClick={() => void onPickModel(choice)}
-                >
-                  <span className="mono">{instance.displayName}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {keyed.length > 0 && (
-        <div className="agent-model-group">
-          <h3>Other model id…</h3>
-          <div className="row agent-model-other">
-            <Select
-              value={otherProvider}
-              aria-label="Provider for another model id"
-              options={keyed.map((p) => ({ value: p, label: p }))}
-              onChange={setOtherProvider}
-            />
-            <input
-              value={otherModel}
-              placeholder={otherProvider === 'openrouter' ? 'e.g. meta-llama/llama-4-maverick' : 'model id'}
-              aria-label="Model id"
-              onChange={(e) => setOtherModel(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && other && !locked) void onPickModel(other).then(() => setOtherModel(''));
-              }}
-            />
-            <button className="primary" disabled={!other || locked} onClick={() => other && void onPickModel(other).then(() => setOtherModel(''))}>
-              Use
-            </button>
-          </div>
-        </div>
-      )}
-
-      <ProvidersSection focus={providersFocus} onChanged={onProvidersChanged} />
+      <details className="agent-keys" open={!!providersFocus || keyed.length === 0}>
+        <summary>Provider keys</summary>
+        <ProvidersSection focus={providersFocus} onChanged={onProvidersChanged} />
+      </details>
 
       <h3>Thread</h3>
       <table className="agent-center-table">

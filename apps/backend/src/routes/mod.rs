@@ -23,6 +23,7 @@ mod grants;
 mod index;
 mod input;
 mod inspect;
+mod model_catalog;
 mod open_thread;
 mod os_notify;
 mod persist;
@@ -313,6 +314,7 @@ impl RouteHelpers {
                 post(Self::add_agent_context).put(Self::replace_agent_context),
             )
             .route("/agent/models", get(Self::list_agent_models))
+            .route("/agent/models/catalog", get(Self::model_catalog))
             .route("/agent/threads/{id}/model", post(Self::set_agent_model))
             .route("/agent/threads/{id}/effort", post(Self::set_agent_effort))
             .route("/agent/threads/{id}/plan", post(Self::set_agent_plan))

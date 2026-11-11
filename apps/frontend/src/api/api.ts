@@ -1,4 +1,5 @@
 import { get, getText, post, put, request } from './http.js';
+import type { ModelCatalogReply } from './generated.js';
 import type {
   AttentionReport,
   NotifySettings,
@@ -142,6 +143,7 @@ export const api = {
   prChecks: (id: string) => get<PrPanel>(`/api/agent/threads/${id}/pr/checks`),
   prCheckPrompt: (id: string, check: number) => get<{ text: string }>(`/api/agent/threads/${id}/pr/checks/${check}/prompt`),
   agentModels: () => get<AgentModels>('/api/agent/models'),
+  modelCatalog: (refresh = false) => get<ModelCatalogReply>(`/api/agent/models/catalog${refresh ? '?refresh=true' : ''}`),
   /** The catalog with the repo root's custom commands merged (`setupApi.catalog` for a thread). */
   setAgentModel: (id: string, model: AgentModelChoice) =>
     post<AgentThreadView>(`/api/agent/threads/${id}/model`, model),

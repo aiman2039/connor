@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import type { EdgeMark } from '../../api/types.js';
-import { ChartHeader } from './ChartHeader.js';
+import { ChartHeader, MarkToggles, ZoomControls } from './ChartHeader.js';
 import { ALL_MARKS, chartSummary, markedPairs, toggleMark, zoomPercent } from './headerModel.js';
 
 const set = (...marks: EdgeMark[]) => new Set<EdgeMark>(marks);
@@ -35,22 +35,16 @@ describe('chart header (#663)', () => {
     expect(toggleMark(noCode, 'code')).toEqual(ALL_MARKS);
   });
 
-  it('renders the title, summary, Threads / Chart, Show edges and the zoom percent', () => {
-    const html = renderToStaticMarkup(
-      <ChartHeader
-        title="Architecture"
-        summary="4 components · 4 edges · 2 not in spec"
-        threads={{ count: 3, on: false, onThreads: noop, onChart: noop }}
-        search={null}
-        marks={{ shown: set('declared', 'runtime'), enabled: true, onToggle: noop }}
-        zoom={{ value: 0.8, enabled: true, onFit: noop, onIn: noop, onOut: noop, onReset: noop }}
-      />,
-    );
+  it('renders only the title, summary and search; marks and zoom render on their own', () => {
+    const html = renderToStaticMarkup(<ChartHeader title="Architecture" summary="4 components · 4 edges · 2 not in spec" search={null} />);
     expect(html).toContain('<h1>Architecture</h1>');
     expect(html).toContain('2 not in spec');
-    expect(html).toMatch(/aria-pressed="true"[^>]*>Chart</);
-    expect(html).toMatch(/mark-toggle-code"[^>]*aria-pressed="false"/);
-    expect(html).toContain('80%');
+    expect(html).not.toContain('Threads');
+    expect(html).not.toContain('mark-toggle');
+    const marks = renderToStaticMarkup(<MarkToggles shown={set('declared', 'runtime')} enabled onToggle={noop} />);
+    expect(marks).toMatch(/mark-toggle-code"[^>]*aria-pressed="false"/);
+    const zoom = renderToStaticMarkup(<ZoomControls value={0.8} onFit={noop} onIn={noop} onOut={noop} onReset={noop} />);
+    expect(zoom).toContain('80%');
     expect(zoomPercent(1.155)).toBe('116%');
   });
 });

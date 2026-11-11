@@ -1215,7 +1215,11 @@ Without `--model`, OpenAI and OpenRouter fail:
 ### `/login` keys
 
 `/providers` lists each provider: where its key comes from (the environment variable, a
-`/login` key, or none), its curated models, and which one has the default model.
+`/login` key, or none), its curated models, and which one has the default model. The
+web model picker (the model chip → Settings) lists every model each provider with a key
+offers, from the provider's own `GET /models`, cached a day in
+`.connor-state/model-catalog.json` (↻ fetches again; a failed fetch keeps the last list,
+else the curated ids). API: `GET /api/agent/models/catalog[?refresh=true]`.
 
 `/login <provider>` sets an API key for the running Connor process only. The terminal UI
 asks in a masked prompt; the web UI has a password field in Settings → Providers

@@ -16,7 +16,7 @@ function escapeTaken(e: KeyboardEvent): boolean {
   return !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.isContentEditable);
 }
 
-/** The center pane's tab bar, shown while a view covers the chart: which view is open, and Chart (or Esc) to go back. */
+/** The center pane's tab bar, shown while a view covers the chart: which view is open; Chart (or Esc) goes back. */
 export function CenterTabBar({ tabs, active, onPick }: Props) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -28,9 +28,6 @@ export function CenterTabBar({ tabs, active, onPick }: Props) {
 
   return (
     <div className="center-tabs" role="tablist" aria-label="Center views">
-      <button className="sm center-back" title="Back to the chart (Esc)" onClick={() => onPick('chart')}>
-        ← Back to Chart
-      </button>
       {tabs.map((t) => (
         <button
           key={t.id}

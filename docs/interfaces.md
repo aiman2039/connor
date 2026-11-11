@@ -52,7 +52,7 @@ The graph of the repo. "Graph view" switches between `components`, `files` and
 
 While another view covers the chart (Diff, Editor, Review, Fleet, an agent view, a state
 machine or the matrix), a tab bar on top names it: `Chart | Diff | Editor | Review | Fleet`
-(plus the open view when it is another one). **Back to Chart**, the Chart tab or Esc
+(plus the open view when it is another one). The Chart tab or Esc
 returns to the chart. Diff is the open thread's worktree diff (the same view as `/diff` and
 the worktree row's Diff), Review shows the thread's last `/review` or runs one, Editor
 opens the last file again.
@@ -101,12 +101,12 @@ opens the last file again.
   and `N components · N layers · N edges · N not in spec` (components view: the visible
   cards, the root `layers` count when the specs have layers, card pairs with an edge, and
   the pairs in code or seen at runtime that no `uses` declares; other views show the
-  footer line). `Threads` / `Chart` opens the thread list in the left panel or goes back to
-  the files. The search is here. `Show edges` (Declared / In code / Runtime) hides the
-  edges known only from the marks that are off; a check finding is always drawn. `Fit`,
-  `−`, the zoom percent (click: 100%) and `+` replace the React Flow buttons.
+  footer line), and the search. `Fit`, `−`, the zoom percent (click: 100%) and `+` float
+  on the chart's bottom-left corner and replace the React Flow buttons.
 - **Graph view**: Components, Matrix, Files, Functions (Matrix is the dependency matrix
-  of the components view, below). **Edges**: which edge kinds to draw (Deps, Data, Tree).
+  of the components view, below). **Edges**: Kinds (Deps, Data, Tree) and Show (Declared /
+  In code / Runtime: hides the edges known only from the marks that are off; a check
+  finding is always drawn).
 - **Top bar** (#666): the brand in serif, the `repo / branch` button (the last folder of
   the workspace root and its checked-out branch from `GET /api/health` `branch`, absent
   when HEAD is detached; with the open thread's scope when it is not the root; it opens

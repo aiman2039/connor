@@ -144,3 +144,16 @@ export type PriceRow = { model: string, price: ModelPrice,
 source: string, };
 
 export type StopReason = "end_turn" | "tool_use" | "max_tokens" | { "refusal": string };
+
+/**
+ * One model of a provider's list.
+ */
+export type CatalogModel = { id: string, 
+/**
+ * The provider's display name, when it gives one.
+ */
+name?: string, 
+/**
+ * Context window in tokens, when the provider gives it (OpenRouter).
+ */
+context?: number, };

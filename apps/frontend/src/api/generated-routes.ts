@@ -4,7 +4,7 @@
 import type { AgentDecision, AgentEvent, ApplyMethod, ApplyOutcome, Approval, ContextUse, GrantKind, MentionSkip, QueuedMessage, TodoItem, TurnGateView, UsageReport } from './generated-agent';
 import type { CheckClaim, CheckCoverage, CheckCycle, CheckDiagnostic, CheckException, CheckSnapshot, EvidenceSummary } from './generated-check';
 import type { HarnessConfig, ModelOverride, SettingLock } from './generated-config';
-import type { InstanceStatus, ModelChoice, Provider, StopReason } from './generated-llm';
+import type { CatalogModel, InstanceStatus, ModelChoice, Provider, StopReason } from './generated-llm';
 import type { ReviewItem } from './generated-queue';
 import type { LiveIndexStatus } from './generated-scip';
 import type { ComponentCheck, FlowEdge, FlowNode, HookEntry, InferredEdgeMeta, McpServerConfig, PromptWrapFields } from './generated-scope';
@@ -676,6 +676,28 @@ paused: boolean, };
  * `PUT /api/agent-settings`.
  */
 export type AgentSettingsBody = { folder: string, settings: AgentSettings, };
+
+/**
+ * One provider (or named API instance) and its models.
+ */
+export type CatalogProvider = { 
+/**
+ * `openrouter`, or a named API instance `openrouter:work`.
+ */
+provider: string, models: Array<CatalogModel>, 
+/**
+ * When the list was fetched; absent = the curated ids (never fetched).
+ */
+fetchedMs?: number, 
+/**
+ * Why the last fetch failed (the list shown is older or curated).
+ */
+error?: string, };
+
+/**
+ * `GET /api/agent/models/catalog`.
+ */
+export type ModelCatalogReply = { providers: Array<CatalogProvider>, };
 
 /**
  * The agent keys of one `.connor.jsonc`.
