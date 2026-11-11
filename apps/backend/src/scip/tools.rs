@@ -524,6 +524,12 @@ impl ScipTools {
         LangIndexers::python_projects_needing_fetch(workspace_root)
     }
 
+    /// The Go modules of a trusted repo with `go` but no `scip-go` on `PATH`, in
+    /// `~/go/bin` or fetched: the ones the fetched copy would index.
+    pub fn go_modules_needing_fetch(workspace_root: &Path) -> Vec<String> {
+        LangIndexers::go_modules_needing_fetch(workspace_root)
+    }
+
     /// The indexers the code of `workspace_root` needs (the ones `connor check` would
     /// run), each with the program found or the fix. Lookups only: no indexer runs,
     /// nothing is fetched or asked, and trust is not needed.

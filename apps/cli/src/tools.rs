@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use connor_backend::config::LayeredSettings;
 use connor_backend::scip::{
-    BunInstaller, FetchOutcome, FetchPolicy, IndexSkip, RUST_ANALYZER, RustAnalyzer,
+    BunInstaller, FetchOutcome, FetchPolicy, IndexSkip, RUST_ANALYZER, RustAnalyzer, SCIP_GO,
     SCIP_PYTHON_BUN, ScipTools,
 };
 use connor_backend::tools::HttpDownloader;
@@ -94,6 +94,20 @@ impl ToolsGate {
             "scip-python",
             outcome,
             "npm install -g @sourcegraph/scip-python",
+        );
+        let go = ScipTools::go_modules_needing_fetch(root);
+        let needed = (!go.is_empty()).then(|| {
+            let names: Vec<String> = go.iter().map(|m| format!("`{m}`")).collect();
+            format!(
+                "scip-go is not installed for {}, so Connor cannot index that Go code.",
+                names.join(", ")
+            )
+        });
+        let outcome = tools.offer_pinned(&SCIP_GO, needed.as_deref(), &mut ask, &HttpDownloader);
+        Self::report(
+            "scip-go",
+            outcome,
+            "go install github.com/sourcegraph/scip-go/cmd/scip-go@latest",
         );
         Ok(())
     }

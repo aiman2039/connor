@@ -19285,6 +19285,12 @@
         "signature": "pub fn parse(symbol: &str) -> Option<Self>"
       },
       {
+        "path": "connor_backend::scip::langs",
+        "kind": "Constant",
+        "name": "SCIP_GO",
+        "signature": "pub const SCIP_GO: PinnedTool"
+      },
+      {
         "path": "connor_backend::scip::routes",
         "kind": "Struct",
         "name": "RouteDef",
@@ -19679,6 +19685,12 @@
         "kind": "StaticMethod",
         "name": "global",
         "signature": "pub fn global() -> Option<&'static Self>"
+      },
+      {
+        "path": "connor_backend::scip::tools::ScipTools",
+        "kind": "StaticMethod",
+        "name": "go_modules_needing_fetch",
+        "signature": "pub fn go_modules_needing_fetch(workspace_root: &Path) -> Vec<String>"
       },
       {
         "path": "connor_backend::scip::tools::ScipTools",
