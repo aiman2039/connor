@@ -89,18 +89,29 @@ impl BunPackage {
     }
 }
 
+/// Where a Bun package goes: `store` for `target`, installed with the Bun of `host`
+/// (this machine). A normal fetch has one store and this machine's target.
+pub struct ToolPlace<'a> {
+    pub store: &'a ToolStore,
+    pub target: &'a str,
+    pub host: &'a ToolStore,
+}
+
 pub struct BunInstall;
 
 impl BunInstall {
-    /// Fetches the pinned Bun (when it is not there yet), installs `package` into
-    /// `prefix` from its lockfile and writes the launcher `node_modules/.bin/<program>`.
+    /// Installs `package` into `prefix` (a folder of `place.store`: `<root>/<program>/<x>`)
+    /// from its lockfile with the Bun of this machine (from `host`), and writes the
+    /// launcher `node_modules/.bin/<program>`, which runs the Bun of `place.target` from
+    /// the same store. Fetches both Buns when they are not there.
     pub fn install(
-        store: &ToolStore,
+        place: &ToolPlace<'_>,
         prefix: &Path,
         package: &BunPackage,
         downloader: &dyn Downloader,
     ) -> Result<(), String> {
-        let bun = store.install(&BUN, downloader)?;
+        place.store.install_for(&BUN, place.target, downloader)?;
+        let bun = place.host.install(&BUN, downloader)?;
         let write = |name: &str, text: &str| {
             std::fs::write(prefix.join(name), text)
                 .map_err(|err| format!("cannot write {name} in {}: {err}", prefix.display()))
@@ -141,22 +152,26 @@ impl BunInstall {
                 package.entry
             ));
         }
-        Self::write_launcher(prefix, &bun, package)
+        let target_bun = BUN
+            .asset_for(place.target)
+            .ok_or_else(|| format!("bun {} has no build for {}", BUN.version, place.target))?;
+        Self::write_launcher(prefix, target_bun.bin, package)
     }
 
-    /// `node_modules/.bin/<program>`: runs the entry script with the pinned Bun. The
-    /// script is found next to the launcher, so the install folder can be renamed.
-    fn write_launcher(prefix: &Path, bun: &Path, package: &BunPackage) -> Result<(), String> {
+    /// `node_modules/.bin/<program>`: runs the entry script with the pinned Bun
+    /// (`bun_bin`: its path in the Bun version folder). Both are found from the launcher's
+    /// own place (four folders below the store root), so the store can move: a release
+    /// bundle, a renamed install folder.
+    fn write_launcher(prefix: &Path, bun_bin: &str, package: &BunPackage) -> Result<(), String> {
         let bin_dir = prefix.join("node_modules/.bin");
         std::fs::create_dir_all(&bin_dir)
             .map_err(|err| format!("cannot create {}: {err}", bin_dir.display()))?;
         let launcher = bin_dir.join(package.program);
         // Bun links the package's own bin here, which needs Node: replace it.
         let _ = std::fs::remove_file(&launcher);
-        let bun = Self::sh_quote(&bun.to_string_lossy());
         let text = format!(
-            "#!/bin/sh\n# Written by Connor: runs {} with the pinned Bun, no Node needed.\nexec {bun} \"$(dirname \"$0\")/../{}\" \"$@\"\n",
-            package.program, package.entry
+            "#!/bin/sh\n# Written by Connor: runs {} with the pinned Bun, no Node needed.\nhere=$(dirname \"$0\")\nexec \"$here/../../../../bun/{}/{bun_bin}\" \"$here/../{}\" \"$@\"\n",
+            package.program, BUN.version, package.entry
         );
         std::fs::write(&launcher, text)
             .map_err(|err| format!("cannot write {}: {err}", launcher.display()))?;
@@ -167,11 +182,6 @@ impl BunInstall {
                 .map_err(|err| format!("cannot make {} executable: {err}", launcher.display()))?;
         }
         Ok(())
-    }
-
-    /// `'text'` for `sh`, with any `'` kept.
-    fn sh_quote(text: &str) -> String {
-        format!("'{}'", text.replace('\'', r"'\''"))
     }
 }
 
@@ -214,16 +224,21 @@ mod tests {
     }
 
     #[test]
-    fn the_launcher_runs_the_entry_next_to_it_with_the_pinned_bun() {
-        let prefix = crate::scope::TestRepo::new("bun-launcher");
-        let fake_bun = prefix.join("it's bun");
-        std::fs::write(&fake_bun, "#!/bin/sh\necho \"ran $1 $2\"\n").unwrap();
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&fake_bun, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        BunInstall::write_launcher(&prefix, &fake_bun, &SCIP_TYPESCRIPT_BUN).unwrap();
-        let launcher = prefix.join("node_modules/.bin/scip-typescript");
+    fn the_launcher_finds_bun_and_the_entry_from_its_own_place_after_a_move() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = crate::scope::TestRepo::new("bun-launcher");
+        let root = base.join("tools");
+        let prefix = root.join("scip-typescript/0.4.0");
+        let bun = root.join("bun").join(BUN.version).join("it's bun/bun");
+        std::fs::create_dir_all(bun.parent().unwrap()).unwrap();
+        std::fs::write(&bun, "#!/bin/sh\necho \"ran $1 $2\"\n").unwrap();
+        std::fs::set_permissions(&bun, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(&prefix).unwrap();
+        BunInstall::write_launcher(&prefix, "it's bun/bun", &SCIP_TYPESCRIPT_BUN).unwrap();
+        // The whole store moves (a release bundle unpacked elsewhere): it still runs.
+        let moved = base.join("moved tools");
+        std::fs::rename(&root, &moved).unwrap();
+        let launcher = moved.join("scip-typescript/0.4.0/node_modules/.bin/scip-typescript");
         let out = std::process::Command::new(&launcher)
             .arg("index")
             .output()

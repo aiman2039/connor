@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use super::bun::{BUN, BunInstall, BunPackage, SCIP_PYTHON_BUN, SCIP_TYPESCRIPT_BUN};
+use super::bun::{BUN, BunInstall, BunPackage, SCIP_PYTHON_BUN, SCIP_TYPESCRIPT_BUN, ToolPlace};
 use super::cache::{IndexError, IndexerKind};
 use super::langs::LangIndexers;
 use super::langs::SCIP_GO;
@@ -173,7 +173,13 @@ pub struct BunInstaller;
 
 impl ToolInstaller for BunInstaller {
     fn install(&self, store: &ToolStore, prefix: &Path, _package: &str) -> Result<(), String> {
-        BunInstall::install(store, prefix, &SCIP_TYPESCRIPT_BUN, &HttpDownloader)
+        let target = PinnedTool::current_target();
+        let place = ToolPlace {
+            store,
+            target: &target,
+            host: store,
+        };
+        BunInstall::install(&place, prefix, &SCIP_TYPESCRIPT_BUN, &HttpDownloader)
     }
 }
 
@@ -183,12 +189,33 @@ impl ToolInstaller for BunInstaller {
 pub trait PinnedFetch {
     fn name(&self) -> &'static str;
     fn version(&self) -> &'static str;
-    /// Has a build for this target.
-    fn available(&self) -> bool;
+    /// Has a build for `target` (`macos-aarch64`, …).
+    fn available_for(&self, target: &str) -> bool;
     /// The fetched program, when it is there.
     fn installed(&self, store: &ToolStore) -> Option<PathBuf>;
-    /// Fetches it (a no-op when it is there); returns the program.
-    fn fetch(&self, store: &ToolStore, downloader: &dyn Downloader) -> Result<PathBuf, String>;
+    /// Fetches the build of `place.target` into `place.store` (a no-op when it is
+    /// there); returns the program.
+    fn fetch_for(
+        &self,
+        place: &ToolPlace<'_>,
+        downloader: &dyn Downloader,
+    ) -> Result<PathBuf, String>;
+
+    /// Has a build for this machine.
+    fn available(&self) -> bool {
+        self.available_for(&PinnedTool::current_target())
+    }
+
+    /// Fetches this machine's build into `store`.
+    fn fetch(&self, store: &ToolStore, downloader: &dyn Downloader) -> Result<PathBuf, String> {
+        let target = PinnedTool::current_target();
+        let place = ToolPlace {
+            store,
+            target: &target,
+            host: store,
+        };
+        self.fetch_for(&place, downloader)
+    }
 
     /// Name and version, for the decline file.
     fn as_tool(&self) -> PinnedTool {
@@ -209,16 +236,20 @@ impl PinnedFetch for PinnedTool {
         self.version
     }
 
-    fn available(&self) -> bool {
-        self.asset().is_some()
+    fn available_for(&self, target: &str) -> bool {
+        self.asset_for(target).is_some()
     }
 
     fn installed(&self, store: &ToolStore) -> Option<PathBuf> {
         store.installed(self)
     }
 
-    fn fetch(&self, store: &ToolStore, downloader: &dyn Downloader) -> Result<PathBuf, String> {
-        store.install(self, downloader)
+    fn fetch_for(
+        &self,
+        place: &ToolPlace<'_>,
+        downloader: &dyn Downloader,
+    ) -> Result<PathBuf, String> {
+        place.store.install_for(self, place.target, downloader)
     }
 }
 
@@ -231,8 +262,8 @@ impl PinnedFetch for BunPackage {
         self.version
     }
 
-    fn available(&self) -> bool {
-        BUN.asset().is_some()
+    fn available_for(&self, target: &str) -> bool {
+        BUN.asset_for(target).is_some()
     }
 
     fn installed(&self, store: &ToolStore) -> Option<PathBuf> {
@@ -241,11 +272,16 @@ impl PinnedFetch for BunPackage {
 
     /// Installs into a temp folder beside the version folder and renames it on success,
     /// so a failed or interrupted install never leaves a copy that looks usable.
-    fn fetch(&self, store: &ToolStore, downloader: &dyn Downloader) -> Result<PathBuf, String> {
-        if let Some(bin) = PinnedFetch::installed(self, store) {
-            return Ok(bin);
-        }
+    fn fetch_for(
+        &self,
+        place: &ToolPlace<'_>,
+        downloader: &dyn Downloader,
+    ) -> Result<PathBuf, String> {
+        let store = place.store;
         let dir = store.dir(&self.as_tool());
+        if self.launcher(&dir).is_file() {
+            return Ok(self.launcher(&dir));
+        }
         let parent = store.root().join(self.program);
         std::fs::create_dir_all(&parent)
             .map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
@@ -253,7 +289,7 @@ impl PinnedFetch for BunPackage {
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp)
             .map_err(|err| format!("cannot create {}: {err}", tmp.display()))?;
-        let installed = BunInstall::install(store, &tmp, self, downloader).and_then(|()| {
+        let installed = BunInstall::install(place, &tmp, self, downloader).and_then(|()| {
             match std::fs::rename(&tmp, &dir) {
                 Ok(()) => Ok(()),
                 // Another process installed it first.
