@@ -71,6 +71,13 @@ export function findMachine(
   return machine ? { component: open.component, machine } : null;
 }
 
+/** The React key of the open machine diagram. Opening another machine mounts a new
+ *  diagram, with its own layout, fitted view and first counterexample trace, instead of
+ *  keeping the last machine's viewport (which left the new states off screen) and trace pick. */
+export function machineViewKey(open: { component: string; machine: Pick<SpecMachine, 'name'> }): string {
+  return JSON.stringify([open.component, open.machine.name]);
+}
+
 /** States, merged edges, invariants and findings of one `machine` block, with verdicts. */
 export function machineModel(
   component: string,

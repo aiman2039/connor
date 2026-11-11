@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { CheckClaim, CheckDiagnostic, SpecMachine } from '../api/types.js';
 import { isPhaseEvent, livePhase, publishPhase, publishThread } from './livePhase.js';
-import { endpointKey, liveMarks, machineModel, machineSummary, transitionClaimId } from './machineView.js';
+import { endpointKey, liveMarks, machineModel, machineSummary, machineViewKey, transitionClaimId } from './machineView.js';
 
 const machine: SpecMachine = {
   name: 'run',
@@ -127,5 +127,16 @@ describe('live phase', () => {
   it('writes an endpoint as the spec does', () => {
     expect(endpointKey({ folder: 'apps/backend/src/agent', symbol: 'RunPhase' })).toBe('apps/backend/src/agent.RunPhase');
     expect(endpointKey({ folder: '.', symbol: 'P' })).toBe('.P');
+  });
+});
+
+describe('machine view key', () => {
+  it('gives another machine a new diagram, and the same machine the same one', () => {
+    const key = (component: string, name: string) => machineViewKey({ component, machine: { name } });
+    expect(key('a', 'run')).toBe(key('a', 'run'));
+    expect(key('a', 'run')).not.toBe(key('a', 'other'));
+    expect(key('a', 'run')).not.toBe(key('b', 'run'));
+    // A dotted folder and name do not run together.
+    expect(key('a.b', 'c')).not.toBe(key('a', 'b.c'));
   });
 });
