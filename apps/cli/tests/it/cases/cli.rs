@@ -974,19 +974,28 @@ fn missing_python_and_go_indexers_never_fail_init_or_check() {
     let root = dir.to_str().unwrap();
     let init = without_scip_typescript(&home, &["init", "--root", root]);
     assert_eq!(init.status.code(), Some(0), "{init:?}");
+    // Upstream builds no Intel macOS scip-go, so Connor cannot fetch one there.
+    let go_fetch = if connor_backend::scip::SCIP_GO.asset().is_some() {
+        "  or let Connor fetch a pinned copy:   connor init --fetch-tools\n"
+    } else {
+        ""
+    };
     assert_eq!(
         String::from_utf8_lossy(&init.stderr),
-        "warning: scip-python not found for svc; its components are not indexed: svc\n\
-         \x20 install:\n\
-         \x20   npm install -g @sourcegraph/scip-python\n\
-         \x20 or let Connor fetch a pinned copy:   connor init --fetch-tools\n\
-         \x20 or skip Python indexing:             connor init --skip-index python\n\
-         \x20 until then the dependency, flow and expose rules of these components are unverified, not passing\n\
-         warning: scip-go not found for gosvc; its components are not indexed: gosvc\n\
-         \x20 install:\n\
-         \x20   go install github.com/sourcegraph/scip-go/cmd/scip-go@latest\n\
-         \x20 or skip Go indexing:                 connor init --skip-index go\n\
-         \x20 until then the dependency, flow and expose rules of these components are unverified, not passing\n"
+        format!(
+            "warning: scip-python not found for svc; its components are not indexed: svc\n\
+             \x20 install:\n\
+             \x20   npm install -g @sourcegraph/scip-python\n\
+             \x20 or let Connor fetch a pinned copy:   connor init --fetch-tools\n\
+             \x20 or skip Python indexing:             connor init --skip-index python\n\
+             \x20 until then the dependency, flow and expose rules of these components are unverified, not passing\n\
+             warning: scip-go not found for gosvc; its components are not indexed: gosvc\n\
+             \x20 install:\n\
+             \x20   go install github.com/sourcegraph/scip-go/cmd/scip-go@latest\n\
+             {go_fetch}\
+             \x20 or skip Go indexing:                 connor init --skip-index go\n\
+             \x20 until then the dependency, flow and expose rules of these components are unverified, not passing\n"
+        )
     );
     // `connor init` made both components, the Python one with its description.
     let spec = std::fs::read_to_string(dir.join("svc/.connor.md")).unwrap();

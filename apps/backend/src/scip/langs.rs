@@ -26,6 +26,7 @@ use super::bun::SCIP_PYTHON_BUN;
 use super::cache::{IndexError, IndexerKind};
 use super::tools::{IndexLanguage, IndexSkip, PinnedFetch, ScipTools};
 use crate::scope::{RepoTrust, ScopeHelpers};
+use crate::tools::{ArchiveKind, PinnedTool, ToolAsset};
 
 /// Files that make a folder a Python project.
 pub(super) const PYTHON_MANIFESTS: &[&str] = &[
@@ -42,6 +43,35 @@ pub(super) const SCIP_GO_MODULE: &str = "github.com/sourcegraph/scip-go/cmd/scip
 pub(super) const KEY_TAG: &str = "langs-v2";
 /// The module scip-go names the Go standard library with.
 const GO_STDLIB_MODULE: &str = "github.com/golang/go/src";
+/// The pinned upstream `scip-go` (`scripts/tool-pins.sh` updates it). Upstream builds
+/// no Intel macOS binary: there `go install` stays the fix. It still needs `go`.
+pub const SCIP_GO: PinnedTool = PinnedTool {
+    name: "scip-go",
+    version: "0.2.9",
+    assets: &[
+        ToolAsset {
+            target: "macos-aarch64",
+            url: "https://github.com/sourcegraph/scip-go/releases/download/v0.2.9/scip-go-darwin-arm64.tar.gz",
+            sha256: "3d8a0c14d0617debcf0c38debe4532d201c89c38a85eaac641da2200bb36d68f",
+            kind: ArchiveKind::TarGz,
+            bin: "scip-go",
+        },
+        ToolAsset {
+            target: "linux-x86_64",
+            url: "https://github.com/sourcegraph/scip-go/releases/download/v0.2.9/scip-go-linux-amd64.tar.gz",
+            sha256: "4ec4e45ecdbe6f43055ed555254e049f46f28389ade438db3d59679651fa1292",
+            kind: ArchiveKind::TarGz,
+            bin: "scip-go",
+        },
+        ToolAsset {
+            target: "linux-aarch64",
+            url: "https://github.com/sourcegraph/scip-go/releases/download/v0.2.9/scip-go-linux-arm64.tar.gz",
+            sha256: "81a196420b1ee64a8820a59287f4bb9cab1849bc3d4e13c97a3130f75d8540fd",
+            kind: ArchiveKind::TarGz,
+            bin: "scip-go",
+        },
+    ],
+};
 /// Environment for `scip-go`: no other toolchain, no cgo.
 pub(super) const GO_ENV: [(&str, &str); 2] = [("GOTOOLCHAIN", "local"), ("CGO_ENABLED", "0")];
 
@@ -95,9 +125,13 @@ impl LangIndexers {
                 })
                 .ok_or_else(|| Self::missing(kind, project)),
             IndexerKind::Go { module } => {
-                let bin = which::which("scip-go")
-                    .ok()
-                    .or_else(Self::go_bin)
+                let bin = Self::go_program()
+                    .or_else(|| {
+                        // Fetching is pointless without `go`, which scip-go runs.
+                        (may_fetch && which::which("go").is_ok())
+                            .then(|| ScipTools::global()?.pinned(&SCIP_GO))
+                            .flatten()
+                    })
                     .ok_or_else(|| Self::missing(kind, module))?;
                 if which::which("go").is_err() {
                     return Err(IndexError::missing(
@@ -208,6 +242,31 @@ impl LangIndexers {
         Self::projects(workspace_root).0
     }
 
+    /// `scip-go` on `PATH`, in `~/go/bin`, else the fetched copy. Lookup only.
+    fn go_program() -> Option<PathBuf> {
+        which::which("scip-go")
+            .ok()
+            .or_else(Self::go_bin)
+            .or_else(|| {
+                let tools = ScipTools::global()?;
+                PinnedFetch::installed(&SCIP_GO, &tools.store())
+            })
+    }
+
+    /// The Go modules of the trusted repo `workspace_root` that would not be indexed
+    /// because `scip-go` is missing while `go` is there: the terminal offer asks then.
+    pub(super) fn go_modules_needing_fetch(workspace_root: &Path) -> Vec<String> {
+        if !RepoTrust::is_trusted(workspace_root)
+            || IndexSkip::skips_language(IndexLanguage::Go)
+            || !SCIP_GO.available()
+            || which::which("go").is_err()
+            || Self::go_program().is_some()
+        {
+            return Vec::new();
+        }
+        Self::projects(workspace_root).1
+    }
+
     /// `~/go/bin/scip-go`: where `go install` puts it when `GOBIN` is unset.
     fn go_bin() -> Option<PathBuf> {
         let home = std::env::var_os("HOME")?;
@@ -220,7 +279,7 @@ impl LangIndexers {
             IndexerKind::Go { .. } => (
                 "scip-go",
                 format!("go install {SCIP_GO_MODULE}@latest"),
-                false,
+                SCIP_GO.available(),
             ),
             _ => (
                 "scip-python",
@@ -544,6 +603,17 @@ mod tests {
             fix.install,
             ["go install github.com/sourcegraph/scip-go/cmd/scip-go@latest"]
         );
+        // Fetchable where upstream builds one (not Intel macOS).
+        assert_eq!(fix.fetchable, SCIP_GO.asset().is_some());
+        for target in ["macos-aarch64", "linux-x86_64", "linux-aarch64"] {
+            let asset = SCIP_GO.asset_for(target).unwrap();
+            assert!(
+                asset.url.contains(&format!("/v{}/", SCIP_GO.version)),
+                "{target}"
+            );
+            assert_eq!(asset.sha256.len(), 64);
+        }
+        assert_eq!(SCIP_GO.asset_for("macos-x86_64"), None);
     }
 
     #[test]

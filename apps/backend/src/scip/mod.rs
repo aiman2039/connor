@@ -29,6 +29,7 @@ use cache::{IndexCacheHelpers, IndexError, IndexPlan};
 pub use cached::CachedGraph;
 pub use descriptor::SymbolPath;
 use langs::LangIndexers;
+pub use langs::SCIP_GO;
 pub(crate) use no_build::NoBuild;
 pub use routes::{RouteDef, RouteHelpers};
 pub use rust_analyzer::{RUST_ANALYZER, RustAnalyzer, RustAnalyzerProgram};
