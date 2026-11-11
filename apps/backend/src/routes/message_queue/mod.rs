@@ -242,5 +242,5 @@ impl RouteHelpers {
 }
 
 #[cfg(test)]
-#[path = "message_queue_test.rs"]
+#[path = "tests.rs"]
 mod tests;
