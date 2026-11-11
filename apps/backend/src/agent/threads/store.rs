@@ -65,7 +65,7 @@ pub struct ThreadHeader {
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub archived: bool,
     /// A lead thread (#657): the model gets `spawn_thread`, `list_threads`, `read_thread`
-    /// and `wait_threads` (in `connor serve` only). Only the user sets it, when the thread
+    /// and `wait_threads` (in `connor serve` and `connor tui`). Only the user sets it, when the thread
     /// is made (`POST /api/agent/threads {"orchestrate": true}`,
     /// `connor thread new --orchestrate`); no tool, repo file or setting changes it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

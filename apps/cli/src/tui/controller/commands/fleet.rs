@@ -1,13 +1,21 @@
 //! `/fleet` (#661): every thread that needs the user or works, in one overlay: state,
 //! goal, scope, provider and model, the pending request, the changed files, and the
 //! actions. Enter opens the thread, `a` approves its request once, `d` denies it, `v`
-//! opens it with its diff. A delegated child sits under its parent.
+//! opens it with its diff. A delegated or spawned child sits under its parent.
+//!
+//! Lead threads (#657): a blocked child that runs in this process is answered there, in
+//! the background, also while the lead's run (its `wait_threads`) goes on. `s` twice on a
+//! lead stops its children that run here ("Stop children"); `r` resumes a lead's
+//! interrupted wait.
 
 use std::collections::{HashMap, HashSet};
 
-use connor_backend::agent::{Decision, ThreadRunStatus, ThreadSummary, WorktreeHelpers};
+use connor_backend::agent::{
+    AgentRunner, Decision, ThreadRunStatus, ThreadSummary, WorktreeHelpers,
+};
 
 use super::Controller;
+use crate::tui::bridge::Job;
 use crate::tui::lines::LineHelpers;
 use crate::tui::render::Render;
 use crate::tui::state::{Overlay, PickItem, PickKind, Picker};
@@ -46,8 +54,9 @@ impl Controller {
         Ok(())
     }
 
+    /// A thread that is not idle, or a lead whose `wait_threads` was interrupted.
     fn on_board(row: &ThreadSummary) -> bool {
-        !row.header.archived && row.status != ThreadRunStatus::Idle
+        !row.header.archived && (row.status != ThreadRunStatus::Idle || row.interrupted_wait)
     }
 
     /// The overlay: a header line, then per thread a state line and a detail line;
@@ -74,9 +83,7 @@ impl Controller {
         }
         let ids: HashSet<&str> = shown.iter().map(|r| r.header.id.as_str()).collect();
         let parent_of = |r: &ThreadSummary| {
-            r.header
-                .origin
-                .is_delegated()
+            (r.header.origin.is_delegated() || r.header.origin.is_spawned())
                 .then(|| r.header.origin.parent())
                 .flatten()
                 .filter(|p| ids.contains(p) && *p != r.header.id)
@@ -85,7 +92,7 @@ impl Controller {
         let count = |s: ThreadRunStatus| shown.iter().filter(|r| r.status == s).count();
         let mut lines = vec![
             format!(
-                "{} blocked · {} error · {} done · {} working — Enter opens · a approves once · d denies · v diff",
+                "{} blocked · {} error · {} done · {} working — Enter opens · a approves once · d denies · v diff · s stops a lead's children · r resumes a wait",
                 count(ThreadRunStatus::Blocked),
                 count(ThreadRunStatus::Error),
                 count(ThreadRunStatus::Done),
@@ -104,9 +111,14 @@ impl Controller {
                 .stalled_secs
                 .map(|s| format!(" · stalled {}m", s / 60))
                 .unwrap_or_default();
+            let word = if row.interrupted_wait && row.status == ThreadRunStatus::Idle {
+                "waiting"
+            } else {
+                Self::status_word(row.status)
+            };
             lines.push(format!(
                 "{indent}{:<8} {}{stalled}",
-                Self::status_word(row.status),
+                word,
                 LineHelpers::cut(row.label().unwrap_or("Empty thread"), 70),
             ));
             let detail = details.get(&row.header.id);
@@ -128,6 +140,11 @@ impl Controller {
                 Self::ago(now_ms, row.last_ms),
                 row.header.id,
             ));
+            if row.interrupted_wait {
+                lines.push(format!(
+                    "{indent}         interrupted wait — r resumes it (no model call until then)"
+                ));
+            }
             if let Some(pending) = detail.and_then(|d| d.pending.as_deref()) {
                 let first = pending.lines().next().unwrap_or_default();
                 lines.push(format!(
@@ -178,6 +195,11 @@ impl Controller {
     /// Enter on a fleet row: open the thread.
     pub(in crate::tui::controller) fn fleet_open(&mut self, id: &str) -> Result<(), String> {
         self.app.overlay = None;
+        if self.threads.is_running(id) {
+            return Err(format!(
+                "thread {id} runs in the background for its lead; open it when it stops (or s on its lead stops it)"
+            ));
+        }
         self.open_thread(id)
     }
 
@@ -187,9 +209,12 @@ impl Controller {
         id: &str,
         key: char,
     ) -> Result<(), String> {
+        let armed = self.stop_armed.take();
         match key {
             'a' => self.fleet_decide(id, Decision::AllowOnce),
             'd' => self.fleet_decide(id, Decision::Deny),
+            's' => self.fleet_stop_children(id, armed.as_deref() == Some(id)),
+            'r' => self.fleet_resume_wait(id),
             'v' => {
                 self.fleet_open(id)?;
                 self.show_diff(None)
@@ -199,14 +224,82 @@ impl Controller {
     }
 
     fn fleet_decide(&mut self, id: &str, decision: Decision) -> Result<(), String> {
+        let open = self.open.as_ref().map(|o| o.header.id.as_str());
+        let spawned = self.store.header(id).is_ok_and(|h| h.origin.is_spawned());
+        if spawned && open != Some(id) {
+            // A lead's child goes on here in the background; the lead's run is not touched.
+            self.threads.decide(id, decision)?;
+            self.fleet_command()?;
+            self.app.flash = Some(format!(
+                "thread {id}: {} — it goes on in the background",
+                if decision == Decision::Deny {
+                    "denied"
+                } else {
+                    "approved"
+                }
+            ));
+            return Ok(());
+        }
         self.fleet_open(id)?;
         if self.app.modal.is_none() {
             return Err(format!("thread {id} does not wait for a decision"));
         }
         self.decide(decision)
     }
+
+    /// `s` on a lead: the first asks to confirm, the second stops its children that run
+    /// here. Blocked children keep their requests; the lead runs on.
+    fn fleet_stop_children(&mut self, lead: &str, confirmed: bool) -> Result<(), String> {
+        let working = self
+            .store
+            .summaries()
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| {
+                r.header.origin.is_spawned()
+                    && r.header.origin.parent() == Some(lead)
+                    && self.threads.is_running(&r.header.id)
+            })
+            .count();
+        if working == 0 {
+            return Err(format!(
+                "no thread that {lead} started works in this terminal"
+            ));
+        }
+        if !confirmed {
+            self.stop_armed = Some(lead.to_string());
+            self.app.flash = Some(format!(
+                "Stop {working} working thread(s) this lead started? The lead runs on. Press s again."
+            ));
+            return Ok(());
+        }
+        let stopped = self.threads.stop_children(lead);
+        self.app.flash = Some(format!(
+            "stopping {stopped} thread(s) after their current step"
+        ));
+        Ok(())
+    }
+
+    /// `r` on a lead whose `wait_threads` was interrupted: opens it and waits again on the
+    /// same threads until the saved deadline; then the model goes on.
+    fn fleet_resume_wait(&mut self, id: &str) -> Result<(), String> {
+        self.fleet_open(id)?;
+        let parked = self
+            .open
+            .as_ref()
+            .and_then(|o| o.run.thread())
+            .is_some_and(|t| AgentRunner::parked_wait_of(t).is_some());
+        if !parked {
+            return Err(format!("thread {id} has no interrupted wait to resume"));
+        }
+        self.start(Job::ResumeWait)
+    }
 }
 
 #[cfg(test)]
 #[path = "fleet_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "lead_tests.rs"]
+mod lead_tests;

@@ -16,8 +16,8 @@ use connor_backend::acp::client::CliOneShot;
 use connor_backend::agent::{
     AgentEvent, AgentRunner, AgentThread, CliStates, Decision, FallbackChoice, ForgeItem,
     ForgeStart, ForkHelpers, ForkInput, Gh, ModelFallback, NewWorktree, RunCancel, RunEnd,
-    RunHeartbeat, ThreadHeader, ThreadLock, ThreadRunStatus, ThreadStore, ThreadSummary,
-    ThreadWorktree, TurnGateHelpers, WorktreeHelpers,
+    RunHeartbeat, ThreadHeader, ThreadHost, ThreadLock, ThreadRunStatus, ThreadStore,
+    ThreadSummary, ThreadWorktree, TurnGateHelpers, WorktreeHelpers,
 };
 use connor_backend::check::ComponentFindings;
 use connor_backend::commands::{CommandHelpers, CommandLine, ShellHelpers, Surface};
@@ -33,6 +33,7 @@ use super::bridge::{Bridge, BridgeInput, BridgeMsg, CliRunInput, Finished, Job, 
 use super::clipboard::{ClipboardBackend, SystemClipboard};
 use super::external::EditRequest;
 use super::history::{InputHistory, Recall};
+use super::host::{HostInput, TuiThreads};
 use super::keys::{Action, Focus};
 use super::queue::RunOutcome;
 use super::state::{App, Overlay, Popup, Status};
@@ -108,7 +109,15 @@ pub struct Controller {
     config: Arc<HarnessConfig>,
     defaults: NewThreadDefaults,
     /// Clients per provider and effort; its default effort is the one from the command line.
-    models: ModelPool,
+    models: Arc<ModelPool>,
+    /// Runs lead threads' children in this process (#657).
+    threads: Arc<TuiThreads>,
+    /// Changes when a child run here starts or ends; the thread list is read again.
+    thread_changes: tokio::sync::watch::Receiver<u64>,
+    /// `/orchestrate`: the next new thread is a lead.
+    orchestrate_next: bool,
+    /// Fleet `s` on this lead asked to confirm "Stop children"; a second `s` stops them.
+    stop_armed: Option<String>,
     compact_at_tokens: u64,
     bridge: Bridge,
     open: Option<OpenThread>,
@@ -189,12 +198,24 @@ impl Controller {
             },
         );
         let config = Arc::new(HarnessConfig::default());
+        let models = Arc::new(Self::pool(clients));
+        let threads = Arc::new(TuiThreads::new(HostInput {
+            handle: handle.clone(),
+            root: root.clone(),
+            config: config.clone(),
+            models: Arc::clone(&models),
+            max_steps,
+            compact_at_tokens,
+            worktree: defaults.worktree,
+        }));
+        let thread_changes = threads.changes();
         let bridge = Bridge::new(BridgeInput {
             handle,
             root: root.clone(),
             config: config.clone(),
             max_steps,
             compact_at_tokens,
+            threads: Arc::clone(&threads),
         });
         let mut controller = Self {
             app: App::default(),
@@ -205,7 +226,11 @@ impl Controller {
             root,
             config,
             defaults,
-            models: Self::pool(clients),
+            models,
+            threads,
+            thread_changes,
+            orchestrate_next: false,
+            stop_armed: None,
             compact_at_tokens,
             bridge,
             open: None,
@@ -250,9 +275,9 @@ impl Controller {
         self.clipboard = clipboard;
     }
 
-    /// True once the user quit and no run is left to save.
+    /// True once the user quit and no run is left to save (the lead's children too).
     pub fn done(&self) -> bool {
-        self.quitting && !self.app.status.running
+        self.quitting && !self.app.status.running && self.threads.running() == 0
     }
 
     pub fn dispatch(&mut self, action: Action) {
@@ -282,7 +307,11 @@ impl Controller {
             beat.touch(now);
         }
         self.app.status.stalled_secs = self.heartbeat.and_then(|beat| beat.stalled_secs(now));
-        if self.listed_at.elapsed() >= LIST_REFRESH {
+        let children_changed = self.thread_changes.has_changed().unwrap_or(false);
+        if children_changed {
+            self.thread_changes.mark_unchanged();
+        }
+        if children_changed || self.listed_at.elapsed() >= LIST_REFRESH {
             let selected = self.app.selected_thread().map(str::to_string);
             self.refresh_threads();
             if let Some(id) = selected {
@@ -433,6 +462,8 @@ impl Controller {
 
     fn quit(&mut self) {
         self.quitting = true;
+        // A lead's children run in this process: they stop and save before it ends.
+        self.threads.stop_all();
         if self.app.status.running {
             self.cancel_run(CancelCause::Quit);
             self.app
@@ -764,6 +795,7 @@ impl Controller {
         (provider, model, effort): (String, String, Option<String>),
         fallback: Option<&FallbackChoice>,
     ) -> Result<(), String> {
+        let orchestrate = std::mem::take(&mut self.orchestrate_next);
         let goal = goal.unwrap_or(&self.defaults.goal).to_string();
         let id = Self::new_id();
         let worktree = match item {
@@ -789,7 +821,7 @@ impl Controller {
             origin: connor_backend::agent::ThreadOrigin::Root,
             worktree,
             archived: false,
-            orchestrate: false,
+            orchestrate,
             prompted_by_call: None,
         };
         let mut thread = AgentThread::new(id, self.defaults.scope.clone(), goal);
@@ -912,6 +944,12 @@ impl Controller {
         let mut transcript = Transcript::from_thread(&thread);
         if let Err(reason) = &client {
             transcript.notice(format!("cannot call the model: {reason}"));
+        }
+        if let Some(wait) = AgentRunner::parked_wait_of(&thread) {
+            transcript.notice(format!(
+                "Interrupted wait: this lead stopped inside `wait_threads` on {} thread(s). Resume it with /fleet, then r; a new message drops the wait.",
+                wait.ids.len()
+            ));
         }
         self.app.transcript = transcript;
         self.app.modal = thread.pending.as_ref().map(|p| p.approval().clone());
@@ -1039,8 +1077,10 @@ impl Controller {
             .collect()
     }
 
-    /// The open thread's row says `working` (and stalled) while its run goes on here.
+    /// The open thread's row says `working` (and stalled) while its run goes on here, and
+    /// so do the rows of a lead's children that run here.
     fn mark_running(&self, threads: &mut [ThreadSummary]) {
+        self.threads.mark(threads);
         let current = self.open.as_ref().map(|o| o.header.id.as_str());
         if self.app.status.running
             && let Some(row) = threads
@@ -1049,6 +1089,8 @@ impl Controller {
         {
             row.status = ThreadRunStatus::Working;
             row.stalled_secs = self.app.status.stalled_secs;
+            // A live `wait_threads` saves its wait too; it is not interrupted.
+            row.interrupted_wait = false;
         }
     }
 

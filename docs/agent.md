@@ -41,7 +41,7 @@ In `connor chat` the prompt reads `[o]nce / [a]lways (…) / [d]eny >`.
 | `load_rules` | Load the rules of a folder below the scope before working there. |
 | `request_change` | Ask for a change in another component. |
 | `delegate` | Hand a task to a sub-agent in a child component. |
-| `spawn_thread`, `list_threads`, `read_thread`, `wait_threads`, `prompt_thread` | A lead thread only (in `connor serve`): start threads on components and follow them (see [Lead threads](#lead-threads-spawn_thread-657)). |
+| `spawn_thread`, `list_threads`, `read_thread`, `wait_threads`, `prompt_thread` | A lead thread only (in `connor serve` and `connor tui`): start threads on components and follow them (see [Lead threads](#lead-threads-spawn_thread-657)). |
 | `todo` | Keep a checklist for a task with several steps (see [Todo list](#todo-list)). |
 | `scip_query` | Ask the code index (SCIP) of the thread's checkout: `query` = `definitions`, `callers`, `callees` or `references` of `symbol` (`name` or `Type::name`), with `path` (only symbols defined there), `cross_component` (only uses in another component) and `limit`. Each line has file:line and the component that owns the file; files in the scope come first. It reads the index that is already on disk (the worktree's, or the main checkout's for the same sources) and never runs an indexer: an index of older sources is used and the result says so. `refresh: true` builds a current index first; plan mode refuses that form. |
 | `connor_check` | Run `connor check` (every stage) on the files as they are now and get the findings of one component and the components inside it (`component`, default: the one that holds the scope). Changes no files; refused in plan mode, because building the index runs indexers. |
@@ -491,14 +491,25 @@ A lead thread starts other threads and follows them. It is the in-app form of
 
 - Opt-in: the header flag `orchestrate`. Only the user sets it, when the thread is made:
   the web New thread dialog's "Lead thread" switch, `/orchestrate [goal]` in the web
-  composer (a new lead in the current scope), `POST /api/agent/threads {"orchestrate":
+  composer or `connor tui` (a new lead in the current scope), `POST /api/agent/threads {"orchestrate":
   true}` or `connor thread new --orchestrate`. No tool, repo file or setting sets or
   changes it. Only a root thread (no `parent`) is a lead.
-- Host: `connor serve` only. A child's run must outlive the lead's tool call, so the
-  frontend passes a host to the runner (`AgentRunner::threads`, the `ThreadHost` trait in
-  `agent/thread_host.rs`, implemented by `routes/thread_host.rs`). `connor chat`,
-  `connor tui` and `connor acp` have no host and do not offer the tools. A lead on a CLI
-  instance does not get them either.
+- Host: `connor serve` and `connor tui`. A child's run must outlive the lead's tool
+  call, so the frontend passes a host to the runner (`AgentRunner::threads`, the
+  `ThreadHost` trait in `agent/thread_host.rs`, implemented by `routes/thread_host.rs`
+  and by the TUI's `tui/host.rs`). `connor chat` and `connor acp` have no host and do not
+  offer the tools. A lead on a CLI instance does not get them either.
+- In `connor tui` the children run in the terminal's process, on its runtime, each
+  holding its thread's writer lock while it runs (no other process runs it meanwhile, and
+  the terminal cannot open it until it stops). The thread list, `/fleet` and
+  `list_threads` show them `working` (with their stall time). New worktrees follow
+  `--no-worktree`. `/fleet` lists a lead's children with their requests: `a` / `d` on a
+  child answers its request in the background (the open thread and the lead's run,
+  for example its `wait_threads`, are not touched); `s` on a lead asks to confirm, and a
+  second `s` stops its children that run in this terminal ("Stop children"); `r` on a
+  lead with an interrupted wait resumes it. Quitting stops the children (each saves
+  when it stops) and waits for them before the terminal ends; a killed terminal leaves
+  them as a `connor serve` restart does (see Restart).
 - Tools (`agent/runner_threads.rs`):
   - `spawn_thread { component, goal, prompt, provider?, model? }`: makes a saved thread
     (`parent` = the lead, `spawned_by_call` = the call id) on a component folder (with
@@ -564,7 +575,8 @@ A lead thread starts other threads and follows them. It is the in-app form of
   with the same "Stop children".
 - Connor never merges a child. Each child's branch reaches main only through the user
   ("Apply to main checkout", `git merge`, or a pull request).
-- Restart: children are saved threads; their runs end with `connor serve`, and nothing
+- Restart: children are saved threads; their runs end with `connor serve` (or the
+  `connor tui` that ran them), and nothing
   resumes by itself: no model call is made until the user acts. A lead whose run stopped
   inside `wait_threads` (its saved wait still has no result) shows an interrupted wait:
   `interrupted_wait` on its thread row (`GET /api/agent/threads`; thread lists say
@@ -576,8 +588,10 @@ A lead thread starts other threads and follows them. It is the in-app form of
   that passed ends the wait at once), and the model then goes on as after any
   `wait_threads`. The other calls of that step get the "interrupted" result and never run
   again, so no spawn or prompt is repeated. A new message instead of Resume answers the
-  wait "interrupted" and drops it, like any other open call.
-- Later (#657): TUI hosting, and a wait that holds no run slot while it waits.
+  wait "interrupted" and drops it, like any other open call. In `connor tui`, opening
+  such a lead says "Interrupted wait", `/fleet` lists it ("interrupted wait — r resumes
+  it"), and `r` there is its Resume (`AgentRunner::resume_wait`).
+- Later (#657): a wait that holds no run slot while it waits.
 
 ## Change requests
 

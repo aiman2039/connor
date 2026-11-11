@@ -443,7 +443,7 @@ impl AgentRunner<'_> {
     fn lead(&self, thread: &AgentThread) -> Result<Lead<'_>, String> {
         let Some(host) = self.threads else {
             return Err(
-                "thread tools run only in `connor serve`, for a thread the user started with orchestrate on"
+                "thread tools run only in `connor serve` and `connor tui`, for a thread the user started with orchestrate on"
                     .to_string(),
             );
         };
