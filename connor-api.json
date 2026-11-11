@@ -23089,6 +23089,188 @@
         "signature": "pub fn clip(input: Clip<'_>) -> String"
       }
     ],
+    "apps/backend/src/tools": [
+      {
+        "path": "connor_backend",
+        "kind": "Module",
+        "name": "tools",
+        "signature": "pub mod tools"
+      },
+      {
+        "path": "connor_backend::tools",
+        "kind": "Enum",
+        "name": "ArchiveKind",
+        "signature": "pub enum ArchiveKind"
+      },
+      {
+        "path": "connor_backend::tools",
+        "kind": "Struct",
+        "name": "HttpDownloader",
+        "signature": "pub struct HttpDownloader"
+      },
+      {
+        "path": "connor_backend::tools",
+        "kind": "Struct",
+        "name": "PinnedTool",
+        "signature": "pub struct PinnedTool"
+      },
+      {
+        "path": "connor_backend::tools",
+        "kind": "Struct",
+        "name": "ToolAsset",
+        "signature": "pub struct ToolAsset"
+      },
+      {
+        "path": "connor_backend::tools",
+        "kind": "Struct",
+        "name": "ToolStore",
+        "signature": "pub struct ToolStore"
+      },
+      {
+        "path": "connor_backend::tools",
+        "kind": "Trait",
+        "name": "Downloader",
+        "signature": "pub trait Downloader"
+      },
+      {
+        "path": "connor_backend::tools::ArchiveKind",
+        "kind": "EnumMember",
+        "name": "Gz",
+        "signature": "Gz"
+      },
+      {
+        "path": "connor_backend::tools::ArchiveKind",
+        "kind": "EnumMember",
+        "name": "TarGz",
+        "signature": "TarGz"
+      },
+      {
+        "path": "connor_backend::tools::ArchiveKind",
+        "kind": "EnumMember",
+        "name": "Zip",
+        "signature": "Zip"
+      },
+      {
+        "path": "connor_backend::tools::Downloader",
+        "kind": "TraitMethod",
+        "name": "get",
+        "signature": "pub fn get(&self, url: &str) -> Result<Vec<u8>, String>"
+      },
+      {
+        "path": "connor_backend::tools::PinnedTool",
+        "kind": "Field",
+        "name": "assets",
+        "signature": "pub assets: &'static [ToolAsset]"
+      },
+      {
+        "path": "connor_backend::tools::PinnedTool",
+        "kind": "Field",
+        "name": "name",
+        "signature": "pub name: &'static str"
+      },
+      {
+        "path": "connor_backend::tools::PinnedTool",
+        "kind": "Field",
+        "name": "version",
+        "signature": "pub version: &'static str"
+      },
+      {
+        "path": "connor_backend::tools::PinnedTool",
+        "kind": "Method",
+        "name": "asset",
+        "signature": "pub fn asset(&self) -> Option<&'static ToolAsset>"
+      },
+      {
+        "path": "connor_backend::tools::PinnedTool",
+        "kind": "Method",
+        "name": "asset_for",
+        "signature": "pub fn asset_for(&self, target: &str) -> Option<&'static ToolAsset>"
+      },
+      {
+        "path": "connor_backend::tools::PinnedTool",
+        "kind": "StaticMethod",
+        "name": "current_target",
+        "signature": "pub fn current_target() -> String"
+      },
+      {
+        "path": "connor_backend::tools::ToolAsset",
+        "kind": "Field",
+        "name": "bin",
+        "signature": "pub bin: &'static str"
+      },
+      {
+        "path": "connor_backend::tools::ToolAsset",
+        "kind": "Field",
+        "name": "kind",
+        "signature": "pub kind: ArchiveKind"
+      },
+      {
+        "path": "connor_backend::tools::ToolAsset",
+        "kind": "Field",
+        "name": "sha256",
+        "signature": "pub sha256: &'static str"
+      },
+      {
+        "path": "connor_backend::tools::ToolAsset",
+        "kind": "Field",
+        "name": "target",
+        "signature": "pub target: &'static str"
+      },
+      {
+        "path": "connor_backend::tools::ToolAsset",
+        "kind": "Field",
+        "name": "url",
+        "signature": "pub url: &'static str"
+      },
+      {
+        "path": "connor_backend::tools::ToolStore",
+        "kind": "Method",
+        "name": "decline",
+        "signature": "pub fn decline(&self, tool: &PinnedTool) -> Result<(), String>"
+      },
+      {
+        "path": "connor_backend::tools::ToolStore",
+        "kind": "Method",
+        "name": "declined",
+        "signature": "pub fn declined(&self, tool: &PinnedTool) -> bool"
+      },
+      {
+        "path": "connor_backend::tools::ToolStore",
+        "kind": "Method",
+        "name": "dir",
+        "signature": "pub fn dir(&self, tool: &PinnedTool) -> PathBuf"
+      },
+      {
+        "path": "connor_backend::tools::ToolStore",
+        "kind": "Method",
+        "name": "install",
+        "signature": "pub fn install(&self, tool: &PinnedTool, downloader: &dyn Downloader) -> Result<PathBuf, String>"
+      },
+      {
+        "path": "connor_backend::tools::ToolStore",
+        "kind": "Method",
+        "name": "installed",
+        "signature": "pub fn installed(&self, tool: &PinnedTool) -> Option<PathBuf>"
+      },
+      {
+        "path": "connor_backend::tools::ToolStore",
+        "kind": "Method",
+        "name": "root",
+        "signature": "pub fn root(&self) -> &Path"
+      },
+      {
+        "path": "connor_backend::tools::ToolStore",
+        "kind": "StaticMethod",
+        "name": "new",
+        "signature": "pub fn new(root: PathBuf) -> Self"
+      },
+      {
+        "path": "connor_backend::tools::ToolStore",
+        "kind": "StaticMethod",
+        "name": "under_home",
+        "signature": "pub fn under_home(home: &Path) -> Self"
+      }
+    ],
     "apps/frontend": [
       {
         "path": "apps/frontend/src/App",

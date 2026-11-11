@@ -1,0 +1,8 @@
+// Tool downloads metadata (JSONC)
+{
+  "title": "tools",
+  "oneLiner": "Downloads pinned, checksummed tool binaries into ~/.connor/tools.",
+  "paragraph": "One upstream archive per target (gz, tar.gz or zip), checked against its pinned sha256, unpacked in a temp folder and renamed into ~/.connor/tools/<tool>/<version>/. Whether to fetch is the caller's decision; nothing here asks or reads settings.",
+  "status": "approved",
+  "checks": [{"command": ["cargo", "test", "-q", "-p", "connor-backend", "--lib", "tools::tests"]}]
+}
