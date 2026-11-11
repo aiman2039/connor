@@ -30,6 +30,14 @@ The coloured file-type icons of the web file tree (`apps/frontend/src/files/lang
 
 The web file tree's folder icons and fallback file icons are Lucide components (`apps/frontend/src/files/TreeIcon.tsx`); the npm package ships its own license.
 
+## Inter and Source Serif 4 fonts
+
+- Projects: https://github.com/rsms/inter (npm `@fontsource-variable/inter`), https://github.com/adobe-fonts/source-serif (npm `@fontsource-variable/source-serif-4`)
+- License: SIL Open Font License 1.1 (https://openfontlicense.org)
+- Copyright 2016 The Inter Project Authors; Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
+
+The web UI bundles both as unmodified variable WOFF2 files (`apps/frontend/src/main.tsx`); each npm package ships its license text.
+
 ## Indexers bundled in the release archives
 
 Each release archive (`connor-<version>-<target>.tar.gz`) carries unmodified upstream
