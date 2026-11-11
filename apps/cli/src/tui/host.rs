@@ -52,7 +52,7 @@ pub struct HostInput {
 }
 
 /// The state the run tasks share with the host.
-struct Runs {
+struct HostRuns {
     runs: Mutex<HashMap<String, ChildRun>>,
     signal: watch::Sender<u64>,
     /// Leads with wake on child done (#780) whose child ended here: when their wake may
@@ -60,7 +60,7 @@ struct Runs {
     wakes: Mutex<HashMap<String, Instant>>,
 }
 
-impl Runs {
+impl HostRuns {
     fn lock(&self) -> MutexGuard<'_, HashMap<String, ChildRun>> {
         self.runs
             .lock()
@@ -81,14 +81,14 @@ impl Runs {
 /// The [`ThreadHost`] of `connor tui`.
 pub struct TuiThreads {
     input: HostInput,
-    runs: Arc<Runs>,
+    runs: Arc<HostRuns>,
 }
 
 impl TuiThreads {
     pub fn new(input: HostInput) -> Self {
         Self {
             input,
-            runs: Arc::new(Runs {
+            runs: Arc::new(HostRuns {
                 runs: Mutex::default(),
                 signal: watch::Sender::new(0),
                 wakes: Mutex::default(),
@@ -263,7 +263,12 @@ impl TuiThreads {
     /// The child `id` ended (#780): its note goes to its lead's queue when the lead has
     /// wake on child done, and the lead's wake is due after `LeadWake::SETTLE` (the
     /// signal changes then, so the controller looks).
-    async fn child_ended(root: &std::path::Path, id: &str, ended: Option<ChildEnd>, runs: &Runs) {
+    async fn child_ended(
+        root: &std::path::Path,
+        id: &str,
+        ended: Option<ChildEnd>,
+        runs: &HostRuns,
+    ) {
         let Some(end) = ended else {
             return;
         };
@@ -286,7 +291,7 @@ impl TuiThreads {
         id: &str,
         drains: bool,
         lock: ThreadLock,
-        runs: &Runs,
+        runs: &HostRuns,
     ) -> Option<(ThreadLock, String)> {
         let store = ThreadStore::new(root);
         let queue = ThreadQueue::open(&store);
