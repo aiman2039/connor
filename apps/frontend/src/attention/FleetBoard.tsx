@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { describeApproval, interruptedWait, threadTitle, timeAgo, lastActive } from '../agent/agentView.js';
-import { WorktreeTerminalButtons } from '../agent/WorktreeTerminal.js';
+import { WorktreeTerminalButtons } from '../agent/panel/WorktreeTerminal.js';
 import { api } from '../api/api.js';
 import type { AgentDecision, AgentThreadHeader, Approval, WorktreeDiff } from '../api/types.js';
 import { describeError } from '../ui/toasts.js';

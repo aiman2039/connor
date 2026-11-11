@@ -6,7 +6,7 @@ import { PrChips, PrDetails, usePrPanel, type PrState } from '../../forge/PrPane
 import { mergeCommand, threadTitle } from '../agentView.js';
 import { RunOutput, useRunActions, type RunActionsState } from '../RunOutput.js';
 import { isLive, runStateLabel } from '../runActions.js';
-import { WorktreeTerminalButtons } from '../WorktreeTerminal.js';
+import { WorktreeTerminalButtons } from './WorktreeTerminal.js';
 import { ApplyPanel } from './ApplyPanel.js';
 
 interface Props {

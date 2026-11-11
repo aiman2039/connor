@@ -1,6 +1,6 @@
-import { api } from '../api/api.js';
-import type { WorktreeTerminal } from '../api/types.js';
-import { describeError } from '../ui/toasts.js';
+import { api } from '../../api/api.js';
+import type { WorktreeTerminal } from '../../api/types.js';
+import { describeError } from '../../ui/toasts.js';
 
 /** What the two worktree buttons need; tests pass fakes. */
 export interface TerminalDeps {

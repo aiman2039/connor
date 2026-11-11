@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import type { WorktreeTerminal } from '../api/types.js';
+import type { WorktreeTerminal } from '../../api/types.js';
 import { copyCd, openInTerminal, WorktreeTerminalButtons, type TerminalDeps } from './WorktreeTerminal.js';
 
 const view: WorktreeTerminal = { path: '/repo/.connor-state/worktrees/t1', cd: 'cd /repo/.connor-state/worktrees/t1', canOpen: true };

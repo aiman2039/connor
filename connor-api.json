@@ -22071,48 +22071,6 @@
         "signature": "setOpen: (name: string | null) => void"
       },
       {
-        "path": "apps/frontend/src/agent/WorktreeTerminal",
-        "kind": "Function",
-        "name": "WorktreeTerminalButtons",
-        "signature": "function WorktreeTerminalButtons({ threadId, onNote, className = 'sm ghost' }: { threadId: string; onNote: (note: string) => void; className?: string })"
-      },
-      {
-        "path": "apps/frontend/src/agent/WorktreeTerminal",
-        "kind": "Function",
-        "name": "copyCd",
-        "signature": "async function copyCd(id: string, deps: TerminalDeps = liveDeps): Promise<string>"
-      },
-      {
-        "path": "apps/frontend/src/agent/WorktreeTerminal",
-        "kind": "Function",
-        "name": "openInTerminal",
-        "signature": "async function openInTerminal(id: string, deps: TerminalDeps = liveDeps): Promise<string>"
-      },
-      {
-        "path": "apps/frontend/src/agent/WorktreeTerminal",
-        "kind": "Interface",
-        "name": "TerminalDeps",
-        "signature": "interface TerminalDeps"
-      },
-      {
-        "path": "apps/frontend/src/agent/WorktreeTerminal::TerminalDeps",
-        "kind": "Field",
-        "name": "copy",
-        "signature": "copy: (text: string) => Promise<void>"
-      },
-      {
-        "path": "apps/frontend/src/agent/WorktreeTerminal::TerminalDeps",
-        "kind": "Field",
-        "name": "open",
-        "signature": "open: (id: string) => Promise<WorktreeTerminal>"
-      },
-      {
-        "path": "apps/frontend/src/agent/WorktreeTerminal::TerminalDeps",
-        "kind": "Field",
-        "name": "read",
-        "signature": "read: (id: string) => Promise<WorktreeTerminal>"
-      },
-      {
         "path": "apps/frontend/src/agent/agentRun",
         "kind": "Function",
         "name": "followAttention",
@@ -23211,6 +23169,48 @@
         "kind": "Function",
         "name": "Transcript",
         "signature": "function Transcript(p: Props)"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/WorktreeTerminal",
+        "kind": "Function",
+        "name": "WorktreeTerminalButtons",
+        "signature": "function WorktreeTerminalButtons({ threadId, onNote, className = 'sm ghost' }: { threadId: string; onNote: (note: string) => void; className?: string })"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/WorktreeTerminal",
+        "kind": "Function",
+        "name": "copyCd",
+        "signature": "async function copyCd(id: string, deps: TerminalDeps = liveDeps): Promise<string>"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/WorktreeTerminal",
+        "kind": "Function",
+        "name": "openInTerminal",
+        "signature": "async function openInTerminal(id: string, deps: TerminalDeps = liveDeps): Promise<string>"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/WorktreeTerminal",
+        "kind": "Interface",
+        "name": "TerminalDeps",
+        "signature": "interface TerminalDeps"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/WorktreeTerminal::TerminalDeps",
+        "kind": "Field",
+        "name": "copy",
+        "signature": "copy: (text: string) => Promise<void>"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/WorktreeTerminal::TerminalDeps",
+        "kind": "Field",
+        "name": "open",
+        "signature": "open: (id: string) => Promise<WorktreeTerminal>"
+      },
+      {
+        "path": "apps/frontend/src/agent/panel/WorktreeTerminal::TerminalDeps",
+        "kind": "Field",
+        "name": "read",
+        "signature": "read: (id: string) => Promise<WorktreeTerminal>"
       },
       {
         "path": "apps/frontend/src/agent/panel/browserFiles",
