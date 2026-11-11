@@ -1933,6 +1933,7 @@ async fn cancel_tree_stops_the_leads_working_children() {
         archived: false,
         orchestrate,
         prompted_by_call: None,
+        wake_on_child_done: false,
     };
     let spawned = |parent: &str| ThreadOrigin::Spawned {
         parent: parent.to_string(),
