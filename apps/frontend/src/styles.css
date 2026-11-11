@@ -3118,6 +3118,13 @@ textarea.agent-selection {
   overflow-x: auto;
   scrollbar-width: none;
 }
+.center-tabs-end {
+  margin-left: auto;
+  align-self: center;
+}
+.center-tabs > .icon {
+  align-self: center;
+}
 button.center-tab {
   flex: none;
   min-height: 0;

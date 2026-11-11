@@ -823,114 +823,119 @@ export default function App() {
           />
 
           <section className="canvas-col">
-            <ChartHeader
-              title="Architecture"
-              summary={headSummary}
-              search={
-                <ChartSearch
-                  levelNodes={visibleNodes}
-                  components={searchComponents}
-                  enabled={!agentCenterOpen && level.kind !== 'file'}
-                  onQuery={setSearchQuery}
-                  onPick={pickSearchResult}
-                />
-              }
-            />
-            <div className="canvas-toolbar">
-              <ToolbarNav
-                drawerOpen={drawerOpen}
-                toggleDrawer={() => setDrawerOpen((open) => !open)}
-                trail={trail}
-                onHome={goHome}
-                onCrumb={(index) => void goToTrailIndex(trail, index)}
-                graphMode={graphMode}
-                drill={selected && canDrill(selected) && !openFileSelected(selected) ? { label: openLabel(selected), onOpen: () => openCard(selected) } : null}
+            {/* The chart's header and toolbar show only on the chart; a covering view has its tab row. */}
+            {center === 'chart' && (
+              <>
+              <ChartHeader
+                title="Architecture"
+                summary={headSummary}
+                search={
+                  <ChartSearch
+                    levelNodes={visibleNodes}
+                    components={searchComponents}
+                    enabled={!agentCenterOpen && level.kind !== 'file'}
+                    onQuery={setSearchQuery}
+                    onPick={pickSearchResult}
+                  />
+                }
               />
+              <div className="canvas-toolbar">
+                <ToolbarNav
+                  drawerOpen={drawerOpen}
+                  toggleDrawer={() => setDrawerOpen((open) => !open)}
+                  trail={trail}
+                  onHome={goHome}
+                  onCrumb={(index) => void goToTrailIndex(trail, index)}
+                  graphMode={graphMode}
+                  drill={selected && canDrill(selected) && !openFileSelected(selected) ? { label: openLabel(selected), onOpen: () => openCard(selected) } : null}
+                />
 
-              <div className={`toolbar-group toolbar-tools${overview && !agentCenterOpen ? '' : ' chart-off'}`}>
-                <ViewSwitch
-                  view={graphView(graphMode, matrixOn)}
-                  onView={pickView}
-                  deps={showDependencyEdges}
-                  data={showDataFlowEdges}
-                  tree={showHierarchyEdges}
-                  toggleDeps={() => prefs.setShowDependencyEdges((v) => !v)}
-                  toggleData={() => prefs.setShowDataFlowEdges((v) => !v)}
-                  toggleTree={() => prefs.setShowHierarchyEdges((v) => !v)}
-                  marks={<MarkToggles shown={shownMarks} enabled={graphMode === 'components' && overview && !matrixOn} onToggle={(m) => setShownMarks((s) => toggleMark(s, m))} />}
-                />
-                <ChartToolbar
-                  lens={lens}
-                  onLens={setLens}
-                  enabled={graphMode === 'components'}
-                  filters={{
-                    route: { picking: Boolean(routeFrom), shown: Boolean(routePath), canStart: Boolean(selectedId), onToggle: toggleRoute, onClear: () => setRoutePath(null) },
-                    role: { value: roleFilter.size === 1 ? [...roleFilter][0]! : '', roles: rolesOf(nodes), disabled: graphMode !== 'components' || rolesOf(nodes).length <= 1, onChange: (v) => setRoleFilter(v ? new Set([v]) : new Set()) },
-                    outside: { value: outsidePref, hidden: hideOutside, disabled: graphMode !== 'components' || level.kind === 'root', onChange: setOutsidePref },
-                    trace: { canRun: traceable(selected) && graphMode !== 'files', shown: traceOrder.length > 0, onRun: () => void runTrace(), onClear: clearTrace },
-                  }}
-                  controls={{
-                    schematic: { adjacent: shown.adjacent, shown: overlays.adjacentOn, onToggle: () => overlays.setAdjacentOn((v) => !v) },
-                    layer: {
-                      on: byLayer,
-                      disabled: graphMode !== 'components' || (checkData !== null && !layersKnown),
-                      title: checkData && !layersKnown ? 'No layers: add `layers top > … > bottom` to the root .connor.md and `layer <name>` to components' : 'Lay the components out by their spec layer (top to bottom); dependencies that go up are red',
-                      onToggle: toggleByLayer,
-                    },
-                    rules: { checking, onRecheck: () => void refreshCheck(), boundariesOn, boundariesEnabled: overlayActive, onBoundaries: () => setShowBoundaries((v) => !v) },
-                    flow: {
-                      value: selectedFlow,
-                      options: (checkData?.specs ?? []).flatMap((spec) => spec.flows.map((flow) => ({ value: flowKey(spec, flow), label: `${spec.component}: ${flow.name}` }))),
-                      loading: checking && !checkData,
-                      onFocus: () => {
-                        if (!checkData && !checking) void refreshCheck();
+                <div className={`toolbar-group toolbar-tools${overview && !agentCenterOpen ? '' : ' chart-off'}`}>
+                  <ViewSwitch
+                    view={graphView(graphMode, matrixOn)}
+                    onView={pickView}
+                    deps={showDependencyEdges}
+                    data={showDataFlowEdges}
+                    tree={showHierarchyEdges}
+                    toggleDeps={() => prefs.setShowDependencyEdges((v) => !v)}
+                    toggleData={() => prefs.setShowDataFlowEdges((v) => !v)}
+                    toggleTree={() => prefs.setShowHierarchyEdges((v) => !v)}
+                    marks={<MarkToggles shown={shownMarks} enabled={graphMode === 'components' && overview && !matrixOn} onToggle={(m) => setShownMarks((s) => toggleMark(s, m))} />}
+                  />
+                  <ChartToolbar
+                    lens={lens}
+                    onLens={setLens}
+                    enabled={graphMode === 'components'}
+                    filters={{
+                      route: { picking: Boolean(routeFrom), shown: Boolean(routePath), canStart: Boolean(selectedId), onToggle: toggleRoute, onClear: () => setRoutePath(null) },
+                      role: { value: roleFilter.size === 1 ? [...roleFilter][0]! : '', roles: rolesOf(nodes), disabled: graphMode !== 'components' || rolesOf(nodes).length <= 1, onChange: (v) => setRoleFilter(v ? new Set([v]) : new Set()) },
+                      outside: { value: outsidePref, hidden: hideOutside, disabled: graphMode !== 'components' || level.kind === 'root', onChange: setOutsidePref },
+                      trace: { canRun: traceable(selected) && graphMode !== 'files', shown: traceOrder.length > 0, onRun: () => void runTrace(), onClear: clearTrace },
+                    }}
+                    controls={{
+                      schematic: { adjacent: shown.adjacent, shown: overlays.adjacentOn, onToggle: () => overlays.setAdjacentOn((v) => !v) },
+                      layer: {
+                        on: byLayer,
+                        disabled: graphMode !== 'components' || (checkData !== null && !layersKnown),
+                        title: checkData && !layersKnown ? 'No layers: add `layers top > … > bottom` to the root .connor.md and `layer <name>` to components' : 'Lay the components out by their spec layer (top to bottom); dependencies that go up are red',
+                        onToggle: toggleByLayer,
                       },
-                      onChange: (v) => {
-                        setSelectedFlow(v);
-                        setFlowStep(null);
+                      rules: { checking, onRecheck: () => void refreshCheck(), boundariesOn, boundariesEnabled: overlayActive, onBoundaries: () => setShowBoundaries((v) => !v) },
+                      flow: {
+                        value: selectedFlow,
+                        options: (checkData?.specs ?? []).flatMap((spec) => spec.flows.map((flow) => ({ value: flowKey(spec, flow), label: `${spec.component}: ${flow.name}` }))),
+                        loading: checking && !checkData,
+                        onFocus: () => {
+                          if (!checkData && !checking) void refreshCheck();
+                        },
+                        onChange: (v) => {
+                          setSelectedFlow(v);
+                          setFlowStep(null);
+                        },
                       },
-                    },
-                    thread: { threads: agentThreads, value: activeThreadId ?? '', onChange: setActiveThreadId, onRefresh: () => void refreshAgentThreads() },
-                    change: {
-                      base: compareBase,
-                      onBase: change.setCompareBase,
-                      compareOn: diffData !== null,
-                      onCompare: change.toggleCompare,
-                      trend: trendData,
-                      onTrend: change.toggleTrend,
-                      trendPick: change.trendPick,
-                      onPick: change.pickCommit,
-                      heatOn: heatData !== null,
-                      onHeat: change.toggleHeat,
-                      staleOn: showStale,
-                      onStale: () => setShowStale((v) => !v),
-                      staleList,
-                      onRefreshStale: () => void refreshDescriptions(),
-                      busy: Boolean(busy),
-                    },
-                    runtime: {
-                      loaded: runtimeData !== null,
-                      onLoad: change.loadTrace,
-                      undeclaredOn: runtimeCompare,
-                      onUndeclared: () => void change.toggleRuntimeCompare(),
-                      onClear: change.clearRuntime,
-                      busy: Boolean(busy),
-                      checking,
-                    },
-                  }}
-                />
-                <span className="toolbar-sep" aria-hidden="true" />
-                <LayoutPopover {...prefs} onArrange={() => void runElkLayout()} onReset={() => void resetPositions()} />
-                <button
-                  className={`icon ghost keep${dockOpen ? ' on' : ''}`}
-                  onClick={() => setDockOpen((open) => !open)}
-                  title={dockOpen ? 'Hide the right panel (queue, agent, inspector)' : 'Show the right panel'}
-                  aria-label="Toggle right panel"
-                >
-                  <Icon name="panelRight" />
-                </button>
+                      thread: { threads: agentThreads, value: activeThreadId ?? '', onChange: setActiveThreadId, onRefresh: () => void refreshAgentThreads() },
+                      change: {
+                        base: compareBase,
+                        onBase: change.setCompareBase,
+                        compareOn: diffData !== null,
+                        onCompare: change.toggleCompare,
+                        trend: trendData,
+                        onTrend: change.toggleTrend,
+                        trendPick: change.trendPick,
+                        onPick: change.pickCommit,
+                        heatOn: heatData !== null,
+                        onHeat: change.toggleHeat,
+                        staleOn: showStale,
+                        onStale: () => setShowStale((v) => !v),
+                        staleList,
+                        onRefreshStale: () => void refreshDescriptions(),
+                        busy: Boolean(busy),
+                      },
+                      runtime: {
+                        loaded: runtimeData !== null,
+                        onLoad: change.loadTrace,
+                        undeclaredOn: runtimeCompare,
+                        onUndeclared: () => void change.toggleRuntimeCompare(),
+                        onClear: change.clearRuntime,
+                        busy: Boolean(busy),
+                        checking,
+                      },
+                    }}
+                  />
+                  <span className="toolbar-sep" aria-hidden="true" />
+                  <LayoutPopover {...prefs} onArrange={() => void runElkLayout()} onReset={() => void resetPositions()} />
+                  <button
+                    className={`icon ghost keep${dockOpen ? ' on' : ''}`}
+                    onClick={() => setDockOpen((open) => !open)}
+                    title={dockOpen ? 'Hide the right panel (queue, agent, inspector)' : 'Show the right panel'}
+                    aria-label="Toggle right panel"
+                  >
+                    <Icon name="panelRight" />
+                  </button>
+                </div>
               </div>
-            </div>
+              </>
+            )}
 
             {center === 'chart' && overview && !matrixOn && flowInstance !== null && (
               <ZoomControls
@@ -941,7 +946,23 @@ export default function App() {
                 onReset={() => zoomBy((f) => f.zoomTo(1, { duration: 150 }))}
               />
             )}
-            {center !== 'chart' && <CenterTabBar tabs={centerTabList} active={center} onPick={pickCenter} />}
+            {center !== 'chart' && (
+              <CenterTabBar
+                tabs={centerTabList}
+                active={center}
+                onPick={pickCenter}
+                left={
+                  <button className={`icon ghost${drawerOpen ? ' on' : ''}`} onClick={() => setDrawerOpen((open) => !open)} title={drawerOpen ? 'Hide the left panel' : 'Show the left panel'} aria-label="Toggle sidebar">
+                    <Icon name="panelLeft" />
+                  </button>
+                }
+                right={
+                  <button className={`icon ghost${dockOpen ? ' on' : ''}`} onClick={() => setDockOpen((open) => !open)} title={dockOpen ? 'Hide the right panel' : 'Show the right panel'} aria-label="Toggle right panel">
+                    <Icon name="panelRight" />
+                  </button>
+                }
+              />
+            )}
 
             <CanvasChips
               picking={Boolean(routeFrom)}
@@ -950,7 +971,7 @@ export default function App() {
               onClearRoute={() => setRoutePath(null)}
               traceShown={traceOrder.length > 0}
               onClearTrace={() => clearTrace()}
-              checking={checking}
+              checking={checking && center === 'chart'}
               noSession={healthState === 'auth'}
             />
 
