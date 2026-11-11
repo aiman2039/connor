@@ -80,6 +80,13 @@
   statements as `unverified "…" reason "proposed by model"`, only when the user accepts them, `POST /api/graph/statements`;
   never into `.connor.jsonc`);
   it needs a configured model (400 otherwise).
+- Spec consistency (#688, docs/check.md "Spec consistency"): stage 2 encodes `uses`, `layers`/`layer`, `tag` rules, `never`/`never direct`,
+  flow steps (`->`/`=>` need a dependency, `~>` a chain; a `generated` end adds nothing),
+  `uses crate:x` against `never [transitive] effect`/`effects`, and `guard` against a direct-call step
+  as clauses for the SAT solver `varisat` (`check/consistency`).
+  No model is C0037 (error, not allowable) with a minimal unsatisfiable core as `.connor.md` lines.
+  A `never` line the `layers`/`tag` rules already imply is C0039 (warning, allowable).
+  An `allow` for C0004/C0005/C0010/C0011/C0022/C0023/C0024 takes its line out of the formula.
 
 ## Public API and HTTP contracts
 

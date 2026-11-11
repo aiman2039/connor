@@ -134,9 +134,13 @@ pub enum Code {
     /// A `guard <from> -> <sink> via <gate>`: a non-test call path from `from` reaches
     /// `sink` without passing `gate`.
     C0036,
+    /// Spec lines that cannot all hold (a minimal unsatisfiable core of the spec formula).
+    C0037,
     /// Weak evidence (a warning): a mutant of a function a `holds` statement's tests reach
     /// survives them (`connor check --mutants`).
     C0038,
+    /// A `never` line the root `layers` and `tag` rules already imply.
+    C0039,
     /// Under a component's `require holds property|proof`: a `holds` statement whose
     /// evidence is below that tier.
     C0040,
@@ -144,7 +148,7 @@ pub enum Code {
 
 impl Code {
     /// Every code, in order.
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 40] = [
         Self::C0001,
         Self::C0002,
         Self::C0003,
@@ -181,7 +185,9 @@ impl Code {
         Self::C0034,
         Self::C0035,
         Self::C0036,
+        Self::C0037,
         Self::C0038,
+        Self::C0039,
         Self::C0040,
     ];
 
@@ -194,7 +200,7 @@ impl Code {
             }
             Self::C0003 | Self::C0006 | Self::C0007 | Self::C0025 => Stage::Intent,
             Self::C0031 => Stage::Metadata,
-            Self::C0030 | Self::C0034 => Stage::Intent,
+            Self::C0030 | Self::C0034 | Self::C0037 | Self::C0039 => Stage::Intent,
             Self::C0029 | Self::C0032 | Self::C0033 | Self::C0036 | Self::C0038 | Self::C0040 => {
                 Stage::Flows
             }
@@ -251,6 +257,7 @@ impl Code {
                 | Self::C0034
                 | Self::C0035
                 | Self::C0036
+                | Self::C0039
         )
     }
 
@@ -265,6 +272,7 @@ impl Code {
                 | Self::C0027
                 | Self::C0031
                 | Self::C0038
+                | Self::C0039
         )
     }
 }
