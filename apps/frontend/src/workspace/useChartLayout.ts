@@ -123,14 +123,24 @@ export function useFitEffects(fit: RefObject<(duration: number) => void>, flowIn
   }, [flowInstance, ...panels]);
 }
 
-/** Fits the cards: a readable window around the most linked cards when all do not fit. */
+/** Fits the cards: a readable window around the most linked cards when all do not fit
+ *  (the footer then counts the cards off-screen and offers to fit them all). */
 export function fitChart(
   flow: ReactFlowInstance | null,
   pane: DOMRect | undefined,
-  { ids, positions, card, degrees, duration }: { ids: string[]; positions: Map<string, Point>; card: GridCard; degrees: Map<string, { in: number; out: number }>; duration: number },
+  { ids, positions, card, degrees, duration, dense, all = false }: {
+    ids: string[];
+    positions: Map<string, Point>;
+    card: GridCard;
+    degrees: Map<string, { in: number; out: number }>;
+    duration: number;
+    dense: boolean;
+    /** "Fit all": every card on screen, however small. */
+    all?: boolean;
+  },
 ) {
   if (!flow) return;
-  if (!pane) {
+  if (!pane || all) {
     void flow.fitView({ padding: 0.18, maxZoom: 1.15, duration });
     return;
   }
@@ -139,7 +149,8 @@ export function fitChart(
     return p ? [{ id, ...p, width: card.width, height: card.height }] : [];
   });
   const weights = new Map([...degrees].map(([id, d]) => [id, d.in + d.out]));
-  const minZoom = readableZoom(card.titlePx);
+  // A dense level may zoom out further, so more of its cards are on screen (#717).
+  const minZoom = readableZoom(card.titlePx, dense);
   const view = { width: (pane.width - 72) / minZoom, height: (pane.height - 32) / minZoom };
   const part = readableWindow(boxes, weights, view);
   void flow.fitView({

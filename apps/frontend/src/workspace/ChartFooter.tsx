@@ -12,6 +12,11 @@ interface Props {
   outsideHidden: number;
   /** Dense level on the chart: point at a card to see its links. */
   denseHint: boolean;
+  /** Cards not fully on screen (0 = none), and the fit that shows them all. */
+  offscreen: number;
+  onFitAll: () => void;
+  /** Widely used cards whose undeclared incoming edges show on focus only. */
+  hubs: number;
   dirty: boolean;
   checkStale: boolean;
   /** Thread overlay summary, or null. */
@@ -26,13 +31,22 @@ interface Props {
 }
 
 /** The line under the chart: counts and state, the legend, and the canvas help. */
-export function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outsideHidden, denseHint, dirty, checkStale, threadText, claims, coverage, boundaries, legend, selectedCount }: Props) {
+export function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outsideHidden, denseHint, offscreen, onFitAll, hubs, dirty, checkStale, threadText, claims, coverage, boundaries, legend, selectedCount }: Props) {
   const [helpOpen, setHelpOpen] = useState(false);
   return (
     <div className="canvas-foot">
       <span>
         {text}
         {noSubComponents && ' · no sub-components, showing files'}
+        {/* Early in the line: a narrow footer cuts the end. */}
+        {offscreen > 0 && (
+          <>
+            {` · ${offscreen} ${offscreen === 1 ? 'card' : 'cards'} off-screen `}
+            <button className="linkish show-more" onClick={onFitAll} title="Zoom out until every card is on screen">
+              Fit all
+            </button>
+          </>
+        )}
         {moreCount !== null && (
           <>
             {' · '}
@@ -42,6 +56,7 @@ export function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outs
           </>
         )}
         {outsideHidden > 0 && ` · ${outsideHidden} outside hidden`}
+        {hubs > 0 && ` · ${hubs} widely used (⇢: edges in on focus)`}
         {denseHint && ' · point at a card to see its links'}
         {dirty && ' · uncommitted changes'}
         {checkStale && (

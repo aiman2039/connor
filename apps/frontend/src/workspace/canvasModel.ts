@@ -2,7 +2,7 @@ import type { Edge } from '@xyflow/react';
 import type { CheckDiagnostic, EdgeMark, FlowEdge, FlowNode } from '../api/types.js';
 import type { DiffEdge, FlowStepEdge, Proposal } from '../chart/chartView.js';
 import { uncoveredEdges, type OverlayEdge } from '../chart/claims.js';
-import { bundleEdges, degrees, neighborhood, type BundledEdge } from '../chart/density.js';
+import { bundleEdges, degrees, neighborhood, withoutHubFanIn, type BundledEdge } from '../chart/density.js';
 import type { OverviewLayout } from '../chart/overviewLayout.js';
 import type { RuntimeOverlayEdge } from '../chart/runtimeView.js';
 import { countedPairs, isUncounted } from '../counted/counted.js';
@@ -26,6 +26,8 @@ export function codeEdgeModel(i: {
   hoverId: string | null;
   selectedId: string | null;
   visibleIds: Set<string>;
+  /** Dense levels: widely used cards whose undeclared fan-in shows on focus only. */
+  hubs: ReadonlyMap<string, number>;
 }) {
   // The check overlay colors the code edges; it does not replace them.
   const baseEdges = (
@@ -37,12 +39,13 @@ export function codeEdgeModel(i: {
   ).filter((e) => e.kind !== 'proposed');
   // Dense levels: one edge per connected pair, and only the hovered (else selected) node's
   // own edges drawn strong, with labels; everything else faint.
-  const drawnEdges: BundledEdge[] = bundleEdges(baseEdges);
-  const depEdges = drawnEdges.filter((e) => e.kind !== 'contains');
+  const bundled: BundledEdge[] = bundleEdges(baseEdges);
+  const depEdges = bundled.filter((e) => e.kind !== 'contains');
   const focusEdges = i.schematicLinks ?? depEdges;
   const nodeDegrees = degrees(focusEdges);
   const focusId = [i.hoverId, i.selectedId].find((id) => id !== null && i.visibleIds.has(id)) ?? null;
   const focus = focusId ? neighborhood(focusEdges, focusId) : null;
+  const drawnEdges = withoutHubFanIn(bundled, i.hubs, focusId);
   return { drawnEdges, depEdges, nodeDegrees, focusId, focus };
 }
 

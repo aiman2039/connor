@@ -89,6 +89,15 @@ describe('layoutChart', () => {
     expect(crossings(positions, routes, links, dense)).toBe(0);
   });
 
+  it('merges the edges into a card on a dense level, one lane not one per edge (#717)', async () => {
+    const many = Array.from({ length: 17 }, (_, i) => node(`n${i}`, `a/n${i}`)).concat(node('hub', 'a/hub'));
+    const links = many.slice(0, -1).map((n) => edge(n.id, 'hub'));
+    const dense = gridCard('auto', many.length);
+    const { routes } = await layoutChart(many, links, { card: dense, columns: 6 });
+    const ends = new Set(links.map((l) => JSON.stringify(routes.get(edgeKey(l))!.at(-1))));
+    expect(ends.size).toBe(1);
+  });
+
   it('is deterministic for any input order', async () => {
     const a = await layoutChart(NODES, EDGES, options);
     const b = await layoutChart([...NODES].reverse(), [...EDGES].reverse(), options);

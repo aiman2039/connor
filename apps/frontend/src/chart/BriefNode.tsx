@@ -56,6 +56,9 @@ export interface BriefNodeData {
   onDrillIn?: () => void;
   /** Dense level: a small fixed-size card (title and fan-in / fan-out), see `density.ts`. */
   dense?: boolean;
+  /** Dense level, widely used card: how many undeclared edges into it are drawn on focus
+   *  only (`hubFanIn`); 0 or absent for other cards. */
+  hubIn?: number;
   /** The size the layout reserved for this card. */
   cardSize?: { width: number; height: number };
   /** Schematic: the card's rules (`service · uses 6 · never 3`), shown instead of the
@@ -153,6 +156,11 @@ export function BriefNode({ id, data, selected }: NodeProps) {
         {d.findings.length > 0 && (
           <span className="brief-findings" title={findingsTitle(d.findings)}>
             ⚠ {d.findings.length}
+          </span>
+        )}
+        {(d.hubIn ?? 0) > 0 && (
+          <span className="brief-hub" title={`Widely used: ${d.hubIn} undeclared ${d.hubIn === 1 ? 'edge' : 'edges'} into it show when you point at or select a card`}>
+            ⇢{d.hubIn}
           </span>
         )}
         {d.statements && !d.dense && (

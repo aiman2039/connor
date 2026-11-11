@@ -1,5 +1,5 @@
 import { useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import { ReactFlow, SelectionMode, type Edge, type Node, type ReactFlowInstance } from '@xyflow/react';
+import { ReactFlow, SelectionMode, type Edge, type Node, type ReactFlowInstance, type Viewport } from '@xyflow/react';
 import type { FlowEdge, FlowNode } from '../api/types.js';
 import { BriefNode } from '../chart/BriefNode.js';
 import { applySelect, shortestPath } from '../chart/chartView.js';
@@ -57,6 +57,8 @@ interface Props {
   setHoverId: (id: string | null) => void;
   /** The zoom after every pan or zoom (the header shows it). */
   onZoom: (zoom: number) => void;
+  /** The viewport after each pan, zoom or fit ends (the footer counts cards off-screen). */
+  onView: (view: Viewport) => void;
   openCard: (node: FlowNode) => void;
   openFileAt: (path: string, line: number) => void;
 }
@@ -136,6 +138,7 @@ export function ChartCanvas(p: Props) {
       onNodeMouseEnter={(_, n) => p.setHoverId(n.id)}
       onNodeMouseLeave={() => p.setHoverId(null)}
       onMove={(_, viewport) => p.onZoom(viewport.zoom)}
+      onMoveEnd={(_, viewport) => p.onView(viewport)}
       className="labels-hover"
       defaultEdgeOptions={{ interactionWidth: 16 }}
       zoomOnDoubleClick={false}

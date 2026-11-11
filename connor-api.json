@@ -27213,6 +27213,12 @@
       {
         "path": "apps/frontend/src/chart/BriefNode::BriefNodeData",
         "kind": "Field",
+        "name": "hubIn",
+        "signature": "hubIn?: number"
+      },
+      {
+        "path": "apps/frontend/src/chart/BriefNode::BriefNodeData",
+        "kind": "Field",
         "name": "impacted",
         "signature": "impacted: boolean"
       },
@@ -28185,8 +28191,26 @@
       {
         "path": "apps/frontend/src/chart/density",
         "kind": "Constant",
+        "name": "HUB_MIN_IN",
+        "signature": "const HUB_MIN_IN"
+      },
+      {
+        "path": "apps/frontend/src/chart/density",
+        "kind": "Constant",
+        "name": "HUB_SHARE",
+        "signature": "const HUB_SHARE"
+      },
+      {
+        "path": "apps/frontend/src/chart/density",
+        "kind": "Constant",
         "name": "MIN_TITLE_PX",
         "signature": "const MIN_TITLE_PX"
+      },
+      {
+        "path": "apps/frontend/src/chart/density",
+        "kind": "Constant",
+        "name": "MIN_TITLE_PX_DENSE",
+        "signature": "const MIN_TITLE_PX_DENSE"
       },
       {
         "path": "apps/frontend/src/chart/density",
@@ -28209,6 +28233,12 @@
       {
         "path": "apps/frontend/src/chart/density",
         "kind": "Function",
+        "name": "declaredStubs",
+        "signature": "function declaredStubs(edges: readonly Pick<FlowEdge, 'from' | 'to' | 'kind' | 'marks'>[], stubs: ReadonlySet<string>): Set<string>"
+      },
+      {
+        "path": "apps/frontend/src/chart/density",
+        "kind": "Function",
         "name": "degrees",
         "signature": "function degrees(edges: readonly Pick<FlowEdge, 'from' | 'to'>[]): Map<string, { in: number; out: number }>"
       },
@@ -28217,6 +28247,18 @@
         "kind": "Function",
         "name": "edgeTypeFor",
         "signature": "function edgeTypeFor(shape: EdgeShape, dense: boolean): 'smoothstep' | 'default'"
+      },
+      {
+        "path": "apps/frontend/src/chart/density",
+        "kind": "Function",
+        "name": "hubFanIn",
+        "signature": "function hubFanIn(edges: readonly Pick<FlowEdge, 'from' | 'to' | 'kind' | 'marks'>[], cards: number): Map<string, number>"
+      },
+      {
+        "path": "apps/frontend/src/chart/density",
+        "kind": "Function",
+        "name": "isDeclaredEdge",
+        "signature": "function isDeclaredEdge(e: Pick<FlowEdge, 'kind' | 'marks'>): boolean"
       },
       {
         "path": "apps/frontend/src/chart/density",
@@ -28233,6 +28275,12 @@
       {
         "path": "apps/frontend/src/chart/density",
         "kind": "Function",
+        "name": "offscreenCards",
+        "signature": "function offscreenCards(boxes: readonly Box[], view: View, pane: { width: number; height: number }): number"
+      },
+      {
+        "path": "apps/frontend/src/chart/density",
+        "kind": "Function",
         "name": "readableWindow",
         "signature": "function readableWindow( boxes: readonly Box[], weights: ReadonlyMap<string, number>, view: { width: number; height: number }, ): string[] | null"
       },
@@ -28240,13 +28288,19 @@
         "path": "apps/frontend/src/chart/density",
         "kind": "Function",
         "name": "readableZoom",
-        "signature": "function readableZoom(titlePx: number): number"
+        "signature": "function readableZoom(titlePx: number, dense = false): number"
       },
       {
         "path": "apps/frontend/src/chart/density",
         "kind": "Function",
         "name": "showOutside",
         "signature": "function showOutside(pref: OutsidePref, dense: boolean): boolean"
+      },
+      {
+        "path": "apps/frontend/src/chart/density",
+        "kind": "Function",
+        "name": "withoutHubFanIn",
+        "signature": "function withoutHubFanIn<T extends Pick<FlowEdge, 'from' | 'to' | 'kind' | 'marks'>>( edges: readonly T[], hubs: ReadonlyMap<string, number>, focusId: string | null = null, ): T[]"
       },
       {
         "path": "apps/frontend/src/chart/density",
@@ -28265,6 +28319,12 @@
         "kind": "Interface",
         "name": "Neighborhood",
         "signature": "interface Neighborhood"
+      },
+      {
+        "path": "apps/frontend/src/chart/density",
+        "kind": "Interface",
+        "name": "View",
+        "signature": "interface View"
       },
       {
         "path": "apps/frontend/src/chart/density",
@@ -28337,6 +28397,24 @@
         "kind": "Field",
         "name": "outgoing",
         "signature": "outgoing: Set<string>"
+      },
+      {
+        "path": "apps/frontend/src/chart/density::View",
+        "kind": "Field",
+        "name": "x",
+        "signature": "x: number"
+      },
+      {
+        "path": "apps/frontend/src/chart/density::View",
+        "kind": "Field",
+        "name": "y",
+        "signature": "y: number"
+      },
+      {
+        "path": "apps/frontend/src/chart/density::View",
+        "kind": "Field",
+        "name": "zoom",
+        "signature": "zoom: number"
       },
       {
         "path": "apps/frontend/src/chart/exposure",
@@ -33410,7 +33488,7 @@
         "path": "apps/frontend/src/workspace/ChartFooter",
         "kind": "Function",
         "name": "ChartFooter",
-        "signature": "function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outsideHidden, denseHint, dirty, checkStale, threadText, claims, coverage, boundaries, legend, selectedCount }: Props)"
+        "signature": "function ChartFooter({ text, noSubComponents, moreCount, onShowMore, outsideHidden, denseHint, offscreen, onFitAll, hubs, dirty, checkStale, threadText, claims, coverage, boundaries, legend, selectedCount }: Props)"
       },
       {
         "path": "apps/frontend/src/workspace/Dock",
@@ -33470,7 +33548,7 @@
         "path": "apps/frontend/src/workspace/canvasModel",
         "kind": "Function",
         "name": "codeEdgeModel",
-        "signature": "function codeEdgeModel(i: { visibleEdges: FlowEdge[]; /** A flow, compare, runtime or schematic overlay replaces the code edges. */ replaced: boolean; overlayActive: boolean; overlayEdges: readonly OverlayEdge[]; folderById: Map<string, string>; /** The schematic's links: degrees and the focused card's neighbours follow them. */ schematicLinks: { from: string; to: string }[] | undefined; hoverId: string | null; selectedId: string | null; visibleIds: Set<string>; })"
+        "signature": "function codeEdgeModel(i: { visibleEdges: FlowEdge[]; /** A flow, compare, runtime or schematic overlay replaces the code edges. */ replaced: boolean; overlayActive: boolean; overlayEdges: readonly OverlayEdge[]; folderById: Map<string, string>; /** The schematic's links: degrees and the focused card's neighbours follow them. */ schematicLinks: { from: string; to: string }[] | undefined; hoverId: string | null; selectedId: string | null; visibleIds: Set<string>; /** Dense levels: widely used cards whose undeclared fan-in shows on focus only. */ hubs: ReadonlyMap<string, number>; })"
       },
       {
         "path": "apps/frontend/src/workspace/centerTabs",
@@ -34177,6 +34255,12 @@
       {
         "path": "apps/frontend/src/workspace/chartNodes::CardContext",
         "kind": "Field",
+        "name": "hubs",
+        "signature": "hubs: ReadonlyMap<string, number>"
+      },
+      {
+        "path": "apps/frontend/src/workspace/chartNodes::CardContext",
+        "kind": "Field",
         "name": "inFlow",
         "signature": "inFlow: Set<string> | undefined"
       },
@@ -34412,7 +34496,7 @@
         "path": "apps/frontend/src/workspace/useChartLayout",
         "kind": "Function",
         "name": "fitChart",
-        "signature": "function fitChart( flow: ReactFlowInstance | null, pane: DOMRect | undefined, { ids, positions, card, degrees, duration }: { ids: string[]; positions: Map<string, Point>; card: GridCard; degrees: Map<string, { in: number; out: number }>; duration: number }, )"
+        "signature": "function fitChart( flow: ReactFlowInstance | null, pane: DOMRect | undefined, { ids, positions, card, degrees, duration, dense, all = false }: { ids: string[]; positions: Map<string, Point>; card: GridCard; degrees: Map<string, { in: number; out: number }>; duration: number; dense: boolean; /** \"Fit all\": every card on screen, however small. */ all?: boolean; }, )"
       },
       {
         "path": "apps/frontend/src/workspace/useChartLayout",
