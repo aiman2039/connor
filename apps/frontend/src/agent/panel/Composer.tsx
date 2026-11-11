@@ -322,7 +322,7 @@ export function Composer(p: Props) {
         <button
           className={`agent-model-chip${center === 'settings' ? ' on' : ''}`}
           title={model.title}
-          aria-label={`Model ${model.label}; open agent settings`}
+          aria-label={`Model ${model.label}; change the model`}
           onClick={onModel}
         >
           {model.label} ▾

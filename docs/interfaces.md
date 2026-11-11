@@ -387,12 +387,12 @@ The **Agent** tab:
   folder; the branch stays; asks "Discard and remove" when there are uncommitted changes).
 - "Compact history" and handoff.
 - The todo list of the model (`todo` tool) above the composer; click its header to fold.
-- In the composer bar: the model chip (switch the thread's model; opens Settings), the
+- In the composer bar: the model chip (switch the thread's model; opens Model), the
   **Plan** toggle and a **PLAN** badge while plan mode is on
   (see [agent.md](agent.md#plan-mode)). A line that starts with `!` runs a command
   ([`!cmd`](agent.md#cmd)); its output goes with the next message.
 - **Inspect prompt…** in the thread's **⋯** menu opens a center view with tabs Message,
-  System, Prefix/suffix, Rules, History, Settings. Esc goes back to the chart. The composer
+  System, Prefix/suffix, Rules, History, Model. Esc goes back to the chart. The composer
   bar shows a warning (it opens the tab) when a prefix or suffix wraps the prompt or the
   rules are over their budget (32k tokens).
 
