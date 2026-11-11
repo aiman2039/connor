@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 
 import type { CenterTab, CenterView } from './centerTabs.js';
 
@@ -6,6 +6,9 @@ interface Props {
   tabs: CenterTab[];
   active: CenterView;
   onPick: (view: CenterView) => void;
+  /** The panel toggles at the ends (the chart toolbar is hidden while a view covers it). */
+  left?: ReactNode;
+  right?: ReactNode;
 }
 
 /** True when Escape belongs to something else: a menu or dialog is open, or the user types. */
@@ -17,7 +20,7 @@ function escapeTaken(e: KeyboardEvent): boolean {
 }
 
 /** The center pane's tab bar, shown while a view covers the chart: which view is open; Chart (or Esc) goes back. */
-export function CenterTabBar({ tabs, active, onPick }: Props) {
+export function CenterTabBar({ tabs, active, onPick, left, right }: Props) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !escapeTaken(e)) onPick('chart');
@@ -28,6 +31,7 @@ export function CenterTabBar({ tabs, active, onPick }: Props) {
 
   return (
     <div className="center-tabs" role="tablist" aria-label="Center views">
+      {left}
       {tabs.map((t) => (
         <button
           key={t.id}
@@ -41,6 +45,7 @@ export function CenterTabBar({ tabs, active, onPick }: Props) {
           {t.label}
         </button>
       ))}
+      {right && <span className="center-tabs-end">{right}</span>}
     </div>
   );
 }

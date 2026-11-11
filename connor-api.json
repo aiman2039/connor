@@ -36142,7 +36142,7 @@
         "path": "apps/frontend/src/workspace/CenterTabBar",
         "kind": "Function",
         "name": "CenterTabBar",
-        "signature": "function CenterTabBar({ tabs, active, onPick }: Props)"
+        "signature": "function CenterTabBar({ tabs, active, onPick, left, right }: Props)"
       },
       {
         "path": "apps/frontend/src/workspace/ChartCanvas",
